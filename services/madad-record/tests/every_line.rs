@@ -646,6 +646,32 @@ fn a_break_does_not_leave_the_mark_of_the_one_that_stood_in() {
         assert_eq!((stands(&call), is_marked(call.now()), read(&call).len(), call.asked.len()), ((stood, true), answer == "nobody", lines, 2), "{breaks} {answer}");
         assert_eq!(call.keeper.next_ms(), None, "nothing is waited for");
     }
+    // However long the break is, and in whatever order they answer after it: a third one is asked, the line changes once at most, and
+    // whoever is right first stands there.
+    let wrong = "السعر 7000 ريال، والتسليم يوم الاثنين.";
+    for (away, back) in [(4_200, 4_500), (4_200, 7_900), (4_200, 8_100), (4_900, 8_500), (4_200, 9_500)] {
+        for (one, one_at) in [(None, 0), (Some(BETTER), 200), (Some(wrong), 200), (Some(BETTER), 900), (Some(wrong), 900)] {
+            for (third, third_at) in [(None, 0), (Some(BETTER), 500), (Some(wrong), 500)] {
+                let mut call = call_with(WRONG);
+                stand_in(&mut call, 3_000, ALSO_WRONG, true);
+                call.put(away, "relay", json!("away"));
+                call.put(back, "relay", json!("on"));
+                let said = format!("away {away} to {back}, first {one_at} {one:?}, third {third_at} {third:?}");
+                assert_eq!((call.asked.len(), stands(&call), is_marked(call.now())), (2, (ALSO_WRONG, true), true), "{said}");
+                let mut moves: Vec<_> = one.map(|text| (one_at, true, text)).into_iter().chain(third.map(|text| (third_at, false, text))).collect();
+                moves.sort();
+                for (at, is_first, text) in moves {
+                    if is_first { first(&mut call, back + at, text, false) } else { call.answer(back + at, LINE, text) }
+                }
+                call.until(20_000);
+                // Until 6 s after the last word the first one may still take its line back.
+                let is_right = third == Some(BETTER) || (one == Some(BETTER) && back + one_at < 7_900);
+                assert_eq!((stands(&call).0 == BETTER, is_marked(call.now())), (is_right, !is_right), "{said}");
+                assert!(read(&call).len() <= 2, "it changes once at most, {said}: {:?}", read(&call));
+                assert_eq!((call.asked.len(), call.keeper.next_ms()), (2, None), "{said}");
+            }
+        }
+    }
     // The call ends while the relay is away: nothing stays open.
     let mut call = call_with(WRONG);
     stand_in(&mut call, 3_000, ALSO_WRONG, true);
