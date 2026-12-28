@@ -149,7 +149,10 @@ internal class KeptCall(
     private var saidNoWords = false
     private var saidOver = false
 
-    // A thread made without a size gets about 1 MB; the computer's has 2.
+    /** How many orders still go before what is due: those that were here when its time came. -1 while nothing is due. */
+    private var ahead = -1
+
+    // The last of the fields, because it runs at once. A thread made without a size gets about 1 MB; the computer's has 2.
     private val thread = Thread(null, ::run, "madad-call", STACK_BYTES).apply { start() }
 
     /**
@@ -229,9 +232,6 @@ internal class KeptCall(
             orders.clear()
         }
     }
-
-    /** How many orders still go before what is due: those that were here when its time came. -1 while nothing is due. */
-    private var ahead = -1
 
     /** The next thing, or null when something is due. That waits for what was already here, never for what keeps coming. */
     private fun next(): Order? {
