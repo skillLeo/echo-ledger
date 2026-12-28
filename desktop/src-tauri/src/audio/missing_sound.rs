@@ -215,7 +215,7 @@ impl MissingSound {
         }
         // The listener may be a moment behind: what it hears so soon after the recording's own sound may be that same sound. When it
         // is ahead, the recording's own sound comes at once and ends a hole that is too short to tell.
-        if to > self.beside_ns && to > self.clear_ns + SURE_NS && to.saturating_sub(from) >= LASTS_MS * MS {
+        if to > self.beside_ns && to > self.clear_ns + SURE_FOR.as_nanos() as u64 && to.saturating_sub(from) >= LASTS_MS * MS {
             self.beside_ns = to;
             self.is_lost(from, to, false);
         }
@@ -669,7 +669,7 @@ mod tests {
             }
             let mut theirs = Counted { first_ns: ms(22_200), last_ns: ms(now), ..Counted::default() };
             change(now, &mut ours, &mut theirs);
-            missing.look(ours, Some(theirs).filter(|_| now >= 22_200));
+            missing.look(ours, (now >= 22_200).then_some(theirs));
             told.extend(missing.take());
         }
         missing.ends();
@@ -681,7 +681,8 @@ mod tests {
     fn only_a_listener_that_nothing_has_happened_to_says_that_they_were_quiet() {
         let pieces = (20_000, 22_000, false);
         assert_eq!(beside_pieces(|_, _, _| {}), [pieces], "a good one heard nothing: they were quiet");
-        let bad: [(&str, fn(u64, &mut Counted, &mut Counted)); 4] = [
+        type Changes = fn(u64, &mut Counted, &mut Counted);
+        let bad: [(&str, Changes); 4] = [
             ("its own sound stood still", |now, _, theirs| theirs.stops = u64::from(now > 22_300)),
             ("it came in pieces itself", |now, _, theirs| theirs.broken_to_ns = if now > 22_300 { theirs.first_ns } else { 0 }),
             ("it is dead", |now, _, theirs| theirs.last_ns = 1 + now.min(23_000) * MS),
