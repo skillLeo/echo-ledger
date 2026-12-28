@@ -223,6 +223,8 @@ impl Sounds {
             "a" if word[at - 1] == 'w' || word[end..].starts_with(&['l']) => &["", "ا", "و"],
             "a" if is_urdu && is_first_one => &["ا", "ي"],
             "a" => &["", "ا"],
+            // "Welcome" is ویلکم in Urdu, and "weekend" ویکنڈ.
+            "e" if is_urdu && is_first_one && word[at - 1] == 'w' => &["ي"],
             "e" => &["", "ي"],
             "i" if next == Some('r') && then == Some('e') => &["اي"],
             "i" if is_urdu && is_first_one => &["", "اي"],
