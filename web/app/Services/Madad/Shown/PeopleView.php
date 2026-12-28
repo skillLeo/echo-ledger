@@ -23,7 +23,7 @@ use App\Services\TranscriptExporter;
  * and with it the way to answer it. A line without one is never made of such a fact.
  *
  * @phpstan-type Words array{text: string, lang: string, dir: 'ltr'|'rtl'}
- * @phpstan-type Opens array{recording: string, ms: int, hear: bool}|array{file: string, page: int|null}
+ * @phpstan-type Opens array{recording: string, ms: int, hear: bool}|array{agreed: string}|array{file: string, page: int|null}
  * @phpstan-type Look array{id: string, about: string, opens: Opens|null}
  */
 final readonly class PeopleView
@@ -392,7 +392,12 @@ final readonly class PeopleView
                 return ['recording' => $proof['recording_id'], 'ms' => $proof['start_ms'], 'hear' => $proof['playable'] !== false];
             }
             if (isset($proof['page_id'])) {
-                return ['agreed' => $proof['page_id'], 'signed' => $proof['strength'] === Strength::Signed->value];
+                $address = AgreedView::address($proof['page_id'], $proof['strength'] === Strength::Signed->value);
+                if ($address !== null) {
+                    return ['agreed' => $address];
+                }
+
+                continue; // the words of its call, where there are some
             }
             if (isset($proof['file_id'])) {
                 return ['file' => $proof['file_id'], 'page' => $proof['page'] ?? null];

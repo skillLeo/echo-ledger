@@ -340,3 +340,45 @@ it('leaves the rules and the topics their room in a pack, however much was agree
         // No point names a topic that is not in this pack.
         ->and(array_diff(array_column([...$pack['due'] ?? [], ...$pack['open'] ?? [], ...$pack['confirmed'] ?? []], 'topic'), array_column($pack['topics'], 'id')))->toBe([]);
 });
+
+it('knows when a page was agreed on, also when its owner accepted what the other side asked for', function () {
+    ['file' => $file, 'topics' => $topics, 'summary' => $summary, 'agreement' => $agreement, 'calls' => $calls, 'person' => $person] = agreedStory();
+    $times = fn (): array => array_map(fn ($page): string => packTime('1970-01-01 03:00')->addSeconds($page->at())->setTimezone('Asia/Riyadh')->format('Y-m-d H:i'), array_column(Known::of($file)->pages, null, 'id'));
+    // James asked for another day at 15:36, and Khalid accepted it at 15:40: from then on both said yes to it.
+    expect($times())->toEqual([$summary => '2027-01-05 15:40', $agreement => '2027-01-05 16:22']);
+
+    // Without the agreement the summary stands. What was said in the call before it is behind it, and only what came after is a change.
+    DB::table('client_agreements')->where('id', $agreement)->delete();
+    $known = Known::of($file);
+    expect(array_column($known->pages, 'id'))->toBe([$summary])->and(array_map(fn (array $change): string => (string) $change['fact']['source']['recording_id'], $known->changes))->toBe([$calls['third']->id])
+        ->and($known->deals[$topics['live']->id]['value']['due'])->toBe('2027-01-18')->and(array_column($known->points()->all('2027-01-12'), 'what'))->not->toContain('yes_waits');
+});
+
+it('counts a promise once that stands on the summary and on the agreement, and shows no value as the one before itself', function () {
+    ['file' => $file, 'agreement' => $agreement] = agreedStory();
+    $promises = Known::of($file)->checkedPromises();
+    expect(array_map(fn (array $one): array => [$one['topic']['slug'], $one['by'], $one['due'], $one['times'], $one['proof'][0]['file_id']], $promises))->toBe([['logo-payment', 'them', '2027-01-15', 1, $agreement]])
+        ->and(array_column(CallPack::of($file)['due'], 'text'))->toBe(['Logo payment: Pays for the logo · Friday 15 January 2027', 'Go live: Monday 18 January 2027']);
+
+    // 5,000 riyals of the call and 5,000 SAR of the page are one price.
+    $website = array_find(People::one($file)['topics'], fn (array $row): bool => $row['topic']['id'] === 'website');
+    expect($website)->not->toHaveKey('before')->and($website['state'])->toBe('agreed');
+});
+
+it('takes the day of a promise from the newest page that is as strong', function () {
+    $logo = packTopic($this->file, 'logo-files', 'promise', ['en' => 'Logo files']);
+    $line = fn (string $day): array => [agreedLine('logo', $logo, ['date' => $day], 'Logo files', ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => 'Sends the logo files']])];
+    agreedYesPage($this->file, null, $line('2026-12-28'), '2026-12-02 10:00', kind: Kind::Agreement);
+    agreedYesPage($this->file, null, $line('2026-12-30'), '2026-12-03 10:00');
+    $due = fn (): array => array_map(fn (array $one): array => [$one['due'], $one['times']], Known::of($this->file)->checkedPromises());
+    // What both signed is not changed by a summary.
+    expect($due())->toBe([['2026-12-28', 1]])->and(array_column(CallPack::of($this->file)['due'], 'due'))->toBe(['2026-12-28']);
+
+    agreedYesPage($this->file, null, $line('2026-12-31'), '2026-12-04 10:00', kind: Kind::Agreement);
+    expect($due())->toBe([['2026-12-31', 1]])->and(array_column(CallPack::of($this->file)['due'], 'due'))->toBe(['2026-12-31']);
+
+    // It was promised in the call of an older page too: that is another time, and the newest page says until when.
+    packSaid($this->call, $logo, 90_000, 'I send it on Monday.', ['value' => ['kind' => 'weekday', 'value' => 'monday', 'due' => '2026-12-28']]);
+    agreedYesPage($this->file, $this->call, $line('2026-12-28'), '2026-12-02 09:00', kind: Kind::Agreement);
+    expect($due())->toBe([['2026-12-31', 2]])->and(array_column(CallPack::of($this->file)['due'], 'due'))->toBe(['2026-12-31']);
+});

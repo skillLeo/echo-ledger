@@ -1422,6 +1422,19 @@ final class ProjectFacts
     }
 
     /**
+     * The projects in which a page was agreed on, for the bell of an agreed day (Agreed\AgreedDays): whose they are, and nothing of
+     * the pages. Which of them counts is for agreedPages to say.
+     *
+     * @return list<array{client_id: string, workspace_id: int, user_id: int}>
+     */
+    public static function withAgreedPages(): array
+    {
+        return array_values(ClientAgreement::acrossPeople()->whereNotNull('kind')->whereNull('root_id')->whereNull('withdrawn_at')->whereNull('left_call')->whereIn('page_state', [State::Agreed->value, State::Signed->value])
+            ->orderBy('client_id')->distinct()->toBase()->get(['client_id', 'workspace_id', 'user_id'])
+            ->map(static fn (object $row): array => ['client_id' => (string) $row->client_id, 'workspace_id' => (int) $row->workspace_id, 'user_id' => (int) $row->user_id])->all());
+    }
+
+    /**
      * The same of every file of this person in this workspace, in a handful of questions to the database.
      *
      * @return array<string, non-empty-list<AgreedPage>> by file

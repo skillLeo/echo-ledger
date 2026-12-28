@@ -59,6 +59,8 @@ const ONE_DOOR_CALLERS = [
     // "Check": its owner makes the page of what they looked at, and sees what was heard in their own call while it is prepared.
     'app/Services/Madad/Checking/CheckPage.php', 'app/Services/Madad/Checking/HeardSoFar.php',
     // What they typed in place of a value.
+    // The bell of an agreed day: it asks which projects have an agreed page, and no fact.
+    'app/Services/Madad/Agreed/AgreedDays.php',
     // What the pages both sides said yes to mean for the facts of their own project: it takes the shape of a fact and of a topic, and asks for nothing.
     'app/Services/Madad/Agreed/AgreedMemory.php',
     'app/Services/Madad/Correction.php',

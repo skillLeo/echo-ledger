@@ -15,6 +15,7 @@
   "agreed.inCall": ["Both said yes", "وافق الطرفان", "دونوں نے ہاں کہی"],
   "agreed.steps": ["What changed, step by step", "ما الذي تغيّر، خطوة بخطوة", "کیا بدلا، قدم بہ قدم"],
   "agreed.step.version": ["version {n}, {day}", "النسخة {n}، {day}", "ورژن {n}، {day}"],
+  "agreed.step.signed": ["both signed, {day}", "وقّع الطرفان، {day}", "دونوں نے دستخط کیے، {day}"],
   "agreed.step.call": ["call, {day}", "مكالمة، {day}", "کال، {day}"],
   "agreed.step.paper": ["paper, {day}", "مستند، {day}", "دستاویز، {day}"],
   "agreed.step.note": ["your note, {day}", "ملاحظتك، {day}", "آپ کا نوٹ، {day}"],

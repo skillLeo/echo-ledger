@@ -13,6 +13,7 @@ use App\Services\Madad\Pack\Known;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\TwoValues;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Route;
 
 /**
  * The tab Agreed of People & projects (design picture 63): the pages both sides said yes to, what changed step by step, and how
@@ -24,7 +25,7 @@ use Illuminate\Support\Carbon;
  * @phpstan-import-type Line from AgreedMemory
  * @phpstan-import-type Words from PeopleView
  *
- * @phpstan-type Row array{id: string, is: 'signed'|'confirmed'|'call', title: Words, about: string, state: string, open: array{page: string, signed: bool}|null, hear: array{recording: string, ms: int}|null}
+ * @phpstan-type Row array{id: string, is: 'signed'|'confirmed'|'call', title: Words, about: string, state: string, open: string|null, hear: array{recording: string, ms: int}|null}
  * @phpstan-type Step array{is: 'was'|'stands'|'asked', value: string, about: string}
  */
 final readonly class AgreedView
@@ -61,7 +62,7 @@ final readonly class AgreedView
             'id' => $agreed->id, 'is' => $signed ? 'signed' : 'confirmed',
             'title' => PeopleView::said($page->version() === 1 ? $title : $words->w('agreed.withVersion', ['title' => $title, 'n' => $page->version()])),
             'about' => $words->dots($words->w($page->kind === Kind::Agreement ? 'agreed.agreement' : 'agreed.summary'), $this->clock->moment($this->at(Carbon::createFromTimestamp($agreed->at())))),
-            'state' => $words->w($signed ? 'agreed.signed' : 'agreed.confirmed'), 'open' => ['page' => $agreed->id, 'signed' => $page->kind === Kind::Agreement], 'hear' => null,
+            'state' => $words->w($signed ? 'agreed.signed' : 'agreed.confirmed'), 'open' => self::address($agreed->id, $page->kind === Kind::Agreement), 'hear' => null,
         ];
     }
 
@@ -98,7 +99,7 @@ final readonly class AgreedView
             if ($line === null || $topic === null) {
                 continue;
             }
-            $steps = [...$this->before($line), ['is' => 'stands', 'value' => $this->value($line['values'][0]), 'about' => $this->ofVersion($line['version'], $line['at'])], ...$this->asked((string) $id)];
+            $steps = [...$this->before($line), ['is' => 'stands', 'value' => $this->value($line['values'][0]), 'about' => $line['strength'] === Strength::Signed ? $this->words->w('agreed.step.signed', ['day' => $this->clock->short($this->at($line['at']))]) : $this->ofVersion($line['version'], $line['at'])], ...$this->asked((string) $id)];
             if (count($steps) > 1) {
                 $all[] = ['topic' => PeopleView::said($topic), 'steps' => array_slice($steps, -self::STEPS)];
             }
@@ -120,18 +121,24 @@ final readonly class AgreedView
         foreach ([...$this->known->replaced, ...$this->known->facts] as $fact) {
             $isYes = in_array($fact['strength'], [Strength::BothInCall, Strength::Confirmed, Strength::Signed], true) || ($fact['checked'] && $fact['verdict'] !== 'fixed' && $fact['status'] !== 'cancelled');
             $at = $fact['happened_at'] ?? $fact['confirmed_at'];
-            if ($fact['topic_id'] !== $line['topic'] || $fact['kind'] === 'promise' || $fact['value'] === null || ! $isYes || $at === null || $at > $line['at'] || ($fact['agreed_page']['id'] ?? null) === $line['page']) {
+            // Those that stand on a page come with their page.
+            if ($fact['topic_id'] !== $line['topic'] || $fact['kind'] === 'promise' || $fact['value'] === null || ! $isYes || $at === null || $at > $line['at'] || $fact['agreed_page'] !== null) {
                 continue;
             }
-            $was[] = [$at->getTimestamp(), $fact['value'], fn (): string => $fact['agreed_page'] !== null ? $this->ofVersion($fact['agreed_page']['version'], $at)
-                : $this->words->w(['document' => 'agreed.step.paper', 'user' => 'agreed.step.note'][$fact['source']['type']] ?? 'agreed.step.call', ['day' => $this->clock->short($this->at($at))])];
+            $was[] = [$at->getTimestamp(), $fact['value'], fn (): string => $this->words->w(['document' => 'agreed.step.paper', 'user' => 'agreed.step.note'][$fact['source']['type']] ?? 'agreed.step.call', ['day' => $this->clock->short($this->at($at))])];
         }
-        $page = array_find($this->known->pages, static fn (AgreedPage $one): bool => $one->id === $line['page'])?->page;
-        foreach (array_slice($page?->versions() ?? [], 0, $line['version'] - 1) as $n => $body) {
-            $sent = array_find($page->events(), static fn (array $event): bool => $event['version'] === $n + 1);
-            $says = $this->known->agreed->saidIn($body, $line);
-            if ($says !== null && $sent !== null) {
-                $was[] = [$sent['at'], $says, fn (): string => $this->ofVersion($n + 1, Carbon::createFromTimestamp($sent['at']))];
+        foreach ($this->known->pages as $page) {
+            $isOwn = $page->id === $line['page'];
+            $about = $isOwn ? $line : array_find($this->known->agreed->lines, static fn (array $one): bool => $one['page'] === $page->id && $one['topic'] === $line['topic'] && $one['group'] === 'price_dates' && $one['values'] !== []);
+            if ($about === null || $page->at() > $line['at']->getTimestamp()) {
+                continue;
+            }
+            foreach ($page->page->versions() as $n => $body) {
+                $sent = $n + 1 === $about['version'] ? $page->at() : (array_find($page->page->events(), static fn (array $event): bool => $event['what'] === 'sent' && $event['version'] === $n + 1)['at'] ?? null);
+                $says = $isOwn && $n + 1 === $line['version'] ? null : $this->known->agreed->saidIn($body, $about);
+                if ($says !== null && $sent !== null) {
+                    $was[] = [$sent, $says, fn (): string => $this->ofVersion($n + 1, Carbon::createFromTimestamp($sent))];
+                }
             }
         }
         usort($was, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
@@ -208,6 +215,14 @@ final readonly class AgreedView
         $names = $this->known->topics[$id ?? '']['names'] ?? [];
 
         return $names[$this->words->lang] ?? $names['en'] ?? array_first($names);
+    }
+
+    /** Where a page opens: an agreement to sign has no answer to read. Null while the addresses of the pages are shut. */
+    public static function address(string $page, bool $isToSign): ?string
+    {
+        $name = $isToSign ? 'madad.pages.send' : 'madad.pages.answer';
+
+        return Route::has($name) ? route($name, ['page' => $page]) : null;
     }
 
     private function at(Carbon $at): string

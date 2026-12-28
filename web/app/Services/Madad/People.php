@@ -268,7 +268,9 @@ final readonly class People
     {
         foreach ($known->replaced as $old) {
             if ($old['topic_id'] === $deal['topic_id'] && $old['status'] === 'agreed' && $old['verdict'] !== 'fixed' && $old['happened_at'] < $deal['happened_at']
-                && $old['value'] !== null && self::value($old['value']) !== self::value($deal['value'])) {
+                && $old['value'] !== null && self::value($old['value']) !== self::value($deal['value'])
+                // "5,000 riyals" in the call and "5,000 SAR" on its page are one price.
+                && ($deal['agreed_page'] === null || $deal['value'] === null || ! TwoValues::isSame($old['value'], $deal['value']))) {
                 return array_filter([...self::value($old['value']), 'at' => $known->at($old['happened_at'])]);
             }
         }

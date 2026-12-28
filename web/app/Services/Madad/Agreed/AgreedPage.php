@@ -13,10 +13,15 @@ final readonly class AgreedPage
      */
     public function __construct(public string $id, public string $fileId, public Page $page, public ?string $recordingId = null) {}
 
-    /** The moment of the last yes: before it nothing was agreed. */
+    /**
+     * The moment of the last yes: before it nothing was agreed. Whoever asked for changes that were all accepted had said yes to them
+     * before; for them it is the moment at which the version with these changes went out.
+     */
     public function at(): int
     {
-        return max(array_map(fn (string $person): int => (int) ($this->page->answerOf($person)['at'] ?? 0), $this->page->others));
+        $sent = array_find(array_reverse($this->page->events()), fn (array $event): bool => $event['what'] === 'sent' && $event['version'] === $this->page->version());
+
+        return max(array_map(fn (string $person): int => (int) ($this->page->answerOf($person)['at'] ?? $sent['at'] ?? 0), $this->page->others));
     }
 
     public function strength(): Strength

@@ -43,8 +43,7 @@ final class AgreedInPack
 
         $confirmed = array_filter($stand, static fn (array $line): bool => $line['group'] !== 'open');
         $open = array_filter($stand, static fn (array $line): bool => $line['group'] === 'open');
-        $due = array_filter($confirmed, static fn (array $line): bool => $line['due'] !== null && $line['due'] >= $today && $line['due'] <= $until);
-        usort($due, static fn (array $a, array $b): int => $a['due'] <=> $b['due']);
+        $due = self::due($known, $today, $until);
         $say = static fn (array $line, bool $withDay = false): array => array_filter(['topic' => $slug($line['topic']), 'about' => $line['label'], 'group' => $line['group'], 'by' => $line['by'], 'due' => $withDay ? $line['due'] : null,
             'text' => $line['quote'], 'lang' => $line['lang'], 'strength' => $line['strength']->value, 'at' => $known->at($line['at']), 'page' => ['id' => $line['page'], 'version' => $line['version']]], static fn (mixed $part): bool => $part !== null && $part !== []);
 
@@ -53,6 +52,28 @@ final class AgreedInPack
             'open' => array_map($say, array_values($open)),
             'confirmed' => array_map($say, array_values($confirmed)),
         ]);
+    }
+
+    /**
+     * The lines that still stand and have their day in these days, the first day first. A task that was done, was called off or is "Not
+     * important" to the person is due no more.
+     *
+     * @return list<Line>
+     */
+    public static function due(Known $known, string $from, string $until): array
+    {
+        $open = [];
+        foreach ($known->points()->promises() as $promise) {
+            foreach ($promise['said'] as $fact) {
+                $open[($fact['agreed_page']['id'] ?? '')."|{$fact['topic_id']}|{$fact['said_by']}"] = true;
+            }
+        }
+        $due = array_filter(self::standing($known), static fn (array $line): bool => ! in_array($line['group'], ['open', 'not_included'], true) && $line['due'] !== null && $line['due'] >= $from && $line['due'] <= $until
+            // One about a thing that nobody knows is no promise anywhere: only the page has it.
+            && ($line['group'] !== 'tasks' || $line['topic'] === null || $line['by'] === null || isset($open["{$line['page']}|{$line['topic']}|{$line['by']}"])));
+        usort($due, static fn (array $a, array $b): int => $a['due'] <=> $b['due']);
+
+        return $due;
     }
 
     /**
@@ -68,6 +89,9 @@ final class AgreedInPack
             $deal = $known->deals[$line['topic'] ?? '']['agreed_page'] ?? null;
             if ($line['group'] === 'price_dates' && $line['values'] !== [] && $deal !== null && $deal['id'] !== $line['page']) {
                 return false; // Another page stands for it.
+            }
+            if ($known->agreed->isOldTask($line)) {
+                return false;
             }
             $key = $line['group'].'|'.($line['topic'] ?? '').'|'.$line['quote'];
             $isNew = ! isset($said[$key]);

@@ -55,8 +55,9 @@ final readonly class AgreedMemory
      * @param  list<Line>  $lines  of every agreed page, the page of the last yes first
      * @param  array<string, Topic>  $topics  by id
      * @param  string  $today  the day it is for the person, "2026-12-25"
+     * @param  array<string, array{page: string, line: string, strength: Strength}>  $tasks  by topic and side (taskOf)
      */
-    private function __construct(public array $lines, private array $topics, private string $today) {}
+    private function __construct(public array $lines, private array $topics, private string $today, private array $tasks) {}
 
     /**
      * @param  list<AgreedPage>  $pages
@@ -72,7 +73,56 @@ final readonly class AgreedMemory
             array_push($lines, ...self::linesOf($page, $topics, $now, $lang));
         }
 
-        return new self($lines, $topics, $now->toDateString());
+        return new self($lines, $topics, $now->toDateString(), self::tasksOf($lines, $now->toDateString()));
+    }
+
+    /**
+     * What each side does about each thing stands on one page: the newest one that is as strong as the one before. The same task on a
+     * summary and on the agreement made from it is one promise. Of two such lines on that page the next one that is due speaks for both.
+     *
+     * @param  list<Line>  $lines
+     * @return array<string, array{page: string, line: string, strength: Strength}>
+     */
+    private static function tasksOf(array $lines, string $today): array
+    {
+        $tasks = $due = [];
+        foreach (array_reverse($lines) as $line) { // The oldest page first.
+            $key = self::taskOf($line);
+            $was = $tasks[$key ?? ''] ?? null;
+            if ($key === null || ($was !== null && $was['page'] !== $line['page'] && ! $was['strength']->canBeReplacedBy($line['strength']))) {
+                continue;
+            }
+            // First those whose day is still to come, the next one first; then those whose day is over, the last one first; then those without a day.
+            $order = match (true) {
+                $line['due'] === null => [2, ''],
+                $line['due'] >= $today => [0, $line['due']],
+                default => [1, implode(array_map(static fn (string $digit): string => ctype_digit($digit) ? (string) (9 - (int) $digit) : $digit, str_split($line['due'])))],
+            };
+            if ($was === null || $was['page'] !== $line['page'] || $order < $due[$key]) {
+                $tasks[$key] = ['page' => $line['page'], 'line' => $line['line'], 'strength' => $line['strength']];
+                $due[$key] = $order;
+            }
+        }
+
+        return $tasks;
+    }
+
+    /** @param  Line  $line */
+    private static function taskOf(array $line): ?string
+    {
+        return $line['group'] === 'tasks' && $line['topic'] !== null && $line['by'] !== null ? "{$line['topic']}|{$line['by']}" : null;
+    }
+
+    /**
+     * Whether a task was taken over by a newer page.
+     *
+     * @param  Line  $line
+     */
+    public function isOldTask(array $line): bool
+    {
+        $task = $this->tasks[self::taskOf($line) ?? ''] ?? null;
+
+        return $task !== null && $task['page'] !== $line['page'];
     }
 
     /**
@@ -197,22 +247,28 @@ final readonly class AgreedMemory
         }
         $rows = array_column([...$facts, ...$doubts], null, 'id');
         [$stands, $unclear, $later] = $this->standing($rows);
-        $raised = $own = [];
+        $raised = $own = $done = [];
         foreach ($this->lines as $line) {
             $fact = $this->factOf($line, array_diff_key($rows, $raised));
+            $task = self::taskOf($line);
+            if ($fact !== null && $task !== null && ! $this->isOldTask($line)) {
+                $done[$task] = true;
+            }
             // What the person put away in the call does not come back through its page.
             if ($fact === null && $line['group'] === 'tasks' && array_any($dismissed, static fn (array $one): bool => $one['topic_id'] === $line['topic'] && $one['said_by'] === $line['by'])) {
                 continue;
             }
             $row = $this->rowOf($line, $fact, $stands[$line['topic'] ?? ''] ?? null, ($later[$line['topic'] ?? ''] ?? null) === $line);
-            if ($row === null) {
+            if ($row === null || ($fact === null && $task !== null && $this->tasks[$task]['line'] !== $line['line'])) {
                 continue;
             }
-            $fact === null ? $own[] = $row : $raised[$fact['id']] = $row;
+            $fact === null ? $own[$row['id']] = $row : $raised[$fact['id']] = $row;
             if (($stands[$line['topic'] ?? ''] ?? null) === $line) {
                 $deals[$line['topic']] = $row;
             }
         }
+        // A promise of the call that its page says too is one promise.
+        $own = array_values(array_filter($own, static fn (array $row): bool => $row['kind'] !== 'promise' || ! isset($done["{$row['topic_id']}|{$row['said_by']}"])));
         $left = array_diff_key($rows, $raised);
         foreach ($left as $id => $fact) {
             $left[$id] = isset($stands[$fact['topic_id'] ?? '']) ? self::beside($fact, $stands[$fact['topic_id']]) : $fact;
@@ -244,7 +300,7 @@ final readonly class AgreedMemory
         $isDeal = ['value' => $line['values'] === [] ? null : $this->valueOf($line, $fact), 'status' => 'agreed', 'closed_by' => 'page'];
 
         return match (true) {
-            $line['topic'] === null || $line['group'] === 'open' => null,
+            $line['topic'] === null || $line['group'] === 'open' || ($fact === null && $this->isOldTask($line)) => null,
             $line['group'] === 'tasks' => $this->promise($line, $fact),
             $line['group'] === 'not_included' => $this->raise($line, $fact, ['kind' => 'scope', 'value' => $fact['value'] ?? ['kind' => 'scope', 'value' => 'not_included'], 'status' => 'said']),
             $stands === $line => $this->raise($line, $fact, $isDeal),

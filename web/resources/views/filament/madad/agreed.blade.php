@@ -20,7 +20,7 @@
                             <div class="pp-end">
                                 <span class="pp-state {{ $row['is'] === 'call' ? 'pp-calm' : 'pp-good' }}">@svg($row['is'] === 'call' ? 'heroicon-o-check' : 'heroicon-o-check-circle', ['aria-hidden' => 'true']){{ $row['state'] }}</span>
                                 @if ($row['open'] !== null)
-                                    <a class="pp-small pp-soft" href="{{ route($row['open']['signed'] ? 'madad.pages.send' : 'madad.pages.answer', ['page' => $row['open']['page']]) }}" aria-label="{{ $words->w('openOf', ['what' => $row['title']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
+                                    <a class="pp-small pp-soft" href="{{ $row['open'] }}" aria-label="{{ $words->w('openOf', ['what' => $row['title']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
                                 @elseif ($row['hear'] !== null)
                                     <a class="pp-small pp-soft" href="{{ $recording($row['hear']['recording'], $row['hear']['ms']) }}" aria-label="{{ $words->w('hearOf', ['what' => $row['title']['text']]) }}">@svg('heroicon-o-play', ['aria-hidden' => 'true']){{ $words->w('hear') }}</a>
                                 @endif

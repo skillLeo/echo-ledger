@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientFact;
 use App\Models\ClientTopic;
+use App\Models\User;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\ProjectFacts;
@@ -77,4 +79,56 @@ function agreedAnswer(Client $file, string $page, string $what, Kind $kind = Kin
 function agreedDoor(Client $file): ProjectFacts
 {
     return ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+}
+
+/**
+ * The story of design pictures 62 and 63: a price from a call on 1 December, a summary whose day James changed on 5 January, the
+ * agreement that both signed after it, and 4,500 in a call five days later. The clock stands on 12 January 2027.
+ *
+ * @return array{person: User, file: Client, topics: array<string, ClientTopic>, calls: array<string, CaptureSession>, summary: string, agreement: string, later: ClientFact}
+ */
+function agreedStory(?User $person = null, array $more = []): array
+{
+    test()->travelTo(packTime('2027-01-12 11:00'));
+    $person ??= User::factory()->create(['name' => 'Khalid', 'timezone' => 'Asia/Riyadh']);
+    $file = Client::factory()->create(['user_id' => $person->id, 'name' => 'James · Harbor Foods', 'kind' => 'client', ...$more]);
+    $topics = [
+        'website' => packTopic($file, 'website', 'price', ['en' => 'Website price', 'ar' => 'سعر الموقع', 'ur' => 'ویب سائٹ کی قیمت']),
+        'live' => packTopic($file, 'go-live', 'date', ['en' => 'Go live', 'ar' => 'الإطلاق', 'ur' => 'لانچ']),
+        'logo' => packTopic($file, 'logo-payment', 'promise', ['en' => 'Logo payment', 'ar' => 'دفعة الشعار', 'ur' => 'لوگو کی ادائیگی']),
+        'pages' => packTopic($file, 'page-count', 'quantity', ['en' => 'Number of pages', 'ar' => 'عدد الصفحات', 'ur' => 'صفحات کی تعداد']),
+    ];
+    $calls = ['first' => packCall($file, '2026-12-01 15:00'), 'second' => packCall($file, '2027-01-05 15:00'), 'third' => packCall($file, '2027-01-10 10:00')];
+    packDeal($calls['first'], $topics['website'], 872_000, 'Five thousand riyals for the website.', 5000);
+    packDeal($calls['first'], $topics['pages'], 550_000, 'Twenty pages.', 20, ['value' => ['kind' => 'number', 'value' => 20]]);
+    packSaid($calls['second'], $topics['live'], 300_000, 'We go live on Thursday the fourteenth.', ['status' => 'accepted', 'said_by' => 'me', 'value' => ['kind' => 'weekday', 'value' => 'thursday', 'due' => '2027-01-14'],
+        'answer' => ['said_by' => 'them', 'quote' => 'Yes, agreed.', 'start_ms' => 304_000, 'end_ms' => 305_000]]);
+
+    $title = ['en' => 'New website for Harbor Foods', 'ar' => 'موقع جديد لشركة هاربور فودز', 'ur' => 'ہاربر فوڈز کی نئی ویب سائٹ'];
+    $names = [['id' => 'me', 'name' => ['en' => 'Khalid', 'ar' => 'خالد', 'ur' => 'خالد']], ['id' => 'them', 'name' => ['en' => 'James', 'ar' => 'جيمس', 'ur' => 'جیمز']]];
+    $label = static fn (string $topic): array => ['label' => $topics[$topic]->names];
+    $points = [
+        agreedLine('price', $topics['website'], agreedMoney(5000), more: $label('website')),
+        agreedLine('live', $topics['live'], ['date' => '2027-01-14'], more: $label('live')),
+        agreedLine('logo', $topics['logo'], ['date' => '2027-01-15'], more: ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => 'Pays for the logo', 'ar' => 'يدفع ثمن الشعار', 'ur' => 'لوگو کی رقم دیں گے'], ...$label('logo')]),
+    ];
+    $door = agreedDoor($file);
+    $body = ['title' => $title, 'call' => ['day' => '2027-01-05', 'time' => '15:00', 'zone' => 'Asia/Riyadh'], 'people' => $names, 'points' => $points];
+    test()->travelTo(packTime('2027-01-05 15:31'));
+    $summary = $door->addPage($body, 'me', ['them'], Kind::Confirm, $calls['second']->id);
+    $door->press($summary, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    test()->travelTo(packTime('2027-01-05 15:36'));
+    $door->press($summary, fn (Page $page, int $at) => $page->ask('them', $page->fingerprint(), [['id' => 'c1', 'line' => 'live', 'kind' => 'change', 'why' => 'want', 'value' => ['date' => '2027-01-18']]], 'James', Str::random(12), $at));
+    test()->travelTo(packTime('2027-01-05 15:40'));
+    $door->press($summary, fn (Page $page, int $at) => $page->reply(['c1' => 'accept'], $page->standing(), $at));
+
+    test()->travelTo(packTime('2027-01-05 16:10'));
+    $agreement = $door->addPage([...$body, 'points' => $door->page($summary)->agreedBody()['points']], 'me', ['them'], Kind::Agreement, $calls['second']->id);
+    $door->press($agreement, fn (Page $page, int $at) => [$page->sign('me', $page->fingerprint(), 'Khalid', Str::random(12), $at, codeOk: true), $page->send($page->fingerprint(), $at)]);
+    test()->travelTo(packTime('2027-01-05 16:22'));
+    agreedAnswer($file, $agreement, 'yes', Kind::Agreement);
+    test()->travelTo(packTime('2027-01-12 11:00'));
+    $later = packSaid($calls['third'], $topics['website'], 60_000, 'Can we say four thousand five hundred?', ['status' => 'offered', 'said_by' => 'them', 'verdict' => 'right', 'confirmed_at' => now(), 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'riyal']]);
+
+    return compact('person', 'file', 'topics', 'calls', 'summary', 'agreement', 'later');
 }
