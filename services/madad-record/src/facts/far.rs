@@ -128,7 +128,8 @@ pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option
     }
     let has_money = |old: &Fact| fact.unit.is_some() || old.unit.is_some();
     let mine = words_beside(&line, fact);
-    let (mut digits_of, mut word_of): (Option<(f64, usize, &Fact)>, Option<(usize, f64, usize, &Fact)>) = (None, None);
+    let mut digits_of: Option<(f64, usize, &Fact)> = None;
+    let mut word_of: Option<(usize, f64, usize, &Fact)> = None;
     for (n, old_line) in before.iter().enumerate() {
         // The last number of a line is the last one that was said.
         for old in old_line.facts.iter().rev() {
