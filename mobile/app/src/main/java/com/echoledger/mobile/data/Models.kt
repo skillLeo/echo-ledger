@@ -1549,7 +1549,9 @@ data class ActivityItemDto(
      */
     @Serializable(with = LenientActor::class) val actor: ActorDto? = null,
     /** Since 2.0.0-cc, on `request_received` items: the submission it is about (null on every other kind). */
-    @SerialName("request_submission_id") val requestSubmissionId: String? = null
+    @SerialName("request_submission_id") val requestSubmissionId: String? = null,
+    /** On `agreement_answered` and `page_waits` items: the page after a call that was answered, or that waits. */
+    @SerialName("agreement_id") val agreementId: String? = null
 )
 
 /** The person an Activity item is about (contract 2.0.0-aa), as the API shows people (2.0.0-l and 2.0.0-r §6). */

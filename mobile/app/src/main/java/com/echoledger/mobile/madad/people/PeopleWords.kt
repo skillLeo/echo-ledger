@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.madad.CallTexts
 import com.echoledger.mobile.madad.ValueText
+import com.echoledger.mobile.madad.after.AfterArabic
 import com.echoledger.mobile.madad.drawnRow
 import com.echoledger.mobile.madad.own
 import com.echoledger.mobile.madad.shortPartsWhole
@@ -46,7 +47,7 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     val rtl: Boolean = arabic || language == "ur"
 
     fun of(@StringRes line: Int, vararg fill: String): String =
-        if (arabic) PeopleArabic.LINES.getValue(line).format(*fill) else res.getString(line, *fill)
+        if (arabic) (PeopleArabic.LINES[line] ?: AfterArabic.LINES.getValue(line)).format(*fill) else res.getString(line, *fill)
 
     /** [written]: how the number itself is written, "1,200". */
     fun count(@PluralsRes line: Int, n: Int, written: String = "$n"): String {

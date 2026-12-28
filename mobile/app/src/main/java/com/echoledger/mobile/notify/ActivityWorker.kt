@@ -49,6 +49,8 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 it.missedRecordingId !in mine
         }
         val texts = Activity.notificationText(shown)
+        // The answer to a page after a call opens in the app while the switch is on (md_page).
+        val pages = com.echoledger.mobile.madad.after.WhatNow.isOn(graph.settings.current())
         if (texts.size == 1 && shown.size > 1) {
             val kind = summaryKind(shown.map { NotifyCategory.forActivity(it.kind) }) { Notifications.allows(applicationContext, it) }
             Notifications.activity(applicationContext, "activity-summary", texts[0].first, texts[0].second, null, category = kind)
@@ -63,6 +65,7 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     category = NotifyCategory.forActivity(item.kind),
                     // A storage alert opens Settings › Storage (STO-C).
                     opens = com.echoledger.mobile.MainActivity.OPEN_STORAGE.takeIf { item.kind == STORAGE_ALERT }
+                        ?: item.agreementId?.takeIf { pages }?.let { com.echoledger.mobile.MainActivity.OPEN_PAGE_ANSWER_PREFIX + it }
                 )
             }
         }

@@ -15,14 +15,14 @@ use App\Services\Madad\Sending\SendWords;
  */
 final class PhoneWords
 {
-    private const CHECK = ['now', 'sign', 'soon', 'confirm', 'copy', 'copy_text', 'keep', 'making', 'leave', 'making_1', 'making_2', 'making_3', 'whose', 'whose_text', 'my_voice', 'start', 'again', 'not_made', 'check', 'has_question', 'change',
+    private const CHECK = ['now', 'yes', 'sign', 'soon', 'confirm', 'copy', 'copy_text', 'keep', 'making', 'leave', 'making_1', 'making_2', 'making_3', 'whose', 'whose_text', 'my_voice', 'start', 'again', 'not_made', 'check', 'has_question', 'change',
         'another_day', 'put_back', 'you_left', 'leave_out', 'edit', 'why', 'why_said', 'why_want', 'why_text', 'words', 'words_two', 'amount', 'unit', 'percent', 'date', 'time', 'who', 'me', 'save', 'cancel', 'back', 'was_said',
         'ask_person', 'ask_person_text', 'name', 'take_name', 'all_from_calls', 'sent', 'see_send', 'close'];
 
     private const SEND = ['lock', 'open_whatsapp', 'note_whatsapp', 'share', 'message', 'means', 'press_question', 'press_text', 'press_yes', 'press_no', 'remind_question', 'remind_text', 'again', 'late', 'over', 'ended'];
 
     private const ANSWER = ['before', 'after', 'your_offer', 'one_is_enough', 'your_answer', 'fair', 'fair_text', 'fair_means', 'yours', 'yours_text', 'sees_new', 'at_once', 'tell', 'tell_text', 'way_close', 'way_close_text', 'way_call', 'way_call_do',
-        'take_back', 'take_back_text', 'take_back_do', 'also_says', 'listen', 'sure', 'done', 'locked', 'fair_leaves'];
+        'take_back', 'take_back_text', 'take_back_do', 'also_says', 'listen', 'sure', 'done', 'locked', 'fair_leaves', 'take_line', 'way_call_text'];
 
     /** @return array<string, string> for "What now?", "Check" and "Send" */
     public static function ofCall(string $language): array

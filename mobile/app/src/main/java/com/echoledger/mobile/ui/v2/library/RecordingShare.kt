@@ -289,7 +289,9 @@ fun RecordingShareSheet(
     transcriptId: String?,
     hasAudio: Boolean,
     view: String?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** The page after a call (md_page): a summary that the other person says yes to. Null: there is no such line. */
+    onSummary: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -327,6 +329,9 @@ fun RecordingShareSheet(
     fun idle(action: () -> Unit): () -> Unit = { if (working == null) action() else waitNote() }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_share)) {
         suspend fun transcriptText(): String? = transcriptId?.let { vm.export(it, "txt", view)?.readText() }
+        if (onSummary != null && transcriptId != null) {
+            MenuRow(EchoIcons.Check, stringResource(R.string.md_af_send_summary), idle(onSummary), enabled = working == null)
+        }
         ShareLines(
             whatsApp = transcriptId != null,
             business = target == WhatsAppShare.BUSINESS,

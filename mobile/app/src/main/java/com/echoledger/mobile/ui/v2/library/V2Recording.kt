@@ -143,7 +143,9 @@ fun V2RecordingScreen(
     /** No audio's Run capture test. */
     onCaptureTest: () -> Unit = {},
     /** Opens a Settings page by its id ("Check your key" opens the Transcription key page). */
-    onOpenSettings: (String) -> Unit = {}
+    onOpenSettings: (String) -> Unit = {},
+    /** Share's "Send a summary" (md_page); null while the switch is off. */
+    onSummary: (() -> Unit)? = null
 ) {
     val text = v2Text
     val page = rememberRecordingPage(vm, item, startAtMs)
@@ -189,7 +191,19 @@ fun V2RecordingScreen(
             )
             return@CompositionLocalProvider
         }
-        V2RecordingPage(vm, page, text, { viewing = it }, onBack, modifier, backToSource, onCaptureTest, onOpenSettings, startOnAsk)
+        V2RecordingPage(
+            vm,
+            page,
+            text,
+            { viewing = it },
+            onBack,
+            modifier,
+            backToSource,
+            onCaptureTest,
+            onOpenSettings,
+            startOnAsk,
+            onSummary
+        )
     }
 }
 
@@ -207,7 +221,8 @@ private fun V2RecordingPage(
     backToSource: Pair<String, () -> Unit>?,
     onCaptureTest: () -> Unit,
     onOpenSettings: (String) -> Unit,
-    startOnAsk: Boolean
+    startOnAsk: Boolean,
+    onSummary: (() -> Unit)?
 ) {
     val context = LocalContext.current
     val toasts = LocalEchoToasts.current
@@ -367,7 +382,8 @@ private fun V2RecordingPage(
             transcriptId = page.exportId,
             hasAudio = hasAudio,
             view = page.viewKey,
-            onDismiss = { sheet = null }
+            onDismiss = { sheet = null },
+            onSummary = onSummary
         )
 
         RecordingSheet.Rename -> RenameSheet(page.shownTitle.orEmpty(), onRename = { title ->

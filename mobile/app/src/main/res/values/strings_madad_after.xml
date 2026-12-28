@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page after a call on the phone (behind md_page, madad/after/). Nearly all of its words come from the server with the page;
+     these few are said without it. values/ is English, values-ur/ Urdu, and the Arabic lines stand in madad/after/AfterArabic.kt:
+     keep the keys the same. The notice is read on lock screens: never a name, a price or a day in it. -->
+<resources>
+    <string name="md_af_now">What now?</string>
+    <string name="md_af_now_text">Your recording is ready. Send a summary, or keep it for yourself.</string>
+    <string name="md_af_send_summary">Send a summary</string>
+    <string name="md_af_hear">Hear it at %1$s</string>
+    <string name="md_af_offline">There is no connection right now. Please try again.</string>
+    <string name="md_af_nothing_opened">No app could open this, so nothing was sent.</string>
+    <string name="md_af_not_here">This page does not open here</string>
+    <string name="md_af_not_here_about">It was deleted, or it is an agreement to sign. Those open in the browser.</string>
+    <string name="md_af_no_project_about">The recording is in no project, or it was deleted.</string>
+</resources>

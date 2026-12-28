@@ -132,7 +132,9 @@ class ActivityActions(
     /** A storage alert (STO-C) opens Settings › Storage. */
     val onOpenStorage: () -> Unit = {},
     /** Something sent through a request link (`request_received`, 2.0.0-cc) opens its submission. */
-    val onOpenSubmission: (String) -> Unit = {}
+    val onOpenSubmission: (String) -> Unit = {},
+    /** The page after a call that was answered or that waits (md_page); null while the switch is off. */
+    val onOpenPage: ((String) -> Unit)? = null
 )
 
 /**
@@ -294,6 +296,7 @@ fun V2ActivityContent(
         when {
             item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT -> actions.onOpenStorage()
             submission != null -> actions.onOpenSubmission(submission)
+            item.agreementId != null && actions.onOpenPage != null -> actions.onOpenPage.invoke(item.agreementId)
             else -> item.sessionId?.let(actions.onOpenRecording)
         }
     }
@@ -308,7 +311,8 @@ fun V2ActivityContent(
     val press = rememberRowPress()
     var rowMenuAt by remember { mutableStateOf<Pair<com.echoledger.mobile.data.ActivityItemDto, IntOffset>?>(null) }
     fun menuOf(item: com.echoledger.mobile.data.ActivityItemDto) = ActivityRowMenu(
-        open = item.sessionId != null || item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT,
+        open = item.sessionId != null || item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT ||
+            (item.agreementId != null && actions.onOpenPage != null),
         markRead = !item.read && item.id !in seenMarked,
         retry = item.kind == "upload_failed" && !item.resolved
     )

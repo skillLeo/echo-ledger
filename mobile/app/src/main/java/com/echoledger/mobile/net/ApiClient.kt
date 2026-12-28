@@ -1575,6 +1575,23 @@ class ApiClient(
         }
     }
 
+    // ---- The page after a call (behind md_page, docs/MADAD_API.md, AG-13) -----------------------------------------
+
+    /** A page of `/api/madad/…` in the app's [language]; with a [press] it is sent, once. */
+    suspend fun <T> pageAfterCall(path: List<String>, language: String, answer: KSerializer<T>, press: JsonObject? = null): T {
+        val request = request("madad/${path.joinToString("/", transform = ::segment)}?lang=${segment(language)}")
+        return call((if (press == null) request.get() else request.post(sentOnce(press))).build(), answer)!!
+    }
+
+    /** `GET /api/madad/pages/{page}/file/pdf`: the page on paper, into [dir]. */
+    suspend fun pageAfterCallPdf(page: String, language: String, dir: File): File = withContext(Dispatchers.IO) {
+        val paper = request("madad/pages/${segment(page)}/file/pdf?lang=${segment(language)}").get().build()
+        http.newCall(paper).execute().use { resp ->
+            if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+            saveBody(resp, dir, ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: "page.pdf")
+        }
+    }
+
     // ---- Client workspaces (since 1.4) -------------------------------------------------------------------------
 
     /** `GET /api/clients/{id}/workspace`: brief, memory, call notes, files and the AI budget. */
