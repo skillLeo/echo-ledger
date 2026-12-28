@@ -30,6 +30,9 @@ final class AiSteps
     /** They are read while they are written: the time limit is that of the first words. */
     public const FIRST_WORDS = ['sentence', 'short_reply'];
 
+    /** The look for problems at each line. */
+    private const LOOK = 'first_look';
+
     /** Their model has a fast way: the answer comes sooner and costs twice as much. Off until somebody switches it on. */
     public const FAST = ['sentence'];
 
@@ -139,7 +142,7 @@ final class AiSteps
     /**
      * What the relay may ask now, by kind. What is not named is off.
      *
-     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, fast?: true}>
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, keeps_cents?: int, fast?: true}>
      */
     public function give(): array
     {
@@ -151,6 +154,11 @@ final class AiSteps
             if ($this->missing($id) === []) {
                 $give[$id] = $this->asked((array) $this->row($id));
             }
+        }
+        if (isset($give[self::LOOK]) && ($own = (int) config('madad.MA-04d.look_cents')) > 0) {
+            // Only on a server for our own trial: the look has money of its own in the ticket, and so much of it is for the rest.
+            $kept = $this->isOn('after_call') ? (int) config('madad.MA-04d.after_call_cents') : 0;
+            $give[self::LOOK]['keeps_cents'] = max(0, (int) config('madad.MA-04d.ticket_cents') - $own - $kept);
         }
 
         return [...$give, ...$this->everyLine()];

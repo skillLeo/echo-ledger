@@ -92,6 +92,8 @@ return (static function (): Application {
             return $request->withUri($uri->withScheme('http')->withHost('127.0.0.1')->withPort($port));
         });
         if (getenv('MADAD_STANDS') === '1') {
+            // The made-up person of this machine has no end of a month: what a trial may cost in all, the way out counts (way-out.mjs).
+            config(['madad.MA-04d.month_cents_all.pro' => 100_000]);
             // The app opens its live words where the server says. Its key is a made-up one, so only the way out can use it.
             Event::listen(static function (RequestHandled $handled): void {
                 $body = $handled->response->getContent();
