@@ -31,6 +31,9 @@ final class ScopeGate
     /** "You don't pay anything for it" has so many words at the most. */
     private const NOTHING = 7;
 
+    /** More words for a gift than this in one line are no talk. */
+    private const CROWDED = 60;
+
     /** So many letters beside a "not" that tears a phrase apart are enough to find it. */
     private const TORN = 200;
 
@@ -260,21 +263,35 @@ final class ScopeGate
         return $thing !== null && $thing[0] < $words->from;
     }
 
-    /**
-     * "The delivery is extra", «التوصيل عليه رسوم»: the line gives the topic a price of its own, by its name.
-     *
-     * @param  list<string>  $topicWords
-     */
-    public static function hasOwnPrice(Line $line, array $topicWords, int $from = 0): bool
+    /** @return list<array{0: int, 1: int}> where the line says of anything that it is free or in the price */
+    public static function given(Line $line): array
     {
-        $priced = $line->once('own prices', static fn (): array => self::places(array_filter(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8'))), static fn (array $words): bool => $words[0] === 'own_price')));
+        return self::isCrowded($line) ? [] : $line->once('given', static fn (): array => self::places(array_filter(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8'))), static fn (array $words): bool => $words[0] === 'included' && in_array($words[3], self::GIFTS, true))));
+    }
 
-        return array_any($priced, static function (array $words) use ($line, $topicWords, $from): bool {
-            $here = new Span($line, ...$words);
-            $said = $words[0] >= $from && self::isNamedIn($here, $topicWords) === true ? self::find($here, $topicWords, answered: true) : null;
+    /**
+     * Where the line says of anything that it costs extra: "it's extra", «إضافي», and «نہیں جی ڈلیوری الگ ہے», whose "no" is an answer. "If it is
+     * far, it is extra" is another matter.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function ownPrices(Line $line): array
+    {
+        return self::isCrowded($line) ? [] : $line->once('own prices', static fn (): array => self::places(array_filter(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8'))), static function (array $words) use ($line): bool {
+            $here = new Span($line, $words[1], $words[2]);
+            $clause = $here->clause();
+            $answers = array_column(Answers::no($line->text, $line->lang()), 0);
+            $isAnswer = static fn (array $not): bool => $not[0] === Nearby::firstWord($clause) && in_array($not[0], $answers, true) && Nearby::words($line, $not[1], $here->from) > 0;
+            $isAnswered = static fn (): bool => $words[0] === null && $words[3] === 'own_price' && array_all(Nearby::nots($clause), $isAnswer);
 
-            return $said instanceof Value && $said->value === 'own_price';
-        });
+            return ($words[0] === 'own_price' || $isAnswered()) && ! Nearby::stands('condition', $here, 'sentence');
+        })));
+    }
+
+    /** A line that names gifts so often is no talk: nobody can tell what is meant, and reading it takes long. */
+    public static function isCrowded(Line $line): bool
+    {
+        return $line->once('crowded', static fn (): bool => array_sum(array_map(static fn (string $list): int => count(Words::spans($list, $line->text, $line->lang())), self::GIFTS)) > self::CROWDED);
     }
 
     /**

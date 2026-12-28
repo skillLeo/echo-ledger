@@ -88,6 +88,8 @@ it('hears a "not" of a very long line behind a gift, and does not take long for 
     'in English' => ['the delivery is free', 'that is not included, and the shop, ', 'delivery', 'en'],
     'in Arabic' => ['التوصيل مجاني', 'مو مجاني. ', 'التوصيل', 'ar'],
     'in Urdu' => ['ڈلیوری مفت ہے', 'مفت نہیں ہے۔ ', 'ڈلیوری', 'ur'],
+    'hundreds of gifts and a "no", in English' => ['the delivery is free', 'free but no ', 'delivery', 'en'],
+    'hundreds of gifts and a "no", in Arabic' => ['التوصيل مجاني', 'مجاني لا ', 'التوصيل', 'ar'],
 ]);
 
 it('looks for a "not" in a long call with many gifts once for each line', function () {
