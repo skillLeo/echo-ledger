@@ -185,7 +185,8 @@ spoken there. The same holds for a call that is set to English while its caption
 or somebody switched them off: it could go on in Urdu unnoticed, so it has no checks until translated captions hear it again. The
 window then says that there is no translation and there are no checks in this call yet. Nothing closed is ever given.
 
-Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
+Then the same seven switches, and `md_every_line` as the eighth when a model translates the lines (below): first a list of a few accounts
+for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.
 
 **Who translates the lines of customers** (decided on 28 December 2026): Claude Sonnet every line from Arabic and from Urdu, GPT-6 Luna
@@ -199,8 +200,11 @@ MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-lu
 
 1. The privacy page names OpenAI and Anthropic for the lines of a call, and `privacy_page` of `gpt-6-luna` (`MX-59` in
    `web/config/madad.php`) is `true` in the same release.
-2. The relay is a build that translates every line for customers. Today only the build of the owner's trial does
-   (`TRANSLATES_EVERY_LINE` in `services/assist-relay/src/hearing/every_line.rs`), and that one gets no ticket from the live website.
+2. The switch `md_every_line` (Admin › Interface flags) is on for these people. It is off for everybody by itself and goes by the person. The
+   relay has no switch of its own for it: every build translates the lines of a call whose ticket has the right `every_line`. So turn it on last,
+   when all the rest here is true. **No phone gets that right, also not the phone of somebody who has the switch:** its app cannot say yet that a
+   translation has changed, nor that a simpler translator goes on. Its calls keep the translation of Soniox until the phone has both
+   (`EveryLine::isShownOn` in `web/app/Services/Madad`).
 3. Both companies have their key in Keys for calls, and both models are on in Admin › Engines for calls.
 4. The money of the translator is its own, beside the 150 US cents of the call (decided on 28 December 2026): `MADAD_TRANSLATES_CENTS` is 60 when it
    is not set, for a whole call, and `MADAD_TRANSLATES_CENTS_AR_UR` is 120, for a call between Arabic and Urdu, where both sides go to Sonnet. An
