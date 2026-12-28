@@ -8,7 +8,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** The answer of `POST /api/madad/projects/{project}/names` (docs/MADAD_API.md, MX-44): the name as the list has it, and whether a call that runs reads that list. */
+/**
+ * The answer of `POST /api/madad/projects/{project}/names` (docs/MADAD_API.md, MX-44): the name as the list has it, and whether a
+ * call that runs reads that list.
+ */
 @Serializable
 data class AddedName(val name: String, @SerialName("in_call") val inCall: Boolean = false)
 
