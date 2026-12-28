@@ -539,9 +539,15 @@ fn end_within(threads: impl IntoIterator<Item = JoinHandle<()>>, within: Duratio
         if thread.is_finished() {
             let _ = thread.join();
         } else {
-            eprintln!("[echoledger] capture: a device did not close within {} ms; the recording is finished without it", within.as_millis());
+            eprintln!("{}", left_behind(&thread, within));
         }
     }
+}
+
+/// What the log says of a thread that did not end in time.
+fn left_behind(thread: &JoinHandle<()>, within: Duration) -> String {
+    let name = thread.thread().name().unwrap_or("a thread");
+    format!("[echoledger] capture: {name} did not end within {} ms; the recording is finished without it", within.as_millis())
 }
 
 /// The time of a pretend computer, for the tests: how fast the one is that runs them changes nothing. It stands still while something
@@ -1214,6 +1220,17 @@ pub mod tests {
         };
         assert_eq!(stop(include_str!("platform/macos.rs"), "impl CaptureBackend for MacBackend {"), ["self.stop.store(true, Ordering::SeqCst);", "ends_within(self.watcher.take(), CLOSES_WITHIN);"]);
         assert_eq!(stop(include_str!("platform/windows.rs"), "impl CaptureBackend for "), ["self.stop.store(true, Ordering::SeqCst);", "ends_within(self.threads.drain(..), CLOSES_WITHIN);", "self.way.close();"]);
+    }
+
+    #[test]
+    fn the_log_says_what_was_left_behind_and_calls_nothing_else_a_device() {
+        let named = |name: &str| std::thread::Builder::new().name(name.into()).spawn(|| {}).unwrap();
+        for name in ["el-screens", "el-audio-devices", "el-audio-mic"] {
+            assert_eq!(left_behind(&named(name), CLOSES_WITHIN), format!("[echoledger] capture: {name} did not end within 1500 ms; the recording is finished without it"));
+        }
+        assert!(left_behind(&std::thread::spawn(|| {}), CLOSES_WITHIN).contains("capture: a thread did not end"));
+        // The names they really have.
+        assert!(include_str!("../screens/mod.rs").contains(".name(\"el-screens\".into())") && include_str!("platform/macos.rs").contains(".name(\"el-audio-devices\".into())"));
     }
 
     #[test]

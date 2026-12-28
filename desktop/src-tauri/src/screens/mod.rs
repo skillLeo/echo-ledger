@@ -845,7 +845,10 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         {
             match encode::encode_kept(&frame.bgra, frame.width, frame.height, frame.stride) {
                 // Its recording may be sent or deleted already: nothing is added to it any more.
-                Ok(_) if wake.is_left() => break,
+                Ok(_) if wake.is_left() => {
+                    eprintln!("[echoledger] a screen was ready only after the end of its recording; it is not kept");
+                    break;
+                }
                 Ok(encoded) if encoded.webp.len() <= encode::MAX_BYTES => {
                     let added = store.add(recording, key, &encoded.webp, at_ms, encoded.width, encoded.height, trigger.as_str(), Utc::now());
                     if let Ok(stored) = added.as_ref()
@@ -865,11 +868,18 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
                             if let Err(e) = store.mark_repeat(recording, &stored.file, repeat_of.as_deref().unwrap_or_default()) {
                                 eprintln!("[echoledger] marking a repeated screen: {e}");
                             }
+                            if wake.is_left() {
+                                break;
+                            }
                             if trigger == detect::Trigger::Manual {
                                 let _ = app.emit(CAPTURED_EVENT, serde_json::json!({ "count": live.count.load(Ordering::SeqCst) }));
                             }
                         }
                         Ok(stored) => {
+                            // Stored for its own recording; the count and the pill are the next one's already.
+                            if wake.is_left() {
+                                break;
+                            }
                             base = print.map(|print| (print, stored.file));
                             let count = live.count.fetch_add(1, Ordering::SeqCst) + 1;
                             // "Capture screen now" kept it: the pill flashes to confirm.
@@ -889,6 +899,9 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
                     missed(app, trigger);
                 }
             }
+        }
+        if wake.is_left() {
+            break;
         }
         show(Some(ScreensPill { on: held.is_none(), reason: held, count: live.count.load(Ordering::SeqCst) }));
     }
@@ -1309,10 +1322,11 @@ mod tests {
         let code = include_str!("mod.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
         assert!(code.contains("spawn_blocking(move || running.end(&live, ENDS_WITHIN)).await;") && !code.contains(".join()"));
         assert_eq!(ENDS_WITHIN, Duration::from_secs(3), "the person pressed Stop and is still heard");
-        // Left behind, it keeps no screen of a recording that may be sent or deleted already, and the pill is the next one's.
+        // Left behind, it keeps no screen of a recording that may be sent or deleted already, and the pill, its count and its flash
+        // are the next one's, also when its last screen was just being stored.
         let body = &code[code.find("fn capture_loop(").unwrap()..];
         let mut at = 0;
-        for next in ["sampler.tick_asked(", "if wake.is_left() {\n            break;\n        }", "show(None);\n                continue;", "encode::encode_kept(", "Ok(_) if wake.is_left() => break,", "store.add(", "drop(sampler);", "if !wake.is_left() {\n        show(None);\n    }"] {
+        for next in ["sampler.tick_asked(", "if wake.is_left() {\n            break;\n        }", "show(None);\n                continue;", "encode::encode_kept(", "Ok(_) if wake.is_left() => {\n                    eprintln!(\"[echoledger] a screen was ready only after the end of its recording; it is not kept\");\n                    break;", "store.add(", "store.mark_repeat(", "if wake.is_left() {\n                                break;", "app.emit(CAPTURED_EVENT", "if wake.is_left() {\n                                break;", "live.count.fetch_add(", "app.emit(CAPTURED_EVENT", "if wake.is_left() {\n            break;\n        }\n        show(Some(", "drop(sampler);", "if !wake.is_left() {\n        show(None);\n    }"] {
             at += body[at..].find(next).unwrap_or_else(|| panic!("{next}")) + next.len();
         }
     }
