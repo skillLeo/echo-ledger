@@ -7,6 +7,9 @@ namespace App\Services\Usage;
 use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\ErrorType;
 use App\Exceptions\ApiError;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\Alarms;
+use App\Services\Health\ErrorAlerts;
 use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -132,6 +135,7 @@ final class AiRest
     /** The question asked at [$asked] got an answer: the account works again, unless one asked later was refused. */
     public static function answered(int $asked): void
     {
+        ErrorAlerts::companyWorks('anthropic', intdiv($asked, 1000));
         $state = self::open();
         if ($state !== null && $state['last_at'] < $asked) {
             self::forget();
@@ -143,6 +147,9 @@ final class AiRest
     {
         $kind = self::kind($e);
         if ($kind === null) {
+            if (($problem = self::problem($e)) !== null) {
+                ErrorAlerts::company('anthropic', $problem);
+            }
             Cache::forget(self::TRYING);
 
             return false;
@@ -160,6 +167,7 @@ final class AiRest
         Cache::put(self::PAUSED, true, self::PAUSE_SECONDS);
         Cache::forever(self::STATE, ['kind' => $kind, 'since' => self::open()['since'] ?? $now, 'last_at' => $now]);
         Cache::forget(self::TRYING);
+        ErrorAlerts::company('anthropic', $kind === self::NO_CREDIT ? AlarmKind::NoCredit : AlarmKind::SpendLimit);
     }
 
     /**
@@ -181,10 +189,25 @@ final class AiRest
         };
     }
 
+    /** What [$e] says is wrong with our account for the owner's mail (ErrorAlerts), a key that is not accepted too; null for anything else. */
+    public static function problem(Throwable $e): ?AlarmKind
+    {
+        $kind = $e instanceof AiResting ? (self::open()['kind'] ?? null) : self::kind($e);
+
+        return match (true) {
+            $kind !== null => $kind === self::NO_CREDIT ? AlarmKind::NoCredit : AlarmKind::SpendLimit,
+            $e instanceof APIStatusException && (in_array($e->status, [401, 403], true) || in_array($e->type, [ErrorType::AUTHENTICATION_ERROR, ErrorType::PERMISSION_ERROR], true)) => AlarmKind::BadKey,
+            default => null,
+        };
+    }
+
     private static function forget(): void
     {
         foreach ([self::STATE, self::PAUSED, self::TRYING] as $key) {
             Cache::forget($key);
+        }
+        foreach ([AlarmKind::NoCredit, AlarmKind::SpendLimit] as $kind) {
+            ErrorAlerts::over(Alarms::companyKey('anthropic', $kind), now: false);
         }
     }
 

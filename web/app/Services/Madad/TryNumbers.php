@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad;
 
+use App\Services\Workspaces\TestWorkspaces;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use stdClass;
@@ -18,11 +19,11 @@ final class TryNumbers
     /** The answer was that a call would show nothing: no check spoke. */
     public const NO_CHECK = 0;
 
-    /** Of one person the same word about the same check counts once a day, however often they press. */
+    /** Of one person the same word about the same check counts once a day, however often they press; our own test account's never. */
     public static function count(int $userId, int $check, bool $good): void
     {
         $mark = hash_hmac('sha256', "madad-try|{$userId}|{$check}|".($good ? 'good' : 'wrong'), (string) config('app.key'));
-        if (! Cache::add('madad-try:'.$mark, true, now()->addDay())) {
+        if (TestWorkspaces::isPerson($userId) || ! Cache::add('madad-try:'.$mark, true, now()->addDay())) {
             return;
         }
         $row = ['week' => CallNumbers::week(now()), 'check' => $check];

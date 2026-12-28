@@ -81,6 +81,7 @@ beforeEach(function () {
         app(CredentialVault::class)->put($company, 'webhook_secret', STRAY_SECRET);
     }
     app(CredentialVault::class)->put('elevenlabs', 'webhook_id', 'wh_1');
+    elevenLabsHearsCustomers();
     $this->deletes = [];
     Http::fake(function (HttpRequest $request) {
         if ($request->method() !== 'DELETE') {

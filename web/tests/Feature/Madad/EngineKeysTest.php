@@ -26,6 +26,7 @@ const CALL_COMPANIES = ['soniox', 'groq', 'elevenlabs', 'assemblyai', 'gemini', 
 
 beforeEach(function () {
     config(['madad.MA-04d.engines_not_allowed' => []]);
+    elevenLabsHearsCustomers(lists: false);
     Http::preventStrayRequests();
 });
 

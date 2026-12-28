@@ -19,6 +19,7 @@ require_once __DIR__.'/../../Support/vendor_names.php';
  */
 
 beforeEach(function (): void {
+    premiumEngineOn();
     config(['echoledger.country_header' => 'CF-IPCountry']);
     Plan::query()->where('key', 'free')->update(['monthly_minutes' => 120, 'practice_minutes' => 30]);
     Plan::query()->where('key', 'pro')->update(['monthly_minutes' => 600, 'price_pkr' => 2999]);

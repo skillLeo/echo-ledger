@@ -10,6 +10,7 @@ use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\ChangeSwitch;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
@@ -76,7 +77,7 @@ final class PrepKeyTerms
     {
         $scan = $this->scan($prep);
 
-        return self::cap([...$scan['names'], ...$scan['terms']]);
+        return self::cap([...$scan['names'], ...$scan['terms']], $prep->workspace_id);
     }
 
     /**
@@ -85,16 +86,19 @@ final class PrepKeyTerms
      * prep's own. [$scan] is the prep's scan when the caller has it already (one per request).
      *
      * @param  array{names: list<string>, terms: list<string>}|null  $scan
+     * @param  int|null  $workspaceId  the call's workspace, for a call without a prep and a project
      * @return list<string>
      */
-    public function merged(?AssistPrep $prep, ?Client $client, ?array $scan = null): array
+    public function merged(?AssistPrep $prep, ?Client $client, ?array $scan = null, ?int $workspaceId = null): array
     {
         // The prep's own project, when it uses it; only one of the person's own in its workspace.
         $client ??= $prep?->client_id !== null && $prep->use_project !== false
             ? Client::query()->withoutGlobalScopes()->where('workspace_id', $prep->workspace_id)->where('user_id', $prep->user_id)->find($prep->client_id) : null;
         $scan ??= $prep !== null ? $this->scan($prep) : ['names' => [], 'terms' => []];
 
-        return self::cap([...$scan['names'], ...$this->stt->keytermsFor($client), ...$scan['terms']]);
+        $workspaceId ??= $client->workspace_id ?? $prep?->workspace_id;
+
+        return self::cap([...$scan['names'], ...$this->stt->keytermsFor($client, workspaceId: $workspaceId), ...$scan['terms']], $workspaceId);
     }
 
     /**
@@ -167,7 +171,7 @@ final class PrepKeyTerms
         }
         $recording = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->find($session->capture_session_id);
         $client = $recording?->client_id !== null ? Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->find($recording->client_id) : null;
-        $keyterms = $this->merged(self::prepOf($session), $client, $scan);
+        $keyterms = $this->merged(self::prepOf($session), $client, $scan, $session->workspace_id);
         $language = LanguageChoice::normalize($recording?->language) ?? LanguageChoice::normalize($this->settings->get('default_language'));
         $driver = app(AssemblyAiDriver::class);
         $model = $driver->streamingModelFor($language);
@@ -182,7 +186,7 @@ final class PrepKeyTerms
         return ['keyterms' => $keyterms, 'assemblyai' => [
             'update' => ['type' => 'UpdateConfiguration', 'keyterms_prompt' => KeytermPolicy::forProvider($keyterms, $caps, true),
                 'min_turn_silence' => $silences[$model]['update'] ?? (int) $driver->turnSettings($model, true)['min_turn_silence']],
-            'restore' => ['type' => 'UpdateConfiguration', 'keyterms_prompt' => KeytermPolicy::forProvider($this->stt->keytermsFor($client), $caps, true),
+            'restore' => ['type' => 'UpdateConfiguration', 'keyterms_prompt' => KeytermPolicy::forProvider($this->stt->keytermsFor($client, workspaceId: $session->workspace_id), $caps, true),
                 'min_turn_silence' => $silences[$model]['restore'] ?? (int) $driver->turnSettings($model)['min_turn_silence']],
             'turn_silence' => $silences,
         ]];
@@ -419,9 +423,9 @@ final class PrepKeyTerms
      * @param  list<string>  $terms
      * @return list<string>
      */
-    private static function cap(array $terms): array
+    private static function cap(array $terms, ?int $workspaceId): array
     {
-        $fits = array_filter(KeytermPolicy::toSend($terms), fn (string $t): bool => mb_strlen($t) <= KeytermPolicy::MAX_CHARS
+        $fits = array_filter(KeytermPolicy::toSend($terms, ChangeSwitch::on(ChangeSwitch::RIYALS, $workspaceId)), fn (string $t): bool => mb_strlen($t) <= KeytermPolicy::MAX_CHARS
             && count(explode(' ', $t)) <= KeytermPolicy::MAX_WORDS);
 
         return array_slice(array_values($fits), 0, self::MAX);

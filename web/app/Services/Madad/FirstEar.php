@@ -15,6 +15,8 @@ use App\Models\Device;
 use App\Models\SttGrant;
 use App\Models\UnsavedCall;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
 use App\Services\Madad\Pack\LikelyNames;
 use App\Services\Madad\Pack\PackNames;
 use App\Services\SettingsRepository;
@@ -82,6 +84,9 @@ final class FirstEar
     /** When the app may ask again after a no that has no end of its own. */
     private const TRY_AGAIN_SECONDS = 30;
 
+    /** Why a stream waits when it is our account that has no room, not this person's own number. */
+    private const NO_ROOM = 'as many are open as there is room for';
+
     /** The same when the plan has not this engine: that does not change in the middle of a call. */
     private const PLAN_WAIT_SECONDS = 3600;
 
@@ -131,7 +136,7 @@ final class FirstEar
         }
         // The names of this project, the likeliest first; then the words today's captions know, and the vocabulary of everybody.
         $names = $file === null ? [] : LikelyNames::all($file);
-        $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true));
+        $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true, workspaceId: $workspaceId));
         $places = array_flip($this->takeRoom($device, $call->id, $sides, $longest));
         $held = $this->atTheEngine($places, $call->id, count($sides));
         try {
@@ -275,7 +280,8 @@ final class FirstEar
         $userId = (int) $device->user_id;
         $places = [];
         $wait = null;
-        $done = $this->change(function (array $open) use ($userId, $callId, $sides, $seconds, $starts, &$places, &$wait): array {
+        $noRoom = false;
+        $done = $this->change(function (array $open) use ($userId, $callId, $sides, $seconds, $starts, &$places, &$wait, &$noRoom): array {
             foreach ($starts as $scope => $key) {
                 if (RateLimiter::tooManyAttempts($key, (int) config("madad.MA-06a.starts_per_minute.{$scope}"))) {
                     $wait = max(1, RateLimiter::availableIn($key));
@@ -298,6 +304,7 @@ final class FirstEar
             $full = self::full($running, $userId, $callId, $sides);
             if ($full !== null) {
                 $wait = self::TRY_AGAIN_SECONDS;
+                $noRoom = $full === self::NO_ROOM;
                 Log::notice("Translated streams held back: {$full}", ['open' => count($running), 'streams' => count($sides)]);
 
                 return $open;
@@ -312,6 +319,9 @@ final class FirstEar
 
             return $open;
         });
+        if ($noRoom) {
+            ErrorAlerts::company('soniox', AlarmKind::NoRoom, 'Translated streams held back: '.self::NO_ROOM);
+        }
         if (! $done || $wait !== null) {
             throw self::unavailable($wait ?? StreamingStarts::LOCK_BUSY_RETRY);
         }
@@ -365,7 +375,7 @@ final class FirstEar
             $new += isset($streams[$side]) ? 0 : 1;
         }
 
-        return $new > 0 && count($open) + $new > (int) config('madad.MA-06a.open_streams') ? 'as many are open as there is room for' : null;
+        return $new > 0 && count($open) + $new > (int) config('madad.MA-06a.open_streams') ? self::NO_ROOM : null;
     }
 
     /**

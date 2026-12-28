@@ -15,6 +15,7 @@ use App\Services\MailSettings;
 use App\Services\ProviderCopyEraser;
 use App\Services\Staff\StaffAccess;
 use App\Services\Workspaces\PlanLimits;
+use App\Services\Workspaces\TestWorkspaces;
 use BackedEnum;
 use Filament\Pages\Dashboard as FilamentDashboard;
 use Filament\Schemas\Components\View;
@@ -91,7 +92,7 @@ class Dashboard extends FilamentDashboard
     }
 
     /**
-     * Every workspace with its owner (most are called Personal, so the owner tells them apart): their name, else their
+     * Every workspace of a customer with its owner (most are called Personal, so the owner tells them apart): their name, else their
      * address, the address, and their page under Customers; null while a workspace has no owner.
      *
      * @return list<array{name: string, plan: string, members: int, devices: int, minutes: float, owner: string|null, email: string|null, url: string|null}>
@@ -100,7 +101,7 @@ class Dashboard extends FilamentDashboard
     {
         $limits = app(PlanLimits::class);
 
-        return Workspace::query()->with(['plan', 'members' => fn ($q) => $q->wherePivot('role', WorkspaceRole::Owner->value)])
+        return TestWorkspaces::leaveOut(Workspace::query(), 'workspaces.id')->with(['plan', 'members' => fn ($q) => $q->wherePivot('role', WorkspaceRole::Owner->value)])
             ->withCount('members')->orderBy('name')->limit(200)->get()
             ->map(function (Workspace $w) use ($limits): array {
                 $owner = $w->members->first();

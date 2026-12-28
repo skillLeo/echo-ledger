@@ -7,8 +7,6 @@ use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Dashboard;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Admin\Resources\Customers\CustomerResource;
-use App\Filament\Admin\SttRefusalBanner;
-use App\Mail\SttRefusalMail;
 use App\Models\AuditEvent;
 use App\Models\CaptureSession;
 use App\Models\Device;
@@ -19,6 +17,8 @@ use App\Models\Workspace;
 use App\Services\ActivityFeed;
 use App\Services\AuditLog;
 use App\Services\CredentialVault;
+use App\Services\Health\Alarms;
+use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Drivers\AssemblyAiDriver;
@@ -33,6 +33,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -40,6 +41,8 @@ use Livewire\Livewire;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/../../Support/alarm_mails.php';
 
 uses(ApiClient::class);
 
@@ -289,6 +292,58 @@ describe('the server\'s own token request', function () {
             ->toContain('refused the streaming token request (bad_key, HTTP 401)')
             ->not->toContain('balance is negative')->not->toContain('top up')->not->toContain('API token missing');
     });
+
+    it('makes one mail of a refusal, with the cause that AssemblyAI gave, and says "over" only when it is', function (int $status, string $error, string $broken) {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        User::factory()->create(['email' => 'owner@example.test', 'is_super_admin' => true]);
+        Http::fake(['streaming.assemblyai.com/*' => Http::response(['error' => $error], $status)]);
+        $token = Fx::token(Fx::device());
+        $ask = fn () => $this->api($token)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertStatus(502);
+
+        $ask();
+        foreach (range(1, 4) as $_) {
+            Artisan::call('stt:refusal-alert');
+            Artisan::call('echoledger:alarms');
+            $this->travel(15)->minutes();
+            $ask();
+        }
+
+        expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: '.$broken);
+        expectThreeLines(alarmMails()[0]);
+    })->with([
+        'no credit, said with 400' => [400, 'Your current account balance is negative. Please top up.', 'AssemblyAI takes nothing more from us: the credit is used up.'],
+        'no credit, said with 403' => [403, 'Insufficient funds', 'AssemblyAI takes nothing more from us: the credit is used up.'],
+        'the key' => [401, 'Authentication error, API token missing/invalid', 'AssemblyAI does not accept our key.'],
+        'a no without a reason' => [403, 'Forbidden', 'AssemblyAI does not accept our key.'],
+    ]);
+
+    it('tells of Soniox too when it gives no key for a live stream, and that it is over with the next key', function (int $status, string $broken) {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
+        $refuses = true;
+        Http::fake(['api.soniox.com/*' => function () use (&$refuses, $status) {
+            return $refuses ? Http::response(['message' => 'Account of Ali Khan'], $status) : Http::response(['api_key' => 'temp:k', 'expires_at' => now()->addMinutes(5)->toIso8601String()], 201);
+        }]);
+        $ask = fn () => $this->api(Fx::token(Fx::device()))->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en']);
+
+        $ask()->assertStatus(502);
+        $ask()->assertStatus(502);
+        // Nobody who waits for the translation waits for the mail.
+        expect(alarmMails())->toBe([]);
+        Artisan::call('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: '.$broken)
+            ->and(alarmMails()[0]['lines'][1])->toContain('live translation and the text of some recordings')->and(implode(' ', alarmMails()[0]['lines']))->not->toContain('Ali');
+        expectThreeLines(alarmMails()[0]);
+
+        $refuses = false;
+        $this->travel(11)->minutes();
+        $ask()->assertOk();
+        Artisan::call('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['lines'][1])->toBe('What the customer sees: It works again.');
+    })->with([
+        'no credit' => [402, 'Soniox takes nothing more from us: the credit is used up.'],
+        'the key' => [401, 'Soniox does not accept our key.'],
+    ]);
 
     it('still answers 502 provider_error when the count cannot be written', function () {
         Http::fake(['streaming.assemblyai.com/*' => Http::response(['error' => 'Insufficient funds'], 400)]);
@@ -543,80 +598,110 @@ describe('the admin\'s banner', function () {
 });
 
 describe('the email', function () {
-    it('goes to the super admins at most once a calendar day, and only while new refusals come', function () {
+    it('goes to the super admins one time however many refusals come, and one time when it is over', function () {
         $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
-        Mail::fake();
         $owner = Fx::superAdmin();
         $other = Fx::superAdmin();
         Fx::user(); // not a super admin
-        $run = fn () => Artisan::call('stt:refusal-alert');
+        $run = function (): int {
+            Artisan::call('stt:refusal-alert');
 
-        $run();
-        Mail::assertNothingSent();
+            return count(alarmMails());
+        };
 
+        expect($run())->toBe(0);
         refused(3);
-        $run();
-        Mail::assertSent(SttRefusalMail::class, 2);
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($owner->email) && ! $mail->hasTo($other->email)
-            && $mail->envelope()->subject === config('app.name').': live sessions refused, no AssemblyAI credit');
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($other->email));
+        expect($run())->toBe(2)->and(array_column(alarmMails(), 'to'))->toEqualCanonicalizing([$owner->email, $other->email]);
+        expectThreeLines(alarmMails()[0]);
+        expect(alarmMails()[0]['lines'][0])->toBe('What is broken: AssemblyAI takes nothing more from us: the credit is used up.')
+            ->and(alarmMails()[0]['lines'][2])->toContain('Only you can pay.');
 
-        // More refusals the same day: no second email.
+        // More refusals the same day and the next: still the same problem.
         $this->travel(3)->hours();
         refused(2);
-        $run();
-        Mail::assertSent(SttRefusalMail::class, 2);
-
-        // The next day, with refusals since the email: one more.
+        expect($run())->toBe(2);
         $this->travelTo(Carbon::parse('2026-12-11 10:00:00'));
         refused(1);
-        $run();
-        Mail::assertSent(SttRefusalMail::class, 4);
+        expect($run())->toBe(2);
 
-        // The day after, with nothing new since: none.
-        $this->travelTo(Carbon::parse('2026-12-12 11:00:00'));
-        $run();
-        Mail::assertSent(SttRefusalMail::class, 4);
+        // A day without one says only that it was quiet: nobody has seen that it works.
+        $this->travelTo(Carbon::parse('2026-12-12 13:00:00'));
+        expect($run())->toBe(2);
+        Artisan::call('echoledger:alarms');
+        expect($run())->toBe(4)->and(alarmMails()[2]['subject'])->toContain('Quiet')->and($run())->toBe(4);
+        expectThreeLines(alarmMails()[2]);
     });
 
-    it('counts the day in the console\'s time zone, and shows the times in it', function () {
-        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
-        Mail::fake();
+    it('does not open again for an old refusal what is over, only for a new one', function (string $how) {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        Fx::superAdmin()->forceFill(['email' => 'owner@example.test'])->save();
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(alarmMails())->toHaveCount(1);
+        $this->travel(1)->hours();
+        if ($how === 'closed by hand') {
+            Artisan::call('echoledger:alarms', ['--done' => array_values(app(Alarms::class)->open())[0]['number']]);
+        }
+
+        // The Overview shows the refusal for a day. Every 15 minutes a text comes from AssemblyAI, for 26 hours.
+        foreach (range(1, 26 * 4) as $_) {
+            if ($how === 'a finished text') {
+                ErrorAlerts::companyWorks('assemblyai', now()->getTimestamp());
+            }
+            Artisan::call('echoledger:alarms');
+            Artisan::call('stt:refusal-alert');
+            $this->travel(15)->minutes();
+        }
+        expect(array_map(fn (array $mail): string => explode(' ', $mail['subject'])[3], alarmMails()))->toBe(['Problem', 'Over']);
+
+        // Another kind of refusal is not this one; a new one is.
+        refused(1, 'bad_key');
+        Artisan::call('stt:refusal-alert');
+        expect(alarmMails())->toHaveCount(3)->and(alarmMails()[2]['lines'][0])->toContain('does not accept our key');
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(alarmMails())->toHaveCount(4)->and(alarmMails()[3]['lines'][0])->toContain('the credit is used up');
+    })->with(['a finished text', 'closed by hand']);
+
+    it('keeps the end of one kind when the other goes on', function () {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        Fx::superAdmin()->forceFill(['email' => 'owner@example.test'])->save();
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        Artisan::call('echoledger:alarms', ['--done' => array_values(app(Alarms::class)->open())[0]['number']]);
+        $this->travel(2)->hours();
+        refused(1, 'bad_key');
+        Artisan::call('stt:refusal-alert');
+        Artisan::call('stt:refusal-alert');
+        expect(array_column(array_column(alarmMails(), 'lines'), 0))->toHaveCount(3)->and(alarmMails()[2]['lines'][0])->toContain('does not accept our key');
+    });
+
+    it('is one for no credit and one for the key: two problems', function () {
         Fx::superAdmin();
-
-        // 23:00 in Karachi.
-        $this->travelTo(Carbon::parse('2026-12-10 18:00:00'));
-        refused(1);
+        refused(2);
+        refused(1, 'bad_key', 'phone');
         Artisan::call('stt:refusal-alert');
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->when === ' at Dec 10, 11:00 PM PKT');
-
-        // 00:30 the next day there (still the 10th in UTC), with a new refusal: that day's email.
-        $this->travelTo(Carbon::parse('2026-12-10 19:30:00'));
-        refused(1);
-        Artisan::call('stt:refusal-alert');
-        Mail::assertSent(SttRefusalMail::class, 2);
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->when === ', the first at Dec 10, 11:00 PM and the last at Dec 11, 12:30 AM PKT'
-            && ! str_contains($mail->render(), '+00:00'));
+        expect(array_column(array_column(alarmMails(), 'lines'), 0))->toEqualCanonicalizing([
+            'What is broken: AssemblyAI takes nothing more from us: the credit is used up.', 'What is broken: AssemblyAI does not accept our key.']);
     });
 
     it('goes to no suspended super admin', function () {
-        Mail::fake();
         $active = Fx::superAdmin();
-        $suspended = Fx::superAdmin();
-        $suspended->forceFill(['suspended_at' => now()])->save();
+        Fx::superAdmin()->forceFill(['suspended_at' => now()])->save();
         refused(1);
 
         Artisan::call('stt:refusal-alert');
-        Mail::assertSent(SttRefusalMail::class, 1);
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($active->email));
-        Mail::assertNotSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($suspended->email));
+        expect(array_column(alarmMails(), 'to'))->toBe([$active->email]);
     });
 
-    it('does not count a failed send as the day\'s email: tries again an hour later and says it in the super admins\' Activity meanwhile', function () {
+    it('tries again when it could not be sent, and says it in the super admins\' Activity meanwhile', function () {
         $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
         $admin = Fx::superAdmin();
         $down = true;
-        Event::listen(MessageSending::class, function () use (&$down): void {
+        $tries = 0;
+        Event::listen(MessageSending::class, function () use (&$down, &$tries): void {
+            $tries++;
             if ($down) {
                 throw new TransportException('Connection could not be established with host "smtp.example.test:587"');
             }
@@ -624,25 +709,26 @@ describe('the email', function () {
         refused(2);
 
         Artisan::call('stt:refusal-alert');
-        $refusals = app(SttRefusals::class);
-        expect(sentEmails())->toBe(0)->and(Cache::has($refusals->mailDayKey()))->toBeFalse()->and($refusals->mailedAt())->toBeNull();
+        expect(sentEmails())->toBe(0);
         $item = $admin->notifications()->sole();
         expect(ActivityFeed::kindOf($item))->toBe(ActivityFeed::SERVER_PROBLEM)
             ->and(htmlspecialchars_decode($item->data['title'], ENT_QUOTES))->toBe('Live sessions refused: no AssemblyAI credit')
             ->and(htmlspecialchars_decode($item->data['body'], ENT_QUOTES))->toContain('The email about it could not be sent')
             ->and($item->read_at)->toBeNull();
 
-        // Not again within the hour, even when the mailer is back; the Activity item stays one.
-        $down = false;
-        $this->travel(30)->minutes();
+        // A mailer that fails is not asked every minute; the Activity item stays one.
+        $this->travel(5)->minutes();
+        Artisan::call('echoledger:alarms');
         Artisan::call('stt:refusal-alert');
-        expect(sentEmails())->toBe(0)->and($admin->notifications()->count())->toBe(1);
+        expect($tries)->toBe(1)->and($admin->notifications()->count())->toBe(1);
 
-        // An hour after the try it goes out, and the Activity item is resolved.
-        $this->travel(31)->minutes();
+        // Ten minutes after the try it goes out, and the next run resolves the Activity item.
+        $down = false;
+        $this->travel(6)->minutes();
+        Artisan::call('echoledger:alarms');
+        expect(sentEmails())->toBe(1);
         Artisan::call('stt:refusal-alert');
-        expect(sentEmails())->toBe(1)->and(Cache::has($refusals->mailDayKey()))->toBeTrue()->and($refusals->mailedAt())->not->toBeNull()
-            ->and(DatabaseNotification::query()->sole()->getAttribute('resolved_at'))->not->toBeNull();
+        expect(sentEmails())->toBe(1)->and(DatabaseNotification::query()->sole()->getAttribute('resolved_at'))->not->toBeNull();
     });
 
     it('resolves the Activity item about an email that could not be sent once the alert is over', function () {
@@ -662,26 +748,21 @@ describe('the email', function () {
             ->and(DatabaseNotification::query()->sole()->getAttribute('resolved_at'))->not->toBeNull();
     });
 
-    it('sends no second email the same day after a deploy empties the cache', function () {
-        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+    it('sends no second email after a deploy empties the cache', function () {
+        $folder = sys_get_temp_dir().'/el-alarms-'.bin2hex(random_bytes(6));
+        config(['echoledger.alerts.cache_store' => 'alerts', 'cache.stores.alerts.path' => $folder, 'cache.stores.alerts.lock_path' => $folder]);
         Fx::superAdmin();
-        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
         refused(1);
         Artisan::call('stt:refusal-alert');
         expect(sentEmails())->toBe(1);
 
-        // optimize:clear, then a new refusal two hours later, the same day in Karachi: no email.
+        // optimize:clear, then a new refusal two hours later: no email.
         Cache::flush();
         $this->travel(2)->hours();
         refused(1);
         Artisan::call('stt:refusal-alert');
         expect(sentEmails())->toBe(1);
-
-        // The next day there, with a new refusal: that day's email.
-        $this->travelTo(Carbon::parse('2026-12-10 19:30:00'));
-        refused(1);
-        Artisan::call('stt:refusal-alert');
-        expect(sentEmails())->toBe(2);
+        File::deleteDirectory($folder);
     });
 
     it('sends one email when two runs go at the same moment', function () {
@@ -700,43 +781,29 @@ describe('the email', function () {
         expect($nested)->toBeTrue()->and(sentEmails())->toBe(1);
     });
 
-    it('uses the banner\'s words and button names, with the counts and no provider text', function () {
-        refused(2);
-        refused(1, 'bad_key', 'phone');
-        $alert = app(SttRefusals::class)->alert();
-        $mail = new SttRefusalMail($alert['kinds'], $alert['server'], 2, ', the first at then and the last at now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
-
-        $html = html_entity_decode($mail->render(), ENT_QUOTES);
-        expect($mail->envelope()->subject)->toEndWith('live sessions refused, no AssemblyAI credit, and the key is not accepted')
-            ->and($html)->toContain('Live sessions refused: no AssemblyAI credit, and the key is not accepted')
-            ->toContain('3 live sessions refused (2 for no credit, 1 for the key), the first at then and the last at now.')
-            ->toContain('Reported by 2 accounts.')
-            ->toContain('Workspace › Settings › Billing')->toContain(SttRefusals::DASHBOARD_URL)
-            ->toContain(SttRefusalBanner::DASHBOARD)->toContain(SttRefusalBanner::CREDENTIALS)
-            ->toContain('"'.SttRefusalBanner::fixedLabel($alert['kinds']).'"')
-            ->toContain('code 1008')->toContain('Only the apps reported it so far');
-
-        // A bad key only: API Credentials is the main button, as on the banner.
-        $key = new SttRefusalMail(['bad_key' => 1], ['bad_key'], 0, ' at now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
-        $html = html_entity_decode($key->render(), ENT_QUOTES);
-        preg_match('/<a href="([^"]+)" class="button button-primary"/', $html, $main);
-        expect($main[1] ?? null)->toBe(ApiCredentials::getUrl(panel: 'admin'))
-            ->and($html)->toContain('"I\'ve fixed the key"')->toContain('own request to AssemblyAI was refused too')
-            ->not->toContain('Reported by');
-    });
-
-    it('sends nothing after the admin said the credit was added, until a new refusal', function () {
-        Mail::fake();
+    it('is over when the admin says the credit was added, and says nothing more until a new refusal an hour later', function () {
         Fx::superAdmin();
         refused(2);
-        app(SttRefusals::class)->clear();
-
         Artisan::call('stt:refusal-alert');
-        Mail::assertNothingSent();
+        app(SttRefusals::class)->clear();
+        Artisan::call('stt:refusal-alert');
+        expect(sentEmails())->toBe(2)->and(alarmMails()[1]['subject'])->toContain('Over');
+
         $this->travel(1)->minutes();
         refused(1);
         Artisan::call('stt:refusal-alert');
-        Mail::assertSent(SttRefusalMail::class, 1);
+        expect(sentEmails())->toBe(2);
+        $this->travel(1)->hours();
+        Artisan::call('echoledger:alarms');
+        expect(sentEmails())->toBe(3);
+    });
+
+    it('tells of too many live sessions at once, with the run of the next minute', function () {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        refused(1, 'too_many');
+        expect(sentEmails())->toBe(0);
+        Artisan::call('echoledger:alarms');
+        expect(sentEmails())->toBe(1)->and(alarmMails()[0]['lines'][0])->toContain('AssemblyAI has no room for more from us');
     });
 
     it('is on the schedule every 15 minutes', function () {

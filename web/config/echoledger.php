@@ -189,18 +189,19 @@ return [
     ],
 
     // Since QA-H10 (docs/ADMIN_GUIDE.md "Uptime and error alerts"): errors, failed jobs and failed backups told off the
-    // server (App\Services\Health\ErrorAlerts), and the scheduler's heartbeat for /healthz and an outside check.
-    // Nothing set: nothing is sent.
+    // server (App\Services\Health\ErrorAlerts, one mail for each problem: App\Services\Health\Alarms), and the scheduler's
+    // heartbeat for /healthz and an outside check. With no address set, only the super admins hear of the server's problems.
     'alerts' => [
         // ntfy (https://ntfy.sh/<topic>), a Discord or Slack incoming webhook, or any URL that takes JSON.
         'webhook_url' => env('ERROR_ALERT_WEBHOOK_URL'),
         'email' => env('ERROR_ALERT_EMAIL'),
         'per_hour' => (int) env('ERROR_ALERT_PER_HOUR', 10),
+        // The same problem, back after it was over: told again so long after the last mail about it at the earliest.
         'repeat_minutes' => (int) env('ERROR_ALERT_REPEAT_MINUTES', 60),
         // A dead-man's switch such as https://hc-ping.com/<uuid>: pinged by the scheduler every few minutes.
         'heartbeat_url' => env('HEALTHCHECK_PING_URL'),
-        // The counts live in the file cache, which works while the database does not.
-        'cache_store' => env('ERROR_ALERT_CACHE_STORE', 'file'),
+        // The open problems live in files, which work while the database does not and which a deploy does not empty.
+        'cache_store' => env('ERROR_ALERT_CACHE_STORE', 'alerts'),
     ],
 
     // The deploy preflight, `php artisan echoledger:preflight` (docs/ADMIN_GUIDE.md "Before turning on flags").

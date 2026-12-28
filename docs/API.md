@@ -569,6 +569,8 @@ for the plan (then the default plan). Every route checks them; the apps only sho
   `platform_transcription`, `views` (Roman Urdu, English and Urdu views; until v1.6 never switched off),
   `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`; since 2.0.0-cy
   `call_translate` (Translated captions: Pro, Business and the trial), listed only while the interface flag `gt_captions` is on.
+  `premium_engines` is listed only while at least one premium engine works on this server: apps read a paid key that is
+  missing as nothing to offer, never as locked.
 - Errors: `403 feature_not_in_plan` with `"feature"` and `"lowest_plan"` (the badge the app shows); `403
   limit_reached` with `"limit"` (a key above), replacing `budget_exceeded`, `storage_limit_reached` and
   `device_limit_reached` (still sent to apps older than v1.6 by their old codes).
@@ -1564,8 +1566,7 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   device recording. So that a report that was not true can be traced, the server keeps, for two days and in its cache
   only, which accounts reported `no_credit` or `bad_key`: the banner says "Reported by N accounts" and, for super admins,
   lists them (the first 10, then "and N more"), each a link to its page, where the account can be suspended. The email
-  says how many, not who, and goes out at most once a calendar day however many reports come, also after a deploy empties
-  the cache (the server keeps when it last went out).
+  says neither how many nor who, and goes out once however many reports come, also after a deploy empties the cache.
 - The server keeps counts per day, kind and source only (90 days), never the device, the workspace or the provider's
   text. It also counts its own refused AssemblyAI token requests (`stt/token`) for no credit or a bad key; those still
   answer `502 provider_error`.
@@ -1575,9 +1576,9 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   only the key is refused) and "I've added credit" or "I've fixed the key" (both: "I've added credit and fixed the
   key"), which hides it until the next refusal and is written to the activity log. For a bad key it says whether the
   server's own request to AssemblyAI was refused too or only the apps reported it; for no credit, that the server cannot
-  see it itself, unless its own request was refused too. The super admins are emailed at most once a calendar day in the
-  console's time zone while new ones come (`stt:refusal-alert`, every 15 minutes), with the banner's words and button
-  names. A send that fails is tried again an hour later, and meanwhile each super admin gets a `server_problem` Activity
+  see it itself, unless its own request was refused too. The super admins get one mail in three plain lines (`stt:refusal-alert`,
+  every 15 minutes) and one more when it is over: somebody pressed the button, a text came from AssemblyAI again, or
+  nobody was refused for a day. A send that fails is tried again every ten minutes, and meanwhile each super admin gets a `server_problem` Activity
   item (see "Activity centre"). `too_many` and `other` are counted only.
 
 ### Free-plan meter, feedback and WhatsApp support (since 2.0.0-ar)
@@ -3357,6 +3358,15 @@ run once more as Urdu. New fields:
   plays from there; the text stays as heard. With Double-check on (console setting, off by default) a line a second
   engine heard differently carries `check: {"provider": "groq", "label": "Groq Whisper large-v3", "text": "…"}`,
   shown under the line and never merged; editing the line removes `uncertain` and `check`.
+- A line of a finished English transcript in which an engine wrote "reals" or "reels" directly behind a number, where
+  "riyals" was said, has the word mended, and carries `mended: [{"heard": "7,500 reals", "shown": "7,500 riyals"}]`: what
+  the engine wrote and what the line says now, in the order of the line. "rials" when the call is about Oman; nothing is
+  changed when it is about Brazil, or about Oman and Saudi Arabia or Qatar. "reels" is changed only from 1,000 on beside a
+  word of a price, and in "a 60-reel repair". The words keep their times, `edited_at` stays null, and `GET /api/search` finds the
+  recording by both (the highlight is on the word shown). An edit that takes the price out of the line removes its entry.
+  The console shows it under the line; an app that does not know the field shows the text as it is. Only where the change
+  is switched on (`changes.riyals`: off, our test account only, everyone; off by default, docs/ADMIN_GUIDE.md "Changes that
+  start with our test account"). While it is off no line carries `mended`, and every text is as the engine wrote it.
 - Library items: `transcript.final_error_code` (since v1.1.2; `no_audio` when nothing was heard),
   `alternate_transcript_id`, `alternate_status` and `alternate_language` (the other version: the previous
   transcript after "Re-transcribe as", or a second engine's run), and `final_progress`.
@@ -4663,8 +4673,8 @@ the usage ledger:
   that word as `[?word]` (a translation gives the likelier reading in the brackets: "I [?understand] English"), never a
   smooth sentence over it, and the two words become a suggested fix (`reason: "view_check"`). Settings →
   `views.short_model` may give notes of up to 3 minutes a cheaper model (off until measured).
-- **Engines, cheapest first.** Every language starts on Whisper large-v3 (Groq) except Arabic, which starts on
-  ElevenLabs Scribe v2; a recording on Auto that turns out to be a language with another first engine is transcribed
+- **Engines, cheapest first.** Every language starts on Whisper large-v3 (Groq), unless staff put another engine first
+  for it (Settings); a recording on Auto that turns out to be a language with another first engine is transcribed
   again there (`meta.rerouted_from`), and the first run becomes the second opinion of the check.
 - **Fast path.** A recording of a minute or less is transcribed, checked and given its views right after `complete`
   answers, not on the next queue run.

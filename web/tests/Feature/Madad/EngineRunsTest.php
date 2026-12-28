@@ -210,6 +210,7 @@ it('starts the second version after a first one that failed, and shows why that 
 it('starts the second version when the first one ends by webhook', function () {
     Queue::fake();
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
+    elevenLabsHearsCustomers();
     Http::fake(['*' => Http::response([])]);
     [$first, $second] = runsStart($this, 'elevenlabs:scribe_v2', 'elevenlabs:scribe_v3');
     $first->forceFill(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-1', 'attempts' => 1, 'submitted_at' => now()])->save();

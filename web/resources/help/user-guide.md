@@ -1201,7 +1201,7 @@ If you paid for it, write to us and we refund it.
   feature, in the same order in every app, with a line on what it does: a tick when your plan has it, otherwise its
   badge. The line at the top says how many your plan has ("Your plan has 6 of 15 features"). Locked features stay in
   view where they would be: the **AI notes** and **Screens** tabs of a project and **Ask** on its Notes, the **Keep
-  screen moments** switch, **Double-check**, **Screens**, **Ask an AI assistant** and **Premium engines** on a
+  screen moments** switch, **Double-check**, **Screens** and **Ask an AI assistant** on a
   recording, **Invite people** in the workspace menu and the command palette, and **Live Translate**. Clicking one opens
   the plans for that feature, never the feature itself.
 - **Your own Groq key.** Free includes 120 transcription minutes a month, so it needs no key; once they are used up, a

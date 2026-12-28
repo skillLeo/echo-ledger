@@ -26,7 +26,11 @@ final class SettingsTransfer
 
     public const MAX_BYTES = 262144;
 
-    /** The settings keys that are exported and imported: everything the Settings page edits, and SIGN_UP. */
+    /**
+     * The settings keys that are exported and imported: everything the Settings page edits, and SIGN_UP. Never a switch that
+     * only a person here may turn, because an old file would turn it on again: `elevenlabs.hears_customers`, and the changes
+     * that start with our test account (App\Services\Workspaces\ChangeSwitch).
+     */
     public const PORTABLE = [
         'retention_days',
         'trash.keep_hours',

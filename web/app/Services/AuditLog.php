@@ -125,6 +125,8 @@ final class AuditLog
         'device_renamed' => 'Device renamed',
         'account_suspended' => 'Account suspended',
         'account_unsuspended' => 'Account suspension lifted',
+        // Since MX-70: our own test account, in no number about customers.
+        'test_account_changed' => 'Test account set',
         // Since v1.6 (P2): the admin panel and the people it serves.
         'plan_created' => 'Plan made',
         'plan_changed' => 'Plan changed',

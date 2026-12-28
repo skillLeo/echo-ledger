@@ -106,6 +106,7 @@ describe('providers', function () {
     });
 
     it('tells devices which artifacts and format each provider needs', function (string $provider, array $settings, string $mode, array $artifacts, string $primary) {
+        elevenLabsHearsCustomers(lists: false);
         app(SettingsRepository::class)->setMany(['provider.final_transcript' => $provider] + $settings);
 
         $final = $this->getJson('/api/config')->json('providers.final_transcript');
