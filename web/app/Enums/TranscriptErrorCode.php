@@ -40,7 +40,7 @@ enum TranscriptErrorCode: string
             self::ProviderUnreachable => 'The speech provider could not be reached. Try again later.',
             self::ProviderRejected => 'The speech provider could not transcribe this recording.',
             self::ProviderNotConfigured => 'The speech provider is not configured.',
-            self::ProviderTimeout => 'The speech provider did not finish within 6 hours.',
+            self::ProviderTimeout => 'The speech provider did not finish in time.',
             self::Interrupted => 'Transcription was interrupted. Retry it from the console.',
             self::RecordingMissing => 'The recording is missing or not ready.',
             self::NeedsTranscriptionKey => 'Add your free Groq key in Settings › Transcription key',

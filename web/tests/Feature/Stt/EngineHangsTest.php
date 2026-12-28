@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Console\Commands\ReconcileTranscripts;
 use App\Enums\RecordingRole;
 use App\Enums\SessionStatus;
 use App\Enums\TranscriptErrorCode;
@@ -336,7 +335,7 @@ it('has the copy at Soniox deleted and one text for the recording when the next 
     hangRun($transcript);
     expect($transcript->provider)->toBe('soniox')->and($transcript->status)->toBe(TranscriptStatus::Submitted);
 
-    $this->travel(ReconcileTranscripts::GIVE_UP_HOURS * 60 + 1)->minutes(); // Soniox never says that it is done
+    $this->travel(EngineLimits::finishMinutes(600_000) + 1)->minutes(); // Soniox never says that it is done
     $this->artisan('stt:reconcile')->assertSuccessful();
     expect($transcript->refresh()->provider)->toBe('assemblyai')->and($transcript->status)->toBe(TranscriptStatus::Submitted);
     $done = true;
@@ -355,6 +354,68 @@ it('has the copy at Soniox deleted and one text for the recording when the next 
         ->and($transcript->captureSession->transcripts()->count())->toBe(1)
         ->and($deleted)->toContain('/v1/transcriptions/job_s')->toContain('/v1/files/file_1')
         ->and(ProviderDeletion::query()->where('provider_job_id', 'job_s')->where('next_attempt_at', '<=', now())->count())->toBe(0);
+});
+
+describe('a job that its engine took and never finishes', function () {
+    beforeEach(function () {
+        Queue::fake();
+        app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
+        $this->done = false;
+        $this->soniox = fn (HttpRequest $request, string $path) => match (true) {
+            $request->method() === 'DELETE' => Http::response([], 204),
+            str_ends_with($path, '/transcript') => Http::response(['text' => 'The whole call.', 'tokens' => [['text' => 'The whole call.', 'start_ms' => 0, 'end_ms' => 900]]]),
+            default => Http::response(['id' => 'job_s', 'status' => $this->done ? 'completed' : 'processing']),
+        };
+        /** A recording of [$minutes] that Soniox took now. */
+        $this->taken = function (int $minutes, string $language): Transcript {
+            app(SettingsRepository::class)->set('routing.final', [$language => ['soniox', 'groq']]);
+            $transcript = hangRecording($this, 'soniox', $language, minutes: $minutes);
+            $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job_s', 'provider_transcript_id' => 'file_1', 'submitted_at' => now()]);
+
+            return $transcript;
+        };
+        $this->check = function (int $minutes, Transcript $transcript): TranscriptStatus {
+            $this->travel($minutes)->minutes();
+            $this->artisan('stt:reconcile')->assertSuccessful();
+
+            return $transcript->refresh()->status;
+        };
+    });
+
+    it('is given up by the length of the recording, and the next engine is asked at once', function (int $minutes, int $limit, string $language, int $waitHours) {
+        app(SettingsRepository::class)->set('routing.urdu_wait_hours', $waitHours);
+        $transcript = ($this->taken)($minutes, $language);
+
+        expect(($this->check)($limit - 1, $transcript))->toBe(TranscriptStatus::Submitted);
+        Queue::assertNotPushed(EngineFallbackJob::class);
+
+        expect(($this->check)(2, $transcript))->toBe(TranscriptStatus::Failed)
+            ->and($transcript->error_code)->toBe(TranscriptErrorCode::ProviderTimeout->value)
+            ->and($transcript->error)->not->toContain('hour');
+        Queue::assertPushed(EngineFallbackJob::class, 1);
+        app()->call([new EngineFallbackJob($transcript->id), 'handle']);
+        expect($transcript->refresh()->provider)->toBe('groq')->and($transcript->status)->toBe(TranscriptStatus::Pending)
+            ->and($transcript->captureSession->transcripts()->count())->toBe(1);
+    })->with([
+        'ten minutes' => [10, 50, 'en', 0],
+        'an hour' => [60, 75, 'en', 0],
+        'three hours' => [180, 135, 'en', 0],
+        'three hours, Urdu' => [180, 135, 'ur', 0],
+        'Urdu, although it may wait for its engine: this one hangs' => [10, 50, 'ur', 6],
+        'a length nobody knows' => [0, 360, 'en', 0],
+    ]);
+
+    it('is written whole when a slow engine needs two hours for three hours of a call', function (string $language) {
+        $transcript = ($this->taken)(180, $language);
+        foreach ([30, 30, 30, 30] as $minutes) {
+            expect(($this->check)($minutes, $transcript))->toBe(TranscriptStatus::Submitted);
+        }
+        $this->done = true;
+
+        expect(($this->check)(5, $transcript))->toBe(TranscriptStatus::Completed)
+            ->and($transcript->provider)->toBe('soniox')->and($transcript->text)->toContain('The whole call.');
+        Queue::assertNotPushed(EngineFallbackJob::class);
+    })->with(['English' => 'en', 'Urdu' => 'ur']);
 });
 
 describe('the limits', function () {
@@ -486,6 +547,18 @@ describe('a long recording whose pieces are answered slowly', function () {
             ->and($transcript->captureSession->transcripts()->count())->toBe(1);
         Queue::assertNotPushed(EngineFallbackJob::class);
     })->with(['English' => 'en', 'Urdu' => 'ur']);
+
+    it('is written whole when nobody told us how long it is', function () {
+        hangPrep(18_000); // thirty pieces, fifty minutes of answers
+        $transcript = hangRecording($this, minutes: 0);
+        for ($runs = 0; $transcript->status === TranscriptStatus::Pending && $runs < 20; $runs++) {
+            ($this->once)($transcript);
+            $this->travel(1)->minutes();
+        }
+
+        expect($transcript->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider)->toBe('groq')->and($this->sent)->toHaveCount(30);
+        Queue::assertNotPushed(EngineFallbackJob::class);
+    });
 
     it('goes to the next engine when a run brought no new piece', function () {
         $transcript = hangRecording($this);

@@ -386,7 +386,7 @@ final class TranscribeFinalJob implements ShouldQueue
         $before = self::longRun($now);
         $since = Carbon::parse($before['since'] ?? now()->subSeconds((int) $ranSeconds));
         $kept = app(PartCache::class)->count($now->id);
-        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(PlanLimits::recordingMs($now->captureSession)))->isPast()) {
+        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(EngineLimits::soundMs($now->captureSession)))->isPast()) {
             return false;
         }
         $now->update(['status' => TranscriptStatus::Pending, 'meta' => [...($now->meta ?? []), 'long_run' => ['since' => $since->toAtomString(), 'kept' => $kept, 'of' => self::startOf($now)]]]);

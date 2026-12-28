@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Stt;
 
+use App\Models\CaptureSession;
+use App\Services\Workspaces\PlanLimits;
 use Illuminate\Http\Client\ConnectionException;
 
 /**
@@ -42,6 +44,17 @@ final class EngineLimits
     public static function wholeMinutes(int $audioMs): int
     {
         return self::minutes('whole', $audioMs);
+    }
+
+    /**
+     * Milliseconds of sound in [$session] for the limits above: 0, which gives the most time, when neither the session nor a
+     * file says it. The least its files can play (PlanLimits::shortestMs) is far below what a call of hours really lasts.
+     */
+    public static function soundMs(CaptureSession $session): int
+    {
+        $told = (int) $session->duration_ms > 0 || $session->recordings()->where('duration_ms', '>', 0)->exists();
+
+        return $told ? PlanLimits::recordingMs($session) : 0;
     }
 
     public static function connectSeconds(): int
