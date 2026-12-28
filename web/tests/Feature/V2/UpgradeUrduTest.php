@@ -15,6 +15,7 @@ use App\Models\PromoCode;
 use App\Models\UpgradeRequest;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\UpgradeRequests;
@@ -123,14 +124,38 @@ function upgradeUrduAs(object $test, string $language): void
     app()->setLocale($language);
 }
 
-it('renders the English Upgrade page byte for byte as before', function () {
-    expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
+/** The Upgrade page's own part as the saved page has it: our bank details saved, no Call Assistant rows. */
+function upgradeUrduChoose(object $test, string $language): string
+{
     upgradeUrduBankDetails(); // the line under Request Pro promises them only when some are saved
     // The saved page has no Call Assistant rows, also in the flags-on run (ChangePlanAssistantRowsTest draws them).
     app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [], 'off');
-    upgradeUrduAs($this, 'en');
-    upgradeUrduGolden('upgrade-choose-en', upgradeUrduMain($this, '/app/settings/plan/upgrade'));
+    upgradeUrduAs($test, $language);
+
+    return upgradeUrduMain($test, '/app/settings/plan/upgrade');
+}
+
+it('renders the English Upgrade page byte for byte as before while a premium engine is on', function () {
+    expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
+    premiumEngineOn();
+    upgradeUrduGolden('upgrade-choose-en', upgradeUrduChoose($this, 'en'));
 });
+
+it('leaves exactly the line about difficult audio out of the Upgrade page while no premium engine is on', function (string $language, string $line) {
+    $off = upgradeUrduChoose($this, $language);
+    premiumEngineOn();
+    app(Entitlements::class)->forget();
+    $on = upgradeUrduChoose($this, $language);
+
+    expect(substr_count($on, $line))->toBe(1)
+        ->and($off)->toBe(str_replace($line, '', $on));
+    if ($language === 'en') { // and so it is the saved page without that line
+        expect($off)->toBe(str_replace($line, '', (string) file_get_contents(__DIR__.'/golden/upgrade-choose-en.html')));
+    }
+})->with([
+    'English' => ['en', '<span>More accurate transcription for difficult audio</span>'],
+    'Urdu' => ['ur', '<span>مشکل آڈیو کے لیے زیادہ درست ٹرانسکرپشن</span>'],
+]);
 
 it('renders the English Pay, Send receipt and request pages byte for byte as before', function () {
     upgradeUrduAs($this, 'en');
@@ -185,6 +210,7 @@ function upgradeUrduBoth(string $ur, string $en, array $urdu, array $english): v
 }
 
 it('words the Upgrade page in Urdu, with the plan names and prices kept whole, and English as before', function () {
+    premiumEngineOn(); // its line on Business is one of the words
     upgradeUrduBankDetails(); // the line under Request Pro promises them only when some are saved
     upgradeUrduAs($this, 'ur');
     $ur = upgradeUrduPage($this, '/app/settings/plan/upgrade');
