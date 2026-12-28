@@ -7,6 +7,7 @@ use App\Services\CredentialVault;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Laravel\Socialite\Contracts\Factory;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
@@ -44,6 +45,17 @@ function fakeGoogle(string $id = 'google-sub-1', string $email = 'person@example
     $factory = Mockery::mock(Factory::class);
     $factory->shouldReceive('driver')->with('google')->andReturn($provider);
     Socialite::swap($factory);
+}
+
+/**
+ * Comes back from Google as a new person and ticks "I am 18 or older" (GoogleController::adult). Where Google's answer made
+ * no new account to ask for, the tick has nothing to do and the answer to Google is given back.
+ */
+function googleSignUp(object $test): TestResponse
+{
+    $answer = $test->get('/auth/google/callback');
+
+    return $answer->headers->get('Location') === route('auth.google.adult') ? $test->post(route('auth.google.adult.store'), ['adult' => '1']) : $answer;
 }
 
 /** On SQLite, the database's comparison as production's: case and accents ignored, ß as ss. */

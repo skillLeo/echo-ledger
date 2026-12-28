@@ -136,6 +136,7 @@ const SCREENS = [
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.getByRole("textbox", { name: "Your name" }).fill("Sara Ahmed");
     await page.getByRole("checkbox", { name: "I accept the Terms and Privacy" }).check();
+    await page.getByRole("checkbox", { name: "I am 18 or older" }).check();
   }],
   // v1.6: a Free account: the badges, the upgrade sheet, Plan & usage and the own Groq key.
   ["record-free", "record-free", async (page) => page.waitForSelector("[data-testid=locked-live_translate] .plan-badge")],

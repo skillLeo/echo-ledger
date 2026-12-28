@@ -535,7 +535,10 @@ class ApiClient(
         }
     }
 
-    /** `POST /api/auth/sign-up` (since v1.6): the new account, on the default plan, and this phone signed in to it. */
+    /**
+     * `POST /api/auth/sign-up` (since v1.6): the new account, on the default plan, and this phone signed in to it. The form
+     * offers Create account only with both ticks, the Terms and "I am 18 or older" (`adult`; an older server does not read it).
+     */
     suspend fun authSignUp(
         signUpToken: String,
         name: String,
@@ -548,6 +551,7 @@ class ApiClient(
             put("sign_up_token", signUpToken)
             put("name", name)
             put("accept_terms", true)
+            put("adult", true)
             put("device_name", deviceName)
             put("platform", "android")
             put("app_version", appVersion)

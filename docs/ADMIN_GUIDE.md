@@ -120,9 +120,11 @@ can **Sign out everywhere**. A new device or a console sign-in from a new browse
 
 **Admin panel → Sign-up** (since v1.6 the one page for these; Settings → Privacy & security links there).
 Everyone signs up the same way: their email, a 6-digit code by email,
-their name and the Terms (no password needed; they can set one later with **Forgot password?**). A sign-up with Google
-passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
+their name, the Terms and **I am 18 or older** (no password needed; they can set one later with **Forgot password?**). A sign-up with Google
+asks a new person for the same tick on one page after Google, and passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
 network) and counts towards them (since 2.2).
+The time of the tick is kept with the account (`users.adult_confirmed_at`), as the time of the Terms is. It is empty for an account from before
+28 December 2026 and for one made in an app too old to ask. Nobody who has an account is asked, and no birth date is ever asked for.
 A settings file carries three of these as well: who can sign up, the allowed domains and the new accounts a day from
 one network. **Import settings** (Settings) sets them as they are in the file; its window names each one that changes
 before you press **Import**.

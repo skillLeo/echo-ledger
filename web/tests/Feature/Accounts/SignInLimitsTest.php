@@ -84,7 +84,7 @@ it('gives each sign-up step its own count: wrong codes do not use up the last st
         $page->fillForm(['code' => signInLimitsWrongCode($code)])->call('authenticate')->assertHasFormErrors(['code']);
     }
     $page->fillForm(['code' => $code])->call('authenticate')->assertSet('step', Login::STEP_PROFILE)
-        ->fillForm(['name' => 'Ayesha Malik', 'accept_terms' => true])->call('authenticate')->assertHasNoFormErrors();
+        ->fillForm(['name' => 'Ayesha Malik', 'accept_terms' => true, 'adult' => true])->call('authenticate')->assertHasNoFormErrors();
 
     expect(User::query()->where('email', 'new.person@example.test')->exists())->toBeTrue();
 });

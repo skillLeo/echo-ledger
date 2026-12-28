@@ -134,13 +134,17 @@ class V2SignInParityTest : ScreenTest() {
         step(SignInFlow.Step.PROFILE)
         field("Your name").performTextInput("Hassan")
         compose.onAllNodes(hasText("Create account") and hasClickAction()).onFirst().assertIsNotEnabled()
-        compose.onNode(isToggleable()).performClick()
+        compose.onNode(isToggleable() and hasText("I accept the Terms and the Privacy policy")).performClick()
+        // The Terms alone are not enough: "I am 18 or older" too.
+        compose.onAllNodes(hasText("Create account") and hasClickAction()).onFirst().assertIsNotEnabled()
+        compose.onNode(isToggleable() and hasText("I am 18 or older")).performClick()
         press("Create account")
         pumpUntil("signed in") { runBlocking { app.graph.settings.current().paired } }
         val body = lastBody("/api/auth/sign-up")
         assertEquals("st_123", body["sign_up_token"]!!.jsonPrimitive.content)
         assertEquals("Hassan", body["name"]!!.jsonPrimitive.content)
         assertEquals("true", body["accept_terms"]!!.jsonPrimitive.content)
+        assertEquals("true", body["adult"]!!.jsonPrimitive.content)
     }
 
     @Test

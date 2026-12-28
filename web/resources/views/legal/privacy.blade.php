@@ -15,7 +15,7 @@
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-27')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-28')->format('F j, Y') }}</p>
 
         <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
 
@@ -42,7 +42,7 @@
 
         <h2>What we keep</h2>
         <ul>
-            <li><strong>Your account:</strong> your name, email, password (as a one-way hash), two-step and passkey details, a linked Google account's id, and your settings.</li>
+            <li><strong>Your account:</strong> your name, email, password (as a one-way hash), two-step and passkey details, a linked Google account's id, when you accepted the Terms and said that you are 18 or older, and your settings.</li>
             <li><strong>Your recordings:</strong> the audio, encrypted on the server with a key that is not the server's own login key; transcripts, views, notes, screens and project files, stored with them.</li>
             <li><strong>Screen moments:</strong> during a recorded meeting the desktop app keeps a picture of the shared screen whenever it changes (you can pause this, or turn it off in Settings). The pictures are stored encrypted with the recording, and Anthropic reads them to describe what was on the screen.</li>
             <li><strong>Devices and sign-ins:</strong> the phones and computers signed in to your account, the browsers you sign in from, their addresses, and an audit log of sign-ins, shares, deletions and settings changes, kept for a year.</li>
@@ -159,7 +159,7 @@
         <p>The website and the console use only the cookies they need: one that keeps you signed in, one against forged requests, ones that remember the language and the currency you chose on the website, and one that recognises browsers you have signed in from, so we can warn you of a sign-in from a new one. There are no advertising or tracking cookies.</p>
 
         <h2>Children</h2>
-        <p>@brand is not for children. You must be at least 13 years old to use it, or older where the law of your country requires it; if you are under 18, use it only with a parent's or guardian's agreement.</p>
+        <p>@brand is not for children. You must be 18 or older to use it.</p>
 
         <h2>Questions</h2>
         <p>Write to <a href="mailto:{{ $email }}">{{ $email }}</a> about anything in this policy or about your data, or by post to {{ $company }}, {{ \App\Support\Company::addressLine() }}. When this policy changes, the date above changes and signed-in people are told in the app.</p>

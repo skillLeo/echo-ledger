@@ -220,7 +220,11 @@ class PairingScreenTest : ScreenTest() {
         pumpUntil("the profile step") { vm.signInState.value.step == com.echoledger.mobile.core.SignInFlow.Step.PROFILE }
         compose.onNodeWithText("Your name").performTextInput("Hassan")
         compose.onNodeWithText("Create account").assertIsNotEnabled()
-        compose.onNode(androidx.compose.ui.test.isToggleable()).performClick()
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable())[0].performClick()
+        // The Terms alone are not enough: "I am 18 or older" too.
+        compose.onNodeWithText("Create account").assertIsNotEnabled()
+        compose.onNodeWithText("I am 18 or older").assertIsDisplayed()
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable())[1].performClick()
         compose.onNodeWithText("Create account").performClick()
         pumpUntil("signed in") { runBlocking { app.graph.settings.current().paired } }
 
@@ -228,6 +232,7 @@ class PairingScreenTest : ScreenTest() {
         assertEquals("st_123", body["sign_up_token"]!!.jsonPrimitive.content)
         assertEquals("Hassan", body["name"]!!.jsonPrimitive.content)
         assertEquals("true", body["accept_terms"]!!.jsonPrimitive.content)
+        assertEquals("true", body["adult"]!!.jsonPrimitive.content)
         assertEquals(com.echoledger.mobile.core.InstallId.get(app), body["install_id"]!!.jsonPrimitive.content)
     }
 

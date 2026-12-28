@@ -39,7 +39,7 @@ function signUpLanguageWeb(string $language, string $email): User
         return true;
     });
     $page->fillForm(['code' => (string) $code])->call('authenticate')->assertSet('step', Login::STEP_PROFILE)
-        ->fillForm(['name' => 'Zara Khan', 'accept_terms' => true])->call('authenticate')->assertHasNoFormErrors();
+        ->fillForm(['name' => 'Zara Khan', 'accept_terms' => true, 'adult' => true])->call('authenticate')->assertHasNoFormErrors();
 
     return User::query()->where('email', $email)->firstOrFail();
 }
@@ -51,7 +51,7 @@ it('opens the console in the language the sign-up page was in', function (string
 it('does the same for a sign-up through Google, from the language the person picked', function () {
     fakeGoogle('google-new-person', 'new.google@example.test', 'New Person');
 
-    $this->withCookie(VisitorLanguage::COOKIE, 'ur')->get('/auth/google/callback')->assertRedirect();
+    googleSignUp($this->withCookie(VisitorLanguage::COOKIE, 'ur'))->assertRedirect('/app');
 
     expect(Shell::preferences(User::query()->where('email', 'new.google@example.test')->firstOrFail())['app_language'])->toBe('ur');
 });

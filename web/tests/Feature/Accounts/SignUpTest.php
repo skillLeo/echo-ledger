@@ -39,8 +39,8 @@ function openSignUp(string $mode = SignUp::ANYONE): void
     app(SettingsRepository::class)->set('signup.mode', $mode);
 }
 
-/** The console's sign-up of [$email] (since v1.6: email → code → name and Terms) on [$page], a Login or Register test. */
-function consoleSignUp(mixed $page, string $email, string $name = 'Ayesha Malik', bool $accept = true): mixed
+/** The console's sign-up of [$email] (since v1.6: email → code → name, Terms and 18 or older) on [$page], a Login or Register test. */
+function consoleSignUp(mixed $page, string $email, string $name = 'Ayesha Malik', bool $accept = true, bool $adult = true): mixed
 {
     $page->fillForm(['email' => $email])->call('authenticate')->assertHasNoFormErrors();
     $code = null;
@@ -53,7 +53,7 @@ function consoleSignUp(mixed $page, string $email, string $name = 'Ayesha Malik'
     });
 
     return $page->fillForm(['code' => $code])->call('authenticate')->assertSet('step', Login::STEP_PROFILE)
-        ->fillForm(['name' => $name, 'accept_terms' => $accept])->call('authenticate');
+        ->fillForm(['name' => $name, 'accept_terms' => $accept, 'adult' => $adult])->call('authenticate');
 }
 
 it('keeps sign-up closed by default: no page and no link on the sign-in page', function () {
@@ -79,6 +79,7 @@ it('lets anyone make an account when sign-up is open: confirmed by the code, a p
         ->and($user->name)->toBe('Ayesha Malik')
         ->and($user->has_password)->toBeFalse()
         ->and($user->terms_accepted_at)->not->toBeNull()
+        ->and($user->adult_confirmed_at)->not->toBeNull()
         ->and($user->is_super_admin)->toBeFalse()
         ->and($user->workspaces()->count())->toBe(1)
         ->and(Workspace::query()->findOrFail($user->current_workspace_id)->roleOf($user))->toBe(WorkspaceRole::Owner)
@@ -97,6 +98,22 @@ it('makes the account from the sign-in page too, and needs a name and the Terms'
     expect(User::query()->where('email', 'nida@example.test')->exists())->toBeFalse();
     // An address with an account goes to the password, not to a sign-up.
     Livewire::test(Register::class)->fillForm(['email' => 'Taken@Example.test'])->call('authenticate')->assertSet('step', Login::STEP_PASSWORD);
+});
+
+it('makes no account without the tick "I am 18 or older", on the sign-up page and on the sign-in page', function (string $page) {
+    openSignUp();
+
+    consoleSignUp(Livewire::test($page), 'young@example.test', adult: false)
+        ->assertSee('I am 18 or older')->assertHasFormErrors(['adult'])->assertHasNoFormErrors(['accept_terms']);
+    expect(User::query()->where('email', 'young@example.test')->exists())->toBeFalse();
+    $this->assertGuest('web');
+})->with(['the sign-up page' => [Register::class], 'the sign-in page' => [Login::class]]);
+
+it('asks nobody who has an account for the tick: the time stays empty and the console opens', function () {
+    $user = Fx::user();
+    expect($user->fresh()->adult_confirmed_at)->toBeNull();
+
+    $this->actingAs($user, 'web')->get('/app')->assertOk()->assertDontSee('I am 18 or older');
 });
 
 it('keeps an unconfirmed account out of the console until its email is confirmed', function () {
