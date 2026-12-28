@@ -127,6 +127,8 @@ pub struct Translating {
     /// The words that the models for every line were asked about, and until when a late answer may still take the place of a mark, or that of
     /// the model that stood in for the first one.
     late: Option<(String, u64)>,
+    /// The relay went away before anybody else was asked about the mark of the one that stood in. So long that is still done when it is back.
+    owed: Option<u64>,
     /// It was asked although nothing was wrong with what ear 1 wrote, and that is held back so long.
     is_extra: bool,
     /// Ear 1's own live translation, to compare a model's text with.
@@ -185,7 +187,7 @@ impl Translating {
         let pending = self.pending.as_ref().map(|pending| pending.until);
         let asked = self.asked.as_ref().map(|(_, until)| *until);
         let late = self.late.as_ref().map(|(_, until)| *until);
-        [pending, asked, late, self.until.filter(|_| is_moving)].into_iter().flatten().min()
+        [pending, asked, late, self.owed, self.until.filter(|_| is_moving)].into_iter().flatten().min()
     }
 
     fn was_asked_for(&self, text: &str) -> bool {
@@ -204,7 +206,7 @@ impl Translating {
     }
 
     fn forget_every(&mut self) {
-        (self.every, self.is_extra, self.answers, self.late) = (Every::Not, false, Answers::default(), None);
+        (self.every, self.is_extra, self.answers, self.late, self.owed) = (Every::Not, false, Answers::default(), None, None);
     }
 
     /// Nobody waits any more for the models for every line.
@@ -700,10 +702,12 @@ impl Keeper {
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.
     pub(super) fn ask_model_again(&mut self, i: usize) {
         let asked = self.lines[i].work.as_ref().and_then(|work| work.translating.asked.as_ref());
-        match asked.cloned() {
-            Some((job, _)) => self.hand_out(Job::Translate(job)),
-            None if self.owes_another(i) => self.ask_another(i),
-            None => {}
+        if let Some((job, _)) = asked.cloned() {
+            return self.hand_out(Job::Translate(job));
+        }
+        let owed = self.lines[i].work.as_mut().and_then(|work| work.translating.owed.take());
+        if owed.is_some() && self.lines[i].trust == Trust::Model {
+            self.ask_another(i);
         }
     }
 
@@ -1214,6 +1218,7 @@ impl Keeper {
         let is_good = matches!(entry.trust, Trust::Right | Trust::Kept);
         let stood_in = self.stood_in(i).filter(|_| !said.stands_in && entry.picked.is_empty()).map(str::to_string);
         let is_open = entry.phase == Phase::Settled && (!is_good || stood_in.is_some());
+        let is_third_asked = entry.work.as_ref().is_some_and(|work| work.translating.asked.is_some());
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let Some(to) = entry.line.translation.as_ref().map(|translation| translation.lang.clone()) else { return false };
         if !is_asked || !is_open || plain.shown.text != made_from || !self.is_translation(i, made_from, text) {
@@ -1235,11 +1240,12 @@ impl Keeper {
             true if is_opposite => Some(1),
             true if is_good && has_mark() => return false,
             true => None,
-            false if stood_in.is_some() && !is_good => Some(0),
+            // A third one is asked already after a break of the relay: with one more mark in between, the line would change twice.
+            false if stood_in.is_some() && !is_good && !is_third_asked => Some(0),
             false => return false,
         };
         if let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) {
-            (translating.late, translating.asked, translating.answers.more) = (None, None, false);
+            (translating.late, translating.asked, translating.owed, translating.answers.more) = (None, None, None, false);
             translating.answers.texts[usize::from(said.stands_in)] = Some((text.to_string(), said.by.clone()));
         }
         self.counts.every_line.after += 1;
@@ -1272,11 +1278,12 @@ impl Keeper {
 
     /// Nobody waits for it any more: the relay is away, or the call is over. An answer that is there counts as at the end of its time.
     pub(super) fn leave_every(&mut self, i: usize) {
-        let is_owed = self.owes_another(i);
+        let (now, is_owed) = (self.now.steady_ms, self.owes_another(i));
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
-        if is_owed {
+        if is_owed || translating.owed.is_some() {
             // Its answer may be lost with the connection. A third one is asked when the relay is back.
             translating.answers.more = false;
+            translating.owed.get_or_insert(now + ANSWER_MS);
             return;
         }
         translating.late = None;
@@ -1433,6 +1440,7 @@ impl Keeper {
         let mut late = None;
         if let Some(work) = &mut self.lines[i].work {
             work.translating.asked.take_if(|(_, until)| *until <= now);
+            work.translating.owed.take_if(|until| *until <= now);
             late = work.translating.late.take_if(|(_, until)| *until <= now);
         }
         if late.is_some() && self.lines[i].trust == Trust::Model {
@@ -1457,7 +1465,7 @@ impl Keeper {
     /// Settles a translation that is still moving, with what is there. `for_good`: the call is over.
     pub(super) fn settle_translation(&mut self, i: usize, for_good: bool) {
         if let Some(work) = self.lines[i].work.as_mut().filter(|_| for_good) {
-            work.translating.late = None;
+            (work.translating.late, work.translating.owed) = (None, None);
         }
         let entry = &self.lines[i];
         let Some(translation) = entry.line.translation.as_ref().filter(|translation| translation.state == TranslationState::Moving) else { return };
