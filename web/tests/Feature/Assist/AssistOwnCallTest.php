@@ -118,6 +118,30 @@ it('leaves out the next call\'s first words that came while the files of a long 
         ->and($session->turns()->count())->toBe(182);
 })->with(['the server knows the next recording' => true, 'it was deleted for good since' => false]);
 
+it('leaves out the next call after a short note whose only line came slowly', function (int $late, int $opened) {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 10, $opened);
+    ownLines($session, 'OWN', 0, [[1, 9, $late]]);
+    ownLines($session, 'OTHER', 10, ownTalk(10, 600));
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 620);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($session->fresh()->report['turns'])->toBe($opened > 9 + $late ? 1 : 0);
+})->with(['2 seconds' => [2, 16], '6 seconds' => [6, 16], '7 seconds, known only then' => [7, 17], '20 seconds, after the next call was known' => [20, 16]]);
+
+it('leaves out the next call although every line of its own came half a minute late', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 303, 305);
+    ownLines($session, 'OWN', 0, array_map(fn (array $line): array => [$line[0], $line[1], 29], ownTalk(0, 260)));
+    ownLines($session, 'OTHER', 303, ownTalk(0, 900));
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 1210);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(26);
+});
+
 it('leaves out the next call after a call of only 40 seconds', function () {
     $device = assistPerson('pro');
     $session = ownSession($device);
@@ -177,6 +201,62 @@ it('leaves out the summary, the facts and the hints that were written since the 
         ->and($report['qa'][0]['hint']['text'])->toBe('OWN hint');
 });
 
+it('leaves out the next call when the computer\'s clock was set between the two', function (int $ahead) {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 603 + $ahead, 605);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    ownLines($session, 'OTHER', 603, ownTalk(0, 900));
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 1510);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(60);
+})->with(['an hour ahead' => [3600], 'five minutes back' => [-300]]);
+
+it('leaves out the next call, whose captions opened late, when nothing of its own was heard before', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    // Its own captions opened after 500 seconds, the next call's after 300.
+    CaptureSession::query()->withoutGlobalScopes()->whereKey($session->capture_session_id)->firstOrFail()->forceFill(['created_at' => ownAt(500)])->save();
+    $session->forceFill(['started_at' => ownAt(500)])->save();
+    ownRecording($device, 603, 900);
+    ownLines($session, 'OTHER', 603, ownTalk(300, 600));
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 1210);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($session->fresh()->report['turns'])->toBe(0);
+});
+
+it('leaves out what was written since the next call was known, also when no line of it was stored or it came late', function (array $lines) {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 603, 605);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    ownLines($session, 'OTHER', 603, $lines);
+    $session->forceFill(['summary' => 'OTHER summary', 'summary_at' => ownAt(614), 'facts' => ['OTHER fact'], 'facts_at' => ownAt(615)])->save();
+    (new AssistSuggestion(['assist_session_id' => $session->id, 'suggestion_id' => 's-half', 'turn_id' => 'o-half', 'kind' => 'answer', 'mode' => 'fast', 'text' => 'OTHER hint']))
+        ->forceFill(['created_at' => ownAt(610)])->save();
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 640);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(60);
+})->with(['no line' => [[]], 'a line 20 seconds late' => [[[1, 4, 20]]]]);
+
+it('does not take over a report made before from the next call\'s facts, when no line of it was stored', function () {
+    config(['assist.report.max_runs' => 0]);
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 603, 605);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    $session->forceFill(['status' => 'ended', 'ended_at' => ownAt(620), 'facts' => ['OTHER fact'], 'facts_at' => ownAt(615)])->save();
+    $made = fn (array $report): array => app(AssistReport::class)->make($session->fresh(), ['turns' => 60, 'ai' => ['status' => 'ready', 'model' => 'a-model', 'runs' => 1], 'suggestions' => [], 'running_summary' => null, 'memory_added' => 0, ...$report]);
+
+    expect(json_encode($made(['summary' => 'OTHER summary', 'facts' => ['OTHER fact']]), JSON_THROW_ON_ERROR))->not->toContain('OTHER')
+        ->and(json_encode($made(['summary' => 'OTHER summary', 'facts' => [], 'suggestions' => [['id' => 's-half', 'text' => 'OTHER hint']]]), JSON_THROW_ON_ERROR))->not->toContain('OTHER')
+        // One that this guard made stays, when the AI cannot be asked again.
+        ->and($made(['summary' => 'OWN summary', 'facts' => []])['summary'])->toBe('OWN summary');
+});
+
 it('keeps the summary and the facts written before the next call spoke', function () {
     $device = assistPerson('pro');
     $session = ownSession($device);
@@ -234,6 +314,17 @@ describe('uses every line of its own call', function () {
             ownLines($s, 'OWN', 0, ownTalk(10, 60));
         }, 75, 5],
         'lines that waited 3 minutes for the internet' => [fn (AssistSession $s) => ownLines($s, 'OWN', 0, [...ownTalk(0, 600), [400, 408, 200], [410, 418, 192], ...ownTalk(610, 700)]), 710, 71],
+        'a pause longer than the call before it, and the next call began before its last line came' => [function (AssistSession $s, Device $device): void {
+            ownLines($s, 'OWN', 0, ownTalk(0, 60));
+            ownLines($s, 'OWN', 900, ownTalk(60, 160));
+            $s->forceFill(['summary_at' => ownAt(1050), 'facts_at' => ownAt(1050)])->save();
+            ownRecording($device, 1072, 1073);
+            ownLines($s, 'OWN', 900, [[160, 170, 9]]);
+        }, 1080, 17],
+        'the next call began, and its session had ended by then' => [function (AssistSession $s, Device $device): void {
+            ownLines($s, 'OWN', 0, ownTalk(0, 60));
+            ownRecording($device, 73, 74);
+        }, 70, 6],
         'a pause longer than the call before it' => [function (AssistSession $s): void {
             ownLines($s, 'OWN', 0, ownTalk(0, 60));
             ownLines($s, 'OWN', 900, [[58, 66, 2], [57, 64, 5], ...ownTalk(70, 200)]);
@@ -245,6 +336,7 @@ describe('uses every line of its own call', function () {
         }, 510, 20],
         'the next call began, and the last lines still came' => [function (AssistSession $s, Device $device): void {
             ownLines($s, 'OWN', 0, ownTalk(0, 60));
+            $s->forceFill(['summary_at' => ownAt(60), 'facts_at' => ownAt(60)])->save();
             ownRecording($device, 63, 64);
             ownLines($s, 'OWN', 0, [[58, 61, 6], [55, 60, 8]]);
         }, 75, 8],
