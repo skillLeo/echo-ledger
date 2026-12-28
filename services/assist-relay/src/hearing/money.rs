@@ -1060,6 +1060,39 @@ mod tests {
         assert!(money.hold_translation(LINE, CENT / 2, Payer::Alone).is_none());
     }
 
+    /// The relay starts again in the middle of a call. It hears of the call for the first time, and the ticket has what is left of both sums.
+    #[test]
+    fn after_a_restart_nothing_is_over_before_the_languages_of_both_sides_are_known() {
+        let is_told = |money: &Money| {
+            assert!(money.hold_translation(LINE, CENT, Payer::First).is_none());
+            money.translator_is_over()
+        };
+        // 70 of 120 cents were spent between Arabic and Urdu, so nothing is left of the 60 for a call with English.
+        let money = with_translator(0, 50);
+        for _ in 0..30 {
+            assert!(!is_told(&money));
+            money.heard_speak(Side::Them, "ar");
+        }
+        they_speak(&money, "ur", "ar");
+        assert!(!money.translator_is_over());
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (40, true));
+
+        // 57 were spent, and it ends before both sides have said two lines.
+        let money = with_translator(3, 63);
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (2, false));
+        they_speak(&money, "ur", "ar");
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (49, true));
+
+        // All 60 of a call with English: it is over as soon as that is known. No line was paid with the larger sum until then.
+        let money = with_translator(0, 60);
+        assert!(!is_told(&money));
+        they_speak(&money, "en", "ar");
+        assert!(is_told(&money) && money.used_by_translator() == Some(0));
+
+        // All 120, or the month has nothing left: there is no larger sum to wait for.
+        assert!(is_told(&with_translator(0, 0)));
+    }
+
     #[test]
     fn a_newer_ticket_gives_the_translator_no_second_amount() {
         let money = with_translator(60, 120);

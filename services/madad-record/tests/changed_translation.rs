@@ -1,6 +1,5 @@
-//! A person reads a translation, and another model takes its place. When a number, a day, a name or a "not" is another one then, the line
-//! says what stood there before (`translation.was`): the person may have said it already. Into Arabic and Urdu it says so for every other
-//! word. All words are invented.
+//! A person reads a translation, and another model takes its place. Then the line says what stood there before (`translation.was`): the
+//! person may have said it already. It says so for every other word, in all languages. All words are invented.
 
 mod one_line;
 
@@ -63,6 +62,8 @@ fn what_stood_there_before_is_told_when_it_was_something_else() {
         ("ar", "ur", "الشنطة تروح له بكرة.", "بیگ کل خالد کو جائے گا۔", "بیگ کل عمر کو جائے گا۔"),
         ("ur", "en", "بیگ کل اس کے پاس جائے گا۔", "The bag goes to Khalid tomorrow.", "The bag goes to Omar tomorrow."),
         ("ur", "ar", "بیگ کل اس کے پاس جائے گا۔", "الحقيبة تروح لخالد بكرة.", "الحقيبة تروح لعمر بكرة."),
+        // a name that is a word of every day too
+        ("ar", "en", "الشنطة تروح له بكرة.", "The bag goes to Hala tomorrow.", "The bag goes to her tomorrow."),
     ];
     for (from, to, line, one, two) in cases {
         for (before, now) in [(one, two), (two, one)] {
@@ -76,20 +77,36 @@ fn what_stood_there_before_is_told_when_it_was_something_else() {
     assert_eq!((text_of(&call), was(&call)), (BETTER, Some(ALSO_WRONG)));
 }
 
+/// Nobody can tell them from another number, name or "not" for sure.
 #[test]
-fn other_words_for_the_same_change_quietly_in_english_alone() {
+fn other_words_for_the_same_are_told_in_every_language() {
     let (one, two) = ("The price is 4000 riyals, and we deliver on Monday.", "The price is 4000 riyals, and delivery is on Monday.");
     for (line, from) in [(BETTER, "ar"), ("قیمت 4000 ریال ہے اور ہم پیر کو ڈیلیور کریں گے۔", "ur")] {
         let mut call = late(from, "en", line, one, two);
         call.until(20_000);
-        assert_eq!((text_of(&call), was(&call)), (two, None), "{from}");
+        assert_eq!((text_of(&call), was(&call)), (two, Some(one)), "{from}");
     }
-    // Nobody can tell a short name from another word there.
     let urdu = ["قیمت 4000 ریال ہے اور ہم پیر کو ڈیلیور کریں گے۔", "قیمت 4000 ریال ہے اور ڈیلیوری پیر کو ہوگی۔"];
     for (line, from, to, [one, two]) in [(LINE, "en", "ar", [OTHER, BETTER]), (BETTER, "ar", "ur", urdu), (urdu[0], "ur", "ar", [OTHER, BETTER])] {
         let mut call = late(from, to, line, one, two);
         call.until(20_000);
         assert_eq!((text_of(&call), was(&call)), (two, Some(one)), "{from}-{to}");
+    }
+}
+
+/// The text is the better one and stands there, but nobody read another word.
+#[test]
+fn capital_letters_and_the_sign_at_the_end_change_quietly() {
+    for (from, to, line, one, two) in [
+        ("ar", "en", "الشنطة تروح له بكرة.", "The bag goes to Khalid tomorrow.", "The Bag goes to Khalid tomorrow!"),
+        ("en", "ar", "The bag goes to him tomorrow.", "الحقيبة تروح لخالد بكرة.", "الحقيبة تروح لخالد بكرة"),
+        ("en", "ur", "The bag goes to him tomorrow.", "بیگ کل خالد کو جائے گا۔", "بیگ کل خالد کو جائے گا"),
+    ] {
+        for (before, now) in [(one, two), (two, one)] {
+            let mut call = late(from, to, line, before, now);
+            call.until(20_000);
+            assert_eq!((text_of(&call), was(&call)), (now, None), "{from}-{to}");
+        }
     }
 }
 
