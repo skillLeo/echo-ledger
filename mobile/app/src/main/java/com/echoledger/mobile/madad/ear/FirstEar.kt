@@ -277,7 +277,7 @@ internal class FirstEar(
             alive += one
             give { it.opened(time(), one.side, run.number, one.grant.protocol.orEmpty()) }
         }
-        plan.granted(token.provider, token.otherEngine)
+        plan.granted(token.provider, token.otherEngine, token.fallsBack)
         return run
     }
 

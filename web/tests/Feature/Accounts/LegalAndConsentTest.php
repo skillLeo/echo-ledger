@@ -8,12 +8,16 @@ use App\Filament\Pages\RecordingConsentNotice;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\ChangeSwitch;
+use App\Stt\SonioxFallback;
 use App\Support\CallSoundOnSite;
 use App\Support\RecordingConsent;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+use Tests\TestCase;
 
 beforeEach(fn () => Filament::setCurrentPanel('app'));
 
@@ -170,6 +174,50 @@ it('names every engine that can get live audio in the Live audio paragraph, and 
         // Nothing live goes there (LiveNeverOnElevenLabsTest): the page does not say that it can.
         ->not->toContain('ElevenLabs')
         ->and(strip_tags($live[1] ?? ''))->toContain('Since 28 December 2026, AssemblyAI may not use new sound from us to train its models.');
+});
+
+/** The policy itself, from its heading to its last line: what stands around it (styles, scripts, tokens) is not its text. */
+function privacyText(TestCase $test): string
+{
+    $text = Str::between((string) $test->get('/privacy')->assertOk()->getContent(), '<div class="legal">', '<p class="muted">See also the');
+    expect($text)->toStartWith("\n")->toContain('<h1>Privacy Policy</h1>')->toContain('When this policy changes, the date above changes')->not->toContain('</html>');
+
+    return $text;
+}
+
+it('names Soniox first for live captions in a language from the moment its switch is on for anybody, and not before', function (array $on, ?string $sentence, ?string $row) {
+    $before = privacyText($this);
+    expect($before)->not->toContain('Soniox first')->not->toContain('servers in the United States');
+
+    app(SettingsRepository::class)->setMany($on);
+    $page = privacyText($this);
+    if ($sentence === null) {
+        expect($page)->toBe($before);
+
+        return;
+    }
+    preg_match('#<p><strong>Live audio\.</strong>(.*?)</p>#s', $page, $live);
+    // Nothing else on the page is another one.
+    expect($live[1])->toContain("with a key that works for a few minutes. {$sentence} Soniox hears them on servers in the United States. When we choose another engine")
+        ->and(str_replace([" {$sentence} Soniox hears them on servers in the United States.", $row], '', $page))->toBe($before)
+        ->and($page)->toContain("run, when AssemblyAI is busy{$row}; for Live Translate");
+})->with([
+    'nothing stored' => [[], null, null],
+    'both off' => [[ChangeSwitch::LIVE_ARABIC => 'off', ChangeSwitch::LIVE_URDU => 'off'], null, null],
+    'a value that counts as off' => [[ChangeSwitch::LIVE_ARABIC => 'yes'], null, null],
+    'Arabic, our test account' => [[ChangeSwitch::LIVE_ARABIC => 'test'],
+        'When you choose Arabic as the spoken language, live captions can go to Soniox first, because it hears Arabic better, and to AssemblyAI when Soniox is busy or down.', ', and first for captions in Arabic'],
+    'Arabic, everyone' => [[ChangeSwitch::LIVE_ARABIC => 'everyone'],
+        'When you choose Arabic as the spoken language, live captions can go to Soniox first, because it hears Arabic better, and to AssemblyAI when Soniox is busy or down.', ', and first for captions in Arabic'],
+    'Urdu' => [[ChangeSwitch::LIVE_URDU => 'everyone', ChangeSwitch::LIVE_ARABIC => 'off'],
+        'When you choose Urdu as the spoken language, live captions can go to Soniox first, because it hears Urdu better, and to AssemblyAI when Soniox is busy or down.', ', and first for captions in Urdu'],
+    'both' => [[ChangeSwitch::LIVE_URDU => 'test', ChangeSwitch::LIVE_ARABIC => 'everyone'],
+        'When you choose Urdu or Arabic as the spoken language, live captions can go to Soniox first, because it hears them better, and to AssemblyAI when Soniox is busy or down.', ', and first for captions in Urdu or Arabic'],
+]);
+
+it('says United States only while the apps are sent to the address of Soniox that stands there', function () {
+    // soniox.com/docs/stt/data-residency: Europe is stt-rt.eu.soniox.com, Japan .jp., India .in. Another address here needs another sentence.
+    expect(parse_url(SonioxFallback::WS_URL, PHP_URL_HOST))->toBe('stt-rt.soniox.com');
 });
 
 it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {

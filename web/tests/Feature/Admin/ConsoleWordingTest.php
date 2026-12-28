@@ -153,7 +153,7 @@ describe('the word for a folder', function () {
             // The stored speaker labels a Library row's snippet reads (LIST-07), the second channel's among them.
             'app/Models/Transcript.php' => ['/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/'],
             'app/Filament/Admin/Pages/Settings.php' => ['Both (Me + Client)', 'Client only (half the streaming cost)'],
-            'app/Services/SettingsSearch.php' => ['engine provider channels client only cost streaming'],
+            'app/Services/SettingsSearch.php' => ['engine provider channels client only cost streaming urdu arabic soniox assemblyai first test account everyone'],
             // Call Assistant's meeting types (v1.9, named as D4 since the launch polish): the clients people meet.
             'app/Services/Assist/AssistRecords.php' => ['Client or boss meeting', 'Prospective client', 'Client meeting'],
             // The person the notes are about (the heading the apps also show, in docs/API.md).
