@@ -284,9 +284,7 @@ impl Reader<'_> {
     fn is_that_day(&self, last: usize, g: &Fact) -> bool {
         let at = last + 1 + usize::from(self.word(last + 1) == "the");
         let (Some(from), Some(to)) = (self.token_at(g.start), self.token_at(g.end - 1)) else { return false };
-        // Monday to Friday, Monday - Friday, پیر تا جمعہ
-        let dash = self.toks.get(to + 1).is_some_and(|t| matches!(t.gap.trim(), "-" | "–" | "—"));
-        let on = dash || self.near(to + 1) && matches!(self.word(to + 1), "to" | "till" | "until" | "through" | "سي" | "تك" | "تا" | "se" | "tak" | "ta");
+        let on = self.near(to + 1) && matches!(self.word(to + 1), "to" | "till" | "until" | "through" | "سي" | "تك" | "se" | "tak");
         matches!(g.kind.as_str(), "date" | "weekday") && (from == last + 1 || from == at) && (last + 1..=at).all(|k| self.near(k)) && !on
     }
 

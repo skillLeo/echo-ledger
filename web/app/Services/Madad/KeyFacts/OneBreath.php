@@ -1097,9 +1097,7 @@ trait OneBreath
         if ($from === null || $to === null || ! in_array($day->kind, ['date', 'weekday'], true) || ! in_array($from, [$last + 1, $at], true)) {
             return false;
         }
-        // Monday to Friday, Monday - Friday, پیر تا جمعہ
-        $isOn = in_array(trim($this->toks[$to + 1]->gap ?? ''), ['-', '–', '—'], true)
-            || ($this->joined($to + 1) && in_array($this->word($to + 1), ['to', 'till', 'until', 'through', 'سي', 'تك', 'تا', 'se', 'tak', 'ta'], true));
+        $isOn = $this->joined($to + 1) && in_array($this->word($to + 1), ['to', 'till', 'until', 'through', 'سي', 'تك', 'se', 'tak'], true);
 
         return array_all(range($last + 1, $at), $this->joined(...)) && ! $isOn;
     }

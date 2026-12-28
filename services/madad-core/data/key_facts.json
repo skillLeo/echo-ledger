@@ -38105,6 +38105,30 @@
    {
     "lang": "ur",
     "means": "asks",
+    "text": "5000 روپے فی دن 15 تاریخ - ٹھیک ہے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "date",
+      "15",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
     "text": "5000 روپے ہر روز جمعہ کو",
     "clear": [
      [
@@ -38130,34 +38154,6 @@
     "lang": "ur",
     "means": "per",
     "text": "5000 روپے روزانہ پیر سے جمعہ",
-    "clear": [
-     [
-      "amount",
-      5000,
-      "rupee"
-     ],
-     [
-      "per",
-      "day",
-      null
-     ],
-     [
-      "weekday",
-      "monday",
-      null
-     ],
-     [
-      "weekday",
-      "friday",
-      null
-     ]
-    ],
-    "asks": []
-   },
-   {
-    "lang": "ur",
-    "means": "per",
-    "text": "5000 روپے فی دن پیر تا جمعہ",
     "clear": [
      [
       "amount",
@@ -39237,6 +39233,30 @@
    {
     "lang": "en",
     "means": "asks",
+    "text": "5000 dollars per day the 25th - agreed",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
     "text": "5000 dollars every day Friday",
     "clear": [
      [
@@ -39308,8 +39328,8 @@
    },
    {
     "lang": "en",
-    "means": "per",
-    "text": "5000 dollars every day Monday to Friday",
+    "means": "asks",
+    "text": "5000 dollars every day Friday - and nothing else",
     "clear": [
      [
       "amount",
@@ -39317,26 +39337,27 @@
       "dollar"
      ],
      [
-      "per",
-      "day",
-      null
-     ],
-     [
-      "weekday",
-      "monday",
-      null
-     ],
-     [
       "weekday",
       "friday",
       null
+     ],
+     [
+      "not",
+      "not",
+      null
      ]
     ],
-    "asks": []
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
    },
    {
     "lang": "en",
-    "means": "per",
+    "means": "asks",
     "text": "5000 dollars per day Monday - Friday",
     "clear": [
      [
@@ -39345,9 +39366,33 @@
       "dollar"
      ],
      [
+      "weekday",
+      "monday",
+      null
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": [
+     [
       "per",
       "day",
       null
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "5000 dollars per day Monday-Friday",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
      ],
      [
       "weekday",
@@ -39360,12 +39405,47 @@
       null
      ]
     ],
-    "asks": []
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "5000 روپے فی دن پیر تا جمعہ",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
    },
    {
     "lang": "en",
     "means": "per",
-    "text": "5000 dollars per day Monday-Friday",
+    "text": "5000 dollars every day Monday to Friday",
     "clear": [
      [
       "amount",
