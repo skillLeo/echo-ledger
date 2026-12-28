@@ -60,7 +60,7 @@ final class HeardSoFar
      */
     public static function isChecked(array $lines): bool
     {
-        return array_all($lines, static fn (array $line): bool => $line['is_checked']);
+        return array_all($lines, static fn (array $line): bool => $line['is_checked'] || $line['is_replaced']);
     }
 
     /** @return array{0: string|null, 1: list<Heard>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
