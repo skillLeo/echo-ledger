@@ -534,6 +534,11 @@ impl Run {
         *self.all_started.borrow() && *self.ended.borrow() == 0
     }
 
+    /// Whether the engine names the language of every line of both sides: only translated streams are asked to.
+    pub fn names_languages(&self) -> bool {
+        self.translates.load(Ordering::SeqCst) && [Channel::Mic, Channel::System].iter().all(|side| self.sockets.iter().any(|socket| socket.channel == *side))
+    }
+
     /// Whether any socket of it has started (its token is in use).
     pub fn any_started(&self) -> bool {
         self.starts.any()
@@ -1150,6 +1155,23 @@ mod tests {
 
         fn turn_finals(&self) -> usize {
             self.relay.iter().filter(|m| matches!(m, crate::assist::protocol::ClientMessage::TurnFinal(_))).count()
+        }
+    }
+
+    /// Only translated streams are asked to name the language of a line. A side that no stream hears is named by none.
+    #[test]
+    fn a_run_names_the_languages_when_its_streams_translate_and_hear_both_sides() {
+        for (sides, translates, names) in [
+            (&[Channel::Mic, Channel::System][..], true, true),
+            (&[Channel::Mic, Channel::System], false, false),
+            (&[Channel::System], true, false),
+            (&[Channel::Mic], true, false),
+        ] {
+            let sockets = sides.iter().map(|side| Socket::new(*side, None, Timeline::new(0, Instant::now())).0).collect();
+            let run = Run::first(Chain::new(), sockets, "soniox".into(), Instant::now());
+            assert!(!run.names_languages(), "as long as nobody said that it translates");
+            run.translates.store(translates, Ordering::SeqCst);
+            assert_eq!(run.names_languages(), names, "{sides:?}, translated: {translates}");
         }
     }
 

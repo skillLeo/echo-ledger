@@ -1486,6 +1486,12 @@ English), as for the other side.
 that begins on Auto has only those, so nothing is heard of its language and it stays `language_unknown` until somebody picks one. The
 same is true for our user's own side when they read another language than the call is in.
 
+So `langs.me` is `null` as long as no translated stream hears both sides of the call, whatever it is set to: at its start, while the
+engine has no room, after a break. `langs.them` stays what the call is set to, so a closed language is still called closed. The app
+asks for a ticket again at the moment other streams hear the call. While all five are open a ticket is given each time, over the
+connection that is there. If one is not, the ticket is refused and the app sends nothing more. That no ends no translated stream and
+keeps nobody from asking for one: it is what the call waits for.
+
 **The phone does not listen for the language of a call.** Somebody can go on in Urdu in a call that is set to English, and nobody
 would notice. So it never says what our user speaks (`langs.me` is `null`, `speaks` is `auto`), and a customer's call there has
 Madad only while all five are open. Its sentence says nothing of a language. The same holds for the translated captions of a call that

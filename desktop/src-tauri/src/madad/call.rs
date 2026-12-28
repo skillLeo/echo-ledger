@@ -101,6 +101,12 @@ pub trait Here: Send + Sync {
     fn spoken(&self, _recording: &str) -> Option<Spoken> {
         None
     }
+    /// Whether the captions of `recording` name the language of each line, on both sides. When they don't, the call may go on in
+    /// another language than it is set to and nobody notices, so the ticket says that nobody knows what our user speaks: it is given
+    /// only while every language is open (docs/MADAD_API.md, MX-42). `None`: nothing hears the call at this moment.
+    fn names_language(&self, _recording: &str) -> Option<bool> {
+        Some(true)
+    }
     /// Asks the server for the relay's ticket for its recording `session`, with the file of `person`. A person the server
     /// does not know (any more) means a ticket without a file, not a no.
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
@@ -172,6 +178,11 @@ struct AskedIn {
     last: Option<Spoken>,
     /// Those a question is wanted for that is not asked yet.
     next: Option<Spoken>,
+    /// At the last question the captions named the language of each line ([`Here::names_language`]). The server hears of each
+    /// change, also after a ticket: by what it knows it ends a running call when one language is closed.
+    named: bool,
+    /// The answer to it was that nobody knows the language, and whether the window was told.
+    unknown: Option<bool>,
 }
 
 /// One record's way to the relay.
@@ -236,6 +247,7 @@ impl Calls {
         let run = self.lock().run.clone();
         if let Some(run) = run {
             self.names_the_languages(&run);
+            self.says_unknown(&run);
         }
     }
 
@@ -260,9 +272,19 @@ impl Calls {
     /// Whether the last question for a ticket named the languages the call has now, or one that does is on its way. `None`: there
     /// was none, or the app says nothing of them.
     fn are_named(&self, run: &Run) -> Option<bool> {
-        let now = self.here.spoken(&run.recording)?;
+        let (now, names) = (self.here.spoken(&run.recording)?, self.here.names_language(&run.recording) == Some(true));
         let asked = lock(&run.asked_in);
-        if asked.next.as_ref() == Some(&now) { Some(true) } else { asked.last.as_ref().map(|last| *last == now) }
+        if asked.next.as_ref() == Some(&now) { Some(true) } else { asked.last.as_ref().map(|last| *last == now && asked.named == names) }
+    }
+
+    /// The window hears once that nobody knows the language, when that is not over at once: at the start of a call the captions that
+    /// will name it are only on their way.
+    fn says_unknown(&self, run: &Run) {
+        let mut asked = lock(&run.asked_in);
+        if asked.unknown == Some(false) && self.here.names_language(&run.recording) != Some(true) {
+            asked.unknown = Some(true);
+            run.way.not_open(false);
+        }
     }
 
     /// The next question names the languages the call has now. A press and the state that shows it may both ask for it before it
@@ -365,9 +387,9 @@ impl Calls {
             let Some(session) = here.session(&recording) else { return Box::pin(std::future::ready(Err(NoTicket::NotYet))) };
             let person = lock(&picked).ask();
             // Before the question itself: a change between the two brings one ticket too many, never one too few.
-            let last = here.spoken(&recording);
-            *lock(&asked_in) = AskedIn { last, next: None };
-            let (answer, picked, way) = (here.ticket(session, person.clone()), picked.clone(), way.clone());
+            let (last, names) = (here.spoken(&recording), here.names_language(&recording));
+            *lock(&asked_in) = AskedIn { last, next: None, named: names == Some(true), unknown: None };
+            let (answer, picked, way, asked_in) = (here.ticket(session, person.clone()), picked.clone(), way.clone(), asked_in.clone());
             let (here, recording, was_closed) = (here.clone(), recording.clone(), was_closed.clone());
             Box::pin(async move {
                 let answer = answer.await;
@@ -378,9 +400,17 @@ impl Calls {
                             here.opens_again(&recording);
                         }
                     }
-                    Err(no @ (NoTicket::NotOpen | NoTicket::NotKnown)) => {
+                    Err(NoTicket::NotOpen) => {
                         was_closed.store(true, Ordering::SeqCst);
-                        way.not_open(no == NoTicket::NotOpen);
+                        way.not_open(true);
+                    }
+                    Err(NoTicket::NotKnown) => {
+                        was_closed.store(true, Ordering::SeqCst);
+                        let is_told = names.is_some();
+                        lock(&asked_in).unknown = Some(is_told);
+                        if is_told {
+                            way.not_open(false);
+                        }
                     }
                     Err(_) => {}
                 }
@@ -431,6 +461,7 @@ impl Calls {
             gone = if self.here.recording().as_deref() == Some(&*run.recording) { 0 } else { gone + 1 };
             if gone == 0 {
                 self.names_the_languages(&run);
+                self.says_unknown(&run);
             }
         }
         self.end(&run, Rest::Stays);

@@ -149,7 +149,9 @@ customer needs all five:** nobody listens for the language there, so nobody woul
 **What "English" alone gives a customer:** Madad in calls on the computer that are set to English, by the settings or by "Languages" in
 the call's window, for somebody who also reads English. Not in a call on Auto, which is how every account begins, and not for
 somebody who reads Arabic or Urdu in an English call: today's captions do not name the language of a line, so nobody learns what is
-spoken there. The window then says that there is no translation and there are no checks in this call yet. Nothing closed is ever given.
+spoken there. The same holds for a call that is set to English while its captions are not translated, because the engine has no room
+or somebody switched them off: it could go on in Urdu unnoticed, so it has no checks until translated captions hear it again. The
+window then says that there is no translation and there are no checks in this call yet. Nothing closed is ever given.
 
 Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.

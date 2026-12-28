@@ -158,6 +158,14 @@ pub fn languages_known() {
     }
 }
 
+/// Other streams hear the call that runs than before. Only some of them name the language of a line, and without that nobody
+/// knows what is spoken ([`call::Here::names_language`]). On its own: whoever says so may hold what is asked here.
+pub fn others_hear() {
+    if runs().is_some() {
+        tauri::async_runtime::spawn(async { languages_known() });
+    }
+}
+
 /// Our user picked the language of the call with the button of the captions: the live engine and the server hear of it at once.
 pub fn language_picked() {
     let calls = runs().as_ref().map(|runs| runs.calls.clone());

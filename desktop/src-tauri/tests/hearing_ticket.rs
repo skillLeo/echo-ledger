@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{MockServer, Recorded, Reply, Router};
+use desktop_lib::audio::types::Channel;
 use desktop_lib::hearing::app::{Choice, spoken, ticket};
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::Person;
@@ -15,6 +16,9 @@ use desktop_lib::net::api::ApiClient;
 use serde_json::{Value, json};
 
 const PATH: &str = "/api/madad/calls/s-1/ticket";
+
+/// A no for the language also goes to the ears, and there is one pair of them: one test at a time says it.
+static EARS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn given() -> Reply {
     Reply::json(200, json!({"url": "wss://relay.example.com/v1/call", "token": "t1", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2"]}))
@@ -47,6 +51,7 @@ async fn the_ticket_names_the_picked_person_and_nobody_picked_is_the_body_it_alw
 /// What each side speaks stands in every question, `null` for the one nobody has said, and a no for them is not one for good.
 #[tokio::test]
 async fn the_ticket_names_the_languages_of_the_call_and_hears_that_one_is_not_open() {
+    let _alone = EARS.lock().await;
     common::init_tls();
     let server = MockServer::start(Router::new().route("POST", PATH, |request: &Recorded, _| {
         let is_open = request.json()["langs"] == json!({"me": "en", "them": "en"});
@@ -72,6 +77,32 @@ async fn the_ticket_names_the_languages_of_the_call_and_hears_that_one_is_not_op
         let no = if langs["me"].is_null() { NoTicket::NotKnown } else { NoTicket::NotOpen };
         assert_eq!(answer, if is_open { Ok("t1".into()) } else { Err(no) }, "{pair:?}");
         assert_eq!(server.requests_to("POST", PATH).last().unwrap().json(), json!({"langs": langs}), "{pair:?}");
+    }
+}
+
+/// Today's captions don't name the language of a line. What our user speaks is unknown then, whatever the call is set to, and the
+/// language that the others are set to still stands there: a closed one is never taken for an unknown one.
+#[tokio::test]
+async fn while_nobody_listens_for_the_language_the_ticket_says_that_nobody_knows_it() {
+    let _alone = EARS.lock().await;
+    common::init_tls();
+    let server = MockServer::start(Router::new().route("POST", PATH, |_, _| Reply::json(403, json!({"code": "turned_off", "feature": "madad", "reason": "language_unknown", "message": "Not yet."})).into()));
+    let api = ApiClient::new(&server.base_url(), &[], Some("7|eld_TOKEN_PLACEHOLDER".into())).unwrap();
+    let choice = Mutex::<Choice>::default();
+    let ears = desktop_lib::stt::heard::ears();
+    let recording = ears.start("r-unheard", false);
+    let side = |language: &str| desktop_lib::net::api::EarSide { language: Some(language.into()), chosen: false, into: "en".into(), speaks: None };
+    for them in ["en", "ur", "fr"] {
+        ears.translate(Some(desktop_lib::stt::heard::Languages { me: side(them), them: side(them) }));
+        choice.lock().unwrap().speak(Some(spoken(&Pair { reads: them.into(), speaks: Some(them.into()) }, None)));
+        choice.lock().unwrap().names(false);
+        assert_eq!(ticket(&api, "s-1", &Person::Nobody, &choice, vec![]).await.map(|grant| grant.token), Err(NoTicket::NotKnown));
+        assert_eq!(server.requests_to("POST", PATH).last().unwrap().json()["langs"], json!({"me": null, "them": them}));
+        assert!(recording.translated(&[Channel::System], Instant::now()).is_some(), "the streams that name it are still asked for");
+        choice.lock().unwrap().names(true);
+        assert_eq!(ticket(&api, "s-1", &Person::Nobody, &choice, vec![]).await.map(|grant| grant.token), Err(NoTicket::NotKnown));
+        assert_eq!(server.requests_to("POST", PATH).last().unwrap().json()["langs"], json!({"me": them, "them": them}));
+        assert!(recording.translated(&[Channel::System], Instant::now()).is_none(), "translated streams that run end with it");
     }
 }
 

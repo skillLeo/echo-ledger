@@ -684,6 +684,9 @@ impl RunSpec {
                                 handover::StartNews::Quiet => {}
                             }
                         }
+                        if news == handover::StartNews::All {
+                            crate::madad::others_hear();
+                        }
                     }
                     if let Some(waiting) = &spec.waiting {
                         // Cancelled, or done: no word of it reaches the box or the text, which are the next dictation's.
@@ -837,6 +840,7 @@ impl RunSpec {
                         // The first token's grant opened nothing: settled at nothing; the run is the new one's.
                         unopened(&spec.app, &spec.token_use_case, spec.token_session.clone(), &first);
                         usage.lock().unwrap_or_else(|p| p.into_inner()).grant_id = next.grant_id.clone();
+                        run.translates.store(next.translated, Ordering::SeqCst);
                         Some(next)
                     })
                     .await;
@@ -984,6 +988,7 @@ impl handover::Opener for AppOpener {
         if self.spec.record_turns.as_deref().and_then(shared::read_only_run).is_some() {
             crate::read_only::app::stream_changed(&self.spec.app);
         }
+        crate::madad::others_hear();
     }
 
     fn until_early(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, ()> {
@@ -1045,6 +1050,13 @@ impl LiveCaptions {
     pub fn translates(&self) -> Option<bool> {
         let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         Some(live.as_ref()?.hearing()?.translates.load(Ordering::SeqCst))
+    }
+
+    /// Whether the streams that hear the call `recording` now name the language of both sides ([`handover::Run::names_languages`]).
+    /// None: nothing hears it at this moment.
+    pub fn names_languages(&self, recording: &str) -> Option<bool> {
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        Some(live.as_ref().filter(|live| live.is_of(recording))?.hearing()?.names_languages())
     }
 
     /// What every run of a start shares ([`RunSpec`]).
@@ -1904,6 +1916,21 @@ mod tests {
         assert!(record.contains("let reads = languages::reads(&read.name);") && record.contains(".transcription_language,"), "{record}");
         let took_over = of("fn took_over(&self, next: &handover::Run)");
         assert!(took_over.contains("and_then(shared::read_only_run).is_some() {\n            crate::read_only::app::stream_changed(&self.spec.app);"), "{took_over}");
+    }
+
+    /// The ticket of a call goes by the stream that hears it now (`madad::call::Here::names_language`), so whoever begins to hear
+    /// says so: the first run once all of its sockets hear, and each one that takes over.
+    #[test]
+    fn a_call_hears_which_stream_hears_it_now() {
+        let code = include_str!("mod.rs");
+        let of = |name: &str| code[code.find(name).unwrap()..].split("\n    }\n").next().unwrap();
+        assert!(of("fn spawn_run(").contains("if news == handover::StartNews::All {\n                            crate::madad::others_hear();"));
+        assert!(of("fn took_over(&self, next: &handover::Run)").ends_with("        crate::madad::others_hear();"));
+        assert!(of("fn fresh_grant(").contains("run.translates.store(next.translated, Ordering::SeqCst);"), "another token may be one for plain captions");
+        let names = of("pub fn names_languages(&self, recording: &str)");
+        assert!(names.contains("filter(|live| live.is_of(recording))?.hearing()?.names_languages()"), "{names}");
+        let app = include_str!("../hearing/app.rs");
+        assert!(app.contains("self.0.state::<AppState>().live.names_languages(recording)") && app.contains("choice.names(names);"));
     }
 
     #[tokio::test]

@@ -43,14 +43,25 @@ impl Here for App {
         self.pair(recording).map(|pair| spoken(&pair, languages::heard_of_us(recording)))
     }
 
+    fn names_language(&self, recording: &str) -> Option<bool> {
+        // The made-up call has no stream: its lines come with their language.
+        if made_up_recording().is_some() { Some(true) } else { self.0.state::<AppState>().live.names_languages(recording) }
+    }
+
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         let state = self.0.state::<AppState>();
         let pins = crate::assist::relay_pins(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref());
         let api = state.api();
         let choice = self.1.clone();
         // As they are now: with the ticket after a change of language the server hears of it.
-        let now = self.recording().and_then(|recording| self.spoken(&recording));
-        choice.lock().unwrap_or_else(PoisonError::into_inner).speak(now);
+        let recording = self.recording();
+        let now = recording.as_deref().and_then(|recording| self.spoken(recording));
+        let names = recording.as_deref().and_then(|recording| self.names_language(recording)) == Some(true);
+        {
+            let mut choice = choice.lock().unwrap_or_else(PoisonError::into_inner);
+            choice.speak(now);
+            choice.names(names);
+        }
         Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, &person, &choice, pins).await })
     }
 
@@ -221,6 +232,8 @@ pub struct Choice {
     pick: Option<Pick>,
     /// `langs`: what each side speaks, `null` when nobody has said it. The server gives a ticket only for languages that are open.
     langs: Option<Value>,
+    /// The captions don't name the language of a line ([`Here::names_language`]).
+    is_unheard: bool,
 }
 
 struct Pick {
@@ -243,10 +256,18 @@ impl Choice {
         self.langs = now.map(|Spoken { me, them }| json!({"me": me, "them": them}));
     }
 
+    /// Whether the captions name the language of each line now. If not, nobody knows what our user speaks, as on the phone.
+    pub fn names(&mut self, names: bool) {
+        self.is_unheard = !names;
+    }
+
     /// `body` with the languages, when they are known at all.
     fn with_langs(&self, mut body: Value) -> Value {
         if let Some(langs) = &self.langs {
             body["langs"] = langs.clone();
+            if self.is_unheard {
+                body["langs"]["me"] = Value::Null;
+            }
         }
         body
     }
@@ -254,7 +275,7 @@ impl Choice {
     /// What the server is asked with for this person.
     fn asks(&mut self, session: &str, person: &Person, now: Reading) -> Value {
         if self.session != session {
-            *self = Self { session: session.into(), number: Some(0), langs: self.langs.take(), ..Self::default() };
+            *self = Self { session: session.into(), number: Some(0), langs: self.langs.take(), is_unheard: self.is_unheard, ..Self::default() };
         }
         let Some(file) = file_of(person) else { return json!({}) };
         match &mut self.pick {
@@ -319,7 +340,10 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
     let mut person = person.clone();
     let mut body = choice().asks(session, &person, SystemClock.read());
     loop {
-        let asks = choice().with_langs(body);
+        let (asks, is_unheard) = {
+            let choice = choice();
+            (choice.with_langs(body), choice.is_unheard)
+        };
         let asked_at = Instant::now();
         let answer = api.account_request("POST", &path, &asks).await;
         if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
@@ -328,6 +352,8 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
             continue;
         }
         match &answer {
+            // Nobody knows the language because no translated stream hears the call: they are what it waits for.
+            Ok(reply) if is_unheard && not_open(reply) == Some(NoTicket::NotKnown) => {}
             Ok(reply) if not_open(reply).is_some() => ears().not_open(asked_at),
             Ok(reply) if is_turned_off(reply) => ears().turned_off(Instant::now()),
             _ => {}
