@@ -10,7 +10,7 @@
 @if ($notes !== [])
     <section class="taken">
         <h2><label for="notes">{{ $say('notes') }}</label></h2>
-        <textarea class="field" id="notes" dir="{{ $dir }}" rows="{{ min(16, 2 * count($rows) + 5) }}" readonly>{{ $copy }}</textarea>
+        <textarea class="field" id="notes" dir="{{ $dir }}" rows="{{ min(18, 2 * count($rows) + 7) }}" readonly>{{ $copy }}</textarea>
         <div class="acts">
             <button type="button" class="btn main" data-copy="notes" data-done="{{ $say('copied') }}" hidden>@include('madad.check.icon', ['icon' => 'copy'])<span aria-live="polite">{{ $say('copy_notes') }}</span></button>
             <a class="btn" href="{{ $recording }}">{{ $say('open_call') }}</a>

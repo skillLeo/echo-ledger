@@ -18,6 +18,7 @@ use Throwable;
  * else: no name, no words, no sum of a page. A page that is taken back or whose project is deleted stays in the numbers.
  *
  * @phpstan-type Row array{pages: int, sent: int, opened: int, yes: int, changes: int, no: int, minutes: int|null, cents_a_page: float|null, reading_cents: float|null}
+ * @phpstan-type Day array{day: string, pages: int, sent: int, opened: int, yes: int, changes: int, no: int, minutes: int|null, cents_a_page: float|null, reading_cents: float|null}
  */
 final class PageNumbers
 {
@@ -56,7 +57,7 @@ final class PageNumbers
         });
     }
 
-    /** @return list<Row&array{day: string}> the last days in the console's time zone, the newest first */
+    /** @return list<Day> the last days in the console's time zone, the newest first */
     public function days(): array
     {
         [$pages, $page, $reading] = $this->read();
