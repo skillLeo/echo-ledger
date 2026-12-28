@@ -474,8 +474,16 @@ export const TESTS = [
         return document.querySelectorAll(".mdw-line .mdw-big").length;
       }, many);
       // WebKit clears the looks that only one line ever had a minute after there are a hundred of them. What is there after that stays.
+      // It clears while it works, so the rows that are there go on moving a little, as they do in a call.
       const settled = async () => {
         await page.requestGC();
+        await page.evaluate(async (frames) => {
+          const rows = [...document.querySelectorAll(".mdw-small, .mdw-big")];
+          for (let i = 0; i < frames; i++) {
+            for (const row of rows) row.style.transform = i % 2 ? "" : "translateY(1px)";
+            await new Promise(requestAnimationFrame);
+          }
+        }, LINES.moves);
         await page.waitForTimeout(LINES.sweep);
         return memoryOf(page);
       };
@@ -547,8 +555,9 @@ export const TESTS = [
 
 /** So many new texts, and what the page may need more after them. What WebKit keeps for one is about 4 KB: 12 MB for these. */
 const TEXTS = { many: 3000, mb: 5 };
-/** Lines that come and go, and how much memory may stay behind. A line whose looks are kept leaves about 25 KB. */
-const LINES = { many: 4000, mb: 10, sweep: 65_000 };
+/** Lines that come and go, and how much memory may stay behind. As long as the lines handed down values of their own it was 33 MB.
+ *  `sweep`: a little longer than WebKit waits before it clears. */
+const LINES = { many: 4000, mb: 10, sweep: 65_000, moves: 400 };
 
 /**
  * What a page may grow in an hour. The words of three hours are kept on purpose, so that one can scroll back to them: 1.5 MB an
