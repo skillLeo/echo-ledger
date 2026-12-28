@@ -151,6 +151,7 @@
     .el-pp .pp-deal-main { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
     .el-pp .pp-deal h2 { margin-bottom: var(--space-3); font-size: 1rem; font-weight: 600; }
     .el-pp .pp-deal-icon svg { width: 1.25rem; height: 1.25rem; }
+    .el-pp .pp-row[data-signed] { border-color: var(--success); }
     .el-pp .pp-deal-things { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
     .el-pp .pp-deal-things > li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); }
     .el-pp .pp-deal-things > li + li { border-top: 1px solid var(--border); }
@@ -168,10 +169,10 @@
     .el-pp .pp-deal-things [data-step="asked"] { border-style: dashed; border-color: var(--border-strong); color: var(--text-muted); }
     .el-pp .pp-deal-side { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
     .el-pp .pp-deal-side h2 { margin: 0; }
-    .el-pp .pp-deal-side ol { display: flex; flex-direction: column; gap: var(--space-1); }
-    .el-pp .pp-deal-side li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); }
+    .el-pp .pp-deal-side ol { display: flex; flex-direction: column; gap: var(--space-2); }
+    .el-pp .pp-deal-side li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
     .el-pp .pp-deal-side li b { display: block; font-weight: 600; }
-    .el-pp .pp-deal-side [data-best] { background: color-mix(in srgb, var(--success) 10%, transparent); }
+    .el-pp .pp-deal-side [data-best] { border-color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
     .el-pp .pp-deal-side [data-best] b { color: var(--success); }
     .el-pp .pp-deal-bars { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; height: 1.125rem; }
     .el-pp .pp-deal-bars i { width: 4px; height: 40%; border-radius: 1px; background: var(--border); }

@@ -11,14 +11,14 @@
                 <h2 id="pp-deal-pages">{{ $words->w('agreed.pages') }}</h2>
                 <ul class="pp-rows">
                     @foreach ($agreed['pages'] as $row)
-                        <li class="pp-row" wire:key="agreed-{{ $row['id'] }}">
+                        <li class="pp-row" @if ($row['is'] === 'signed') data-signed @endif wire:key="agreed-{{ $row['id'] }}">
                             <span class="pp-square pp-deal-icon @if ($row['is'] !== 'call') pp-on @endif" aria-hidden="true">@svg(['signed' => 'heroicon-o-pencil-square', 'confirmed' => 'heroicon-o-document-check', 'call' => 'heroicon-o-phone'][$row['is']])</span>
                             <div class="pp-what">
                                 <b class="pp-said" lang="{{ $row['title']['lang'] }}" dir="{{ $row['title']['dir'] }}">{{ $row['title']['text'] }}</b>
                                 <p class="pp-quiet">{{ $row['about'] }}</p>
                             </div>
                             <div class="pp-end">
-                                <span class="pp-state {{ $row['is'] === 'call' ? 'pp-calm' : 'pp-good' }}">@svg($row['is'] === 'call' ? 'heroicon-o-check' : 'heroicon-o-check-circle', ['aria-hidden' => 'true']){{ $row['state'] }}</span>
+                                <span class="pp-state pp-good">@svg($row['is'] === 'call' ? 'heroicon-o-check' : 'heroicon-o-check-circle', ['aria-hidden' => 'true']){{ $row['state'] }}</span>
                                 @if ($row['open'] !== null)
                                     <a class="pp-small pp-soft" href="{{ $row['open'] }}" aria-label="{{ $words->w('openOf', ['what' => $row['title']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
                                 @elseif ($row['hear'] !== null)
@@ -54,6 +54,7 @@
         </div>
         <aside class="pp-deal-side" aria-labelledby="pp-deal-strong">
             <h2 id="pp-deal-strong">{{ $words->w('agreed.howStrong') }}</h2>
+            <p class="pp-quiet">{{ $words->w('agreed.strongest') }}</p>
             <ol>
                 @foreach ($agreed['levels'] as $level)
                     <li @if ($level['best']) data-best aria-current="true" @endif>
@@ -62,7 +63,6 @@
                     </li>
                 @endforeach
             </ol>
-            <p class="pp-quiet">{{ $words->w('agreed.strongest') }}</p>
             @if ($agreed['waits'])<p class="pp-deal-note">{{ $words->w('agreed.stays') }}</p>@endif
         </aside>
     </div>

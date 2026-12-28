@@ -194,11 +194,13 @@ After a call its owner can send a page, and the other side says yes to it. That 
    also when that call is deleted later. When the call comes back, its page counts again.
 2. **One thing, one fact.** A line of the page raises the fact of its own call that says the same: `fact_id` stays, the page is the first `proof` and the words of the call come after it. A line without such a fact has an id of
    its own, `<page>.<line>`.
-3. **Only as strong replaces.** The `deal` is what the newest page says that is not weaker than the one before. A yes in a later call, and an offer, never take its place: they stand in `change`, with their own `strength`. A later call
+3. **Only as strong replaces.** The `deal` is what the newest page says that is not weaker than the one before. The newest one is the one that was sent last: a late yes to an older page is a `change`, because one side
+   alone never turns a deal back. So is what both sides said yes to in a call while the page still waited for its yes. A yes in a later call, and an offer, never take its place: they stand in `change`, with their own `strength`. A later call
    that is unread does not make a deal from a page unsure, because nothing in it can change the page.
-4. **`change`** has `status`, `strength`, `at`, and `by?`; `value` and `proof` only once the person has looked at it (else `checked` is `false`), or `page` when it stands on a weaker page.
+4. **`change`** has `status`, `strength`, `at`, and `by?`; `value` and `proof` only once the person has looked at it (else `checked` is `false`), or `page` when it stands on another page, weaker or older.
 5. **What is no deal.** A line under "not included" gives `apart`, never a price. A question that is still open is in `open`. A page that says two different values about one topic gives a deal only when one of the two is what was said in its
-   call. A line that the other side added has a topic only when its name is the very name of one topic of this file; else it is only in `confirmed`.
+   call. A number of something has no place of its own on a page, so it is read from the words of the line, when they begin with one clear number: "25 pages". Beside "up to 25 pages" or "as many as the menu needs" nothing older is a deal,
+   and nobody is asked about it. Of the tax only the page speaks: `tax` is what its line says beside the price, and nothing when it says nothing. A line that the other side added has a topic only when its name is the very name of one topic of this file; else it is only in `confirmed`.
 6. **The proof** is a `document`: `file_id` is the page, `name` says which version and who said yes in the person's language, `quote` is the line as the page shows it, with every number written by code. `page_id`, `version` and `strength` stand
    beside it; a reader that does not know them leaves them out.
 7. **`confirmed`** has every line that stands, **`open`** what was still a question on the page, **`due`** what has its day today or in the next seven days, the first day first. Each has `text` and `lang` as the page shows it, `about` (its name by

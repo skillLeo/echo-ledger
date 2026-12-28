@@ -871,7 +871,7 @@ was only said, each the newest first.
 
 | Field | Rule |
 |---|---|
-| `by`, `value`, `tax`, `at`, `proof` | as before a call. The quote is in the proof, and every row has one that opens. `value` is missing when no value was said |
+| `by`, `value`, `tax`, `at`, `proof` | as before a call. The quote is in the proof, and every row has one that opens. `value` is missing when no value was said. A page that both sides said yes to is a `document` with `page_id` and without `file_id`: it is no file of the project |
 | `before` | only beside a deal. What our user corrected was never the deal, so it is not here |
 | `outcome` | `kept` or `broken`, for a promise that is over |
 | `checked` | as before a call: `false` on a row or an open point that nobody has looked at |

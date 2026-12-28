@@ -42,6 +42,13 @@ function agreedCalls(): array
     };
     $day = fn (string $words): array => [['them', $words, 'statement launch']];
     $summary = [['document', 'Summary, version 1. James said yes.']];
+    // A number of pages stands in the words of its line, because a page has no other place for it.
+    $pages = function (Client $file, string $says, CaptureSession $call): void {
+        $count = packTopic($file, 'page-count', 'quantity', ['en' => 'Number of pages', 'ar' => 'عدد الصفحات', 'ur' => 'صفحات کی تعداد'], ['en' => ['pages'], 'ar' => ['صفحة', 'صفحات'], 'ur' => ['صفحات']], 'user');
+        packDeal($call, $count, 60_000, 'Twenty pages.', 20, ['value' => ['kind' => 'number', 'value' => 20]]);
+        agreedYesPage($file, null, [agreedLine('count', $count, [], 'Number of pages', ['text' => ['en' => $says]])], '2026-12-02 10:00');
+    };
+    $withTax = fn (Client $file, ClientTopic $website): string => agreedYesPage($file, null, [agreedLine('price', $website, agreedMoney(5000), more: ['note' => ['en' => 'without VAT']])], '2026-12-02 10:00');
     $second = [['document', 'Summary, version 2. James said yes.']];
     $signed = [['document', 'Agreement, version 1. James signed.']];
     // A deal of a call opens the offer and the yes to it.
@@ -91,6 +98,22 @@ function agreedCalls(): array
             $other = Client::factory()->create(['user_id' => User::factory()->create()->id, 'name' => $file->name, 'kind' => 'client']);
             $price($other, packTopic($other, 'website', 'price', ['en' => 'Website']), 5000);
         }, 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'the older number of pages' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $pages($file, '25 pages', $call),
+            'lines' => [['them', 'The website has 20 pages.', 'statement page-count']], 'cards' => ['1: 1 page-count: 25 > 20'], 'proof' => $summary],
+        'the agreed number of pages again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $pages($file, '25 pages', $call),
+            'lines' => [['them', 'The website has 25 pages.', 'statement page-count']], 'cards' => [], 'proof' => []],
+        'a number of pages that nobody can compare' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $pages($file, 'as many as the menu needs', $call),
+            'lines' => [['them', 'The website has 25 pages.', 'statement page-count']], 'cards' => [], 'proof' => []],
+        'another price, the page says without VAT' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $withTax($file, $t['website']),
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
+        'a late yes to the older price' => ['world' => function (Client $file, array $t, CaptureSession $call) use ($price): void {
+            $late = $price($file, $t['website'], 5000, until: 'sent');
+            $price($file, $t['website'], 5500, '2026-12-03 10:00');
+            $was = now();
+            test()->travelTo(packTime('2026-12-05 10:00'));
+            agreedAnswer($file, $late, 'yes');
+            test()->travelTo($was);
+        }, 'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => ['1: 1 website: 5500 SAR > 5000 SAR'], 'proof' => $summary],
         'its call was filed elsewhere' => ['world' => function (Client $file, array $t, CaptureSession $call) use ($price): void {
             $price($file, $t['website'], 5000, call: $call);
             $call->update(['client_id' => Client::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id])->id]);

@@ -6,9 +6,11 @@ use App\Filament\Pages\Madad\Person;
 use App\Models\Client;
 use App\Models\ClientFact;
 use App\Models\User;
+use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/agreed_world.php';
 
@@ -21,6 +23,7 @@ beforeEach(function (): void {
     ['person' => $this->person, 'file' => $this->file, 'topics' => $this->topics, 'summary' => $this->summary, 'agreement' => $this->agreement, 'later' => $this->later] = agreedStory();
     packDoor();
     pageSwitch(true);
+    madadFlag(InterfaceFlags::MD_SIGN, true);
     $this->actingAs($this->person, 'web');
     Filament::setCurrentPanel('app');
 });
@@ -38,7 +41,7 @@ it('shows the pages, what changed and how strong it is, as picture 63', function
         ->toContain('Agreed 3 Calls and voice notes 3')
         ->toContain('Pages you both said yes to New website for Harbor Foods Agreement · Tue 5 Jan 2027, 4:22 PM Signed by both Open')
         ->toContain('New website for Harbor Foods, version 2 Summary · Tue 5 Jan 2027, 3:40 PM Both confirmed Open')
-        ->toContain('Number of pages: 20 Call · Tue 1 Dec 2026, 3:09 PM Both said yes Hear it')
+        ->toContain('Number of pages: 20 Call · Tue 1 Dec 2026, 3:09 PM · minute 9:10 Both said yes Hear it')
         ->toContain('What changed, step by step')
         ->toContain('How strong is it?')->toContain('James said it only heard')->toContain('Both signed with name and code')
         ->toContain('A new “yes” in a call does not change a page you both said yes to.');
@@ -47,7 +50,7 @@ it('shows the pages, what changed and how strong it is, as picture 63', function
 it('writes each step with what it was: asked is never agreed', function (): void {
     $words = agreedTabWords($this->file);
     expect($words)->toContain('Website price 5,000 SAR both signed, 5 Jan 4,500 riyals James asked, 10 Jan · not on the page')
-        ->toContain('Go live 14 January 2027 version 1, 5 Jan 18 January 2027 both signed, 5 Jan')
+        ->toContain('Go live Thu 14 Jan version 1, 5 Jan Mon 18 Jan both signed, 5 Jan')
         ->not->toContain('James agreed')->not->toContain('You agreed');
 
     // Nobody has looked at it: there is such a word, and no number that looks sure.
@@ -61,6 +64,33 @@ it('leads to the right page', function (): void {
         // What both signed opens where it stands (SignPageTest).
         ->and($this->get("/madad/pages/{$this->agreement}/send")->assertRedirect("/madad/pages/{$this->agreement}/sign")->getStatusCode())->toBe(303)
         ->and($this->get("/madad/pages/{$this->summary}/answer")->getStatusCode())->toBe(200);
+});
+
+it('gives a signed page no address while signing is switched off, and it counts as before', function (): void {
+    madadFlag(InterfaceFlags::MD_SIGN, false);
+    $html = Livewire::test(Person::class, ['project' => $this->file->id])->set('tab', 'agreed')->html();
+    expect($html)->not->toContain("/madad/pages/{$this->agreement}")->toContain("/madad/pages/{$this->summary}/answer")
+        ->and(agreedTabWords($this->file))->toContain('Agreement · Tue 5 Jan 2027, 4:22 PM Signed by both')
+        ->and(Livewire::test(Person::class, ['project' => $this->file->id])->set('tab', 'facts')->html())->not->toContain("/madad/pages/{$this->agreement}");
+});
+
+it('gives the apps a page as a proof with its name, and never as a file of the project', function (): void {
+    app('auth')->forgetGuards();
+    $proofs = [];
+    $walk = function (array $part) use (&$walk, &$proofs): void {
+        isset($part['page_id']) ? $proofs[] = $part : array_map(fn (mixed $one): mixed => is_array($one) ? $walk($one) : null, $part);
+    };
+    $walk($this->withToken(Fx::token(Fx::device($this->person)))->getJson("/api/madad/projects/{$this->file->id}")->assertOk()->json());
+    expect($proofs)->not->toBe([])->and(array_filter($proofs, fn (array $proof): bool => isset($proof['file_id']) || $proof['kind'] !== 'document' || $proof['name'] === ''))->toBe([]);
+});
+
+it('says of a late yes to an older page that it was on another page', function (): void {
+    $old = agreedYesPage($this->file, null, [agreedLine('n', $this->topics['pages'], [], 'Number of pages', ['text' => ['en' => '30 pages']])], '2027-01-06 10:00', until: 'sent');
+    agreedYesPage($this->file, null, [agreedLine('n', $this->topics['pages'], [], 'Number of pages', ['text' => ['en' => '25 pages']])], '2027-01-08 10:00');
+    test()->travelTo(packTime('2027-01-11 10:00'));
+    agreedAnswer($this->file, $old, 'yes');
+    test()->travelTo(packTime('2027-01-12 11:00'));
+    expect(agreedTabWords($this->file))->toContain('Number of pages 20 call, 1 Dec 25 version 1, 8 Jan 30 yes on another page, 11 Jan');
 });
 
 it('says in the first tab what a page is worth, with the page as its proof', function (): void {

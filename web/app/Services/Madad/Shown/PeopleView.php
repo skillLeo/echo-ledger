@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Madad\Agreed\Strength;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\People;
+use App\Services\Madad\Signing\SignSwitch;
 use App\Services\Madad\Where;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptExporter;
@@ -32,14 +33,15 @@ final readonly class PeopleView
 
     private Clock $clock;
 
-    private function __construct(public PeopleWords $words, string $zone)
+    /** @param  bool  $signs  whether this person has the pages on which agreements are signed: without them a signed page has no address */
+    private function __construct(public PeopleWords $words, string $zone, private bool $signs)
     {
         $this->clock = new Clock($words, $zone);
     }
 
-    public static function for(User $person): self
+    public static function for(User $person, int $workspaceId): self
     {
-        return new self(PeopleWords::in(), app(SettingsRepository::class)->timezoneFor($person));
+        return new self(PeopleWords::in(), app(SettingsRepository::class)->timezoneFor($person), app(SignSwitch::class)->isOn($person, $workspaceId));
     }
 
     // ---- The list ------------------------------------------------------------------------------------------------
@@ -136,7 +138,7 @@ final readonly class PeopleView
      */
     public function agreed(Client $file): array
     {
-        return (new AgreedView($this->words, $this->clock, Known::of($file), self::called($file->name, $file->kind)))->all();
+        return (new AgreedView($this->words, $this->clock, Known::of($file), self::called($file->name, $file->kind), $this->signs))->all();
     }
 
     /**
@@ -221,7 +223,7 @@ final readonly class PeopleView
             'id' => $row['id'], 'topic' => self::said($topic), 'value' => self::said($value), 'look' => $look, 'notes' => $notes,
             'before' => $before === null ? null : $words->w('before', ['value' => $before, 'day' => $this->clock->short($row['before']['at'])]),
             'quote' => $quote === null || $quote['text'] === $value ? null : $quote, 'proof' => $this->proofs($proofs),
-            'state' => $row['state'], 'says' => $this->state($row, $name), 'opens' => self::opens($proofs),
+            'state' => $row['state'], 'says' => $this->state($row, $name), 'opens' => $this->opens($proofs),
         ];
     }
 
@@ -245,7 +247,7 @@ final readonly class PeopleView
      */
     private function look(array $entry): ?array
     {
-        return self::isUnchecked($entry) ? ['id' => $entry['id'], 'about' => $this->topic($entry), 'opens' => self::opens($entry['proof'] ?? [])] : null;
+        return self::isUnchecked($entry) ? ['id' => $entry['id'], 'about' => $this->topic($entry), 'opens' => $this->opens($entry['proof'] ?? [])] : null;
     }
 
     /** @param  array<string, mixed>  $row */
@@ -385,14 +387,14 @@ final readonly class PeopleView
      * @param  list<array<string, mixed>>  $proofs
      * @return Opens|null
      */
-    private static function opens(array $proofs): ?array
+    private function opens(array $proofs): ?array
     {
         foreach ($proofs as $proof) {
             if (isset($proof['recording_id'])) {
                 return ['recording' => $proof['recording_id'], 'ms' => $proof['start_ms'], 'hear' => $proof['playable'] !== false];
             }
             if (isset($proof['page_id'])) {
-                $address = AgreedView::address($proof['page_id'], $proof['strength'] === Strength::Signed->value);
+                $address = AgreedView::address($proof['page_id'], $proof['strength'] === Strength::Signed->value, $this->signs);
                 if ($address !== null) {
                     return ['agreed' => $address];
                 }

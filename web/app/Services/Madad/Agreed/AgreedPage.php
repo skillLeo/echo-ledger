@@ -19,9 +19,13 @@ final readonly class AgreedPage
      */
     public function at(): int
     {
-        $sent = array_find(array_reverse($this->page->events()), fn (array $event): bool => $event['what'] === 'sent' && $event['version'] === $this->page->version());
+        return max(array_map(fn (string $person): int => (int) ($this->page->answerOf($person)['at'] ?? $this->sentAt() ?? 0), $this->page->others));
+    }
 
-        return max(array_map(fn (string $person): int => (int) ($this->page->answerOf($person)['at'] ?? $sent['at'] ?? 0), $this->page->others));
+    /** The moment at which its owner sent the version that everybody said yes to: the owner's own word for it. */
+    public function sentAt(): ?int
+    {
+        return array_find(array_reverse($this->page->events()), fn (array $event): bool => $event['what'] === 'sent' && $event['version'] === $this->page->version())['at'] ?? null;
     }
 
     public function strength(): Strength

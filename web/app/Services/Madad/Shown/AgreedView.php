@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Route;
  * The tab Agreed of People & projects (design picture 63): the pages both sides said yes to, what changed step by step, and how
  * strong each of it is. It shows what Pack\Known has, so the page, the next call and the bell never say two things.
  *
- * The words follow the strength: "asked" and "not agreed" beside what was only said, "both confirmed" for a page.
+ * The words follow the strength: "asked" and "not on the page" beside what was only said, "both confirmed" for a page.
  *
  * @phpstan-import-type FactRow from ProjectFacts
  * @phpstan-import-type Line from AgreedMemory
@@ -36,7 +36,7 @@ final readonly class AgreedView
     /** From the weakest to the strongest, with their words. */
     private const LEVELS = ['said' => Strength::Said, 'inCall' => Strength::BothInCall, 'confirmed' => Strength::Confirmed, 'signed' => Strength::Signed];
 
-    public function __construct(private PeopleWords $words, private Clock $clock, private Known $known, private string $name) {}
+    public function __construct(private PeopleWords $words, private Clock $clock, private Known $known, private string $name, private bool $signs) {}
 
     /** @return array{pages: list<Row>, steps: list<array{topic: Words, steps: non-empty-list<Step>}>, levels: list<array{title: string, about: string, bars: int, best: bool}>, waits: bool} */
     public function all(): array
@@ -62,7 +62,7 @@ final readonly class AgreedView
             'id' => $agreed->id, 'is' => $signed ? 'signed' : 'confirmed',
             'title' => PeopleView::said($page->version() === 1 ? $title : $words->w('agreed.withVersion', ['title' => $title, 'n' => $page->version()])),
             'about' => $words->dots($words->w($page->kind === Kind::Agreement ? 'agreed.agreement' : 'agreed.summary'), $this->clock->moment($this->at(Carbon::createFromTimestamp($agreed->at())))),
-            'state' => $words->w($signed ? 'agreed.signed' : 'agreed.confirmed'), 'open' => self::address($agreed->id, $page->kind === Kind::Agreement), 'hear' => null,
+            'state' => $words->w($signed ? 'agreed.signed' : 'agreed.confirmed'), 'open' => self::address($agreed->id, $page->kind === Kind::Agreement, $this->signs), 'hear' => null,
         ];
     }
 
@@ -81,7 +81,7 @@ final readonly class AgreedView
         }
 
         return [
-            'id' => $deal['id'], 'is' => 'call', 'title' => PeopleView::said($topic.': '.$this->words->own($value)), 'about' => $this->words->dots($this->words->w('source.call'), $this->clock->moment($this->at($deal['happened_at']))),
+            'id' => $deal['id'], 'is' => 'call', 'title' => PeopleView::said($topic.': '.$this->words->own($value)), 'about' => $this->words->dots($this->words->w('source.call'), $this->clock->moment($this->at($deal['happened_at'])), $deal['source']['start_ms'] === null ? null : $this->words->w('minute', ['time' => Clock::at((int) $deal['source']['start_ms'])])),
             'state' => $this->words->w('agreed.inCall'), 'open' => null,
             'hear' => ($deal['proof'][0]['playable'] ?? true) === false ? null : ['recording' => $deal['source']['recording_id'], 'ms' => (int) $deal['source']['start_ms']],
         ];
@@ -122,7 +122,7 @@ final readonly class AgreedView
             $isYes = in_array($fact['strength'], [Strength::BothInCall, Strength::Confirmed, Strength::Signed], true) || ($fact['checked'] && $fact['verdict'] !== 'fixed' && $fact['status'] !== 'cancelled');
             $at = $fact['happened_at'] ?? $fact['confirmed_at'];
             // Those that stand on a page come with their page.
-            if ($fact['topic_id'] !== $line['topic'] || $fact['kind'] === 'promise' || $fact['value'] === null || ! $isYes || $at === null || $at > $line['at'] || $fact['agreed_page'] !== null) {
+            if (array_any($this->known->changes, static fn (array $one): bool => ($one['fact']['id'] ?? null) === $fact['id']) || $fact['topic_id'] !== $line['topic'] || $fact['kind'] === 'promise' || $fact['value'] === null || ! $isYes || $at === null || $at > $line['at'] || $fact['agreed_page'] !== null) {
                 continue;
             }
             $was[] = [$at->getTimestamp(), $fact['value'], fn (): string => $this->words->w(['document' => 'agreed.step.paper', 'user' => 'agreed.step.note'][$fact['source']['type']] ?? 'agreed.step.call', ['day' => $this->clock->short($this->at($at))])];
@@ -162,7 +162,7 @@ final readonly class AgreedView
         }
         $words = $this->words;
         if ($change['page'] !== null) {
-            return [['is' => 'asked', 'value' => $this->value($change['page']['values'][0]), 'about' => $words->dots($this->ofVersion($change['page']['version'], $change['page']['at']), $words->w('agreed.notAgreed'))]];
+            return [['is' => 'asked', 'value' => $this->value($change['page']['values'][0]), 'about' => $words->w('agreed.step.otherPage', ['day' => $this->clock->short($this->at($change['page']['at']))])]];
         }
         $fact = $change['fact'];
         $day = $this->clock->short($this->at($fact['happened_at'] ?? $fact['confirmed_at'] ?? now()));
@@ -207,7 +207,7 @@ final readonly class AgreedView
     /** @param  array<string, mixed>  $value */
     private function value(array $value): string
     {
-        return (string) ValueWords::text(Known::value($value), $this->words->lang);
+        return (isset($value['due']) ? ValueWords::day((string) $value['due'], $this->words->lang, short: true) : null) ?? (string) ValueWords::text(Known::value($value), $this->words->lang);
     }
 
     private function topic(?string $id): ?string
@@ -217,9 +217,12 @@ final readonly class AgreedView
         return $names[$this->words->lang] ?? $names['en'] ?? array_first($names);
     }
 
-    /** Where a page opens: an agreement to sign has no answer to read. Null while the addresses of the pages are shut. */
-    public static function address(string $page, bool $isToSign): ?string
+    /** Where a page opens: an agreement to sign has no answer to read. Null while the addresses of the pages are shut, or while [$signs] is off. */
+    public static function address(string $page, bool $isToSign, bool $signs): ?string
     {
+        if ($isToSign && ! $signs) {
+            return null;
+        }
         $name = $isToSign ? 'madad.pages.send' : 'madad.pages.answer';
 
         return Route::has($name) ? route($name, ['page' => $page]) : null;

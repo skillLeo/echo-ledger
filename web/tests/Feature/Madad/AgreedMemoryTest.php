@@ -382,3 +382,105 @@ it('takes the day of a promise from the newest page that is as strong', function
     agreedYesPage($this->file, $this->call, $line('2026-12-28'), '2026-12-02 09:00', kind: Kind::Agreement);
     expect($due())->toBe([['2026-12-31', 2]])->and(array_column(CallPack::of($this->file)['due'], 'due'))->toBe(['2026-12-31']);
 });
+
+it('takes a number that only stands in the words of a line, as every quantity, and puts the older one behind it', function (bool $isGone) {
+    $pages = packTopic($this->file, 'page-count', 'quantity', ['en' => 'Number of pages']);
+    packDeal($this->call, $pages, 550_000, 'Twenty pages.', 20, ['value' => ['kind' => 'number', 'value' => 20]]);
+    $second = packCall($this->file, '2026-12-10 10:00');
+    agreedHeard($second, $pages, 0, ['value' => ['kind' => 'number', 'value' => 25], 'quote' => 'Twenty-five pages then.']);
+    $page = agreedYesPage($this->file, $second, [agreedLine('n', $pages, [], 'Number of pages', ['text' => ['en' => '25 pages']])], '2026-12-10 12:00');
+    if ($isGone) {
+        ClientFact::query()->where('capture_session_id', $second->id)->delete();
+    }
+
+    $known = Known::of($this->file);
+    expect(Known::value($known->deals[$pages->id]['value']))->toBe(Known::value(['kind' => 'number', 'value' => 25]))->and($known->deals[$pages->id]['strength'])->toBe(Strength::Confirmed)
+        ->and(agreedTopic($this->file, 'page-count')['deal']['proof'][0]['page_id'])->toBe($page)
+        ->and(array_column(CallPack::of($this->file)['confirmed'], 'text'))->toBe(['Number of pages: 25 pages'])
+        // Nobody is asked about the 25 again, and the 20 is what was before.
+        ->and($known->points()->all('2026-12-25'))->toBe([])->and($known->changes)->toBe([]);
+
+    // Thirty in a later call is an open change beside it, as with a price.
+    packDeal(packCall($this->file, '2026-12-20 10:00'), $pages, 60_000, 'Okay, thirty pages.', 30, ['value' => ['kind' => 'number', 'value' => 30]]);
+    $known = Known::of($this->file->fresh());
+    expect($known->deals[$pages->id]['value']['value'])->toBe(25)->and($known->changes[0]['fact']['value']['value'])->toBe(30);
+})->with(['with the words of its call' => false, 'without them' => true]);
+
+it('gives no older number beside a line whose words have none that is clear, and asks nobody about it', function (string $text) {
+    $pages = packTopic($this->file, 'page-count', 'quantity', ['en' => 'Number of pages']);
+    packDeal($this->call, $pages, 550_000, 'Twenty pages.', 20, ['value' => ['kind' => 'number', 'value' => 20]]);
+    agreedYesPage($this->file, null, [agreedLine('n', $pages, [], 'Number of pages', ['text' => ['en' => '20 pages']])], '2026-12-02 10:00');
+    $second = packCall($this->file, '2026-12-10 10:00');
+    agreedHeard($second, $pages, 0, ['value' => ['kind' => 'number', 'value' => 25], 'quote' => 'Twenty-five pages, or a few more.']);
+    agreedYesPage($this->file, $second, [agreedLine('n', $pages, [], 'Number of pages', ['text' => ['en' => $text]])], '2026-12-10 12:00');
+
+    $known = Known::of($this->file);
+    expect($known->deals)->toBe([])->and(array_column(CallPack::of($this->file)['confirmed'], 'text'))->toBe(["Number of pages: {$text}"])->and($known->points()->all('2026-12-25'))->toBe([]);
+})->with(['up to 25 pages', 'about 25 pages', '25 pages or more', '2 long pages and 5 short pages', 'as many as the menu needs']);
+
+it('says nothing about a price for words that only count something', function () {
+    $page = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    agreedYesPage($this->file, null, [agreedLine('n', $this->website, [], 'Website', ['text' => ['en' => '5 pages']])], '2026-12-10 10:00');
+    // The same with a day: it says nothing about the price either, also when no call says the price any more.
+    agreedYesPage($this->file, null, [agreedLine('d', $this->website, ['date' => '2027-01-18'], 'Website')], '2026-12-11 10:00');
+
+    $deal = Known::of($this->file)->deals[$this->website->id];
+    expect([$deal['agreed_page']['id'], $deal['value']['value']])->toBe([$page, 5000]);
+});
+
+it('says of the tax what the page says, and nothing when the page says nothing', function (array $note, ?string $tax) {
+    agreedHeard($this->call, $this->website, 5000, ['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal', 'tax' => 'included']]);
+    agreedYesPage($this->file, $this->call, [agreedLine('p', $this->website, agreedMoney(5000), more: ['note' => $note])], '2026-12-02 10:00');
+    $says = fn (): array => [agreedTopic($this->file)['deal']['value'], agreedTopic($this->file)['deal']['tax'] ?? null];
+    $first = $says();
+    expect($first[1])->toBe($tax);
+
+    // The same when its call is gone.
+    ClientFact::query()->where('capture_session_id', $this->call->id)->delete();
+    expect($says()[1])->toBe($tax);
+})->with([
+    'without' => [['en' => 'without VAT', 'ar' => 'بدون الضريبة'], 'plus'], 'with' => [['en' => 'with VAT'], 'included'], 'each month too' => [['en' => 'each month, without VAT'], 'plus'],
+    'nothing' => [[], null],
+]);
+
+it('shows the same number with another tax as an open change', function () {
+    agreedYesPage($this->file, $this->call, [agreedLine('p', $this->website, agreedMoney(5000), more: ['note' => ['en' => 'without VAT']])], '2026-12-02 10:00');
+    $with = packDeal(packCall($this->file, '2026-12-10 10:00'), $this->website, 60_000, 'Okay, five thousand with VAT.', 5000, ['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal', 'tax' => 'included']]);
+    $known = Known::of($this->file);
+
+    expect($known->deals[$this->website->id]['value']['tax'])->toBe('plus')->and($known->changes[0]['fact']['id'] ?? null)->toBe($with->id);
+});
+
+it('does not turn a deal back by a late yes to an older page, and shows that yes as an open change', function () {
+    $old = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-02 10:00', until: 'sent');
+    $new = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(4500))], '2026-12-10 10:00');
+    test()->travelTo(packTime('2026-12-12 10:00'));
+    agreedAnswer($this->file, $old, 'yes');
+    test()->travelTo(packTime('2026-12-25 11:00'));
+
+    $known = Known::of($this->file);
+    expect($known->deals[$this->website->id]['agreed_page']['id'])->toBe($new)->and($known->deals[$this->website->id]['value']['value'])->toBe(4500)
+        ->and($known->changes)->toHaveCount(1)->and([$known->changes[0]['page']['page'], $known->changes[0]['fact']])->toBe([$old, null])
+        ->and(agreedTopic($this->file)['change'])->toMatchArray(['status' => 'agreed', 'page' => ['id' => $old, 'version' => 1]]);
+
+    // A page that was sent after both settles it.
+    $last = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(4800))], '2026-12-13 10:00');
+    $known = Known::of($this->file);
+    expect($known->deals[$this->website->id]['agreed_page']['id'])->toBe($last)->and($known->changes)->toBe([]);
+});
+
+it('shows what both said yes to in a call while the page was still waiting for its yes', function () {
+    $page = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-02 10:00', until: 'sent');
+    $asked = packSaid(packCall($this->file, '2026-12-09 10:00'), $this->website, 60_000, 'Can we say four thousand?', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal']]);
+    $both = packDeal(packCall($this->file, '2026-12-10 10:00'), $this->website, 60_000, 'Okay, four thousand five hundred.', 4500);
+    test()->travelTo(packTime('2026-12-12 10:00'));
+    agreedAnswer($this->file, $page, 'yes');
+    test()->travelTo(packTime('2026-12-25 11:00'));
+
+    $known = Known::of($this->file);
+    expect($known->deals[$this->website->id]['agreed_page']['id'])->toBe($page)->and(array_map(fn (array $one): ?string => $one['fact']['id'], $known->changes))->toBe([$both->id]);
+
+    // What James only asked for before his own yes is answered by it.
+    $both->delete();
+    expect(Known::of($this->file)->changes)->toBe([])->and($asked->exists)->toBeTrue();
+});

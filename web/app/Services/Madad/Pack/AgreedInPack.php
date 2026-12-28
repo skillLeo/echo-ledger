@@ -87,10 +87,10 @@ final class AgreedInPack
 
         return array_values(array_filter($known->agreed->lines, static function (array $line) use ($known, &$said): bool {
             $deal = $known->deals[$line['topic'] ?? '']['agreed_page'] ?? null;
-            if ($line['group'] === 'price_dates' && $line['values'] !== [] && $deal !== null && $deal['id'] !== $line['page']) {
+            if ($line['group'] === 'price_dates' && $deal !== null && $deal['id'] !== $line['page'] && ($line['isVague'] || AgreedMemory::isComparable($line, $known->deals[$line['topic']]['value'] ?? []))) {
                 return false; // Another page stands for it.
             }
-            if ($known->agreed->isOldTask($line)) {
+            if ($known->agreed->isOldTask($line) || ($deal === null && $known->agreed->isBehindWords($line))) {
                 return false;
             }
             $key = $line['group'].'|'.($line['topic'] ?? '').'|'.$line['quote'];
