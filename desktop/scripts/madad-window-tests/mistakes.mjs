@@ -75,6 +75,20 @@ export const MISTAKES = [
   },
   {
     test: 13,
+    what: "the two rows of a line above stand closer together than when it is seen",
+    file: "src/madad/captions/captionBox.css",
+    from: ":not(:first-child) { margin-block-start: var(--mdw-rows); }",
+    to: ":not(:first-child) { }",
+  },
+  {
+    test: 13,
+    what: "\"Listen again\" of a line above has a place of its own",
+    file: "src/madad/captions/captionBox.css",
+    from: "[data-far] .mdg-place { position: static; block-size: 0; }",
+    to: "[data-far] .mdg-place { content-visibility: auto; contain-intrinsic-size: 1px; }",
+  },
+  {
+    test: 13,
     engine: "chromium",
     what: "the room between two lines hangs on the line before it",
     file: "src/madad/captions/captionBox.css",
@@ -85,8 +99,8 @@ export const MISTAKES = [
     test: 13,
     what: "the lines stand in a flex column",
     file: "src/madad/captions/captionBox.css",
-    from: "display: flow-root;",
-    to: "display: flex;",
+    from: ".mdb-page > .mdw-lines { display: flow-root;",
+    to: ".mdb-page > .mdw-lines { display: flex;",
   },
   {
     test: 13,

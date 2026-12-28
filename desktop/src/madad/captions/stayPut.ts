@@ -80,8 +80,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   const rooms = new WeakMap<HTMLElement, number>();
   /** Lines with free room above them: what is left of the place of a line that was taken back. */
   const holes = new Map<HTMLElement, number>();
-  /** Lines far above those that are seen, while the page goes on with the talk. What nobody sees of them is not drawn
-   *  (captionBox.css), so they add little to what a new word costs. Their words stay as they are: whoever copies them or
+  /** Lines above those that are seen, while the page goes on with the talk. They are plain blocks as high as before
+   *  (captionBox.css), so they add little to what a new word costs. Their words stay where they are: whoever copies them or
    *  listens to the screen has them all. */
   const far = new Set<HTMLElement>();
 
@@ -222,20 +222,25 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     filled.forEach(dress);
   }
 
-  /** At the end, and nothing moves: says which lines stand far above. */
+  /** At the end, and nothing moves: says which lines stand above those that are seen. A note hangs on the place of its line, and
+   *  "Right: 15%" has its name only from what is drawn in it, so a line with one of them stays as it is. */
   function markFar() {
-    const upTo = shown.ids.indexOf(places[places.length - 1]?.id) - READY;
+    const upTo = shown.ids.indexOf(places[places.length - 1]?.id);
     for (let i = 0; i < upTo; i++) {
       const line = lines.get(shown.ids[i])?.el;
-      if (!line || far.has(line)) continue;
+      if (!line || far.has(line) || line.querySelector(".mdw-note, .mdg-right")) continue;
       far.add(line);
       line.setAttribute("data-far", "");
     }
   }
-  function noneIsFar() {
-    for (const line of far) line.removeAttribute("data-far");
-    far.clear();
+  function isNear(line: HTMLElement) {
+    if (far.delete(line)) line.removeAttribute("data-far");
   }
+  /** The window got higher or the letters smaller: lines come into sight again without anybody scrolling. */
+  function seenAreNear() {
+    for (const { id } of places) isNear(lines.get(id)!.el);
+  }
+  const noneIsFar = () => far.forEach(isNear);
 
   /** The lines that are seen, also those that are only on their way out. */
   function seen(): Place[] {
@@ -434,6 +439,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     else {
       if (!goOn()) return;
       scrollTop = box.scrollTop;
+      seenAreNear();
       // While they go up the browser has enough to do: then with the next word.
       if (!fitting && !moving.size) markFar();
     }
@@ -562,6 +568,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       if (el) {
         // A line of another size takes only the room it needs.
         if (before && before.isBig !== isBig) free(el);
+        // It may have a note now, or be of another height.
+        isNear(el);
         lines.set(id, { el, isBig });
         fresh.add(id);
       } else {

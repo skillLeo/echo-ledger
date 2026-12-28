@@ -366,18 +366,32 @@ export const TESTS = [
           // A rule that hangs a line on the one before it, or on its place among them ("a + b", ":first-child").
           const rules = (from) => [...from].flatMap((rule) => [...(rule.selectorText ? [rule.selectorText] : []), ...(rule.cssRules ? rules(rule.cssRules) : [])]);
           const hangs = [...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)).filter((rule) => /[+~]|:(first|last|only|nth)-/.test(rule) && [...box.querySelectorAll(".mdw-lines > *")].some((line) => line.matches(rule)));
-          return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.filter((line) => line.querySelector(".mdg-again")?.checkVisibility({ contentVisibilityAuto: true })).length };
+          // The lines above are plain blocks. As high as they are when somebody scrolls up to them, or everything would jump.
+          const plain = lines.filter((line) => line.closest("[data-far]"));
+          const places = () => plain.map((line) => [line, ...line.querySelectorAll(".mdw-top, .mdw-small, .mdw-big")].map((part) => { const at = part.getBoundingClientRect(); return [at.top, at.height, at.left, at.width].map((px) => Math.round(px * 10) / 10).join(" "); }).join(", "));
+          const [marked, as] = [plain.map((line) => line.closest("[data-far]")), places()];
+          for (const one of marked) one.removeAttribute("data-far");
+          const were = places();
+          for (const one of marked) one.setAttribute("data-far", "");
+          const moved = plain.flatMap((line, i) => (as[i] === were[i] ? [] : [`"${line.textContent.slice(0, 40)}": ${as[i]}, else ${were[i]}`]));
+          const nameless = plain.flatMap((line) => [...line.querySelectorAll("button")]).filter((button) => !button.getAttribute("aria-label")).length;
+          // What the browser looks at one by one, whatever is in it: a place of its own, a picture of its own, a part that may be drawn or not.
+          const own = (el) => { const its = getComputedStyle(el); return its.position !== "static" || its.opacity !== "1" || its.contentVisibility === "auto"; };
+          return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.length - plain.length, moved, nameless, costly: plain.filter((line) => [line, ...line.querySelectorAll(".mdg-place, .mdg-again")].some(own)).length };
         }));
         counted.push({ minute, sides });
       }
       const [first, later] = counted.map(({ sides }) => sides);
       need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
-      for (const [i, { lines, seen, whole, hangs, display, ownPicture }] of later.entries()) {
+      for (const [i, { lines, seen, whole, hangs, display, ownPicture, moved, nameless, costly }] of later.entries()) {
         const side = i ? "them" : "me";
         for (const rule of hangs) problems.push(`${side}: "${rule}" hangs a line on the one before it: for each that comes or goes Chromium takes several times as long to put the lines in their places`);
         if (/flex|grid/.test(display)) problems.push(`${side}: the lines stand in a ${display} box, and the browser looks at each of them for every word`);
         if (engine === "webkit" && ownPicture) problems.push(`${side}: the list has a picture of its own, as high as all its lines, and every word is drawn into it`);
         if (whole < seen || whole === lines) problems.push(`${side}: ${whole} of the ${lines} lines of the page are drawn with all they have, ${seen} are seen`);
+        for (const one of moved.slice(0, 3)) problems.push(`${side}: a line above stands elsewhere than when it is seen: ${one}`);
+        if (nameless) problems.push(`${side}: ${nameless} buttons of the lines above have no name for a screen reader`);
+        if (costly) problems.push(`${side}: ${costly} of the lines above have a place or a picture of their own, and the browser looks at each of them for every word`);
         // A window may show a line or two more at one moment than at another.
         if (whole > first[i].whole + 3) problems.push(`${side}: ${whole} lines are drawn with all they have after an hour, ${first[i].whole} after six minutes`);
       }
