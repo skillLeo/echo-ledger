@@ -1,0 +1,301 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Admin\Pages\Plans;
+use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
+use App\Models\ClientAgreement;
+use App\Models\ClientAgreementLink;
+use App\Models\ClientPageDraft;
+use App\Models\Plan;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Draft\OtherWords;
+use App\Services\Madad\Agreed\Draft\PageWriter;
+use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Checking\CheckWords;
+use App\Services\Madad\PageLinks;
+use App\Services\Madad\PagesAMonth;
+use App\Services\Madad\Reading\Claims;
+use App\Services\Madad\Reading\FactModel;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/Support/check_world.php';
+require_once __DIR__.'/Support/other_words.php';
+
+/*
+| How many pages after a call a plan has in a month (AG-14). One for each call, whatever happens with it later. The owner reads it
+| before anything is made; with none left the notes can still be copied, and what is out goes on. The other person never reads of it.
+*/
+
+beforeEach(function () {
+    madadOpen(base_path('routes/madad'));
+    madadFlag([InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_PAGE], true);
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    app()->instance(FactModel::class, new ReadCallJobModel);
+    app()->instance(PageWriter::class, new PretendPageWriter);
+    app()->instance(SecondReader::class, new PretendSecondReader);
+    app()->instance(OtherWords::class, new PretendOtherWords);
+    Queue::fake();
+    $this->travelTo('2027-01-05 10:00:00');
+});
+
+/** The plan of this workspace gives [$pages] a month; null: no limit is set. */
+function monthOf(array $w, ?int $pages): void
+{
+    Plan::query()->whereKey(Workspace::query()->whereKey($w['client']->workspace_id)->value('plan_id'))->update(['pages_a_month' => $pages]);
+    app()->forgetScopedInstances();
+}
+
+/** One more call of the same file, two minutes old. */
+function monthCall(array $w, array $said = DRAFT_CALL): array
+{
+    $w = readJobCall($w, $said, ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+
+    return [...$w, 'at' => '/madad/calls/'.$w['session']->id.'/page'];
+}
+
+function monthUsed(): int
+{
+    return DB::table('madad_pages_made')->count();
+}
+
+function monthWant(array $w): TestResponse
+{
+    return test()->actingAs($w['user'])->post($w['at'].'/want');
+}
+
+// ---- As shipped -----------------------------------------------------------------------------------------------------------
+
+it('has no limit until somebody sets one, and says nothing about it', function () {
+    expect(Plan::query()->whereNotNull('pages_a_month')->count())->toBe(0);
+    $w = monthCall(readJobFile());
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('Prepare the page')->assertDontSee('this month');
+    monthWant($w)->assertRedirect($w['at']);
+    expect(draftRow($w)->state)->toBe('waiting')->and(monthUsed())->toBe(1);
+    $this->get($w['at'])->assertOk()->assertDontSee('this month');
+});
+
+// ---- One for each call -----------------------------------------------------------------------------------------------------
+
+it('counts a call once: not its versions, a second try, other words of the call or its page made again', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 1);
+    monthWant($w)->assertRedirect($w['at']);
+    monthWant($w)->assertRedirect($w['at']); // the same press again
+    draftRun();
+    $w['draft'] = draftRow($w);
+    expect($w['draft']->state)->toBe('ready')->and(monthUsed())->toBe(1);
+
+    // "Next", then another line and "Next" again: two pages in the table of agreements, one call.
+    foreach (['Deposit', 'Hosting'] as $n => $thing) {
+        checkPress($w, 'add', 'new', ['group' => 'price_dates', 'words' => ['en' => $thing], 'money' => '900', 'unit' => 'SAR'])->assertStatus(303);
+        checkNext($w)->assertStatus(303);
+        expect(checkPages())->toBe($n + 1)->and(monthUsed())->toBe(1);
+    }
+    // It did not work out later and is asked for once more.
+    $w['draft']->forceFill(['state' => 'failed', 'reason' => 'busy'])->save();
+    monthWant($w)->assertRedirect($w['at']);
+    expect(draftRow($w)->state)->toBe('waiting')->and(monthUsed())->toBe(1);
+});
+
+it('gives a page back on which nothing stands', function (Closure $break, string $state) {
+    $file = readJobFile();
+    $w = monthCall($file, [['Me', 'Hello, how are you?'], ['Client', 'Fine, thank you.']]);
+    monthOf($w, 1);
+    $break();
+    monthWant($w);
+    expect(monthUsed())->toBe(1); // held while it is made, so two calls never take the last one
+    draftRun();
+    expect(draftRow($w)->state)->toBe($state)->and(draftRow($w)->body['lines'] ?? [])->toBe([])->and(monthUsed())->toBe(0);
+    // The next call has its page.
+    $next = monthCall($file);
+    monthWant($next);
+    expect(draftRow($next)?->state)->toBe('waiting');
+})->with([
+    'nothing was found in the call' => [fn () => null, 'ready'],
+    'it could not be made' => [fn () => app()->instance(FactModel::class, new class implements FactModel
+    {
+        public function read(string $source, array $lines, array $topics, Closure $pay): Claims
+        {
+            throw new RuntimeException('broken');
+        }
+
+        public function version(): string
+        {
+            return 'p-test';
+        }
+    }), 'failed'],
+]);
+
+it('counts a page the owner wrote alone, and never refuses it at the end', function () {
+    $file = readJobFile();
+    $w = monthCall($file, [['Me', 'Hello, how are you?'], ['Client', 'Fine, thank you.']]);
+    monthOf($w, 1);
+    monthWant($w);
+    draftRun();
+    $other = monthCall($file);
+    monthWant($other);
+    expect(monthUsed())->toBe(1); // the last one went to the other call
+    $w['draft'] = draftRow($w);
+    checkPress($w, 'add', 'new', ['group' => 'price_dates', 'words' => ['en' => 'Website'], 'money' => '5000', 'unit' => 'SAR'])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    expect(checkPages())->toBe(1)->and(monthUsed())->toBe(2);
+    $this->get($other['at'])->assertSee('You have used 1 of 1 pages this month.');
+});
+
+it('gives nothing back when a call is deleted, and nothing of the call stays in the count', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 1);
+    monthWant($w);
+    draftRun();
+    $w['session']->forceDelete();
+    expect(ClientPageDraft::query()->withoutGlobalScopes()->count())->toBe(0)->and(monthUsed())->toBe(1);
+    $row = (array) DB::table('madad_pages_made')->first();
+    expect(json_encode($row))->not->toContain('James')->not->toContain('Website');
+    $next = monthCall($w);
+    monthWant($next);
+    expect(draftRow($next))->toBeNull();
+});
+
+it('counts for everybody in the workspace together, and for no other workspace', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 1);
+    monthWant($w);
+    $elsewhere = monthCall(readJobFile());
+    monthOf($elsewhere, 1);
+    $colleague = User::factory()->create();
+    $colleague->workspaces()->attach($w['client']->workspace_id, ['role' => 'member']);
+    $month = app(PagesAMonth::class)->of('01KDE0000000000000000000AA', $colleague, (int) $w['client']->workspace_id);
+    expect($month['used'])->toBe(1)->and($month['is_full'])->toBeTrue();
+    monthWant($elsewhere);
+    expect(draftRow($elsewhere)?->state)->toBe('waiting');
+});
+
+it('begins again with the next month', function () {
+    $file = readJobFile();
+    $w = monthCall($file);
+    monthOf($w, 1);
+    monthWant($w);
+    $next = monthCall($file);
+    monthWant($next);
+    expect(draftRow($next))->toBeNull();
+    $this->travelTo('2027-02-01 10:00:00');
+    monthWant($next);
+    expect(draftRow($next)?->state)->toBe('waiting');
+});
+
+// ---- The owner reads it before ----------------------------------------------------------------------------------------------
+
+it('says how many are left before the page is made, and while it is there', function () {
+    $file = readJobFile();
+    $w = monthCall($file);
+    monthOf($w, 3);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('You have used 0 of 3 pages this month.')->assertSee('This call takes one.')->assertSee('Prepare the page');
+    monthWant($w);
+    $this->get($w['at'])->assertSee('You have used 1 of 3 pages this month.')->assertDontSee('This call takes one.');
+    draftRun();
+    $this->get($w['at'])->assertSee('What now?')->assertSee('You have used 1 of 3 pages this month.');
+});
+
+it('shows the notes to copy when no page is left, and makes, reads and pays nothing', function () {
+    $file = readJobFile();
+    $w = monthCall($file);
+    monthOf($w, 0);
+    factsFact($w, ['quote' => 'The website is five thousand riyals', 'status' => 'offered', 'kind' => 'price', 'said_by' => 'me', 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'start_ms' => 61_000]);
+    factsFact($w, ['quote' => str_repeat('I will send all the photos ', 12), 'status' => 'said', 'kind' => 'promise', 'said_by' => 'them', 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'start_ms' => 72_000]);
+
+    $page = $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertDontSee('Prepare the page')->assertSee('Copy the notes');
+    $notes = html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', (string) $page->getContent()));
+    expect($notes)->toContain('1:01 · You: The website is five thousand riyals')->toContain('1:12 · James Miller: '.trim(str_repeat('I will send all the photos ', 12)));
+
+    monthWant($w)->assertRedirect($w['at']);
+    $this->withHeaders(['Accept' => 'application/json'])->post($w['at'].'/want')->assertOk()->assertJson(['open' => $w['at']]);
+    draftRun();
+    expect(draftRow($w))->toBeNull()->and(monthUsed())->toBe(0)->and(draftPaid($w))->toBe([]);
+});
+
+it('leads from the recording to that screen too, and not to a wrong reason', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 0);
+    filament()->setCurrentPanel('app');
+    $this->actingAs($w['user']);
+    Livewire::test(ViewCaptureSession::class, ['record' => $w['session']->id])->callAction('sendSummary')->assertRedirect($w['at']);
+    expect(draftRow($w))->toBeNull();
+});
+
+it('still says that no page can be made when that is the reason', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 0);
+    $w['client']->forceFill(['ai_notes' => false])->save();
+    monthWant($w)->assertStatus(422)->assertSee('A page cannot be made for this call now.');
+});
+
+it('offers no second try that would be refused', function () {
+    $file = readJobFile();
+    $w = checkWorld([], row: ['state' => 'failed', 'reason' => 'busy', 'body' => null]);
+    monthOf($w, 0);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertDontSee('Try again')->assertSee('Copy the notes');
+});
+
+it('has its words in the three languages', function (string $language) {
+    $w = monthCall(readJobFile());
+    monthOf($w, 0);
+    $says = CheckWords::say($language, 'month_none');
+    expect($language === 'en' || $says !== CheckWords::say('en', 'month_none'))->toBeTrue();
+    $this->actingAs($w['user'])->get($w['at'].'?lang='.$language)->assertOk()->assertSee($says)->assertSee('dir="'.($language === 'en' ? 'ltr' : 'rtl').'"', false);
+})->with(['en', 'ar', 'ur']);
+
+// ---- What is out goes on ------------------------------------------------------------------------------------------------------
+
+it('lets a page that is there be checked, sent and answered with none left, and the other person reads nothing of it', function () {
+    $w = checkWorld([checkLine('l1')]);
+    app(PagesAMonth::class)->count($w['session']->id, $w['user'], (int) $w['client']->workspace_id);
+    monthOf($w, 0);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('Summary to confirm');
+    checkOpen($w)->assertOk();
+    checkNext($w)->assertStatus(303);
+    $page = ClientAgreement::query()->withoutGlobalScopes()->sole();
+    $seen = Str::match('/name="seen" value="([0-9a-f]{64})"/', (string) $this->get("/madad/pages/{$page->id}/send")->assertOk()->getContent());
+    $this->post("/madad/pages/{$page->id}/send", ['how' => 'link', 'to' => 'them', 'answers' => ['them'], 'has_lock' => '1', 'language' => 'en', 'message' => '', 'seen' => $seen])->assertRedirect();
+    $address = (string) app(PageLinks::class)->address(ClientAgreementLink::acrossPeople()->sole());
+    auth()->logout();
+    $theirs = $this->get($address)->assertOk()->assertSee('Website');
+    foreach (['this month', 'limit', 'pages', 'plan'] as $word) {
+        expect(strtolower(strip_tags((string) preg_replace('/<(style|script).*?<\/\1>/s', '', (string) $theirs->getContent()))))->not->toContain($word);
+    }
+});
+
+// ---- Admin › Plans ----------------------------------------------------------------------------------------------------------------
+
+it('is set for each plan in Admin, and stays when Madad is shut', function () {
+    $this->provesOnSignIn = true; // Confirm it's you
+    $this->actingAs(Fx::superAdmin(), 'web');
+    filament()->setCurrentPanel('admin');
+    $plan = Plan::query()->where('key', 'pro')->firstOrFail();
+    $save = fn (array $with) => Livewire::test(Plans::class)->callTableAction('edit', $plan, $with)->assertHasNoTableActionErrors();
+    $save(['pages_a_month' => 30]);
+    expect($plan->refresh()->pages_a_month)->toBe(30);
+    $save(['pages_a_month' => null]);
+    expect($plan->refresh()->pages_a_month)->toBeNull();
+    $save(['pages_a_month' => 0]);
+    config(['madad.open' => false]);
+    Livewire::test(Plans::class)->mountTableAction('edit', $plan)->assertDontSee('Pages after a call');
+    $save(['name' => 'Pro']);
+    expect($plan->refresh()->pages_a_month)->toBe(0);
+});
+
+it('does not hold the super admin, unless they look at it as a plan', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 0);
+    $w['user']->forceFill(['is_super_admin' => true])->save();
+    monthWant($w);
+    expect(draftRow($w)?->state)->toBe('waiting')->and(monthUsed())->toBe(1);
+});

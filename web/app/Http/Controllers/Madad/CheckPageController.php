@@ -168,8 +168,13 @@ final class CheckPageController extends Controller
             default => $check->draft['state'],
         };
 
+        $month = $check->month();
+
         return $this->show('now', $request, $check, $no, [
             'state' => $state,
+            'month' => $month,
+            // Only where a page would have to be made: one that is there goes on.
+            'notes' => $month['is_full'] && ($state === 'none' || ($state === 'failed' && ! $check->hasLines())) ? HeardSoFar::notes($check) : null,
             'reason' => $check->draft['reason'] ?? null,
             'now' => $now,
             'heard' => $state === 'waiting' ? HeardSoFar::of($check) : null,

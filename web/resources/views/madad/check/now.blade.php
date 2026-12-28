@@ -9,6 +9,8 @@
     $yes = (require resource_path('views/agreement/words.php'))[$language]['yes'];
     $price = $sheet === null ? null : array_find($check->lines(), static fn (array $line): bool => \App\Services\Madad\Checking\CheckPage::isReady($line) && isset($line['value']['money']));
     $quote = $language === 'ar' ? ['«', '»'] : ['“', '”'];
+    // How many pages of the month are used: said here, before the owner checks the page, and nowhere after it.
+    $used = $month['limit'] === null ? '' : $say('month_used', ['n' => $month['used'], 'of' => $month['limit']]);
     $fail = ['key' => 'fail_key', 'words' => 'fail_words', 'money' => 'fail_money'][$reason] ?? 'fail_wait';
 @endphp
 @extends('madad.check.frame', ['at' => 0, 'polls' => $state === 'waiting', 'sides' => $sheet !== null && $isReady])
@@ -18,9 +20,14 @@
     @if ($no !== null)
         <p class="note" role="alert">{{ $say($no->word) }}</p>
     @endif
-    @if ($state === 'none')
+    @if ($notes !== null)
+        @include('madad.check.month')
+    @elseif ($state === 'none')
         <h1>{{ $say('now') }}</h1>
         <p class="t2 lead">{{ $say('start_text') }}</p>
+        @if ($used !== '')
+            <p class="t2 lead">{{ $used }}@if (! $month['is_counted']) {{ $say('month_takes') }}@endif</p>
+        @endif
         @if ($canPress)
             <form method="post" action="{{ $here('.want') }}">@csrf<button class="btn main wide">{{ $say('start') }}</button></form>
         @endif
@@ -44,6 +51,9 @@
     @elseif ($state === 'waiting')
         <h1>{{ $say('making') }}</h1>
         <p class="t2 lead">{{ $say('leave') }}</p>
+        @if ($used !== '')
+            <p class="t2 lead">{{ $used }}</p>
+        @endif
         @if ($reason === 'asked' || $reason === 'longer')
             <p class="note">{{ $say($reason === 'asked' ? 'asked_reason' : 'longer') }}</p>
         @endif
@@ -63,6 +73,9 @@
     @else
         <h1>{{ $isReady ? $say('now') : $say('not_made') }}</h1>
         <p class="t2 lead">{{ $say($state === 'failed' ? $fail : 'now_text') }}@if ($state === 'failed' && $isReady) {{ $say('fail_part') }}@endif</p>
+        @if ($used !== '')
+            <p class="t2 lead">{{ $used }}</p>
+        @endif
         @if ($state === 'failed' && $canPress)
             <form method="post" action="{{ $here('.want') }}">@csrf<button class="btn">{{ $say('again') }}</button></form>
         @endif

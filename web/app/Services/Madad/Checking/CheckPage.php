@@ -26,6 +26,7 @@ use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\PageDrafts;
+use App\Services\Madad\PagesAMonth;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\SpeakTo;
@@ -47,6 +48,7 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type Added from OwnerWork
  * @phpstan-import-type OnLine from OwnerWork
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
+ * @phpstan-import-type Month from PagesAMonth
  *
  * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>}
  * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
@@ -133,12 +135,19 @@ final class CheckPage
 
     /**
      * The owner wants the page. One that is ready only opens, also when the AI notes are off by now: nothing is read or paid again, and
-     * it keeps its languages. False: none can be made for this call.
+     * it keeps its languages. With no page left in this month "What now?" says so, and nothing is made. False: none can be made for this call.
      */
     public function want(string $ownerLanguage): bool
     {
         return ($this->draft['state'] ?? null) === 'ready'
-            || app(PageDrafts::class)->want($this->call, $this->owner, $this->draft['languages'] ?? self::languagesFor($this->call, $this->file, $ownerLanguage)) !== null;
+            || app(PageDrafts::class)->want($this->call, $this->owner, $this->draft['languages'] ?? self::languagesFor($this->call, $this->file, $ownerLanguage)) !== null
+            || ($this->month()['is_full'] && app(PageDrafts::class)->mayMake($this->file, $this->owner));
+    }
+
+    /** @return Month the pages of this month, for the owner alone */
+    public function month(): array
+    {
+        return app(PagesAMonth::class)->of($this->call->id, $this->owner, (int) $this->file->workspace_id);
     }
 
     // ---- What is there ------------------------------------------------------------------------------------------------
@@ -769,6 +778,7 @@ final class CheckPage
             $made = $work['page'] ?? null;
             $isThere = $made !== null && $made['seen'] === $seen && $this->door()->page($made['id'])?->state() === State::Draft;
             $id = $isThere ? $made['id'] : $this->door()->addPage($page->body(), 'me', ['them'], Kind::Confirm, $this->call->id);
+            app(PagesAMonth::class)->count($this->call->id, $this->owner, (int) $this->file->workspace_id);
 
             return $this->work = [...$work, 'page' => ['id' => $id, 'seen' => $seen]];
         });

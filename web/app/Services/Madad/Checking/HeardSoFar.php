@@ -24,14 +24,29 @@ final class HeardSoFar
      */
     public static function of(CheckPage $check): array
     {
-        $file = $check->file;
-        $heard = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->heardIn($check->call->id);
-        $lines = array_map(static fn (array $fact): array => ['at_ms' => (int) $fact['source']['start_ms'], 'words' => Str::limit(trim($fact['quote']), self::LETTERS, '…'), 'by' => $fact['said_by']],
-            array_filter($heard['facts'], static fn (array $fact): bool => ! $fact['in_doubt'] && $fact['source']['start_ms'] !== null));
-        usort($lines, static fn (array $one, array $other): int => $one['at_ms'] <=> $other['at_ms']);
+        [$state, $lines] = self::heard($check);
         $isWritten = $check->call->finalTranscript()->first()?->status === TranscriptStatus::Completed;
 
-        return ['step' => $isWritten ? ($heard['state'] === 'read' ? 3 : 2) : 1, 'lines' => array_slice($lines, 0, self::MOST)];
+        return ['step' => $isWritten ? ($state === 'read' ? 3 : 2) : 1,
+            'lines' => array_map(static fn (array $line): array => [...$line, 'words' => Str::limit($line['words'], self::LETTERS, '…')], array_slice($lines, 0, self::MOST))];
+    }
+
+    /** @return list<array{at_ms: int, words: string, by: string|null}> everything that was heard in the call, whole: its owner can take it with them without a page */
+    public static function notes(CheckPage $check): array
+    {
+        return self::heard($check)[1];
+    }
+
+    /** @return array{0: string|null, 1: list<array{at_ms: int, words: string, by: string|null}>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
+    private static function heard(CheckPage $check): array
+    {
+        $file = $check->file;
+        $heard = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->heardIn($check->call->id);
+        $lines = array_map(static fn (array $fact): array => ['at_ms' => (int) $fact['source']['start_ms'], 'words' => trim($fact['quote']), 'by' => $fact['said_by']],
+            array_filter($heard['facts'], static fn (array $fact): bool => ! $fact['in_doubt'] && $fact['source']['start_ms'] !== null));
+        usort($lines, static fn (array $one, array $other): int => $one['at_ms'] <=> $other['at_ms']);
+
+        return [$heard['state'], $lines];
     }
 
     /**

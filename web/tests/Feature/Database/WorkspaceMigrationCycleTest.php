@@ -3372,3 +3372,39 @@ it('leaves the time of "I am 18 or older" empty for every account that is there,
     expect((array) $db->table('users')->find($id))->toBe($row);
     cycleArtisan('migrate');
 });
+
+/** How many pages after a call a plan gives, and the calls that have one. */
+const CYCLE_PAGES_A_MONTH = '2027_03_26_000001_a_plan_counts_pages';
+
+it('adds the count of pages without a limit for any plan, keeps a counted call that is deleted, and takes both away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGES_A_MONTH)]);
+    expect($schema->hasTable('madad_pages_made'))->toBeFalse()->and($schema->hasColumn('plans', 'pages_a_month'))->toBeFalse();
+    $plans = $db->table('plans')->orderBy('id')->get()->map(fn (object $plan): array => (array) $plan)->all();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $call = (string) Str::ulid();
+    $db->table('capture_sessions')->insert(['id' => $call, 'title' => 'one', 'client_ref' => (string) Str::uuid(), 'started_at' => now(), 'source_device' => 'phone', 'source_app' => 'whatsapp', 'status' => 'completed', 'workspace_id' => $workspace, 'user_id' => $user, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('madad_pages_made')->count())->toBe(0)->and($db->table('plans')->whereNotNull('pages_a_month')->count())->toBe(0);
+
+    // One for a call; it stays when the call goes, and goes with the workspace.
+    $page = ['workspace_id' => $workspace, 'user_id' => $user, 'capture_session_id' => $call, 'made_at' => now()];
+    $db->table('madad_pages_made')->insert($page);
+    expect(fn () => $db->table('madad_pages_made')->insert($page))->toThrow(QueryException::class);
+    $db->table('capture_sessions')->where('id', $call)->delete();
+    expect($db->table('madad_pages_made')->count())->toBe(1);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGES_A_MONTH)]);
+    expect($schema->hasTable('madad_pages_made'))->toBeFalse()->and($db->table('plans')->orderBy('id')->get()->map(fn (object $plan): array => (array) $plan)->all())->toBe($plans);
+
+    cycleArtisan('migrate');
+    $db->table('madad_pages_made')->insert($page);
+    $db->table('workspaces')->where('id', $workspace)->delete();
+    expect($db->table('madad_pages_made')->count())->toBe(0);
+});
