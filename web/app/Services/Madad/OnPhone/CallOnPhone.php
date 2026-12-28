@@ -19,6 +19,8 @@ use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\Checking\HeardSoFar;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Sending\FirstName;
+use App\Services\Madad\Sending\SendWords;
 use App\Services\Madad\Shown\ValueWords;
 use App\Services\SettingsRepository;
 
@@ -31,7 +33,7 @@ use App\Services\SettingsRepository;
  * @phpstan-import-type Question from CheckPage
  * @phpstan-import-type Row from CheckSheet
  *
- * @phpstan-type Press array{text: string, do: string, id: string, with: array<string, string|int>}
+ * @phpstan-type Press array{text: string, do: string, id: string, with: object}
  */
 final class CallOnPhone
 {
@@ -236,8 +238,31 @@ final class CallOnPhone
             'out' => $isOpen ? array_values(array_map(fn (array $line): array => ['id' => $line['id'], 'name' => $sheet->name($line, $this->language)], array_filter($check->lines(), static fn (array $line): bool => $line['out']))) : [],
             'open' => $check->waiting(),
             'seen' => $isOpen ? $check->page()?->fingerprint() : null,
+            'send' => $isOpen ? $this->message($sheet->language) : null,
             'units' => array_map(static fn (string|array $name): string => is_array($name) ? $name['other'] : $name, PageWords::table()['money'][$this->language]),
         ];
+    }
+
+    /**
+     * The message as it would go out, so that it is read before the press that opens WhatsApp. Null while the page cannot be made.
+     *
+     * @return array{message: string, means: string, lock_text: string}|null
+     */
+    private function message(string $language): ?array
+    {
+        $page = $this->check->page();
+        if ($page === null) {
+            return null;
+        }
+        $in = function (string $language) use ($page): string {
+            $name = FirstName::onPage($page, $page->owner, $language);
+
+            return SendWords::say($language, SendWords::of($page->kind, 'to_message'), ['name' => FirstName::of($name) ?? $name]);
+        };
+        $them = $this->check->them();
+
+        return ['message' => $in($language), 'means' => $language === $this->language ? '' : $in($this->language),
+            'lock_text' => SendWords::say($this->language, SendWords::of($page->kind, 'lock_text'), ['person' => "\u{2068}".(FirstName::of($them) ?? $them)."\u{2069}"])];
     }
 
     /**
@@ -372,7 +397,7 @@ final class CallOnPhone
      */
     private function press(string $text, string $do, string $id, array $with): array
     {
-        return ['text' => $text, 'do' => $do, 'id' => $id, 'with' => $with];
+        return ['text' => $text, 'do' => $do, 'id' => $id, 'with' => (object) $with];
     }
 
     /** @param  array<string, string>  $with */

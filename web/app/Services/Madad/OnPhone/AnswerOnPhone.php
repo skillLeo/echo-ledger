@@ -61,7 +61,7 @@ final readonly class AnswerOnPhone
             'changes' => array_map($this->change(...), $asked),
             'lines' => in_array($screen, ['agreed', 'waiting'], true) ? $this->lines() : [],
             'late' => $screen === 'waiting' && $this->answer->isLate(),
-            'words' => PhoneWords::ofAnswer($this->language, implode(', ', array_map(fn (string $person): string => $this->answer->name($person, $this->language), $askers ?: $page->others))),
+            'words' => ['send' => $this->say('send', ['version' => (string) ($page->version() + 1)]), ...PhoneWords::ofAnswer($this->language, implode(', ', array_map(fn (string $person): string => $this->answer->name($person, $this->language), $askers ?: $page->others)))],
         ];
     }
 

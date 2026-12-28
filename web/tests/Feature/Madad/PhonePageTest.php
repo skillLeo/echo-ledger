@@ -350,3 +350,21 @@ it('has every word of its screens in three languages', function (): void {
     // The browser never says these two, so neither does the phone.
     expect(json_encode($all, JSON_UNESCAPED_UNICODE))->not->toMatch('/binding|delivered/i');
 });
+
+it('shows the message as it goes out before the press that opens WhatsApp', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $now = phoneNow($w);
+    $before = $now->json('check.send');
+    $next = phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/next", ['seen' => $now->json('check.seen')])->assertOk();
+
+    expect($before['message'])->not->toBe('')->toBe($next->json('message'))
+        ->and($before['means'])->toBe($next->json('means'))
+        ->and($before['lock_text'])->toBe($next->json('people.0.lock_text'));
+});
+
+it('gives what goes with a press as names, also when there is nothing', function (): void {
+    $w = checkWorld([checkLine('l1', ['asks' => ['not in the words']])]);
+    $question = json_decode((string) phoneNow($w)->getContent())->check->question;
+
+    expect(array_filter($question->presses, static fn (object $press): bool => ! $press->with instanceof stdClass))->toBe([]);
+});
