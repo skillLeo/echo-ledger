@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{MockServer, Recorded, Reply, Router};
-use desktop_lib::hearing::app::{Choice, ticket};
+use desktop_lib::hearing::app::{Choice, spoken, ticket};
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::Person;
 use desktop_lib::madad::languages::Pair;
@@ -65,7 +65,7 @@ async fn the_ticket_names_the_languages_of_the_call_and_hears_that_one_is_not_op
         (pair("en", Some("en")), json!({"me": "en", "them": "en"}), true),
     ];
     for (pair, langs, is_open) in rows {
-        choice.lock().unwrap().speak(Some(&pair));
+        choice.lock().unwrap().speak(Some(spoken(&pair, None)));
         let answer = ticket(&api, "s-1", &Person::AsBefore, &choice, vec![]).await.map(|grant| grant.token);
         assert_eq!(answer, if is_open { Ok("t1".into()) } else { Err(NoTicket::NotOpen) }, "{pair:?}");
         assert_eq!(server.requests_to("POST", PATH).last().unwrap().json(), json!({"langs": langs}), "{pair:?}");

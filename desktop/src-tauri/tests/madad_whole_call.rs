@@ -20,7 +20,7 @@ use desktop_lib::audio::recorder::{CheckSink, Recorder, RecordingOutput};
 use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::{RecorderLink, quiet_marker, recorder_loop};
-use desktop_lib::hearing::app::{ticket, Choice};
+use desktop_lib::hearing::app::{spoken, ticket, Choice};
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::{Calls, Here, Person as Picked};
 use desktop_lib::madad::languages::Pair;
@@ -806,7 +806,7 @@ impl Here for TheCall {
         let (api, relay, choice) = (self.api.clone(), self.relay.clone(), self.choice.clone());
         // The server gives a ticket only for a language that is open, so it hears the ones of this call, as from the app.
         let pair = Pair { reads: self.app.reads.clone(), speaks: Some(self.app.speaks.clone()) };
-        choice.lock().unwrap().speak(Some(&pair));
+        choice.lock().unwrap().speak(Some(spoken(&pair, None)));
         Box::pin(async move {
             let grant = ticket(&api, &session, &person, &choice, vec![]).await?;
             // The server knows its relay by a public name and a pinned key; this one is on 127.0.0.1.

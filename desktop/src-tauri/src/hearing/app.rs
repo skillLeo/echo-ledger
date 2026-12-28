@@ -184,7 +184,7 @@ fn ours<'a>(reads: &str, speaks: Option<&'a str>) -> Option<&'a str> {
 }
 
 /// What a ticket says about the two languages (pure): what our user was `heard` to speak, else what is known of him.
-fn spoken(pair: &Pair, heard: Option<String>) -> Spoken {
+pub fn spoken(pair: &Pair, heard: Option<String>) -> Spoken {
     Spoken { me: heard.or_else(|| ours(&pair.reads, pair.speaks.as_deref()).map(str::to_string)), them: pair.speaks.clone() }
 }
 
@@ -238,7 +238,7 @@ struct Chosen {
 
 impl Choice {
     /// The two languages of the call as they are now.
-    fn speak(&mut self, now: Option<Spoken>) {
+    pub fn speak(&mut self, now: Option<Spoken>) {
         self.langs = now.map(|Spoken { me, them }| json!({"me": me, "them": them}));
     }
 
