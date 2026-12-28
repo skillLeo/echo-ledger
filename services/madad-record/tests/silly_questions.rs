@@ -1,0 +1,125 @@
+//! Questions that a person laughs at: two spellings of one word, a piece of a number, a date beside its own month. The lines are of invented
+//! calls (27 and 28 December 2026), with what the two real engines wrote of them. Whatever is not asked any more is still never sure by one
+//! ear alone, and the questions that a person needs are still there.
+
+mod one_line;
+
+use one_line::Call;
+use serde_json::Value;
+
+struct Row {
+    lang: &'static str,
+    one: &'static str,
+    two: &'static str,
+    /// What the line asks, in its order.
+    asks: &'static [&'static str],
+    /// Words of facts that must not be clear at the end, because only one ear heard all of them.
+    open: &'static [&'static str],
+}
+
+const fn row(lang: &'static str, one: &'static str, two: &'static str, asks: &'static [&'static str], open: &'static [&'static str]) -> Row {
+    Row { lang, one, two, asks, open }
+}
+
+const NAMES: [&[&str]; 4] = [&["Green Bottle", "جرين بوتل"], &["Hassan", "حسن"], &["Bilal", "بلال"], &["Martin", "مارتن"]];
+
+fn at(text: &str, place: &Value) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let edge = |k: usize| usize::try_from(place[k].as_u64().expect("a place")).expect("a small one");
+    String::from_utf16(&units[edge(0)..edge(1)]).expect("whole letters")
+}
+
+/// What the line asks at the end, and every fact as "state «words»". Nobody hears the line once more, so every doubt that is left is asked.
+fn played(row: &Row) -> (Vec<String>, Vec<String>) {
+    let names: Vec<Vec<&str>> = NAMES.iter().map(|forms| forms.to_vec()).collect();
+    let mut call = Call::new(row.lang, if row.lang == "en" { "ar" } else { "en" }, &names);
+    call.end_sure(row.one, row.lang);
+    call.heard(2_900, row.two);
+    call.until(30_000);
+    let line = call.now();
+    let text = line["shown"]["text"].as_str().expect("the words");
+    let facts = line["facts"].as_array().expect("facts");
+    let words = |fact: &Value| at(text, &fact["in_shown"]);
+    let asks = facts.iter().filter(|fact| fact["state"] == "ask").map(words).collect();
+    (asks, facts.iter().map(|fact| format!("{} «{}»", fact["state"].as_str().unwrap_or(""), words(fact))).collect())
+}
+
+fn all_end_so(rows: &[Row]) {
+    let mut others = Vec::new();
+    for row in rows {
+        let (asks, facts) = played(row);
+        let is_sure = |words: &&str| facts.iter().any(|fact| fact.starts_with("clear ") && fact.contains(*words));
+        if asks != row.asks || row.open.iter().any(|words| is_sure(&words)) {
+            others.push(format!("{} / {}\n      asks {asks:?}, not {:?}; facts {facts:?}", row.one, row.two, row.asks));
+        }
+    }
+    assert!(others.is_empty(), "{} of {} end in another way:\n{}", others.len(), rows.len(), others.join("\n"));
+}
+
+/// "8 و40,000" is what an engine writes for 48,000: a person reads 48,000 there, and the button would have stored 40,000.
+#[test]
+fn a_question_offers_each_number_as_one_plain_number() {
+    all_end_so(&[
+        row("ar", "تمام، بدون الدفع يصير السعر 8 و40,000 ريال.", "تمام، بدون الدفع يصير السعر 48 ألف ريال.", &["40,000 أو 48,000 ريال؟"], &[]),
+        row("ar", "ما عليه خصم، السعر 7 و80,000 ريال.", "ما عليه خصم السعر سبعة وثمانين ألف ريال.", &["80,000 أو 87,000 ريال؟"], &[]),
+        // The other way round, one question and not one more with the "3".
+        row("ar", "التوصيل غير داخل في 63,000 درهم.", "التوصيل غير داخل في 3 و 200 ألف درهم.", &["63,000 أو 200,000 درهم؟"], &[]),
+        row(
+            "ar",
+            "هيش السالفة، الإيصال مكتوب فيه 500 دولار، وإنتو كاتبين 66,000 ريال في الدفتر.",
+            "هيش السالفة؟ الإيصال مكتوب فيه 500 دولار، وإنتوا كاتبين 6 و 200 ألف ريال في الدفتر.",
+            &["66,000 أو 200,000 ريال؟"],
+            &[],
+        ),
+        row(
+            "ar",
+            "هايش السالفة. الإيصال مكتوب فيه 62,000 دينار، وإنتو كاتبين 24,000 درهم في الدفتر.",
+            "هيش السالفة، الإيصال مكتوب فيه 2 و 200 ألف دينار، وإنتوا كاتبين 2 و 40 ألف درهم في الدفتر.",
+            &["62,000 أو 200,000 دينار؟", "24,000 أو 40,000 درهم؟"],
+            &[],
+        ),
+    ]);
+}
+
+#[test]
+fn two_spellings_of_one_word_are_no_question() {
+    all_end_so(&[
+        row("ur", "جی بالکل، 15,300۔", "جی بلکل پندرہ ہزار تین سو", &[], &[]),
+        row("ur", "بینک ڈیڑھ بجے نماز کے لیے بند ہوتا ہے۔", "بینک ڈیرھ بجے نماز کے لیے بند ہوتا ہے", &[], &[]),
+        row("ur", "سافٹ ویئر 4 صارفین کے لیے 99 ڈالر ماہانہ ہے۔", "سافٹ ویر چار صارفین کے لیے نینانوے ڈالر مہانہ ہے", &[], &[]),
+        row("ur", "14 اگست والا پروگرام منسوخ نہیں ہوا۔", "چودھا اگست والا پروگرام منسوخ نہیں ہوا", &[], &[]),
+        row("ur", "میں 300 درہم روزانہ پر راضی نہیں ہوا۔", "میں تین سو درہم روز آنا پر راضی نہیں ہوا", &[], &[]),
+        row("ar", "أربعين كرتون يوصلون يوم الأربعاء، بس المصعد جاهز.", "أربعين كرتون يوصلون يوم الأربعة، بس المصعد جاهز.", &[], &[]),
+        // The same letters, and only the spaces are other ones.
+        row("ar", "حول 84,000 دينار لحساب عبدالرحمن.", "حول 84,000 دينار لحساب عبد الرحمن.", &[], &[]),
+        // A name of our list, with a letter of the word before it.
+        row("ar", "تمام، العقد باسم جرين بوتل.", "تمام، العقد بس مجرين بوتل.", &[], &[]),
+    ]);
+}
+
+/// The other ear heard a part of the same date, so there is nothing to choose. What only one ear heard waits for one more, and is never sure.
+#[test]
+fn a_date_beside_a_part_of_itself_is_no_question_and_not_sure() {
+    all_end_so(&[
+        row("ur", "براہ کرم بل 1 مارچ سے پہلے مت بھیجیں۔", "براہِ کرم بل یہ کم مارچ سے پہلے مت بھیجیں", &[], &["مارچ"]),
+        row("ur", "فلائٹ 17 مئی کو ہے۔", "فلائٹ سترہ مائی کو ہے", &[], &["17"]),
+        row("ar", "الـlease يخلص May 16، ونبي renewal لمدة 24 يوم.", "الليس يخلص مايو 16 ونبي رينيول لمدة 24 يوم.", &[], &["May 16"]),
+    ]);
+}
+
+/// What a person needs to be asked is asked as before.
+#[test]
+fn another_value_is_still_a_question() {
+    all_end_so(&[
+        row("en", "Call Hassan tomorrow.", "Call Hussain tomorrow.", &["Hassan or Hussain?"], &[]),
+        row("ar", "المصعد مو جاهز.", "المصعد جاهز.", &["مو جاهز أو جاهز؟"], &[]),
+        row("ar", "المصعد مو جاهز.", "المصعد مجاهز.", &["مو جاهز أو مجاهز؟"], &[]),
+        // A name that begins with the letters of another one is another person.
+        row("en", "The paper is for Martin today.", "The paper is for Martinez today.", &["Martin or Martinez?"], &[]),
+        row("ar", "السعر 63,000 درهم.", "السعر 3 درهم.", &["63,000 أو 3 درهم؟"], &[]),
+        row("ur", "14 اگست والا پروگرام منسوخ نہیں ہوا۔", "چار اگست والا پروگرام منسوخ نہیں ہوا", &["14 اگست یا 4 اگست؟"], &[]),
+        row("ur", "فلائٹ 17 مئی کو ہے۔", "فلائٹ 17 اپریل کو ہے", &["17 مئی یا 17 اپریل؟"], &[]),
+        row("ur", "فلائٹ 17 مئی کو ہے۔", "فلائٹ ستائیس کو ہے", &["17 مئی یا 27؟"], &[]),
+        row("ar", "الاجتماع يوم الأربعاء.", "الاجتماع يوم الخميس.", &["الأربعاء أو الخميس؟"], &[]),
+    ]);
+}

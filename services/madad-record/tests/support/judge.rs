@@ -346,6 +346,40 @@ fn own_place(heard: &str, fact: &Fact) -> Option<[usize; 2]> {
     Some([start, start + len(words)])
 }
 
+/// Whether these words are a small number and the tens of a larger one with the Arabic "and" between them, "8 و40,000 ريال", and the larger one is
+/// the value. A person reads 48,000 there, so nobody has said this value for sure.
+fn is_last_piece(value: Option<&Value>, spoken: &str) -> bool {
+    let words: String = spoken.chars().map(|c| c.to_digit(10).or(('٠'..='٩').contains(&c).then(|| c as u32 - '٠' as u32)).and_then(|d| char::from_digit(d, 10)).unwrap_or(c)).collect();
+    let Some((small, large)) = words.split_once('و') else { return false };
+    let is_small = matches!(small.trim_end_matches([' ', ',', '،']).as_bytes(), [b'1'..=b'9']);
+    let digits: String = large.trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == ',').filter(char::is_ascii_digit).collect();
+    let tens = digits.trim_end_matches('0');
+    let is_tens = matches!(tens.as_bytes(), [b'2'..=b'9']) && matches!((digits.len() - tens.len()) % 3, 1);
+    let behind = large.trim_start().trim_start_matches(|c: char| c.is_ascii_digit() || c == ',').trim_start();
+    let times = [("ألف", 1_000.0), ("الف", 1_000.0), ("مليون", 1_000_000.0)].into_iter().find(|(word, _)| behind.starts_with(word)).map_or(1.0, |(_, times)| times);
+    is_small && is_tens && digits.parse::<f64>().is_ok_and(|number| value.and_then(Value::as_f64) == Some(number * times))
+}
+
+fn is_latin(text: &str) -> bool {
+    text.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// What stays of a name when only its sound counts: Hamad and Hammad, Usman and Osman are one, Hamad and Hamid too.
+fn name_sound(name: &str) -> String {
+    let squeezed = |letters: Vec<char>| {
+        let mut letters = letters;
+        letters.dedup();
+        letters
+    };
+    if is_latin(name) {
+        return squeezed(name.to_lowercase().chars().filter(|c| c.is_ascii_alphabetic() && !"aeiouyhw".contains(*c)).collect()).into_iter().collect();
+    }
+    let rows = ["تٹط", "دڈ", "رڑ", "سثص", "زذضظج", "کقك", "نں", "یيىےئ", "اآأإٱع", "وؤ"];
+    let of = |c: char| rows.iter().find(|row| row.contains(c)).and_then(|row| row.chars().next()).unwrap_or(c);
+    let sounds = name.chars().filter(|c| c.is_alphabetic() && !"ءہهةۃحھ".contains(*c)).map(of).collect();
+    squeezed(sounds).into_iter().filter(|c| !"اوی".contains(*c)).collect()
+}
+
 /// Whether `now` is `before` with other words at a place, or with none there.
 fn only_there(before: &str, place: [usize; 2], now: &str) -> bool {
     let units = Units::new(before);
@@ -847,8 +881,13 @@ impl Judge {
             Some(mine) if Some(mine.ears) != *ears => self.broke("ears", id, "its ears are not those of its reading"),
             _ => {}
         }
-        if (0..readings.len()).any(|k| readings[..k].iter().any(|one| same(reads(one), reads(&readings[k])))) {
+        // Two that nobody can read are one only in the same words.
+        let twice = |one: &Reading, other: &Reading| same(reads(one), reads(other)) && (one.value.is_some() || one.text == other.text);
+        if (0..readings.len()).any(|k| readings[..k].iter().any(|one| twice(one, &readings[k]))) {
             self.broke("readings", id, "a reading stands twice");
+        }
+        if readings.iter().any(|one| is_last_piece(reads(one).value, &one.text) || says(fact, reads(one), &one.text, line.lang.as_deref()) == Some(false)) {
+            self.broke("readings", id, "the text of a reading says another number than its value");
         }
         if *state == State::Clear && value.is_none() {
             self.broke("readings", id, "is clear, and its value is not known");
@@ -866,6 +905,9 @@ impl Judge {
             self.broke("covers", id, "in_heard does not cover the words of reading 0");
         }
         let now = shown.at(*in_shown).unwrap_or_default();
+        if *state == State::Clear && is_last_piece(value.as_ref(), &now) {
+            self.broke("covers", id, "is clear, and its words are two pieces of another number");
+        }
         if *state == State::Ask {
             if readings.iter().any(|one| says(fact, reads(one), &now, lang) == Some(false)) {
                 self.broke("covers", id, "one of its readings does not stand at in_shown");
@@ -880,6 +922,13 @@ impl Judge {
             // Ear 2 may write a value in its own way, so there only another number is wrong.
             if !there && (line.shown.from == Ear::Ear1 || says(fact, worth(fact), &now, lang) == Some(false)) {
                 self.broke("covers", id, "in_shown does not cover the words of its reading");
+            }
+        } else {
+            // Written the way the user's list does: the same sound, never another name (4.2). A form in other letters cannot be compared here.
+            let own = value.iter().chain(readings.iter().filter_map(|one| one.value.as_ref())).filter_map(Value::as_str);
+            let forms: Vec<&str> = own.chain(readings.iter().map(|one| one.text.as_str())).filter(|form| !form.is_empty() && is_latin(form) == is_latin(&now)).collect();
+            if !forms.is_empty() && !forms.iter().any(|form| now.contains(form) || name_sound(form) == name_sound(&now)) {
+                self.broke("covers", id, "in_shown has another name than an ear heard");
             }
         }
         if let Some(range) = range {
@@ -1091,19 +1140,12 @@ impl Judge {
         if changed != (line.shown.text != old.shown.text) {
             self.broke("changed", id, format!("changed is {changed}, and the text says otherwise"));
         }
-        let places = |line: &Line| -> Vec<[usize; 2]> {
-            line.facts.iter().filter(|fact| old.facts.iter().any(|one| one.id == fact.id)).map(|fact| fact.in_shown).collect()
-        };
-        // Two pieces that are one number now have one place, with what stood between them.
-        let before = || -> Vec<[usize; 2]> {
-            let is_of = |piece: &Fact, now: &Fact| piece.id == now.id || line.facts.iter().all(|one| one.id != piece.id) && whole_of(piece, line, old).is_some_and(|whole| whole.id == now.id);
-            let place = |now: &Fact| {
-                let of_it = || old.facts.iter().filter(|piece| is_of(piece, now)).map(|piece| piece.in_shown);
-                Some([of_it().map(|at| at[0]).min()?, of_it().map(|at| at[1]).max()?])
-            };
-            line.facts.iter().filter_map(place).collect()
-        };
-        let same = || line.shown.names && only_facts((&old.shown.text, &before()), (&line.shown.text, &places(line)), line.lang.as_deref());
+        // A name, a coin or a "not" that is found only now may be written its usual way too, in this one message (4.2). All other words are still
+        // the ones that ear 1 heard.
+        let heard = line.heard.as_ref().map(|heard| heard.text.as_str()).unwrap_or_default();
+        let in_heard: Vec<[usize; 2]> = line.facts.iter().filter_map(|fact| own_place(heard, fact)).collect();
+        let in_shown: Vec<[usize; 2]> = line.facts.iter().map(|fact| fact.in_shown).collect();
+        let same = || line.shown.names && only_facts((heard, &in_heard), (&line.shown.text, &in_shown), line.lang.as_deref());
         if line.shown.from == Ear::Ear1 && line.shown.text != old.shown.text && !same() {
             self.broke("words", id, "the words changed, and they are still those of ear 1");
         }

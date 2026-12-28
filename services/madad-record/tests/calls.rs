@@ -445,7 +445,29 @@ fn the_judge_finds_every_rule_that_is_broken() {
 #[test]
 fn the_judge_finds_what_was_not_heard_so() {
     let call = written();
-    let bends: [(&str, Bend); 7] = [
+    let bends: [(&str, Bend); 12] = [
+        // Another name than the one that was heard, as long as it is.
+        ("covers", |c| c.set(34, "/data/line/shown/text", json!("مو حامد المنصوري بيدفع بكرة."))),
+        // 48,000 in two pieces: a button never shows them for 40,000, and they are never a clear 40,000.
+        ("readings", |c| {
+            c.set(14, "/data/line/facts/0/value", json!(40_000));
+            c.set(14, "/data/line/facts/0/readings/0/value", json!(40_000));
+            c.set(14, "/data/line/facts/0/readings/0/text", json!("8 و40,000 درهم"));
+        }),
+        ("covers", |c| {
+            c.set(17, "/data/line/shown/text", json!("السعر 8 و40,000 درهم اليوم."));
+            c.set(17, "/data/line/facts/0/in_shown", json!([6, 20]));
+            c.set(17, "/data/line/facts/1/in_shown", json!([21, 26]));
+            c.set(17, "/data/line/facts/0/value", json!(40_000));
+            c.set(17, "/data/line/facts/0/readings/1/value", json!(40_000));
+            c.set(17, "/data/line/facts/0/readings/1/text", json!("40,000 درهم"));
+        }),
+        ("readings", |c| c.set(15, "/data/line/facts/0/readings/1/text", json!("4,700 درهم"))),
+        // What is found late may be written its usual way, and no other word with it.
+        ("words", |c| {
+            found_late(c);
+            c.set(26, "/data/line/shown/text", json!("He pay 750 riyals."));
+        }),
         ("words", |c| c.cut(5, "/data/line/shown", "names")),
         ("words", |c| c.cut(25, "/data/line/shown", "names")),
         ("words", |c| c.set(5, "/data/line/shown/text", json!("الاجتماع مو لاهوري."))),
@@ -463,6 +485,24 @@ fn the_judge_finds_what_was_not_heard_so() {
         let found: Vec<&str> = judge(&sent, Setting::of(call.clock.clone())).broken.iter().map(|broken| broken.rule).collect();
         assert!(found.contains(&rule), "{k}: {rule}, found {found:?}");
     }
+}
+
+/// The coin of our user's line is found only at `line.settled`, and gets its usual form there (4.2).
+fn found_late(c: &mut Bent) {
+    c.set(25, "/data/line/shown/text", json!("We pay 750 reals."));
+    c.cut(25, "/data/line/shown", "names");
+    c.set(25, "/data/line/facts", json!([]));
+    c.set(26, "/data/changed", json!(true));
+}
+
+#[test]
+fn the_judge_blames_no_name_or_coin_that_is_found_late() {
+    let call = written();
+    let mut bent = Bent { rows: call.sent.iter().map(|sent| (sent.steady_ms, serde_json::to_value(sent.message.as_ref().unwrap()).unwrap())).collect() };
+    found_late(&mut bent);
+    let sent: Vec<Sent> = bent.rows.iter().map(|(steady, row)| Sent::new(*steady, row.to_string().into())).collect();
+    let found: Vec<String> = judge(&sent, Setting::of(call.clock.clone())).broken.iter().map(ToString::to_string).collect();
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// What is right in the new messages is not blamed: the same calls as above without the mistake.
