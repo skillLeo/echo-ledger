@@ -12,9 +12,9 @@
 
 mod common;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc as blocking};
+use std::sync::{Arc, LazyLock, Mutex, mpsc as blocking};
 use std::time::{Duration, Instant};
 
 use desktop_lib::audio::live_feed::LiveSink;
@@ -35,8 +35,10 @@ use desktop_lib::stt::{RefusalSource, caption_event};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message};
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
@@ -362,12 +364,12 @@ struct Answer {
 /// Two words are said meanwhile.
 const SOON: Duration = Duration::from_millis(900);
 
-fn first_soniox(does: Does) -> Answer {
+const fn first_soniox(does: Does) -> Answer {
     Answer { soniox: Some(does), keeps_sound: true, takes: SOON, full: false }
 }
 
 /// Today's engine in Soniox's place, in the server's first answer.
-fn at_once_today_s(takes: Duration) -> Answer {
+const fn at_once_today_s(takes: Duration) -> Answer {
     Answer { soniox: None, keeps_sound: true, takes, full: false }
 }
 
@@ -715,11 +717,36 @@ impl App {
 
 // ---- the calls -------------------------------------------------------------------------------------------------------
 
-/// A call with these answers of the server. Gives the app when every word is written, or 40 seconds after the last one.
-async fn call(answers: &[Answer]) -> App {
-    talk(SHORT, None, answers).await
+/// What is said in each call and what the server answers. Its name is its test's.
+const CALLS: [(&str, Talk, &[Answer]); 11] = [
+    ("soniox_hears_a_whole_call", SHORT, &[first_soniox(Does::Hears)]),
+    ("full_before_the_start_by_our_own_count", SHORT, &[at_once_today_s(SOON)]),
+    ("no_answer_for_four_seconds_before_the_start", SHORT, &[at_once_today_s(Duration::from_secs(4))]),
+    ("no_answer_for_four_seconds_and_then_nobody_can_take_it", SHORT, &[NOBODY, TODAY_S]),
+    ("full_before_the_start_by_soniox_s_own_word", SHORT, &[first_soniox(Does::Refuses(429)), TODAY_S]),
+    ("no_money_left_before_the_start", SHORT, &[first_soniox(Does::Refuses(402)), TODAY_S]),
+    ("gone_in_the_middle_of_a_sentence", SHORT, &[first_soniox(Does::IsGone(9_500, None)), TODAY_S]),
+    ("gone_between_two_sentences", SHORT, &[first_soniox(Does::IsGone(11_900, None)), TODAY_S]),
+    ("no_money_left_in_the_middle", SHORT, &[first_soniox(Does::IsGone(9_500, Some(402))), TODAY_S]),
+    ("gone_in_the_middle_and_full_when_it_is_asked_again", SHORT, &[first_soniox(Does::IsGone(9_500, None)), first_soniox(Does::Refuses(429)), TODAY_S]),
+    ("gone_while_somebody_talks_without_a_pause", LONG, &[first_soniox(Does::IsGone(15_500, None)), TODAY_S]),
+];
+
+/// The call `name` of [`CALLS`], when it is over. A call takes the time that it really takes, so all that this run is asked
+/// for by name begin together, however few tests this machine runs at once.
+fn call(name: &str) -> App {
+    type Running = HashMap<&'static str, JoinHandle<App>>;
+    static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| Runtime::new().unwrap());
+    static RUNNING: LazyLock<Mutex<Running>> = LazyLock::new(|| {
+        let asked_for = std::env::args().skip(1).find(|word| !word.starts_with('-')).unwrap_or_default();
+        Mutex::new(CALLS.iter().filter(|(name, ..)| name.contains(&asked_for)).map(|(name, says, answers)| (*name, RUNTIME.spawn(talk(*says, None, answers)))).collect())
+    });
+    let begun = RUNNING.lock().unwrap().remove(name);
+    let (_, says, answers) = CALLS.iter().find(|call| call.0 == name).expect("a call of the table");
+    RUNTIME.block_on(begun.unwrap_or_else(|| RUNTIME.spawn(talk(*says, None, answers)))).expect("the call came to its end")
 }
 
+/// Gives the app when every word is written, or 40 seconds after the last one.
 async fn talk(talk: Talk, behind: Option<Behind>, answers: &[Answer]) -> App {
     let all_written = |app: &App| CHANNELS.iter().all(|channel| app.0.written(*channel).len() >= talk.all(*channel).len());
     a_call(Says::Numbers(talk), behind, answers, Duration::from_secs(40), all_written).await
@@ -794,67 +821,67 @@ fn both_wrote(app: &App) {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn soniox_hears_a_whole_call() {
-    no_word_is_lost(&call(&[first_soniox(Does::Hears)]).await, &["soniox"]);
+#[test]
+fn soniox_hears_a_whole_call() {
+    no_word_is_lost(&call("soniox_hears_a_whole_call"), &["soniox"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn full_before_the_start_by_our_own_count() {
-    no_word_is_lost(&call(&[at_once_today_s(SOON)]).await, &["assemblyai"]);
+#[test]
+fn full_before_the_start_by_our_own_count() {
+    no_word_is_lost(&call("full_before_the_start_by_our_own_count"), &["assemblyai"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn no_answer_for_four_seconds_before_the_start() {
-    no_word_is_lost(&call(&[at_once_today_s(Duration::from_secs(4))]).await, &["assemblyai"]);
+#[test]
+fn no_answer_for_four_seconds_before_the_start() {
+    no_word_is_lost(&call("no_answer_for_four_seconds_before_the_start"), &["assemblyai"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn no_answer_for_four_seconds_and_then_nobody_can_take_it() {
-    no_word_is_lost(&call(&[NOBODY, TODAY_S]).await, &["nobody", "assemblyai"]);
+#[test]
+fn no_answer_for_four_seconds_and_then_nobody_can_take_it() {
+    no_word_is_lost(&call("no_answer_for_four_seconds_and_then_nobody_can_take_it"), &["nobody", "assemblyai"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn full_before_the_start_by_soniox_s_own_word() {
-    no_word_is_lost(&call(&[first_soniox(Does::Refuses(429)), TODAY_S]).await, &["soniox", "assemblyai"]);
+#[test]
+fn full_before_the_start_by_soniox_s_own_word() {
+    no_word_is_lost(&call("full_before_the_start_by_soniox_s_own_word"), &["soniox", "assemblyai"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn no_money_left_before_the_start() {
-    no_word_is_lost(&call(&[first_soniox(Does::Refuses(402)), TODAY_S]).await, &["soniox", "assemblyai"]);
+#[test]
+fn no_money_left_before_the_start() {
+    no_word_is_lost(&call("no_money_left_before_the_start"), &["soniox", "assemblyai"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn gone_in_the_middle_of_a_sentence() {
-    let app = call(&[first_soniox(Does::IsGone(9_500, None)), TODAY_S]).await;
+#[test]
+fn gone_in_the_middle_of_a_sentence() {
+    let app = call("gone_in_the_middle_of_a_sentence");
     no_word_is_lost(&app, &["soniox", "assemblyai"]);
     both_wrote(&app);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn gone_between_two_sentences() {
-    let app = call(&[first_soniox(Does::IsGone(11_900, None)), TODAY_S]).await;
+#[test]
+fn gone_between_two_sentences() {
+    let app = call("gone_between_two_sentences");
     no_word_is_lost(&app, &["soniox", "assemblyai"]);
     both_wrote(&app);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn no_money_left_in_the_middle() {
-    let app = call(&[first_soniox(Does::IsGone(9_500, Some(402))), TODAY_S]).await;
+#[test]
+fn no_money_left_in_the_middle() {
+    let app = call("no_money_left_in_the_middle");
     no_word_is_lost(&app, &["soniox", "assemblyai"]);
     both_wrote(&app);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn gone_in_the_middle_and_full_when_it_is_asked_again() {
-    let app = call(&[first_soniox(Does::IsGone(9_500, None)), first_soniox(Does::Refuses(429)), TODAY_S]).await;
+#[test]
+fn gone_in_the_middle_and_full_when_it_is_asked_again() {
+    let app = call("gone_in_the_middle_and_full_when_it_is_asked_again");
     no_word_is_lost(&app, &["soniox", "soniox", "assemblyai"]);
     both_wrote(&app);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn gone_while_somebody_talks_without_a_pause() {
-    let app = talk(LONG, None, &[first_soniox(Does::IsGone(15_500, None)), TODAY_S]).await;
+#[test]
+fn gone_while_somebody_talks_without_a_pause() {
+    let app = call("gone_while_somebody_talks_without_a_pause");
     no_word_of(LONG, &app, &["soniox", "assemblyai"]);
 }
 
