@@ -2056,8 +2056,7 @@ final class ProjectFacts
 
     /**
      * Names that nothing carries any more, and that nobody but a reading made. How a name is written in the other alphabets
-     * is no such one: it never has facts, and goes with its name (dropNameForms). What a page names stays: its words are its own, also when
-     * the call it was made from is gone.
+     * is no such one: it never has facts, and goes with its name (dropNameForms).
      *
      * @param  list<string>|null  $topics  only of these; null: of all in the file
      */
@@ -2066,8 +2065,6 @@ final class ProjectFacts
         $this->rows(ClientTopic::class)->when($topics !== null, fn (Builder $q) => $q->whereKey($topics))->where('made_by', 'ai')->whereNull('confirmed_at')
             ->whereNotIn('slug', array_keys($this->nameForms()))
             ->whereNotIn('id', $this->rows(ClientFact::class)->whereNotNull('topic_id')->select('topic_id'))
-            ->whereNotIn('id', $this->rows(ClientAgreement::class)->whereNotNull('kind')->whereNull('withdrawn_at')->whereNull('left_call')->get()
-                ->flatMap(static fn (ClientAgreement $page): array => array_column($page->fits() ? $page->page()['body']['points'] ?? [] : [], 'topic'))->all())
             ->whereNotIn('id', $this->rows(ClientRule::class)->whereNotNull('topic_id')->select('topic_id'))->delete();
     }
 

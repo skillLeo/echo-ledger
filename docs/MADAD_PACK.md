@@ -186,7 +186,7 @@ After a call its owner can send a page, and the other side says yes to it. `page
   "id": "01…", "version": 2, "at": "2027-01-05T15:40:00+03:00", "about": "On the page of 5 Jan",
   "lines": [
     {"group": "price_dates", "text": "Website: 5,000 SAR · without VAT", "lang": "en"},
-    {"group": "tasks", "by": "them", "text": "Sends the photos · Sunday 3 January 2027", "lang": "en"}
+    {"group": "tasks", "by": "them", "text": "James: Sends the photos · Sunday 3 January 2027", "lang": "en"}
   ],
   "asked": [{"by": "James", "text": "Website: 4,500 SAR", "lang": "en", "page": "01…"}]
 }

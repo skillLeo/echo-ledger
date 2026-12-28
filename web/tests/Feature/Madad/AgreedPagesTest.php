@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\Pack\Known;
+use App\Services\Madad\Pack\LikelyNames;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Support\Facades\DB;
 
@@ -136,20 +137,26 @@ it('knows when a page was agreed on, also when its owner accepted what the other
     expect(CallPack::of($file)['page']['id'])->toBe($agreement);
 });
 
-it('keeps what a page says when its call is deleted for good', function () {
-    // Its thing has its name from the reading of this call, and nothing else has it.
+it('forgets every topic of a call that is deleted for good, also one that a page names, and the page still stands with its words', function (string $until, bool $isOn) {
+    // Both have their name only from the reading of this call.
     $app = packTopic($this->file, 'mobile-app', 'price', ['en' => 'Mobile app'], madeBy: 'ai');
-    $gone = packTopic($this->file, 'hosting', 'price', ['en' => 'Hosting'], madeBy: 'ai');
+    $who = packTopic($this->file, 'zerqan', 'person', ['en' => 'Zerqan'], madeBy: 'ai');
     packDeal($this->call, $app, 60_000, 'Two thousand for the app.', 2000);
-    packDeal($this->call, $gone, 70_000, 'Three hundred for the hosting.', 300);
-    $page = agreedYesPage($this->file, $this->call, [agreedLine('p', $app, agreedMoney(2000), 'Mobile app')], '2026-12-02 10:00');
+    packSaid($this->call, $who, 70_000, 'My brother looks at it.');
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('p', $app, agreedMoney(2000), 'Mobile app'),
+        agreedLine('t', $who, [], more: ['group' => 'tasks', 'who' => 'them', 'label' => [], 'text' => ['en' => 'Looks at the texts']])], '2026-12-02 10:00', $until);
+    pageSwitch($isOn);
+    $names = fn (): string => (string) json_encode(LikelyNames::all($this->file->fresh()));
+    expect($names())->toContain('Zerqan');
     $this->call->delete();
     $this->call->forceDelete();
 
-    $quote = CallPack::of($this->file)['page'];
-    expect($quote['id'])->toBe($page)->and($quote['lines'][0]['text'])->toBe('Mobile app: 2,000 SAR')->and(ClientTopic::query()->whereKey($app->id)->exists())->toBeTrue()
-        // It gives no price for it: that went with the call.
+    expect(ClientTopic::query()->whereKey([$app->id, $who->id])->exists())->toBeFalse()->and($names())->not->toContain('Zerqan')
+        ->and((string) json_encode(CallPack::of($this->file->fresh())))->not->toContain('Zerqan')->not->toContain('mobile-app')
+        // The page is as it was sent, and gives no price.
+        ->and(json_encode(agreedDoor($this->file)->page($page)?->body()['points']))->toContain('Mobile app')->toContain('Looks at the texts')
         ->and(Known::of($this->file)->deals)->toBe([])
-        // What no page says goes with its call, as before.
-        ->and(ClientTopic::query()->whereKey($gone->id)->exists())->toBeFalse();
-});
+        ->and(array_column(CallPack::of($this->file->fresh())['page']['lines'] ?? [], 'text'))->toBe($until === 'yes' && $isOn ? ['Mobile app: 2,000 SAR', 'James: Looks at the texts'] : [])
+        // The words of an agreed page are its own: only they are still in the list of the engines.
+        ->and(str_contains($names(), 'Mobile app'))->toBe($until === 'yes' && $isOn);
+})->with(['draft', 'sent', 'no', 'yes'])->with(['pages on' => true, 'pages off' => false]);
