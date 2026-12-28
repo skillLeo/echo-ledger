@@ -371,6 +371,8 @@ data class Grant(
     @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList(),
     /** Soniox's temporary key (`soniox_rt_header` grants): it goes with the connection, never in a message (MA-01). */
     @SerialName("api_key") val apiKey: String? = null,
+    /** "ar": this engine writes an Arabic number in parts, so captions show it in one piece (`captions.NumberParts`). */
+    @SerialName("join_numbers") val joinNumbers: String? = null,
     /** The server changes engines when one is full: the sound of the wait is kept for this stream (never on the wire). */
     @kotlinx.serialization.Transient val longWait: Boolean = false,
     /** Another engine stands behind this stream's: it hears sooner than this one would be tried again (never on the wire). */

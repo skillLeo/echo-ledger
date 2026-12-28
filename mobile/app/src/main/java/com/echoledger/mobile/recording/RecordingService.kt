@@ -32,6 +32,7 @@ import com.echoledger.mobile.calls.MissedReason
 import com.echoledger.mobile.calls.PhoneCallLog
 import com.echoledger.mobile.calls.PostCallPrompt
 import com.echoledger.mobile.calls.SkippedCalls
+import com.echoledger.mobile.captions.NumberParts
 import com.echoledger.mobile.capture.ICallListener
 import com.echoledger.mobile.core.CallNotices
 import com.echoledger.mobile.core.CallTargets
@@ -2048,7 +2049,7 @@ class RecordingService : LifecycleService() {
             val sound = SoundPlace(session::recordedMs)
             val streamer = SttStreamer(
                 grant,
-                { event -> onCaption(session, channel, sound.place(event), set) },
+                { event -> onCaption(session, channel, sound.place(event), set, joinsNumbers = grant.joinNumbers == "ar") },
                 wsClient,
                 terms = names,
                 onEnd = { end -> captionStreamEnded(session, set, end) }
@@ -2594,8 +2595,13 @@ class RecordingService : LifecycleService() {
         }
     }
 
-    private fun onCaption(session: Capture, channel: Int, event: SttEvent, set: Int) {
+    /** [joinsNumbers]: its engine writes an Arabic number in parts; the bubble shows it in one piece, and what is kept stays. */
+    private fun onCaption(session: Capture, channel: Int, event: SttEvent, set: Int, joinsNumbers: Boolean = false) {
         val speaker = Speakers.forChannel(channel, session.channels == 2)
+        fun shown(text: String, closed: Boolean): String {
+            val line = Devanagari.toUrdu(text)
+            return if (joinsNumbers) NumberParts.joined(line, closed) else line
+        }
         when (event) {
             // Every stream of the set started: its refusals and failures are over, and the bubble's line goes (CA-A9).
             SttEvent.Started -> {
@@ -2614,7 +2620,7 @@ class RecordingService : LifecycleService() {
                 // Live Assist of this phone, when one runs: the other side (or one mixed channel) is what it answers.
                 AssistHub.caption(speaker != Speakers.ME, event.text, final = false)
                 main.post {
-                    captionFeed.value = captionFeed.value.copy(partial = CaptionLine(speaker, Devanagari.toUrdu(event.text)))
+                    captionFeed.value = captionFeed.value.copy(partial = CaptionLine(speaker, shown(event.text, closed = false)))
                 }
             }
 
@@ -2630,7 +2636,7 @@ class RecordingService : LifecycleService() {
                     val feed = captionFeed.value
                     captionFeed.value =
                         feed.copy(
-                            lines = (feed.lines + CaptionLine(speaker, Devanagari.toUrdu(event.text))).takeLast(MAX_CAPTION_LINES),
+                            lines = (feed.lines + CaptionLine(speaker, shown(event.text, closed = true))).takeLast(MAX_CAPTION_LINES),
                             partial = null
                         )
                 }

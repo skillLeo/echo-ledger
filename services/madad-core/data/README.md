@@ -13,6 +13,7 @@ This folder is the one copy of the word lists and test tables. The tables are th
 | `settle.json` | cases for the moment a line settles (ear 1 and ear 2), some with every fact and its place in the shown line, or with the words of the other ear for its button (`other`) |
 | `listen_again.json` | cases for the listen-again loop |
 | `caption_lines.json` | cases for a calm caption line |
+| `number_parts.json` | an Arabic number that an engine wrote in parts (5 و70,000 is 75,000): its words, and cases for what a caption shows (the desktop and the phone) |
 | `hint_terms.json` | what of a word hint may go to a speech engine (read by `madad-engines` and by web) |
 | `agreed_page.json` | cases for the page after a call: money, days, fingerprints, the lock of its link, and whole lives of a page from the first press to the last |
 | `page_words.json` | words for that page: money, weekdays and months in each language, and what no page may say (`never_on_a_page`) |

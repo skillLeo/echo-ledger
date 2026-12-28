@@ -12,13 +12,15 @@ package com.echoledger.mobile.captions
 object NumberParts {
     /** The words that say what a number beside them is, as the shared table has them. */
     internal val WORDS: Map<String, List<String>> = mapOf(
-        "near" to listOf("بين", "مابين", "هما", "ساعة"),
+        "near" to listOf("بين", "مابين", "هما", "ساعة", "اثنين", "اثنتين", "كلتا"),
         "owns_its_number" to listOf("مادة", "فقرة", "فاتورة", "طلب", "عقد", "جدول", "ملحق", "نقطة", "حلقة", "فصل", "درس"),
+        "priced" to "شقة غرفة فيلا محل مكتب قاعة طاولة موقف باقة رحلة قطعة نسخة وحدة دفعة قسط يوم شهر سنة عام".split(" "),
+        "money" to "ريال ريالات درهم دراهم دينار دنانير دولار دولارات جنيه ليرة روبية يورو".split(" "),
+        "two_of" to listOf("سعر", "مبلغ", "قيمة", "راتب", "خصم", "نسبة", "كمية", "عرض", "عدد", "حساب"),
         "several" to (
             "بنود مواد فقرات صفحات أرقام فواتير غرف شقق طلبات أقسام مراحل طوابق أدوار أبواب باقات أيام سنوات أعوام أشهر شهور " +
-                "فروع عقود نقاط أسعار مبالغ قيم دفعات أقساط خيارات رواتب خصومات نسب كميات"
+                "فروع عقود نقاط أسعار مبالغ قيم دفعات أقساط خيارات رواتب خصومات نسب كميات أعمار أعمارهم أعداد حسابات عروض"
             ).split(" "),
-        "no_two" to listOf("الآن", "الحين", "بعدين", "عشان", "علشان", "كمان"),
         "in_order" to listOf("التوالي", "الترتيب", "كلاهما", "كليهما", "الاثنان", "الرقمين", "الرقمان"),
         "months" to (
             "يناير فبراير مارس أبريل إبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر محرم صفر ربيع جمادى رجب شعبان " +
@@ -41,8 +43,12 @@ object NumberParts {
 
     private val near by lazy { words("near") }
     private val owns by lazy { words("owns_its_number") + OWN_NUMBER.map(::plain) }
+    private val priced by lazy { words("priced") }
+    private val money by lazy { words("money") }
+
+    /** What there can be two of, each with a number. */
+    private val twice by lazy { owns + words("two_of") }
     private val several by lazy { words("several") }
-    private val noTwo by lazy { words("no_two") }
     private val inOrder by lazy { words("in_order") }
     private val months by lazy { words("months") }
     private val scales by lazy { words("scales") }
@@ -144,7 +150,8 @@ object NumberParts {
     /** The word that stands for the parts [run] at [at]; null when they stay. */
     private fun oneNumber(words: List<String>, at: Int, run: List<Part>, closed: Boolean): String? {
         val behind = words.subList(at + run.size, words.size)
-        if ((!closed && behind.isEmpty()) || twoBefore(words.subList(0, at)) || twoBehind(run, behind)) return null
+        if ((!closed && behind.isEmpty()) || twoBehind(run, behind)) return null
+        if (twoBefore(words.subList(0, at), isPrice(run, behind))) return null
         val sum = sumOf(run) ?: return null
         val number = if (sum >= 1_000) "${sum / 1_000},${(sum % 1_000).toString().padStart(3, '0')}" else sum.toString()
         return run.first().before + number + run.last().behind
@@ -225,18 +232,27 @@ object NumberParts {
         }
     }
 
-    /** Whether the words before a number say that its parts are two numbers, or that its first part belongs to one of them. */
-    private fun twoBefore(before: List<String>): Boolean {
+    /** Whether a number is a price for sure: it begins with a hundred or more, and money stands behind it. */
+    private fun isPrice(run: List<Part>, behind: List<String>): Boolean {
+        val big = run.first().thousand || run.first().value >= 100
+        return big && run.last().behind.isEmpty() && behind.isNotEmpty() && isIn(bare(behind.first()), money)
+    }
+
+    /**
+     * Whether the words before a number say that its parts are two numbers, or that its first part belongs to one of them.
+     * [price]: the number is a price ([isPrice]).
+     */
+    private fun twoBefore(before: List<String>, price: Boolean): Boolean {
         val last = before.lastOrNull() ?: return false
         if (last.any(Char::isDigit)) return true
         if (!ends(last)) {
             val forms = bare(last)
             val eachOf = forms[0] == "من" && before.size > 1 && bare(before[before.size - 2]).any { it == "كل" || it == "كلا" }
-            if (isIn(forms, owns) || twoOf(forms, owns) || eachOf) return true
+            if (eachOf || (isIn(forms, owns) && !(price && isIn(forms, priced)))) return true
         }
         return before.takeLast(NEAR).asReversed().takeWhile { !ends(it) }.any { word ->
             val forms = bare(word)
-            val two = forms[0].length >= 5 && (forms[0].endsWith("ين") || forms[0].endsWith("ان")) && !isIn(forms, noTwo)
+            val two = (forms[0].length >= 5 && forms[0].endsWith("تين")) || twoOf(forms, twice)
             two || isIn(forms, near) || isIn(forms, several)
         }
     }

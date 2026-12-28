@@ -153,6 +153,73 @@ fn events_reach_only_the_targeted_windows() {
     assert_eq!(dictation_log.lock().unwrap()[0]["text"], "dictating");
 }
 
+/// A line of `channel` as it comes (`partial`) or finished.
+fn said(channel: u8, text: &str, partial: bool) -> CaptionEvent {
+    let (speaker, text) = ("Client".to_string(), text.to_string());
+    if partial { CaptionEvent::Partial { speaker, channel, text } } else { CaptionEvent::Final { speaker, channel, text, start_ms: 0, end_ms: 900 } }
+}
+
+fn texts(log: &Mutex<Vec<Value>>) -> Vec<String> {
+    log.lock().unwrap().iter().map(|event| event["text"].as_str().unwrap_or_default().to_string()).collect()
+}
+
+const PARTS: &str = "السعر 5 و70,000 ريال";
+const ONE_PIECE: &str = "السعر 75,000 ريال";
+
+/// An engine that writes an Arabic number in parts says so in its grant (`join_numbers`): the windows of its stream show
+/// it in one piece, and nothing else changes.
+#[test]
+fn an_arabic_number_in_parts_shows_in_one_piece_only_where_its_engine_writes_it_so() {
+    let hub = CaptionHub::default();
+    let (overlay, overlay_log) = recording_channel();
+    let (dictation, dictation_log) = recording_channel();
+    hub.subscribe("overlay", overlay);
+    hub.subscribe("dictation", dictation);
+    let windows: &[&str] = &["overlay", "main"];
+
+    hub.send(windows, said(2, PARTS, false));
+    hub.numbers_in_parts(windows, 2, true);
+    // More may come behind it: 5 and 70 may still become 5 and 70,000.
+    hub.send(windows, said(2, "السعر 5 و70", true));
+    hub.send(windows, said(2, PARTS, true));
+    hub.send(windows, said(2, PARTS, false));
+    // The other side and the dictation box have their own streams.
+    hub.send(windows, said(1, PARTS, false));
+    hub.send(&["dictation"], said(2, PARTS, false));
+    // Another engine takes over.
+    hub.numbers_in_parts(windows, 2, false);
+    hub.send(windows, said(2, PARTS, false));
+
+    assert_eq!(texts(&overlay_log), [PARTS, "السعر 5 و70", ONE_PIECE, ONE_PIECE, PARTS, PARTS]);
+    assert_eq!(texts(&dictation_log), [PARTS]);
+    // A window that opens now gets the lines as the others show them.
+    let (main, main_log) = recording_channel();
+    hub.subscribe("main", main);
+    assert_eq!(texts(&main_log), [PARTS, ONE_PIECE, PARTS, PARTS]);
+}
+
+#[test]
+fn a_line_is_taken_back_as_it_was_shown() {
+    let hub = CaptionHub::default();
+    let (overlay, overlay_log) = recording_channel();
+    hub.subscribe("overlay", overlay);
+    let back = |text: &str| CaptionEvent::Retract { channel: 2, text: text.into() };
+    hub.numbers_in_parts(&["overlay"], 2, true);
+    hub.send(&["overlay"], said(2, PARTS, false));
+    // It was an echo, and that is found after another engine took over.
+    hub.numbers_in_parts(&["overlay"], 2, false);
+    hub.send(&["overlay"], back(PARTS));
+    // Shown in parts, it goes in parts.
+    hub.send(&["overlay"], said(2, PARTS, false));
+    hub.send(&["overlay"], back(PARTS));
+    // Never shown here: as it was said.
+    hub.send(&["overlay"], back(PARTS));
+    assert_eq!(texts(&overlay_log), [ONE_PIECE, ONE_PIECE, PARTS, PARTS, PARTS]);
+    let (again, replayed) = recording_channel();
+    hub.subscribe("overlay", again);
+    assert_eq!(texts(&replayed), Vec::<String>::new(), "nothing is left of either");
+}
+
 #[test]
 fn subscribing_again_replaces_the_previous_channel_of_that_window() {
     let hub = CaptionHub::default();

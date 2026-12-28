@@ -126,7 +126,7 @@ fn half(word: &str, last: &Part) -> Option<Part> {
 fn one_number(words: &[String], at: usize, run: &[Part], closed: bool) -> Option<String> {
     let behind = &words[at + run.len()..];
     let last = run.last()?;
-    if !closed && behind.is_empty() || two_before(&words[..at]) || two_behind(run, behind) {
+    if !closed && behind.is_empty() || two_before(&words[..at], priced(run, behind)) || two_behind(run, behind) {
         return None;
     }
     let sum = sum_of(run)?;
@@ -173,8 +173,11 @@ fn below_thousand(parts: &[Part]) -> Option<u32> {
 struct Words {
     near: HashSet<String>,
     owns: HashSet<String>,
+    priced: HashSet<String>,
+    money: HashSet<String>,
+    /// What there can be two of, each with a number.
+    twice: HashSet<String>,
     several: HashSet<String>,
-    no_two: HashSet<String>,
     in_order: HashSet<String>,
     months: HashSet<String>,
     scales: HashSet<String>,
@@ -189,7 +192,19 @@ fn known() -> &'static Words {
         let of = |name: &str| folded(&table["words"][name]);
         let mut owns = folded(&crate::data::number_words()["numbers"]["ar"]["own_number"]);
         owns.extend(of("owns_its_number"));
-        Words { near: of("near"), owns, several: of("several"), no_two: of("no_two"), in_order: of("in_order"), months: of("months"), scales: of("scales"), half_of: of("half_of") }
+        let twice = owns.union(&of("two_of")).cloned().collect();
+        Words {
+            near: of("near"),
+            owns,
+            priced: of("priced"),
+            money: of("money"),
+            twice,
+            several: of("several"),
+            in_order: of("in_order"),
+            months: of("months"),
+            scales: of("scales"),
+            half_of: of("half_of"),
+        }
     })
 }
 
@@ -228,8 +243,14 @@ fn two_of(forms: &[String], list: &HashSet<String>) -> bool {
     })
 }
 
+/// Whether a number is a price for sure: it begins with a hundred or more, and money stands behind it.
+fn priced(run: &[Part], behind: &[String]) -> bool {
+    (run[0].thousand || run[0].value >= 100) && run.last().is_some_and(|last| last.behind.is_empty()) && behind.first().is_some_and(|next| is_in(&bare(next), &known().money))
+}
+
 /// Whether the words before a number say that its parts are two numbers, or that its first part belongs to one of them.
-fn two_before(before: &[String]) -> bool {
+/// `priced`: the number is a price ([`priced`]).
+fn two_before(before: &[String], priced: bool) -> bool {
     let words = known();
     let Some(last) = before.last() else { return false };
     if last.chars().any(char::is_numeric) {
@@ -237,13 +258,14 @@ fn two_before(before: &[String]) -> bool {
     }
     if !ends(last) {
         let forms = bare(last);
-        if is_in(&forms, &words.owns) || two_of(&forms, &words.owns) || forms[0] == "من" && before.iter().rev().nth(1).is_some_and(|word| bare(word).iter().any(|form| form == "كل" || form == "كلا")) {
+        let each_of = forms[0] == "من" && before.iter().rev().nth(1).is_some_and(|word| bare(word).iter().any(|form| form == "كل" || form == "كلا"));
+        if each_of || is_in(&forms, &words.owns) && !(priced && is_in(&forms, &words.priced)) {
             return true;
         }
     }
     before.iter().rev().take(NEAR).take_while(|word| !ends(word)).any(|word| {
         let forms = bare(word);
-        let two = forms[0].chars().count() >= 5 && (forms[0].ends_with("ين") || forms[0].ends_with("ان")) && !is_in(&forms, &words.no_two);
+        let two = forms[0].ends_with("تين") && forms[0].chars().count() >= 5 || two_of(&forms, &words.twice);
         two || is_in(&forms, &words.near) || is_in(&forms, &words.several)
     })
 }
