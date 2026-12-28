@@ -202,7 +202,7 @@ fn without_a_month_in_one_ear_nothing_is_asked_and_no_date_is_made() {
 }
 
 /// The month is only an answer when somebody says it, and the day of another month is none.
-const ANSWERS: [(&str, &str, &str, &str, Option<usize>); 13] = [
+const ANSWERS: [(&str, &str, &str, &str, Option<usize>); 21] = [
     ("en", "The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "The 14th of August.", Some(1)),
     ("en", "The tenant leaves on the 14th of August.", "The tenant leaves on the 14th.", "The 14th of August.", Some(0)),
     ("en", "The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "The 14th of May.", None),
@@ -216,6 +216,16 @@ const ANSWERS: [(&str, &str, &str, &str, Option<usize>); 13] = [
     ("en", "The tenant leaves on January 15.", "The tenant leaves on January 16.", "The 16th.", Some(1)),
     ("ar", "نسلمك الشقة يوم 15 يناير.", "نسلمك الشقة يوم 16 يناير.", "يوم 16.", Some(1)),
     ("ur", "شادی 15 جنوری کو ہے۔", "شادی 16 جنوری کو ہے۔", "15 تاریخ۔", Some(0)),
+    // Only one ear has the year: who says it has answered, and nobody else.
+    ("en", "Pay on 21 August 2026.", "Pay on 21 August.", "21 August 2026.", Some(0)),
+    ("en", "Pay on 21 August.", "Pay on 21 August 2026.", "21 August 2026.", Some(1)),
+    ("en", "Pay on 21 August 2026.", "Pay on 21 August.", "21 August.", None),
+    ("en", "Pay on 21 August 2026.", "Pay on 21 August.", "21 August 2027.", None),
+    ("ar", "العرض لين 21 أغسطس 2026 ثابت.", "العرض لين 21 أغسطس ثابت.", "21 أغسطس 2026.", Some(0)),
+    ("ur", "21 اگست 2026 تک دے دیں۔", "21 اگست تک دے دیں۔", "21 اگست 2026۔", Some(0)),
+    // Both ears have the year, and the doubt is about the day: the date without the year is enough, as before.
+    ("en", "Pay on 15 January 2027.", "Pay on 16 January 2027.", "15 January.", Some(0)),
+    ("en", "Pay on 15 January 2027.", "Pay on 16 January 2027.", "The 16th.", Some(1)),
     // Another month beside the same day is another date.
     ("en", "The tenant leaves on January 15.", "The tenant leaves on January 16.", "The 15th of May.", None),
 ];
@@ -328,4 +338,48 @@ fn the_question_names_both_years() {
         ("ar", [first[1], ar, next_month[1]], "21 أغسطس 2026 أو 21 سبتمبر 2027؟"),
         ("ur", [first[2], ur, next_month[2]], "21 اگست 2026 یا 21 ستمبر 2027؟"),
     ]);
+}
+
+/// Language, the ear with the year, the ear without it, the question.
+const YEAR_IN_ONE: [(&str, &str, &str, &str); 3] = [
+    ("en", "Pay on 21 August 2026.", "Pay on 21 August.", "Did you say 21 August 2026?"),
+    ("ar", "العرض لين 21 أغسطس 2026 ثابت.", "العرض لين 21 أغسطس ثابت.", "هل قلت 21 أغسطس 2026؟"),
+    ("ur", "21 اگست 2026 تک دے دیں۔", "21 اگست تک دے دیں۔", "کیا آپ نے 21 اگست 2026 کہا؟"),
+];
+
+#[test]
+fn a_year_that_only_one_ear_heard_is_asked() {
+    let mut wrong = Vec::new();
+    for (lang, year, none, wanted) in YEAR_IN_ONE {
+        for (one, two) in [(year, none), (none, year)] {
+            for (when, hears) in WHEN {
+                let facts = both(lang, one, two, hears);
+                let dates: Vec<&Fact> = facts.iter().filter(|fact| said(fact).iter().any(|own| own.starts_with("date"))).collect();
+                let has_both = |fact: &&Fact| ["date 21.8.2026", "date 21.8"].iter().all(|own| said(fact).iter().any(|heard| heard == own));
+                let asked = |fact: &&Fact| question(&fact.kind, &fact.readings, lang, "en").map(|asked| asked.text);
+                let is_it = |fact: &&Fact| fact.state == State::Checking && fact.readings.len() == 2 && has_both(fact) && asked(fact).as_deref() == Some(wanted);
+                if dates.len() != 1 || !dates.iter().all(is_it) {
+                    wrong.push(format!("{when}: {one} / {two}: {} {:?}", told(&facts), dates.iter().map(asked).collect::<Vec<_>>()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), YEAR_IN_ONE.len() * 4, wrong.join("\n"));
+}
+
+/// The other side: both ears have the year, or none of them has one. Then the year asks nothing.
+#[test]
+fn a_year_that_both_ears_heard_or_none_is_no_question() {
+    let mut wrong = Vec::new();
+    let in_digits = ("en", "Pay on 21/8/2026.", "Pay on 21 August 2026.");
+    let same = YEAR_IN_ONE.iter().flat_map(|(lang, year, none, _)| [(*lang, *year, *year), (*lang, *none, *none)]);
+    for (lang, one, two) in same.chain([in_digits, (in_digits.0, in_digits.2, in_digits.1)]) {
+        for (when, hears) in WHEN {
+            let facts = both(lang, one, two, hears);
+            if facts.is_empty() || facts.iter().any(|fact| fact.readings.len() != 1 || fact.state != State::Clear) {
+                wrong.push(format!("{when}: {one} / {two}: {}", told(&facts)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }

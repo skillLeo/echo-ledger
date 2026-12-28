@@ -47,3 +47,26 @@ fn everywhere_else_it_is_one_day() {
         }
     }
 }
+
+/// Language, the date with its year, the same date without it.
+const YEARS: [(&str, &str, &str); 4] = [
+    ("en", "Pay on 21 August 2026.", "Pay on 21 August."),
+    ("en", "Pay on 21/8/2026.", "Pay on 21 August."),
+    ("ar", "العرض لين 21 أغسطس 2026 ثابت.", "العرض لين 21 أغسطس ثابت."),
+    ("ur", "21 اگست 2026 تک دے دیں۔", "21 اگست تک دے دیں۔"),
+];
+
+#[test]
+fn a_year_of_one_ear_is_a_doubt_of_the_line_and_nowhere_else() {
+    for (lang, year, none) in YEARS {
+        let date = Some("21-8".to_owned());
+        for (one, two) in [(year, none), (none, year)] {
+            assert_eq!(doubts(one, two, lang), [[date.clone(), date.clone()]], "{one} / {two}");
+            assert!(compare(one, two, Some(lang), None).is_empty(), "{one} / {two}");
+        }
+        for same in [year, none] {
+            assert!(doubts(same, same, lang).is_empty(), "{same}");
+        }
+    }
+    assert!(doubts("Pay on 21/8/2026.", "Pay on 21 August 2026.", "en").is_empty(), "one year, written in two ways");
+}
