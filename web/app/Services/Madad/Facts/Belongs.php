@@ -7,6 +7,7 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -60,11 +61,39 @@ final class Belongs
             }
         }
         $all = [...$mine, ...$open];
+        if (self::isOneDayOfTwoPrices($here, $fact, in_array('day', $all, true))) {
+            return Refusal::Doubt;
+        }
         if ($all === [] || in_array(null, $all, true)) {
-            return $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact, $before) : null) ?? self::perInFront($clause) : Refusal::Doubt;
+            $per = $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact, $before) : null) ?? self::perInFront($clause) : Refusal::Doubt;
+
+            // "Each day, 50 dollars, 500 in all": the day in front of the part is as open as the one within it.
+            return $per === 'day' && self::isOneDayOfTwoPrices($here, $fact, true) ? Refusal::Doubt : $per;
         }
 
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
+    }
+
+    /**
+     * Two prices in the sentence and only one "a day", «المجموع 500 ريال وكل يوم 50 ريال»: whose it is nobody can tell. So neither the price that it
+     * belongs to ([$isADay]) nor the one right behind it is sure. Both may have lost their coin: «المجموع 500 وكل يوم 50». Only a number that
+     * counts something is no price: «ندفع 500 ريال كل يوم، 25 عامل».
+     */
+    private static function isOneDayOfTwoPrices(Span $here, Fact $fact, bool $isADay): bool
+    {
+        $line = $here->line;
+        $sentence = $here->sentence(PHP_INT_MAX);
+        $days = array_values(array_filter(self::pers($sentence), static fn (array $per): bool => $per[2] === 'day'));
+        if (count($days) !== 1) {
+            return false;
+        }
+        if (! $isADay && ($fact->start < $days[0][1] || Nearby::words($line, $days[0][1], $fact->start) > 0)) {
+            return false;
+        }
+        $reader = new Reader($line->text, $line->lang());
+
+        return array_any($line->facts(), static fn (Fact $f): bool => $f->start !== $fact->start && $sentence->holds($f->start, $f->end)
+            && ($f->kind === 'amount' || ($f->kind === 'number' && ! $reader->counts($f))));
     }
 
     /**
