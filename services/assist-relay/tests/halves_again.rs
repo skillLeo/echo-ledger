@@ -309,7 +309,8 @@ async fn a_check_that_runs_already_never_wins_over_an_ear_that_hears_the_small_w
 }
 
 /// Ear 1, a word it was not sure of, the others, and the first engine, which is slow and has heard the small word. Then the number without the word and with it.
-const CROSSING: [(&str, &str, &str, &str, &str, f64, f64); 6] = [
+type Crossing = (&'static str, &'static str, &'static str, &'static str, &'static str, f64, f64);
+const CROSSING: [Crossing; 6] = [
     ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "لاکھ", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
     ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "لاکھ", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ صبح تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
     ("ur", "کیا آپ چار لاکھ روپے دیں گے؟", "", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
@@ -318,10 +319,19 @@ const CROSSING: [(&str, &str, &str, &str, &str, f64, f64); 6] = [
     ("ar", "سعر الأرض ألف درهم.", "ألف", "سعر الأرض ألف درهم.", "سعر الأرض ألف ونص درهم.", 1_000.0, 1_500.0),
 ];
 
+/// The same, and ear 1 has written no number at all.
+const LOST: [Crossing; 5] = [
+    ("ur", "کیا آپ روپے دیں گے؟", "", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur", "کیا آپ روپے دیں گے؟", "", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ صبح تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur", "کیا آپ روپے دیں گے؟", "", "کیا آپ دو لاکھ روپے دیں گے؟", "کیا آپ ڈھائی لاکھ روپے دیں گے؟", 200_000.0, 250_000.0),
+    ("en", "The price is dollars now.", "", "The price is two million dollars now.", "The price is two and a half million dollars now.", 2_000_000.0, 2_500_000.0),
+    ("ar", "سعر الأرض درهم.", "", "سعر الأرض ألف درهم.", "سعر الأرض ألف ونص درهم.", 1_000.0, 1_500.0),
+];
+
 /// The first engine answers at each of these moments, and what the relay says then needs `way` ms to the app: the end of a check may be on its way too.
-async fn crosses(moments: impl Iterator<Item = u64> + Clone, others: u64, way: u64) {
+async fn crosses(cases: &[Crossing], moments: impl Iterator<Item = u64> + Clone, others: u64, way: u64) {
     let mut wrong = Vec::new();
-    for (lang, own, unsure, plain, late, one, more) in CROSSING {
+    for &(lang, own, unsure, plain, late, one, more) in cases {
         for first in moments.clone() {
             let relay = relay();
             for engine in OTHERS {
@@ -349,17 +359,52 @@ async fn crosses(moments: impl Iterator<Item = u64> + Clone, others: u64, way: u
 /// The others heard another number than ear 1, and the check has begun with that, or has said already that it is clear.
 #[tokio::test(start_paused = true)]
 async fn a_small_word_that_comes_late_is_asked_also_when_ear_1_heard_another_number() {
-    crosses((1_200..3_700).step_by(100), 500, 0).await;
+    crosses(&CROSSING, (1_200..3_700).step_by(100), 500, 0).await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_small_word_is_not_lost_when_it_meets_the_end_of_the_check_on_the_way() {
-    crosses((1_300..1_800).step_by(20), 100, 200).await;
+    crosses(&CROSSING, (1_300..1_800).step_by(20), 100, 200).await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_small_word_is_not_lost_when_it_meets_the_end_of_a_later_check_on_the_way() {
-    crosses((1_720..2_260).step_by(20), 500, 100).await;
+    crosses(&CROSSING, (1_720..2_260).step_by(20), 500, 100).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_small_word_that_comes_late_is_asked_also_when_ear_1_wrote_no_number() {
+    crosses(&LOST, (900..5_300).step_by(200), 500, 0).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_small_word_is_not_lost_on_the_way_when_ear_1_wrote_no_number() {
+    crosses(&LOST, (900..2_700).step_by(100), 100, 200).await;
+}
+
+/// Who listens again cannot decide, or takes ear 1's number: the question is the same, and our user can say the number with the small word too.
+#[tokio::test(start_paused = true)]
+async fn the_question_knows_the_number_with_the_small_word_whoever_wins() {
+    let (own, plain) = ("کیا آپ چار لاکھ روپے دیں گے؟", "کیا آپ تین لاکھ روپے دیں گے؟");
+    let mut wrong = Vec::new();
+    for late in ["کیا آپ صبح تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟"] {
+        for (again, judge) in [(plain, Says::A), (plain, Says::CannotTell), (own, Says::CannotTell)] {
+            for first in [1_200, 1_500, 1_700, 1_900] {
+                let relay = relay();
+                for engine in OTHERS {
+                    relay.stage.does_first(engine, &[says(500, plain), says(500, again)]);
+                }
+                relay.stage.does_first("mai-2.5", &[says(first, late), says(400, again)]);
+                relay.stage.judge_says(300, judge);
+                let what = format!("{late}, then {again}, {first}");
+                let end = end(&plays(&relay, AGAIN, own, "ur").await, &what);
+                if end.state == "ask" && end.values != [300_000.0, 325_000.0, 400_000.0] {
+                    wrong.push(format!("{what}: {} {:?}", end.state, end.values));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// Our user has chosen the number, while two ears differed or while it still waited for another one. A "subah" that comes after that asks nobody.

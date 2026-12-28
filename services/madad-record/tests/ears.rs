@@ -703,6 +703,44 @@ fn a_price_that_nobody_checked_is_a_question_when_it_may_be_another_one() {
     }
 }
 
+/// Ear 1 wrote no number. One late ear put one there, and the next one hears another at the same words: a doubt with both, as when ear 1 had written
+/// one, whether it is still in doubt or a check has made it clear. The same number once more changes nothing.
+#[test]
+fn a_second_late_ear_is_heard_also_where_ear_1_wrote_no_number() {
+    let own = "We can pay riyals first";
+    let two = "We can pay two million riyals first";
+    for (other, value) in [("We can pay two and a half million riyals first", Some(2_500_000)), ("We can pay nine million riyals first", Some(9_000_000)), (two, None)] {
+        for is_clear in [false, true] {
+            let mut call = Call::new("en", "ar", &[]);
+            call.end(own, "en");
+            // Both engines have the same job.
+            let job = call.ear2.clone();
+            call.until(3_200);
+            call.heard(3_400, two);
+            call.ear2 = job;
+            assert_eq!(seen(&call, "amount").1, "checking", "{}", call.now());
+            if is_clear {
+                found(&mut call, 4_000, "amount", 1);
+                assert_eq!((seen(&call, "amount").0, seen(&call, "amount").1.as_str()), (json!(2_000_000), "clear"));
+            }
+            let what = format!("{other}, clear before: {is_clear}");
+            call.heard(5_000, other);
+            let of_it: Vec<&Value> = call.now()["facts"].as_array().unwrap().iter().filter(|fact| fact["kind"] == "amount").collect();
+            assert_eq!(of_it.len(), 1, "{what}: one place, one fact, {}", call.now());
+            let has = |value: i64| of_it[0]["readings"].as_array().unwrap().iter().any(|reading| reading["value"] == value);
+            match value {
+                Some(value) => {
+                    assert!(has(2_000_000) && has(value), "{what}: {}", call.now());
+                    assert_eq!(seen(&call, "amount").1, "checking", "{what}: {}", call.now());
+                    call.until(30_000);
+                    assert_eq!(seen(&call, "amount").1, "ask", "{what}: {}", call.now());
+                }
+                None => assert_eq!(seen(&call, "amount").1, if is_clear { "clear" } else { "checking" }, "{what}: {}", call.now()),
+            }
+        }
+    }
+}
+
 /// The quiet check heard the same.
 fn heard_the_same(call: &mut Call, at: u64, kind: &str) {
     let mut now = fact(call, kind).clone();

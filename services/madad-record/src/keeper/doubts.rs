@@ -436,7 +436,10 @@ impl Keeper {
         let (wanted, line) = (fact.state, &entry.line);
         let Some(old) = entry.fact(&fact.id).cloned() else {
             match wanted {
-                State::Checking if fact.id.starts_with('#') => self.new_doubt(i, fact, heard_by),
+                State::Checking if fact.id.starts_with('#') => match self.known_since(i, &fact) {
+                    Some(id) => self.late_fact(i, Fact { id, ..fact }, heard_by),
+                    None => self.new_doubt(i, fact, heard_by),
+                },
                 State::Clear => {}
                 _ => self.counts.unreadable += 1,
             }
@@ -465,6 +468,17 @@ impl Keeper {
             _ if is_new || may_turn(&fact, Some(&old)) => self.counts.late += 1,
             _ => {}
         }
+    }
+
+    /// Ear 1 wrote no number there, and an ear that came earlier has put one into the line since: what the next one hears at the same words is news about
+    /// that one, not a new fact.
+    fn known_since(&self, i: usize, fact: &Fact) -> Option<String> {
+        let counts = |fact: &Fact| fact.readings.iter().any(|reading| reading.value.as_ref().is_some_and(serde_json::Value::is_number));
+        let nobody_said = |fact: &Fact| fact.readings.first().is_some_and(|reading| reading.value.as_ref().is_some_and(serde_json::Value::is_null));
+        let is_it = |other: &&Fact| other.in_heard.zip(fact.in_heard).is_some_and(|(known, new)| overlap(known, new));
+        let mut there = self.lines[i].line.facts.iter().filter(is_it);
+        let (one, more) = (there.next()?, there.next());
+        (more.is_none() && [one, fact].into_iter().all(|fact| counts(fact) && nobody_said(fact))).then(|| one.id.clone())
     }
 
     /// Takes news into the line. When it cannot be used and may turn the line, the line is not as sure any more as it looks.

@@ -1267,7 +1267,14 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
             ..coin
         };
     }
-    let left = |fact: Fact| {
+    let left = |mut fact: Fact| {
+        // An ear wrote "subah" before one of these numbers: the question knows the other one too, whoever has the most votes.
+        for Small { own, more } in &open.small {
+            let has = |number: Option<f64>| fact.readings.iter().any(|one| number_of(one) == number);
+            if let Some(more) = more.filter(|more| has(own.value.num()) && !has(Some(*more))) {
+                fact.readings.push(a_quarter_more(&open.fact, own, more, &place.language));
+            }
+        }
         let is_open = news.readings.len() > 1;
         let heard_other_words = |listen: &engines_again::Listen| listen.answer == "elsewhere";
         let left = Open {
@@ -1295,13 +1302,6 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
         return left(fact);
     }
     if is_for_our_user(place, news, &open.small) {
-        // "Subah" before the number that would be clear: the question knows the other one too.
-        let clear = news.fact.as_ref();
-        for Small { own, more } in &open.small {
-            if let Some(more) = more.filter(|more| clear.is_some_and(|clear| same(own, clear)) && !fact.readings.iter().any(|one| number_of(one) == Some(*more))) {
-                fact.readings.push(a_quarter_more(&open.fact, own, more, &place.language));
-            }
-        }
         return left(fact);
     }
     // The clear value is the one most of them heard; ear 1's own when the words stay.
