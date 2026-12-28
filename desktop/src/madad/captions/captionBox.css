@@ -31,9 +31,9 @@
    as high as before. With places and layers of their own these lines took a fifth of the browser's work for each new word, and
    with content-visibility WebKit looks in every frame whether each of them is seen by now. */
 :is(.mdw-line, .mdb-row)[data-far], [data-far] > .mdw-line { contain: none; }
-:is(.mdw-line[data-far], [data-far] > .mdw-line) { --mdw-rows: var(--el-call-caption-rows-them); position: static; display: flow-root; }
-:is(.mdw-line--me[data-far], [data-far] > .mdw-line) { --mdw-rows: var(--el-call-caption-rows-me); }
-:is(.mdw-line[data-far], [data-far] > .mdw-line) > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--mdw-rows); }
+:is(.mdw-line[data-far], [data-far] > .mdw-line) { position: static; display: flow-root; }
+.mdw-line[data-far] > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--el-call-caption-rows-them); }
+:is(.mdw-line--me[data-far], [data-far] > .mdw-line) > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--el-call-caption-rows-me); }
 [data-far] .mdg-place { position: static; block-size: 0; }
 /* One px, not nothing: a screen reader may pass over what has no size. */
 [data-far] .mdg-again { inline-size: 1px; block-size: 1px; margin: 0; padding: 0; opacity: 1; }
@@ -74,7 +74,7 @@
 .mdb-name { color: var(--el-role-speaker-them); font-size: var(--el-text-small-size); line-height: var(--el-text-small-line); }
 @container mdb (inline-size >= 560px) {
   .mdb[data-layout="column"] .mdb-name { display: none; }
-  .mdb-row > .mdw-line { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
+  .mdb-row .mdw-small { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
 }
 /* In the side view the name stands above the line instead. */
 @container mdb (inline-size < 560px) {
@@ -94,7 +94,8 @@
 .mdw-line[data-opens]:hover .mdw-cut { color: var(--el-role-accent-text); }
 /* 150px: above them there is always room for who it is and two small rows. */
 .mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) var(--el-call-caption-note-room); }
-.mdb-last > .mdw-line { --mdw-small: var(--el-call-box-focus-original); --mdw-small-line: var(--el-call-box-focus-original-line); max-inline-size: var(--el-call-box-focus-max); margin-inline: auto; animation: mdw-settle var(--el-call-motion-settle) ease-out; }
+.mdb-last .mdw-small { --mdw-small: var(--el-call-box-focus-original); --mdw-small-line: var(--el-call-box-focus-original-line); }
+.mdb-last > .mdw-line { max-inline-size: var(--el-call-box-focus-max); margin-inline: auto; animation: mdw-settle var(--el-call-motion-settle) ease-out; }
 .mdb-last > .mdw-line .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)), 1px); }
 /* Under the only line it stands at the bottom, in the room that is always free there. */
 .mdb-column > .mdb-missing { position: absolute; z-index: 1; inset-inline: var(--el-space-24); inset-block-end: var(--el-space-8); padding: 0; }
