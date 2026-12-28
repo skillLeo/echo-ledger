@@ -1457,7 +1457,8 @@ from one app (`429`).
 - **`kind`:** `call`, `voice_note`, `document` or `text` (pasted, or a message that came through a request link). `pages` is there for a document that has them, `ms` for a
   call and a voice note. `messages` is `null` for now.
 - **`state`:** `read`, `reading` (also while a call is still sent or written down) or `unread` (it could not be read: no words,
-  sound only, a file that does not open, a picture). `null` when nobody has begun to read it: show no word for it, never "Read".
+  sound only, a file that does not open, a picture). `null` when nobody has begun to read it, also while the language of the
+  call is not open ([MX-42](#mx-42)): show no word for it, never "Read".
 - A call that still runs, one in Trash and the project's own instructions are no sources and are not in the list.
 - **Pasted text is somebody's words, often the other side's.** It is stored as a document of the file, sealed like the others,
   and takes the person's storage (`507 storage_full`). It makes no rule, no deal and no instruction, and nothing read in it is

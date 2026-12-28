@@ -13,6 +13,7 @@ use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\OldCalls;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Teach;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Security\Support\ApiClient;
@@ -235,5 +236,34 @@ it('says of the old calls that they cannot be read now, and takes nothing for th
     expect(app(ReadForFacts::class)->readOld($w['client'], $w['user'], 9.0))->toBe(1);
     readJobRun();
     $shown = OldCalls::of(Client::acrossPeople()->findOrFail($w['client']->id), $w['user'])->shown();
-    expect($shown)->toMatchArray(['waiting' => 1, 'waits_for' => 'ai', 'asked' => true])->and($this->model->asked)->toBe(0);
+    expect($shown)->toMatchArray(['waiting' => 1, 'waits_for' => 'ai', 'asked' => false])->and($this->model->asked)->toBe(0);
+});
+
+it('holds up no other call of the file, however long its language stays closed', function (): void {
+    $w = afterFile('customer');
+    openForCustomers('en');
+    $w = readJobShut(static fn (): array => readJobCall($w, AFTER_ENGLISH, ['started_at' => now()->subDays(20), 'ended_at' => now()->subDays(20)->addMinutes(9)]));
+    $closed = readJobCall($w, AFTER_URDU);
+    readJobRun();
+    $this->travel(8)->days();
+    $calls = OldCalls::of(Client::acrossPeople()->findOrFail($w['client']->id), $w['user']);
+
+    // Nobody asked for the one that waits, so the other one is offered, and Stop is not for it.
+    $shown = $calls->shown();
+    expect($shown)->toMatchArray(['asked' => false, 'waiting' => 1])->and($shown['offer']['calls'] ?? null)->toBe(1);
+    $calls->stop();
+    expect($calls->shown())->toMatchArray(['asked' => false, 'waiting' => 1]);
+
+    $calls->read(1, 9.0);
+    readJobRun();
+    expect($this->model->asked)->toBe(1)->and($calls->shown())->toMatchArray(['asked' => false, 'waiting' => 1, 'done' => 1, 'offer' => null]);
+    // In the list of what the file knows no word stands beside it: nobody reads it now, and it was not read.
+    $sources = array_column(Teach::of(Client::acrossPeople()->findOrFail($w['client']->id))->sources()['sources'], 'state', 'id');
+    expect($sources)->toMatchArray([$closed['session']->id => null, $w['session']->id => 'read']);
+
+    openForCustomers('en', 'ur', 'ur-en');
+    $this->travel(1)->days();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect($this->model->asked)->toBe(2)->and($calls->shown())->toMatchArray(['waiting' => 0, 'done' => 2]);
 });
