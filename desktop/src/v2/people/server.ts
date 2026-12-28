@@ -39,8 +39,9 @@ const fieldsOf = (rule: RuleDraft, version?: string): Record<string, string> => 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /** `onChanged`: a name or the place of a recording changed, and the rest of the app shows both. `tries`: this person has the
- *  checks of a call (md_check), so a sentence can be tried. `texts`: the server takes texts to learn from (md_window). */
-export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tries = false, texts = false }: { onChanged?: () => void; tries?: boolean; texts?: boolean } = {}): PeopleSource {
+ *  checks of a call (md_check), so a sentence can be tried. `texts`: the server takes texts to learn from (md_window). `pages`: a call has a page for the
+ *  other person (md_page). */
+export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tries = false, texts = false, pages = false }: { onChanged?: () => void; tries?: boolean; texts?: boolean; pages?: boolean } = {}): PeopleSource {
   const words = wordsOf(lang);
   /** The people whose page was read. */
   const known = new Map<string, About>();
@@ -121,6 +122,7 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
         iAm: (ask, voice) => answered(api.myVoice(id, ask.callId, voice, ask.usd)),
       };
     },
+    ...(pages && { callPage: (call: string) => asked<void>(api.personCallPage(call, lang)) }),
     ...(texts && { addText: (id: string, text: string) => asked<void>(api.addPersonText(id, text)) }),
     ...(tries && texts && {
       rateTry: async (id: string, { check }: TryAnswer, rating: Rating) => {

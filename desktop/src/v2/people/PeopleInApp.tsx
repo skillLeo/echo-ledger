@@ -21,6 +21,8 @@ export interface PeopleInAppProps {
   tries?: boolean;
   /** Texts can be added to learn from (md_window). */
   texts?: boolean;
+  /** A call has a page for the other person (md_page). */
+  pages?: boolean;
   /** New whenever the app's own projects changed. */
   version: unknown;
   /** Today's menu of the open project. */
@@ -37,11 +39,11 @@ export interface PeopleInAppProps {
 /** The last tab that was asked for and shown: coming back to the page later does not open it again. */
 let shown: number | null = null;
 
-export function PeopleInApp({ lang, project, projectId, onProject, onOpenRecording, onChanged, tries = false, texts = false, version, menu = [], onRequest, page, list, asked = null }: PeopleInAppProps) {
+export function PeopleInApp({ lang, project, projectId, onProject, onOpenRecording, onChanged, tries = false, texts = false, pages = false, version, menu = [], onRequest, page, list, asked = null }: PeopleInAppProps) {
   const { w } = wordsOf(lang);
   const changed = useRef(onChanged);
   changed.current = onChanged;
-  const source = useMemo(() => serverSource(lang, { onChanged: () => changed.current(), tries, texts }), [lang, tries, texts]);
+  const source = useMemo(() => serverSource(lang, { onChanged: () => changed.current(), tries, texts, pages }), [lang, tries, texts, pages]);
   /** Which of today's pages is open, and over which of ours: another project closes it. */
   const [today, setToday] = useState<{ over: string | null; files: boolean } | null>(null);
   const [seen, setSeen] = useState(shown);

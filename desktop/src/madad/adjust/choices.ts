@@ -30,10 +30,12 @@ export interface CallChoices {
   /** `app`: as the rest of EchoLedger. */
   theme: "app" | "dark" | "light";
   panel: boolean;
+  /** "What now?" after a call: after each one, only after one with a price, a date or a task, or not at all. */
+  ask: "always" | "needed" | "never";
 }
 
 export const NORMAL: Readonly<CallChoices> = {
-  layout: "split", letters: null, split: SPLIT.normal, original: true, translation: true, check: true, say: true, digits: "latin", theme: "app", panel: true,
+  layout: "split", letters: null, split: SPLIT.normal, original: true, translation: true, check: true, say: true, digits: "latin", theme: "app", panel: true, ask: "needed",
 };
 
 const within = (value: number, { min, max }: { min: number; max: number }) => Math.min(max, Math.max(min, value));
@@ -68,6 +70,7 @@ export function asChoices(kept: unknown): CallChoices {
     digits: oneOf(k.digits, ["latin", "local"], NORMAL.digits),
     theme: oneOf(k.theme, ["app", "dark", "light"], NORMAL.theme),
     panel: onOff(k.panel, NORMAL.panel),
+    ask: oneOf(k.ask, ["always", "needed", "never"], NORMAL.ask),
   };
 }
 

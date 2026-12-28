@@ -234,6 +234,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
         setWhere: (place) => void setWhere(who, place, p.where?.id).then(toPlace, failed),
         openWhere: () => setOpen({ what: "where" }),
         setForm: (one, form) => save(() => source.setForm(who, one, form)),
+        openCallPage: source.callPage && ((call: CallRow) => void source.callPage!(call.id).catch(failed)),
         openCallRow: onOpenRecording && ((call: CallRow) => onOpenRecording(call.id, 0)),
         openDocument: onOpenFile && ((doc: DocumentRow) => onOpenFile(doc.id, null)),
         rightFact: (fact) => save(() => source.verdict(who, fact.id, { say: "right" })),

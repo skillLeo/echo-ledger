@@ -34,6 +34,8 @@ export interface AdjustPanelProps {
   /** What can be switched off in the call that runs: the two voices and the captions. It stands here only in the side view, whose bar has no
    *  room for it. Left out or empty: no call runs. */
   inCall?: readonly { label: string; on: boolean; turn: () => void }[];
+  /** "What now?" after a call is on for this person: how often it comes. Left out: its row is not there. */
+  asks?: { name: string; options: readonly { value: CallChoices["ask"]; label: string }[] };
   /** In the side view itself, which is always one column: the choices about the big window's layout are not there. */
   side: boolean;
   /** Given when the panel covers the page. */
@@ -45,7 +47,7 @@ const LAYOUTS = [["split", "layout.0"], ["column", "layout.1"], ["focus", "layou
 /** One choice with its words before it. The words are the group's name, so they are read once. */
 const Row = ({ name, children }: { name: string; children: ReactNode }) => <div className="mda-row"><span aria-hidden="true">{name}</span>{children}</div>;
 
-export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTop, onSideView, level, inCall = [], side, onClose }: AdjustPanelProps) {
+export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTop, onSideView, level, inCall = [], asks, side, onClose }: AdjustPanelProps) {
   const why = useId();
   const w = (key: WordKey) => word(key, lang);
   const letters = choices.letters ?? normalLetters(captionLang);
@@ -94,6 +96,7 @@ export function AdjustPanel({ lang, captionLang, choices, onChange, hidden, onTo
       {hidden !== undefined && yesNo("adjust.inScreenSharing", "value.hidden", "value.shown", hidden)}
       {!side && yesNo("adjust.sidePanel", "value.shown", "value.hidden", { on: choices.panel, set: (panel) => onChange({ panel }) })}
       {onTop !== undefined && yesNo("adjust.keepOnTop", "value.on", "value.off", onTop)}
+      {asks && <Row name={asks.name}><Pick label={asks.name} value={choices.ask} options={asks.options} onPick={(ask) => onChange({ ask })} /></Row>}
       {missing && <p id={why} className="mda-why">{w("adjust.notYet")}</p>}
     </div>
   );

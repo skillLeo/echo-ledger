@@ -85,6 +85,8 @@ export interface FrameViewProps {
   strip?: (as: FrameSize["strip"]) => ReactNode;
   /** False when the user wants no help at all: the captions get the room. Never because nothing came, so no card moves a caption. */
   stripOpen?: boolean;
+  /** The page in the middle asks something of its own: no strip stands under it, not even its head. */
+  noStrip?: boolean;
   /** Null: nothing there yet, and the panel says what will stand here. */
   panel: (tab: PanelTab) => ReactNode;
   /** The panel's pages, when not all three: a page that only follows a call has nothing to ask with. */
@@ -247,7 +249,7 @@ export function FrameView(props: FrameViewProps) {
           {(moment === "live" || moment === "paused") && props.foot === undefined && (
             <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onlyYou={props.onlyYou} onTurnOn={onAction} />
           )}
-          {(stripOpen || !size.side) && !waits && (
+          {(stripOpen || !size.side) && !waits && !props.noStrip && (
             <section className="mdf-strip" aria-label={assistant}>
               {!size.side && (
                 <div className="mdf-strip-head">

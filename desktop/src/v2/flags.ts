@@ -73,6 +73,8 @@ export const UI_FLAG_NAMES = [
   // The new call window, its strip with Check and What to say, People & projects, and agreements both sides confirm.
   // The second engine that hears every line (md_ear2) is the server's and the relay's own; no window shows it.
   "md_window", "md_check", "md_people", "md_agreed",
+  // After a call: "What now?" in the call window, and the page for the other person (docs/MADAD_API.md, AG-05).
+  "md_page",
   // Numbers are kept from the speech engines (MQ-12): what a name with a number in it says, and what the vocabulary is offered.
   "gt_numbers",
 ] as const;

@@ -116,7 +116,11 @@ fn nothing_is_read_or_changed_while_the_app_is_locked() {
         let lock = ask.find("ensure_unlocked(state)?").expect("it looks at the lock");
         assert!(lock < ask.find("state.api()").expect("it asks the server"), "first the lock, then the server: {way}");
     }
-    let commands: Vec<String> = source.split("#[tauri::command]\n").skip(1).map(end).collect();
+    let (opens, commands): (Vec<String>, Vec<String>) = source.split("#[tauri::command]\n").skip(1).map(end).partition(|one| one.starts_with("pub fn person_call_page("));
+    // It asks the server nothing: it opens a page in the browser, so it looks at the lock itself, and first.
+    let [page] = opens.as_slice() else { panic!("one command opens a page of a call: {opens:?}") };
+    let lock = page.find("ensure_unlocked(&state)?").expect("it looks at the lock");
+    assert!(lock < page.find("open_page(").expect("it opens the page") && !page.contains(".api()"), "first the lock, then the page: {page}");
     assert_eq!(commands.len(), 21);
     for command in commands {
         assert!((command.contains("ask(&state, ") || command.contains("ask_picture(&state, ")) && !command.contains(".api()"), "goes past the lock: {command}");

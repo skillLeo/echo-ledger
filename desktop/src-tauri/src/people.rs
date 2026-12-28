@@ -88,6 +88,13 @@ pub async fn people_list(state: State<'_, AppState>) -> AppResult<Value> {
     ask(&state, Method::GET, Ok("projects".into()), None).await
 }
 
+/// "Send a summary" beside a call: its page opens in the browser, where it waits for its owner. Nothing is sent by that.
+#[tauri::command]
+pub fn person_call_page(app: tauri::AppHandle, state: State<'_, AppState>, call: String, lang: String) -> AppResult<()> {
+    crate::commands::ensure_unlocked(&state)?;
+    crate::madad::what_now::open_page(&app, &call, &lang, false)
+}
+
 /// One person or project: what is known with its proof, the calls and the documents.
 #[tauri::command]
 pub async fn person_get(state: State<'_, AppState>, id: String) -> AppResult<Value> {

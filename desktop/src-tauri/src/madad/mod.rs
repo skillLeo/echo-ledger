@@ -40,6 +40,7 @@ pub mod relay;
 pub mod share_card;
 pub mod speak;
 pub mod speaks;
+pub mod what_now;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
