@@ -60,6 +60,7 @@ const VENDOR_NAMES_ALLOWED = [
     'app/Console/Commands/' => 'the operator runs them',
     'app/Services/Health/DeployPreflight.php' => 'the operator runs the deploy preflight (echoledger:preflight)',
     'app/Services/SettingsSearch.php' => 'the admin Settings\' search',
+    'app/Services/Workspaces/ChangeSwitch.php' => 'the admin Settings\' rows that pick an engine, with what was measured of each',
     'resources/views/filament/pages/accuracy-lab.blade.php' => 'the admin Accuracy Lab',
     'resources/views/filament/pages/server-usage.blade.php' => 'the admin Server usage',
     // The owner's mail when a company has no credit from us, does not take our key or has no room (ADM-01).
@@ -91,6 +92,8 @@ const VENDOR_NAMES_ALLOWED = [
 
 /** Single strings that may name a provider, each with why (W-003). */
 const VENDOR_STRINGS_ALLOWED = [
+    // Under the two rows of the admin Settings that put Soniox first (Settings::liveMissing): what they still need.
+    'app/Stt/SonioxFirst.php' => ['Soniox has no key (API Credentials).', 'Soniox is switched off for live captions on this server.', 'The engine for live captions is not AssemblyAI.'],
     // The phone tells "no key" apart by "Soniox key" (TranslateBudget.kt); only the person who runs the server adds it.
     'app/Http/Controllers/Api/LiveTranslateTokenController.php' => ['Live Translate needs a Soniox key. Add it in API Credentials, then try again.'],
     // The person's own Groq key, refused by Groq (own_key_rejected): they fix it by name in Settings › Transcription key.

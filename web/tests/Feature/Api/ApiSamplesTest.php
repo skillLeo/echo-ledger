@@ -18,6 +18,7 @@ use App\Services\RecordingIngestor;
 use App\Services\SettingsRepository;
 use App\Services\Usage\EngineRoom;
 use App\Services\Views\TranscriptConverter;
+use App\Services\Workspaces\ChangeSwitch;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -341,6 +342,13 @@ it('keeps the shape of every answer the apps read', function () {
     $record('stt_token', $api()->postJson('/api/stt/token', [
         'use_case' => 'live_captions', 'session_id' => $open['session']['id'], 'channels' => ['me', 'client'], 'changes_engine' => true,
     ]));
+    // Soniox first for somebody who chose Arabic (since 2.0.0-dd): what only this answer has.
+    app(SettingsRepository::class)->set(ChangeSwitch::LIVE_ARABIC, ChangeSwitch::EVERYONE);
+    $record('stt_token_soniox_first', $api()->postJson('/api/stt/token', [
+        'use_case' => 'live_captions', 'session_id' => $open['session']['id'], 'channels' => ['me', 'client'], 'language' => 'ar',
+        'protocols' => ['soniox_rt_header', 'soniox_rt'], 'reports_all' => true, 'changes_engine' => true,
+    ]));
+    app(SettingsRepository::class)->set(ChangeSwitch::LIVE_ARABIC, ChangeSwitch::OFF);
     app(SettingsRepository::class)->set(EngineRoom::SETTING, false);
     $record('live_translate_token', $api()->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en', 'language_hints' => ['ar']]));
     $plain = Fixtures::audio(2048);

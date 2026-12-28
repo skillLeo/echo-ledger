@@ -1,0 +1,757 @@
+{
+    "Urdu, streams counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "other_engine": true
+        }
+    },
+    "Urdu, streams not counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    "Arabic, streams counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "other_engine": true
+        }
+    },
+    "Arabic, streams not counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    "Auto, streams counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": []
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": []
+                }
+            ],
+            "other_engine": true
+        }
+    },
+    "Auto, streams not counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": []
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": []
+                }
+            ]
+        }
+    },
+    "English, streams counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "other_engine": true
+        }
+    },
+    "English, streams not counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    "an old app, streams counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    "an old app, streams not counted": {
+        "sent": [
+            [
+                "GET",
+                "https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                ""
+            ]
+        ],
+        "answer": {
+            "provider": "assemblyai",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "assemblyai_v3",
+                    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&mode=min_latency&min_turn_silence=80&max_turn_silence=640&token=tmp_stream_token",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "type": "UpdateConfiguration",
+                            "language_codes": [
+                                "ur",
+                                "en"
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    "no key at today's engine, streams counted": {
+        "sent": [
+            [
+                "POST",
+                "https://api.soniox.com/v1/auth/temporary-api-key",
+                "{\"usage_type\":\"transcribe_websocket\",\"expires_in_seconds\":15,\"single_use\":true,\"max_session_duration_seconds\":10800}"
+            ],
+            [
+                "POST",
+                "https://api.soniox.com/v1/auth/temporary-api-key",
+                "{\"usage_type\":\"transcribe_websocket\",\"expires_in_seconds\":15,\"single_use\":true,\"max_session_duration_seconds\":10800}"
+            ]
+        ],
+        "answer": {
+            "provider": "soniox",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "soniox_rt_header",
+                    "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "model": "stt-rt-v6",
+                            "audio_format": "pcm_s16le",
+                            "sample_rate": 16000,
+                            "num_channels": 1,
+                            "enable_endpoint_detection": true,
+                            "language_hints": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ],
+                    "api_key": "temp:sf-key"
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "soniox_rt_header",
+                    "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "model": "stt-rt-v6",
+                            "audio_format": "pcm_s16le",
+                            "sample_rate": 16000,
+                            "num_channels": 1,
+                            "enable_endpoint_detection": true,
+                            "language_hints": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ],
+                    "api_key": "temp:sf-key"
+                }
+            ],
+            "other_engine": false
+        }
+    },
+    "no key at today's engine, streams not counted": {
+        "sent": [
+            [
+                "POST",
+                "https://api.soniox.com/v1/auth/temporary-api-key",
+                "{\"usage_type\":\"transcribe_websocket\",\"expires_in_seconds\":15,\"single_use\":true,\"max_session_duration_seconds\":10800}"
+            ],
+            [
+                "POST",
+                "https://api.soniox.com/v1/auth/temporary-api-key",
+                "{\"usage_type\":\"transcribe_websocket\",\"expires_in_seconds\":15,\"single_use\":true,\"max_session_duration_seconds\":10800}"
+            ]
+        ],
+        "answer": {
+            "provider": "soniox",
+            "mode": "cloud",
+            "expires_at": "2026-12-28T08:00:15+00:00",
+            "keyterms": [],
+            "grants": [
+                {
+                    "channel": "me",
+                    "transport": "websocket",
+                    "protocol": "soniox_rt_header",
+                    "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "model": "stt-rt-v6",
+                            "audio_format": "pcm_s16le",
+                            "sample_rate": 16000,
+                            "num_channels": 1,
+                            "enable_endpoint_detection": true,
+                            "language_hints": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ],
+                    "api_key": "temp:sf-key"
+                },
+                {
+                    "channel": "client",
+                    "transport": "websocket",
+                    "protocol": "soniox_rt_header",
+                    "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+                    "redeem_by": "2026-12-28T08:00:15+00:00",
+                    "max_session_seconds": 10800,
+                    "audio": {
+                        "encoding": "pcm_s16le",
+                        "sample_rate": 16000,
+                        "channels": 1,
+                        "frame_ms": 50
+                    },
+                    "init_messages": [
+                        {
+                            "model": "stt-rt-v6",
+                            "audio_format": "pcm_s16le",
+                            "sample_rate": 16000,
+                            "num_channels": 1,
+                            "enable_endpoint_detection": true,
+                            "language_hints": [
+                                "ar",
+                                "en"
+                            ]
+                        }
+                    ],
+                    "api_key": "temp:sf-key"
+                }
+            ]
+        }
+    }
+}

@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-dc (2026-12-28; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-dd (2026-12-28; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
 2.0.0-dc (proposed 2026-12-28, accepted when merged; built on 2.0.0-db; see "v2.1: flags, Activity, upload retries, the badge, states and the profile"): `GET /api/account` has `spoken_to_as`, whether the person is a man (`"him"`), a woman (`"her"`) or has not said it (`null`), and `PATCH /api/account` takes it. Arabic and Urdu have other words for each. Additions only.
 2.0.0-db (proposed 2026-12-28, accepted when merged; built on 2.0.0-da; see "Sign-up and sign-in with an email code"): EchoLedger is for people of 18 and over. `POST /api/auth/sign-up` takes `adult`, the tick "I am 18 or older" beside the Terms. An app that asks sends `true`, and the server keeps the time; any other value is `422 validation_failed`. An older app sends no `adult`: its account is made as before and the time stays empty. An app that sends it to an older server is not refused. No answer changes, no birth date is asked for, and nobody who has an account is asked.
 2.0.0-da (proposed 2026-12-27, accepted when merged; built on 2.0.0-cz; see "`POST /api/stt/token`" and the error table): when a speech engine is full, the next one takes the start. Only while Admin counts the open live streams (off by default); while it does not, no answer changes. `POST /api/stt/token` takes `changes_engine` and `refused`, answers `other_engine`, and has the new `429 engines_full`, each only for an app that sends `changes_engine: true`; older apps get `429 streaming_busy` where no engine has room. `POST /api/live-translate/token` counts at Soniox too, and answers `502 provider_error` when it has no place.
@@ -1372,6 +1373,23 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
   - A stream is counted until its `grant_id` is reported or its time is over, and no longer than 15 minutes after the last
     request of any kind from its device: an app that is gone frees its places by itself. An app without `reports_all` is
     counted for 15 minutes from its grant. A device's Live Translate counts once, also while it holds its next key.
+- **Since 2.0.0-dd:** where Admin's switch for the language is on (Admin › Settings › Captions; one for Urdu and one for
+  Arabic, each off, our test account only, or everyone), `live_captions` of a recording go to Soniox first and to
+  AssemblyAI second. Only a language somebody chose (`language` of the request, or the project's), never Auto; only
+  while the open live streams are counted (2.0.0-da), for an app that sends `changes_engine` and lists Soniox's stream,
+  on a plan that has Soniox, where AssemblyAI would have had the start, and with no running Call Assistant session
+  beside the recording. Dictation and a practice's speech stay as they are.
+  - `falls_back: true`: this grant is Soniox's and AssemblyAI stands behind it. The app asks again at once, with the sound
+    since then, when the stream is lost before it began, has not begun 10 seconds after its token, or refuses for good (a
+    key or a credit that is over): none of these is "not available".
+  - `keeps_sound: true`: Soniox is the first engine of this start; also in the answer of AssemblyAI when Soniox is full, gave
+    no key (it may take up to 4 seconds) or has failed this call. The app sends first what was said since it asked for the
+    token.
+  - A recording that asks again in the same language within 90 seconds of Soniox's grant had no working stream there: it
+    gets AssemblyAI's for the rest of the call (4 hours). When Soniox gives no key, no start of anybody waits for it for
+    the next minute.
+  - When AssemblyAI can't take such a start either, its starts of this minute being used up, the answer is
+    `429 engines_full` (2.0.0-da), never `429 streaming_busy`: the app keeps the sound since it asked and asks again.
 - `session_id` **(since v1.1)**: required for `live_captions`, ignored for `dictation`. It must be a session created
   by the calling device (`POST /api/sessions` without artifacts), still in status `recording`, created less than
   4 hours ago. Missing → `422 session_required`; unknown, deleted or another device's → `404 session_not_found`;

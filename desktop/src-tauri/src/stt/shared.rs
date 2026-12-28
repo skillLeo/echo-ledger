@@ -323,6 +323,14 @@ impl SharedStream {
         self.plan().other_engine(can_take_over);
     }
 
+    /// Whether another engine stands behind the one of run `generation`: said with its token, and by a run that took over
+    /// unseen when it ends. A run the stream has moved on from says nothing.
+    pub fn falls_back(&self, generation: u64, yes: bool) {
+        if self.is_current(generation) {
+            self.plan().falls_back(yes.then(Instant::now));
+        }
+    }
+
     /// Run `generation` is the one the stream is on.
     pub fn is_current(&self, generation: u64) -> bool {
         self.generation.load(Ordering::SeqCst) == generation
@@ -733,8 +741,9 @@ impl SharedStream {
             }
             let was_live = matches!(plan.phase(), Phase::Open);
             let steps = plan.ended_on(how, provider, Instant::now());
-            // Refused by a server that changes engines: also the first start's sound goes to the engine that takes over.
-            if (was_live || plan.refused_by().is_some()) && records && plan.due().is_some() {
+            // Refused by a server that changes engines, or lost with another one behind it: also the first start's sound
+            // goes to the engine that takes over.
+            if (was_live || plan.waits_for_room()) && records && plan.due().is_some() {
                 self.broke.store(true, Ordering::SeqCst);
             }
             steps
@@ -850,7 +859,7 @@ impl SharedStream {
         let _order = lock(&self.order);
         // Practice's microphone fails closed every second too (parked too long, or nothing to listen for).
         self.guard_practice_mic(now);
-        let steps = {
+        let (steps, waits) = {
             let mut plan = self.plan();
             if !plan.running() && plan.due().is_none() {
                 self.ticking.store(false, Ordering::SeqCst);
@@ -858,9 +867,13 @@ impl SharedStream {
             }
             let mut steps = if slept { plan.interrupt(now) } else { Vec::new() };
             steps.extend(plan.tick(now));
-            steps
+            (steps, plan.waits_for_room())
         };
         if !steps.is_empty() {
+            // One that never began, with another engine behind it: its sound goes to that one ([`Self::session_ended`]).
+            if waits && app.recording().is_some() {
+                self.broke.store(true, Ordering::SeqCst);
+            }
             self.apply(app, steps);
         }
         true
@@ -1127,6 +1140,12 @@ pub const QUEUE_SPREAD: Duration = Duration::from_secs(3);
 /// (random in the app). Only the queue's waits are spread; its throttle's and the provider's are as they are.
 pub fn queue_wait(wait: Duration, seed: u128) -> Duration {
     wait + Duration::from_millis((seed % (QUEUE_SPREAD.as_millis() + 1)) as u64)
+}
+
+/// Whether a start that failed so is asked for again with all that was said since it was asked for (pure): no engine has
+/// room, and up to a minute waits for the first one that has.
+pub fn waits_with_its_sound(e: &AppError) -> bool {
+    matches!(open_failure(e), OpenFailure::Full(_))
 }
 
 /// Reads a failed open (pure): the server's queue (`429 streaming_busy`) waits for `Retry-After`; its throttle (any

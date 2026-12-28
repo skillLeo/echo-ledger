@@ -59,8 +59,10 @@ use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ProviderEndpoints;
+use App\Stt\SonioxFirst;
 use App\Support\Brand;
 use App\Support\Limits;
+use App\Support\SonioxFirstOnSite;
 use App\Support\UnsureMarkers;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -375,7 +377,7 @@ class Settings extends Page
                                 ])
                                 ->columns(4)->defaultItems(0)->maxItems(TextReplacements::MAX_RULES)->addActionLabel('Add a correction')
                                 ->helperText('Applied to every new final transcript; the original stays in the transcript history and can be restored.'),
-                            ...self::changeFields(),
+                            ...self::changeFields(array_values(array_diff(array_keys(ChangeSwitch::CHANGES), ChangeSwitch::LIVE))),
                         ]),
                     $this->section('assist_connection')
                         ->description('How the apps reach Call Assistant during a call. A dedicated relay runs on a VPS (its secret and certificate pins are on API Credentials). Shared hosting (emergency only) needs nothing more. Each session keeps the connection it started with.')
@@ -538,6 +540,13 @@ class Settings extends Page
                             'client_only' => 'Client only (half the streaming cost)',
                             'off' => 'Off',
                         ])->required(),
+                        // Since 2.0.0-dd: a chosen language that Soniox hears first (App\Stt\SonioxFirst), off until somebody opens it.
+                        ...self::changeFields(ChangeSwitch::LIVE),
+                        Text::make(fn (): string => 'For somebody who chose the language in the app, on the recording or on its project; never for Auto, dictation, practice or a call with Call Assistant. '
+                            .'When Soniox is full, slow or down, AssemblyAI takes over by itself, and the newer apps lose no word. Older apps stay with AssemblyAI. A change counts from the next live session on.'.self::liveMissing())->columnSpanFull(),
+                        Actions::make([
+                            Action::make('liveBack')->label('Back to today’s engine')->icon(Heroicon::OutlinedArrowUturnLeft)->color('gray')->action(fn () => $this->liveBack()),
+                        ])->columnSpanFull()->visible(fn (): bool => self::liveChanged()),
                     ]),
                 ]),
                 'dictation' => $this->tab('dictation', [
@@ -975,13 +984,48 @@ class Settings extends Page
     /** Engines per language in the form: room for every cloud engine (five since Gemini, v1.5). */
     private const ROUTE_SLOTS = 5;
 
-    /** @return list<Select> one row for each change that starts with our test account (ChangeSwitch) */
-    private static function changeFields(): array
+    /**
+     * One row for each of [$changes] that start with our test account (ChangeSwitch).
+     *
+     * @param  list<string>  $changes
+     * @return list<Select>
+     */
+    private static function changeFields(array $changes): array
     {
-        return array_map(fn (string $change, array $row): Select => Select::make(ChangeSwitch::field($change))->label($row[0])->options(ChangeSwitch::CHOICES)
+        return array_map(fn (string $change): Select => Select::make(ChangeSwitch::field($change))->label(ChangeSwitch::CHANGES[$change][0])->options(ChangeSwitch::CHOICES)
             ->selectablePlaceholder(false)->required()
-            ->helperText(fn (): string => $row[1].(TestWorkspaces::ids() === [] ? ' No account is marked as a test account yet.' : '')),
-            array_keys(ChangeSwitch::CHANGES), ChangeSwitch::CHANGES);
+            ->helperText(fn (): string => ChangeSwitch::CHANGES[$change][1].(TestWorkspaces::ids() === [] ? ' No account is marked as a test account yet.' : '')), $changes);
+    }
+
+    /** Whether a language is heard by Soniox first for anybody now, as it is saved. */
+    private static function liveChanged(): bool
+    {
+        return array_any(ChangeSwitch::LIVE, fn (string $change): bool => ChangeSwitch::choice(app(SettingsRepository::class)->get($change)) !== ChangeSwitch::OFF);
+    }
+
+    /** What the two rows still need before they do anything; nothing when all is there. */
+    private static function liveMissing(): string
+    {
+        $missing = app(SonioxFirst::class)->missing();
+
+        return $missing === [] ? '' : ' These two do nothing yet: '.implode(' ', $missing);
+    }
+
+    /** Today's engine is first again for every language, at once: it asks for no save and leaves alone what else was typed. */
+    public function liveBack(): void
+    {
+        $settings = app(SettingsRepository::class);
+        $on = array_values(array_filter(ChangeSwitch::LIVE, fn (string $change): bool => ChangeSwitch::choice($settings->get($change)) !== ChangeSwitch::OFF));
+        $said = SonioxFirstOnSite::languages();
+        $settings->setMany(array_fill_keys(ChangeSwitch::LIVE, ChangeSwitch::OFF));
+        SonioxFirstOnSite::remember($said);
+        foreach (ChangeSwitch::LIVE as $change) {
+            $this->data[ChangeSwitch::field($change)] = ChangeSwitch::OFF;
+        }
+        if ($on !== []) {
+            app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, 'Settings changed: '.implode(', ', $on), ['keys' => $on]);
+        }
+        Notification::make()->title('Today’s engine is first again')->body('For new calls at once, for a call that is on from its next live session.')->success()->send();
     }
 
     /** @return list<Select> the engines of each language, in order */
@@ -1455,7 +1499,10 @@ class Settings extends Page
                 Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
                 ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
         }
+        $said = SonioxFirstOnSite::languages();
         $settings->setMany([...$this->values($state, $before), ...$signUp]);
+        // The Privacy Policy says it from this moment on, and shows today as its day.
+        SonioxFirstOnSite::remember($said);
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;
