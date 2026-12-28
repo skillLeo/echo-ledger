@@ -14,7 +14,7 @@ import org.junit.Test
 class CallNamesTest {
     private var runs = true
     private var with: String? = "p_1"
-    private var answer: suspend (String) -> String = { it }
+    private var answer: suspend (String) -> AddedName = { AddedName(it, true) }
     private val sent = mutableListOf<Pair<String, String>>()
     private var tickets = 0
     private val names = CallNames(
@@ -29,8 +29,8 @@ class CallNamesTest {
 
     @Test
     fun `it goes to the person the call is with, and then the relay reads the file again`() = runTest {
-        answer = { "Zentrix" }
-        assertEquals(NameAdded.Known("Zentrix"), names.add("p_1", "zentrix"))
+        answer = { AddedName("Zentrix", true) }
+        assertEquals(NameAdded.Known("Zentrix", true), names.add("p_1", "zentrix"))
         assertEquals(listOf("p_1" to "zentrix"), sent)
         assertEquals(1, tickets)
     }
@@ -50,12 +50,12 @@ class CallNamesTest {
 
     @Test
     fun `a name that has gone out is finished, also when the field is closed meanwhile`() = runTest {
-        val server = CompletableDeferred<String>()
+        val server = CompletableDeferred<AddedName>()
         answer = { server.await() }
         val field = launch { names.add("p_1", "Zentrix") }
         yield()
         field.cancel()
-        server.complete("Zentrix")
+        server.complete(AddedName("Zentrix", true))
         field.join()
         assertEquals(listOf("p_1" to "Zentrix"), sent)
         assertEquals("the relay reads the file again", 1, tickets)

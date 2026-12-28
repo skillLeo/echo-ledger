@@ -3,6 +3,7 @@
 // no line that is there already is written anew.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
+import type { AddedName } from "../../lib/ipc";
 import { CaptionIcon } from "../captions/icons";
 import { Said } from "../cards/Said";
 import { menuProps } from "../frame/menuText";
@@ -14,7 +15,7 @@ export interface Adds {
   /** Whose list it goes to: the file the call is with now. Null: nobody was picked, so there is no list. */
   to: string | null;
   /** Gives the name as the list has it. A refusal says why in its `code`. */
-  name: (name: string) => Promise<string>;
+  name: (name: string) => Promise<AddedName>;
 }
 
 /** So long the card says that the name is on the list. */
@@ -53,7 +54,7 @@ export function AddName({ lang, said, adds: now, localDigits, from, onClose }: A
   // Whoever is picked while it is written: the name was meant for the person it began with.
   const [adds] = useState(now);
   const [text, setText] = useState(said);
-  const [is, setIs] = useState<"open" | "going" | { known: string } | { why: WordKey }>(adds.to === null ? { why: "names.person" } : "open");
+  const [is, setIs] = useState<"open" | "going" | { known: AddedName } | { why: WordKey }>(adds.to === null ? { why: "names.person" } : "open");
   const field = useRef<HTMLInputElement>(null);
   const holder = useRef<HTMLSpanElement>(null);
   // Where it was opened: the line may be gone from the page a moment later.
@@ -103,7 +104,7 @@ export function AddName({ lang, said, adds: now, localDigits, from, onClose }: A
       <PopUp id="mdg-name-card" label={word("names.empty", lang)} from={from} onClose={() => onClose(false)} className="mdg-card">
         <div {...menuProps(lang)}>
           {known !== undefined ? (
-            <p className="mdg-says" role="status" data-known=""><CaptionIcon name="check" /><span>{say(word(listens ? "names.known" : "names.listed", lang, { name: known }))}</span></p>
+            <p className="mdg-says" role="status" data-known=""><CaptionIcon name="check" /><span>{say(word(listens && known.in_call ? "names.known" : "names.listed", lang, { name: known.name }))}</span></p>
           ) : adds.to === null ? (
             <p className="mdg-says" role="status">{word("names.person", lang)}</p>
           ) : (

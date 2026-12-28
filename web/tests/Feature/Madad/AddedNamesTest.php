@@ -7,6 +7,7 @@ use App\Jobs\MakeNameFormsJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\MadadCall;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Pack\CallPack;
@@ -55,7 +56,7 @@ it('puts the name into the pack of this project at once, and a pack from before 
     expect(addedInPack($this->file))->toBe([]);
     $this->travel(20)->seconds();
 
-    addName($this->file, $typed)->assertCreated()->assertExactJson(['name' => $kept])->assertHeader('Cache-Control', 'no-store, private');
+    addName($this->file, $typed)->assertCreated()->assertExactJson(['name' => $kept, 'in_call' => false])->assertHeader('Cache-Control', 'no-store, private');
 
     // The ticket after this says so to the relay (`pack_v`), and that one reads the file again.
     expect(addedInPack($this->file))->toBe([$kept])
@@ -169,6 +170,27 @@ it('leaves room for the people of the project: of many added names the newest fi
     expect(toldFirst($this->file))->toBe(['Farah', 'Personb', 'Personc', 'Persond', 'Persone', 'Addedi', 'Addedh', 'Addedg', 'Addedf', 'Addede'])
         ->and(LikelyNames::all($this->file->fresh()))->toHaveCount(18);
 });
+
+it('says that the call knows it only when a call that runs with this project reads its names', function (bool $says, ?array $rights, int $minutes, string $whose) {
+    $other = User::factory()->create();
+    $files = ['this one' => $this->file, 'another project' => Client::factory()->create(['user_id' => $this->file->user_id, 'workspace_id' => $this->file->workspace_id]),
+        'another person' => Client::factory()->create(['user_id' => $other->id, 'workspace_id' => $other->current_workspace_id])];
+    if ($rights !== null) {
+        $of = $files[$whose];
+        $call = CaptureSession::factory()->create(['user_id' => $of->user_id, 'workspace_id' => $of->workspace_id, 'client_id' => $of->id]);
+        (new MadadCall)->forceFill(['capture_session_id' => $call->id, 'workspace_id' => $of->workspace_id, 'user_id' => $of->user_id, 'tickets' => 1, 'rights' => $rights, 'client_id' => $of->id, 'file_version' => 1, 'held_cents' => 0, 'ticket_ends_at' => now()->addMinutes($minutes)])->save();
+    }
+
+    addName($this->file, 'Zentrix')->assertCreated()->assertExactJson(['name' => 'Zentrix', 'in_call' => $says]);
+})->with([
+    'a call with the checks' => [true, ['ear2', 'again', 'checks'], 15, 'this one'],
+    // The second ear hears, but the relay never asks for the list.
+    'a call without them' => [false, ['ear2', 'again'], 15, 'this one'],
+    'a call that is long over' => [false, ['ear2', 'checks'], -1, 'this one'],
+    'a call with another project' => [false, ['ear2', 'checks'], 15, 'another project'],
+    'the call of another person' => [false, ['ear2', 'checks'], 15, 'another person'],
+    'no call' => [false, null, 0, 'this one'],
+]);
 
 it('is not there while the call window is off, and keeps nothing', function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_WINDOW, false, 0, [], []);

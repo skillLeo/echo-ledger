@@ -1476,10 +1476,10 @@ class ApiClient(
     )!!
 
     /** `POST /api/madad/projects/{project}/names`: a name for the words of this project. Gives it as the list has it. */
-    suspend fun addName(file: String, name: String): String {
+    suspend fun addName(file: String, name: String): com.echoledger.mobile.madad.call.AddedName {
         val body = buildJsonObject { put("name", name) }
         val request = request("madad/projects/${segment(file)}/names").post(body.toString().toRequestBody(jsonType)).build()
-        return call(request, com.echoledger.mobile.madad.call.AddedName.serializer())!!.name
+        return call(request, com.echoledger.mobile.madad.call.AddedName.serializer())!!
     }
 
     /** `POST /api/madad/facts/{fact}/answer`: right, fix (with [text]) or not_important. */

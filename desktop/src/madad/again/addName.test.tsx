@@ -23,7 +23,7 @@ const lineOf = (change: Partial<FinishedLine> = {}): FinishedLine => ({
 });
 
 const ask = vi.fn<Again["ask"]>();
-const name = vi.fn<(name: string) => Promise<string>>();
+const name = vi.fn<(name: string) => Promise<{ name: string; in_call: boolean }>>();
 let now: number;
 
 function Drawn({ id, lang }: { id: string; lang: WindowLang }) {
@@ -62,7 +62,7 @@ const says = () => screen.queryByRole("dialog")?.querySelector("[role=status], [
 beforeEach(() => {
   now = 10_000;
   ask.mockReset();
-  name.mockReset().mockImplementation((said) => Promise.resolve(said));
+  name.mockReset().mockImplementation((said) => Promise.resolve({ name: said, in_call: true }));
   vi.useFakeTimers();
   Object.defineProperty(Range.prototype, "getClientRects", { value: letters, configurable: true });
 });
@@ -199,6 +199,15 @@ describe("Add this name", () => {
     press("small", 15);
     fireEvent.click(offer("Centrics")!);
     send("call.state", { ...callState, state: "live", checks: "off" });
+    await add();
+    expect(says()).toBe(word("names.listed", "en", { name: "Centrics" }));
+  });
+
+  it("does not say so when the call does not read the list, though the second ear hears it", async () => {
+    name.mockResolvedValue({ name: "Centrics", in_call: false });
+    show();
+    press("small", 15);
+    fireEvent.click(offer("Centrics")!);
     await add();
     expect(says()).toBe(word("names.listed", "en", { name: "Centrics" }));
   });

@@ -317,7 +317,7 @@ describe("Add this name", () => {
   };
 
   it("goes to the list of the person the call is with now, and to nobody else's", async () => {
-    const add = vi.spyOn(api, "madadNameAdd").mockImplementation((_call, _file, name) => Promise.resolve(name));
+    const add = vi.spyOn(api, "madadNameAdd").mockImplementation((_call, _file, name) => Promise.resolve({ name, in_call: true }));
     render(page());
     give(...begins("p_james"));
     await adds("Zentrix");

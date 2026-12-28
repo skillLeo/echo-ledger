@@ -23,11 +23,13 @@ class AddedNameSentTest : AppTest() {
 
     @Test
     fun `the name goes to the words of this project, and comes back as the list has it`() {
-        assertEquals(NameAdded.Known("Zentrix"), add("zentrix \"Q\"", 201, """{"name":"Zentrix"}"""))
+        assertEquals(NameAdded.Known("Zentrix", true), add("zentrix \"Q\"", 201, """{"name":"Zentrix","in_call":true}"""))
         val sent = server.requests.single()
         assertEquals("POST /api/madad/projects/01J0000000000000000000FILE/names", "${sent.method} ${sent.url.encodedPath}")
         assertEquals("""{"name":"zentrix \"Q\""}""", sent.body?.utf8())
         assertEquals(1, tickets)
+        // A server that says nothing of the call: nobody is told that the call knows it.
+        assertEquals(NameAdded.Known("Zentrix", false), add("Zentrix", 201, """{"name":"Zentrix"}"""))
     }
 
     @Test

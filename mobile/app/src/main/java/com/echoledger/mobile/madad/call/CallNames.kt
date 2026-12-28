@@ -5,11 +5,12 @@ import com.echoledger.mobile.net.ApiException
 import java.io.IOException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** The answer of `POST /api/madad/projects/{project}/names` (docs/MADAD_API.md, MX-44): the name as the list has it. */
+/** The answer of `POST /api/madad/projects/{project}/names` (docs/MADAD_API.md, MX-44): the name as the list has it, and whether a call that runs reads that list. */
 @Serializable
-class AddedName(val name: String)
+data class AddedName(val name: String, @SerialName("in_call") val inCall: Boolean = false)
 
 /**
  * "Add this name" for one recording. The name goes to the list of the person the call is with at this moment, and to nobody
@@ -20,7 +21,7 @@ internal class CallNames(
     private val runs: () -> Boolean,
     /** The file the call is with now; null: nobody's. */
     private val with: () -> String?,
-    private val send: suspend (file: String, name: String) -> String,
+    private val send: suspend (file: String, name: String) -> AddedName,
     private val knowsMore: () -> Unit
 ) {
     suspend fun add(file: String, name: String): NameAdded = when {
@@ -31,7 +32,7 @@ internal class CallNames(
         // What has gone out is finished, also when the field is closed meanwhile: the server may have the name already.
         else -> withContext(NonCancellable) {
             try {
-                NameAdded.Known(send(file, name)).also { knowsMore() }
+                send(file, name).let { NameAdded.Known(it.name, it.inCall) }.also { knowsMore() }
             } catch (e: IOException) {
                 NameAdded.Not(WHY[(e as? ApiException)?.code] ?: "names.failed")
             }

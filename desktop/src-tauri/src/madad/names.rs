@@ -4,6 +4,7 @@
 //!
 //! Nothing here waits for the recording or holds it, and no name is ever written into a log.
 
+use serde::Serialize;
 use serde_json::Value;
 use tauri::{Manager, WebviewWindow};
 
@@ -25,15 +26,22 @@ fn may_add(recorded: Option<&str>, of: Option<&str>, with: Option<&str>, file: &
     Ok(())
 }
 
-/// The name as it stands in the list now.
-fn name_in(answer: &Value) -> AppResult<String> {
+/// The name as it stands in the list now, and whether a call that runs reads that list: only then it is known from the next line on.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Added {
+    name: String,
+    in_call: bool,
+}
+
+fn name_in(answer: &Value) -> AppResult<Added> {
     let name = answer.get("name").and_then(Value::as_str).filter(|name| !name.is_empty());
-    name.map(str::to_owned).ok_or_else(|| refused("not_understood", "The answer could not be read."))
+    let name = name.map(str::to_owned).ok_or_else(|| refused("not_understood", "The answer could not be read."))?;
+    Ok(Added { name, in_call: answer.get("in_call") == Some(&Value::Bool(true)) })
 }
 
 /// `call` and `file` are those the page showed when the word was pressed.
 #[tauri::command]
-pub async fn madad_name_add(window: WebviewWindow, call: String, file: String, name: String) -> AppResult<String> {
+pub async fn madad_name_add(window: WebviewWindow, call: String, file: String, name: String) -> AppResult<Added> {
     asks(&window)?;
     let app = window.app_handle();
     let of = hear::recording_of(&call);
@@ -74,7 +82,12 @@ mod tests {
 
     #[test]
     fn it_says_the_name_as_the_list_has_it() {
-        assert_eq!(name_in(&json!({"name": "Zentrix"})).unwrap(), "Zentrix");
+        let added = |in_call| Added { name: "Zentrix".into(), in_call };
+        assert_eq!(name_in(&json!({"name": "Zentrix", "in_call": true})).unwrap(), added(true));
+        // Nobody is told that a call knows it unless the server says so.
+        for silent in [json!({"name": "Zentrix"}), json!({"name": "Zentrix", "in_call": false}), json!({"name": "Zentrix", "in_call": "yes"})] {
+            assert_eq!(name_in(&silent).unwrap(), added(false));
+        }
         for wrong in [json!({"name": ""}), json!({"name": 5}), json!({}), Value::Null] {
             assert_eq!(code(name_in(&wrong)), "not_understood");
         }

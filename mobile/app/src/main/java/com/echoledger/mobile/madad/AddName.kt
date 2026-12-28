@@ -50,8 +50,8 @@ import kotlinx.coroutines.launch
 
 /** What became of a name. */
 internal sealed interface NameAdded {
-    /** [name]: as the list has it. */
-    data class Known(val name: String) : NameAdded
+    /** [name]: as the list has it. [inCall]: the call that runs reads that list, so it is known from the next line on. */
+    data class Known(val name: String, val inCall: Boolean) : NameAdded
 
     /** [why]: the key of the words that say why it is not on the list. */
     data class Not(val why: String) : NameAdded
@@ -141,7 +141,7 @@ private fun NameField(said: String, to: String, adds: NameAdds, listens: Boolean
         }
         Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
             Sign(EchoIcons.Check, CallLook.colors.app.success)
-            Says(words.word(if (listens) "names.known" else "names.listed", "name" to own(known.name)))
+            Says(words.word(if (listens && known.inCall) "names.known" else "names.listed", "name" to own(known.name)))
         }
         return
     }

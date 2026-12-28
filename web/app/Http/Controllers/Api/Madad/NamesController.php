@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\MadadCall;
 use App\Services\Madad\Pack\PackNames;
 use App\Services\Madad\RememberedNames;
 use App\Stt\KeytermPolicy;
@@ -39,6 +40,18 @@ final class NamesController extends Controller
         }
         $kept = $names->add($file, $name, inCall: true) ?? throw new ApiError(409, 'names_full', 'This project has as many words as fit. Remove one first.');
 
-        return response()->json(['name' => $kept], 201)->header('Cache-Control', 'no-store, private');
+        return response()->json(['name' => $kept, 'in_call' => self::isRead($file)], 201)->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * Whether a call that runs now reads the names of [$file]: the relay asks for them only with the right to checks. Without it
+     * the name is on the list, and nobody is told that it is known from the next line on.
+     */
+    private static function isRead(Client $file): bool
+    {
+        $call = MadadCall::query()->where(['workspace_id' => $file->workspace_id, 'user_id' => $file->user_id, 'client_id' => $file->id])
+            ->where('ticket_ends_at', '>', now())->latest('updated_at')->first();
+
+        return in_array('checks', $call->rights ?? [], true);
     }
 }

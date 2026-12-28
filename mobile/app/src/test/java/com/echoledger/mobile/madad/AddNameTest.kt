@@ -101,7 +101,7 @@ class AddNameTest {
                 to,
                 { file, name ->
                     added += file to name
-                    answer ?: NameAdded.Known(name)
+                    answer ?: NameAdded.Known(name, true)
                 },
                 { typing += it }
             )
@@ -172,6 +172,17 @@ class AddNameTest {
         show(line(1))
         finger(ORBITALIS, MEANT)
         assertTrue(has(offer(ORBITALIS)))
+    }
+
+    @Test
+    fun `it is not said to be known when the call does not read the list`() {
+        answer = NameAdded.Known("Orbitalis", false)
+        show(line(1))
+        finger("Orbitalis", SAID)
+        press(offer("Orbitalis"))
+        press(words("names.add"))
+        assertTrue(has(words("names.listed", "name" to "Orbitalis")))
+        assertFalse(has(words("names.known", "name" to "Orbitalis")))
     }
 
     @Test

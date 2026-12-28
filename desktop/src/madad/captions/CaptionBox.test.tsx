@@ -435,7 +435,7 @@ describe("a name that is being written (MX-44)", () => {
   const field = () => document.querySelector<HTMLInputElement>(".mdg-card input");
   const write = (text: string) => fireEvent.change(field()!, { target: { value: text } });
   it.each(["focus", "column", "split"] as const)("keeps its card and every letter while the next lines come, and the captions go on: %s", async (layout) => {
-    const name = vi.fn((said: string) => Promise.resolve(said));
+    const name = vi.fn((said: string) => Promise.resolve({ name: said, in_call: true }));
     const it = open({ layout, onWholeLine: vi.fn() }, [talk[1]], live, { ask: vi.fn(), right: vi.fn(), now: () => 5000, add: { to: "p_1", name } });
     fireEvent.click(it.container.querySelector(".mdg-name")!);
     write("Zentr");
