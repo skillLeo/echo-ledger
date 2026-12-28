@@ -728,6 +728,9 @@ async fn a_relay_without_the_pinned_key_is_refused_in_plain_words() {
     assert_eq!(desktop_lib::assist::session::end_sentence(&EndReason::Insecure).as_deref(), Some("Live Assist could not make a secure connection."));
 }
 
+/// The recording of the session that [`running`] gives.
+const CALL: &str = "rec-1";
+
 fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
     use desktop_lib::assist::card::{Budget, Card, TurnBatch};
     desktop_lib::assist::Running {
@@ -744,6 +747,7 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         plan_without_deeper: false,
         card_v2: false,
         marked: false,
+        recording: Some(CALL.into()),
         started_recording: None,
         captions_were_on: true,
         practice: false,
@@ -775,7 +779,7 @@ async fn a_running_session_stops_when_it_is_taken_out_with_its_waiting_turns() {
     registry.begin(running(desktop_lib::assist::start(&on, grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, events.sink()).unwrap()));
     events.wait_for("ready", |e| matches!(e, AssistEvent::Connected { .. })).await;
     assert!(registry.current().is_some());
-    registry.heard_final(Audio::System, "When can you start?", 1_000, 2_000);
+    registry.heard_final(CALL, Audio::System, "When can you start?", 1_000, 2_000);
     let taken = registry.take().expect("it ran");
     assert_eq!(taken.id, "01JS");
     assert_eq!(taken.rows.iter().map(|r| r.client_ref.as_str()).collect::<Vec<_>>(), ["o-1"], "the turns still waiting go with it");
@@ -808,8 +812,8 @@ async fn closing_a_practice_s_card_takes_the_practice_once_and_leaves_a_call_s_s
     registry.begin(running(session(&call)));
     assert!(registry.take_practice().is_none());
     assert_eq!(registry.session_id().as_deref(), Some("01JS"), "a call's session goes on");
-    assert_eq!(registry.take_call().map(|t| t.id).as_deref(), Some("01JS"));
-    assert!(registry.take_call().is_none(), "once");
+    assert_eq!(registry.take_call(CALL).map(|t| t.id).as_deref(), Some("01JS"));
+    assert!(registry.take_call(CALL).is_none(), "once");
     // A session's own end (the relay's): only that session, checked and taken under one lock.
     let late = Events::default();
     registry.begin(running(session(&late)));
@@ -842,9 +846,9 @@ async fn turn_ids_never_restart_when_the_relay_connection_does() {
     let registry = desktop_lib::assist::Registry::default();
     registry.begin(running(client::spawn(grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, quick(), events.sink())));
     events.wait_for("ready", |e| matches!(e, AssistEvent::Connected { resumed: false, .. })).await;
-    registry.heard_final(Audio::System, "First question?", 1_000, 2_000);
+    registry.heard_final(CALL, Audio::System, "First question?", 1_000, 2_000);
     events.wait_for("the reconnect", |e| matches!(e, AssistEvent::Connected { resumed: true, .. })).await;
-    registry.heard_final(Audio::System, "Second question?", 3_000, 4_000);
+    registry.heard_final(CALL, Audio::System, "Second question?", 3_000, 4_000);
     for _ in 0..300 {
         if got.lock().unwrap().len() == 2 {
             break;
@@ -879,16 +883,16 @@ async fn the_captions_turns_reach_the_relay_the_microphone_s_as_context_only() {
     let (refresh, _) = refresher(&relay.url);
     let events = Events::default();
     let registry = desktop_lib::assist::Registry::default();
-    assert!(registry.heard_partial(Audio::System, "nothing runs").card.is_none(), "no session: nothing to send or show");
+    assert!(registry.heard_partial(CALL, Audio::System, "nothing runs").card.is_none(), "no session: nothing to send or show");
     registry.begin(running(client::spawn(grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, quick(), events.sink())));
     events.wait_for("ready", |e| matches!(e, AssistEvent::Connected { .. })).await;
-    let mine = registry.heard_partial(Audio::Mic, "my notice is").card.expect("the card shows my words");
+    let mine = registry.heard_partial(CALL, Audio::Mic, "my notice is").card.expect("the card shows my words");
     assert_eq!((mine["type"].as_str(), mine["channel"].as_str(), mine["final"].as_bool()), (Some("turn"), Some("me"), Some(false)));
-    assert!(registry.heard_partial(Audio::System, "so what is your notice").card.is_some());
-    let theirs = registry.heard_final(Audio::System, "So what is your notice period?", 81_200, 86_400);
+    assert!(registry.heard_partial(CALL, Audio::System, "so what is your notice").card.is_some());
+    let theirs = registry.heard_final(CALL, Audio::System, "So what is your notice period?", 81_200, 86_400);
     assert_eq!(theirs.card.as_ref().map(|c| c["final"].clone()), Some(json!(true)));
     assert!(!theirs.flush, "one turn waits for the 5 s batch");
-    assert!(registry.heard_final(Audio::Mic, "One month.", 87_000, 88_000).card.is_some());
+    assert!(registry.heard_final(CALL, Audio::Mic, "One month.", 87_000, 88_000).card.is_some());
     for _ in 0..100 {
         if got.lock().unwrap().len() >= 3 {
             break;
@@ -917,6 +921,61 @@ async fn the_captions_turns_reach_the_relay_the_microphone_s_as_context_only() {
     assert_eq!(snapshot.messages.len(), 4, "a window opened now reads every line back");
     assert_eq!(snapshot.meeting_type.as_deref(), Some("interview"));
     registry.stop();
+}
+
+/// Two real captures beside each other, as after a Stop whose files take their time: the relay of the first call's session
+/// never hears a word of the second one, in progress or finished, and the server gets none with its turns.
+#[tokio::test]
+async fn the_relay_of_a_session_never_hears_the_call_that_begins_beside_its_recording() {
+    use desktop_lib::audio::types::Channel as Audio;
+    let got: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let log = got.clone();
+    let relay = Relay::start(never, move |_, mut ws: Ws| {
+        let log = log.clone();
+        async move {
+            let _ = ws.send(ready_at(1000, false)).await;
+            while let Some(Ok(message)) = ws.next().await {
+                if let Message::Text(text) = message {
+                    log.lock().unwrap().push(serde_json::from_str(text.as_str()).unwrap());
+                }
+            }
+        }
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let capture = desktop_lib::audio::CaptureController::default();
+    let first = capture.start_tone(dir.path()).unwrap().client_ref;
+    let (refresh, _) = refresher(&relay.url);
+    let events = Events::default();
+    let registry = desktop_lib::assist::Registry::default();
+    let session = running(client::spawn(grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, quick(), events.sink()));
+    registry.begin(desktop_lib::assist::Running { recording: Some(first.clone()), ..session });
+    events.wait_for("ready", |e| matches!(e, AssistEvent::Connected { .. })).await;
+    let says = |recording: &str, text: &str| {
+        registry.heard_partial(recording, Audio::System, text);
+        registry.heard_final(recording, Audio::System, text, 1_000, 2_000);
+    };
+    says(&first, "the first client asks");
+    // The microphone is let go, the files are still to be finished, and the next call records.
+    let files = capture.detach().unwrap();
+    let second = capture.start_tone(dir.path()).unwrap().client_ref;
+    assert_ne!(first, second);
+    says(&second, "the second client tells");
+    says(&first, "the first client thanks");
+    for _ in 0..300 {
+        if got.lock().unwrap().iter().any(|m| m["type"] == "turn_final" && m["text"] == "the first client thanks") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let words: Vec<String> = got.lock().unwrap().iter().filter_map(|m| m["text"].as_str().map(str::to_owned)).collect();
+    assert_eq!(words, ["the first client asks", "the first client asks", "the first client thanks", "the first client thanks"], "in order, and nothing in between");
+    assert!(registry.take_call(&second).is_none(), "the end of the second one is not its end");
+    let taken = registry.take_call(&first).expect("its own end");
+    assert_eq!(taken.rows.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["the first client asks", "the first client thanks"]);
+    assert_eq!(files.finish().unwrap().info.client_ref, first);
+    assert!(capture.is_recording(), "the second one records on");
+    capture.stop().unwrap();
 }
 
 /// V23-25: the person speaking goes to the relay as `me_speaking` frames, on then off, with their seq and no words,
@@ -1041,12 +1100,13 @@ async fn a_practice_asks_hears_the_answers_as_me_turns_and_ends_with_practice_do
     let row = TurnRow::practice_question(&one, registry.practice_ms().unwrap());
     assert_eq!((row.client_ref.as_str(), row.channel, row.is_question), ("pq-1", "other", Some(true)));
     // The person answers out loud: the microphone's words go as `me` turns.
-    assert!(registry.heard_partial(Audio::Mic, "I build").card.is_some());
-    registry.heard_final(Audio::Mic, "I build payment systems.", 3_000, 5_000);
+    use desktop_lib::stt::shared::PRACTICE_RUN;
+    assert!(registry.heard_partial(PRACTICE_RUN, Audio::Mic, "I build").card.is_some());
+    registry.heard_final(PRACTICE_RUN, Audio::Mic, "I build payment systems.", 3_000, 5_000);
     // Next question moves on; after the last, practice is done.
     handle.send(send_message("practice_next", false).unwrap());
     events.wait_for("question 2", question(2)).await;
-    registry.heard_final(Audio::Mic, "Because it ships every week.", 9_000, 11_000);
+    registry.heard_final(PRACTICE_RUN, Audio::Mic, "Because it ships every week.", 9_000, 11_000);
     handle.send(send_message("practice_next", false).unwrap());
     let done = events.wait_for("practice_done", |e| matches!(e, AssistEvent::Message(ServerMessage::PracticeDone(_)))).await;
     assert!(matches!(done, AssistEvent::Message(ServerMessage::PracticeDone(ref d)) if d.asked == 2));
