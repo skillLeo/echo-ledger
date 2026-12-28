@@ -211,12 +211,8 @@ fn table(given: &BTreeMap<u32, Way>, sent: &BTreeMap<u32, f64>, painted: &BTreeM
     Ok(all)
 }
 
-/// Speaks for `long`, with `lines` finished lines before it, and says the table, one line of JSON behind "words ".
-pub fn measure(app: &tauri::AppHandle, lines: u64, long: Duration, slow: u32, tell: &dyn Fn(bool)) -> Result<(), String> {
-    stands::page_comes_and_goes(app, slow)?;
-    let sent = Arc::new(Sent::default());
-    crate::madad::made_up_reader("smoke-words", Box::new(Listens(sent.clone())));
-    // What stood there before: the same made-up lines, one directly behind the other.
+/// `lines` finished lines of the made-up call, one directly behind the other, as fast as the record takes them.
+fn lines_before(sent: &Sent, lines: u64, slow: u32, tell: &dyn Fn(bool)) -> Result<(), String> {
     for n in 0..lines {
         let (spoken, end) = stands::line_at(n, n);
         stands::put(spoken);
@@ -230,6 +226,22 @@ pub fn measure(app: &tauri::AppHandle, lines: u64, long: Duration, slow: u32, te
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+    Ok(())
+}
+
+/// The same for a test that measures no words ([`stands::keep_standing`]).
+pub fn stand_before(lines: u64, slow: u32, tell: &dyn Fn(bool)) -> Result<(), String> {
+    let sent = Arc::new(Sent::default());
+    crate::madad::made_up_reader("smoke-before", Box::new(Listens(sent.clone())));
+    lines_before(&sent, lines, slow, tell)
+}
+
+/// Speaks for `long`, with `lines` finished lines before it, and says the table, one line of JSON behind "words ".
+pub fn measure(app: &tauri::AppHandle, lines: u64, long: Duration, slow: u32, tell: &dyn Fn(bool)) -> Result<(), String> {
+    stands::page_comes_and_goes(app, slow)?;
+    let sent = Arc::new(Sent::default());
+    crate::madad::made_up_reader("smoke-words", Box::new(Listens(sent.clone())));
+    lines_before(&sent, lines, slow, tell)?;
     if stands::page_answers(app, WATCH) == Value::Null {
         return Err("the page does not answer".into());
     }

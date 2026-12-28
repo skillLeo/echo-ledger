@@ -99,7 +99,7 @@ impl Recorded {
 /// The holes of the computer's sound in this recording so far (`audio::missing_sound`), none when there is none.
 fn missing(recording: &str) -> Option<Vec<MissingSound>> {
     let holes = crate::audio::missing_sound::of(recording);
-    (!holes.is_empty()).then(|| holes.iter().map(|hole| MissingSound { side: Side::Them, start_ms: hole.from_ms, end_ms: hole.to_ms }).collect())
+    (!holes.is_empty()).then(|| holes.iter().map(|hole| MissingSound { side: Side::Them, start_ms: hole.from_ms, end_ms: hole.to_ms, maybe: hole.maybe }).collect())
 }
 
 /// What is different in `now`, `null` for what is gone: an `Input::Call`.

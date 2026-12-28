@@ -185,6 +185,10 @@ describe("missingShort", () => {
     const noSound = { kind: "system_audio" as const, sentence: "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.", otherSide: "no_sound" as const };
     expect(missingShort([noSound])).toBe("Can't hear your computer's sound");
     expect(otherSideNotRecorded([noSound])).toEqual(noSound);
+    // The computer has not opened its sound yet: whole, and never as a missing permission.
+    const notYet = { kind: "system_audio" as const, sentence: "Only your microphone is recorded. The other person is not recorded yet.", otherSide: "not_yet" as const };
+    expect(missingShort([notYet])).toBe(notYet.sentence);
+    expect(missingShort([{ kind: "microphone", sentence: "" }, notYet])).toMatch(/Nothing is being recorded/);
     expect(missingShort([{ kind: "microphone", sentence: "" }])).toMatch(/recording the other side/);
     expect(missingShort([{ kind: "microphone", sentence: "" }, { kind: "system_audio", sentence: "" }])).toMatch(/Nothing is being recorded/);
     expect(missingShort([{ kind: "screen", sentence: "" }])).toBeNull();

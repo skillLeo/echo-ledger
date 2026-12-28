@@ -23,6 +23,8 @@ use crate::madad::recorded::Recorded;
 use crate::overlay::call;
 
 pub const STANDS_ARG: &str = "--stands";
+pub const BEFORE_ARG: &str = "--before";
+pub const UNWATCHED_ARG: &str = "--unwatched";
 pub const SLOW_ARG: &str = "--slow";
 pub const WORDS_ARG: &str = "--words";
 pub const LETTERS_ARG: &str = "--letters";
@@ -42,6 +44,10 @@ pub struct Asked {
     pub stands: Option<Duration>,
     /// So many lines stand there before the words that are measured.
     pub words: Option<u64>,
+    /// So many lines stand there before the call goes on with one every two seconds.
+    pub before: u64,
+    /// Nobody asks the page anything while it stands: what the test itself costs a page is not in it then.
+    pub unwatched: bool,
     pub slow: u32,
     /// In percent.
     pub letters: Option<u32>,
@@ -62,6 +68,8 @@ pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<A
     let asked = Asked {
         stands: number(STANDS_ARG, MOST_SECONDS)?.map(Duration::from_secs),
         words: number(WORDS_ARG, MOST_LINES)?,
+        before: number(BEFORE_ARG, MOST_LINES)?.unwrap_or(0),
+        unwatched: is_there(UNWATCHED_ARG),
         slow: number(SLOW_ARG, MOST_SLOW)?.unwrap_or(1) as u32,
         letters: number(LETTERS_ARG, MOST_LETTERS)?.map(|percent| percent as u32),
         seen: is_there(SEEN_ARG),
@@ -70,6 +78,9 @@ pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<A
     };
     if asked.words.is_some() && asked.stands.is_none() {
         return Err(format!("{WORDS_ARG} wants {STANDS_ARG}"));
+    }
+    if (asked.before > 0 || asked.unwatched) && (asked.stands.is_none() || asked.words.is_some()) {
+        return Err(format!("{BEFORE_ARG} and {UNWATCHED_ARG} want {STANDS_ARG} and no {WORDS_ARG}"));
     }
     if asked.changes && asked.stands.is_some() { Err(format!("{CHANGES_ARG} and {STANDS_ARG} are two tests")) } else { Ok(asked) }
 }
@@ -186,7 +197,8 @@ pub fn made_up_recording() -> Option<Recorded> {
 /// number alone says nothing in a long call: `told` is how many lines the page was told of ([`HEARS`]), `missing` where those
 /// begin in the recording that should be drawn and are not (null: the page does not say which line is which), and `twice` how
 /// many are drawn once more. React keeps a line's id beside what it draws of it. `times` are where the newest ones begin and
-/// end, and `at` how old the call was at the newest message. verdict.test.mjs and pageSays.test.tsx try it.
+/// end, and `at` how old the call was at the newest message. It looks once a second, so it goes through the lines once and no
+/// more: else it holds the page of a long call up itself. verdict.test.mjs and pageSays.test.tsx try it.
 const PAGE: &str = r#"JSON.stringify((() => {
   const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
   const idOf = (line) => {
@@ -195,11 +207,12 @@ const PAGE: &str = r#"JSON.stringify((() => {
   };
   const drawn = [...document.querySelectorAll(".mdw-line")].map(idOf);
   const told = Object.entries(window.smokeHeard?.times ?? {}).map(([id, [start, end]]) => ({ id, side: id.split("-")[0], start, end })).sort((a, b) => a.start - b.start);
-  const from = (side) => told.find((line) => line.side === side && drawn.includes(line.id))?.start ?? 0;
-  const lost = told.filter((line) => line.start >= from(line.side) && !drawn.includes(line.id));
+  const [stands, from] = [new Set(drawn), {}];
+  for (const { id, side, start } of told) if (stands.has(id)) from[side] ??= start;
+  const lost = told.filter((line) => line.start >= (from[line.side] ?? 0) && !stands.has(line.id));
   const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
   return {
-    told: told.length, missing: drawn.includes(null) ? null : lost.slice(-20).map(({ start }) => start), twice: drawn.length - new Set(drawn).size,
+    told: told.length, missing: stands.has(null) ? null : lost.slice(-20).map(({ start }) => start), twice: drawn.length - stands.size,
     times: told.slice(-20).map(({ start, end }) => [start, end]), at: window.smokeHeard?.at ?? null,
     lines: lines.length, lang: document.documentElement.lang, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
     beyond: document.documentElement.scrollWidth > innerWidth,
@@ -361,7 +374,14 @@ pub fn begin_made_up_call(app: &tauri::AppHandle) {
 
 /// Runs the made-up call for `stands` and says every second how the window stands, one line of JSON behind "stands ".
 /// `tell` is the recorder's news, as in the test itself.
-pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, tell: &dyn Fn(bool)) {
+pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, asked: Asked, tell: &dyn Fn(bool)) -> Result<(), String> {
+    if asked.before > 0 {
+        let from = Instant::now();
+        super::words::stand_before(asked.before, asked.slow, tell)?;
+        super::say(&format!("  {} lines stand there after {} ms", asked.before, from.elapsed().as_millis()));
+    }
+    // The next line comes behind all of those.
+    let line = |n: u64| line_at(asked.before + n, asked.before + n * LINE_EVERY.as_millis() as u64);
     // Whoever ends it from outside ends this one, and not the pages of the other windows (scripts/madad-real-window, killed).
     #[cfg(target_os = "macos")]
     if let Some(process) = call::page_process(app) {
@@ -384,14 +404,17 @@ pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, tell: &dyn Fn(boo
             tell(true);
             let mut now = call::how_it_stands(app);
             now["second"] = json!(second);
-            now["said"] = json!(begun);
-            now["page"] = page_answers(app, PAGE);
-            (now["late"], now["machine"]) = (watch.page(app), watch.machine());
+            now["said"] = json!(asked.before + begun);
+            now["machine"] = watch.machine();
+            if !asked.unwatched {
+                (now["page"], now["late"]) = (page_answers(app, PAGE), watch.page(app));
+            }
             super::say(&format!("stands {now}"));
             second = from.elapsed().as_secs() + 1;
         }
         std::thread::sleep(LOOK_EVERY);
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -404,7 +427,7 @@ mod tests {
 
     #[test]
     fn the_words_are_read_in_the_test_app_and_do_nothing_in_the_one_people_get() {
-        let ordinary = Asked { stands: None, words: None, slow: 1, letters: None, seen: false, urdu: false, changes: false };
+        let ordinary = Asked { stands: None, words: None, before: 0, unwatched: false, slow: 1, letters: None, seen: false, urdu: false, changes: false };
         let ninety = Asked { stands: Some(Duration::from_secs(90)), ..ordinary };
         assert_eq!(asked(args(""), true), Ok(ordinary));
         assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { slow: 4, ..ninety }));
@@ -413,14 +436,16 @@ mod tests {
         assert_eq!(asked(args("--stands 90 --urdu"), true), Ok(Asked { urdu: true, ..ninety }));
         assert_eq!(asked(args("--changes --slow 4"), true), Ok(Asked { changes: true, slow: 4, ..ordinary }));
         assert_eq!(asked(args("--stands 90 --words 3000"), true), Ok(Asked { words: Some(3000), ..ninety }));
+        assert_eq!(asked(args("--stands 90 --before 5400 --unwatched"), true), Ok(Asked { before: 5400, unwatched: true, ..ninety }));
         for more in [
             "--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21", "--letters", "--letters 201", "--letters large",
             "--words 3000", "--stands 90 --words", "--stands 90 --words 10001", "--stands 90 --changes",
+            "--before 3000", "--stands 90 --before", "--stands 90 --before 10001", "--stands 90 --words 10 --before 10", "--unwatched", "--changes --unwatched",
         ] {
             assert!(asked(args(more), true).is_err(), "{more}: a mistake is said, and no other test runs in its place");
             assert_eq!(asked(args(more), false), Ok(ordinary), "{more}");
         }
-        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen --words 10 --urdu --changes"), false), Ok(ordinary));
+        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen --words 10 --before 10 --unwatched --urdu --changes"), false), Ok(ordinary));
     }
 
     #[test]

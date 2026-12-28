@@ -137,6 +137,8 @@ pub struct AppState {
     /// The dictation box's cancels, which a start or a finish still waiting checks (PILL-06).
     pub dictation_cancels: dictation::Cancels,
     pub auto_started: AtomicBool,
+    /// How many automatic starts wait for the computer to open its sound now: the end of the call ends them too.
+    pub opening_by_itself: actions::StartsByItself,
     pub recording_started_at: Mutex<Option<Instant>>,
     pub library: tokio::sync::Mutex<LibraryCache>,
     pub upload_notify: tokio::sync::Notify,
@@ -302,6 +304,7 @@ impl AppState {
             dictation_stop_requested: AtomicBool::new(false),
             dictation_cancels: dictation::Cancels::default(),
             auto_started: AtomicBool::new(false),
+            opening_by_itself: actions::StartsByItself::default(),
             recording_started_at: Mutex::new(None),
             library: tokio::sync::Mutex::new(library),
             upload_notify: tokio::sync::Notify::new(),
@@ -568,7 +571,16 @@ impl AppState {
     /// What the system allows now, taken into the memory of what was granted (a permission that went is said once).
     /// System audio that did not record although the privacy call allows it counts as off (`Memory::overlay`).
     pub fn permissions_now(&self) -> permissions::Permissions {
-        let now = self.permission_memory_now().overlay(permissions::read());
+        self.take_permissions(permissions::read())
+    }
+
+    /// The same before a start, which waits for nothing without a limit: none when the computer does not say it in time.
+    pub fn permissions_in_time(&self) -> Option<permissions::Permissions> {
+        audio::in_time::allowed(permissions::read).map(|read| self.take_permissions(read))
+    }
+
+    fn take_permissions(&self, read: permissions::Permissions) -> permissions::Permissions {
+        let now = self.permission_memory_now().overlay(read);
         if cfg!(target_os = "macos") {
             let screens_wanted = self.lock_settings().screen_moments;
             let (can_tell, run) = (permissions::can_tell_not_asked(), permissions::this_run());

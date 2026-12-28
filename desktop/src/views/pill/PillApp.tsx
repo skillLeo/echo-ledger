@@ -762,7 +762,7 @@ export default function PillApp() {
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, share: share.view, shareWindows, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
               assistButton: !!live.assistButton, assistRunning: !!live.assistRunning, assistBusy: assistPending || !!live.assistStarting, assistStreamStarting: !!live.assistStreamStarting,
-              warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
+              warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded, waits: notRecorded?.otherSide === "not_yet" } : null,
             }}
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
@@ -791,10 +791,10 @@ export default function PillApp() {
   const missingRow = missing && (notRecorded ? (
     <div className="mark-tray warn stacked" lang="en" data-hit data-testid="missing-permission" role="alert" title={notRecorded.sentence}>
       <span className="mark-line"><WarningIcon size={14} /><span className="mark-text whole">{missing}</span></span>
-      <span className="mark-buttons">
+      {notRecorded.otherSide !== "not_yet" && <span className="mark-buttons">
         <button type="button" className="rec-text-btn" title={notRecorded.sentence} onClick={() => void api.openPrivacySettings("system_audio").catch(() => undefined)}>Open System Settings</button>
         <button type="button" className="rec-text-btn" onClick={() => void api.captureRetrySystem().catch(() => undefined)}>Try again</button>
-      </span>
+      </span>}
     </div>
   ) : (
     <div className="mark-tray warn" data-hit data-testid="missing-permission" role="alert" title={live?.missing?.[0]?.sentence}>

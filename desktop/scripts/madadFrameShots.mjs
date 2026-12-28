@@ -92,6 +92,9 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
     [`said-marked${size}`, "moment=live&said=marked", ...rest], [`said-refused${size}`, "moment=before&said=refused", ...rest],
   ]),
   ["off-paused", "moment=paused&off=me", 1440, 900],
+  // The computer has not opened its sound: only our user's microphone is recorded.
+  ...[["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`only-you${size}`, "moment=live&only=yet", ...rest]),
+  ["only-you-small-bar", "board=small&only=yet", 520, 336],
   ["off-more-1024-at-200", "moment=live&off=me", 1024, 700, 2, ".mdf-more-place button"],
   ["off-side-adjust", "moment=live&core=1&off=them", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   // Every size on a 1024 x 700 display with letters at 100%, 150% and 200%: the side view takes half of it at most.

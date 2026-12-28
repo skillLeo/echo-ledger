@@ -530,6 +530,7 @@ the other times and says in a note when a call misses them, all but the first ro
 - `missing?`: where the sound of a side was missing although somebody spoke there (macOS 26 loses the computer's sound now and then), the oldest first:
   `[{"side": "them", "start_ms": 402100, "end_ms": 410300}]`, on the recording's own clock, a second or longer each. Left out while there is none. A window
   shows each one between the lines, with its length. No reader takes such a place for a silence, for a yes or for an answer that did not come.
+  `maybe: true` on one: for a part of it nobody can say whether anything is missing. It is as long as it can be, and a window says "may be missing".
 - Optional: `file_id`, `recording_id` (the recording's id at the server, never the `call`), `app`, `device`, `message_key` with `vars` (a text of the
   language file, for example `call.reconnecting`; a raw error is never shown).
 - **Another person or project:** first the open card, the sentence, the earlier answers and the deal of the old file go (`file_changed`), then
@@ -644,7 +645,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
-| 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there |
+| 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there. `maybe` on one whose length nobody knows for sure |
 | 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |
 | 1.10.0 | 2026-12-25 | Said exactly, no new field: what else `shown.names` allows, and where a "not" stands that the ear wrote into another word. "750 reals" and «موكراتشي» stood on the screen as the engine wrote them, without a red line, and the translation was made from them |

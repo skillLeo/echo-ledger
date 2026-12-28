@@ -477,6 +477,7 @@ fn finished_recording(root: &Path, name: &str) -> FinishedRecording {
     let started_at = Utc.with_ymd_and_hms(2026, 10, 25, 8, 0, 0).unwrap();
     FinishedRecording {
         capture_notes: Vec::new(),
+        joined: desktop_lib::audio::Joined::InTime,
         markers: vec![MarkerDto { at_ms: 5_000, tag: Some("Budget".into()), note: None }],
         pauses: vec![PauseDto { at_ms: 7_000, paused_ms: 3_000 }],
         info: RecordingInfo {

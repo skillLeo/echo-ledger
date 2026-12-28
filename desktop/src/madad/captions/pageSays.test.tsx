@@ -42,4 +42,13 @@ it.each(["split", "column"] as const)("knows which lines of a long call are draw
   // One that the page was told of and does not draw.
   say(3 * PAGE_LINES);
   expect(says()).toMatchObject({ told: 3 * PAGE_LINES + 1, missing: [3 * PAGE_LINES * 2000] });
+  // Once a second it looks, and three hours are 5,400 lines: when it searched all of them for each one, it held the page up by a
+  // second itself.
+  for (let n = 1; n <= 5_000; n++) times[`${n % 2 ? "me" : "them"}-before-${n}`] = [-n, -n];
+  const searches = vi.spyOn(Array.prototype, "includes");
+  const late = says();
+  const many = searches.mock.calls.length;
+  searches.mockRestore();
+  expect(late).toMatchObject({ told: 3 * PAGE_LINES + 5_001, missing: [3 * PAGE_LINES * 2000], twice: 0 });
+  expect(many).toBeLessThan(5_000);
 });

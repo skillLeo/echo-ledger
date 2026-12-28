@@ -152,6 +152,25 @@ describe("a place where the sound was missing", () => {
     expect(container.querySelector(".mdb-missing")!.getAttribute("dir")).toBe(lang === "en" ? "ltr" : "rtl");
   });
 
+  it.each<[WindowLang, string, string]>([
+    ["en", "The computer’s sound may be missing for up to 2 seconds", "The computer’s sound may be missing for up to 7 seconds"],
+    ["ar", "ربما غاب صوت الكمبيوتر. أقصى عدد للثواني: 2", "ربما غاب صوت الكمبيوتر. أقصى عدد للثواني: 7"],
+    ["ur", "شاید کمپیوٹر کی آواز 2 سیکنڈ تک غائب رہی", "شاید کمپیوٹر کی آواز 7 سیکنڈ تک غائب رہی"],
+  ])("says that it may be missing when nobody knows for sure how much, and never too short a length (%s)", (lang, two, seven) => {
+    expect([1.0, 1.4, 2.0, 6.1].map((seconds) => missingWords({ ...gap(0, seconds), maybe: true }, lang))).toEqual([two, two, two, seven]);
+    expect(missingWords(sample.data.missing[1] as MissingSound, lang), "the contract's own example").toBe(seven);
+    const { container } = open(["them-1"], [{ ...gap(3, 6.3), maybe: true }], { uiLang: lang });
+    expect(container.querySelector(".mdb-missing")!.textContent).toBe(seven);
+  });
+
+  it("gives its place to a longer one that says more about it, on the screen and for people who listen to it", () => {
+    const it = open(["them-1", "them-2"]);
+    it.missing([gap(9, 2)]);
+    it.missing([{ ...gap(6, 12), maybe: true }]);
+    expect(it.seen()).toEqual(["them-1", "them-2", "(12)"]);
+    expect(it.told()).toEqual(["The computer’s sound was missing for 2 seconds", "The computer’s sound may be missing for up to 12 seconds"]);
+  });
+
   it("has the digits our user picked", () => {
     expect([missingWords(gap(0, 12), "ar", true), missingWords(gap(0, 12), "ur", true), missingWords(gap(0, 12), "en", true)].map((text) => text.match(/[\d٠-٩۰-۹]+/)![0])).toEqual(["١٢", "۱۲", "12"]);
   });

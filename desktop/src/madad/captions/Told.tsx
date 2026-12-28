@@ -85,8 +85,9 @@ export function Told({ view }: { view: BoxView }) {
     if (!isKnown) return;
     const [call, before] = [store.callId(), told.current];
     const upTo = before?.call === call ? before!.upTo : -1;
-    const fresh = (missing ?? []).filter(({ start_ms }) => start_ms > upTo);
-    told.current = { call, upTo: Math.max(upTo, ...fresh.map(({ start_ms }) => start_ms)) };
+    // By its end: one that turns out to be longer takes the place of the one that was told.
+    const fresh = (missing ?? []).filter(({ end_ms }) => end_ms > upTo);
+    told.current = { call, upTo: Math.max(upTo, ...fresh.map(({ end_ms }) => end_ms)) };
     if (before) for (const one of fresh) add(log.current, Object.assign(document.createElement("p"), { ...langProps(now.current.uiLang), textContent: missingWords(one, now.current.uiLang) }));
   }, [store, isKnown, missing]);
   useEffect(() => followLines(store, ({ record }, isCorrected) => {

@@ -1720,12 +1720,13 @@ async fn recording_session(app: &AppHandle, attempt: &mut Attempt) -> AppResult<
     if !state.capture.is_recording() {
         let source = state.detect.meeting().map_or("other", |m| m.app.as_str());
         let captions_before = state.stream.captions_on();
-        crate::start_log::by(crate::start_log::StartedBy::LiveAssist, crate::actions::start_call_recording_with(app, source, false, true)).await?;
+        let is_ours = crate::start_log::by(crate::start_log::StartedBy::LiveAssist, crate::actions::start_call_recording_with(app, source, false, true)).await?;
         // The call is read only: the call window asks whether it is to be recorded, so nothing else is said here.
         if !state.capture.is_recording() && crate::read_only::app::is_on(app) {
             return Err(start_stopped());
         }
-        attempt.started_recording = state.capture.info().map(|i| i.client_ref);
+        // One that another start began meanwhile is never undone with this one.
+        attempt.started_recording = state.capture.info().filter(|_| is_ours).map(|i| i.client_ref);
         attempt.captions_turned_on |= !captions_before && state.stream.captions_on();
     }
     if !state.stream.captions_on() {

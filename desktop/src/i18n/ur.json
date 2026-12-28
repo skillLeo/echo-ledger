@@ -4354,5 +4354,14 @@
   "Not saved": "محفوظ نہیں کی گئی",
   "We don't save these answers. They stay here until you close the card.": "ہم یہ جواب محفوظ نہیں کرتے۔ یہ یہاں تب تک رہتے ہیں جب تک آپ کارڈ بند نہ کریں۔",
   "The picture goes through our server to the company that writes the answer, which deletes it within 30 days, or later if its safety check flags it. It's saved with your recording only if you press Keep.": "تصویر ہمارے سرور سے ہوتی ہوئی جواب لکھنے والی کمپنی کو جاتی ہے، جو اسے 30 دن کے اندر حذف کر دیتی ہے، یا بعد میں اگر اس کی حفاظتی جانچ اسے نشان زد کرے۔ آپ کی ریکارڈنگ کے ساتھ یہ صرف تب محفوظ ہوتی ہے جب آپ “رکھیں” دبائیں۔",
-  "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. The picture is saved only if you press Keep.": "اسسٹنٹ کو ایک ونڈو دیکھنے دیں (آپ کا کوڈ، یا وہ اسکرین جو کوئی شیئر کرے) تاکہ وہ اسے سمجھائے یا آپ کے لیے کوڈ لکھے۔ تصویر صرف تب محفوظ ہوتی ہے جب آپ “رکھیں” دبائیں۔"
+  "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. The picture is saved only if you press Keep.": "اسسٹنٹ کو ایک ونڈو دیکھنے دیں (آپ کا کوڈ، یا وہ اسکرین جو کوئی شیئر کرے) تاکہ وہ اسے سمجھائے یا آپ کے لیے کوڈ لکھے۔ تصویر صرف تب محفوظ ہوتی ہے جب آپ “رکھیں” دبائیں۔",
+  "Nothing is recorded: this computer did not open its sound. A question from it may be waiting, perhaps behind another window or for another app. Answer it, then start again.": "کچھ ریکارڈ نہیں ہو رہا: اس کمپیوٹر نے اپنی آواز نہیں کھولی۔ شاید اس کا کوئی سوال جواب کا انتظار کر رہا ہے، ہو سکتا ہے کسی دوسری ونڈو کے پیچھے یا کسی دوسری ایپ کے لیے۔ اس کا جواب دیں، پھر دوبارہ شروع کریں۔",
+  "The other side was recorded from :time on": "دوسری طرف :time سے ریکارڈ ہوئی",
+  "Before that this computer had not opened its sound, so only your voice was recorded.": "اس سے پہلے اس کمپیوٹر نے اپنی آواز نہیں کھولی تھی، اس لیے صرف آپ کی آواز ریکارڈ ہوئی۔",
+  "If a question of this computer stands on the screen, answer it before the next call.": "اگر اسکرین پر اس کمپیوٹر کا کوئی سوال ہو تو اگلی کال سے پہلے اس کا جواب دیں۔",
+  "This computer did not open its sound during the call.": "اس کمپیوٹر نے کال کے دوران اپنی آواز نہیں کھولی۔",
+  "Only your microphone is recorded. The other person is not recorded yet.": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے۔ دوسرا شخص ابھی ریکارڈ نہیں ہو رہا۔",
+  "Stopped before it began: nothing was recorded.": "شروع ہونے سے پہلے روک دیا گیا: کچھ ریکارڈ نہیں ہوا۔",
+  "The recording still waits for this computer. If a question stands on the screen, answer it: the recording then begins by itself.": "ریکارڈنگ ابھی اس کمپیوٹر کا انتظار کر رہی ہے۔ اگر اسکرین پر کوئی سوال ہے تو اس کا جواب دیں، پھر ریکارڈنگ خود شروع ہو جائے گی۔",
+  "Nothing is recorded now. The microphone is off for EchoLedger, and this computer has not opened its sound yet.": "ابھی کچھ ریکارڈ نہیں ہو رہا۔ EchoLedger کے لیے مائیکروفون بند ہے، اور اس کمپیوٹر نے ابھی اپنی آواز نہیں کھولی۔"
 }
