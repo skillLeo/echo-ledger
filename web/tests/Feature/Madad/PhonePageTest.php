@@ -1,0 +1,310 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\WorkspaceRole;
+use App\Models\ClientAgreementLink;
+use App\Models\ClientContact;
+use App\Models\ClientPageDraft;
+use App\Models\Device;
+use App\Models\User;
+use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Draft\OtherWords;
+use App\Services\Madad\Agreed\Draft\PageWriter;
+use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Checking\CheckPage;
+use App\Services\Madad\Reading\FactModel;
+use App\Services\Workspaces\Workspaces;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+
+require_once __DIR__.'/Support/check_world.php';
+require_once __DIR__.'/Support/answer_world.php';
+require_once __DIR__.'/Support/other_words.php';
+
+/*
+| "What now?", "Check", "Send" and the answer on the phone (docs/MADAD_API.md, AG-13): the same page and the same rules as in the
+| browser, with every sentence and every button ready to show. Invented people, prices and days only. Nothing is sent to anybody.
+*/
+
+beforeEach(function (): void {
+    madadOpen(base_path('routes/madad'));
+    madadFlag([InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_PAGE], true);
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    app()->instance(FactModel::class, new ReadCallJobModel);
+    app()->instance(PageWriter::class, new PretendPageWriter);
+    app()->instance(SecondReader::class, new PretendSecondReader);
+    app()->instance(OtherWords::class, new PretendOtherWords);
+    Queue::fake();
+    Mail::fake();
+    $this->travelTo('2027-01-05 10:00:00');
+});
+
+/** One request of the phone of the owner of [$w]. */
+function phoneAsks(array $w, string $method, string $rest, array $body = [], string $lang = 'en', array $abilities = Device::ABILITIES): TestResponse
+{
+    $device = Device::query()->withoutGlobalScopes()->where('user_id', $w['user']->id)->where('workspace_id', $w['client']->workspace_id)->first()
+        ?? Device::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id]);
+    app('auth')->forgetGuards();
+
+    return test()->withToken($device->createToken('app', $abilities, now()->addDay())->plainTextToken)->json($method, "/api/madad/{$rest}".(str_contains($rest, '?') ? '&' : '?').'lang='.$lang, $body);
+}
+
+function phoneNow(array $w, string $lang = 'en'): TestResponse
+{
+    return phoneAsks($w, 'GET', "calls/{$w['session']->id}/page", lang: $lang);
+}
+
+/** Presses the button [$text] of the one question that is open. */
+function phoneTap(array $w, string $text): TestResponse
+{
+    $question = phoneNow($w)->json('check.question');
+    $press = array_find($question['presses'], static fn (array $one): bool => $one['text'] === $text);
+    expect($press)->not->toBeNull('There is no button '.$text.' but '.implode(' | ', array_column($question['presses'], 'text')));
+
+    return phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/change", ['do' => $press['do'], 'id' => $press['id'], ...$press['with']]);
+}
+
+function phoneGoesOn(array $w): string
+{
+    return (string) phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/next", ['seen' => phoneNow($w)->json('check.seen')])->assertOk()->json('page');
+}
+
+// ---- From the end of a call to WhatsApp ---------------------------------------------------------------------------------------
+
+it('goes from the end of a call to WhatsApp', function (): void {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')]);
+    ClientContact::factory()->create(['client_id' => $w['client']->id, 'name' => 'James Miller', 'phone' => '+966 50 000 4711']);
+
+    $now = phoneNow($w)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    expect($now->json('state'))->toBe('ready')
+        ->and($now->json('asks'))->toBeTrue()
+        ->and($now->json('marked'))->toBe('confirm')
+        ->and($now->json('confirm_text'))->toContain('James Miller')
+        ->and($now->json('call.person'))->toBe('James Miller')
+        ->and($now->json('heard.0.name'))->toContain('Website')
+        ->and($now->json('heard.0.value'))->toContain('5,000 SAR')
+        ->and($now->json('check.question'))->toBeNull();
+
+    $page = phoneGoesOn($w);
+    $sent = phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp', 'press' => 'one'])->assertOk();
+    expect($sent->json('open'))->toStartWith('https://wa.me/966500004711?text=')
+        ->and($sent->json('text'))->toContain('/m/a/')
+        ->and($sent->json('text'))->not->toContain('5,000')
+        ->and(ClientAgreementLink::acrossPeople()->where('agreement_id', $page)->sole()->last4)->toBe('4711')
+        ->and(phoneNow($w)->json('state'))->toBe('sent')
+        ->and(phoneNow($w)->json('page'))->toBe($page)
+        ->and(phoneNow($w)->json('asks'))->toBeFalse();
+});
+
+it('asks for four digits when it knows no phone, and the lock can be off', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $page = phoneGoesOn($w);
+    $send = phoneAsks($w, 'GET', "pages/{$page}/send")->assertOk();
+    expect($send->json('state'))->toBe('send')->and($send->json('people.0.has_phone'))->toBeFalse();
+
+    phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp'])->assertStatus(422)->assertJson(['code' => 'last4_needed', 'field' => 'last4']);
+    expect(ClientAgreementLink::acrossPeople()->count())->toBe(0);
+    $sent = phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'link', 'locks' => false])->assertOk();
+    expect($sent->json('open'))->toBeNull()->and($sent->json('text'))->toContain($sent->json('address'));
+});
+
+it('sends the message in the language of the other person and says to the owner what it means', function (): void {
+    $w = checkWorld([checkLine('l1', ['label' => ['en' => 'Website', 'ar' => 'الموقع']])], row: ['languages' => 'en,ar']);
+    ClientContact::factory()->create(['client_id' => $w['client']->id, 'name' => 'James Miller', 'phone' => '+966500004711', 'language' => 'ar']);
+    $page = phoneGoesOn($w);
+    $send = phoneAsks($w, 'GET', "pages/{$page}/send")->assertOk();
+
+    expect($send->json('language'))->toBe('ar')->and($send->json('message'))->toContain('مكالمتنا')->and($send->json('means'))->toContain('summary of our call');
+});
+
+it('gives the page as a PDF', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $page = phoneGoesOn($w);
+    $file = phoneAsks($w, 'GET', "pages/{$page}/file/pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+
+    expect((string) $file->getContent())->toStartWith('%PDF');
+});
+
+// ---- What now? ----------------------------------------------------------------------------------------------------------------
+
+it('says what the call is best for before a page is made, without a model and without a cost', function (): void {
+    $w = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    $before = phoneNow($w)->assertOk();
+    expect($before->json('state'))->toBe('none')->and($before->json('asks'))->toBeFalse('nobody read the call yet');
+
+    phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/want")->assertOk()->assertJson(['state' => 'waiting']);
+    draftRun();
+    expect(phoneNow($w)->json('state'))->toBe('ready');
+
+    ClientPageDraft::query()->withoutGlobalScopes()->delete();
+    $read = phoneNow($w);
+    expect($read->json('state'))->toBe('none')->and($read->json('asks'))->toBeTrue()->and($read->json('marked'))->toBe('confirm')
+        ->and(ClientPageDraft::query()->withoutGlobalScopes()->count())->toBe(0);
+});
+
+it('marks nothing and asks about each line when only one side was recorded', function (): void {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')], ['now' => ['look', 'only one side was recorded']]);
+    $now = phoneNow($w)->assertOk();
+    $rows = array_merge(...array_column($now->json('check.groups'), 'rows'));
+
+    expect($now->json('marked'))->toBeNull()
+        ->and($now->json('note'))->toBe('Only one side was recorded. Please look at each line yourself.')
+        ->and($now->json('check.each'))->toBeTrue()
+        ->and(array_column($rows, 'ready'))->toBe([false, false])
+        ->and(array_column($rows, 'tick'))->each->toBeArray()
+        ->and($now->json('check.seen'))->toBeNull()
+        ->and($now->json('heard.0.value'))->toBe('', 'no sure number before the owner looked');
+
+    foreach ($rows as $row) {
+        $tick = array_find(array_merge(...array_column(phoneNow($w)->json('check.groups'), 'rows')), static fn (array $one): bool => $one['id'] === $row['id'])['tick'];
+        phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/change", ['do' => $tick['do'], 'id' => $tick['id'], ...$tick['with']])->assertOk();
+    }
+    expect(phoneNow($w)->json('check.seen'))->toMatch('/^[0-9a-f]{64}$/')->and(phoneNow($w)->json('check.question'))->toBeNull();
+});
+
+it('never asks to send something private', function (string $which, string $why): void {
+    $w = checkWorld([checkLine('l1')], ['now' => [$which, $why]]);
+    expect(phoneNow($w)->json('asks'))->toBeFalse()->and(phoneNow($w)->json('marked'))->toBe('keep');
+})->with([['keep', 'private call'], ['keep', 'private subject']]);
+
+it('lets the owner say which voice is theirs', function (): void {
+    $w = checkWorld([], row: ['state' => 'waiting', 'reason' => 'who', 'body' => null]);
+    expect(phoneNow($w)->json('state'))->toBe('who')->and(phoneNow($w)->json('voices'))->toBeArray();
+});
+
+// ---- Check --------------------------------------------------------------------------------------------------------------------
+
+it('asks one question at a time, with an answer on every button', function (): void {
+    $w = checkWorld([
+        checkLine('l1', ['asks' => ['ask which money was meant'], 'options' => [['money' => 500000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'AED']]]),
+        checkTask('l2', ['asks' => ['ask who does it']]),
+    ]);
+    $first = phoneNow($w)->json('check.question');
+    expect([$first['n'], $first['of']])->toBe([1, 2])->and($first['title'])->toBe('Which money did you mean?')
+        ->and(array_column($first['presses'], 'text'))->toBe(['5,000 SAR', '5,000 AED', 'Leave it out'])
+        ->and($first['edit'])->toBeTrue();
+
+    phoneTap($w, '5,000 AED')->assertOk();
+    $second = phoneNow($w)->json('check.question');
+    expect([$second['n'], $second['of']])->toBe([2, 2])->and(array_column($second['presses'], 'text'))->toBe(['Me', 'James Miller', 'Leave it out']);
+    phoneTap($w, 'James Miller')->assertOk()->assertJsonPath('check.question', null);
+    expect(array_column(checkDid($w)['lines'], 'who'))->toBe(['them']);
+});
+
+it('changes the words, the amount and the name, and says what is wrong in the language of the app', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $change = fn (array $with, string $lang = 'en'): TestResponse => phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/change", $with, $lang);
+    $row = phoneNow($w)->json('check.groups.0.rows.0');
+    expect($row['edit']['money'])->toBe('5,000')->and($row['edit']['unit'])->toBe('SAR')->and($row['edit']['label'])->toBe(['en' => 'Website']);
+
+    $change(['do' => 'edit', 'id' => 'l1', 'label' => ['en' => 'Website'], 'money' => 'many', 'unit' => 'SAR', 'why' => 'said'], 'ur')
+        ->assertStatus(422)->assertJson(['code' => 'bad_amount', 'field' => 'money'])->assertJsonPath('message', fn (string $says): bool => preg_match('/\p{Arabic}/u', $says) === 1);
+    $change(['do' => 'edit', 'id' => 'l1', 'label' => ['en' => 'Website'], 'money' => '4,500', 'unit' => 'SAR', 'why' => 'said'])->assertOk()
+        ->assertJsonPath('check.groups.0.rows.0.edit.money', '4,500');
+    $change(['do' => 'person', 'name' => 'James Carter'])->assertOk()->assertJsonPath('check.them', 'James Carter');
+});
+
+it('goes on only with the page that was on the screen', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/next", ['seen' => str_repeat('0', 64)])->assertStatus(422)->assertJson(['code' => 'changed']);
+    expect(checkPages())->toBe(0);
+});
+
+// ---- The answer ---------------------------------------------------------------------------------------------------------------
+
+/** James asks for another price of the website: 4,500 instead of 5,000. */
+function phoneAnswered(): array
+{
+    test()->travelTo('2027-01-05 08:16:00');
+    $w = pageWorld();
+    answerAsks(pageLink($w), pageBody(), ['picks' => [], 'name' => 'James Carter', 'changes' => [['id' => 'c1', 'line' => pageBody()['points'][0]['id'], 'kind' => 'change', 'value' => ['money' => 450000, 'unit' => 'SAR'], 'why' => 'want']]])->assertOk();
+
+    return $w;
+}
+
+it('shows one change, red and green, and accepts it with one press', function (): void {
+    $w = phoneAnswered();
+    $answer = phoneAsks($w, 'GET', "pages/{$w['page']}/answer")->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    $change = $answer->json('changes.0');
+    expect($answer->json('screen'))->toBe('changes')->and($answer->json('title'))->toContain('1 change')
+        ->and($change['old'])->toContain('5,000 SAR')->and($change['new'])->toContain('4,500 SAR')
+        ->and(array_column($change['ways'], 'do'))->toBe(['accept', 'keep', 'offer'])
+        ->and($answer->json('at_once'))->toBeTrue();
+
+    $after = phoneAsks($w, 'POST', "pages/{$w['page']}/answer", ['do' => 'reply', 'a' => [$change['id'] => 'accept'], 'seen' => $answer->json('seen'), 'version' => $answer->json('version')])->assertOk();
+    expect($after->json('screen'))->toBe('agreed')->and($w['door']->page($w['page'])->state()->isAgreed())->toBeTrue();
+});
+
+it('writes the fair answer before it goes, and sends what the owner read', function (): void {
+    $w = phoneAnswered();
+    $answer = phoneAsks($w, 'GET', "pages/{$w['page']}/answer")->json();
+    $id = $answer['changes'][0]['id'];
+    $with = ['a' => [$id => 'offer'], 'o' => [$id => ['money' => '4,800']], 'seen' => $answer['seen'], 'version' => $answer['version']];
+
+    $look = phoneAsks($w, 'POST', "pages/{$w['page']}/answer", ['do' => 'look', ...$with])->assertOk();
+    expect($look->json('note'))->toContain('4,800 SAR')->and($w['door']->page($w['page'])->version())->toBe(1, 'a look sends nothing');
+
+    $after = phoneAsks($w, 'POST', "pages/{$w['page']}/answer", ['do' => 'reply', 'note' => $look->json('note'), ...$with])->assertOk();
+    expect($after->json('screen'))->toBe('waiting')->and($w['door']->page($w['page'])->version())->toBe(2);
+    // The same press once more is no second version.
+    phoneAsks($w, 'POST', "pages/{$w['page']}/answer", ['do' => 'reply', 'note' => $look->json('note'), ...$with])->assertOk()->assertJson(['screen' => 'waiting']);
+    expect($w['door']->page($w['page'])->version())->toBe(2);
+});
+
+it('says what is not clear, and sends nothing', function (): void {
+    $w = phoneAnswered();
+    $answer = phoneAsks($w, 'GET', "pages/{$w['page']}/answer")->json();
+    $id = $answer['changes'][0]['id'];
+    phoneAsks($w, 'POST', "pages/{$w['page']}/answer", ['do' => 'reply', 'a' => [$id => 'offer'], 'o' => [$id => ['money' => 'x']], 'seen' => $answer['seen'], 'version' => $answer['version']])
+        ->assertStatus(422)->assertJson(['code' => 'bad_amount', 'change' => $id]);
+    phoneAsks($w, 'POST', "pages/{$w['page']}/answer", ['do' => 'reply', 'a' => [$id => 'accept'], 'seen' => 'other', 'version' => $answer['version']])->assertStatus(409)->assertJson(['code' => 'changed']);
+    expect($w['door']->page($w['page'])->version())->toBe(1);
+});
+
+it('shows a no with its reason, and the page can be closed', function (): void {
+    $w = pageWorld();
+    pagePress(pageLink($w), ['answer' => 'no', 'reason' => 'more time']);
+    $answer = phoneAsks($w, 'GET', "pages/{$w['page']}/answer")->assertOk();
+    expect($answer->json('screen'))->toBe('no')->and($answer->json('title'))->toContain('needs more time');
+    phoneAsks($w, 'POST', "pages/{$w['page']}/answer", ['do' => 'close', 'seen' => $answer->json('seen'), 'version' => $answer->json('version')])->assertOk()->assertJson(['screen' => 'ended']);
+});
+
+// ---- For nobody else ----------------------------------------------------------------------------------------------------------
+
+it('is there only for the person whose call and page it is', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $page = phoneGoesOn($w);
+    $other = User::factory()->create();
+    app(Workspaces::class)->addMember($w['client']->workspace, $other, WorkspaceRole::Admin);
+    $theirs = [...$w, 'user' => $other];
+
+    foreach ([['GET', "calls/{$w['session']->id}/page"], ['POST', "calls/{$w['session']->id}/page/want"], ['GET', "pages/{$page}/send"], ['POST', "pages/{$page}/send"], ['GET', "pages/{$page}/answer"], ['GET', "pages/{$page}/file/pdf"]] as [$method, $where]) {
+        phoneAsks($theirs, $method, $where)->assertNotFound();
+    }
+    phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/want", abilities: ['library:read'])->assertForbidden();
+});
+
+it('looks without changing anything', function (): void {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask who does it']])]);
+    $written = [];
+    DB::listen(function ($query) use (&$written): void {
+        preg_match('/^\s*(insert|update|delete)\b(?!.*(personal_access_tokens|devices|cache))/i', $query->sql) === 1 ? $written[] = $query->sql : null;
+    });
+    foreach (CheckPage::ORDER === [] ? [] : ['en', 'ar', 'ur'] as $lang) {
+        phoneNow($w, $lang)->assertOk();
+    }
+    expect($written)->toBe([]);
+});
+
+it('tells the other person no secret of the owner in what goes out', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $page = phoneGoesOn($w);
+    $sent = phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp', 'locks' => false])->assertOk();
+    foreach (CHECK_SECRETS as $secret) {
+        expect((string) $sent->getContent())->not->toContain($secret);
+    }
+});
