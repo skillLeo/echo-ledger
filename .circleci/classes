@@ -1,0 +1,12 @@
+com.echoledger.mobile.ui.v2.ScreenHelp*
+com.echoledger.mobile.ui.v2.ScreenAnswersTest
+com.echoledger.mobile.ui.v2.V2WordsTest
+com.echoledger.mobile.ui.v2.TrashWordsTest
+com.echoledger.mobile.ui.v2.ResourceNameScanTest
+com.echoledger.mobile.ui.v2.WorkspaceParityTest
+com.echoledger.mobile.ui.v2.assistant.AssistantWordsTest
+com.echoledger.mobile.CopyRulesTest
+com.echoledger.mobile.PlaceNamesTest
+com.echoledger.mobile.core.PrivacyClaimsTest
+com.echoledger.mobile.core.VendorNamesTest
+com.echoledger.mobile.assist.*
