@@ -319,6 +319,15 @@ it('leaves out the next call also when the session of an app that went silent is
         ->and($ai->inputs[0]['transcript'])->toHaveCount(90);
 });
 
+it('uses every line when an older recording is sent as the call begins and one side opens late', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, -600, 5)->forceFill(['ended_at' => ownAt(-30)])->saveQuietly();
+    ownLines($session, 'OWN', 0, [[0, 3, 3], [6, 8, 2], [10, 13, 2], [2, 5, 10], [8, 9, 7], ...ownTalk(23, 503)]);
+
+    expect(ownEnd($this->api(Fx::token($device)), $session, 510)['transcript'])->toHaveCount(5 + 48);
+});
+
 it('keeps the report made before when a last line came after it and nothing of another call is there', function () {
     config(['assist.report.max_runs' => 0]);
     $device = assistPerson('pro');
@@ -429,6 +438,14 @@ describe('uses every line of its own call', function () {
             ownLines($s, 'OWN', 0, ownTalk(0, 60));
             ownLines($s, 'OWN', 300, ownTalk(60, 200));
         }, 510, 20],
+        'an older recording that was sent meanwhile, over a second after this one began' => [function (AssistSession $s, Device $device): void {
+            ownRecording($device, -600, 25)->forceFill(['ended_at' => ownAt(1)])->saveQuietly();
+            ownLines($s, 'OWN', 0, ownTalk(0, 500));
+        }, 510, 50],
+        'an older recording that was sent meanwhile, and one side\'s first words came some seconds late' => [function (AssistSession $s, Device $device): void {
+            ownRecording($device, -600, 25)->forceFill(['ended_at' => ownAt(-30)])->saveQuietly();
+            ownLines($s, 'OWN', 0, [[0, 3, 2], [7, 8, 2], [1, 2, 12], ...ownTalk(10, 500)]);
+        }, 510, 52],
         'a late first line, and an older recording that was sent after the call' => [function (AssistSession $s, Device $device): void {
             ownLines($s, 'OWN', 0, [[0, 12, 1], [13, 20, 1], [1, 4, 18], [21, 30, 1]]);
             $s->forceFill(['summary_at' => ownAt(25), 'facts_at' => ownAt(25)])->save();

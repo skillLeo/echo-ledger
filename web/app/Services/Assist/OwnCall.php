@@ -34,8 +34,8 @@ final class OwnCall
     /** A line may be this late, and its clock is still told from the next recording's. */
     private const LATE_SECONDS = 30;
 
-    /** Lines of one call cross by seconds: both sides speak at once, and the app sends its lines every 5 seconds. */
-    private const CROSSING_MS = 5_000;
+    /** Lines of one call cross by some seconds: both sides speak at once, and one side's captions can open later. */
+    private const CROSSING_MS = 20_000;
 
     /** So far back goes no line of a call but one that came very late. */
     private const FAR_BACK_MS = 60_000;
@@ -133,14 +133,14 @@ final class OwnCall
         $first = min($heard, $recording?->created_at?->getTimestamp() ?? $heard);
         $start = $recording?->started_at->getTimestamp();
         $later = self::later($session, $first);
-        // One that was over before its own began on the computer's clock: an older recording that was sent late, or the next
-        // call after that clock was set back. Then the lines tell.
-        $next = $later->reject(fn (CaptureSession $r): bool => $r->ended_at !== null && $r->ended_at->getTimestamp() <= ($start ?? $heard));
+        // One that is over and began before its own on the computer's clock: an older recording that was sent late, or the next
+        // call after that clock was set back. Then the lines that came since tell.
+        $next = $later->reject(fn (CaptureSession $r): bool => $r->ended_at !== null && $r->started_at->getTimestamp() < ($start ?? $heard));
         $lastCame = (int) $times->max(fn (array $time): int => $time[0]);
-        $isUnsure = $later->diffKeys($next)->contains(fn (CaptureSession $r): bool => $r->created_at->getTimestamp() <= $lastCame);
+        $unsure = $later->diffKeys($next)->map(fn (CaptureSession $r): int => $r->created_at->getTimestamp())->filter(fn (int $at): bool => $at <= $lastCame)->min();
         $since = null;
-        if ($next->isEmpty() || $isUnsure) {
-            [$all, $since] = self::splitByTheClockAlone($all, $times, $first, $isUnsure ? self::CROSSING_MS : self::FAR_BACK_MS);
+        if ($next->isEmpty() || $unsure !== null) {
+            [$all, $since] = self::splitByTheClockAlone($all, $times, $first, $unsure === null ? self::FAR_BACK_MS : self::CROSSING_MS, $unsure ?? 0);
         }
         if ($next->isEmpty()) {
             return [$all, $since];
@@ -166,19 +166,22 @@ final class OwnCall
     /**
      * No next recording is known for sure. It may have been deleted for good since: then a line that goes back by $farBack or
      * more, on a clock that began after the last line before it, is of that one, and so is all that follows on such a clock.
+     * What came before $from (Unix seconds) is its own in any case.
      *
      * @param  Collection<int, AssistTurn>  $all
      * @param  Collection<int, array{0: int, 1: int, 2: int}>  $times
      * @return array{0: Collection<int, AssistTurn>, 1: int|null}
      */
-    private static function splitByTheClockAlone(Collection $all, Collection $times, int $first, int $farBack): array
+    private static function splitByTheClockAlone(Collection $all, Collection $times, int $first, int $farBack, int $from): array
     {
         $since = null;
         $latestStart = $lastEnd = 0;
-        $own = $all->filter(function (AssistTurn $turn, int $i) use ($times, $farBack, &$first, &$since, &$latestStart, &$lastEnd): bool {
-            $began = $times[$i][1];
-            $goesBack = $turn->end_ms + $farBack <= $latestStart && $began >= $first + intdiv($lastEnd, 1000) - self::SLACK_SECONDS;
-            if ($since === null ? $goesBack : $began >= $since - self::SLACK_SECONDS) {
+        $own = $all->filter(function (AssistTurn $turn, int $i) use ($times, $farBack, $from, &$first, &$since, &$latestStart, &$lastEnd): bool {
+            [$came, $began] = $times[$i];
+            // No clock of a next call began before the last own line was said; the first of its lines may have been a slow one.
+            $earliest = $first + intdiv($lastEnd, 1000) - self::SLACK_SECONDS;
+            $isNew = $since === null ? $came >= $from && $turn->end_ms + $farBack <= $latestStart : $began >= $since - self::SLACK_SECONDS;
+            if ($isNew && $began >= $earliest) {
                 $since = min($since ?? $began, $began);
 
                 return false;
