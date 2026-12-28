@@ -793,7 +793,7 @@ describe("a test that never ends gives its machine back after minutes and is nam
     expect(names.indexOf("Compile its tests")).toBe(names.findIndex((name) => name.startsWith("Its tests")) - 1);
     // Two passes, each with its limit; the second runs and is counted also when the first is red or was cut.
     const passes = steps(read("workflows/desktop-tests.yml")).filter((one) => one.name.startsWith("Its tests"));
-    expect(passes.map((one) => minutes(one.text))).toEqual([15, 15]);
+    expect(passes.map((one) => minutes(one.text))).toEqual([20, 10]);
     expect(passes[0].text).toContain('run: cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"');
     expect(passes[0].text).toContain("\n        id: core-tests\n");
     expect(passes[1].guard).toBe("${{ !cancelled() && steps.core-tests.outcome != 'skipped' }}");
