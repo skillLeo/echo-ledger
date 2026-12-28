@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\ClientKeyterm;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Stt\LanguageChoice;
 use Illuminate\Http\Client\ConnectionException;
@@ -356,21 +357,25 @@ describe('limits', function () {
     it('allows thirty requests a minute per device and then answers 429', function () {
         $this->freezeTime();
         manyOpenGrants();
-        foreach (range(1, 30) as $_) {
-            $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId])->assertOk();
+        foreach (range(1, 30) as $n) {
+            // Past the device's own share the start waits its turn (StreamingStartsTest); the request counts all the same.
+            $answer = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']]);
+            $n <= StreamingStarts::SHARE_MAX ? $answer->assertOk() : $answer->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
         }
 
         $blocked = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId]);
 
-        $blocked->assertStatus(429);
+        $blocked->assertStatus(429)->assertJsonPath('code', 'rate_limited');
         expect((int) $blocked->headers->get('Retry-After'))->toBeGreaterThan(0);
     });
 
     it('does not let one device\'s requests use up another\'s budget', function () {
         $this->freezeTime();
         manyOpenGrants();
-        foreach (range(1, 30) as $_) {
-            $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId])->assertOk();
+        foreach (range(1, 30) as $n) {
+            // Past the device's own share the start waits its turn (StreamingStartsTest); the request counts all the same.
+            $answer = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']]);
+            $n <= StreamingStarts::SHARE_MAX ? $answer->assertOk() : $answer->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
         }
         [, $other] = $this->enroll();
 
