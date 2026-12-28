@@ -18,8 +18,8 @@ export interface HeardAt {
   /** What the call calls it: "Website · You said". Only for a point of the deal; else the words of the line stand there. */
   about?: string;
   quote?: { text: string; lang: string };
-  /** A price of the deal. */
-  isPrice?: true;
+  /** A price that both said yes to, and nobody has said another one since. */
+  isAgreedPrice?: true;
   /** Where it can be heard, always in this call. */
   proof: Extract<Proof, { kind: "this_call" }>;
 }
@@ -79,25 +79,21 @@ export function pointsIn(call: CallView, lang: WindowLang, name?: string): Heard
     return ([["offer", item.offer, parts[parts.length - 1]], ["deal", item.deal, parts[0]]] as const).flatMap(([is, given, part]): HeardAt[] => {
       const proof = given?.proof.find((one) => one.kind === "this_call");
       if (!given || !proof || !part?.value) return [];
-      return [{ id: `${item.id} ${is}`, values: [part.value], side: proof.said_by, about: `${topic} · ${part.state}`, proof, ...(given.value.kind === "amount" && { isPrice: true as const }) }];
+      return [{ id: `${item.id} ${is}`, values: [part.value], side: proof.said_by, about: `${topic} · ${part.state}`, proof, ...(is === "deal" && !item.offer && given.value.kind === "amount" && { isAgreedPrice: true as const }) }];
     });
   });
 }
 
-/** The price for the small picture of the page: of the deal, else the newest clear one. */
-export function priceIn(call: CallView, lines: readonly FinishedLine[], lang: WindowLang): string | undefined {
-  const deal = pointsIn(call, lang).find(({ isPrice }) => isPrice);
-  if (deal) return deal.values[0];
-  for (const line of [...lines].reverse()) if (isAllClear(line)) for (const fact of line.facts) if (fact.kind === "amount") { const text = textOf(fact, lang); if (text) return text; }
-  return undefined;
-}
+/** The price for the small picture of the page, where "Yes, this is right" stands beside it: only one that both said yes to in this call. A price
+ *  that was only heard may have been refused in the same breath, so then the picture has none. */
+export const priceIn = (call: CallView, lang: WindowLang) => pointsIn(call, lang).find(({ isAgreedPrice }) => isAgreedPrice)?.values[0];
 
 /** The same call for the rules of the best way (best.ts). */
 export function saidIn(lines: readonly FinishedLine[], { task, country }: { task: boolean; country?: string }): CallSaid {
   let price: CallSaid["price"] = null;
   let date = false;
   const spoken = lines.map((line): Spoken => {
-    for (const fact of line.facts) {
+    for (const fact of isAllClear(line) ? line.facts : []) {
       if (!isSure(fact)) continue;
       if (fact.kind === "amount" && typeof fact.value === "number" && fact.value > (price?.value ?? 0)) price = { value: fact.value, unit: fact.unit };
       if (DAY.has(fact.kind)) date = true;

@@ -31,7 +31,6 @@ describe("what was heard clearly in the call", () => {
     const [price, not] = [fact({}), fact({ kind: "not", value: "not", unit: undefined, state: "unsure" }, 2)];
     const said = line("them", "I will not pay 5,000 before the 15th", [not, price, fact({ kind: "date", value: { day: 15 }, unit: undefined, state: "ask" }, 3)]);
     expect(texts([said])).toEqual([]);
-    expect(priceIn({}, finished([said]), "en")).toBeUndefined();
     expect(texts([line("them", "Omar pays 5,000 tomorrow", [price, fact({ kind: "day", value: "tomorrow", unit: undefined, two_meanings: ["yesterday", "tomorrow"] }, 2)])])).toEqual([]);
     // The same sentence once everything in it is clear.
     expect(texts([line("them", "I will not pay 5,000", [{ ...not, state: "clear" } as Fact, price])])).toEqual(["5,000 SAR"]);
@@ -54,8 +53,6 @@ describe("what was heard clearly in the call", () => {
     const state = { file_id: "p_james" } as CallView["state"];
     const call = (file_id: string | undefined, is: "draft" | "none" = "draft"): CallView => ({ state, agreed: { state: is, file_id, items: [{ ...item, offer: { ...item.offer, proof: [proof] } }] } });
     expect(pointsIn(call("p_james"), "en", "James")).toMatchObject([{ about: expect.stringMatching(/^Website · .*James.* said$/), values: ["5,000 SAR"], proof }]);
-    // The small picture of the page has the price of the deal.
-    expect(priceIn(call("p_james"), finished([line("me", "4,000?", [fact({ value: 4000 })])]), "en")).toBe("5,000 SAR");
     expect(pointsIn(call("p_sana"), "en", "James")).toEqual([]);
     expect(pointsIn(call("p_james", "none"), "en", "James")).toEqual([]);
   });
@@ -66,29 +63,29 @@ describe("what was heard clearly in the call", () => {
     const before = { kind: "call", recording_id: "r1", at: "2026-12-01T10:00:00+03:00", playable: true, start_ms: 1, end_ms: 2, said_by: "them", quote: "Fine", quote_lang: "en" } as const;
     type Item = NonNullable<CallView["agreed"]>["items"][number];
     const call = (item: Pick<Item, "deal" | "offer">): CallView => ({ agreed: { state: "draft", items: [{ id: "ag-1", version: 1, topic: { id: "t-1", names: { en: "Website", ar: "x", ur: "x" } }, ...item }] } });
-    const lines = finished([line("me", "900 for the logo", [fact({ value: 900 })])]);
     const shown = (of: CallView) => pointsIn(of, "en", "James").flatMap(({ values }) => values);
 
     const old = call({ deal: { value: sar(5000), proof: [before] } });
     expect(shown(old)).toEqual([]);
-    expect(priceIn(old, lines, "en")).toBe("900 SAR");
     const reopened = call({ deal: { value: sar(5000), proof: [before] }, offer: { value: sar(4000), by: "them", state: "proposed", proof: [now(9000)] } });
     expect(shown(reopened)).toEqual(["4,000 SAR"]);
-    expect(priceIn(reopened, lines, "en")).toBe("4,000 SAR");
     const both = call({ deal: { value: sar(5000), proof: [before, now(3000)] }, offer: { value: sar(4000), by: "them", state: "proposed", proof: [now(9000)] } });
     expect(pointsIn(both, "en", "James").map(({ values, proof }) => [...values, proof?.start_ms])).toEqual([["4,000 SAR", 9000], ["5,000 SAR", 3000]]);
-    expect(priceIn(both, lines, "en")).toBe("4,000 SAR");
-  });
-
-  it("takes only a clear price for the small picture of the page", () => {
-    expect(priceIn({}, finished([line("me", "5,000", [fact({})]), line("them", "4,000?", [fact({ value: 4000, state: "ask" })])]), "en")).toBe("5,000 SAR");
-    expect(priceIn({}, finished([line("me", "on Thursday", [fact({ kind: "weekday", value: "thursday", unit: undefined })])]), "en")).toBeUndefined();
+    // "Yes, this is right" stands beside the price in the small picture of the page: so only a price that both said yes to in this call.
+    expect([old, reopened, both, {}].map((of) => priceIn(of, "en"))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(priceIn(call({ deal: { value: sar(5000), proof: [before, now(3000)] } }), "en")).toBe("5,000 SAR");
+    expect(priceIn(call({ deal: { value: { kind: "percent", value: 50 }, proof: [now(3000)] } }), "en")).toBeUndefined();
   });
 
   it("gives the rules only what is clear, so an unsure price asks no question", () => {
     const both = [line("me", "hello"), line("them", "maybe 15 or 50", [fact({ state: "ask" })])];
     expect(whatNow(saidIn(finished(both), { task: false })).best).toBe("none");
     expect(whatNow(saidIn(finished([...both, line("them", "5,000", [fact({})])]), { task: false }))).toEqual({ best: "confirm", why: "price" });
+    // An unsure "not" turns the price of its sentence round, and the day too: nothing of it counts.
+    const open = fact({ kind: "not", value: "not", unit: undefined, state: "unsure" }, 2);
+    const big = line("them", "I will not pay 500,000 on Thursday", [fact({ value: 500_000 }), open, fact({ kind: "weekday", value: "thursday", unit: undefined }, 3)]);
+    expect(saidIn(finished([line("me", "hello"), big]), { task: false })).toMatchObject({ price: null, date: false });
+    expect(whatNow(saidIn(finished([line("me", "hello"), big]), { task: false })).best).toBe("none");
     const not = [line("me", "5,000", [fact({})]), line("them", "we need no contract", [fact({ kind: "not", value: "not" }, 2)])];
     expect(whatNow(saidIn(finished(not), { task: false })).best).toBe("confirm");
   });

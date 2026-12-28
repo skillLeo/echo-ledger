@@ -30,7 +30,7 @@ export interface QuestionProps {
   name: string;
   best: Best;
   why: Why;
-  /** The newest clear price, for the small picture of what the other side gets. */
+  /** The price of the deal, for the small picture of what the other side gets. */
   sample?: string;
   /** The server has read the whole call. */
   isRead: boolean;

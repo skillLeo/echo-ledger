@@ -147,7 +147,7 @@ export function NowOf({ lang, call, them, over, keepsNothing, after, choices, on
         <div className="mdn" data-asks={asks || undefined}>
           <div className="mdn-main">
             {asks && now ? (
-              <Question lang={lang} name={name} best={now.best} why={now.why} sample={priceIn(call, lines, lang)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
+              <Question lang={lang} name={name} best={now.best} why={now.why} sample={priceIn(call, lang)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
                 said={is === "open" ? { text: say("opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
                 onOpen={open} onKeep={() => { keptFor = of; setKept(of); }} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
             ) : today}
