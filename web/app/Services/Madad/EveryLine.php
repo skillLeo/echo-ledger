@@ -9,8 +9,8 @@ namespace App\Services\Madad;
  * only for a doubtful one. One setting says it (MADAD_TRANSLATES, config madad.MX-59), and nothing of it is there without it:
  * no row on Engines for calls, no right in a ticket, no question the relay may ask.
  *
- * A named model is asked only while its row in Engines is open like any other: our page names the company, its key is there, an
- * admin switched it on. When it is late or down, the translation of the engine that hears stays. The setting may name a second model
+ * A person has it only with a switch of its own (`md_every_line`). And a named model is asked only while its row in Engines is open
+ * like any other: our page names the company, its key is there, an admin switched it on. When it is late or down, the translation of the engine that hears stays. The setting may name a second model
  * behind a comma: both get each line at the same moment, and the second one stands in where the first is late, down or not right.
  *
  * A direction may have its own, behind a semicolon: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6`. Every other one has the models
@@ -150,7 +150,8 @@ final class EveryLine
     }
 
     /**
-     * The wait for a line, and the most of one call. A line goes to [$models] models at the most, each is a question, and one purse pays all.
+     * The wait for a line, and the most of one call. A line goes to [$models] models at the most, each is a question, and one purse pays all:
+     * the larger of the two, for the ticket says which one a call has (Spending::ofTranslator).
      *
      * @return array{timeout_ms: mixed, most_asks: mixed, most_cents: mixed}
      */
@@ -162,6 +163,6 @@ final class EveryLine
         // No kind may ask more than MAX_ASKS, and three hours of talk are 2,250 lines: two models have enough with that.
         $asks = is_int($asks) && $models > 1 ? max($asks, min($asks * $models, AiSteps::MAX_ASKS)) : $asks;
 
-        return ['timeout_ms' => $all['timeout_ms'] ?? null, 'most_asks' => $asks, 'most_cents' => $all['most_cents'] ?? null];
+        return ['timeout_ms' => $all['timeout_ms'] ?? null, 'most_asks' => $asks, 'most_cents' => Spending::translatorMost()['ar_ur']];
     }
 }

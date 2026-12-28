@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 
 use super::{Keeper, Phase};
-use crate::input::{By, CanLook, CanWrite, Command, HasPack, Reason, Relay};
+use crate::input::{By, CanLook, CanWrite, Command, HasPack, Reason, Relay, TranslatorIs, TranslatorState};
 use crate::json;
 use crate::output::Job;
 use crate::record::{CallState, Captions, Checks, ChecksWhy, Level, Looks, Moment, Pack, PackState, Sentences, SentencesWhy};
@@ -53,6 +53,8 @@ impl Keeper {
             // For the whole call: a relay that comes back, or a later word of it, gives nobody new ones.
             (next.sentences, next.sentences_why) = (self.state.sentences, self.state.sentences_why);
         }
+        // For the whole call, and where it stood first: our user is told once.
+        next.translator_used_up_ms = self.state.translator_used_up_ms.or(next.translator_used_up_ms);
         if !has_wall {
             next.wall = self.wall();
         }
@@ -181,6 +183,13 @@ impl Keeper {
     pub(super) fn looks(&mut self, said: CanLook) {
         let looks = if said.state == Looks::Off { Some(Looks::Off) } else { self.state.looks.map(|_| Looks::On) };
         self.go_on(CallState { looks, ..self.state.clone() }, false);
+    }
+
+    /// The first translator has no money any more, and the one that stands in for it goes on alone.
+    pub(super) fn translator(&mut self, said: TranslatorIs) {
+        if said.state == TranslatorState::UsedUp {
+            self.go_on(CallState { translator_used_up_ms: Some(self.at_ms), ..self.state.clone() }, false);
+        }
     }
 
     /// What the checks have of the person's file.

@@ -106,8 +106,9 @@ return [
             'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'translate' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
-            // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one.
-            'every_line' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['openai', 'anthropic'], 'kinds' => ['model']],
+            // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one, and
+            // only for the people of its own switch, which is off for everybody by itself.
+            'every_line' => ['flag' => 'md_every_line', 'feature' => 'call_translate', 'engines' => ['openai', 'anthropic'], 'kinds' => ['model']],
         ],
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, a switch in
         // our account is not set, or the account has no room for customers (Groq). Take one out only when all of that is done.
@@ -300,9 +301,10 @@ return [
         // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. Or both, with a comma: `claude-sonnet-5-6,gpt-6-luna`. Then
         // both get each line at the same moment, and the second one stands in where the first is late, down or not right.
         // A direction may have its own: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6` is Sonnet for every line from Arabic and from
-        // Urdu into Arabic, and Luna for all others. A model of a third company also needs a way in the relay
-        // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
-        // trial: not for customers before the owner says yes and our privacy page names the company.
+        // Urdu into Arabic, and Luna for all others. Only who is named for a direction steps in there: with
+        // `gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-luna` Luna does so for Sonnet. A model of a third company also needs a way in the relay
+        // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. A person has it only with
+        // the switch `md_every_line`: not for customers before the owner says yes and our privacy page names the company.
         'translates' => env('MADAD_TRANSLATES', 'soniox'),
         // Models that nothing else in a call asks. Read on 2026-12-27: it keeps what it got for up to 30 days and does not train
         // on it (https://developers.openai.com/api/docs/guides/your-data).
@@ -315,10 +317,14 @@ return [
         // Of the two at once at least one is there within 2500 for nearly every line. What comes later, until 6 s, takes the place of a
         // line with a mark; and the first model takes its line back from the one that stood in for it.
         // The most questions are for each model that is named. And the most US cents of one call, for both together. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12.
-        // One of claude-sonnet-5-6 costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half
-        // of what a call may cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a
-        // line keeps the translation of the engine that hears.
-        'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000, 'most_cents' => (int) env('MADAD_TRANSLATES_CENTS', 20),
+        // One of claude-sonnet-5-6 costs 0.15, and an hour of it takes 110.
+        // So the translator has money of its own beside that of the call (MA-04d.ticket_cents), as the owner decided on 28 December
+        // 2026: `purse_cents` for a call, and `purse_cents_ar_ur` for one between Arabic and Urdu, where that model has both
+        // sides. The relay hears which languages it is. The person's month holds for both (Spending). When it is used up, the second model
+        // goes on alone, and the window says so once. After that too a line keeps the translation of the engine that hears.
+        'purse_cents' => (int) env('MADAD_TRANSLATES_CENTS', 60),
+        'purse_cents_ar_ur' => (int) env('MADAD_TRANSLATES_CENTS_AR_UR', 120),
+        'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000,
         // A file with another question for the first model than the relay's own one, to try a text without building anything. Its shape
         // is that of services/madad-translate/data/every_line_question.json (or …_long.json).
         'question' => env('MADAD_TRANSLATES_QUESTION'),

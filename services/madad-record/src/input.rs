@@ -69,6 +69,8 @@ pub enum Input {
     Sentences(CanWrite),
     /// A model looks at the lines now, or none does: `looks` in `call.state`.
     Looks(CanLook),
+    /// The first translator has no money any more in this call: `translator_used_up_ms` in `call.state`. It stays so until the call ends.
+    Translator(TranslatorIs),
     /// What the checks have of the person's file: `pack` in `call.state` never says more than this. While the relay has said nothing
     /// of it, the app's own word counts.
     Pack(HasPack),
@@ -171,6 +173,20 @@ pub struct CanWrite {
     pub state: Sentences,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<SentencesWhy>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct TranslatorIs {
+    pub state: TranslatorState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranslatorState {
+    /// The one that stands in for the first translator goes on alone.
+    UsedUp,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

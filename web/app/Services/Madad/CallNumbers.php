@@ -434,8 +434,8 @@ final class CallNumbers
     }
 
     /**
-     * The part's money in the person's ledger, a row for each company: whose call it is comes from the server's own row. A
-     * part without money has its one row too, for that row is what makes a part count once.
+     * The part's money in the person's ledger, a row for each company, and one more for its translations when the call has money of its
+     * own for them. Whose call it is comes from the server's own row. A part without money has its one row too, for that row is what makes a part count once.
      *
      * @param  list<array<string, string|int>>  $rows
      */
@@ -444,19 +444,21 @@ final class CallNumbers
         $engines = (array) config('madad.MA-13a.engines'); // read whole: an engine's id has dots, which a config path splits at
         $companies = [];
         foreach ($rows as $row) {
-            $company = (string) $engines[$row['engine']]['provider'];
+            $has_purse = $row['job'] === 'translation' && $call->translator_cents !== null;
+            $company = ($has_purse ? CallTicket::TRANSLATOR : CallTicket::USE_CASE).' '.$engines[$row['engine']]['provider'];
             $companies[$company]['cost'] = ($companies[$company]['cost'] ?? 0) + (int) $row['cost_micro_usd'];
             $companies[$company]['sound'] = ($companies[$company]['sound'] ?? 0) + (int) $row['sound_ms'];
             $companies[$company]['engines'][$row['engine']] = true;
         }
         ksort($companies);
         $paid = array_filter($companies, fn (array $c): bool => $c['cost'] > 0)
-            ?: (array_slice($companies, 0, 1) ?: ['soniox' => ['cost' => 0, 'sound' => 0, 'engines' => []]]);
+            ?: (array_slice($companies, 0, 1) ?: [CallTicket::USE_CASE.' soniox' => ['cost' => 0, 'sound' => 0, 'engines' => []]]);
         // Erased for good meanwhile: the money is booked all the same, without the recording and its device.
         $recording = CaptureSession::acrossPeople()->withTrashed()->find($callId, ['id', 'device_id']);
         $id = self::reportId($callId, $part);
         $n = 0;
         foreach ($paid as $company => $spent) {
+            [$use_case, $provider] = explode(' ', $company, 2);
             UsageLedgerEntry::query()->create([
                 'workspace_id' => $call->workspace_id,
                 'user_id' => $call->user_id,
@@ -464,8 +466,8 @@ final class CallNumbers
                 'capture_session_id' => $recording?->id,
                 'report_id' => ++$n === 1 ? $id : "{$id}/{$n}",
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
-                'use_case' => CallTicket::USE_CASE,
-                'provider' => (string) $company,
+                'use_case' => $use_case,
+                'provider' => $provider,
                 'model' => count($spent['engines']) === 1 ? (string) array_key_first($spent['engines']) : null,
                 'duration_ms' => $spent['sound'],
                 'channels' => 1,

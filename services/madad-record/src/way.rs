@@ -439,6 +439,7 @@ impl Way {
             },
             ("sentences", Some(state)) if is_for_us => Some(sentences(state, None)),
             ("looks", Some(state)) if is_for_us => Some(looks(state)),
+            ("translator", Some("used_up")) if is_for_us => Some(Says::Result(json!({"in": "translator", "data": {"state": "used_up"}}).to_string())),
             ("pack", Some(state)) if is_for_us => Some(pack(state, said.file_id.clone())),
             ("names", _) if is_ours && said.names.is_some() => {
                 let names = FileNames { file_id: said.file_id, names: said.names.unwrap_or_default() };

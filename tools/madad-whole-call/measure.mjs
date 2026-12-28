@@ -203,7 +203,7 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
   const { rows } = timesOf(call, bytes);
   const heard = [...new Set(rows.flatMap(({ line }) => [line?.heard?.text, line?.shown?.text, line?.translation?.text, line?.ear2?.text]).filter((text) => text?.includes(' ')))];
   const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, heard });
-  const usd = Object.fromEntries(['live_captions', 'call_checks'].map((name) => [name, ledger(name).reduce((sum, { cost_usd }) => sum + Number(cost_usd), 0)]));
+  const usd = Object.fromEntries(['live_captions', 'call_checks', 'call_translator'].map((name) => [name, ledger(name).reduce((sum, { cost_usd }) => sum + Number(cost_usd), 0)]));
   const said_no = asked.filter(({ status }) => status !== 101 && !(status >= 200 && status < 300));
   add('the companies answered', Object.entries(Object.groupBy(said_no, ({ route, status }) => `${route}: ${status}`)).map(([what, all]) => `${all.length} times ${what}`), `${asked.length} requests`);
 
@@ -243,7 +243,7 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
         row(`  ${model}, US cents an hour`, cents((dollars * 3_600_000) / call.duration_ms), `${cents(dollars)} in this call`),
       ]),
     ] : []),
-    row('cost, US cents', cents(usd.live_captions + usd.call_checks), `${cents(usd.live_captions)} live, ${cents(usd.call_checks)} second ear and models`),
+    row('cost, US cents', cents(usd.live_captions + usd.call_checks + usd.call_translator), `${cents(usd.live_captions)} live, ${cents(usd.call_translator)} translator, ${cents(usd.call_checks)} second ear and models`),
   ];
   return { checks, rows: table_rows, numbers: { ...numbers, ear2, usd, ...(by_model.length && { every_line: { ...every, by_model } }) } };
 }

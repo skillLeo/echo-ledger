@@ -183,7 +183,7 @@ const TRIAL_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '600' };
 /** A machine that stays: in each call the look for problems has 6 dollars of its own, and everything else has 10 (web/config/madad.php). */
 const STANDS_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '1000', MADAD_LOOK_CENTS: '600' };
 /** What whoever starts such a machine may say otherwise, in the settings of the start. */
-const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', ...Object.keys(STANDS_MONEY)];
+const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', 'MADAD_TRANSLATES_CENTS_AR_UR', ...Object.keys(STANDS_MONEY)];
 
 export class Machine {
   #programs = new Map();
@@ -317,7 +317,7 @@ export class Machine {
       // The readers of finished calls and papers ask by the company's own SDK, past start.php: they go the same way out, and nowhere else.
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${ports.companies}`, ...NOBODY_ELSE,
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.every_line && { MADAD_TRANSLATES: call.by, ...(call.within_ms && { MADAD_TRANSLATES_MS: String(call.within_ms) }) }), ...(this.real?.translates && TRIAL_MONEY), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.every_line && { MADAD_TRANSLATES: call.by, ...(call.within_ms && { MADAD_TRANSLATES_MS: String(call.within_ms) }), ...(call.translator_cents && { MADAD_TRANSLATES_CENTS: String(call.translator_cents), MADAD_TRANSLATES_CENTS_AR_UR: String(call.translator_cents) }) }), ...(this.real?.translates && TRIAL_MONEY), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
       // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.

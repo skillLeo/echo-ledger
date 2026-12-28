@@ -74,6 +74,7 @@ impl Recorded {
             sentences: None,
             sentences_why: None,
             looks: None,
+            translator_used_up_ms: None,
             wall,
             level: Level::Needed,
             // Without a chosen language each line says its own, and it is translated when that is not our user's.

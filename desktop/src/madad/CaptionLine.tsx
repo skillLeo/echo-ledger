@@ -55,6 +55,8 @@ export interface PaintedLine {
   /** Your language (theirs) or your own words (yours): big. */
   big: Row;
   note?: Note;
+  /** The translation that stood here before a better one said something else. It stays until our user puts it away. */
+  was?: Row;
   /** The window's language, for the note's words. */
   uiLang: WindowLang;
   /** Yours only: "{name} hears:" before the small row of the newest line. */
@@ -153,6 +155,20 @@ function NoteLine({ note, lang, local }: { note: Note; lang: WindowLang; local?:
   );
 }
 
+/** "Corrected", and all that stood there before. No doubt and no question, so nothing of it is red: the words above it are the better
+ *  ones. It has a row of its own under the line, on older lines too, and never goes by itself. */
+function WasRow({ was, lang, local, onSeen }: { was: Row; lang: WindowLang; local?: boolean; onSeen?: () => void }) {
+  return (
+    <div className="mdw-was" {...langProps(lang)}>
+      <b className="mdw-was-sign"><CaptionIcon name="changed" />{word("line.changed", lang)}</b>
+      <span className="mdw-was-words">
+        {word("line.before", lang)} <bdi {...langProps(was.lang)}><Words row={was} local={local} /></bdi>
+      </span>
+      {onSeen && <button type="button" className="mdw-was-seen" aria-label={`${word("line.changedSeen", lang)}: ${word("line.changed", lang)}`} onClick={onSeen}>{word("line.changedSeen", lang)}</button>}
+    </div>
+  );
+}
+
 function SmallRow({ line }: { line: PaintedLine }) {
   const row = line.small;
   if (!row) return null;
@@ -193,11 +209,13 @@ interface CaptionLineProps extends Pick<ComponentProps<"div">, "ref" | "onPointe
   who?: ReactNode;
   /** In the note's place while there is no note: the button that asks for the line again. */
   under?: ReactNode;
+  /** Our user has seen what stood here before. */
+  onSeen?: () => void;
   /** A click opens the whole line. Marking its words does not, and what stands under it has its own work. */
   onOpen?: () => void;
 }
 
-export const CaptionLine = memo(function CaptionLine({ line, who, under, onOpen, ...onTheLine }: CaptionLineProps) {
+export const CaptionLine = memo(function CaptionLine({ line, who, under, onSeen, onOpen, ...onTheLine }: CaptionLineProps) {
   const cls = `mdw-line mdw-line--${line.side}${line.old ? " mdw-line--old" : ""}`;
   const smallFirst = line.side === "them" || line.smallFirst;
   const small = <SmallRow line={line} />;
@@ -207,6 +225,7 @@ export const CaptionLine = memo(function CaptionLine({ line, who, under, onOpen,
     <div {...onTheLine} className={cls} data-opens={onOpen && ""} onClick={onOpen && open} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
       {who ? <div className="mdw-top">{who}{small}</div> : smallFirst ? small : big}
       {who || smallFirst ? big : small}
+      {line.was && !line.gone && <WasRow was={line.was} lang={line.uiLang} local={line.localDigits} onSeen={onSeen} />}
       {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} local={line.localDigits} />}
       {under}
     </div>

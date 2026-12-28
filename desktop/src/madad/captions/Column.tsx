@@ -10,7 +10,7 @@ import { paintLine, type LineView } from "../store/paintLine";
 import { faces } from "../styles";
 import { word } from "../words";
 import { CaptionIcon } from "./icons";
-import { MissingRow, missingIn, missingUnder } from "./MissingSound";
+import { betweenIn, MissingRow, missingUnder, SimplerRow } from "./MissingSound";
 import { Face, clockTime, nameOf } from "./people";
 import { stayPut, type Look, type StayPut } from "./stayPut";
 
@@ -21,10 +21,11 @@ export interface BoxView extends Omit<LineView, "old" | "pointed"> {
 
 /** A line as it is painted now, and the handlers that go with it. */
 export function usePainted(id: string, view: BoxView, old: boolean) {
+  const store = useLineStore();
   const line = useLine(id);
   const [pointed, setPointed] = useState(false);
   const painted = line && paintLine(line, { ...view, old, pointed });
-  return { line, painted, onPointerEnter: useCallback(() => setPointed(true), []), onPointerLeave: useCallback(() => setPointed(false), []) };
+  return { line, painted, onPointerEnter: useCallback(() => setPointed(true), []), onPointerLeave: useCallback(() => setPointed(false), []), onSeen: useCallback(() => store.seen(id), [store, id]) };
 }
 
 /** Says when React is about to change the page because of `what`. Only a class is told before, and that is the last moment
@@ -109,8 +110,10 @@ export const Column = memo(function Column({ list: name, label, view, sizes, ope
   }, [stay, list, opensAt]);
 
   const newest = big ?? ids[ids.length - 1];
-  const missing = missingUnder(missingIn(view.call?.missing, name), ids, lines.ids, store);
-  const missingRows = (id: string) => missing.get(id)?.map((at) => <MissingRow key={at.start_ms} at={at} uiLang={view.uiLang} local={view.localDigits} />);
+  const missing = missingUnder(betweenIn(view.call, name, view.rows), ids, lines.ids, store);
+  const missingRows = (id: string) => missing.get(id)?.map((at) => ("isSimpler" in at
+    ? <SimplerRow key="simpler" uiLang={view.uiLang} />
+    : <MissingRow key={at.start_ms} at={at} uiLang={view.uiLang} local={view.localDigits} />));
   const room = (px: number): ReactNode => <div className="mdb-room" style={{ blockSize: px }} />;
   return (
     <div className="mdb-column" data-list={name}>

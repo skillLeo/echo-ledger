@@ -43,6 +43,8 @@ export interface StoredLine {
   /** Ear 1 never finished it. The first tap takes `cut` out of the record, but every other value in it still needs its own
    *  (docs/MADAD_CONTRACT.md, section 5), so it is remembered here. A window that opens later knows only what the record says. */
   readonly wasCut?: true;
+  /** The translation that stood here before a better one said something else, until our user has put it away. */
+  readonly was?: string;
   /** By fact: the colour of the open card or of the deal. */
   readonly marks?: Readonly<Record<string, Mark>>;
   readonly moments?: readonly Moment[];
@@ -150,6 +152,10 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   const lists = { all: createLineList(startOf), me: createLineList(startOf), them: createLineList(startOf) };
   /** The lines with something open, and what it is. */
   const doubts = new Map<string, Doubt>();
+  /** The old translations that our user has seen, by line. The next change of the same line is a new one. */
+  const seenWas = new Map<string, string>();
+  /** The lines whose change nobody has put away yet, the newest change last. */
+  const unseen = new Set<string>();
   /** Lines taken back that still have their place. */
   const gone = new Set<string>();
   let view: CallView = {};
@@ -185,6 +191,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     else doubts.delete(id);
     // A finished line stays "held" until it settles, or a little longer for a quiet check: its message says so then.
     said ||= line.record.state !== "moving" && line.record.state !== "held";
+    if (line.was === undefined || line.gone) unseen.delete(id);
+    else unseen.add(id);
   }
 
   /** The record replaces mine when its rev is higher. Says if the line is new here. */
@@ -199,7 +207,11 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     const still = mine?.moments?.filter((moment) => moment.kind !== "soft" || shown.text === mine.record.shown.text) ?? [];
     const now = [...still, ...moments];
     const wasCut = mine?.wasCut ?? ("cut" in record ? record.cut : undefined);
-    put(id, { record, wasCut, marks: marked.get(id), moments: now.length ? now : undefined });
+    const told = record.translation?.was;
+    const was = typeof told === "string" && told !== "" && told !== seenWas.get(id) ? told : undefined;
+    // Another change of it is the newest one again.
+    if (was !== mine?.was) unseen.delete(id);
+    put(id, { record, wasCut, was, marks: marked.get(id), moments: now.length ? now : undefined });
     if (!mine) starts.set(id, record.start_ms);
     return !mine;
   }
@@ -218,6 +230,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     for (const id of ids) {
       lines.delete(id);
       doubts.delete(id);
+      unseen.delete(id);
+      seenWas.delete(id);
       gone.delete(id);
       changed.add(id);
     }
@@ -443,6 +457,16 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     said: () => said,
 
     line: (id: string) => lines.get(id),
+    /** The lines whose translation says something else now, and nobody has put that away yet. The newest change is the last one. */
+    unseen: (): readonly string[] => [...unseen],
+    /** Our user has seen what stood in this line before. */
+    seen(id: string) {
+      const line = lines.get(id);
+      if (line?.was === undefined) return;
+      seenWas.set(id, line.was);
+      put(id, { ...line, was: undefined });
+      arm();
+    },
     lists: lists as Record<ListName, LineList>,
     call: () => view,
     subscribeLine: listen,

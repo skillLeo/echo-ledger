@@ -27,8 +27,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * What Madad's AI may cost us, in US cents (config/madad.php, MA-04d): one call all together, its checks while it runs and its
- * reading after it; and one person's month. In a plan with a month of its own (`month_cents_all`) everything Madad asks counts
- * there; in every other plan only the checks during calls do, and the rest is paid from the plan's AI credits alone.
+ * reading after it; the translator of a call, which has money of its own beside that; and one person's month. In a plan with a
+ * month of its own (`month_cents_all`) everything Madad asks counts there; in every other plan only the checks during calls do, and the rest is paid from the plan's AI credits alone.
  *
  * Whoever wants to spend is checked here and booked in the same transaction, under the lock on the person, at the highest price
  * it can have (CallTicket, ClientWorkspace::spend). So two questions at the same moment never spend the same cent.
@@ -46,8 +46,11 @@ final readonly class Spending
     /** The reading of a finished call, in the usage ledger. */
     private const READING = 'client_call_facts';
 
+    /** What the relay reports of a call that goes on. */
+    private const DURING_CALLS = [CallTicket::USE_CASE, CallTicket::TRANSLATOR];
+
     /** Everything Madad asks for, in the usage ledger. */
-    private const ALL = [CallTicket::USE_CASE, self::READING, 'client_paper_facts', 'client_paper_pages', 'client_page_write', 'client_page_check', 'client_page_voice', Sentences::USE_CASE, NameForms::USE_CASE, TrySentence::USE_CASE];
+    private const ALL = [...self::DURING_CALLS, self::READING, 'client_paper_facts', 'client_paper_pages', 'client_page_write', 'client_page_check', 'client_page_voice', Sentences::USE_CASE, NameForms::USE_CASE, TrySentence::USE_CASE];
 
     public function __construct(private SettingsRepository $settings, private AssistPlans $plans, private AiSteps $steps) {}
 
@@ -61,6 +64,32 @@ final readonly class Spending
         $live = $this->spent($user, [CallTicket::USE_CASE], $callId);
 
         return min($most - $live - $this->spent($user, [self::READING], $callId), $most - ($this->steps->isOn(Paying::STEP) ? (int) config('madad.MA-04d.after_call_cents') : 0) - $live);
+    }
+
+    /**
+     * What the translator of the call [$callId] may still spend, in the two sums that the relay chooses from: `cents`, and `ar_ur` when
+     * both sides speak Arabic and Urdu with each other. Only the relay hears which languages those are, and they may change. It
+     * never takes from the money of the call, and gets no more than [$left], which the month has left after that.
+     *
+     * @return array{cents: int, ar_ur: int}
+     */
+    public function ofTranslator(User $user, string $callId, int $left): array
+    {
+        $spent = $this->spent($user, [CallTicket::TRANSLATOR], $callId);
+
+        return array_map(static fn (int $most): int => max(0, min($most - $spent, $left)), self::translatorMost());
+    }
+
+    /**
+     * What the translator of one call may cost. The sum for Arabic and Urdu is never the smaller one, and without the first there is none.
+     *
+     * @return array{cents: int, ar_ur: int}
+     */
+    public static function translatorMost(): array
+    {
+        $cents = max(0, (int) config('madad.MX-59.purse_cents'));
+
+        return ['cents' => $cents, 'ar_ur' => $cents === 0 ? 0 : max($cents, (int) config('madad.MX-59.purse_cents_ar_ur'))];
     }
 
     /** What the checks of the call [$callId] cost until now, as far as it is reported. */
@@ -208,7 +237,7 @@ final readonly class Spending
         $all = (array) config('madad.MA-04d.month_cents_all');
         $plan = (string) $this->plans->plan($workspaceId, $user->id)->key;
 
-        return isset($all[$plan]) ? [(int) $all[$plan], self::ALL] : [(int) config('madad.MA-04d.month_cents'), [CallTicket::USE_CASE]];
+        return isset($all[$plan]) ? [(int) $all[$plan], self::ALL] : [(int) config('madad.MA-04d.month_cents'), self::DURING_CALLS];
     }
 
     /** What is held back for the calls of [$user] that go on. */
@@ -225,7 +254,7 @@ final readonly class Spending
                     ->where(fn ($q) => $q->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(CallTicket::STOPPED_SECONDS)))
                         // Its recording was erased for good, nobody knows when: held until its ticket ends.
                         ->orWhereNotIn('capture_session_id', $calls()))))
-            ->sum('held_cents');
+            ->toBase()->selectRaw('coalesce(sum(held_cents + coalesce(translator_cents, 0)), 0) as cents')->value('cents');
     }
 
     /**

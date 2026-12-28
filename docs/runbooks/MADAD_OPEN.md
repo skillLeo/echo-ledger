@@ -141,7 +141,9 @@ Only the server of the trial has `MADAD_ALL_ON=true` in its own settings, never 
 
 `md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off. `md_ear2_me` (the second ear hears every line of the user's
 own side) stays off until the owner has said yes to the text of the privacy page about it. Off again, a call that runs is back to
-today's way within a minute.
+today's way within a minute. `md_every_line` (a model translates every finished line) stays off too, and does nothing while
+`MADAD_TRANSLATES` names no model. On the owner's trial server, where it names some, the switch has to be on for his account: since
+this release the translated captions alone no longer give it.
 
 **Then look with a second account that is in no list:** nothing of Madad is in its menu, its call is recorded with today's
 captions, and `/api/madad/projects` answers 404. If it sees anything of Madad, do step 9 backwards at once.

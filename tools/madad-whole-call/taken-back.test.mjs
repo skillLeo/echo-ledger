@@ -3,28 +3,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answersOf, EVERY_LINE, readCall } from './call.mjs';
-import { finishedOf, readsOf, wordsIn } from './checks.mjs';
+import { finishedOf, readsOf, wordsIn, usedUpOf } from './checks.mjs';
 import { ALL_FAULTS, FAULTS } from './faults.mjs';
 
 const LATE = 'every-line-two-late';
 const WRONG = 'every-line-two-late-wrong';
 const TOO_LATE = 'every-line-two-too-late';
+const CORRECTS = 'every-line-two-corrects';
 const SECOND = 'claude-sonnet-5-6';
 /** From the last word of a line: its end, the text of the second model at the end of the time, and that of the first one. */
 const [FINAL_MS, IN_TIME_MS, BACK_MS] = [900, 1_960, 4_950];
 const HAS_NUMBER = /\d/;
 
 const theirsOf = (name) => readCall(FAULTS[name].of, FAULTS[name]).lines.filter(({ side }) => side === 'them');
-const shows = (line, at_ms, text, { doubt = [], state = 'settled' } = {}) => ({ type: 'line.translation', at_ms: line.end_ms + at_ms, data: { line: { id: `them-${line.n}`, end_ms: line.end_ms, translation: { text, state, doubt } } } });
+const shows = (line, at_ms, text, { doubt = [], state = 'settled', was } = {}) => ({ type: 'line.translation', at_ms: line.end_ms + at_ms, data: { line: { id: `them-${line.n}`, end_ms: line.end_ms, translation: { text, state, doubt, was } } } });
 /** What a right app says: what ear 1 wrote while the line is open, and then each text that is to be read, once. */
 const right = (name) => (line) => [
   shows(line, FINAL_MS, line.translated, { state: 'moving' }),
-  ...FAULTS[name].reads(line).map((text, i) => shows(line, [IN_TIME_MS, BACK_MS][i], text)),
+  ...FAULTS[name].reads(line).map((text, i) => shows(line, [IN_TIME_MS, BACK_MS][i], text, { was: i === 1 ? FAULTS[name].tells?.(line) : undefined })),
 ];
 const faultsOf = (name, says = right(name)) => {
   const lines = theirsOf(name).map((line) => ({ line, row: { id: `them-${line.n}`, line: { end_ms: line.end_ms } } }));
   const messages = lines.flatMap(({ line }) => says(line)).sort((a, b) => a.at_ms - b.at_ms);
-  return readsOf({ lines: lines.map(({ line, row }) => ({ line, row, reads: FAULTS[name].reads(line) })), messages, within_ms: 2_000 });
+  return readsOf({ lines: lines.map(({ line, row }) => ({ line, row, reads: FAULTS[name].reads(line), tells: FAULTS[name].tells?.(line) })), messages, within_ms: 2_000 });
 };
 /** The same call, and in the first line that `picks` something is different. */
 const but = (name, picks, changes) => {
@@ -35,8 +36,8 @@ const any = () => true;
 const withNumber = ({ by_openai }) => HAS_NUMBER.test(by_openai);
 const another = (text) => text.replace(/\d+/, '9000');
 
-test('a right app is right in each of the three', () => {
-  for (const name of [LATE, WRONG, TOO_LATE]) assert.deepEqual(faultsOf(name), [], name);
+test('a right app is right in each of them', () => {
+  for (const name of [LATE, WRONG, TOO_LATE, CORRECTS]) assert.deepEqual(faultsOf(name), [], name);
 });
 
 test('the three are played with all others, and ask of each line what the rule says', () => {
@@ -66,7 +67,23 @@ test('the two models and the live engine write three different texts, so nobody 
   assert.match(price, /9000/);
 });
 
+const corrected = (line) => FAULTS[CORRECTS].reads(line)[0] !== line.by_openai;
+
+test('a line that is taken back tells what stood there, and one of them had another name', () => {
+  assert.ok(ALL_FAULTS.includes(CORRECTS));
+  const lines = theirsOf(CORRECTS);
+  assert.deepEqual(lines.filter(corrected).map((line) => FAULTS[CORRECTS].tells(line)), ['هذا مناسب لخالد.']);
+  // Into Arabic other words for the same are told as well.
+  for (const name of [LATE, CORRECTS]) for (const line of theirsOf(name)) assert.equal(FAULTS[name].tells(line), FAULTS[name].reads(line)[0], name);
+  for (const line of theirsOf(TOO_LATE)) assert.equal(FAULTS[TOO_LATE].tells(line), undefined, 'nobody took it back');
+  const call = readCall(FAULTS[CORRECTS].of, FAULTS[CORRECTS]);
+  for (const line of lines) assert.deepEqual([SECOND, EVERY_LINE].map((model) => call.every_line(line, model)), FAULTS[CORRECTS].reads(line));
+});
+
 for (const [name, says_it, find] of [
+  ['a corrected name comes without a word', /line 7 tells on number 2 that undefined stood there before/, () => but(CORRECTS, corrected, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first)])],
+  ['the line tells another text than the one that was read', /line 7 tells on number 2 that .* stood there before/, () => but(CORRECTS, corrected, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first, { was: line.by_openai })])],
+  ['other words come without a word', /line 1 tells on number 2 that undefined stood there before/, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first)])],
   ['the text of the second model stays', /line 1 had 1 finished translations, and not 2/, () => but(LATE, any, (_, [live, second]) => [live, second])],
   ['a third text comes', /line 1 had 3 finished translations, and not 2/, (line = theirsOf(LATE)[0]) => but(LATE, any, (_, all) => [...all, shows(line, 5_500, line.translated)])],
   ['the second one takes it back again', /line 1 had 3 finished translations/, () => but(LATE, any, (line, all) => [...all, shows(line, 5_500, line.by_openai)])],
@@ -101,4 +118,20 @@ test('what the late first model writes is looked for in every log', () => {
     for (const line of theirsOf(name)) assert.ok([line.text, line.translated, line.by_first].every((text) => words.includes(text)), `${name}, line ${line.n}`);
   }
   assert.ok(wordsIn(readCall('ten-lines')).every((text) => typeof text === 'string' && text), 'a call without such a text has no empty word');
+});
+
+test('a call tells once that a simpler translator goes on, and only when it is so', () => {
+  const USED_UP = 'every-line-two-used-up';
+  assert.ok(ALL_FAULTS.includes(USED_UP));
+  const call = readCall(FAULTS[USED_UP].of, FAULTS[USED_UP]);
+  assert.equal(call.translator_cents, 1);
+  // The other model would write something else: so the call shows who translated.
+  for (const line of theirsOf(USED_UP)) assert.notEqual(call.every_line(line, FAULTS[USED_UP].used_up), FAULTS[USED_UP].stands(line));
+  const said = (...all) => all.map((from, i) => ({ type: 'call.state', at_ms: 1_000 * (i + 1), data: from === undefined ? {} : { translator_used_up_ms: from } }));
+  assert.deepEqual([usedUpOf(said(undefined, 1_900, 1_900), true), usedUpOf(said(undefined, undefined), false)], [[], []]);
+  assert.match(usedUpOf(said(undefined), true).join(), /nobody is told/);
+  assert.match(usedUpOf(said(undefined, 1_900), false).join(), /used up at/);
+  assert.match(usedUpOf(said(undefined, 1_900, 2_900), true).join(), /2 times/);
+  assert.match(usedUpOf(said(undefined, 1_900, undefined), true).join(), /taken back/);
+  assert.match(usedUpOf(said(5_000), true).join(), /later than it is told/);
 });

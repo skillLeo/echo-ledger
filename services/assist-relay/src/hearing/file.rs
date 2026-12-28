@@ -169,6 +169,7 @@ mod tests {
             file_id: file.map(|(id, _)| id.into()),
             file_v: file.map(|(_, version)| version),
             pack_v: None,
+            translator: None,
             quiet: None,
             trial: None,
         }

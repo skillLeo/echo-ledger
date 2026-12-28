@@ -146,6 +146,21 @@
 .mdw-w[data-soft] { animation: mdw-settle var(--el-call-motion-settle) ease-out; }
 @keyframes mdw-settle { from { opacity: 0.35; } }
 
+/* "Corrected": a better translation took the place of the one that stood here, and a number, a date, a name or a "not" is another one. Quiet
+   and never red or wavy: nothing is in doubt. The soft ground is the one of a word that changed. It takes a row of its own, so the old
+   words are there in full, and it stays until it is put away. */
+.mdw-was { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--el-space-4) var(--el-space-8); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-call-word-changed); color: var(--el-role-text-primary); font-size: var(--el-call-caption-note); line-height: 1.4; }
+/* The wave of a price in doubt hangs under the last row, and the bar lies below it. */
+.mdw-line:not(.mdw-line--old) > .mdw-was { margin-block-start: var(--el-space-8); }
+.mdw-was[data-face="ur"], .mdw-was [data-face="ur"] { line-height: var(--el-call-caption-urdu-line); }
+.mdw-was[data-face="ur"] { padding-block-start: var(--el-space-16); }
+.mdw-was-sign { font-weight: 600; white-space: nowrap; }
+.mdw-was-sign svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); margin-inline-end: 6px; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mdw-was-words { flex: 1 1 12em; min-inline-size: 0; }
+.mdw-was-seen { flex: none; min-block-size: var(--el-space-24); padding: 0 var(--el-space-12); border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-full); background: none; color: inherit; font: inherit; font-weight: 500; line-height: inherit; cursor: pointer; }
+.mdw-was-seen:hover { background: linear-gradient(var(--el-role-state-hover), var(--el-role-state-hover)); }
+.mdw-was-seen:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+
 /* The small words under a line: Listening again, Clear, Ask. In the free place under it, on one row. */
 .mdw-note { position: absolute; inset-inline: 0; inset-block-start: calc(100% + var(--el-call-caption-note-gap)); display: flex; align-items: center; gap: 7px; font-size: var(--el-call-caption-note); line-height: var(--el-call-caption-note-line); font-weight: 500; white-space: nowrap; }
 /* Under a big Arabic row it stands at the foot of its room, so the wave under a deep letter (ي) does not lie on it. */

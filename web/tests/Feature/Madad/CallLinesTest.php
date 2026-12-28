@@ -53,7 +53,7 @@ beforeEach(function (): void {
 afterEach(fn () => Fx::cleanupDisks());
 
 /** Words nobody would find anywhere else, one for each place of a line that holds what was said. */
-const LINE_MARKERS = ['MARKER-HEARD', 'MARKER-SHOWN', 'MARKER-TRANSLATED', 'MARKER-VALUE', 'MARKER-READING', 'MARKER-QUESTION', 'MARKER-MEANING', 'MARKER-EARTWO'];
+const LINE_MARKERS = ['MARKER-HEARD', 'MARKER-SHOWN', 'MARKER-TRANSLATED', 'MARKER-BEFORE', 'MARKER-VALUE', 'MARKER-READING', 'MARKER-QUESTION', 'MARKER-MEANING', 'MARKER-EARTWO'];
 
 /** @return array<string, mixed> a finished line; [$more] stands in place of its fields */
 function callLine(int $n = 1, array $more = []): array
@@ -67,7 +67,7 @@ function callLine(int $n = 1, array $more = []): array
 function markedLine(): array
 {
     return callLine(1, ['state' => 'ask', 'ear2' => ['ms' => 700, 'agrees' => false, 'text' => 'MARKER-EARTWO'], 'heard' => ['text' => 'MARKER-HEARD'],
-        'shown' => ['text' => 'MARKER-SHOWN', 'from' => 'ear1'], 'translation' => ['lang' => 'ar', 'text' => 'MARKER-TRANSLATED', 'state' => 'settled'],
+        'shown' => ['text' => 'MARKER-SHOWN', 'from' => 'ear1'], 'translation' => ['lang' => 'ar', 'text' => 'MARKER-TRANSLATED', 'state' => 'settled', 'was' => 'MARKER-BEFORE'],
         'facts' => [['id' => 'them-1/f1', 'kind' => 'name', 'value' => 'MARKER-VALUE', 'in_heard' => [0, 12], 'in_shown' => [0, 12], 'sound' => [1000, 1900], 'state' => 'ask', 'ears' => 1,
             'readings' => [['value' => 'MARKER-VALUE', 'text' => 'MARKER-READING', 'ears' => 1], ['value' => null, 'text' => 'nothing', 'ears' => 1]], 'tries' => 3,
             'question' => ['lang' => 'en', 'text' => 'MARKER-QUESTION', 'meaning' => ['lang' => 'ar', 'text' => 'MARKER-MEANING']]]]]);
@@ -149,6 +149,15 @@ describe('what comes back', function (): void {
         sendLines($this->device, $call, [$line])->assertCreated();
 
         expect(app(CallLines::class)->of($call))->toBe([$line]);
+    });
+
+    it('still says what a corrected translation said before, word for word', function (): void {
+        $line = callLine(1, ['translation' => ['lang' => 'en', 'text' => 'We pay Omar 500.', 'state' => 'settled', 'was' => ' We pay  Khalid 500. ']]);
+        $call = captionedCall($this->device);
+
+        sendLines($this->device, $call, [$line, callLine(2)])->assertCreated();
+
+        expect(app(CallLines::class)->of($call))->toBe([$line, callLine(2)]);
     });
 
     it('has the fields of the contract and no other', function (): void {

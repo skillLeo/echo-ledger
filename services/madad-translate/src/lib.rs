@@ -9,6 +9,7 @@
 //! - [`is_half`]: whether an answer has far fewer letters than the line needs.
 //! - [`is_in_same_places`]: whether the numbers of two translations stand in the same places.
 //! - [`turns_round`]: whether two translations say the opposite about who gives and who gets, and [`says_who`]: whether a text says it at all.
+//! - [`changed`]: whether a translation has other words than the one that stood there before.
 //! - [`is_no_translation`]: whether an answer is none at all, so that nobody may read it, also not with a mark.
 //! - [`says`]: whether a text surely says a yes, an agreement, a cancelling, a "not" or an "if".
 //! - [`may_say`]: the same, and also what it only may say.
@@ -16,6 +17,7 @@
 //! Numbers, dates and names of days are compared by madad-record, with madad-core. Nothing here keeps, prints or logs
 //! a word of the call.
 
+mod changed;
 mod check;
 mod content;
 mod deeds;
@@ -26,6 +28,7 @@ mod ready;
 mod request;
 mod words;
 
+pub use changed::changed;
 pub use check::{believable, certain, fault, is_half, is_in_same_places, is_no_translation, may_say, says, says_who, suspicion, turns_round};
 pub use ready::{ready, ready_for};
 pub use request::{LINES_BEFORE, Request, Who, tidy};

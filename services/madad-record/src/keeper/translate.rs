@@ -2,7 +2,9 @@
 //! settled, whoever wrote it. It is asked for once more when something is missing, and what still does not fit is marked
 //! (contract, section 4.2).
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::VecDeque;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use madad_core::names::NameList;
@@ -477,6 +479,30 @@ impl Entry {
     }
 }
 
+/// A finished translation as somebody read it. Each line of a call keeps one, so it holds no text twice.
+pub(super) struct Read {
+    /// Which words of the line it is made from, without an open question: only whether they are the same ones is asked.
+    words: u64,
+    text: String,
+    /// The same without its open question, when there was one.
+    plain: Option<String>,
+    /// What stood there before it, if that had other words.
+    was: Option<String>,
+}
+
+impl Read {
+    fn plain(&self) -> &str {
+        self.plain.as_deref().unwrap_or(&self.text)
+    }
+}
+
+/// A number for these words, the same one each time.
+fn mark_of(words: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    words.hash(&mut hasher);
+    hasher.finish()
+}
+
 impl Keeper {
     /// The language a line of this side is translated into, when the side spoke `side_lang` as it began. `None`: both sides speak
     /// the same one, so it has one row.
@@ -564,6 +590,30 @@ impl Keeper {
         (text, if entry.trust == Trust::Model { fit.with_a_mark() } else { fit })
     }
 
+    /// Whoever reads along may have said already what stood under this line. So when somebody else's translation of the same words has other
+    /// ones, the line keeps what stood there before, and every message after it says it too.
+    pub(super) fn tell_change(&mut self, i: usize, line: &mut Line) {
+        let entry = &self.lines[i];
+        let words = mark_of(&Entry::plain_line(line, &entry.asked).shown.text);
+        let Some(now) = line.translation.as_mut() else { return };
+        let before = entry.read.as_deref();
+        now.was = before.and_then(|before| before.was.clone());
+        if now.state != TranslationState::Settled || now.text.is_empty() {
+            return;
+        }
+        let plain = entry.plain.as_deref().unwrap_or(&now.text);
+        if before.is_some_and(|before| before.plain() == plain) {
+            // The words may be others now, or a question stands in it: that is no change of the translator.
+            return;
+        }
+        if let Some(before) = before.filter(|before| before.words == words && madad_translate::changed(before.plain(), plain)) {
+            now.was = Some(before.text.clone());
+        }
+        now.was.take_if(|was| *was == now.text);
+        let read = Read { words, text: now.text.clone(), plain: (plain != now.text).then(|| plain.to_string()), was: now.was.clone() };
+        self.lines[i].read = Some(Box::new(read));
+    }
+
     /// Writes the translation into the record of a line: where each fact stands in it, both readings of an open question,
     /// and, when it is settled, a mark at everything that does not fit. `is_whole`: it is a finished one, so of a moving one
     /// everything up to the first mistake may be called stable. Returns the text without the questions when there are any.
@@ -627,6 +677,7 @@ impl Keeper {
             stable: (!is_settled && stable > 0 && ends_word(&now, stable)).then_some(stable),
             doubt: if is_settled { doubts } else { Vec::new() },
             text: now,
+            was: None,
         });
         (!asked.is_empty()).then(|| text.to_string())
     }
@@ -635,7 +686,7 @@ impl Keeper {
     pub(super) fn translate_final(&self, line: &mut Line, ended_at: u64, live: &str, whole: Option<&str>) -> Translating {
         let Some(before) = line.translation.clone() else { return Translating::default() };
         let whole = whole.map(tidy).filter(|text| !text.is_empty() && units(text) <= MOST_UNITS);
-        let settled = |text: String| Translation { lang: before.lang.clone(), text, state: TranslationState::Settled, stable: None, doubt: Vec::new() };
+        let settled = |text: String| Translation { lang: before.lang.clone(), text, state: TranslationState::Settled, stable: None, doubt: Vec::new(), was: None };
         if live.is_empty() && whole.is_none() && is_same_language(&self.lang_of(line), &before.lang) {
             line.translation = Some(settled(String::new()));
             return Translating::default();

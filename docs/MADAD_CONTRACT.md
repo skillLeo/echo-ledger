@@ -163,6 +163,7 @@ The same line while the person still speaks:
 | `translation.state` | `moving` or `settled` |
 | `translation.stable?` | only while `moving`. Missing means 0 |
 | `translation.doubt?` | `[{"at": [from, to], "fact_id?"}]`: after a second try the translation still says something else at this place. With `fact_id` the original value stands beside it. Without `fact_id` nobody said it at all (a made-up "yes", for example), and `at` may cover the whole text. Painted red and wavy with "Translation may be wrong". Such a translation is never spoken and never counts as an answer |
+| `translation.was?` | the whole text that stood here as `settled` before another model translated the same words, with any other word, in every language, or with a question mark that came or went. Only more spaces, capital letters and the signs at the end of the line change quietly: nothing here decides whether another word says the same. Our user may have said it already. It stays in every message of the line after that; the next such change puts the text before it here |
 
 - **Room from the first word.** When a line will have a translation, `translation` is there from its first message on, with an empty text until
   the first words come. No `translation` means one row.
@@ -179,6 +180,9 @@ The same line while the person still speaks:
   translation goes back to `moving`, with `stable` at the start of the changed fact. If no new one has come after 3.0 s, the old one becomes `settled`
   with a `doubt` at every place that no longer fits. An old number never stands there without a mark. When a translation leaves out a fact or a
   "not", `at` covers the word it would change.
+- **A changed translation is shown as "Corrected"**, with `was` in full beside it, until our user has put it away. It is no doubt: `text` is the better
+  one, it is not painted red, and it counts as every other. When the
+  words of the line itself changed, `shown.corrected` says so and not `was`. `was` is never used for anything but this mark.
 - **When no translation comes:** an empty one may stay `moving` until 6.0 s after the end of the line. Then it is `settled` and still empty: this line has
   no translation, and nobody waits any longer. Readers paint it like a line in the reader's own language (below). A reader that wants to say why
   compares `lang` of the line and of the translation. One that is only begun is not empty: it is `settled` at its time (section 5) as it is, with a
@@ -537,6 +541,9 @@ the other times and says in a note when a call misses them, all but the first ro
 - `looks?`: `on`, or `off` while no model looks at the lines (switched off, no key, its money used, or it does not answer). Missing means `on`. The second
   ear goes on, so `checks` stays `on`, but only the plainest prices are compared. It is `off` too while one of the checks 1 to 6 is off for this person
   (section 6.1): the other checks go on, and a line without a card may still have the problem that nobody tells.
+- `translator_used_up_ms?`: when the money for the first translator of this call was used up, on the recording's own clock. From there on a simpler one
+  translates every line alone. It stays so until the call ends, and the next call begins without it. Left out while it has not come. A window says
+  it once, there between the lines, in one calm sentence, without red and without an offer. To who reads only what was said it says nothing.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
   for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It stands in every `call.state`, whatever that one comes for. Count the time of day from the
@@ -662,6 +669,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | Version | Date | Why |
 |---|---|---|
 | 1.17.0 | 2026-12-28 | `language` in `checks_why`: a call in a language that is not open for customers has no translation and no checks, and a window said that they are off right now · `language_unknown`: an English call on Auto was told that its language is not ready, before anybody had heard which one it is |
+| 1.16.0 | 2026-12-28 | `was` in a translation: two models translate every line, the quicker one stands there when the other one is late, and the other one's text takes its place. "Khalid" became "Omar", and nobody was told · `translator_used_up_ms` in `call.state`: when the money for the better translator was used up in the middle of a call, the lines after it came from a simpler one, and nobody knew |
 | 1.15.0 | 2026-12-28 | `trial` on a card: a check that finds too few problems is off for customers, and the people of our trial have to see which cards those are · `looks` is `off` too while one of the checks 1 to 6 is off for this person: without its card a wrong price stood under "Nothing to fix" |
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: a name, a coin or a "not" that is found only at `line.settled` may be written in its usual way there, and the button for a piece of a number says a plain number. A question offered «8 و40,000 ريال», which everybody reads as 48,000, and stored 40,000. An answer that nobody can know ("ok نہیں") is asked with a yes and a no, and never counts as a yes |

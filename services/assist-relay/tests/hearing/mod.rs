@@ -60,6 +60,7 @@ pub fn ticket(user: &str, workspace: &str, call: &str) -> CallClaims {
         file_id: None,
         file_v: None,
         pack_v: None,
+        translator: None,
         quiet: None,
         trial: None,
     }

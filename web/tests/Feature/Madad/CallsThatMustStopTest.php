@@ -7,6 +7,7 @@ use App\Enums\WorkspaceRole;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\MadadCall;
 use App\Models\Plan;
 use App\Models\UpgradeRequest;
 use App\Models\Workspace;
@@ -15,6 +16,7 @@ use App\Services\Entitlements\Features;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\CallsThatMustStop;
 use App\Services\Madad\CallTicket;
+use App\Services\Madad\Engines;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
@@ -134,6 +136,20 @@ it('takes the hearing of all our user\'s lines back in the middle of a call, and
 
     madadFlag('md_ear2_me', false);
     mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => [['call' => $call->id, 'right' => 'ear2_me']]]);
+    app(CallTicket::class)->for($device, $call->id);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+});
+
+it('takes the model for every line back in the middle of a call, and the call goes on with its captions', function (): void {
+    madadFlag(['gt_captions', 'md_every_line'], true);
+    config(['madad.MX-59.translates' => 'claude-sonnet-5-6']);
+    app(Engines::class)->set('claude-sonnet-5-6', true, 4000, 1);
+    [$device, $call] = callInATeam();
+    expect(MadadCall::acrossPeople()->findOrFail($call->id)->rights)->toContain('translate', 'every_line');
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+
+    madadFlag('md_every_line', false);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => [['call' => $call->id, 'right' => 'every_line']]]);
     app(CallTicket::class)->for($device, $call->id);
     mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
 });
