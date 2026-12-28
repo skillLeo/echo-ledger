@@ -1,8 +1,9 @@
 {{-- No page is left in this month, before one is made: why, from when there are new ones, and what was heard, to take along without a page. --}}
 @php
     $plain = static fn (string $key, array $with = []): string => \App\Services\Madad\Checking\CheckWords::say($language, $key, $with);
-    $rows = array_map(static fn (array $line): string => $clock($line['at_ms']).' · '.match ($line['by']) { 'me' => $plain('by_me').': ', 'them' => $them.': ', default => '' }.$line['words']
-        .($line['right'] === null ? '' : ' '.$plain('notes_right', ['right' => $line['right']])).($line['is_gone'] ? ' '.$plain('notes_gone') : ($line['in_doubt'] ? ' '.$plain('notes_doubt') : '')), $notes);
+    // A sentence with a price and a day in it is two facts and one line.
+    $rows = array_values(array_unique(array_map(static fn (array $line): string => $clock($line['at_ms']).' · '.match ($line['by']) { 'me' => $plain('by_me').': ', 'them' => $them.': ', default => '' }.$line['words']
+        .($line['right'] === null ? '' : ' '.$plain('notes_right', ['right' => $line['right']])).($line['has_newer'] ? ' '.$plain('notes_newer') : ($line['in_doubt'] ? ' '.$plain('notes_doubt') : '')), $notes)));
     $copy = implode("\n", [$plain('notes_of', ['person' => $them, 'day' => $day($check->call->started_at)]), ...(\App\Services\Madad\Checking\HeardSoFar::isChecked($notes) ? [] : [$plain('heard_unchecked')]), '', ...$rows, '', $plain('notes_rest')]);
 @endphp
 <h1>{{ $say($month['limit'] === 0 ? 'month_none' : 'month_full') }}</h1>

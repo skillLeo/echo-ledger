@@ -7,6 +7,7 @@ use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Jobs\MakePageDraftJob;
 use App\Models\ClientAgreement;
 use App\Models\ClientAgreementLink;
+use App\Models\ClientFact;
 use App\Models\ClientPageDraft;
 use App\Models\Plan;
 use App\Models\User;
@@ -266,11 +267,14 @@ it('marks the price that does not fit to another in the notes, and leaves none o
     $said('The website is five thousand riyals', 'me', 61_000);
     $said('The website is four thousand riyals', 'them', 72_000, ['proof_state' => 'changed']);
     $said('The app is nine hundred riyals', 'me', 80_000, ['second' => ['500']]);
+    foreach (['date', 'promise'] as $kind) { // Two facts in one sentence are one line.
+        $said('I pay on Monday', 'them', 90_000, ['kind' => $kind, 'status' => 'said', 'value' => null]);
+    }
     $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
     $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
     $mark = ' (not sure: another price was heard too, check it)';
     expect($lines)->toContain('1:01 · You: The website is five thousand riyals', '1:12 · James Miller: The website is four thousand riyals'.$mark, '1:20 · You: The app is nine hundred riyals'.$mark)
-        ->and(end($lines))->toStartWith('These are notes, not every word.');
+        ->and(array_count_values($lines)['1:30 · James Miller: I pay on Monday'])->toBe(1)->and(end($lines))->toStartWith('These are notes, not every word.');
 });
 
 it('keeps to what the owner said about a fact in the notes', function () {
@@ -294,9 +298,39 @@ it('keeps to what the owner said about a fact in the notes', function () {
     $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
     // The owner looked at all of it, so nothing says that they did not.
     expect(array_slice($lines, 2, -2))->toBe(['1:01 · You: The website is five thousand riyals (you corrected this to: 4,000 SAR)', '1:02 · You: The logo is one thousand riyals (you corrected this to: 1,200 SAR)',
-        '1:04 · You: The shop is seven hundred riyals (no longer valid)', '1:05 · You: The shop is six hundred riyals']);
+        '1:04 · You: The shop is seven hundred riyals (there is something newer about this, check it)', '1:05 · You: The shop is six hundred riyals']);
     // While a page is made, only what stands as it was said.
     expect(array_column(HeardSoFar::of(CheckPage::of($w['session']->id, $w['user'], (int) $w['client']->workspace_id))['lines'], 'words'))->toBe(['The shop is six hundred riyals']);
+});
+
+it('says of a price that something newer is there only when it is not the same one', function () {
+    $file = readJobFile();
+    [$w, $later] = [monthCall($file), monthCall($file)];
+    monthOf($w, 0);
+    $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $said = fn (array $call, string $topic, string $quote, int $sum, int $at, array $more = []) => factsFact($call, ['quote' => $quote, 'topic_id' => $topic, 'status' => 'accepted', 'closed_by' => null, 'value' => ['kind' => 'amount', 'value' => $sum, 'unit' => 'SAR'],
+        'capture_session_id' => $call['session']->id, 'transcript_id' => $call['transcript']->id, 'start_ms' => $at, 'happened_at' => now()->subHours(2)->addMilliseconds($at), ...$more])->id;
+    $next = ['happened_at' => now()->subMinute()];
+    [$web, $app, $logo, $shop] = array_map(fn (string $slug): string => factsTopic($w, $slug, name: ucfirst($slug))->id, ['website', 'app', 'logo', 'shop']);
+    // The next call says yes to the same five thousand, to another price of the app, and calls the logo off.
+    $door->confirm($said($w, $web, 'The website is five thousand riyals', 5000, 61_000));
+    $door->confirm($said($later, $web, 'Yes, five thousand', 5000, 1_000, $next));
+    $door->confirm($said($w, $app, 'The app is nine hundred riyals', 900, 62_000));
+    $door->confirm($said($later, $app, 'Then eight hundred', 800, 2_000, $next));
+    $said($w, $logo, 'The logo is one hundred riyals', 100, 63_000, ['status' => 'agreed', 'closed_by' => 'read_back']);
+    $door->addFact([...ClientFact::query()->findOrFail($said($later, $logo, 'No logo for one hundred', 100, 3_000, $next))->only(['topic_id', 'kind', 'value', 'said_by', 'source_type', 'capture_session_id', 'transcript_id', 'happened_at', 'made_by', 'language', 'reader', 'answer', 'speaker', 'segment_index', 'quote_start', 'quote_end']),
+        'quote' => 'We do not need the logo', 'start_ms' => 4_000, 'end_ms' => 5_000, 'status' => 'cancelled', 'closed_by' => 'read_back']);
+    // Two times the same price and one other in one call, and the owner picks the second.
+    $said($w, $shop, 'The shop is seven hundred riyals', 700, 64_000);
+    $pick = $said($w, $shop, 'As I said, seven hundred for the shop', 700, 65_000);
+    $said($w, $shop, 'Or six hundred for the shop', 600, 66_000);
+    $door->choose($shop, $pick);
+
+    $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
+    $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
+    $newer = ' (there is something newer about this, check it)';
+    expect(array_slice($lines, 2, -2))->toBe(['1:01 · You: The website is five thousand riyals', '1:02 · You: The app is nine hundred riyals'.$newer, '1:03 · You: The logo is one hundred riyals'.$newer,
+        '1:04 · You: The shop is seven hundred riyals', '1:05 · You: As I said, seven hundred for the shop', '1:06 · You: Or six hundred for the shop'.$newer]);
 });
 
 it('says that nobody has checked what was heard, while the page is made and in the notes, until somebody has', function () {
