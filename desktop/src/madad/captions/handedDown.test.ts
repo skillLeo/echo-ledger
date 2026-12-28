@@ -24,6 +24,12 @@ describe("the values of the captions", () => {
     expect(ofLines.flatMap(({ of, sets }) => sets.filter((name) => !stays.has(name)).map((name) => `${name} in ${of}`))).toEqual([]);
   });
 
+  it("nor does the script set one on them that is handed down", () => {
+    const set = [...readFileSync(join(madad, "CaptionLine.tsx"), "utf8").matchAll(/"(--[\w-]+)":/g)].map(([, name]) => name);
+    expect(set).toEqual(["--mdw-reach", "--mdw-letters"]);
+    expect(set.filter((name) => !stays.has(name))).toEqual([]);
+  });
+
   it("and what is not handed down is read on the thing that sets it", () => {
     /** The things a rule is about, one for each part of its selector: their classes. A row says its face itself (CaptionLine.tsx). */
     const about = (of: string) => of.split(/,(?![^()]*\))/).map((part) => {
@@ -36,8 +42,8 @@ describe("the values of the captions", () => {
     });
     const read = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, of, says]) => [...says.matchAll(/var\((--[\w-]+)/g)].filter(([, name]) => stays.has(name)).map(([, name]) => ({ name, on: about(of.trim()) })));
     expect(new Set(read.map(({ name }) => name))).toEqual(stays);
-    // Set by the script, on the word itself (CaptionLine.tsx, Worn).
-    const byScript: Record<string, string[]> = { "--mdw-reach": ["mdw-w"] };
+    // Set by the script, on the word and on the big row themselves (CaptionLine.tsx and its test).
+    const byScript: Record<string, string[]> = { "--mdw-reach": ["mdw-w"], "--mdw-letters": ["mdw-big"] };
     for (const { name, on } of read) {
       const setOn = [...(byScript[name] ?? []), ...rules.filter(({ sets }) => sets.includes(name)).flatMap(({ of }) => about(of).flat())];
       for (const one of on) expect([name, one, one.some((way) => way !== BELOW && setOn.includes(way)) || (one.includes(BELOW) && setOn.includes(UNDER))]).toEqual([name, one, true]);

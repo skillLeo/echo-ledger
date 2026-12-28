@@ -29,6 +29,7 @@
 @property --mdw-gap { syntax: "*"; inherits: false; }
 @property --mdw-deep { syntax: "*"; inherits: false; }
 @property --mdw-reach { syntax: "*"; inherits: false; }
+@property --mdw-letters { syntax: "*"; inherits: false; }
 @property --mdw-free { syntax: "*"; inherits: false; }
 
 .mdw {
