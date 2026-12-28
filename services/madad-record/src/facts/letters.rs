@@ -1,0 +1,250 @@
+//! One English word in two alphabets: ear 1 writes "printer" and ear 2 برينتر. The letters are other ones and the word is the same, so
+//! there is nothing to ask. No list of words: each Latin letter has the few ways in which Arabic and Urdu write its sound, and a word is the
+//! same one only when they give all of its letters, in their order, and none is left.
+//!
+//! Only for a word that is no fact. A number, a day, a "not" and a name have their own rules, and they never come here.
+
+use madad_core::text::fold;
+
+/// With fewer consonants two other words are often written alike: "bait" and بيت (house).
+const CONSONANTS: usize = 3;
+/// No word that anybody says is longer.
+const LONGEST: usize = 40;
+
+/// Whether these are the same words, one side in Latin letters and the other in Arabic ones.
+pub(super) fn same_word(one: &str, two: &str) -> bool {
+    let (latin, arabic) = if one.chars().any(|c| c.is_ascii_alphabetic()) { (one, two) } else { (two, one) };
+    let (Some(latin), Some(arabic)) = (words_of(latin, true), words_of(arabic, false)) else { return false };
+    let sounds: Vec<Sounds> = latin.iter().map(|word| Sounds::of(word)).collect();
+    if latin.is_empty() || sounds.iter().map(|word| word.consonants).sum::<usize>() < CONSONANTS {
+        return false;
+    }
+    // "Make-up" is two words in one alphabet and one in the other.
+    let is_whole = || sounds.iter().fold(Some(vec![0]), |from, word| word.ends(from?, &arabic.concat())).is_some_and(|ends| ends.contains(&arabic.concat().len()));
+    if latin.len() == arabic.len() {
+        sounds.iter().zip(&arabic).all(|(word, arabic)| word.ends(vec![0], arabic).is_some_and(|ends| ends.contains(&arabic.len())))
+    } else {
+        is_whole()
+    }
+}
+
+/// The words, without the "the" of Arabic: it stands before an English word too, "الـ printer". `None`: other letters or a digit stand
+/// between them.
+fn words_of(text: &str, latin: bool) -> Option<Vec<Vec<char>>> {
+    let text = fold(text, "ar").replace('\u{0640}', "");
+    let mut words: Vec<Vec<char>> = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(|word| word.chars().collect()).collect();
+    if let Some(first) = words.first_mut()
+        && first.starts_with(&['ا', 'ل'])
+    {
+        first.drain(..2);
+    }
+    words.retain(|word| !word.is_empty());
+    let is_right = |c: &char| if latin { c.is_ascii_lowercase() } else { !c.is_ascii() && c.is_alphabetic() };
+    let is_short = words.iter().map(Vec::len).sum::<usize>() <= LONGEST;
+    (is_short && words.iter().flatten().all(is_right)).then_some(words)
+}
+
+/// What an English word sounds like: for each sound, how the Arabic alphabet may write it.
+struct Sounds {
+    ways: Vec<&'static [&'static str]>,
+    consonants: usize,
+}
+
+fn is_vowel(c: char) -> bool {
+    matches!(c, 'a' | 'e' | 'i' | 'o' | 'u')
+}
+
+impl Sounds {
+    fn of(word: &[char]) -> Self {
+        let mut all = Sounds { ways: Vec::new(), consonants: 0 };
+        let mut at = 0;
+        while at < word.len() {
+            let taken = all.vowels(word, at).or_else(|| all.consonant(word, at)).unwrap_or(1);
+            at += taken.max(1);
+        }
+        all
+    }
+
+    /// The places in the Arabic word where this one may end when it begins at one of `from`. `None`: nowhere.
+    fn ends(&self, mut from: Vec<usize>, arabic: &[char]) -> Option<Vec<usize>> {
+        for ways in &self.ways {
+            let mut next: Vec<usize> = Vec::new();
+            for start in from {
+                for way in *ways {
+                    let mut rest = arabic[start..].iter();
+                    if way.chars().all(|c| rest.next() == Some(&c)) {
+                        next.push(start + way.chars().count());
+                    }
+                }
+            }
+            next.sort_unstable();
+            next.dedup();
+            if next.is_empty() {
+                return None;
+            }
+            from = next;
+        }
+        Some(from)
+    }
+
+    /// The vowels at this place and how many letters they are. A short one may be left out, as Arabic does.
+    fn vowels(&mut self, word: &[char], at: usize) -> Option<usize> {
+        let is_in = |k: usize| word.get(k).is_some_and(|c| is_vowel(*c) || (k > at && matches!(c, 'y' | 'w') && !word.get(k + 1).is_some_and(|c| is_vowel(*c))));
+        if !(is_in(at) || (word[at] == 'y' && at > 0 && !word.get(at + 1).is_some_and(|c| is_vowel(*c)))) {
+            return None;
+        }
+        let end = (at + 1..=word.len()).find(|k| !is_in(*k)).unwrap_or(word.len());
+        let (is_first, is_last) = (at == 0, end == word.len());
+        let letters: String = word[at..end].iter().collect();
+        // "Rate", and the "ation" of "installation": the a is a long e there.
+        let is_long = matches!((word.get(end), word.get(end + 1), word.get(end + 2)), (Some(c), Some('e'), None | Some('s' | 'd' | 'r')) if !is_vowel(*c))
+            || word[end..].starts_with(&['t', 'i', 'o', 'n']);
+        self.ways.push(match letters.as_str() {
+            _ if is_first => match letters.as_str() {
+                "a" => &["ا", "اي"],
+                "e" | "i" => &["ا", "اي"],
+                "o" | "ou" | "ow" | "au" | "aw" | "oa" | "oo" => &["ا", "او"],
+                "u" => &["ا", "او", "يو"],
+                "eu" => &["يو"],
+                _ => &["ا", "اي", "او"],
+            },
+            // The e of "rate" is not said.
+            "e" if is_last => &[""],
+            "y" | "ey" | "ie" | "i" | "ee" if is_last => &["ي"],
+            "a" if is_last => &["ا", "ه"],
+            "o" | "ow" if is_last => &["و"],
+            "a" if is_long => &["", "ا", "ي", "اي"],
+            // "Warranty", "install"
+            "a" if word[at - 1] == 'w' || word[end..].starts_with(&['l']) => &["", "ا", "و"],
+            "a" => &["", "ا"],
+            "e" => &["", "ي"],
+            "i" | "y" => &["", "ي", "اي"],
+            "o" => &["", "و", "ا"],
+            "u" => &["", "و", "ا", "يو"],
+            "ee" | "ea" | "ie" | "ei" | "ey" => &["", "ي"],
+            "ai" | "ay" => &["ي", "اي"],
+            "oo" | "ou" | "ow" | "au" | "aw" | "oa" => &["و", "او", "ا"],
+            "oi" | "oy" => &["وي", "واي"],
+            _ => &["ي", "و", "ا", "يا", "يو", "وا"],
+        });
+        Some(end - at)
+    }
+
+    /// The consonant at this place and how many letters it is. One that is written twice is said once.
+    fn consonant(&mut self, word: &[char], at: usize) -> Option<usize> {
+        let rest = &word[at..];
+        let begins = |with: &str| with.chars().enumerate().all(|(k, c)| rest.get(k) == Some(&c));
+        let (before, next) = (at.checked_sub(1).map(|k| word[k]), rest.get(1).copied());
+        let is_soft = matches!(next, Some('e' | 'i' | 'y'));
+        let is_last = |count: usize| at + count == word.len();
+        let mut say = |ways: &'static [&'static str], count: usize| {
+            self.ways.push(ways);
+            self.consonants += 1;
+            Some(count)
+        };
+        const S: &[&str] = &["س", "ص"];
+        const K: &[&str] = &["ك", "ق"];
+        const SH: &[&str] = &["ش"];
+        const CH: &[&str] = &["تش", "چ"];
+        const N: &[&str] = &["ن"];
+        const G: &[&str] = &["ج", "غ", "ق", "ك", "گ"];
+        const R: &[&str] = &["ر", "ڑ"];
+        for (letters, ways) in [("tch", CH), ("ch", CH), ("sh", SH), ("ph", &["ف"][..]), ("th", &["ث", "ذ", "ت", "ته", "د"]), ("ck", K), ("wh", &["و"]), ("dg", &["ج", "دج"])] {
+            if begins(letters) {
+                return say(ways, letters.len());
+            }
+        }
+        if ["tion", "ssion", "sion", "cian"].iter().any(|end| begins(end)) {
+            let count = if begins("ssion") { 5 } else { 4 };
+            say(&["ش", "شي", "ج", "ژ"], count);
+            return say(N, count);
+        }
+        if begins("ng") && is_last(2) {
+            return say(&["نج", "نغ", "نق", "نك", "نگ", "ن"], 2);
+        }
+        if at == 0 && (begins("kn") || begins("wr")) {
+            return say(if begins("kn") { N } else { R }, 2);
+        }
+        if begins("gh") && before.is_some_and(is_vowel) {
+            return Some(2);
+        }
+        if begins("cc") && matches!(rest.get(2), Some('e' | 'i' | 'y')) {
+            say(K, 2);
+            return say(S, 2);
+        }
+        if begins("qu") {
+            say(K, 2);
+            self.ways.push(&["و"]);
+            return Some(2);
+        }
+        if rest[0] == 'x' {
+            say(K, 1);
+            return say(S, 1);
+        }
+        let count = if next == Some(rest[0]) { 2 } else { 1 };
+        let ways: &'static [&'static str] = match rest[0] {
+            'b' => &["ب"],
+            'p' => &["ب", "پ"],
+            't' => &["ت", "ط", "ٹ"],
+            'd' => &["د", "ڈ"],
+            'c' if is_soft => S,
+            'c' | 'k' | 'q' => K,
+            'g' => G,
+            'j' => &["ج"],
+            'f' => &["ف"],
+            'v' => &["ف", "ڤ", "و"],
+            // "Photos" ends like a z.
+            's' if count == 1 => &["س", "ص", "ز"],
+            's' => S,
+            'z' => &["ز"],
+            'l' => &["ل"],
+            'm' => &["م"],
+            'n' => N,
+            'r' => R,
+            'w' => &["و"],
+            'y' => &["ي"],
+            'h' => &["ه", "ح"],
+            _ => return None,
+        };
+        say(ways, count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_is_the_same_in_both_alphabets() {
+        let same = [
+            ("printer", "برينتر"), ("printer", "پرنٹر"), ("catering", "كيترينج"), ("catering", "كيترينغ"), ("invoice", "إنفويس"), ("presentation", "بريزنتيشن"),
+            ("discount", "ڈسکاؤنٹ"), ("discount", "ديسكاونت"), ("meeting", "میٹنگ"), ("delivery", "ڈلیوری"), ("delivery", "ديليفري"), ("service", "سروس"),
+            ("contract", "كونتراكت"), ("budget", "بجٹ"), ("budget", "بدجت"), ("location", "لوكيشن"), ("taxi", "تاكسي"), ("manager", "مانجر"), ("sample", "سامبل"),
+            ("make-up", "ميك أب"), ("make-up", "ميكاب"), ("الـ printer", "البرينتر"), ("security guard", "سكيورتي جارد"), ("license", "لايسنس"), ("quality", "كواليتي"),
+        ];
+        let wrong: Vec<_> = same.iter().filter(|(latin, arabic)| !same_word(latin, arabic) || !same_word(arabic, latin)).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn another_word_is_never_the_same() {
+        let others = [
+            ("printer", "بارتنر"), ("printer", "برنامج"), ("contract", "كونتراكتور"), ("contract", "كونتاكت"), ("grab", "قريب"), ("bait", "بيت"), ("discount", "ڈاکومنٹ"),
+            ("meeting", "مارکیٹنگ"), ("printer", "ما برينتر"), ("printer", "بدون برينتر"), ("manager", "مدير"), ("sample", "سهل"), ("order", "أكثر"), ("cancel", "كل سنة"),
+            ("late", "لا"), ("fifteen", "فيفتي"), ("thirty", "ثيرتين"), ("minimum", "ماكسيمم"), ("export", "إمبورت"), ("5 printers", "برينترز"), ("printer", "partner"), ("", ""),
+            ("printer", ""), ("ال", "ال"),
+        ];
+        let wrong: Vec<_> = others.iter().filter(|(latin, arabic)| same_word(latin, arabic) || same_word(arabic, latin)).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// Whatever stands there, nothing breaks and nothing takes long.
+    #[test]
+    fn any_letters_can_be_compared() {
+        for text in ["a".repeat(5_000), "yw".repeat(3_000), "\u{0640}ال".into(), "ßé漢 🙂".into(), "x-".repeat(20), "ghghgh".into()] {
+            for other in ["ا".repeat(5_000), "ككسكس".into(), "ي".into(), String::new(), text.clone()] {
+                same_word(&text, &other);
+            }
+        }
+    }
+}
