@@ -912,7 +912,13 @@ fn look_at_page<R: Runtime>(app: &AppHandle<R>) {
         }
         step
     };
-    let Some(window) = app.get_webview_window(CALL) else { return };
+    // No window that could load it: it went with the browser process, or could not be built. So it is built, when it is calm.
+    let Some(window) = app.get_webview_window(CALL) else {
+        if cfg!(windows) && matches!(step, Step::Load | Step::Build) {
+            crate::page_life::wait_for_calm(app);
+        }
+        return;
+    };
     #[cfg(windows)]
     note_front(&window);
     match step {
@@ -1595,6 +1601,9 @@ mod tests {
         assert!(ended.find("crate::page_life::wait_for_calm(app);").unwrap() < ended.find("take_down(&window)").unwrap(), "{ended}");
         let look = body("fn look_at_page<");
         assert!(look.find("crate::page_life::wait_for_calm(app);").unwrap() < look.find("take_down(&window);").unwrap(), "{look}");
+        // So does a page that is to be loaded in a window that is not there any more: "Open again" after the browser process
+        // took the kept window with it, or after it could not be built three times.
+        assert!(look.contains("let Some(window) = app.get_webview_window(CALL) else {\n        if cfg!(windows) && matches!(step, Step::Load | Step::Build) {\n            crate::page_life::wait_for_calm(app);\n        }\n        return;\n    };"), "{look}");
         let build = body("fn build<");
         assert!(build.contains("limit::on_main(app, move |app| {\n            begins(&label);\n            build_window(app, &label)\n        })"), "{build}");
         // One that was not built in time: the next one waits for the calm too.
