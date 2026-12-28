@@ -2012,7 +2012,7 @@ app has no rule of its own. A call or page of somebody else, a call without a pr
 | `POST …/page/change` | `sessions:write` | One press of "Check": `do`, `id` and what stands in `with`. Gives the same as the GET |
 | `POST …/page/next` with `seen` | `sessions:write` | The page is made, for its owner alone. Gives the same as `GET …/send` |
 | `GET /api/madad/pages/{page}/send` | `library:read` | To whom, the message and its meaning, and what happened since |
-| `POST /api/madad/pages/{page}/send` | `sessions:write` | `how` (`whatsapp`, `link`), `locks`, `last4`, `language`, `message`, `reminder`. Gives `open` (the chat in WhatsApp) and `text` (the message with its link, for WhatsApp or a share sheet). **Nothing goes out from the server** |
+| `POST /api/madad/pages/{page}/send` | `sessions:write` | `how` (`whatsapp`, `link`), `locks` (on unless it is `false`), `last4`, `language`, `message`, `reminder`, `again` (the same message once more, while `asks` is `press`). Gives `open` (the chat in WhatsApp) and `text` (the message with its link, for WhatsApp or a share sheet). **Nothing goes out from the server** |
 | `POST /api/madad/pages/{page}/pressed` | `sessions:write` | "Yes, I pressed Send in WhatsApp" |
 | `GET /api/madad/pages/{page}/file/pdf` | `library:read` | The page as a PDF |
 | `GET /api/madad/pages/{page}/answer` | `library:read` | `screen`: `changes`, `no`, `waiting`, `agreed`, `ended`; each change with `old`, `new` and its `ways` |

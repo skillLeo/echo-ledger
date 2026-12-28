@@ -122,7 +122,7 @@ final readonly class AnswerOnPhone
             'does' => [...$one['does'], ...array_map(fn (string $need): string => $this->say('only_if', ['what' => $need]), $one['needs']), ...($one['isWords'] && $one['kind'] !== 'remove' ? [$this->say('exact_words')] : [])],
             'call' => $this->call($one),
             'rules' => array_map(fn (array $rule): array => ['text' => $this->say($rule['breaks'] ? 'rule_breaks' : 'rule_limit').' “'.$rule['text'].'”', 'breaks' => $rule['breaks']], $this->answer->rulesOf($one['person'], $one['id'])),
-            'ways' => array_values(array_filter([['do' => 'accept', 'text' => $this->say('accept')], ['do' => 'keep', 'text' => $keeps], $one['fields'] === [] ? null : ['do' => 'offer', 'text' => $this->say('offer')]])),
+            'ways' => [['do' => 'accept', 'text' => $this->say('accept')], ['do' => 'keep', 'text' => $keeps], ...($one['fields'] === [] ? [] : [['do' => 'offer', 'text' => $this->say('offer')]])],
             'fields' => array_map(fn (string $part): array => ['part' => $part, 'name' => $this->say('f_'.$part).($part === 'money' ? ' · '.$one['unit'] : ''), 'now' => (string) ($one['typed'][$part] ?? $one['now'][$part] ?? '')], $one['fields']),
         ];
     }

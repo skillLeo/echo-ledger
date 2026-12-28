@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
 use App\Models\ClientAgreementLink;
-use App\Models\ClientContact;
 use App\Models\ClientPageDraft;
 use App\Models\Device;
 use App\Models\User;
@@ -13,7 +12,6 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\OtherWords;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
-use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\DB;
@@ -58,6 +56,12 @@ function phoneNow(array $w, string $lang = 'en'): TestResponse
     return phoneAsks($w, 'GET', "calls/{$w['session']->id}/page", lang: $lang);
 }
 
+/** James Miller among the contacts of the project. */
+function phoneContact(array $w, array $with): void
+{
+    $w['client']->contacts()->create(['name' => 'James Miller', ...$with]);
+}
+
 /** Presses the button [$text] of the one question that is open. */
 function phoneTap(array $w, string $text): TestResponse
 {
@@ -77,7 +81,7 @@ function phoneGoesOn(array $w): string
 
 it('goes from the end of a call to WhatsApp', function (): void {
     $w = checkWorld([checkLine('l1'), checkTask('l2')]);
-    ClientContact::factory()->create(['client_id' => $w['client']->id, 'name' => 'James Miller', 'phone' => '+966 50 000 4711']);
+    phoneContact($w, ['phone' => '+966 50 000 4711']);
 
     $now = phoneNow($w)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
     expect($now->json('state'))->toBe('ready')
@@ -112,9 +116,33 @@ it('asks for four digits when it knows no phone, and the lock can be off', funct
     expect($sent->json('open'))->toBeNull()->and($sent->json('text'))->toContain($sent->json('address'));
 });
 
+it('locks every new press unless the owner turned the lock off, and never sends an old link into another chat', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $page = phoneGoesOn($w);
+    $open = phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp', 'locks' => false])->assertOk()->json('address');
+
+    // Without a word about the lock it is on, also when the link before had none. Nothing but a plain "false" turns it off.
+    foreach ([[], ['locks' => null], ['locks' => 'false'], ['locks' => 0], ['again' => true]] as $with) {
+        phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp', ...$with])->assertStatus(422)->assertJson(['code' => 'last4_needed']);
+    }
+    $locked = phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp', 'last4' => '4711'])->assertOk()->json('address');
+    expect($locked)->not->toBe($open)
+        ->and(ClientAgreementLink::acrossPeople()->where('agreement_id', $page)->whereNull('withdrawn_at')->get()->map(fn (ClientAgreementLink $link): array => [(bool) $link->locks, $link->last4])->all())->toBe([[true, '4711']]);
+});
+
+it('opens the same message again when the owner says that they did not press Send', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $page = phoneGoesOn($w);
+    $first = phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp', 'last4' => '4711'])->assertOk()->json('address');
+    $this->travel(25)->hours();
+    expect(phoneAsks($w, 'GET', "pages/{$page}/send")->json('people.0.asks'))->toBe('press');
+    expect(phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'whatsapp', 'again' => true])->assertOk()->json('address'))->toBe($first);
+    phoneAsks($w, 'POST', "pages/{$page}/pressed", ['to' => 'them'])->assertOk()->assertJsonPath('people.0.asks', null);
+});
+
 it('sends the message in the language of the other person and says to the owner what it means', function (): void {
     $w = checkWorld([checkLine('l1', ['label' => ['en' => 'Website', 'ar' => 'الموقع']])], row: ['languages' => 'en,ar']);
-    ClientContact::factory()->create(['client_id' => $w['client']->id, 'name' => 'James Miller', 'phone' => '+966500004711', 'language' => 'ar']);
+    phoneContact($w, ['phone' => '+966500004711', 'language' => 'ar']);
     $page = phoneGoesOn($w);
     $send = phoneAsks($w, 'GET', "pages/{$page}/send")->assertOk();
 
@@ -290,12 +318,14 @@ it('is there only for the person whose call and page it is', function (): void {
 
 it('looks without changing anything', function (): void {
     $w = checkWorld([checkLine('l1', ['asks' => ['ask who does it']])]);
+    $device = Device::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id]);
+    $this->withToken($device->createToken('app', Device::ABILITIES, now()->addDay())->plainTextToken);
     $written = [];
     DB::listen(function ($query) use (&$written): void {
-        preg_match('/^\s*(insert|update|delete)\b(?!.*(personal_access_tokens|devices|cache))/i', $query->sql) === 1 ? $written[] = $query->sql : null;
+        preg_match('/^\s*(insert|update|delete)\b(?!.*(personal_access_tokens|"devices"|"cache))/i', $query->sql) === 1 ? $written[] = $query->sql : null;
     });
-    foreach (CheckPage::ORDER === [] ? [] : ['en', 'ar', 'ur'] as $lang) {
-        phoneNow($w, $lang)->assertOk();
+    foreach (['en', 'ar', 'ur'] as $lang) {
+        $this->getJson("/api/madad/calls/{$w['session']->id}/page?lang={$lang}")->assertOk();
     }
     expect($written)->toBe([]);
 });

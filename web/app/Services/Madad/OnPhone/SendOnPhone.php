@@ -50,7 +50,9 @@ final readonly class SendOnPhone
     }
 
     /**
-     * The order of one press. Without a word about it the lock is on, as in the browser.
+     * The order of one press. The lock is on unless the owner turned it off, whatever the link before had: without a phone the chat can
+     * be anybody's. Only what repeats the same message says nothing of the lock, so it keeps its link: a reminder, and "I did not press
+     * Send" while the page asks for that (`again`).
      *
      * @param  array<string, mixed>  $asked
      */
@@ -61,10 +63,12 @@ final readonly class SendOnPhone
         $answering = array_values(array_filter($all, static fn (array $one): bool => $one['answers']));
         $one = array_find($all, static fn (array $one): bool => $one['id'] === $text('to')) ?? $answering[0] ?? null;
         $language = $text('language');
+        $isReminder = ($asked['reminder'] ?? false) === true;
+        $isSame = $isReminder || (($asked['again'] ?? false) === true && ($one['asks'] ?? null) === 'press');
 
         return new Order(how: $text('how') === 'link' ? How::Link : How::WhatsApp, to: $one['id'] ?? '', answers: array_column($answering, 'id'), seen: $text('seen') !== '' ? $text('seen') : $this->send->page->fingerprint(),
             press: substr($text('press'), 0, 64), language: in_array($language, $this->send->languages(), true) ? $language : $this->theirLanguage($one), message: $text('message'),
-            phone: $text('phone') !== '' ? $text('phone') : ($text('how') === 'link' ? '' : ($one['phone'] ?? '')), last4: $text('last4'), locks: is_bool($asked['locks'] ?? null) ? $asked['locks'] : null, isReminder: ($asked['reminder'] ?? false) === true);
+            phone: $text('phone') !== '' ? $text('phone') : ($text('how') === 'link' ? '' : ($one['phone'] ?? '')), last4: $text('last4'), locks: $isSame ? null : ($asked['locks'] ?? true) !== false, isReminder: $isReminder);
     }
 
     /**
