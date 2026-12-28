@@ -100,7 +100,6 @@ async fn live_translate_opens_the_real_soniox_with_the_key_on_the_connection() {
     let (from, to) = if voice.is_some() { ("en", "es") } else { ("ar", "en") };
     let token = LiveTranslateToken {
         api_key: temporary_key().await,
-        join_numbers: None,
         expires_at: String::new(),
         websocket_url: WS_URL.into(),
         model: "stt-rt-v6".into(),
