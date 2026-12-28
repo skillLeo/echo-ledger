@@ -100,7 +100,7 @@ export function Question({ lang, name, best, why, sample, isRead, reason, said, 
 export interface HeardProps {
   lang: WindowLang;
   digits: CallChoices["digits"];
-  name: string;
+  /** What both sides said yes to in this call. */
   values: readonly HeardAt[];
   /** What the server found once it has read the call; null before. */
   data: Pick<AfterData, "steps" | "heard" | "open" | "reading"> | null;
@@ -119,7 +119,7 @@ const List = ({ lang, all }: { lang: WindowLang; all: readonly Known[] }) => (
 );
 
 /** Beside the question, or beside the lines while there is none. */
-export function Heard({ lang, digits, name, values, data, isTwice, comes, onHear }: HeardProps) {
+export function Heard({ lang, digits, values, data, isTwice, comes, onHear }: HeardProps) {
   const id = useId();
   const w = (key: Parameters<typeof say>[0], fill?: Record<string, string>) => say(key, lang, fill);
   const own = (text: string) => (digits === "local" ? localDigits(text, langProps(lang)["data-face"]) : text);
@@ -132,14 +132,13 @@ export function Heard({ lang, digits, name, values, data, isTwice, comes, onHear
       {values.length > 0 && (
         <section className="mdn-box" aria-labelledby={`${id}-prices`}>
           <h3 id={`${id}-prices`}>{w("prices")}</h3>
-          <ul>{values.map(({ id: of, values: said, side, about, quote, proof }) => {
+          <ul>{values.map(({ id: of, value, about, proof }) => {
             const at = timeText(proof.start_ms);
-            const from = quote?.lang || lang;
             return (
               <li key={of}>
                 <span className="mdn-value">
-                  <span className="mdn-quiet">{about && <Words lang={lang}>{about}</Words>}{quote && <><bdi>{side === "me" ? word("L.you", lang) : name}</bdi>: <q {...langProps(from)}><Words lang={from}>{quote.text}</Words></q></>}</span>
-                  <strong><Words lang={lang} whole>{own(said.join(" · "))}</Words></strong>
+                  <span className="mdn-quiet"><Words lang={lang}>{about}</Words></span>
+                  <strong><Words lang={lang} whole>{own(value)}</Words></strong>
                 </span>
                 {at && <button type="button" className="mdn-hear" aria-label={w("hear", { time: at })} onClick={() => onHear(proof)}><FrameIcon name="play" /><bdi dir="ltr">{at}</bdi></button>}
               </li>
@@ -149,7 +148,7 @@ export function Heard({ lang, digits, name, values, data, isTwice, comes, onHear
       )}
       {steps.length > 0 && <section aria-labelledby={`${id}-who`}><h3 id={`${id}-who`}>{w("who")}</h3><List lang={lang} all={steps} /></section>}
       {open.length > 0 && <section className="mdn-open" aria-labelledby={`${id}-open`}><h3 id={`${id}-open`}><FrameIcon name="clock" />{w("open")}</h3><List lang={lang} all={open} /></section>}
-      {(more || (values.length === 0 && steps.length === 0 && open.length === 0)) && <p className="mdn-quiet" role="status">{w(more ? "reading" : "noneYet")}</p>}
+      {(more || (values.length === 0 && steps.length === 0 && open.length === 0)) && <p className="mdn-quiet" role="status">{more ? w("reading") : word("window.emptyAgreed", lang)}</p>}
     </aside>
   );
 }

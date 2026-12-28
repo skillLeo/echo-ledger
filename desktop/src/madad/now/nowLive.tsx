@@ -10,13 +10,13 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { api, listenTo, type UiFlagsAnswer } from "../../lib/ipc";
 import type { AdjustPanelProps, CallChoices, ChangeChoices } from "../adjust";
 import { Guard } from "../live";
-import type { AfterNow } from "../pages";
-import type { FinishedLine, Proof } from "../store/events";
+import type { AfterData, AfterNow } from "../pages";
+import type { Proof } from "../store/events";
 import { useLineStore } from "../store/hooks";
-import type { CallView } from "../store/lineStore";
+import type { CallView, StoredLine } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { finished, heardIn, pointsIn, priceIn, saidIn } from "./heard";
-import { ASK, Heard, Question, type HeardProps } from "./WhatNow";
+import { agreedIn, finished, priceIn, saidIn } from "./heard";
+import { ASK, Heard, Question } from "./WhatNow";
 import { whatNow, type Best, type Why } from "./best";
 import { say } from "./words";
 
@@ -62,10 +62,10 @@ function useStands(of: string | null): Stands | null {
   return now.of === of ? now.stands : null;
 }
 
-/** The finished lines of the call that is over, read again when one of them changes. */
-function useFinished(of: string | null) {
+/** The lines of the call that is over, read again when one of them changes. */
+function useLinesOf(of: string | null): readonly StoredLine[] {
   const store = useLineStore();
-  const read = useCallback(() => (of === null ? [] : finished(store.lists.all.ids().map((id) => store.line(id)))), [store, of]);
+  const read = useCallback(() => (of === null ? [] : store.lists.all.ids().flatMap((id) => store.line(id) ?? [])), [store, of]);
   const [lines, setLines] = useState(read);
   useEffect(() => {
     setLines(read());
@@ -106,32 +106,67 @@ export interface NowPage {
 /** Without "What now?" the page stands there alone. */
 const asItIs = (today: ReactNode) => today;
 
-/** What the rules say. A mistake in them asks nothing. */
-function bestOf(...of: Parameters<typeof saidIn>): { best: Best; why: Why } | null {
+/** What is worked out for the parts of the window around this page stands outside of its Guard. A mistake in it leaves that part away. */
+function safely<T>(work: () => T): T | undefined {
   try {
-    return whatNow(saidIn(...of));
+    return work();
   } catch {
-    return null;
+    return undefined;
   }
 }
+/** What the rules say. Without them nothing is asked. */
+const bestOf = (lines: readonly StoredLine[], data: AfterData | null, country: string | undefined): { best: Best; why: Why } | undefined =>
+  safely(() => whatNow(saidIn(finished(lines), { task: Boolean(data?.steps.length || data?.heard?.length), country })));
 
 export function NowOf({ lang, call, them, over, keepsNothing, after, choices, onChange, onHear, children }: NowOfProps) {
   const id = useLineStore().callId();
   const isOn = usePageFlag();
   const of = isOn && over && !keepsNothing && id ? id : null;
   const stands = useStands(of);
-  const lines = useFinished(of);
+  const lines = useLinesOf(of);
   const [kept, setKept] = useState(keptFor);
-  const [opened, setOpened] = useState<{ of: string | null; is: "busy" | "open" | "failed" | "wait" } | null>(null);
+  const [broken, setBroken] = useState<string | null>(null);
   const data = after?.data ?? null;
   const country = call.state?.sides.me.country;
-  const task = Boolean(data?.steps.length || data?.heard?.length);
-  const now = useMemo(() => bestOf(lines, { task, country }), [lines, task, country]);
-  const often = isOn ? { name: say("ask", lang), options: ASK.map((value) => ({ value, label: say(`ask.${value}`, lang) })) } : undefined;
-  if (of === null || data?.keptNothing || after?.isGone) return children({ asks: false, often, around: asItIs });
+  const now = useMemo(() => bestOf(lines, data, country), [lines, data, country]);
+  const often = isOn ? safely(() => ({ name: say("ask", lang), options: ASK.map((value) => ({ value, label: say(`ask.${value}`, lang) })) })) : undefined;
+  if (of === null || broken === of || data?.keptNothing || after?.isGone) return children({ asks: false, often, around: asItIs });
 
-  const name = them || word("before.they", lang);
-  const asks = now !== null && stands === "transcribe" && kept !== of && !data?.filing && choices.ask !== "never" && (choices.ask === "always" || now.best !== "none");
+  const asks = now !== undefined && stands === "transcribe" && kept !== of && !data?.filing && choices.ask !== "never" && (choices.ask === "always" || now.best !== "none");
+  return children({
+    asks,
+    often,
+    around: (today) => (
+      <Guard of={of} instead={<Broken today={today} tell={() => setBroken(of)} />}>
+        <Page of={of} lang={lang} call={call} lines={lines} data={data} them={them} best={asks ? now : undefined} choices={choices} onChange={onChange} onHear={onHear} today={today}
+          comes={stands === null || stands === "closing" || stands === "asked" || stands === "transcribe"} onKeep={() => { keptFor = of; setKept(of); }} />
+      </Guard>
+    ),
+  });
+}
+
+/** Today's page, and the window around it has to know: the strip comes back too. */
+function Broken({ today, tell }: { today: ReactNode; tell: () => void }) {
+  // Once: the window then draws today's page by itself.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(tell, []);
+  return <>{today}</>;
+}
+
+interface PageProps extends Pick<NowOfProps, "lang" | "call" | "them" | "choices" | "onChange" | "onHear"> {
+  of: string;
+  lines: readonly StoredLine[];
+  data: AfterData | null;
+  /** The question, when it may be asked now. */
+  best?: { best: Best; why: Why };
+  today: ReactNode;
+  comes: boolean;
+  onKeep: () => void;
+}
+/** The question or today's page, and what was heard beside it. All that they need is worked out here, inside the Guard. */
+function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHear, today, comes, onKeep }: PageProps) {
+  const [opened, setOpened] = useState<{ of: string; is: "busy" | "open" | "failed" | "wait" } | null>(null);
+  const points = useMemo(() => agreedIn(call, lines, lang), [call, lines, lang]);
   const is = opened?.of === of ? opened.is : null;
   const open = (copy: boolean) => {
     setOpened({ of, is: "busy" });
@@ -139,29 +174,16 @@ export function NowOf({ lang, call, them, over, keepsNothing, after, choices, on
   };
   // Without a file the server has no page for the call, and before the call is there nothing can be opened at all.
   const reason = data === null ? say("wait", lang) : data.them?.id === undefined ? say("noFile", lang) : null;
-  return children({
-    asks,
-    often,
-    around: (today) => (
-      <Guard of={of} instead={today}>
-        <div className="mdn" data-asks={asks || undefined}>
-          <div className="mdn-main">
-            {asks && now ? (
-              <Question lang={lang} name={name} best={now.best} why={now.why} sample={priceIn(call, lang)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
-                said={is === "open" ? { text: say("opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
-                onOpen={open} onKeep={() => { keptFor = of; setKept(of); }} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
-            ) : today}
-          </div>
-          <HeardNow call={call} lang={lang} digits={choices.digits} name={name} lines={lines} data={data} isTwice={!asks && data !== null} comes={stands === null || stands === "closing" || stands === "asked" || stands === "transcribe"} onHear={onHear} />
-        </div>
-      </Guard>
-    ),
-  });
-}
-
-/** The named points of the deal say more than single lines, so the lines stand there only while there are none. */
-function HeardNow({ call, lines, ...of }: Omit<HeardProps, "values"> & { call: CallView; lines: readonly FinishedLine[] }) {
-  const { lang, name } = of;
-  const values = useMemo(() => { const points = pointsIn(call, lang, name); return points.length ? points : heardIn(lines, lang); }, [call, lines, lang, name]);
-  return <Heard {...of} values={values} />;
+  return (
+    <div className="mdn" data-asks={best ? true : undefined}>
+      <div className="mdn-main">
+        {best ? (
+          <Question lang={lang} name={them || word("before.they", lang)} best={best.best} why={best.why} sample={priceIn(points)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
+            said={is === "open" ? { text: say("opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
+            onOpen={open} onKeep={onKeep} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
+        ) : today}
+      </div>
+      <Heard lang={lang} digits={choices.digits} values={points} data={data} isTwice={!best && data !== null} comes={comes} onHear={onHear} />
+    </div>
+  );
 }

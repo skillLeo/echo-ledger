@@ -19,8 +19,16 @@ const wanted = (name) => only.length === 0 || only.some((o) => (o.endsWith("*") 
 const axe = process.argv.includes("--axe");
 await mkdir(out, { recursive: true });
 
+/** The same call, in which nothing was agreed, or where only our user heard the yes. */
+const deals = (change) => (message) => (message.type === "agreed.changed" ? { ...message, data: change(message.data) } : message);
+const NOTHING = deals(() => ({ state: "none", items: [] }));
+const BY_YOU = deals((data) => ({ ...data, items: data.items.map((item) => (item.deal ? { ...item, deal: { ...item.deal, proof: [...item.deal.proof, { kind: "user", text: "", at: "2026-12-22T11:09:00+03:00", said_by: "them" }] } } : item)) }));
 /** name, query, the window's size, how many times bigger its text is, what to press before the picture. `asks`: whether the question stands there. */
 const SHOTS = [
+  { name: "nothing-agreed", query: "page=transcribe&around=picked", size: [1440, 900], asks: true, call: NOTHING, never: /5,000|SAR|ريال|ریال/ },
+  { name: "nothing-agreed-read", query: "page=transcribe&around=picked,read", size: [1440, 900], asks: true, call: NOTHING, never: /5,000/ },
+  { name: "nothing-agreed-side", query: "page=transcribe&around=picked&side=1", size: [418, 860], asks: true, call: NOTHING, never: /5,000|SAR|ريال|ریال/ },
+  { name: "you-heard-the-yes", query: "page=transcribe&around=picked", size: [1440, 900], asks: true, call: BY_YOU },
   { name: "at-the-end", query: "page=transcribe&around=picked", size: [1440, 900], asks: true },
   { name: "read", query: "page=transcribe&around=picked,read", size: [1440, 900], asks: true },
   { name: "change", query: "page=transcribe&around=picked,read", size: [1440, 900], asks: true, press: ".mdn-link" },
@@ -61,7 +69,7 @@ const stories = Object.fromEntries(await Promise.all(["en", "ar", "ur"].map(asyn
 const { words } = JSON.parse(await readFile(join(desktop, "../tokens/words/now.json"), "utf8"));
 const table = [];
 
-async function shot(browser, engine, theme, lang, { name, query, size: [width, height], zoom = 1, asks, press }) {
+async function shot(browser, engine, theme, lang, { name, query, size: [width, height], zoom = 1, asks, press, call = (message) => message, never }) {
   const file = `${name}-${lang}-${theme}-${engine === "webkit" ? "mac" : "windows"}.png`;
   const page = await browser.newPage({ viewport: { width: width / zoom, height: height / zoom }, deviceScaleFactor: zoom * (engine === "webkit" ? 2 : 1.5), colorScheme: theme, reducedMotion: "reduce" });
   const wrong = [];
@@ -69,7 +77,7 @@ async function shot(browser, engine, theme, lang, { name, query, size: [width, h
   page.on("console", (m) => m.type() === "error" && wrong.push(m.text()));
   let ms = null;
   try {
-    const story = stories[lang];
+    const story = stories[lang].map(call);
     const end = story.find(({ type, data }) => type === "call.state" && ["after", "ended"].includes(data.state));
     await page.addInitScript((given) => { window.__story = given; }, story);
     await page.goto(`${server.resolvedUrls.local[0]}${PAGE}?core=hand&lang=${lang}&platform=${engine === "webkit" ? "macos" : "windows"}&${query}`);
@@ -89,6 +97,8 @@ async function shot(browser, engine, theme, lang, { name, query, size: [width, h
     if (!press && stands !== (asks ? 1 : 0)) wrong.push(asks ? "the question is not there" : "there is a question");
     const speaks = await page.evaluate(() => [document.documentElement.lang, document.querySelector(".mdn-title")?.textContent]);
     if (speaks[0] !== lang || (speaks[1] && speaks[1] !== words.title[lang])) wrong.push(`it speaks "${speaks.join(": ")}", not ${lang}`);
+    const seen = never && (await page.evaluate(() => document.querySelector(".mdn").textContent)).match(never);
+    if (seen) wrong.push(`"${seen[0]}" stands there, and nobody agreed on it`);
     if (asks === null && (await page.locator(".mdn").count())) wrong.push("something of it stands there with the switch off");
     await page.evaluate(() => document.fonts.ready);
     wrong.push(...(await page.evaluate(measure)));

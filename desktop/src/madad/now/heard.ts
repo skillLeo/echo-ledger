@@ -1,37 +1,103 @@
-// "What Madad heard", right when a call ends: only what was heard clearly in its finished lines. What two ears heard differently, what is
-// still being listened to and what was cut off stays out: it stands with its red line in the captions. Values and words come from the
-// record; nothing is counted, joined or guessed.
-import { pointOf } from "../agreed/points";
-import { valueText } from "../cards";
-import type { CardValue, Fact, FinishedLine, Proof } from "../store/events";
+// "What Madad heard", right when a call ends: only what both sides said yes to in this call. A single sentence gives no value, however clear it
+// is: it may be refused in the same breath, or changed in the next one, and here it would stand without that. Nothing is counted, joined or
+// guessed; the words of the call stand in the captions, with their red lines.
+import { heardByYou, pointOf } from "../agreed/points";
+import type { AgreedItem, CardValue, Fact, FinishedLine, Proof } from "../store/events";
 import type { CallView, StoredLine } from "../store/lineStore";
-import type { WindowLang } from "../words";
-import type { CallSaid, Spoken } from "./best";
-import { say } from "./words";
+import { word, type WindowLang } from "../words";
+import { SAID_AS, type CallSaid, type Spoken } from "./best";
 
-/** One place of the call: the values that were heard there, and the words they stood in. */
+type SaidHere = Extract<Proof, { kind: "this_call" }>;
+/** One point that both sides said yes to in this call. */
 export interface HeardAt {
   id: string;
-  /** "5,000 SAR", "about 5,000 SAR", in the order they were said. */
-  values: string[];
-  side: FinishedLine["side"];
-  /** What the call calls it: "Website · You said". Only for a point of the deal; else the words of the line stand there. */
-  about?: string;
-  quote?: { text: string; lang: string };
-  /** A price that both said yes to, and nobody has said another one since. */
-  isAgreedPrice?: true;
-  /** Where it can be heard, always in this call. */
-  proof: Extract<Proof, { kind: "this_call" }>;
+  /** "5,000 SAR". */
+  value: string;
+  /** "Website · Agreed". */
+  about: string;
+  /** A price that may stand beside "Yes, this is right". */
+  isPrice?: true;
+  /** Where it can be heard. */
+  proof: SaidHere;
 }
 
-const PRICE = new Set<Fact["kind"]>(["amount", "percent"]);
-const DAY = new Set<Fact["kind"]>(["date", "weekday", "day"]);
-/** More of them would not be read at a glance; the newest count. */
-export const SHOWN = 4;
+const MONEY: readonly string[] = ["amount", "number", "percent", "per"];
+const DAY: readonly string[] = ["date", "weekday", "day", "month", "event"];
+const ALIKE = [MONEY, DAY, ["time", "prayer"], ["duration", "number"]];
+/** A line does not say what its value is about. So every value of a like kind may be about the same thing. "Separate price" is a price in words. */
+const alike = (kind: string) => (kind === "text" ? MONEY : [kind, ...ALIKE.filter((kinds) => kinds.includes(kind)).flat()]);
 
-const isSure = (fact: Fact) => fact.state === "clear" && fact.value !== undefined && fact.value !== null && !fact.two_meanings?.length;
+const isOpen = (fact: Fact) => fact.state !== "clear" || fact.value === undefined || Boolean(fact.two_meanings?.length);
+const isSure = (fact: Fact) => !isOpen(fact) && fact.value !== null;
+const turnsRound = ({ kind, value }: Fact) => kind === "not" || (kind === "yesno" && value !== "yes");
 
-/** The finished lines of the call, as both sides said them. */
+const WEEK = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+type Day = { day?: unknown; month?: unknown; year?: unknown };
+function weekdayOf({ day, month, year }: Day): string | undefined {
+  return typeof day === "number" && typeof month === "number" && typeof year === "number" ? WEEK[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] : undefined;
+}
+
+/** The later line says this very value again. Everything that is not surely the same is another one. */
+function saysAgain(deal: CardValue, fact: Fact): boolean {
+  if (deal.kind === "text" || isOpen(fact) || fact.soft || fact.range) return false;
+  if (deal.kind === "date" && fact.kind === "weekday") return weekdayOf(deal.value) === fact.value;
+  if (deal.kind === "date" && fact.kind === "date") {
+    const [agreed, said] = [deal.value as Day, fact.value as Day];
+    return (["day", "month", "year"] as const).every((part) => said[part] === undefined || said[part] === agreed[part]);
+  }
+  if (fact.kind !== deal.kind && !(fact.kind === "number" && MONEY.includes(deal.kind))) return false;
+  if (deal.kind === "amount" && fact.kind === "amount") {
+    if (fact.per !== undefined && fact.per !== deal.per) return false;
+    if (fact.unit !== undefined && fact.unit !== deal.unit && fact.unit !== SAID_AS[deal.unit ?? ""]) return false;
+  } else if (fact.kind === deal.kind && "unit" in fact && fact.unit !== undefined && fact.unit !== (deal as { unit?: string }).unit) return false;
+  return JSON.stringify(fact.value) === JSON.stringify(deal.value);
+}
+
+const saidHere = (proofs: readonly Proof[]) => proofs.filter((one): one is SaidHere => one.kind === "this_call");
+
+/** Nothing after the yes, and nothing in its own lines, puts this point in doubt again. */
+function stillStands({ value, proof }: NonNullable<AgreedItem["deal"]>, deals: readonly CardValue[], lines: readonly StoredLine[]): boolean {
+  const kinds = alike(value.kind);
+  const here = saidHere(proof);
+  const yes = Math.max(...here.map(({ start_ms }) => start_ms));
+  return lines.every(({ record, gone, wasCut }) => {
+    const facts = record.facts as readonly Fact[];
+    const isAlike = (fact: Fact) => kinds.includes(fact.kind) || Boolean(fact.readings?.some(({ kind }) => kind && kinds.includes(kind)));
+    if (here.some(({ line_id }) => line_id === record.id)) return !gone && !facts.some((fact) => isOpen(fact) && (isAlike(fact) || turnsRound(fact) || fact.kind === "yesno"));
+    if (gone || ("end_ms" in record && (record.echo || record.end_ms <= yes))) return true;
+    // Listening again found that a fact without a value (null) was never said.
+    const about = facts.filter((fact) => isAlike(fact) && fact.value !== null);
+    if (!about.length) return true;
+    if (wasCut || !("end_ms" in record) || record.cut) return false;
+    const no = facts.some(turnsRound);
+    return about.every((fact) => {
+      const again = deals.filter((one) => saysAgain(one, fact));
+      return again.length > 0 && !(no && again.includes(value));
+    });
+  });
+}
+
+/** What both said yes to in this call, by its name. A deal of an earlier call stands in the file of the person: here it would look like heard
+ *  today. One that has an offer beside it is open again. */
+export function agreedIn({ agreed, state }: CallView, lines: readonly StoredLine[], lang: WindowLang): HeardAt[] {
+  // The deal of one person is never on the page of another.
+  if (!agreed || agreed.state === "none" || (agreed.file_id !== undefined && agreed.file_id !== state?.file_id)) return [];
+  const items = agreed.items.filter(({ deal, offer }) => deal && !offer && saidHere(deal.proof).length > 0);
+  const deals = items.map(({ deal }) => deal!.value);
+  return items.flatMap((item): HeardAt[] => {
+    const deal = item.deal!;
+    const { topic, parts: [part] } = pointOf(item, lang);
+    if (!part.value || !stillStands(deal, deals, lines)) return [];
+    // The second ear was off: that the other side said yes is our user's own word, and it is never more than that.
+    const byYou = heardByYou(deal.proof);
+    return [{ id: item.id, value: part.value, about: `${topic} · ${byYou ? word("agreed.heardByYou", lang) : part.state}`, ...(!byYou && deal.value.kind === "amount" && { isPrice: true as const }), proof: saidHere(deal.proof)[0] }];
+  });
+}
+
+/** The price for the small picture of the page, where "Yes, this is right" stands beside it. Without one the picture has none. */
+export const priceIn = (points: readonly HeardAt[]) => points.find(({ isPrice }) => isPrice)?.value;
+
+/** The finished lines of the call, as both sides said them: for the rules below, which show no value. */
 export function finished(lines: Iterable<StoredLine | undefined>): FinishedLine[] {
   const out: FinishedLine[] = [];
   for (const line of lines) {
@@ -41,62 +107,17 @@ export function finished(lines: Iterable<StoredLine | undefined>): FinishedLine[
   return out;
 }
 
-const textOf = (fact: Fact, lang: WindowLang) => {
-  const value = isSure(fact) && (PRICE.has(fact.kind) || DAY.has(fact.kind)) ? valueText(fact as CardValue, lang) : undefined;
-  return value && fact.soft ? say("about.value", lang, { value }) : value;
-};
-
-/** Nothing in the sentence is open any more. An unsure "not" or name beside a clear price turns round what the sentence says, and here it would
- *  stand without its red line. */
-const isAllClear = ({ facts }: FinishedLine) => facts.every((fact) => fact.state === "clear" && !fact.two_meanings?.length);
-
-/** The newest lines with a value, in the order they were said. The same value stands there once, where it was said last. */
-export function heardIn(lines: readonly FinishedLine[], lang: WindowLang): HeardAt[] {
-  const seen = new Set<string>();
-  const out: HeardAt[] = [];
-  for (let n = lines.length - 1; n >= 0 && out.length < SHOWN; n--) {
-    const line = lines[n];
-    if (!isAllClear(line)) continue;
-    const values = [...new Set(line.facts.flatMap((fact) => textOf(fact, lang) ?? []))].filter((text) => !seen.has(text));
-    if (!values.length) continue;
-    values.forEach((text) => seen.add(text));
-    const { id, side, start_ms, end_ms, shown } = line;
-    const said = line.lang ?? line.side_lang ?? "";
-    out.unshift({ id, values, side, quote: { text: shown.text, lang: said }, proof: { kind: "this_call", line_id: id, start_ms, end_ms, said_by: side, quote: shown.text, quote_lang: said } });
-  }
-  return out;
-}
-
-/** The points of the deal by their names, as far as they were said in this call: what one side says now, then what both had said yes to. A deal
- *  of an earlier call stands in the file of the person; here it would look like heard today. */
-export function pointsIn(call: CallView, lang: WindowLang, name?: string): HeardAt[] {
-  const { agreed, state } = call;
-  // The deal of one person is never on the page of another.
-  if (!agreed || agreed.state === "none" || (agreed.file_id !== undefined && agreed.file_id !== state?.file_id)) return [];
-  return agreed.items.flatMap((item) => {
-    const { topic, parts } = pointOf(item, lang, name);
-    // With both, the deal is the first part and the offer the last one.
-    return ([["offer", item.offer, parts[parts.length - 1]], ["deal", item.deal, parts[0]]] as const).flatMap(([is, given, part]): HeardAt[] => {
-      const proof = given?.proof.find((one) => one.kind === "this_call");
-      if (!given || !proof || !part?.value) return [];
-      return [{ id: `${item.id} ${is}`, values: [part.value], side: proof.said_by, about: `${topic} · ${part.state}`, proof, ...(is === "deal" && !item.offer && given.value.kind === "amount" && { isAgreedPrice: true as const }) }];
-    });
-  });
-}
-
-/** The price for the small picture of the page, where "Yes, this is right" stands beside it: only one that both said yes to in this call. A price
- *  that was only heard may have been refused in the same breath, so then the picture has none. */
-export const priceIn = (call: CallView, lang: WindowLang) => pointsIn(call, lang).find(({ isAgreedPrice }) => isAgreedPrice)?.values[0];
-
-/** The same call for the rules of the best way (best.ts). */
+/** The same call for the rules of the best way (best.ts). A sentence in which anything is open gives them no price and no day: an unsure "not"
+ *  would turn it round. */
 export function saidIn(lines: readonly FinishedLine[], { task, country }: { task: boolean; country?: string }): CallSaid {
   let price: CallSaid["price"] = null;
   let date = false;
   const spoken = lines.map((line): Spoken => {
-    for (const fact of isAllClear(line) ? line.facts : []) {
+    const isAllClear = line.facts.every((fact) => fact.state === "clear" && !fact.two_meanings?.length);
+    for (const fact of isAllClear ? line.facts : []) {
       if (!isSure(fact)) continue;
       if (fact.kind === "amount" && typeof fact.value === "number" && fact.value > (price?.value ?? 0)) price = { value: fact.value, unit: fact.unit };
-      if (DAY.has(fact.kind)) date = true;
+      if (fact.kind === "date" || fact.kind === "weekday" || fact.kind === "day") date = true;
     }
     return { side: line.side, lang: line.lang ?? line.side_lang ?? "en", text: line.shown.text, not: line.facts.some((fact) => fact.kind === "not") };
   });

@@ -168,20 +168,10 @@
       "ar": "ما زال مفتوحًا",
       "ur": "ابھی باقی ہے"
     },
-    "noneYet": {
-      "en": "Nothing was heard clearly yet.",
-      "ar": "لم يُسمع شيء بوضوح بعد.",
-      "ur": "ابھی کچھ صاف نہیں سنا گیا۔"
-    },
     "reading": {
       "en": "{assistant} is still reading. More comes here by itself.",
       "ar": "ما زال {assistant} يقرأ. سيظهر المزيد هنا تلقائيًا.",
       "ur": "{assistant} ابھی پڑھ رہا ہے۔ باقی یہاں خود آ جائے گا۔"
-    },
-    "about.value": {
-      "en": "about {value}",
-      "ar": "حوالي {value}",
-      "ur": "تقریباً {value}"
     },
     "hear": {
       "en": "Hear it at {time}",

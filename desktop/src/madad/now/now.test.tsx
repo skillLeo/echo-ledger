@@ -10,7 +10,10 @@ import { theCall } from "../live/LiveCall";
 import { callState } from "../store/testCall";
 import { word } from "../words";
 import * as rules from "./best";
-import { say } from "./words";
+import * as heardWords from "./heard";
+import * as words from "./words";
+
+const { say } = words;
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -55,10 +58,13 @@ function aCall({ sides = ["me", "them"] }: { sides?: ("me" | "them")[] } = {}) {
   const fact = (value: object) => ({ id: "f1", state: "clear", in_heard: [0, 5], in_shown: [0, 5], sound: [571_000, 572_000], ears: 2, readings: [], tries: 0, ...value });
   const hear = (...messages: unknown[]) => act(async () => { messages.forEach((one) => theLine()!.onmessage(one)); await new Promise((painted) => setTimeout(painted, 200)); });
   const price = (n: number, side: "me" | "them") => said(n, side, "5,000 for the website", [fact({ kind: "amount", value: 5000, unit: "SAR" })]);
-  return { call, state, said, fact, hear, price, start: () => hear(state("live"), ...sides.map((side, n) => said(n + 1, side, `hello ${n}`))), end: () => hear(state("after")) };
+  /** Both said yes to it in this call: at 5 s and at 6 s. */
+  const deal = (topic: object = { id: "t1", names: { en: "Website", ar: "x", ur: "x" } }) => message("agreed.changed", 7000, { state: "draft", items: [{ id: "ag-1", version: 1, topic, deal: { value: { kind: "amount", value: 5000, unit: "SAR" },
+    proof: (["them", "me"] as const).map((side, i) => ({ kind: "this_call", line_id: `${side}-${5 + i}`, start_ms: (5 + i) * 1000, end_ms: (5 + i) * 1000 + 900, said_by: side, quote: "Yes", quote_lang: "en" })) } }] });
+  return { call, state, said, fact, hear, price, deal, start: () => hear(state("live"), ...sides.map((side, n) => said(n + 1, side, `hello ${n}`))), end: () => hear(state("after")) };
 }
 /** The window with a call in it that has a price and has just ended. */
-async function ended(more: (call: ReturnType<typeof aCall>) => unknown[] = (call) => [call.price(5, "them")]) {
+async function ended(more: (call: ReturnType<typeof aCall>) => unknown[] = (call) => [call.price(5, "them"), call.deal()]) {
   const onClose = vi.fn();
   const page = render(<CallFrame onClose={onClose} onEnlarge={() => {}} />);
   await act(flushAsync);
@@ -78,7 +84,7 @@ describe("the moment a call ends", () => {
     await screen.findByRole("heading", { name: TITLE });
     expect(performance.now() - at).toBeLessThan(1000);
     expect(within(heard()!).getByText("5,000 SAR")).toBeTruthy();
-    expect(heard()!.textContent).toContain("James: 5,000 for the website");
+    expect(heard()!.textContent).toContain(`Website \u00b7 ${word("W.agreed", "en")}`);
     expect(way(say("confirm", "en")).dataset.best).toBe("true");
     expect(way(say("sign", "en")).getAttribute("aria-disabled")).toBe("true");
     expect(document.querySelector(".mdf-strip")).toBeNull();
@@ -88,6 +94,24 @@ describe("the moment a call ends", () => {
     expect(screen.getByText(say("wait", "en"))).toBeTruthy();
     fireEvent.click(way(say("confirm", "en")));
     expect(callsOf("madad_page_open")).toEqual([]);
+  });
+
+  it("shows no value out of a single sentence: a calm line until something is agreed, and the recording to open", async () => {
+    for (const said of [(call: ReturnType<typeof aCall>) => [call.price(5, "them")], (call: ReturnType<typeof aCall>) => [call.price(5, "them"), call.deal(), call.said(8, "them", "Sorry, 4,000", [call.fact({ kind: "amount", value: 4000, unit: "SAR", state: "ask" })])]]) {
+      respondWith("madad_after", refuse("not_yet"));
+      await ended(said);
+      await screen.findByRole("heading", { name: TITLE });
+      expect(within(heard()!).getByRole("status").textContent).toBe(say("reading", "en"));
+      expect(within(heard()!).queryByRole("listitem")).toBeNull();
+      expect(document.querySelector(".mdn")!.textContent).not.toMatch(/SAR|5,000|4,000/);
+      expect(screen.getByRole("button", { name: word("bar.12", "en") })).toBeTruthy();
+      cleanup();
+      // Read to the end, it is not still reading.
+      respondAll({ madad_after: read() });
+      await ended(said);
+      await screen.findByText(word("window.emptyAgreed", "en"));
+      cleanup();
+    }
   });
 
   it("opens the page of this call when the person presses, also only a copy, and says where it waits", async () => {
@@ -208,29 +232,69 @@ describe("the call window without What now?", () => {
     expect(within(screen.getByRole("dialog")).queryByRole("radiogroup", { name: say("ask", "en") })).toBeNull();
   });
 
-  it("goes on when What now? fails: today's page stands there, the bars too, and the recording is told nothing", async () => {
+  it("goes on when any part of What now? fails: today's page and its strip stand there, the bars too, and the recording is told nothing", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    // The rules fail, then the page itself.
-    const broken = vi.spyOn(rules, "whatNow").mockImplementation(() => { throw new Error("broken"); });
-    await ended();
-    await wait(50);
-    expect(question()).toBeNull();
-    expect(button("Close this window")).toBeTruthy();
-    cleanup();
-    broken.mockReturnValue({ best: "confirm", why: "no such reason" as never });
-    await ended();
-    await wait(50);
-    expect(document.querySelector(".mdn")).toBeNull();
-    expect(document.querySelectorAll(".mdw-line").length).toBeGreaterThan(0);
-    expect(button("Close this window")).toBeTruthy();
+    const fails = () => { throw new Error("broken"); };
+    const stays = (what: string) => {
+      expect(button("Close this window"), what).toBeTruthy();
+      expect(document.querySelectorAll(".mdw-line").length, what).toBeGreaterThan(0);
+      expect(question(), what).toBeNull();
+    };
+    // The rules only decide whether it asks: without them it does not ask.
+    for (const [what, broken] of [["finished", vi.spyOn(heardWords, "finished")], ["saidIn", vi.spyOn(heardWords, "saidIn")], ["whatNow", vi.spyOn(rules, "whatNow")]] as const) {
+      broken.mockImplementation(fails);
+      await ended();
+      await wait(50);
+      expect(broken, what).toHaveBeenCalled();
+      stays(what);
+      cleanup();
+      broken.mockRestore();
+    }
+    // What the page itself needs takes only the page away.
+    const page: [string, () => { mockRestore(): void }][] = [
+      ["agreedIn", () => vi.spyOn(heardWords, "agreedIn").mockImplementation(fails)],
+      ["priceIn", () => vi.spyOn(heardWords, "priceIn").mockImplementation(fails)],
+      ["say", () => vi.spyOn(words, "say").mockImplementation(fails)],
+      ["an unknown reason", () => vi.spyOn(rules, "whatNow").mockReturnValue({ best: "confirm", why: "no such reason" as never })],
+    ];
+    for (const [what, breaks] of page) {
+      const broken = breaks();
+      await ended();
+      await wait(50);
+      expect(broken, what).toHaveBeenCalled();
+      stays(what);
+      expect(document.querySelector(".mdn"), what).toBeNull();
+      expect(document.querySelector(".mdf-strip"), what).not.toBeNull();
+      cleanup();
+      broken.mockRestore();
+    }
 
     // The next call is recorded and written along, whatever became of the page of the last one.
-    broken.mockRestore();
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    await act(flushAsync);
     const next = aCall();
     await next.start();
     expect(screen.getByText(word("L.rec", "en"))).toBeTruthy();
     expect(document.querySelectorAll(".mdw-line").length).toBeGreaterThan(0);
     for (const command of ["stop_recording", "pause_recording", "pending_discard", "pending_delete", "start_recording"]) expect(callsOf(command), command).toEqual([]);
+    quiet.mockRestore();
+  });
+
+  it("stands as without What now? when a point of the deal comes without its name", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const looks: string[] = [];
+    for (const on of [false, true]) {
+      respondAll({ ui_flags: { ui_flags: { md_page: on } } });
+      await ended((call) => [call.price(5, "them"), call.deal({ id: "t1", names: {} })]);
+      await wait(50);
+      expect(button("Close this window"), String(on)).toBeTruthy();
+      expect(document.querySelector(".mdn"), String(on)).toBeNull();
+      // What was already read out for a screen reader (role=log) is not read out a second time.
+      looks.push([...document.querySelectorAll(".mdw-line")].map((one) => one.textContent).join("\n"));
+      cleanup();
+    }
+    expect(looks[0]).toContain("5,000 for the website");
+    expect(looks[1]).toBe(looks[0]);
     quiet.mockRestore();
   });
 });

@@ -57,8 +57,6 @@
 .mdn-box li:last-child { padding-block-end: 0; }
 .mdn-value { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
 .mdn-value strong { font-size: var(--el-text-transcript-size); font-weight: 600; }
-.mdn-value q { quotes: "“" "”"; }
-.mdn-value q:is([lang|="ar"], [lang="ur"]) { quotes: "«" "»"; }
 .mdn .mdn-hear { display: flex; flex: none; align-items: center; gap: var(--el-space-4); min-block-size: var(--el-space-32); padding-inline: var(--el-space-4); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-variant-numeric: tabular-nums; }
 .mdn .mdn-hear:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
 .mdn-hear .mdf-icon { color: var(--el-role-accent-text); }

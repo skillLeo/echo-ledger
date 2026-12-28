@@ -30,7 +30,7 @@ const SIGN: ByLang = table.wants_to_sign;
 const OFFICE = Object.values(table.official_office).filter((one): one is Exclude<typeof one, string> => typeof one !== "string") as readonly ByLang[];
 const BIG = table.big_amount as unknown as Record<string, { unit: string; from: number } | undefined>;
 /** How the money of a country is called when nobody says the country with it. */
-const SAID_AS: Record<string, string> = { AED: "dirham", SAR: "riyal" };
+export const SAID_AS: Record<string, string> = { AED: "dirham", SAR: "riyal" };
 
 // One form of a letter that is written in several ways, as every reader of the shared tables does it (KeyFacts/Text.php).
 const MARKS = /[\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c]/g;
