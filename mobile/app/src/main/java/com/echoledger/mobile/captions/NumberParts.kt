@@ -291,7 +291,11 @@ object NumberParts {
         fun next(at: Int, list: Set<String>) = last.behind.isEmpty() && at < behind.size && isIn(bare(behind[at]), list)
         // The rest of this part of the sentence, and whether it is all there.
         val end = behind.take(AROUND).indexOfFirst(::ends)
-        val to = if (ends(last.behind)) 0 else if (end < 0) AROUND else end + 1
+        val to = when {
+            ends(last.behind) -> 0
+            end < 0 -> AROUND
+            else -> end + 1
+        }
         val whole = closed || behind.size >= to
         val near = before.takeLast(AROUND).takeLastWhile { !ends(it) } + behind.take(to)
         fun around(list: Set<String>) = near.any { isIn(bare(it), list) }
