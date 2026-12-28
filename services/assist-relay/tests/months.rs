@@ -315,7 +315,7 @@ async fn a_month_that_moved_from_one_day_to_the_other_leaves_no_day_clear() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Who leaves the year out says nothing about it.
+/// Who leaves the year out says nothing about it, and a judge that chooses one of the two years has not heard a third time.
 #[tokio::test(start_paused = true)]
 async fn an_answer_without_a_year_does_not_choose_between_two_years() {
     let mut wrong = Vec::new();
@@ -323,12 +323,17 @@ async fn an_answer_without_a_year_does_not_choose_between_two_years() {
         ("en", ["Pay on the 14th of August 2026.", "Pay on the 14th of August 2027.", "Pay on the 14th of August."]),
         ("ar", ["ندفع يوم 14 أغسطس 2026.", "ندفع يوم 14 أغسطس 2027.", "ندفع يوم 14 أغسطس."]),
         ("ur", ["14 اگست 2026 کو دیں۔", "14 اگست 2027 کو دیں۔", "14 اگست کو دیں۔"]),
+        ("en", ["Pay on the 21st of August 2026.", "Pay on the 21st of August 2027.", "Pay on the 21st of August."]),
+        ("ar", ["ندفع يوم 21 أغسطس 2026.", "ندفع يوم 21 أغسطس 2027.", "ندفع يوم 21 أغسطس."]),
+        ("ur", ["21 اگست 2026 کو دیں۔", "21 اگست 2027 کو دیں۔", "21 اگست کو دیں۔"]),
     ] {
         for (one, two) in [(first, second), (second, first)] {
             for ear2_ms in EAR2_MS {
-                let end = play(lang, one, two, Some(none), ear2_ms).await;
-                if !end.clear_months().is_empty() {
-                    wrong.push(format!("@{ear2_ms} {one} | {two} | {none}: {}", end.told()));
+                for (once_more, judge) in [("", None), ("", Some("2026")), (two, Some("2026")), (FAILS, Some("2026"))] {
+                    let end = play_judged(lang, one, [two, once_more], Some(none), ear2_ms, judge).await;
+                    if !end.clear_months().is_empty() {
+                        wrong.push(format!("@{ear2_ms} {one} | {two}, then {once_more} | {none}, judge {judge:?}: {}", end.told()));
+                    }
                 }
             }
         }

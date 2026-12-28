@@ -202,8 +202,8 @@ impl<'a> Ballot<'a> {
     /// same day with the same month. Who stands in for the second ear is one engine like any other, and the judge is none: who chooses between two
     /// readings has not heard a third one. "Until 9" is a number for the reader, and here it is a day without its month.
     ///
-    /// A year is a question when a single engine wrote it and somebody has the day without it. `ears`: what the two ears have at the place, also when
-    /// one of them has listened again since. A year that only a later engine wrote is not on the screen.
+    /// A year is a question as long as a single engine wrote it, by the same rule. `ears`: what the two ears have at the place, also when one of them
+    /// has listened again since. A year that only a later engine wrote is not on the screen.
     pub(super) fn is_open(&self, group: &Group<'_>, ears: &[&Fact]) -> bool {
         let Some(day) = self.fact(group) else { return false };
         let is_number = day.kind == "number" && day.unit.is_none() && day.value.is_int() && day.value.num().is_some_and(|day| (1.0..=31.0).contains(&day));
@@ -216,7 +216,7 @@ impl<'a> Ballot<'a> {
         let wrote_a_month = ears.iter().copied().chain(votes).any(has_month);
         let wrote_year = |year: &str| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && fact.unit.as_deref() == Some(year)).count();
         let is_one_year = |ear: &&Fact| ear.unit.as_deref().is_some_and(|year| wrote_year(year) == 1);
-        let is_year_open = day.kind == "date" && group.facts.iter().any(|fact| fact.unit.is_none()) && ears.iter().any(is_one_year);
+        let is_year_open = day.kind == "date" && ears.iter().any(is_one_year);
         (wrote_a_month && !is_whole) || is_year_open
     }
 }

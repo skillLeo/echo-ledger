@@ -1324,6 +1324,40 @@ fn a_number_does_not_outvote_the_month_of_one_ear() {
     }
 }
 
+/// Two ears with two years, and the judge takes one of them. Whoever listens later and leaves the year out has heard neither: each year has one engine.
+#[test]
+fn a_judge_alone_does_not_choose_between_two_years() {
+    let mut wrong = Vec::new();
+    for (lang, before, name, after) in [
+        ("en", "The offer stands until", "August", "for you."),
+        ("ar", "العرض ثابت لين", "أغسطس", "لكم."),
+        ("ur", "یہ آفر", "اگست", "تک آپ کے لیے ہے۔"),
+    ] {
+        for day in [3, 14, 21, 22] {
+            let [none, first, second] = ["", " 2026", " 2027"].map(|year| format!("{before} {day} {name}{year} {after}"));
+            for (one, two) in [(&first, &second), (&second, &first)] {
+                let run = |third: Says| {
+                    let bench = Bench::new()
+                        .engine("mai-2.5", [(400, Says::Fails(EngineError::Network))])
+                        .engine("gpt-transcribe", [(500, third)])
+                        .judge("gemini-3.8-flash", [(600, words("2026"))]);
+                    bench.listen(&place(lang, one, two)).0.news
+                };
+                for third in [Says::Fails(EngineError::Network), words(&none)] {
+                    let news = run(third);
+                    if news.state == State::Clear {
+                        wrong.push(format!("{one} / {two}: {:?}", news.fact.map(|fact| (fact.value.py_str(), fact.unit))));
+                    }
+                }
+                let news = run(words(&first));
+                let date = news.fact.filter(|_| news.state == State::Clear).map(|fact| (fact.value.py_str(), fact.unit));
+                assert_eq!(date, Some((format!("{day}-8"), Some("2026".to_owned()))), "{one} / {two}: two engines wrote it");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Ear 1 has a year and the second ear is late: a listener that leaves the year out has not confirmed it. When both ears have none, a year that comes
 /// later is no doubt about the day.
 #[test]
