@@ -301,44 +301,62 @@ pub fn subdevice_uids<'a>(output: &'a str, mics: impl IntoIterator<Item = &'a st
 
 /// Which input buffers of the aggregate are the microphone's, where [`mic_buffer`] cannot say it (pure): each part of a combined
 /// microphone, in the first buffer of its device, like any microphone.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Places {
-    at: Vec<usize>,
-    /// So many buffers there are then, the tap's with them. With any other number a device came or went, and nobody knows which
-    /// buffer is whose: the computer's sound is never taken for the person's voice.
-    buffers: usize,
+    /// A combined microphone is only here. An ordinary one is only here where [`mic_buffer`] finds none.
+    combined: bool,
+    /// For so many buffers, the tap's with them, these ones. With any other number a device came or went, and nobody knows which buffer
+    /// is whose: the computer's sound is never taken for the person's voice.
+    at: Vec<(usize, Vec<usize>)>,
 }
 
 impl Places {
-    /// `subs`: the sub-devices in list order, each with its input streams. None: they do not make up these buffers.
-    fn of(subs: &[(String, usize)], mics: &[String], buffers: usize, tap: bool) -> Option<Self> {
-        let mut at = Vec::new();
-        let mut next = 0;
-        for (uid, streams) in subs {
-            if *streams > 0 && mics.contains(uid) {
-                at.push(next);
+    /// `lists`: the sub-devices in list order, each with its input streams, first as they were asked for, then as macOS took them. Every
+    /// block is laid beside them by itself: what macOS says of a device it has just made may not be all of it yet.
+    fn of(lists: &[Vec<(String, usize)>], mics: &[String], tap: bool, combined: bool) -> Self {
+        let places = |subs: &Vec<(String, usize)>| {
+            let (mut at, mut next) = (Vec::new(), 0);
+            for (uid, streams) in subs {
+                if *streams > 0 && mics.contains(uid) {
+                    at.push(next);
+                }
+                next += streams;
             }
-            next += streams;
-        }
-        (next + usize::from(tap) == buffers).then_some(Self { at, buffers })
+            (next + usize::from(tap), at)
+        };
+        Self { combined, at: lists.iter().map(places).collect() }
     }
 
     fn among(&self, buffers: usize) -> &[usize] {
-        if buffers == self.buffers { &self.at } else { &[] }
+        self.at.iter().find(|(all, _)| *all == buffers).map_or(&[], |(_, at)| at)
     }
 }
 
-/// The parts of a combined microphone as one voice (pure): added up, as long as the longest one.
-fn mixed(parts: impl Iterator<Item = Vec<f32>>) -> Vec<f32> {
-    let add = |mut all: Vec<f32>, part: Vec<f32>| {
+/// The parts of a combined microphone as one voice (pure): added up, as long as the longest one. One alone stays as it is.
+fn mixed(mut parts: impl Iterator<Item = Vec<f32>>) -> Vec<f32> {
+    let Some(mut all) = parts.next() else { return Vec::new() };
+    let mut is_one = true;
+    for part in parts {
+        is_one = false;
         all.resize(all.len().max(part.len()), 0.0);
         for (sum, sample) in all.iter_mut().zip(part) {
             *sum += sample;
         }
-        all
-    };
-    parts.reduce(add).unwrap_or_default()
+    }
+    if !is_one {
+        all.iter_mut().for_each(|sample| *sample = never_cut(*sample));
+    }
+    all
 }
+
+/// A loud voice in two microphones is more than a file can hold. Its peaks are pressed together there, softly, and not cut off;
+/// everything up to [`LOUD`] stays as it is.
+fn never_cut(sample: f32) -> f32 {
+    let over = sample.abs() - LOUD;
+    if over <= 0.0 { sample } else { (LOUD + (1.0 - LOUD) * (over / (1.0 - LOUD)).tanh()).copysign(sample) }
+}
+
+const LOUD: f32 = 0.7;
 
 unsafe fn transport(device: AudioObjectID) -> Option<u32> {
     unsafe { get_u32(device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, None) }
@@ -393,7 +411,7 @@ const AUTO_AGGREGATE: u32 = u32::from_be_bytes(*b"fgrp");
 /// A combined microphone in an open stream.
 struct TakenApart {
     mic: Combined,
-    /// Whether one of its parts has a place in our device.
+    /// Whether a part of it was asked for at all. Whether macOS took one shows in the blocks.
     has_place: bool,
     /// The blocks that had sound of it, silence included.
     brought: Arc<AtomicU64>,
@@ -867,9 +885,7 @@ impl MacBackend {
         let (route, opened) = host.door.open_first(move || devices_now(streams), streams, move || super::asks_for(streams), goes_on)?;
         let first = host.takes(opened, false);
         let log = DeviceLog::default();
-        if streams.mic && let Some(news) = begins_with_another(&route) {
-            log.push(news);
-        }
+        let begins_on = route.clone();
         let supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let retry = Arc::new(AtomicBool::new(false));
         let (watching, notices, retrying) = (stop.clone(), log.clone(), retry.clone());
@@ -878,6 +894,10 @@ impl MacBackend {
         let watcher = std::thread::Builder::new()
             .name("el-audio-devices".into())
             .spawn(move || {
+                // Here and not before: macOS may take long to answer, and the start of a recording waits for nothing without a limit.
+                if streams.mic && let Some(news) = begins_with_another(&begins_on) {
+                    notices.push(news);
+                }
                 let mut told = 0;
                 let tells = |holes: Vec<Hole>| {
                     for hole in holes {
@@ -921,9 +941,13 @@ unsafe fn read_block(list: &AudioBufferList, time: &AudioTimeStamp, layout: Layo
         downmix_to_mono(samples, b.mNumberChannels as usize)
     };
     let Layout { output_inputs, same_device, has_mic, with_tap } = layout;
+    let count = buffers.len();
     let mic = match places {
-        Some(places) => mixed(places.among(buffers.len()).iter().map(|&at| read(at))),
-        None => mic_buffer(buffers.len(), output_inputs, same_device, with_tap).filter(|_| has_mic).map(read).unwrap_or_default(),
+        Some(places) if places.combined => mixed(places.among(count).iter().map(|&at| read(at))),
+        _ => {
+            let usual = mic_buffer(count, output_inputs, same_device, with_tap).filter(|_| has_mic);
+            usual.or_else(|| places?.among(count).first().copied()).map(read).unwrap_or_default()
+        }
     };
     let system = buffers.len().checked_sub(1).filter(|_| with_tap).map(read).unwrap_or_default();
     let ts_ns = unsafe { AudioConvertHostTimeToNanos(time.mHostTime) };
@@ -1038,19 +1062,18 @@ unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty
     }
     let has_mic = input_uid.is_some();
     let layout = Layout { output_inputs, same_device, has_mic, with_tap };
-    // An ordinary microphone is looked up in what macOS made of our device only where it would be missing: a combined output is left
-    // out of it too.
+    // An ordinary microphone is looked up in what macOS made of our device only where it is missing: a combined output is left out of it
+    // too.
     let is_missing = has_mic && mic_buffer(stream_channels.len(), output_inputs, same_device, with_tap).is_none();
     let places = (combined.is_some() || is_missing).then(|| {
-        let asked: Vec<(String, usize)> = uids.iter().map(|uid| (uid.to_string(), unsafe { device_with_uid(uid).map_or(0, |device| input_stream_channels(device).len()) })).collect();
-        let in_ours = |subs: &[(String, usize)]| Places::of(subs, &mics, stream_channels.len(), with_tap);
-        in_ours(&asked).or_else(|| in_ours(&unsafe { sub_devices(aggregate) })).unwrap_or_default()
+        let asked = uids.iter().map(|uid| (uid.to_string(), unsafe { device_with_uid(uid).map_or(0, |device| input_stream_channels(device).len()) })).collect();
+        Places::of(&[asked, unsafe { sub_devices(aggregate) }], &mics, with_tap, combined.is_some())
     });
     let brought = Arc::new(AtomicU64::new(0));
     let taken_apart = combined.map(|mic| {
-        let places = places.as_ref().map_or(0, |places| places.at.len());
-        eprintln!("[echoledger] capture: the microphone is a combined device; {places} of its {} microphones are recorded", mic.parts.len());
-        TakenApart { mic, has_place: places > 0, brought: brought.clone(), since: Instant::now() }
+        let now = places.as_ref().map_or(0, |places| places.among(stream_channels.len()).len());
+        eprintln!("[echoledger] capture: the microphone is a combined device; {now} of its {} microphones are recorded", mic.parts.len());
+        TakenApart { has_place: !mic.parts.is_empty(), mic, brought: brought.clone(), since: Instant::now() }
     });
 
     // IOProc copies into a channel; a worker thread downmixes + resamples to 16 kHz (no heavy work on the HAL thread).
@@ -1953,6 +1976,8 @@ mod tests {
         in_order(part("unsafe fn open_stream("), &["if !wanted() {", "AudioHardwareCreateProcessTap(", "let counts = counts_on(crate::mac_check::native::version().0, device_rate);", "let starts = wanted();", "if starts { unsafe { AudioDeviceStart(", "if status != 0 || !starts {", "close_stream(stream);"]);
         in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "no_side, true, Arc::default(), None, &wanted)", "stream.records(channel().0);", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);", "Err(_) if !wanted() => {}"]);
         in_order(part("impl CaptureHost for MacHost {"), &["fn open(", "self.open_on(route, false)", "fn open_quickly(", "self.open_on(route, true)"]);
+        // What is asked without a limit is asked beside the start, which waits for nothing of it.
+        in_order(part("impl MacBackend {"), &["Supervisor::new(first, route, ", ".spawn(move || {", "begins_with_another(&begins_on)", "watch(host, supervisor, "]);
         in_order(part("impl MacBackend {"), &["let (route, opened) = host.door.open_first(move || devices_now(streams), streams, move || super::asks_for(streams), goes_on)", "host.takes(opened, false)", "Supervisor::new(first, route, ", "missed.lock()", "watch(host, supervisor, &watching, &retrying, &notices, tells, close_stream)"]);
     }
 
@@ -2067,7 +2092,7 @@ mod tests {
         // In our device the cable has its place when it is the output, and is not read as the microphone.
         let parts = combined_of("all", &[("cable", 1), ("usb", 1)]).parts;
         assert_eq!(subdevice_uids("cable", parts.iter().map(String::as_str)), ["cable", "usb"]);
-        assert_eq!(Places::of(&subs(&[("cable", 1), ("usb", 1)]), &parts, 3, true).map(|places| places.at), Some(vec![1]));
+        assert_eq!(Places::of(&[subs(&[("cable", 1), ("usb", 1)])], &parts, true, true).among(3), [1]);
         // Nothing but cables: that is what the person chose.
         assert_eq!(combined_of("all", &[("cable", 1), ("cable 16", 1)]).parts, ["cable", "cable 16"]);
         // The real one is pulled out: the parts are others, and the stream opens anew.
@@ -2082,28 +2107,60 @@ mod tests {
         assert_eq!(subdevice_uids("headset", all.parts.iter().map(String::as_str)), ["headset", "usb", "built-in"]);
         assert_eq!(subdevice_uids("built-in", ["usb", "built-in", "usb"]), ["built-in", "usb"], "each one once, the output first");
         // With a headset as the output, whose own microphone nobody chose, and the tap.
-        let places = |taken: &[(&str, usize)], buffers: usize, tap: bool| Places::of(&subs(taken), &all.parts, buffers, tap).map(|places| places.at);
-        assert_eq!(places(&[("headset", 1), ("usb", 2), ("built-in", 1)], 5, true), Some(vec![1, 3]), "the first buffer of each");
-        assert_eq!(places(&[("headset", 1), ("usb", 2), ("built-in", 1)], 4, false), Some(vec![1, 3]), "a call without the tap");
+        let places = |lists: &[&[(&str, usize)]], tap: bool| Places::of(&lists.iter().map(|list| subs(list)).collect::<Vec<_>>(), &all.parts, tap, true);
+        let whole: &[(&str, usize)] = &[("headset", 1), ("usb", 2), ("built-in", 1)];
+        assert_eq!(places(&[whole], true).among(5), [1, 3], "the first buffer of each");
+        assert_eq!(places(&[whole], false).among(4), [1, 3], "a call without the tap");
         // The output is one of the parts: seen on macOS 15 with BlackHole, two streams, and nothing of the microphone.
         let one = combined_of("a headset", &[("cable", 1)]);
-        assert_eq!(Places::of(&subs(&[("cable", 1)]), &one.parts, 2, true), Some(Places { at: vec![0], buffers: 2 }));
-        // One of them did not get in: what was asked for does not make up the buffers, what macOS took does.
-        assert_eq!(places(&[("speakers", 0), ("usb", 1), ("built-in", 1)], 2, true), None);
-        assert_eq!(places(&[("speakers", 0), ("built-in", 1)], 2, true), Some(vec![0]));
-        // None did, or there is no microphone in it.
-        assert_eq!(places(&[("speakers", 0)], 1, true), Some(vec![]));
+        assert_eq!(Places::of(&[subs(&[("cable", 1)])], &one.parts, true, true).among(2), [0]);
+        // One of them did not get in: what was asked for does not make up the buffers, what macOS took does. Should it still come, the
+        // blocks are read as they were asked for.
+        let late = places(&[&[("speakers", 0), ("usb", 1), ("built-in", 1)], &[("speakers", 0), ("built-in", 1)]], true);
+        assert_eq!((late.among(2), late.among(3)), (&[0][..], &[0, 1][..]));
+        assert!(late.among(1).is_empty() && late.among(4).is_empty(), "the tap alone, or somebody unknown");
+        // No microphone in it.
         assert_eq!(combined_of("two speakers", &[("speakers", 0), ("tv", 0)]).parts, uids(&[]));
-        // An ordinary microphone beside a combined output, which is left out of our device with its streams.
-        assert_eq!(mic_buffer(2, 1, false, true), None);
-        assert_eq!(Places::of(&subs(&[("combined output", 1), ("usb", 1)]), &uids(&["usb"]), 2, true), None);
-        assert_eq!(Places::of(&subs(&[("usb", 1)]), &uids(&["usb"]), 2, true), Some(Places { at: vec![0], buffers: 2 }));
+    }
+
+    #[test]
+    fn an_ordinary_microphone_is_found_in_each_block_as_ever_whatever_macos_said_at_the_opening() {
+        let speakers = Layout { output_inputs: 0, same_device: false, has_mic: true, with_tap: true };
+        let (ours, theirs, counts) = ([0.25_f32; 480], [0.5_f32; 960], Counts::new(48_000));
+        // The list of our device was not all there yet: nothing, or the tap alone.
+        for taken in [vec![], subs(&[("speakers", 0)])] {
+            let places = Places::of(&[subs(&[("speakers", 0), ("usb", 1)]), taken], &uids(&["usb"]), true, false);
+            for places in [None, Some(&places)] {
+                let packet = block_of([(1, &ours), (2, &theirs)], 0.0, true, speakers, places, &counts);
+                assert_eq!((packet.mic, packet.system), (vec![0.25; 480], vec![0.5; 480]));
+            }
+        }
+        let nobody = Places::of(&[], &uids(&["usb"]), true, false);
+        assert_eq!(block_of([(1, &ours), (2, &theirs)], 0.0, true, speakers, Some(&nobody), &counts).mic, vec![0.25; 480]);
+        // A combined output is left out of our device with its streams: there the microphone was missing.
+        let beside_combined = Layout { output_inputs: 1, ..speakers };
+        let places = Places::of(&[subs(&[("combined output", 1), ("usb", 1)]), subs(&[("usb", 1)])], &uids(&["usb"]), true, false);
+        assert_eq!(block_of([(1, &ours), (2, &theirs)], 0.0, true, beside_combined, None, &counts).mic, Vec::<f32>::new());
+        let packet = block_of([(1, &ours), (2, &theirs)], 0.0, true, beside_combined, Some(&places), &counts);
+        assert_eq!((packet.mic, packet.system), (vec![0.25; 480], vec![0.5; 480]));
+        // Without any microphone the tap is never one.
+        assert_eq!(block_of([(2, &theirs)], 0.0, true, beside_combined, Some(&places), &counts).mic, Vec::<f32>::new());
+    }
+
+    #[test]
+    fn a_loud_voice_in_two_microphones_is_not_cut_off_and_any_other_stays_as_it_is() {
+        let two = |one: f32, other: f32| mixed([vec![one], vec![other]].into_iter())[0];
+        assert_eq!((two(0.25, 0.25), two(-0.3, -0.3), two(0.4, -0.4)), (0.5, -0.6, 0.0));
+        let steps: Vec<f32> = (0..=20).map(|step| two(step as f32 * 0.05, step as f32 * 0.05)).collect();
+        assert!(steps.windows(2).all(|pair| pair[0] < pair[1]) && steps.iter().all(|step| *step <= 1.0), "louder is always louder, and never too much: {steps:?}");
+        assert_eq!(two(-0.7, -0.7), -two(0.7, 0.7));
+        assert_eq!(mixed([vec![1.0, -0.95]].into_iter()), [1.0, -0.95], "one alone is left as it came");
     }
 
     #[test]
     fn the_parts_of_a_combined_microphone_are_one_voice_and_the_computer_s_sound_is_never_in_it() {
         let layout = Layout { output_inputs: 0, same_device: false, has_mic: true, with_tap: true };
-        let places = Places { at: vec![0, 1], buffers: 3 };
+        let places = Places::of(&[subs(&[("speakers", 0), ("usb", 1), ("built-in", 1)])], &uids(&["usb", "built-in"]), true, true);
         let counts = Counts::new(48_000);
         let (usb, built_in, theirs) = ([0.25_f32; 480], [0.125_f32; 960], [0.5_f32; 960]);
         let packet = block_of([(1, &usb), (2, &built_in), (2, &theirs)], 0.0, true, layout, Some(&places), &counts);
@@ -2120,13 +2177,13 @@ mod tests {
 
     #[test]
     fn two_rates_in_one_combined_microphone_leave_the_length_as_it_is() {
-        assert_eq!(mixed([vec![0.5; 480], vec![0.25; 441]].into_iter()), [vec![0.75; 441], vec![0.5; 39]].concat(), "as long as the longest, never one behind the other");
+        assert_eq!(mixed([vec![0.5; 480], vec![0.125; 441]].into_iter()), [vec![0.625; 441], vec![0.5; 39]].concat(), "as long as the longest, never one behind the other");
         assert_eq!(mixed([vec![0.25; 441], vec![0.5; 480]].into_iter()).len(), 480);
         assert_eq!(mixed([vec![], vec![0.5; 480]].into_iter()), vec![0.5; 480], "a part without data takes nothing from the other");
         assert_eq!(mixed(std::iter::empty()), Vec::<f32>::new());
         // Three hours in blocks of ten milliseconds: every block is as long as the tap's.
         let layout = Layout { output_inputs: 0, same_device: false, has_mic: true, with_tap: true };
-        let (places, counts, mut lengths) = (Places { at: vec![0, 1], buffers: 3 }, Counts::new(48_000), (0, 0));
+        let (places, counts, mut lengths) = (Places { combined: true, at: vec![(3, vec![0, 1])] }, Counts::new(48_000), (0, 0));
         let (one, two, tap) = ([0.1_f32; 480], [0.1_f32; 7_680], [0.1_f32; 960]);
         for block in 0..3 * 60 * 60 * 100_u32 / 100 {
             let packet = block_of([(1, &one), (16, &two), (2, &tap)], f64::from(block) * 480.0, true, layout, Some(&places), &counts);
@@ -2147,7 +2204,7 @@ mod tests {
             stream
         };
         let gives_nothing = |stream: &Stream, after: Duration| stream.taken_apart.as_ref().unwrap().gives_nothing(stream.packets.load(Ordering::Relaxed), now + after);
-        assert!(gives_nothing(&stream(false, 0, 0), Duration::ZERO), "no place in our device: nothing will ever come");
+        assert!(gives_nothing(&stream(false, 0, 0), Duration::ZERO), "none of it was asked for: nothing will ever come");
         assert!(!gives_nothing(&stream(true, 100, 0), Duration::from_millis(1_900)));
         assert!(gives_nothing(&stream(true, 100, 0), COMBINED_BRINGS_WITHIN), "the other side comes, the microphone does not");
         assert!(!gives_nothing(&stream(true, 0, 0), Duration::from_secs(60)), "nothing comes at all: macOS may still ask the person");
