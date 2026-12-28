@@ -790,7 +790,17 @@ describe("a test that never ends gives its machine back after minutes and is nam
   it("the core's tests have a limit of their own, without the compiling, and so have the two builds", () => {
     const names = steps(read("workflows/desktop-tests.yml")).map((one) => one.name);
     expect(names.indexOf("Compile its tests")).toBe(names.findIndex((name) => name.startsWith("Its tests")) - 1);
-    expect(minutes(step("desktop-tests.yml", "Its tests").text)).toBeLessThanOrEqual(15);
+    // Two passes, each with its limit; the second runs and is counted also when the first is red or was cut.
+    const passes = steps(read("workflows/desktop-tests.yml")).filter((one) => one.name.startsWith("Its tests"));
+    expect(passes.map((one) => minutes(one.text))).toEqual([15, 15]);
+    expect(passes[0].text).toContain('run: cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"');
+    expect(passes[0].text).toContain("\n        id: core-tests\n");
+    expect(passes[1].guard).toBe("${{ !cancelled() && steps.core-tests.outcome != 'skipped' }}");
+    expect(passes[1].text).toContain("ECHOLEDGER_TEST_CA_FLAGS_ON: 1\n");
+    expect(passes[1].text).toContain('run: cargo test --locked --lib --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/core.log"');
+    for (const pass of passes) {
+      expect(pass.text, "a fault before the pipe counts").toContain("\n        shell: bash\n");
+    }
     for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
       expect(minutes(step(name, "Rust tests and clippy").text), name).toBeLessThanOrEqual(45);
       const limit = (job: string) => minutes(read(`workflows/${name}`).split(`\n  ${job}:\n`)[1].split("\n    steps:\n")[0]);
@@ -808,6 +818,11 @@ describe("a test that never ends gives its machine back after minutes and is nam
     const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.trim().split("\n")).toEqual(["RUST red::one", "RUST hangs::one"]);
+    // Cut in the first pass, and done in the second: still named, once, and one that was only slow is not.
+    const second = ["running 2 tests", "test hangs::one ... ok", "test slow::one ... ok"];
+    writeFileSync(join(dir, "core.log"), `${["running 2 tests", ...log.slice(0, 4), ...second].join("\n")}\n`);
+    const both = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
+    expect(both.stdout.trim().split("\n"), both.stderr).toEqual(["RUST hangs::one"]);
   });
 });
 
