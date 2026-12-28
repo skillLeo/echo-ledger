@@ -88,8 +88,12 @@ if (only === "try") {
   const sar = (value: number) => ({ kind: "amount" as const, value, unit: "SAR" });
   const card = { id: "card-them-1-1", why: { line_id: "them-1" }, since_ms: 0, level: "amber" as const };
   const call = { kind: "call" as const, recording_id: "rec-12-1", at: "2026-12-01T15:12:00+03:00", playable: true, start_ms: 872_000, end_ms: 875_000, said_by: "them" as const, quote: "Five thousand for the website is fine.", quote_lang: "en" };
+  const changed = { ...card, check: 1 as const, title_key: "check.price_changed" as const, proof: [call], vars: { agreed: sar(5000), now: sar(4000), difference: sar(1000) } };
   const cards: [string, Tried][] = [
-    ["4,000", { answer: "card", card: { ...card, check: 1, title_key: "check.price_changed", proof: [call], vars: { agreed: sar(5000), now: sar(4000), difference: sar(1000) } } }],
+    ["4,000", { answer: "card", card: changed }],
+    // The same for a person of our trial, and for one who has this kind of card not yet.
+    ["4,001", { answer: "card", card: { ...changed, trial: true } }],
+    ["4,002", { answer: "off", card: null }],
     ["4,200", { answer: "card", card: { ...card, check: 6, title_key: "check.your_rule", proof: [{ kind: "rule", rule_id: "1", text: "Do not go below 4,500 SAR." }], vars: { op: "at_least", limit: sar(4500), now: sar(4200) } } }],
     ["1", { answer: "card", card: { ...card, check: 4, title_key: "check.day_off", proof: [{ kind: "calendar", country: "SA", date: "2027-01-01", source: "Calendar" }], vars: { date: "2027-01-01", country: "SA", reason: "weekend", better: "2027-01-03" } } }],
   ];
