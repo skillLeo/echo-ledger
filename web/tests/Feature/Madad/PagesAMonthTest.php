@@ -292,10 +292,28 @@ it('keeps to what the owner said about a fact in the notes', function () {
 
     $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
     $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
+    // The owner looked at all of it, so nothing says that they did not.
     expect(array_slice($lines, 2, -2))->toBe(['1:01 · You: The website is five thousand riyals (you corrected this to: 4,000 SAR)', '1:02 · You: The logo is one thousand riyals (you corrected this to: 1,200 SAR)',
         '1:04 · You: The shop is seven hundred riyals (no longer valid)', '1:05 · You: The shop is six hundred riyals']);
     // While a page is made, only what stands as it was said.
     expect(array_column(HeardSoFar::of(CheckPage::of($w['session']->id, $w['user'], (int) $w['client']->workspace_id))['lines'], 'words'))->toBe(['The shop is six hundred riyals']);
+});
+
+it('says that nobody has checked what was heard, while the page is made and in the notes, until somebody has', function () {
+    $w = monthCall(readJobFile());
+    $fact = factsFact($w, ['quote' => 'The website is five thousand riyals', 'status' => 'offered', 'topic_id' => factsTopic($w)->id, 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'start_ms' => 61_000]);
+    monthWant($w);
+    $not = 'Madad heard this. You have not checked all of it yet.';
+    $see = fn (): TestResponse => $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('The website is five thousand riyals');
+    $see()->assertSee('Heard so far')->assertSee($not);
+    ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id)->confirm($fact->id);
+    $see()->assertSee('Heard so far')->assertDontSee($not);
+    draftRow($w)->delete();
+    DB::table('madad_pages_made')->delete();
+    monthOf($w, 0);
+    $see()->assertSee('Copy the notes')->assertDontSee($not);
+    $fact->refresh()->update(['verdict' => null, 'confirmed_at' => null]);
+    $see()->assertSee('Copy the notes')->assertSee($not);
 });
 
 it('says nothing of a full month once pages are there again', function () {

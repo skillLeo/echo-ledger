@@ -3,7 +3,7 @@
     $plain = static fn (string $key, array $with = []): string => \App\Services\Madad\Checking\CheckWords::say($language, $key, $with);
     $rows = array_map(static fn (array $line): string => $clock($line['at_ms']).' · '.match ($line['by']) { 'me' => $plain('by_me').': ', 'them' => $them.': ', default => '' }.$line['words']
         .($line['right'] === null ? '' : ' '.$plain('notes_right', ['right' => $line['right']])).($line['is_gone'] ? ' '.$plain('notes_gone') : ($line['in_doubt'] ? ' '.$plain('notes_doubt') : '')), $notes);
-    $copy = implode("\n", [$plain('notes_of', ['person' => $them, 'day' => $day($check->call->started_at)]), '', ...$rows, '', $plain('notes_rest')]);
+    $copy = implode("\n", [$plain('notes_of', ['person' => $them, 'day' => $day($check->call->started_at)]), ...(\App\Services\Madad\Checking\HeardSoFar::isChecked($notes) ? [] : [$plain('heard_unchecked')]), '', ...$rows, '', $plain('notes_rest')]);
 @endphp
 <h1>{{ $say($month['limit'] === 0 ? 'month_none' : 'month_full') }}</h1>
 {{-- The middle of the day: it is the same day for whoever reads it in another time zone. --}}
@@ -11,7 +11,7 @@
 @if ($notes !== [])
     <section class="taken">
         <h2><label for="notes">{{ $say('notes') }}</label></h2>
-        <textarea class="field" id="notes" dir="{{ $dir }}" rows="{{ min(18, 2 * count($rows) + 7) }}" readonly>{{ $copy }}</textarea>
+        <textarea class="field" id="notes" dir="{{ $dir }}" rows="{{ min(18, 2 * count($rows) + 8) }}" readonly>{{ $copy }}</textarea>
         <div class="acts">
             <button type="button" class="btn main" data-copy="notes" data-done="{{ $say('copied') }}" hidden>@include('madad.check.icon', ['icon' => 'copy'])<span aria-live="polite">{{ $say('copy_notes') }}</span></button>
             <a class="btn" href="{{ $recording }}">{{ $say('open_call') }}</a>

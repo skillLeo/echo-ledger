@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
  *
  * @phpstan-import-type FactRow from ProjectFacts
  *
- * @phpstan-type Heard array{at_ms: int, words: string, by: string|null, right: string|null, is_gone: bool, in_doubt: bool}
+ * @phpstan-type Heard array{at_ms: int, words: string, by: string|null, right: string|null, is_gone: bool, in_doubt: bool, is_checked: bool}
  */
 final class HeardSoFar
 {
@@ -26,7 +26,7 @@ final class HeardSoFar
     private const LETTERS = 160;
 
     /**
-     * @return array{step: int, lines: list<array{at_ms: int, words: string, by: string|null}>} the step: 1 the words are written down, 2 they are read, 3 the page is written
+     * @return array{step: int, lines: list<array{at_ms: int, words: string, by: string|null}>, is_checked: bool} the step: 1 the words are written down, 2 they are read, 3 the page is written; and whether the owner looked at every line
      */
     public static function of(CheckPage $check): array
     {
@@ -34,10 +34,10 @@ final class HeardSoFar
         $isWritten = $check->call->finalTranscript()->first()?->status === TranscriptStatus::Completed;
 
         // While it is made only what is sure and stands as it was said: what waits for its owner is asked on the page itself.
-        $sure = array_filter($lines, static fn (array $line): bool => ! $line['in_doubt'] && ! $line['is_gone'] && $line['right'] === null);
+        $sure = array_slice(array_values(array_filter($lines, static fn (array $line): bool => ! $line['in_doubt'] && ! $line['is_gone'] && $line['right'] === null)), 0, self::MOST);
 
         return ['step' => $isWritten ? ($state === 'read' ? 3 : 2) : 1,
-            'lines' => array_map(static fn (array $line): array => ['at_ms' => $line['at_ms'], 'words' => Str::limit($line['words'], self::LETTERS, '…'), 'by' => $line['by']], array_slice(array_values($sure), 0, self::MOST))];
+            'lines' => array_map(static fn (array $line): array => ['at_ms' => $line['at_ms'], 'words' => Str::limit($line['words'], self::LETTERS, '…'), 'by' => $line['by']], $sure), 'is_checked' => self::isChecked($sure)];
     }
 
     /**
@@ -50,6 +50,16 @@ final class HeardSoFar
     public static function notes(CheckPage $check): array
     {
         return self::heard($check)[1];
+    }
+
+    /**
+     * Whether the owner looked at everything that still stands. If not, it is said beside the lines.
+     *
+     * @param  list<Heard>  $lines
+     */
+    public static function isChecked(array $lines): bool
+    {
+        return array_all($lines, static fn (array $line): bool => $line['is_checked'] || $line['is_gone']);
     }
 
     /** @return array{0: string|null, 1: list<Heard>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
@@ -65,7 +75,7 @@ final class HeardSoFar
                 continue;
             }
             $lines[] = ['at_ms' => (int) $fact['source']['start_ms'], 'words' => trim($fact['quote']), 'by' => $fact['said_by'], 'right' => $now['quote'] === $fact['quote'] ? null : trim($now['quote']),
-                'is_gone' => $now['replaced_at'] !== null, 'in_doubt' => $now['in_doubt'] || ($now['second'] !== null && $now['verdict'] === null)];
+                'is_gone' => $now['replaced_at'] !== null, 'in_doubt' => $now['in_doubt'] || ($now['second'] !== null && $now['verdict'] === null), 'is_checked' => $now['checked']];
         }
         usort($lines, static fn (array $one, array $other): int => $one['at_ms'] <=> $other['at_ms']);
 

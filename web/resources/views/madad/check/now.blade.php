@@ -64,6 +64,9 @@
         </ol>
         @if ($heard['lines'] !== [])
             <h2 class="small">{{ $say('heard') }}</h2>
+            @if (! $heard['is_checked'])
+                <p class="t2">{{ $say('heard_unchecked') }}</p>
+            @endif
             <ul class="heard" aria-live="polite">
                 @foreach ($heard['lines'] as $line)
                     <li><span class="t2 at">{{ $clock($line['at_ms']) }}</span><span dir="auto">@if ($line['by'] !== null)<b><bdi>{{ $line['by'] === 'me' ? $say('by_me') : $them }}</bdi></b> · @endif{{ $line['words'] }}</span></li>
