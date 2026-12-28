@@ -183,7 +183,7 @@ function PlainMiddle({ choices, onSplit }: MiddleProps) {
 
 /** window.madadTo(ms): the saved call goes on to that moment, in the same window. window.madadAsked: what was asked for again. */
 let newest = firstStory;
-const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), now: () => newest?.at_ms ?? 0 };
+const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), right: () => {}, now: () => newest?.at_ms ?? 0 };
 
 /** The longest thing the core says when a call cannot start. */
 const REFUSED = {

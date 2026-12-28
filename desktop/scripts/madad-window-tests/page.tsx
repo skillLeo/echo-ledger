@@ -40,7 +40,7 @@ const isBusy = (ms: number) => {
   if (!tellsLongTasks && ms > 50) freezes.push({ ms, at: madad.when() });
 };
 /** `again=1`: every line can be asked for again. In the app these are the lines of the last 80 seconds. */
-const AGAIN = params.get("again") === "1" ? { ask: () => {}, now: () => 0, older: true } : null;
+const AGAIN = params.get("again") === "1" ? { ask: () => {}, right: () => {}, now: () => 0, older: true } : null;
 const follower = reader.open(params.get("source")!, {
   ...browserClock,
   frame: (run) => browserClock.frame((now) => {

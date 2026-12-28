@@ -11,14 +11,15 @@ export const STILL_HEARD_MS = 80_000;
 /** One of its facts is being listened to at this moment. */
 export const isListening = ({ facts }: LineRecord) => facts.some(({ state }) => state === "checking");
 
-/** "Not heard clearly" comes when one points at a word that stayed red. It is the one note the button stands beside: pointing
- *  would otherwise take the button away from the line that needs it most. */
-export const standsBeside = (note: Note | undefined) => note?.kind === "notHeard";
+/** "Not heard clearly" comes when one points at a word that stayed red. The button stands beside it: pointing would otherwise
+ *  take the button away from the line that needs it most. It stands beside "Not checked" too where our user can say that a
+ *  value is right (`hasRight`, right.ts): nothing else ever takes that note away. */
+export const standsBeside = (note: Note | undefined, hasRight = false) => note?.kind === "notHeard" || (hasRight && note?.kind === "notChecked");
 
 /** `now_ms`: the time of the call. `note`: what stands under the line now; the button has its place, so with any other note
- *  than that one there is none. `older`: this app can hand an older line over once more, so its age does not matter. */
-export function canAskAgain({ record, gone }: StoredLine, note: Note | undefined, call: CallState | undefined, now_ms: number, older = false): boolean {
-  if (gone || (note && !standsBeside(note)) || record.state === "moving" || isListening(record)) return false;
+ *  than those there is none. `older`: this app can hand an older line over once more, so its age does not matter. */
+export function canAskAgain({ record, gone }: StoredLine, note: Note | undefined, call: CallState | undefined, now_ms: number, older = false, hasRight = false): boolean {
+  if (gone || (note && !standsBeside(note, hasRight)) || record.state === "moving" || isListening(record)) return false;
   if (call?.state !== "live" || call.checks !== "on") return false;
   return older || now_ms - record.start_ms <= STILL_HEARD_MS;
 }

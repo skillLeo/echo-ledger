@@ -104,7 +104,11 @@ function Live({ time: ofCall, reads, children }: { time: CallTime; reads: ReadsN
   // Another time only when the shown one was wrong by a second: between two of them it goes on by the steady clock.
   const again = useMemo((): Again | null => {
     const from = performance.now();
-    return send && { ask: (line_id, at) => void send("line.listen_again", at ? { line_id, at } : { line_id }), now: () => time.ms + (time.running ? performance.now() - from : 0) };
+    return send && {
+      ask: (line_id, at) => void send("line.listen_again", at ? { line_id, at } : { line_id }),
+      right: (line_id, fact_id) => void send("fact.pick", { line_id, fact_id, reading: 0 }),
+      now: () => time.ms + (time.running ? performance.now() - from : 0),
+    };
   }, [send, time]);
   return <AgainProvider value={again}>{children({
     moment, time, call, fact, whose, send, ...strip,

@@ -2730,6 +2730,12 @@
       "ur": "دوبارہ جانچیں: {words}",
       "note": "New text. The button's name for people who listen to the screen, with the words of the line"
     },
+    "again.right": {
+      "en": "Right: {value}",
+      "ar": "صحيح: {value}",
+      "ur": "درست: {value}",
+      "note": "New text, from the design's 'Right' (L.right). The person says that a grey number, name or 'not' of a line that was cut off was heard right. With a colon it fits every kind of value, and no word has to agree with it"
+    },
     "after.gone": {
       "en": "This call is not here any more.",
       "ar": "لم تعد هذه المكالمة موجودة هنا.",
