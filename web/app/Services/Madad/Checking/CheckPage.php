@@ -48,8 +48,8 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type OnLine from OwnerWork
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
  *
- * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>}
- * @phpstan-type Question array{id: string, ask: string, options: list<Value>, n: int, of: int}
+ * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>}
+ * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
  */
 final class CheckPage
 {
@@ -62,6 +62,9 @@ final class CheckPage
 
     /** A line that no page may say as it is. No answer settles it: it gets other words, or it stays here. */
     public const BROKEN = 'broken';
+
+    /** All questions of a line that have one answer each: they are asked together. */
+    public const WHOLE = 'whole';
 
     /** The order of a page, as PageLook has it: the questions come in the same one. */
     public const ORDER = ['price_dates', 'tasks', 'open', 'not_included', 'terms'];
@@ -174,11 +177,11 @@ final class CheckPage
             $lines[] = [...array_intersect_key($line, array_flip(['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'options', 'start_ms', 'end_ms'])),
                 ...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : []),
                 'asked' => $asked, 'open' => array_values(array_diff($asked, $did['done'] ?? [])), 'quote' => $line['proof'][0][1], 'mark' => $mark,
-                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? []];
+                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? []];
         }
         foreach ($this->work['added'] ?? [] as $line) {
             $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
-                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? []];
+                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => []];
         }
         // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
         foreach ($lines as &$line) {
@@ -232,8 +235,12 @@ final class CheckPage
         $lines = array_filter($this->lines(), static fn (array $line): bool => ! $line['out']);
         usort($lines, static fn (array $one, array $other): int => array_search($one['group'], self::ORDER, true) <=> array_search($other['group'], self::ORDER, true));
         foreach ($lines as $line) {
-            foreach ($line['asked'] as $ask) {
+            $together = $this->together($line);
+            foreach (array_diff($line['asked'], $together) as $ask) {
                 $all[] = [$ask, $line['id'], in_array($ask, $line['open'], true)];
+            }
+            if ($together !== []) {
+                $all[] = [self::WHOLE, $line['id'], $this->parts($line) !== []];
             }
         }
         $open = array_values(array_filter($all, static fn (array $one): bool => $one[2]));
@@ -242,7 +249,62 @@ final class CheckPage
         }
         [$ask, $id] = $open[0];
 
-        return ['id' => $id, 'ask' => $ask, 'options' => $id === '' ? [] : $this->options($this->line($id), $ask), 'n' => count($all) - count($open) + 1, 'of' => count($all)];
+        return ['id' => $id, 'ask' => $ask, 'options' => $id === '' ? [] : $this->options($this->line($id), $ask), 'parts' => $ask === self::WHOLE ? $this->parts($this->line($id)) : [], 'n' => count($all) - count($open) + 1, 'of' => count($all)];
+    }
+
+    /**
+     * The questions of a line that go with one tap. Each has one answer (Draft\Suggested), and all of them stand on the screen before it.
+     * One alone is asked as it always was, and so is every question without an answer or with two.
+     *
+     * @param  Checked  $line
+     * @return list<string>
+     */
+    private function together(array $line): array
+    {
+        $has = array_values(array_filter($line['asked'], fn (string $ask): bool => $this->suggested($line, $ask) !== null));
+
+        return count($has) > 1 ? $has : [];
+    }
+
+    /**
+     * Those of them that are open, each with its answer: a day as it is offered, "me" or "them", or true for the line as it stands.
+     *
+     * @param  Checked  $line
+     * @return array<string, Value|string|true>
+     */
+    public function parts(array $line): array
+    {
+        $parts = [];
+        foreach (array_intersect($this->together($line), $line['open']) as $ask) {
+            $parts[$ask] = $this->suggested($line, $ask) ?? true;
+        }
+
+        return $parts;
+    }
+
+    /**
+     * @param  Checked  $line
+     * @return Value|string|true|null
+     */
+    private function suggested(array $line, string $ask): array|string|true|null
+    {
+        $is = $line['suggests'][$ask] ?? null;
+
+        return match ($ask) {
+            Problem::TwoDays->value => array_find($this->options($line, $ask), static fn (array $value): bool => $is !== null && ($value['date'] ?? null) === $is),
+            Problem::Who->value => in_array($is, ['me', 'them'], true) ? $is : null,
+            default => $is === true ? true : null,
+        };
+    }
+
+    /**
+     * What stands on the screen of a line: a tap counts for that alone. A draft can be made again, and its owner can have it open twice.
+     *
+     * @param  Checked  $line
+     */
+    public function seen(array $line): string
+    {
+        return substr(hash('sha256', (string) json_encode([$line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['open'], $this->parts($line)])), 0, 16);
     }
 
     /**

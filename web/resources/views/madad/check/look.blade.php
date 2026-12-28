@@ -152,7 +152,10 @@
     .line .s { font-size: .9375rem; }
     .price_dates .v { font-weight: 600; }
     .line.waits > .words .v { color: var(--t2); }
-    .line .beside { position: absolute; top: 9px; inset-inline-end: 0; line-height: 1; }
+    .line .beside { position: absolute; top: 9px; line-height: 1; }
+    /* On the side where the words of the paper make room for it. Its own direction is that of the owner, and can be the other one. */
+    .paper[dir="ltr"] .beside { right: 0; }
+    .paper[dir="rtl"] .beside { left: 0; }
     .minute { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--t2); font: inherit; font-size: .875rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
     a.minute { position: relative; text-decoration: none; }
     a.minute::after { content: ""; position: absolute; inset: -8px -4px; }
@@ -171,6 +174,10 @@
     .ask .count { float: inline-end; margin: 0; color: var(--t2); font-size: .875rem; }
     .ask .quiet { gap: 4px 18px; margin-top: 2px; }
     .heard-as { color: var(--t2); font-size: .9375rem; }
+    .parts { display: grid; gap: 2px; margin-bottom: 0; }
+    .parts dt { color: var(--t2); font-size: .9375rem; }
+    .parts dd { margin: 0 0 8px; font-weight: 600; }
+    .parts mark { padding: 1px 8px; border-radius: 8px; background: var(--card); color: var(--text); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
     .more[open] { flex-basis: 100%; }
     .more summary { list-style: none; }
     .more summary::-webkit-details-marker { display: none; }
@@ -238,7 +245,7 @@
         .bar form, .bar form .btn { width: auto; }
         /* The minute stands beside the paper: the other person never has it. */
         .line .words { padding-inline-end: 0; }
-        .line .beside { inset-inline-end: auto; right: calc(-118px - var(--in)); width: 78px; }
+        .paper .line .beside { left: auto; right: calc(-118px - var(--in)); width: 78px; }
         .beside .minute { color: var(--text); }
     }
     /* Beside the paper it is as dark as the desk. */

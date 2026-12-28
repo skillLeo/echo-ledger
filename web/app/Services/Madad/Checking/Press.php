@@ -49,6 +49,7 @@ final class Press
     {
         return match ($do) {
             'pick', 'day', 'no_day', 'who', 'yes' => self::answered($check, $work, $do, $check->line($id), $typed),
+            'right' => self::whole($check, $work, $check->line($id), $typed),
             'person' => [...$work, 'them' => self::name($typed['name'] ?? null)],
             'out' => self::out($check, $work, $check->line($id)),
             'back' => self::on($work, $check->line($id), ['out' => false]),
@@ -75,6 +76,7 @@ final class Press
         if (! in_array($ask, $line['open'], true)) {
             throw new CannotCheck('changed');
         }
+        self::sawIt($check, $line, $do === 'pick' ? null : $typed['is'] ?? null);
         $isDay = $ask === Problem::TwoDays->value;
         if ($do === 'pick') {
             $options = $check->options($line, $ask);
@@ -109,6 +111,48 @@ final class Press
         }
 
         return self::on($work, $line, [...$change, 'done' => [...array_diff($line['asked'], $line['open']), $ask]]);
+    }
+
+    /**
+     * "Yes, that is right" to a whole line: every question of it that has one answer is answered with that one, and which they were is kept.
+     * Those that have none, or two, stay open.
+     *
+     * @param  Work  $work
+     * @param  Checked  $line
+     * @param  array<string, mixed>  $typed
+     * @return Work
+     */
+    private static function whole(CheckPage $check, array $work, array $line, array $typed): array
+    {
+        $parts = $check->parts($line);
+        if ($parts === []) {
+            throw new CannotCheck('changed');
+        }
+        self::sawIt($check, $line, $typed['is'] ?? '');
+        $change = [];
+        foreach ($parts as $ask => $answer) {
+            if (is_array($answer)) {
+                $change['value'] = [...array_diff_key($line['value'], ['date' => 0, 'time' => 0]), ...$answer, ...self::ownTime($check, $line)];
+            } elseif ($ask === Problem::Who->value && is_string($answer)) {
+                $change['who'] = $answer;
+            }
+        }
+        $asks = array_keys($parts);
+
+        return self::on($work, $line, [...$change, 'done' => [...array_diff($line['asked'], $line['open']), ...$asks], 'together' => $asks]);
+    }
+
+    /**
+     * A tap counts for what its page showed. A page from before the buttons said that has no word about it, and only the one for a whole
+     * line needs it.
+     *
+     * @param  Checked  $line
+     */
+    private static function sawIt(CheckPage $check, array $line, mixed $seen): void
+    {
+        if ($seen !== null && (! is_string($seen) || ! hash_equals($check->seen($line), $seen))) {
+            throw new CannotCheck('changed');
+        }
     }
 
     /**
