@@ -26,7 +26,10 @@ final class SettingsTransfer
 
     public const MAX_BYTES = 262144;
 
-    /** The settings keys that are exported and imported: everything the Settings page edits, and SIGN_UP. */
+    /**
+     * The settings keys that are exported and imported: everything the Settings page edits, and SIGN_UP. Never a switch that
+     * only a person here may turn: `gemini.hears_customers`, which an old file would turn on again.
+     */
     public const PORTABLE = [
         'retention_days',
         'trash.keep_hours',

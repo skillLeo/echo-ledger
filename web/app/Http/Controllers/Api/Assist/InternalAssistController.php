@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\Assist;
 
+use App\Enums\SttProviderKey;
 use App\Http\Controllers\Controller;
 use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistSession;
@@ -15,6 +16,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistRoutes;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
 use App\Services\Usage\AiRest;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -37,11 +39,13 @@ final class InternalAssistController extends Controller
      * since V23-07 the routes (AssistRoutes::forRelay): the relay takes them in place of its own, so Go deeper streams
      * as the server says, with its fallback settings, and a route can be changed without an app update.
      */
-    public function providers(CredentialVault $vault): JsonResponse
+    public function providers(CredentialVault $vault, SettingsRepository $settings): JsonResponse
     {
         $keys = [];
         foreach ((array) config('assist.relay_providers', []) as $provider) {
-            $key = $vault->get((string) $provider, 'api_key');
+            // A company that may not hear customers does not read their calls either: the relay gets no key of it.
+            $engine = SttProviderKey::tryFrom((string) $provider);
+            $key = $engine === null || $settings->mayHear($engine) ? $vault->get((string) $provider, 'api_key') : null;
             if ($key !== null) {
                 $keys[(string) $provider] = $key;
             }

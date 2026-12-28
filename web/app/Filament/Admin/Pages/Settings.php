@@ -219,6 +219,7 @@ class Settings extends Page
             'assemblyai_async_models' => EngineNames::currentList($all['assemblyai.async_models']),
             'assemblyai_streaming_starts_per_minute' => StreamingStarts::limitFrom($all[StreamingStarts::SETTING] ?? null),
             'groq_plan' => isset(GroqPacer::PLANS[$all['groq.plan'] ?? '']) ? $all['groq.plan'] : GroqPacer::DEFAULT_PLAN,
+            'gemini_hears' => app(SettingsRepository::class)->mayHear(SttProviderKey::Gemini),
             'gemini_model' => GeminiDriver::modelOr($all['gemini.model'] ?? null),
             'elevenlabs_base_url' => $all['elevenlabs.base_url'],
             'elevenlabs_model_id' => $all['elevenlabs.model_id'],
@@ -489,6 +490,8 @@ class Settings extends Page
                             ->helperText('Requests to Groq are paced under the plan\'s limits (Free: 20 requests a minute, 2 hours of audio an hour, 8 a day). The limits Groq reports in its answers always win. API Credentials → Groq shows this hour\'s and today\'s use.'),
                     ]),
                     $this->section('gemini')->collapsible()->collapsed()->columns(2)->schema([
+                        Toggle::make('gemini_hears')->label('Google Gemini may hear customers')->columnSpanFull()
+                            ->helperText('Off by default. Off: no recording, no clip and no line of a call goes to Google, also with its key saved and its name on a list; the next engine takes its place. The privacy page does not name Google: before you switch this on, it has to.'),
                         TextInput::make('gemini_model')->label('Gemini model')->required()->maxLength(80)
                             ->regex(GeminiDriver::MODEL_PATTERN)->datalist(GeminiDriver::SUGGESTED_MODELS)
                             ->helperText('Writes final transcripts word for word (Urdu in Urdu letters, English in English) when it is on an engine list or chosen in Compare engines. Key on API Credentials → Google Gemini.'),
@@ -952,7 +955,8 @@ class Settings extends Page
     private static function routingFields(): array
     {
         $engines = collect(SttProviderKey::cases())->reject(fn (SttProviderKey $k): bool => $k === SttProviderKey::ParakeetLocal)
-            ->mapWithKeys(fn (SttProviderKey $k): array => [$k->value => $k->getLabel()])->all();
+            // A stored list may still name an engine that is switched off: it stays on the list and is passed over.
+            ->mapWithKeys(fn (SttProviderKey $k): array => [$k->value => $k->getLabel().(app(SettingsRepository::class)->mayHear($k) ? '' : ' (switched off)')])->all();
         $fields = [];
         foreach (self::ROUTED as $language => $slug) {
             foreach ([1 => '1st', 2 => '2nd', 3 => '3rd', 4 => '4th', 5 => '5th'] as $n => $order) {
@@ -1336,6 +1340,7 @@ class Settings extends Page
             'assemblyai.async_models' => EngineNames::currentList($state['assemblyai_async_models'] ?? []) ?: SettingsRepository::DEFAULTS['assemblyai.async_models'],
             StreamingStarts::SETTING => (int) ($state['assemblyai_streaming_starts_per_minute'] ?? StreamingStarts::ACCOUNT_DEFAULT),
             'groq.plan' => isset(GroqPacer::PLANS[$state['groq_plan'] ?? '']) ? $state['groq_plan'] : GroqPacer::DEFAULT_PLAN,
+            SettingsRepository::GEMINI_HEARS => (bool) ($state['gemini_hears'] ?? false),
             'gemini.model' => GeminiDriver::modelOr($state['gemini_model'] ?? null),
             'elevenlabs.base_url' => rtrim((string) $state['elevenlabs_base_url'], '/'),
             'elevenlabs.model_id' => $state['elevenlabs_model_id'],

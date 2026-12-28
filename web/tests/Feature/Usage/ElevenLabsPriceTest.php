@@ -52,6 +52,7 @@ it('hears no clip earlier than before, though it costs less', function () {
     foreach (['elevenlabs', 'gemini', 'groq', 'soniox'] as $engine) {
         app(CredentialVault::class)->put($engine, 'api_key', "{$engine}-test-key-1234567890");
     }
+    geminiHearsCustomers();
 
     $order = app(ShortNoteCheck::class)->cheapest('en', []);
 

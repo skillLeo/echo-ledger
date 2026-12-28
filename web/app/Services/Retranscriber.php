@@ -40,6 +40,9 @@ final class Retranscriber
         if ($session->recordings()->where('role', 'primary')->first()?->isReady() !== true) {
             throw new RetranscribeRefused('cannot_retranscribe', 'The recording is not on the server any more, so it cannot be transcribed again.');
         }
+        if (! app(SettingsRepository::class)->mayHear($provider)) {
+            throw new RetranscribeRefused('cannot_retranscribe', $provider->getLabel().' may not hear recordings here.');
+        }
         $previous = $session->transcripts()->where('kind', TranscriptKind::Alternate->value)->first();
         if ($previous instanceof Transcript) {
             $this->discard($previous);

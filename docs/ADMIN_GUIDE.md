@@ -260,6 +260,9 @@ reports.
   any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
   Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
   list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them.
+  Google Gemini hears nobody until **Google Gemini may hear customers** is on (Settings → Recording → Google Gemini, off
+  by default): until then the next engine takes its place everywhere, also with its key saved. The privacy page does not
+  name Google; it has to before you switch this on.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
@@ -1148,7 +1151,7 @@ gets only the kind of error.
 |---|---|
 | PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. Shared hosting, with no sudo: the official Linux build in the account's home, as in [web/DEPLOY.md](../web/DEPLOY.md) "qpdf on shared hosting (no sudo)". |
 | Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
-| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq, Gemini or ElevenLabs) with its key in Admin › API Credentials. |
+| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq or ElevenLabs) with its key in Admin › API Credentials. |
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |

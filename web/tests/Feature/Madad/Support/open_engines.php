@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\CredentialVault;
 use App\Services\Madad\EngineKeys;
 use App\Services\Madad\Engines;
+use App\Services\SettingsRepository;
 
 /*
 | For the tests of the engines of calls: a made-up list of engines whose rows are complete, so that a test does not depend on
@@ -46,6 +47,7 @@ function openEngines(): void
         pretendEngines();
         config(['madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => ['munsit', 'echonova', 'openai', 'assemblyai', 'elevenlabs']]);
     }
+    app(SettingsRepository::class)->set(SettingsRepository::GEMINI_HEARS, true); // tools load this file too, without Pest's helpers
     $keys = app(EngineKeys::class);
     foreach (['azure_mai', 'groq', 'gemini', 'anthropic'] as $company) {
         if (app(CredentialVault::class)->get('madad_'.$company, 'api_key') === null) {

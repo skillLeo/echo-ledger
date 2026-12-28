@@ -306,14 +306,15 @@ final class LanguageRouter
 
     /**
      * Puts [$engine] first in the list of routing key [$key] (en, ur, ar, other or auto; since v1.5 for the Accuracy
-     * Lab's categories); the other engines keep their order behind it. False for a key that has no list.
+     * Lab's categories); the other engines keep their order behind it. False for a key that has no list, and for an engine
+     * that may not hear customers.
      */
     public function preferKey(string $key, SttProviderKey $engine): bool
     {
-        if (! array_key_exists($key, self::DEFAULT_FINAL_ROUTES)) {
+        if (! array_key_exists($key, self::DEFAULT_FINAL_ROUTES) || ! $this->settings->mayHear($engine)) {
             return false;
         }
-        $routes = $this->routes('routing.final', self::DEFAULT_FINAL_ROUTES);
+        $routes = self::merge($this->settings->get('routing.final'), self::DEFAULT_FINAL_ROUTES); // as stored, whatever is off now
         $routes[$key] = array_values(array_unique([$engine->value, ...($routes[$key] ?? [])]));
         $this->settings->set('routing.final', $routes);
 
@@ -336,10 +337,10 @@ final class LanguageRouter
         };
     }
 
-    /** The engine has what it needs to run here: a key (cloud) or a server address (self-hosted). */
+    /** The engine may hear customers and has what it needs to run here: a key (cloud) or a server address (self-hosted). */
     public function configured(SttProviderKey $key): bool
     {
-        return match ($key) {
+        return $this->settings->mayHear($key) && match ($key) {
             SttProviderKey::AssemblyAi => $this->vault->has('assemblyai', 'api_key'),
             SttProviderKey::ElevenLabs => $this->vault->has('elevenlabs', 'api_key'),
             SttProviderKey::Soniox => $this->vault->has('soniox', 'api_key'),
@@ -384,14 +385,20 @@ final class LanguageRouter
 
     /**
      * The stored routing table, merged over the defaults: a language the admin never touched keeps its default list,
-     * unknown engines are dropped.
+     * unknown engines are dropped, and so is one that may not hear customers now (a list of nothing else is the default).
      *
      * @param  array<string, list<string>>  $defaults
      * @return array<string, list<string>>
      */
     public function routes(string $key, array $defaults): array
     {
-        return self::merge($this->settings->get($key), $defaults);
+        $routes = [];
+        foreach (self::merge($this->settings->get($key), $defaults) as $language => $list) {
+            $heard = array_values(array_filter($list, fn (string $engine): bool => $this->settings->mayHear(SttProviderKey::from($engine))));
+            $routes[$language] = $heard !== [] ? $heard : ($defaults[$language] ?? []);
+        }
+
+        return $routes;
     }
 
     /**

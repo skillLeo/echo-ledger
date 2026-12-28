@@ -117,7 +117,11 @@ is run once more forced as Urdu; lines still in Hindi letters after that are sho
 **Engine per language.** **Settings → Recording → Engine per language** lists up to four engines for English,
 Urdu, Arabic, Other (the More languages) and Auto, tried in order. An engine without a key, one that does not support
 the language, or one the person's plan leaves out is skipped (ElevenLabs and Gemini need premium engines; for Arabic
-every paid plan and the free trial have ElevenLabs while `routing.open_premium_for` has `ar`; it is empty by default); the
+every paid plan and the free trial have ElevenLabs while `routing.open_premium_for` has `ar`; it is empty by default).
+**Google Gemini hears no customer until it is switched on** (Settings → Google Gemini → **Google Gemini may hear
+customers**, `gemini.hears_customers`, off by default and never in a settings file): while it is off, no recording, no clip
+and no line of a call goes to Google, also with its key saved and its name on a stored list, and the next engine takes its
+place. The relay gets no key of it either. An upload that could not be deleted before is still deleted. The
 transcript records which engine was used and which one was wanted (`meta.route`). A recording made in one room puts
 the engines that tell speakers apart (AssemblyAI, ElevenLabs, Soniox) first, each in the list's order, unless the
 console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (since v1.5 Phase 1C, cheapest
@@ -134,7 +138,7 @@ Settings wins over its default, language by language, so the server's own order 
 
 Auto has its own list: Whisper finds each side's language over the whole side (`App\Stt\ChannelLanguage`), and a
 language whose own list starts with another engine is then run there. Azure MAI and Parakeet are offered for English
-only; Gemini is in no default list until the Accuracy Lab picks it.
+only; Gemini is in no default list.
 
 | Choice | AssemblyAI | ElevenLabs Scribe | Soniox | Groq Whisper |
 |---|---|---|---|---|

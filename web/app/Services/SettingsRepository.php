@@ -95,6 +95,8 @@ final class SettingsRepository
         'screens.describe_monthly' => null,              // since launch (2.3): screens described per workspace a month; null: no limit
         'groq.model' => 'whisper-large-v3',              // not turbo (docs: console.groq.com/docs/model/whisper-large-v3)
         'groq.plan' => GroqPacer::DEFAULT_PLAN,          // since v1.5: free | developer, the limits Groq requests are paced under
+        // Whether Google Gemini may hear customers (mayHear()). Off: nothing of theirs goes there, also with its key saved.
+        self::GEMINI_HEARS => false,
         'gemini.model' => GeminiDriver::DEFAULT_MODEL,   // since v1.5 (docs: aistudio.google.com/docs/models, 2026-11-04)
         'audio.ffmpeg_path' => null,                     // null = FFMPEG_PATH, then ~/bin/ffmpeg, then the system one
         'audio.chunk_seconds' => 600,                    // Whisper chunks are cut at pauses, at most this long
@@ -295,9 +297,20 @@ final class SettingsRepository
 
     public const TRASH_HOURS_MAX = 720;
 
+    /** The one switch for Google Gemini, off unless somebody with the settings turns it on: the privacy page does not name Google. */
+    public const GEMINI_HEARS = 'gemini.hears_customers';
+
+    /** Whether [$engine] may hear what customers say: Gemini only while its switch is on, every other engine always. */
+    public function mayHear(SttProviderKey $engine): bool
+    {
+        return $engine !== SttProviderKey::Gemini || $this->get(self::GEMINI_HEARS) === true;
+    }
+
     public function providerFor(SttUseCase $useCase): SttProviderKey
     {
-        return self::engine($useCase, $this->get('provider.'.$useCase->value));
+        $engine = self::engine($useCase, $this->get('provider.'.$useCase->value));
+
+        return $this->mayHear($engine) ? $engine : SttProviderKey::AssemblyAi;
     }
 
     /** What [$value], stored for $useCase, means: AssemblyAI for none, and for ElevenLabs stored for live captions or dictation (recordings only, as its driver says). */

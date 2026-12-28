@@ -221,6 +221,7 @@ it('scores in categories and applies each winner at the front of its list, the o
     labV15Run($urdu, 'groq', 'میں کل انوائس بھیجوں گا');
     labV15Run($english, 'groq', 'I will send the invoice tomorrow', null, 'en');
     labV15Run($english, 'assemblyai', 'I will send invoice tomorrow', null, 'en');
+    geminiHearsCustomers();
     labV15Run($mixed, 'gemini', 'main kal invoice send karunga', null, null);
     labV15Run($mixed, 'groq', 'main kal invoice send karta', null, null);
     labV15Run($chosen, 'gemini', 'kal meeting hai, invoice bhi', null, 'ur');
