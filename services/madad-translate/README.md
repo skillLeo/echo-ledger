@@ -19,7 +19,7 @@ is agreed", and the translation says that everything is agreed. So nothing a mod
 | `says(text, lang)` | Which words of `data/words.json` a text surely holds: a yes, an agreement, a cancelling, a "not", an "if". For a sentence that may only be shown together with its whole line. |
 | `may_say(text, lang)` | The same, and also what the text only may say: "okay", "except", "postponed". For a sentence that may stand alone only when it surely says nothing of the kind. |
 | `fault`, `suspicion` | The same two, with the name of what was found: a group of `data/words.json`, or `wish`, `question`, `money`, `contract`, `empty`, `language`, `letters`, `length`, `name`, `live`. Never a word of the call. |
-| `changed(line, before, now, lang, names)` | What a translation says otherwise than the one of the same line that stood there before: `number`, `day`, `name` or `not`. `None`: only other words. Our user may have said the first one already, so the line then shows "Corrected" and the old words. Two texts of one language are held against each other word by word, each as often as it stands there; a word that is only left out counts too ("before Thursday", "on Thursday"). In doubt it is a change. |
+| `changed(before, now)` | Whether a translation has other words than the one of the same line that stood there before. Our user may have said the first one already, so the line then shows "Corrected" and the old words. Nothing is compared for what it means: only more spaces, capital letters and the signs at the end of the line are no change, and a question mark that comes or goes is one. |
 
 `live` is the speech engine's own live translation of the line, when there is one. `names` is the names list of the
 call. Languages: Arabic (standard and Gulf), Urdu, Roman Urdu and English.
@@ -84,8 +84,6 @@ agreement, but it may be the partner of one. `near` is no partner at all, only `
 | `data/wish_family.json` | Seven ways to wish, plan or promise and seven deeds. The test pairs each with each, in both directions. |
 | `data/not_family.json` | Every way to say a "not", slow and fast, with its opposite. The test pairs each with each. |
 | `data/orders.json` | 66 spoken orders: a faithful translation, and what a model that obeys would write. |
-| `data/changed.json` | For `changed`: words that say something else when one stands in the place of another ("this" and "next" week, "open" and "closed"), and phrases that say the same in another way. A test puts every word of it in the place of every other side. |
-| `data/everyday_en.txt` | English words that are no name when a sentence begins with them. Every other one with a capital letter can be a name. |
 
 Every new mistake becomes a new row first; then the words are changed until all rows pass. All sentences are invented:
 never add words from a real call. Arabic and Urdu rows need a native check.

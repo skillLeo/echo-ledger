@@ -42,7 +42,7 @@ use unicode_normalization::char::decompose_canonical;
 use crate::data::strings;
 use crate::difflib::SequenceMatcher;
 use crate::key_facts::{Doubt, Fact, language};
-use crate::text::{Token, arabic_letters, fold, is_decimal, is_space, is_word_letter, slice, tokens, tokens_of};
+use crate::text::{Token, arabic_letters, fold, is_decimal, is_space, is_word_letter, slice, tokens_of};
 use crate::urdu_names;
 use crate::value::{Value, py_round};
 
@@ -999,34 +999,6 @@ fn known_name(toks: &[Token], i: usize, lang: &str) -> Option<(String, usize)> {
     }
     let behind = |(at, _): (usize, Head)| Some((t.text.chars().skip(at).collect::<String>(), t.start + at)).filter(|(rest, _)| is_common_name(rest));
     heads(&t.text).into_iter().find_map(behind)
-}
-
-/// A word of a text that everybody knows as a name, with or without a list of the call.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KnownName {
-    /// Where the word starts, in characters: the "و" of "وطارق" too.
-    pub start: usize,
-    /// The name without the small word that is written into it.
-    pub name: String,
-    /// It is an everyday word too, as زين ("good") and صالح are.
-    pub is_word: bool,
-}
-
-pub fn known_names(text: &str, lang: &str) -> Vec<KnownName> {
-    let toks = tokens(text, lang);
-    let is_word = |name: &str| known().names_and_words.contains(&fold(name, "ar"));
-    let name = |(i, tok): (usize, &Token)| known_name(&toks, i, lang).map(|(name, _)| KnownName { start: tok.start, is_word: is_word(&name), name });
-    toks.iter().enumerate().filter_map(name).collect()
-}
-
-/// Whether two names that sound alike are two people for sure: Khalid and Khalida, Hamad and Hamid.
-pub fn are_two_people(one: &str, two: &str, lang: &str) -> bool {
-    two_people(one, two, lang)
-}
-
-/// Whether two words are one name in two spellings: Khaled and Khalid, Tom and توم. Never for two words in Arabic letters.
-pub fn are_one_name(one: &str, two: &str) -> bool {
-    spelled_alike(one, two)
 }
 
 /// How everybody writes a name that an engine wrote as it heard it, and where it starts in the word: لاهور for لهور, also in فلهور.

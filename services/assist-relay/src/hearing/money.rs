@@ -17,7 +17,8 @@
 //! and with nothing else, and the call keeps all of its own. It is one sum, and a larger one when both sides speak Arabic and Urdu with
 //! each other. Only the lines tell which languages those are, so each line that is asked for is counted ([`Money::heard_speak`]). A call
 //! that had the larger one keeps it. A part is left for the model that stands in for the first one: so that one goes on alone
-//! when the first one's money is gone, and our user is told ([`Money::translator_is_over`]).
+//! when the first one's money is gone, and our user is told ([`Money::translator_is_over`]). A relay that starts again in the middle of a
+//! call has to hear the languages again: until then it pays nothing with the larger sum, and says nothing of an end.
 //!
 //! Every question is counted here too, in the row of its language, engine and job ([`super::numbers`]): so nothing is spent
 //! that the server does not hear of.
@@ -55,6 +56,8 @@ const FOR_THE_SECOND: (u64, u64) = (12 * CENT, 5);
 const A_LOT: u64 = 4;
 /// So many lines of a side in a row are in one language, and then it speaks that. One line that was heard wrongly is none.
 const SPEAKS: u32 = 2;
+/// So much was spent here, about 20 lines of the first model, that a side which has not spoken until then counts as silent.
+const HEARD_ENOUGH: u64 = 3 * CENT;
 
 /// The money of one call. A clone is the same money.
 #[derive(Debug, Clone, Default)]
@@ -132,8 +135,18 @@ impl Tongue {
 
 impl OfTranslator {
     fn limit(&self) -> u64 {
-        let at = usize::from(self.is_between);
+        self.limit_of(self.is_between)
+    }
+
+    fn limit_of(&self, is_between: bool) -> u64 {
+        let at = usize::from(is_between);
         self.until[at].min(self.most[at])
+    }
+
+    /// The larger sum may be the one of this call: the relay has started again in the middle of it, and too little was said here since.
+    fn may_be_between(&self) -> bool {
+        let is_heard = self.speaks.iter().all(Option::is_some) || self.used.saturating_sub(self.aside) >= HEARD_ENOUGH;
+        !self.is_between && !is_heard && self.limit_of(true) > self.limit_of(false)
     }
 
     fn is_over(&self) -> bool {
@@ -174,7 +187,7 @@ impl OfTranslator {
         if fits {
             self.used += price;
             self.aside += price;
-        } else if ends && self.used.saturating_sub(self.aside).saturating_add(price) > limit {
+        } else if ends && !self.may_be_between() && self.used.saturating_sub(self.aside).saturating_add(price) > limit {
             // Also when all that is set aside comes back.
             self.over_at = Some(self.limit());
         }

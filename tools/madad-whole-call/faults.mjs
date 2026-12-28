@@ -72,8 +72,8 @@ const FIRST_IS_LATE = (ms, reads, first = ({ by_first }) => by_first) => ({
   ...TWO_MODELS(first),
   happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms })]],
   reads,
-  // Whoever read the first text may have said it already, so the line keeps it in `was` (docs/MADAD_CONTRACT.md, 1.16.0). Into Arabic
-  // nothing is held against each other: other words for the same are told as well.
+  // Whoever read the first text may have said it already, so the line keeps it in `was` (docs/MADAD_CONTRACT.md, 1.16.0): other words for
+  // the same are told as well.
   tells: (line) => (reads(line).length > 1 ? reads(line)[0] : undefined),
   stands: (line) => reads(line).at(-1),
   stood_in: () => true,
@@ -156,7 +156,7 @@ export const FAULTS = {
   'every-line-two-corrects': {
     ...FIRST_IS_LATE(4_000, (line) => [NAMES_ANOTHER(line), line.by_first]),
     every_line: (line, model) => (model === EVERY_LINE_MODEL ? line.by_first : NAMES_ANOTHER(line)),
-    says: 'the second of two models stands in with another name in one line, and the first one puts it right after 4 s: each line tells what stood there before, because nothing is held against each other into Arabic',
+    says: 'the second of two models stands in with another name in one line, and the first one puts it right after 4 s: each line tells what stood there before',
   },
   'every-line-two-late-wrong': {
     // A text that our check calls right never gives way to one that it does not like (services/madad-record, `late_answer`).

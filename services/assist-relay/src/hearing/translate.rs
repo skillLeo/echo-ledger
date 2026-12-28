@@ -922,7 +922,7 @@ impl Translations {
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
         let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
-        let payer = self.first_or_alone(model);
+        let payer = self.payer(model);
         self.leave((To::Doubtful, Way::Anthropic, payer), model, from, body, output_tokens, in_time)
     }
 
@@ -958,18 +958,24 @@ impl Translations {
                 (every_line::body(model, &question, output_tokens), output_tokens)
             }
         };
-        let payer = match (named.to(), self.first_or_alone(model)) {
-            (To::EveryLine, Payer::Alone) => Payer::Alone,
-            (To::EveryLine, _) if has_second => Payer::First,
+        let payer = match named.to() {
+            To::EveryLine if has_second => Payer::First,
+            To::EveryLine => self.payer(model),
             _ => Payer::Second,
         };
         self.leave((named.to(), way, payer), model, from, body, output_tokens, u64::MAX)
     }
 
-    /// The first model leaves something for the others, in every direction. Where the server names no other one there is nobody to leave
-    /// it for.
-    fn first_or_alone(&self, model: &str) -> Payer {
-        if self.translator.team().all().any(|named| named.model != model) { Payer::First } else { Payer::Alone }
+    /// The dear model leaves something for a cheaper one in every direction, also where it is named alone. When the server names no other
+    /// model there is nobody to leave it for.
+    fn payer(&self, model: &str) -> Payer {
+        let a_line = Usage { input_tokens: 1_000, output_tokens: 50, ..Usage::default() };
+        let price = |model: &str| self.translator.books.price(model, &a_line);
+        match self.translator.team().all().filter(|named| named.model != model).map(|named| price(named.model)).min() {
+            None => Payer::Alone,
+            Some(other) if other < price(model) => Payer::First,
+            Some(_) => Payer::Second,
+        }
     }
 
     /// Puts a question in the row of those that go to this model.

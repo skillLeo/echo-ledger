@@ -296,7 +296,8 @@ return [
         // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. Or both, with a comma: `claude-sonnet-5-6,gpt-6-luna`. Then
         // both get each line at the same moment, and the second one stands in where the first is late, down or not right.
         // A direction may have its own: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6` is Sonnet for every line from Arabic and from
-        // Urdu into Arabic, and Luna for all others. A model of a third company also needs a way in the relay
+        // Urdu into Arabic, and Luna for all others. Only who is named for a direction steps in there: with
+        // `gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-luna` Luna does so for Sonnet. A model of a third company also needs a way in the relay
         // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. A person has it only with
         // the switch `md_every_line`: not for customers before the owner says yes and our privacy page names the company.
         'translates' => env('MADAD_TRANSLATES', 'soniox'),

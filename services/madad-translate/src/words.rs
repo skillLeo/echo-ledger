@@ -698,11 +698,6 @@ impl Words {
         hits.iter().filter(|h| h.level == Level::Sure && !again(h.at) && !(text.lang == Lang::En && is_tag(toks, h.at))).count()
     }
 
-    /// Whether the word at this place is surely a "not".
-    pub fn is_not_at(&self, text: &Text, at: usize) -> bool {
-        self.wide[text.lang as usize].hits(&text.toks, text.lang).iter().any(|hit| hit.level == Level::Sure && (hit.at..hit.at + hit.len).contains(&at))
-    }
-
     /// Whether a text alone has any word that can be a "not". Every "ما" counts: nothing tells that it is a "what".
     pub fn may_deny(&self, text: &Text) -> bool {
         self.wide[text.lang as usize].hits(&text.toks, text.lang).iter().any(|hit| hit.level == Level::Sure)

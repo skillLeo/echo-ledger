@@ -163,7 +163,7 @@ The same line while the person still speaks:
 | `translation.state` | `moving` or `settled` |
 | `translation.stable?` | only while `moving`. Missing means 0 |
 | `translation.doubt?` | `[{"at": [from, to], "fact_id?"}]`: after a second try the translation still says something else at this place. With `fact_id` the original value stands beside it. Without `fact_id` nobody said it at all (a made-up "yes", for example), and `at` may cover the whole text. Painted red and wavy with "Translation may be wrong". Such a translation is never spoken and never counts as an answer |
-| `translation.was?` | the whole text that stood here as `settled` before another model translated the same words, when code says that a number, a day, a time, a name or a "not" is another one now, or finds a word that it cannot place. Into Arabic and Urdu for every other word: only spaces and signs change quietly there. Our user may have said it already. It stays in every message of the line after that; the next such change puts the text before it here |
+| `translation.was?` | the whole text that stood here as `settled` before another model translated the same words, with any other word, in every language, or with a question mark that came or went. Only more spaces, capital letters and the signs at the end of the line change quietly: nothing here decides whether another word says the same. Our user may have said it already. It stays in every message of the line after that; the next such change puts the text before it here |
 
 - **Room from the first word.** When a line will have a translation, `translation` is there from its first message on, with an empty text until
   the first words come. No `translation` means one row.
@@ -179,7 +179,7 @@ The same line while the person still speaks:
   with a `doubt` at every place that no longer fits. An old number never stands there without a mark. When a translation leaves out a fact or a
   "not", `at` covers the word it would change.
 - **A changed translation is shown as "Corrected"**, with `was` in full beside it, until our user has put it away. It is no doubt: `text` is the better
-  one, it is not painted red, and it counts as every other. When an English text only says the same in other words there is no `was`, and the text changes quietly. When the
+  one, it is not painted red, and it counts as every other. When the
   words of the line itself changed, `shown.corrected` says so and not `was`. `was` is never used for anything but this mark.
 - **When no translation comes:** an empty one may stay `moving` until 6.0 s after the end of the line. Then it is `settled` and still empty: this line has
   no translation, and nobody waits any longer. Readers paint it like a line in the reader's own language (below). A reader that wants to say why

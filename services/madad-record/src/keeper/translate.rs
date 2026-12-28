@@ -486,7 +486,7 @@ pub(super) struct Read {
     text: String,
     /// The same without its open question, when there was one.
     plain: Option<String>,
-    /// What stood there before it, if that said something else.
+    /// What stood there before it, if that had other words.
     was: Option<String>,
 }
 
@@ -590,13 +590,11 @@ impl Keeper {
         (text, if entry.trust == Trust::Model { fit.with_a_mark() } else { fit })
     }
 
-    /// Whoever reads along may have said already what stood under this line. So when somebody else's translation of the same words says a
-    /// number, a day, a name or a "not" otherwise, into Arabic and Urdu any word, the line keeps what stood there before, and every message
-    /// after it says it too.
+    /// Whoever reads along may have said already what stood under this line. So when somebody else's translation of the same words has other
+    /// ones, the line keeps what stood there before, and every message after it says it too.
     pub(super) fn tell_change(&mut self, i: usize, line: &mut Line) {
         let entry = &self.lines[i];
-        let words = Entry::plain_line(line, &entry.asked).shown.text;
-        let lang = self.lang_of(line);
+        let words = mark_of(&Entry::plain_line(line, &entry.asked).shown.text);
         let Some(now) = line.translation.as_mut() else { return };
         let before = entry.read.as_deref();
         now.was = before.and_then(|before| before.was.clone());
@@ -608,14 +606,11 @@ impl Keeper {
             // The words may be others now, or a question stands in it: that is no change of the translator.
             return;
         }
-        if let Some(before) = before.filter(|before| before.words == mark_of(&words)) {
-            let said = madad_translate::Said { text: &words, lang: &lang };
-            if madad_translate::changed(said, before.plain(), plain, &now.lang, &self.names).is_some() {
-                now.was = Some(before.text.clone());
-            }
+        if let Some(before) = before.filter(|before| before.words == words && madad_translate::changed(before.plain(), plain)) {
+            now.was = Some(before.text.clone());
         }
         now.was.take_if(|was| *was == now.text);
-        let read = Read { words: mark_of(&words), text: now.text.clone(), plain: (plain != now.text).then(|| plain.to_string()), was: now.was.clone() };
+        let read = Read { words, text: now.text.clone(), plain: (plain != now.text).then(|| plain.to_string()), was: now.was.clone() };
         self.lines[i].read = Some(Box::new(read));
     }
 

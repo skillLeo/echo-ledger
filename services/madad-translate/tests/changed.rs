@@ -1,15 +1,9 @@
 //! Planted changes between two translations of one line, in the three languages, and other words for the same: every one of them is shown. Only
 //! spaces, capital letters and the signs at the end of a line are no change. Everything is invented.
 
-use madad_core::names::NameList;
-use madad_translate::Said;
+use madad_translate::changed;
 
 type Pair = (&'static str, &'static str);
-
-fn changed(before: &str, now: &str) -> bool {
-    let lang = if format!("{before}{now}").chars().any(|c| ('\u{600}'..='\u{6ff}').contains(&c)) { "ar" } else { "en" };
-    madad_translate::changed(Said { text: "", lang: "ur" }, before, now, lang, &NameList::new(&[])).is_some()
-}
 
 fn all_are_shown(pairs: &[Pair]) {
     let both_ways = pairs.iter().flat_map(|(one, two)| [(one, two), (two, one)]);

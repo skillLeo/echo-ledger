@@ -1330,8 +1330,9 @@ row of that model is open on Admin › Engines for calls, `asks` has one more ki
 - A direction may have a translator of its own, behind a semicolon: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6`. Then `asks` also has
   `"by_direction": {"ar-en": ["claude-sonnet-5-6"], "ar-ur": ["claude-sonnet-5-6"], "ur-ar": ["claude-sonnet-5-6"]}`, and `models` is for every
   direction that is not in it. The six are `en-ar`, `en-ur`, `ar-en`, `ar-ur`, `ur-en` and `ur-ar`, each with one model or two with a
-  comma. An empty list is nobody: the setting says `soniox` there, or the model of that direction is shut, and no other one takes its
-  place that was not named for it. Then the translation of the engine that hears stays. A direction that is none, or that stands there
+  comma. Only who is named for a direction steps in there, so for customers the cheap one stands behind the `=` too:
+  `gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-luna`. An empty list is nobody: the setting says `soniox` there, or the
+  model of that direction is shut, and no other one takes its place that was not named for it. Then the translation of the engine that hears stays. A direction that is none, or that stands there
   twice, shuts all of it. A relay that does not know `by_direction` asks `models` for every line.
 - `timeout_ms` is `MADAD_TRANSLATES_MS` (2000 when it is not set). So long a line waits, in the relay and in the app, which hears it from
   the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays. The app counts from the last word
@@ -1352,7 +1353,9 @@ row of that model is open on Admin › Engines for calls, `asks` has one more ki
   - Two models are paid with the same sum. 12 cents of it, or a fifth when that is less, are only for the one that stands in: `gpt-6-luna` takes
     about 4 cents for an hour of talk, `claude-sonnet-5-6` about 110. When the first one has nothing left the other one goes on alone, the relay says `translator: "used_up"`,
     and the window says it in one calm sentence, once in the call. No line is lost, and the first one does not come back in this call for a
-    few cents that a newer ticket brings.
+    few cents that a newer ticket brings. A relay that starts again in the middle of a call has to hear the languages first: when only the
+    smaller sum is over by then, it pays nothing with the larger one and says nothing until both sides have said two lines. The dear model
+    leaves the 12 cents also where a direction names it alone.
   - Join the relay first and the server after it: a relay that does not know `translator` would let the larger `most_cents` take from `cents`.
 - What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
   that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
