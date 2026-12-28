@@ -23,7 +23,7 @@ use madad_record::record::{Fact, Reading, Side, State};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::again::{Wrote, a_quarter_more};
+use super::again::{Wrote, a_quarter_more, place_in, stands_at};
 use super::pause::EDGE_MS;
 use super::row::{Question, Row};
 
@@ -198,7 +198,10 @@ pub fn of_the_part(job: &SecondEar, heard: &Heard, clip_from_ms: u64, until_ms: 
     let lang = job.lang.as_deref().unwrap_or_else(|| guess_lang(&job.heard));
     let mornings = or_a_quarter_more(&text, lang);
     let behind_a_morning = |own: &Fact| {
-        let is_it = |(there, _): &&(key_facts::Fact, f64)| there.value.num().is_some() && there.value.num() == own.value.as_ref().and_then(Value::as_f64);
+        // The same number may stand there once more, without that word.
+        let place = place_in(own, &part.heard, &text, lang);
+        let is_same = |there: &key_facts::Fact| there.value.num().is_some() && there.value.num() == own.value.as_ref().and_then(Value::as_f64);
+        let is_it = |(there, _): &&(key_facts::Fact, f64)| is_same(there) && place.is_none_or(|at| stands_at(there, at));
         let (there, more) = mornings.iter().find(is_it)?;
         Some(vec![own.readings.first()?.clone(), a_quarter_more(own, there, *more, lang)])
     };

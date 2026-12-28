@@ -271,6 +271,23 @@ async fn a_morning_that_was_heard_only_in_the_pause_is_asked() {
     assert_eq!((price["state"].as_str(), was_red), (Some("not_checked"), false), "{price}");
 }
 
+/// The same number stands there two times, and the "subah" only before one of them: only that one is asked.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_was_heard_only_in_the_pause_is_about_its_own_number() {
+    let own = "کیا آپ تین لاکھ روپے ابھی اور تین لاکھ روپے کل ہی دیں گے،";
+    for (early, wanted) in [
+        ("کیا آپ تین لاکھ روپے ابھی اور صبح تین لاکھ روپے کل ہی دیں گے", ["not_checked", "ask"]),
+        ("کیا آپ صبح تین لاکھ روپے ابھی اور تین لاکھ روپے کل ہی دیں گے", ["ask", "not_checked"]),
+    ] {
+        let mut app = None;
+        heard_early_in(&relay(), &[(25, own), (12, "اور کھانا میری طرف سے ہے۔")], early, None, "ur", &mut app).await;
+        let app = app.unwrap();
+        let facts = app.now_shown()["facts"].as_array().unwrap();
+        let states: Vec<&str> = facts.iter().filter(|fact| fact["kind"] == "amount").filter_map(|fact| fact["state"].as_str()).collect();
+        assert_eq!(states, wanted, "{early}: {}", app.now_shown());
+    }
+}
+
 /// The same number, a number that goes on after the pause ("four hundred", and then "and fifty"), a number that is lost there, and words that have
 /// none: no question, and nothing is surer than with one ear.
 #[tokio::test(start_paused = true)]

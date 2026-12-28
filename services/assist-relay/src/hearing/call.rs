@@ -1189,6 +1189,12 @@ impl Call {
             }
             Heard::Line(line) => self.on_line(line, Vec::new(), early, now).await,
             Heard::Open(line, open) => self.on_line(line, open, early, now).await,
+            Heard::Clear(line, cleared) => {
+                self.pausing.line(&line);
+                self.lines.keep(line, now);
+                let open = self.lines.is_clear(*cleared);
+                self.listen_again(open, now).await;
+            }
             Heard::ListenAgain(open, old) => self.on_listen_again(*open, old, now).await,
             Heard::StopListening { fact_id, round } => {
                 self.again.stop(&fact_id, round);
@@ -1540,7 +1546,7 @@ impl Call {
 
     async fn start_again(
         &mut self,
-        open: Box<Open>,
+        mut open: Box<Open>,
         sound: &mut LineSound,
         now: Instant,
     ) -> Result<(), Box<Open>> {
@@ -1568,6 +1574,7 @@ impl Call {
             }
             Err(_) => return Err(open),
         };
+        open.small = again::small_words(&open.fact, &of);
         if !self.again.has_room() {
             return Err(open);
         }
@@ -2049,6 +2056,9 @@ impl Call {
         let wrote = answer.as_mut().and_then(|answer| answer.wrote.take());
         if let Some(wrote) = &wrote {
             self.lines.wrote(line_id, wrote.clone());
+            if let Some((line, known)) = self.lines.listen_to(line_id) {
+                self.again.hears(line_id, &Of::new(line, known));
+            }
         }
         let mut open = self.lines.mornings_of_ear2(line_id);
         if let Some(answer) = &answer {

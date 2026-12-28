@@ -6,6 +6,8 @@
 
 mod stage;
 
+use std::time::Duration;
+
 use madad_engines::EngineError;
 use serde_json::{Value, json};
 
@@ -304,6 +306,89 @@ async fn a_check_that_runs_already_never_wins_over_an_ear_that_hears_the_small_w
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Ear 1, a word it was not sure of, the others, and the first engine, which is slow and has heard the small word. Then the number without the word and with it.
+const CROSSING: [(&str, &str, &str, &str, &str, f64, f64); 6] = [
+    ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "لاکھ", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "لاکھ", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ صبح تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur", "کیا آپ چار لاکھ روپے دیں گے؟", "", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur", "کیا آپ چار لاکھ روپے دیں گے؟", "", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ صبح تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("en", "The price is nine thousand dollars now.", "", "The price is one thousand dollars now.", "The price is one and a half thousand dollars now.", 1_000.0, 1_500.0),
+    ("ar", "سعر الأرض ألف درهم.", "ألف", "سعر الأرض ألف درهم.", "سعر الأرض ألف ونص درهم.", 1_000.0, 1_500.0),
+];
+
+/// The first engine answers at each of these moments, and what the relay says then needs `way` ms to the app: the end of a check may be on its way too.
+async fn crosses(moments: impl Iterator<Item = u64> + Clone, others: u64, way: u64) {
+    let mut wrong = Vec::new();
+    for (lang, own, unsure, plain, late, one, more) in CROSSING {
+        for first in moments.clone() {
+            let relay = relay();
+            for engine in OTHERS {
+                relay.stage.does(engine, says(others, plain));
+            }
+            relay.stage.does_first("mai-2.5", &[says(first, late), says(400, plain)]);
+            relay.stage.judge_says(300, Says::A);
+            let what = format!("{own} / {late}, {first} and {others}, {way} ms on the way");
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(own, lang, unsure).await;
+            if way > 0 {
+                app.pass(first - 5).await;
+                tokio::time::sleep(Duration::from_millis(way)).await;
+            }
+            app.pass(14_000).await;
+            let end = end(&app, &what);
+            if end.state != "ask" || ![one, more].iter().all(|value| end.values.contains(value)) || end.asked != 1 {
+                wrong.push(format!("{what}: {} {:?}, clear {:?}, asked {}", end.state, end.values, end.clear, end.asked));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The others heard another number than ear 1, and the check has begun with that, or has said already that it is clear.
+#[tokio::test(start_paused = true)]
+async fn a_small_word_that_comes_late_is_asked_also_when_ear_1_heard_another_number() {
+    crosses((1_200..3_700).step_by(100), 500, 0).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_small_word_is_not_lost_when_it_meets_the_end_of_the_check_on_the_way() {
+    crosses((1_300..1_800).step_by(20), 100, 200).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_small_word_is_not_lost_when_it_meets_the_end_of_a_later_check_on_the_way() {
+    crosses((1_720..2_260).step_by(20), 500, 100).await;
+}
+
+/// Our user has chosen the number, while two ears differed or while it still waited for another one. A "subah" that comes after that asks nobody.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_comes_after_our_user_has_chosen_asks_nobody() {
+    let (plain, late) = ("کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ صبح تین لاکھ روپے دیں گے؟");
+    for (own, others, state) in [("کیا آپ چار لاکھ روپے دیں گے؟", 500, "checking"), (plain, 9_000, "held")] {
+        let relay = relay();
+        for engine in OTHERS {
+            relay.stage.does(engine, says(others, plain));
+        }
+        relay.stage.does_first("mai-2.5", &[says(4_000, late), says(400, plain)]);
+        relay.stage.judge_says(300, Says::CannotTell);
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(own, "ur", "").await;
+        app.pass(1_600).await;
+        let line = app.now_shown().clone();
+        let fact = line["facts"].as_array().unwrap().iter().find(is_price).unwrap().clone();
+        assert_eq!(fact["state"], state, "{line}");
+        let at = fact["readings"].as_array().unwrap().iter().position(|reading| reading["value"] == 300_000).unwrap();
+        let before = app.seen.len();
+        app.command("fact.pick", json!({"line_id": line["id"], "fact_id": fact["id"], "reading": at})).await;
+        app.pass(12_000).await;
+        let after = &app.seen[before..];
+        assert!(after.iter().any(|(_, message)| message["type"] == "fact.clear" && message["data"]["by"] == "tap"), "{state}: chosen");
+        assert!(!after.iter().any(|(_, message)| message["type"] == "fact.checking"), "{state}: nobody doubts what our user has chosen");
+        let end = end(&app, "chosen");
+        assert_eq!((end.state.as_str(), end.asked, end.clear.last()), ("clear", 0, Some(&300_000.0)), "{state}: {}", end.line);
+    }
 }
 
 /// Whether the shared reader itself calls a number one that may be another one.
