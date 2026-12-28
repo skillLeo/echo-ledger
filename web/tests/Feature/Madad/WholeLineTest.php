@@ -98,6 +98,7 @@ it('counts a tap only for what stood on the screen', function (Closure $between)
     'with somebody else' => [fn (array $w) => $w['draft']->update(['body' => ['lines' => [wholeTask(['suggests' => [WHOLE_WHO => 'me'] + wholeTask()['suggests']])]] + $w['draft']->body])],
     'with one more question' => [fn (array $w) => $w['draft']->update(['body' => ['lines' => [wholeTask(['asks' => [WHOLE_WHO, WHOLE_DAY, WHOLE_FITS, Problem::Agreed->value], 'suggests' => [...wholeTask()['suggests'], Problem::Agreed->value => true]])]] + $w['draft']->body])],
     'its owner chose another day in another window' => [fn (array $w) => checkPress($w, 'pick', 'l1', ['ask' => WHOLE_DAY, 'n' => '2'])->assertStatus(303)],
+    'the person has another name' => [fn (array $w) => checkPress($w, 'person', '', ['name' => 'Helen Ward'])->assertStatus(303)],
     'its owner wrote other words' => [fn (array $w) => checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends ten photos'], 'who' => 'me'])->assertStatus(303)],
 ]);
 
@@ -152,3 +153,28 @@ it('puts the minute on the side of the page where the words make room for it', f
     checkOpen($w, "?see={$see}")->assertOk()->assertSee('<article class="paper" lang="'.$see.'" dir="'.$dir.'">', false)->assertSee(".paper[dir=\"{$dir}\"] .beside { {$side}: 0; }", false)
         ->assertDontSee('.beside { position: absolute; top: 9px; inset-inline-end', false);
 })->with([['en', 'ltr', 'right'], ['ar', 'rtl', 'left']]);
+
+it('shows the amount in the answer itself, for that is what its owner says yes to', function () {
+    $price = ['label' => ['en' => 'Banner'], 'value' => ['money' => 90000, 'unit' => 'SAR'], 'asks' => [Problem::OneSide->value, Problem::Fits->value], 'suggests' => [Problem::OneSide->value => true, Problem::Fits->value => true]];
+    checkOpen(checkWorld([checkLine('l1', $price)]))->assertOk()->assertSee('Is all of this right?')->assertSee('<mark dir="auto">Banner: 900 SAR</mark>', false);
+});
+
+it('keeps the place for words while it is asked what goes with an amount', function () {
+    $w = checkWorld([checkLine('l1', ['label' => ['en' => 'First part'], 'text' => ['en' => ''], 'value' => [], 'asks' => [Problem::MoreSaid->value, Problem::Agreed->value], 'suggests' => [Problem::Agreed->value => true]])]);
+    $form = ['why' => 'said', 'label' => ['en' => 'First part'], 'text' => ['en' => ''], 'money' => '2500', 'unit' => 'SAR'];
+    checkPress($w, 'edit', 'l1', $form)->assertStatus(303)->assertSessionHasNoErrors();
+    expect(checkDid($w)['lines']['l1']['value'])->toBe(['money' => 250000, 'unit' => 'SAR']);
+    checkOpen($w, '?edit=l1')->assertOk()->assertSee('name="text[en]"', false);
+    checkPress($w, 'edit', 'l1', ['text' => ['en' => 'Half now']] + $form)->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(checkDid($w)['lines']['l1']['text'])->toBe(['en' => 'Half now']);
+});
+
+it('takes a saved form in which nothing was changed as no change', function () {
+    $w = checkWorld([checkLine('l1', ['label' => ['en' => 'Visit'], 'text' => ['en' => ''], 'value' => [], 'asks' => [WHOLE_DAY], 'options' => [['date' => '2027-01-08'], ['date' => '2027-01-15']]])]);
+    checkPress($w, 'pick', 'l1', ['ask' => WHOLE_DAY, 'n' => '0'])->assertStatus(303);
+    $did = checkDid($w)['lines'];
+    checkPress($w, 'edit', 'l1', ['label' => ['en' => 'Visit'], 'text' => ['en' => ''], 'money' => '', 'unit' => 'SAR', 'date' => '2027-01-08', 'time' => ''])->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(checkDid($w)['lines'])->toBe($did);
+});

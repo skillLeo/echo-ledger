@@ -195,7 +195,7 @@ it('takes from the second reader who does something, only as a suggestion', func
     'both, one after the other' => [[['who' => 'me'], ['who' => 'them']], null], 'twice the same' => [[['who' => 'them'], ['who' => 'them']], 'them'], 'not sure, then me' => [[['who' => 'unsure'], ['who' => 'me']], null]]);
 
 it('makes a question of what is missing only when it names the line where the other one says yes', function (mixed $yes, bool $isAsked) {
-    $w = draftCall([...DRAFT_CALL, ['Me', 'The logo is seven hundred riyals.'], ['Client', 'Yes, agreed.']]);
+    $w = draftCall([...DRAFT_CALL, ['Me', 'The logo is seven hundred riyals.'], ['Client', 'Yes, agreed.'], ['Client', 'And what about the garden?'], ['Client', 'It rains a lot here.']]);
     // The reading did not find it, so only the second reader speaks of it.
     $logo = ['line' => 'L5', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'yes' => $yes, 'words' => ['label' => 'Logo', 'text' => '']];
     $this->does[ClaudeSecondReader::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => array_map(static fn (string $id): array => ['id' => $id, 'is' => 'same', 'yes' => 'unsure'], $ids), 'missing' => [$logo], 'work' => null, 'talked' => []]);
@@ -205,7 +205,7 @@ it('makes a question of what is missing only when it names the line where the ot
     $page = draftSeen($w)['page'];
     expect($page['lines'])->toHaveCount($isAsked ? 3 : 2)->and(array_column($page['left_out'], 'ref'))->toBe($isAsked ? [] : ['L5']);
 })->with(['the line of the other one' => ['L6', true], 'nobody' => ['none', false], 'not sure' => ['unsure', false], 'its own line' => ['L5', false], 'a line of the same side' => ['L3', false],
-    'a line that is not there' => ['L99', false], 'the old form' => [true, false], 'nothing' => [null, false]]);
+    'a question of the other one' => ['L7', false], 'talk of something else' => ['L8', false], 'a line that is not there' => ['L99', false], 'the old form' => [true, false], 'nothing' => [null, false]]);
 
 it('knows who called, so a name that only one language has keeps nothing but the words of the owner', function (string $name, string $source, array $languages) {
     $w = draftCall([['Me', 'I will send the photos to the shop.'], ['Client', 'Thank you.']], ['caller_name' => $name, 'caller_source' => $source]);

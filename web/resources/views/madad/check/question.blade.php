@@ -10,7 +10,7 @@
     $isWhole = $ask === \App\Services\Madad\Checking\CheckPage::WHOLE;
     // The words of the line as its owner reads them, whichever language of the page is shown.
     $in = static fn (array $words): string => $words[$language] ?? $words['en'] ?? array_values($words)[0] ?? '';
-    $wording = implode(': ', array_filter([$in($line['label']), $in($line['text'])]));
+    $wording = implode(': ', array_filter([$in($line['label']), $in($line['text']), $sheet->answer($line['value'], $language)]));
     $seen = $check->seen($line);
 @endphp
 <section class="ask" data-question lang="{{ $language }}" dir="{{ $dir }}">

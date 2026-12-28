@@ -242,7 +242,7 @@ final class Press
         $value = self::value($line['value'], $typed, $line['group'] === 'price_dates' && $line['text'] === []);
         // Its name and an amount or a day say a price. Its place for words was empty, and it may stay so when one of them is typed.
         $isEnough = $line['group'] === 'price_dates' && $value !== [] && ! self::hasWords($line['text']) && ! self::hasWords($typed['text'] ?? []);
-        $text = $line['text'] === [] || $isEnough ? [] : self::words($check, $typed['text'] ?? $line['text'], $line['text'], 'text', $both);
+        $text = $line['text'] === [] || $isEnough ? $line['text'] : self::words($check, $typed['text'] ?? $line['text'], $line['text'], 'text', $both);
         $who = $line['who'] !== null || $line['group'] === 'tasks' ? self::who($typed['who'] ?? $line['who'], $line['group'] === 'tasks' && $line['who'] !== null) : null;
         // Which words are not the owner's own: how those speak to the person is still asked about.
         $written = array_filter([...$line['written'], ...($label === $line['label'] ? [] : ['label' => $both['label'] ?? '']), ...($text === $line['text'] ? [] : ['text' => $both['text'] ?? ''])]);

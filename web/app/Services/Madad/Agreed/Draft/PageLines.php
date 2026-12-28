@@ -149,7 +149,8 @@ final class PageLines
         $stays = array_filter($draft['lines'], static fn (array $line): bool => ! in_array($line['id'], $verdict['wrong'] ?? [], true) && ($isSame($line) || ! in_array(Problem::Differs->value, $line['asks'], true)));
         // Half of a price that is gone is half of nothing.
         $stays = array_filter($stays, static fn (array $line): bool => ! isset($line['value']['of']) || in_array($line['value']['of'], array_column($stays, 'id'), true));
-        $talk = array_filter($stays, static fn (array $line): bool => self::isOnlyTalk($line, $verdict['nobody'] ?? [], $stays));
+        $nobody = [...$verdict['nobody'] ?? [], ...array_column(array_filter($stays, static fn (array $line): bool => isset($verdict['yes'][$line['id']]) && ! self::isYes($line, $verdict['yes'][$line['id']], $call)), 'id')];
+        $talk = array_filter($stays, static fn (array $line): bool => self::isOnlyTalk($line, $nobody, $stays));
         $stays = array_diff_key($stays, $talk);
         $out = array_map(static fn (array $line): LeftOut => new LeftOut($line['proof'][0][0], $line['proof'][0][1], $call['lines'][$line['proof'][0][0]]['side'], $line['start_ms'], Problem::OtherMeaning, $line['fact']), array_values(array_diff_key($draft['lines'], $stays, $talk)));
         $only = array_map(static fn (array $line): LeftOut => new LeftOut($line['proof'][0][0], $line['proof'][0][1], $call['lines'][$line['proof'][0][0]]['side'], $line['start_ms'], Problem::NotAgreed, $line['fact']), array_values($talk));
@@ -211,6 +212,24 @@ final class PageLines
     {
         return in_array($line['id'], $nobody, true) && count($line['proof']) === 1 && in_array(Problem::OneSide->value, $line['asks'], true) && ! in_array(Problem::TwoAnswers->value, $line['asks'], true)
             && ! array_any($lines, static fn (array $other): bool => in_array($line['id'], array_column([$other['value'], ...$other['options']], 'of'), true));
+    }
+
+    /**
+     * Whether the line that the second reader names as the yes to this one can be it ([NamedYes]). An agreed amount is never put away by
+     * a rule of ours: there it is enough that the other one speaks behind it.
+     *
+     * @param  Draft  $line
+     * @param  Call  $call
+     */
+    private static function isYes(array $line, string $yes, array $call): bool
+    {
+        [$ref, $quote] = $line['proof'][0];
+        if (! isset($call['lines'][$yes])) {
+            return true; // It names nothing: then it did not look, and the question stays.
+        }
+
+        return array_any([$line['value'], ...$line['options']], static fn (array $value): bool => isset($value['money']) || isset($value['percent']))
+            ? NamedYes::behind($call['lines'], $ref, $yes) !== null : NamedYes::holds($call['lines'], $ref, $quote, $yes);
     }
 
     /**

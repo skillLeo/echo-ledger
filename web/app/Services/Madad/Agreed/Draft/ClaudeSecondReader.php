@@ -58,6 +58,7 @@ final class ClaudeSecondReader implements SecondReader
         $same = [];
         $both = [];
         $nobody = [];
+        $yes = [];
         $who = [];
         $wrong = [];
         foreach ($rows('lines') as $one) {
@@ -66,17 +67,19 @@ final class ClaudeSecondReader implements SecondReader
                 $same[$one['id']] = ($one['is'] ?? null) === 'same' && ($same[$one['id']] ?? true);
                 $both[$one['id']] = ($one['both'] ?? null) === 'yes' && ($both[$one['id']] ?? true);
                 $nobody[$one['id']] = ($one['yes'] ?? null) === 'none' && ($nobody[$one['id']] ?? true);
+                // Two different ones are none, and then nothing is known of it.
+                $yes[$one['id']] = is_string($one['yes'] ?? null) && ($yes[$one['id']] ?? $one['yes']) === $one['yes'] ? $one['yes'] : '';
                 $does = in_array($one['who'] ?? null, ['me', 'them'], true) ? $one['who'] : null;
                 $who[$one['id']] = ! array_key_exists($one['id'], $who) || $who[$one['id']] === $does ? $does : null;
                 ($one['is'] ?? null) === 'wrong' ? $wrong[] = $one['id'] : null;
             }
         }
         $words = static fn (mixed $words): array => is_array($words) && is_string($words['label'] ?? null) && is_string($words['text'] ?? null) ? ['label' => $words['label'], 'text' => $words['text']] : ['label' => '', 'text' => ''];
-        $sides = array_column(array_map(static fn (Line $line): array => [$line->ref, $line->side], $call), 1, 0);
-        // A yes counts only with its place: a line of the call that is there, and of the other one.
-        $isYes = static fn (string $of, mixed $yes): bool => is_string($yes) && isset($sides[$of], $sides[$yes]) && $sides[$of] !== $sides[$yes];
+        $lines = array_column(array_map(static fn (Line $line): array => [$line->ref, ['side' => $line->side, 'lang' => $line->lang(), 'text' => $line->text]], $call), 1, 0);
+        // A yes counts only with its place, and only when it stands there: nobody has looked at such a line before.
+        $isYes = static fn (string $of, string $quote, mixed $yes): bool => is_string($yes) && NamedYes::holds($lines, $of, $quote, $yes, mustSay: true);
         $missing = array_map(static fn (array $one): array => [
-            'line' => $one['line'], 'quote' => $one['quote'], 'agreed' => $isYes($one['line'], $one['yes'] ?? null), 'kind' => in_array($one['kind'] ?? null, self::KINDS, true) ? $one['kind'] : '',
+            'line' => $one['line'], 'quote' => $one['quote'], 'agreed' => $isYes($one['line'], $one['quote'], $one['yes'] ?? null), 'kind' => in_array($one['kind'] ?? null, self::KINDS, true) ? $one['kind'] : '',
             'words' => $words($one['words'] ?? null),
         ], array_values(array_filter($rows('missing'), static fn (array $one): bool => is_string($one['line'] ?? null) && is_string($one['quote'] ?? null))));
         usort($missing, static fn (array $one, array $other): int => $other['agreed'] <=> $one['agreed']);
@@ -85,6 +88,7 @@ final class ClaudeSecondReader implements SecondReader
             'same' => $same,
             'both' => $both,
             'nobody' => array_keys(array_filter($nobody)),
+            'yes' => array_filter($yes, static fn (string $ref): bool => isset($lines[$ref])),
             'who' => array_filter($who),
             'wrong' => array_values(array_unique($wrong)),
             'missing' => array_slice($missing, 0, self::MISSING),

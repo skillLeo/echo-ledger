@@ -117,6 +117,30 @@ it('asks nothing about what only one side said when the second reader finds no y
     'it means another line that is not there' => [['nobody' => ['p9']], false],
 ]);
 
+it('looks itself at the line which the second reader names as the yes', function (string $offer, string $kind, array $after, string $yes, bool $stays) {
+    // The offer stands in L7, after a deal of six lines. Our own rule finds no yes to it.
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', $offer], ...$after], [...DOUBT_READ, [7, rtrim($offer, '.'), $kind, null, null, 'parking']], about: ['verdict' => ['yes' => ['p2' => $yes]]]);
+    $row = array_find($draft['left_out'], static fn (array $row): bool => $row['ref'] === 'L7');
+
+    expect(count($draft['lines']))->toBe($stays ? 2 : 1)->and($row['why'] ?? null)->toBe($stays ? null : Problem::NotAgreed->value)->and(goesOut($draft))->toBe(['Website'])
+        ->and($stays ? $draft['lines'][1]['asks'] : [Problem::OneSide->value])->toContain(Problem::OneSide->value);
+})->with([
+    'the next one goes on as agreed' => ['Parking is not in it.', 'condition', [['them', 'That is just what I was hoping for.']], 'L8', true],
+    'the next one goes on and asks' => ['Parking is not in it.', 'condition', [['them', 'Suits me. And what about the garden?']], 'L8', true],
+    'the next one only asks' => ['Parking is not in it.', 'condition', [['them', 'And what about the garden?']], 'L8', false],
+    'a yes later on, with a question behind it' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'Okay. And who opens the door?']], 'L12', true],
+    'the same value later on' => ['There are 14 places to park.', 'quantity', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'So 14 places, good to know.']], 'L12', true],
+    'talk of another thing later on' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'The weather is lovely today.']], 'L12', false],
+    'a line of the same person' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'Okay, agreed.']], 'L9', false],
+    'its own line' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'L7', false],
+    'a yes to something before it' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'L2', false],
+    // An agreed amount is never put away by a rule of ours: there a line of the other one behind it is enough to ask.
+    'an amount, and no word that we know' => ['Parking is 900 riyals.', 'price', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'Put me down for that.']], 'L12', true],
+    'an amount, and a line before it' => ['Parking is 900 riyals.', 'price', [['them', 'And the garden?']], 'L2', false],
+    'it is not sure' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'unsure', true],
+    'a line that is not there' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'L99', true],
+]);
+
 it('closes a line with more questions too, and never one that both said, that has two answers or that is a promise', function (array $said, array $claimed, array $asks, array $goes = ['Website']) {
     $draft = doubtDraft([...DOUBT_DEAL, ...$said], [...DOUBT_READ, ...$claimed], about: ['verdict' => ['nobody' => ['p2', 'p3']]]);
 
@@ -146,16 +170,22 @@ it('loses no other reason for the many things that nobody said yes to', function
 
 /* ---- What is suggested to the owner, for one tap on the whole line ---- */
 
-it('suggests the one day that the words can mean, and none where they can mean two', function (string $said, ?string $day, string $kind = 'date') {
+it('suggests the one day that the words can mean, and none where they can mean two', function (string $said, ?string $day, string $kind = 'date', string $lang = 'en') {
     // The call was on Tuesday, 5 January 2027.
-    $draft = doubtDraft([...DOUBT_DEAL, ['me', $said], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, rtrim($said, '.'), $kind, 8, 'agreed', 'visit']]);
-    $line = $draft['lines'][1];
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', $said], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, rtrim($said, '.'), $kind, 8, 'agreed', 'visit']], about: ['lang' => $lang]);
+    $line = array_last($draft['lines']);
 
     expect($line['asks'])->toContain(Problem::TwoDays->value)->and($line['value'])->toBe([])->and($line['suggests'][Problem::TwoDays->value] ?? null)->toBe($day)
-        ->and($day === null || in_array($day, array_column($line['options'], 'date'), true))->toBeTrue()->and(goesOut($draft))->toBe(['Website']);
+        ->and($day === null || in_array($day, array_column($line['options'], 'date'), true))->toBeTrue()->and(goesOut($draft))->not->toContain(array_first($line['label']));
 })->with([
-    'a promise' => ['I will come on Friday.', '2027-01-08', 'promise'],
-    'a weekday' => ['The visit is on Friday.', '2027-01-08'],
+    // Which Friday it is, no rule can read: "the Friday after the coming one", "I sent it on Friday".
+    'a promise' => ['I will come on Friday.', null, 'promise'],
+    'a weekday' => ['The visit is on Friday.', null],
+    'the one after the coming one' => ['بجي الجمعة بعد الجاية.', null, 'promise', 'ar'],
+    'the one after that' => ['میں اس کے بعد والے جمعے کو آؤں گا۔', null, 'promise', 'ur'],
+    'a weekday that is over' => ['I sent it on Friday.', null, 'promise'],
+    'a date that was two days ago' => ['You come on 3 January.', null, 'promise'],
+    'a date of last month' => ['I sent it on 3 December.', null, 'promise'],
     'a weekday with its day' => ['The visit is on Thursday the 14th.', '2027-01-14'],
     'a date whose last one is over' => ['The visit is on 14 February.', '2027-02-14'],
     'the weekday of the call itself' => ['The visit is on Tuesday.', null],

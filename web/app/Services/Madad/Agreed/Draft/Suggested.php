@@ -45,23 +45,21 @@ final class Suggested
         }, $line['asks'])), static fn (string|true|null $one): bool => $one !== null);
     }
 
+    /** Further away than this, "3 January" is the one that was two days ago. */
+    private const SOON = '+183 days';
+
     /**
-     * The only day that is not over yet: what two people agree on is still to come. Or the coming Friday where "Friday" was said and
-     * no other week near it: then the days to tap are the one before the call, the coming one and the one after it (DayOnPage). On a
-     * Friday nobody knows whether today is meant.
+     * The only day to tap that is near the call, and it is still to come. Two that are near are a riddle: "Friday" can be the one after
+     * the coming one, or the one of last week, in words that no rule of ours reads.
      *
      * @param  list<string>  $days
      */
     private static function day(array $days, string $call): ?string
     {
-        sort($days);
-        $toCome = array_values(array_filter($days, static fn (string $one): bool => $one >= $call));
-        if (count($toCome) === 1) {
-            return $toCome[0];
-        }
-        $isWeekLater = static fn (string $one, string $other): bool => new DateTimeImmutable($one)->modify('+7 days')->format('Y-m-d') === $other;
+        $isNear = static fn (string $one): bool => $one <= new DateTimeImmutable($call)->modify(self::SOON)->format('Y-m-d') && $call <= new DateTimeImmutable($one)->modify(self::SOON)->format('Y-m-d');
+        $near = array_values(array_filter($days, $isNear));
 
-        return count($days) === 3 && $days[0] < $call && $days[1] > $call && $isWeekLater($days[0], $days[1]) && $isWeekLater($days[1], $days[2]) ? $days[1] : null;
+        return count($near) === 1 && $near[0] >= $call ? $near[0] : null;
     }
 
     /**

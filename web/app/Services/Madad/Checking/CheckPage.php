@@ -304,7 +304,7 @@ final class CheckPage
      */
     public function seen(array $line): string
     {
-        return substr(hash('sha256', (string) json_encode([$line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['open'], $this->parts($line)])), 0, 16);
+        return substr(hash('sha256', (string) json_encode([$this->them(), $line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['open'], $this->parts($line)])), 0, 16);
     }
 
     /**
