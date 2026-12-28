@@ -26,7 +26,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { LONGEST_MS, STATES, WAYS, plan, problems, times } from "./close-trial-rules.mjs";
+import { LONGEST_MS, STATES, WAYS, plan, problems, times, wrongLength } from "./close-trial-rules.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { rounds: "40", first: "0", sound: "true", by: "mixed", "never-ends": "false" };
@@ -38,8 +38,6 @@ if (process.env.GITHUB_ACTIONS !== "true" || !process.env.RUNNER_TEMP || process
 
 const neverEnds = options["never-ends"] === "true";
 const RECORD_MS = 8000;
-/** What a recording may be shorter or longer than the time it ran: the key's way to the app and back. */
-const SLACK_MS = 2500;
 /** Restart Manager ends an app by force after 30 s; one that quits by itself is long gone by then. */
 const GONE_WITHIN_S = 45;
 
@@ -243,6 +241,8 @@ async function round(number) {
     kept: kept(runs), hung: /the quit hangs/.test(app.words()), panicked: app.words().split("\n").find((l) => /panicked/.test(l)) ?? "",
     recordings: mine.map((r) => r.id), setup: setupSaw,
   };
+  // Still running when the end began, it went on until the app stopped it. One that was just stopped by hand did not.
+  if (state !== "just ended" && app.goneAt !== null) runs.until = app.goneAt - runs.at;
   facts.rounds.push(row);
   recordings.push(...mine.map((r) => ({ ...r, number, state })));
   say(`${number} ${state}, by ${by}: exit ${row.exit} after ${row.ms} ms, the recording ${row.kept ? "kept before the end" : "left for the next start"}${row.panicked ? ", PANICKED" : ""}`
@@ -317,7 +317,10 @@ try {
     // The sound itself, page by page, and its own length: not what the app says of it.
     const file = JSON.parse(spawnSync(process.execPath, [join(here, "ogg-check.mjs"), got[0].file], { encoding: "utf8" }).stdout || "{}");
     if (file.problems?.length !== 0) fail(`${r.number} (${r.state}): the file of recording ${r.id}: ${file.problems?.join("; ") ?? "not readable"}.`);
-    else if (!(Math.abs(file.durationMs - r.ran) <= SLACK_MS)) fail(`${r.number} (${r.state}): recording ${r.id} ran for ${r.ran} ms and is ${file.durationMs} ms long.`);
+    else {
+      const wrong = wrongLength(file.durationMs, r.ran, r.until);
+      if (wrong) fail(`${r.number} (${r.state}): recording ${r.id} ${wrong}`);
+    }
   }
 } catch (error) {
   fail(String(error?.message ?? error));

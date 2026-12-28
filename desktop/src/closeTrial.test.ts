@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a plain Node script without types
-import { LONGEST_MS, STATES, WAYS, plan, problems, times } from "../scripts/close-trial-rules.mjs";
+import { LONGEST_MS, STATES, WAYS, plan, problems, times, wrongLength } from "../scripts/close-trial-rules.mjs";
 
 const root = resolve(__dirname, "../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n");
@@ -112,7 +112,28 @@ describe("what the close trial calls red", () => {
   });
 });
 
+describe("the length of a recording", () => {
+  it("is as long as it ran, and never shorter", () => {
+    expect(wrongLength(8370, 8000)).toBeNull();
+    expect(wrongLength(5400, 8000)).toMatch(/ran for 8000 ms and is 5400 ms long/);
+    expect(wrongLength(10_600, 8000)).toMatch(/10600 ms long/);
+    expect(wrongLength(undefined, 8000)).toMatch(/undefined/);
+  });
+
+  it("may go on until the app was gone when the end stopped it, and still loses nothing", () => {
+    expect(wrongLength(10_883, 8000, 11_000)).toBeNull();
+    expect(wrongLength(13_600, 8000, 11_000)).toMatch(/8000 to 11000 ms/);
+    expect(wrongLength(5400, 8000, 11_000)).toMatch(/5400 ms long/);
+  });
+});
+
 describe("the script and its watcher", () => {
+  it("wait for the copy that an uninstaller starts, and judge it when its work is done or it gave up", () => {
+    expect(watch).toMatch(/if \(\$null -eq \$empty -and \(Did-It\)\) \{ \$empty = \$now \}/);
+    expect(watch).toMatch(/\$looked - \$empty -gt 500\) \{ \$ended = \$empty; break \}/);
+    expect(watch).toMatch(/\$now - \$quiet -gt 15000\) \{ \$ended = \$quiet;/);
+  });
+
   it("run on GitHub's machines only", () => {
     expect(watch.indexOf("runs on GitHub's runners only.")).toBeGreaterThan(-1);
     expect(watch.indexOf("runs on GitHub's runners only.")).toBeLessThan(watch.indexOf("Start-Process"));

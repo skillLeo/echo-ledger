@@ -34,6 +34,19 @@ export function times(seen, goneAt, keptAt) {
   };
 }
 
+/** What a recording may be shorter or longer than the time it ran: the key's way to the app and back. */
+export const SLACK_MS = 2500;
+
+/**
+ * What is wrong with the length of a recording's file. `ran`: how long it had run when somebody stopped it, or when the end was
+ * begun; `until`: how long it ran at most. One that the end stops runs on until the setup has asked and the app is gone: a
+ * setup with a window waits for a person.
+ */
+export function wrongLength(fileMs, ran, until = ran) {
+  if (fileMs >= ran - SLACK_MS && fileMs <= until + SLACK_MS) return null;
+  return `ran for ${until === ran ? ran : `${ran} to ${until}`} ms and is ${fileMs} ms long.`;
+}
+
 /** What is wrong with one end; nothing when it went well. `setup`: what the watcher of the setup saw (setup-watch-windows.ps1). */
 export function problems(row) {
   const found = [];

@@ -16,7 +16,11 @@ function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 function Version { if (Test-Path $key) { (Get-ItemProperty $key).DisplayVersion } }
 
 # The uninstaller copies itself to a folder ~nsu… of the temp folder and works from there; the setup starts it where it is.
-function Workers([string]$File) { @(Get-Process | Where-Object { $_.Path -and ($_.Path -eq $File -or $_.Path -like '*~nsu*' -or $_.Path -like '*\uninstall.exe') }) }
+# Asked by name first: the path of every process takes almost a second on Windows 11 on Arm.
+function Workers([string]$File) {
+  @(Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($File)), 'uninstall', 'Un_*', 'Au_*' -ErrorAction SilentlyContinue |
+    Where-Object { -not $_.Path -or $_.Path -eq $File -or $_.Path -like '*~nsu*' -or $_.Path -like '*\uninstall.exe' })
+}
 
 # Restart Manager's library is in a setup from the moment it looks who holds the app.
 function Asks($Workers) {
@@ -31,20 +35,22 @@ function Run-It($Order) {
   $null = $app.Handle
   $silent = [bool]$Order.arguments
   $before = Version
+  $removes = $Order.file -like '*uninstall.exe'
   # As over an older EchoLedger: the setup has something to do, and with a window it starts the uninstaller that is there.
-  if ($Order.file -notlike '*\uninstall.exe') { Set-ItemProperty $key DisplayVersion '0.0.1' }
+  if (-not $removes) { Set-ItemProperty $key DisplayVersion '0.0.1' }
   if ($Order.still) { $code = [El.Still]::NtSuspendProcess($app.Handle); if ($code -ne 0) { throw "The app could not be made to stand still: $code." } }
 
   $begun = Now
+  function Did-It { if ($removes) { -not (Test-Path $Order.program) -and $null -eq (Version) } else { (Test-Path $Order.program) -and (Version) -ne '0.0.1' } }
   function Say([string]$Text) { Add-Content $Log ('  {0,6} ms  {1}' -f ((Now) - $begun), $Text) }
   Add-Content $Log "$(Split-Path $Order.file -Leaf) $($Order.arguments), app $($Order.app)$(if ($Order.still) { ', which stands still' })"
   $process = if ($silent) { Start-Process -FilePath $Order.file -ArgumentList $Order.arguments -PassThru } else { Start-Process -FilePath $Order.file -PassThru }
   $null = $process.Handle
 
-  $asked = $null; $notYet = $begun; $free = $null; $ended = $null; $empty = $null
+  $asked = $null; $notYet = $begun; $free = $null; $ended = $null; $empty = $null; $quiet = $null
   $questioned = $false; $failed = $false; $gone = $false
   $held = [System.Collections.Generic.List[string]]::new()
-  $lastHeld = $null; $read = ''; $pressed = 0; $looked = 0; $workers = @($process)
+  $lastHeld = $null; $read = ''; $pressed = 0; $looked = $begun; $workers = @($process)
   while ((Now) - $begun -lt 180000) {
     $now = Now
     if ($now - $looked -ge 200) { $workers = Workers $Order.file; $looked = $now }
@@ -70,17 +76,22 @@ function Run-It($Order) {
 
     if (-not $gone -and $app.HasExited) { $gone = $true; Say 'the app is gone' }
     if ($gone -and $null -eq $free) {
-      $now = Now
       $others = @(Holders $Order.program | Where-Object { $_ -ne 'the file is gone' -and -not ($_ -match '^\d+' -and [int]$Matches[0] -in $workers.Id) })
       $words = $others -join ' | '
       if ($words -and $words -ne $lastHeld) { Say "held by: $words"; $held.Add($words) }
-      if (-not $words) { $free = $now; Say 'nobody else holds its file' }
+      if (-not $words) { $free = Now; Say 'nobody else holds its file' }
       $lastHeld = $words
     }
 
-    # Done when none was at work for half a second: an uninstaller starts its copy and ends.
-    if ($workers -or -not $process.HasExited) { $empty = $null } elseif ($null -eq $empty) { $empty = $looked }
-    if ($null -ne $empty -and (Now) - $empty -gt 500) { $ended = $empty; break }
+    # An uninstaller starts its copy and ends, and for a moment nobody is at work. So it is done when its work is done and a
+    # look half a second later still finds nobody, or when nobody was at work for 15 s: then it gave up.
+    if ($workers -or -not $process.HasExited) { $empty = $null; $quiet = $null }
+    else {
+      if ($null -eq $quiet) { $quiet = $now }
+      if ($null -eq $empty -and (Did-It)) { $empty = $now }
+      if ($null -ne $empty -and $looked - $empty -gt 500) { $ended = $empty; break }
+      if ($null -eq $empty -and $now - $quiet -gt 15000) { $ended = $quiet; Say 'it gave up'; break }
+    }
     Start-Sleep -Milliseconds 20
   }
   if ($null -eq $ended) { Workers $Order.file | ForEach-Object { $_.Kill(); $_.WaitForExit() } }
