@@ -25,6 +25,10 @@ impl Keeper {
     fn is_far(&self, i: usize, line: &Line, k: usize, answers: &[(usize, Fact)]) -> bool {
         let line = SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into() };
         let older = |at: usize| {
+            // A long call has thousands of lines, and nearly all of them end here.
+            if !facts::may_be_ten_times_away(&line.facts[k], &self.lines[at].line.facts) {
+                return None;
+            }
             let mut old = self.said_line(at)?;
             for (_, answer) in answers.iter().filter(|(k, _)| *k == at) {
                 old.facts.to_mut().iter_mut().filter(|fact| fact.id == answer.id).for_each(|fact| *fact = answer.clone());
@@ -793,6 +797,31 @@ mod tests {
             tap(&mut call, 41_000, &asked, value);
             call.until(80_000);
             assert_eq!((numbers(&call, &asked)[0].0, [&asked, &answer].map(|id| state_of(&call, id))), (value, ["clear".to_string(), "ask".to_string()]), "{again}");
+        }
+    }
+
+    /// The ears differ in the zeros and also in the money or the measure. No later number ends that either.
+    #[test]
+    fn another_coin_beside_other_zeros_waits_for_a_tap_too() {
+        for (lang, one, two, again) in [
+            ("en", "The rent is 500 riyals.", "The rent is 5,000 rupees.", "5,000 rupees."),
+            ("en", "The rent is 500 riyals.", "The rent is 5,000 dollars.", "5,000 dollars."),
+            ("en", "The rent is 5 percent.", "The rent is 50 riyals.", "50 riyals."),
+            ("en", "It takes 2 weeks.", "It takes 20 days.", "20 days."),
+            ("en", "It takes 3 days.", "It takes 30 weeks.", "30 weeks."),
+            ("ar", "الإيجار 500 ريال.", "الإيجار 5,000 درهم.", "5,000 درهم."),
+            ("ur", "کرایہ 500 ریال ہے۔", "کرایہ 5,000 روپے ہے۔", "5,000 روپے۔"),
+        ] {
+            for (one, two) in [(one, two), (two, one)] {
+                let mut call = Call::new();
+                let asked = two_ways(&mut call, 10_000, "them", lang, one, two);
+                call.until(18_000);
+                assert_eq!(state_of(&call, &asked), "ask", "{one} {two}");
+                both(&mut call, 19_000, "them", lang, again);
+                both(&mut call, 23_000, "them", lang, again);
+                call.until(80_000);
+                assert_eq!(state_of(&call, &asked), "ask", "{one} {two}, then {again}");
+            }
         }
     }
 

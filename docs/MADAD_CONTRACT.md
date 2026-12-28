@@ -294,7 +294,7 @@ fact:  held ─► clear
   so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
 - **Ten times too large or too small:** both ears can hear 500 where 5,000 was said. So a price, a percent, a time that something takes or a count is a
   question when an earlier one of the call has the same digits but for its zeros or its point, whatever the two are for, or when it is 8 to 12 times as
-  large or as small and both lines name the same thing, "the website". It is asked alone, "Did you say 500 riyals?": its second reading is `null`, as if
+  large or as small and both lines name the same thing, "the website". The two ends of one range are not compared with each other. It is asked alone, "Did you say 500 riyals?": its second reading is `null`, as if
   an ear had heard nothing there, and no text says the other number. Only a tap in its own line ends it, and so it is with "500 or 5,000?": no number
   that is said later answers that. An ordinary question of the same side stays open too, for our user to tap, when a number that is asked in this way
   stands in its line, in the answer or between them.

@@ -74,6 +74,12 @@ impl<'a> Number<'a> {
         self.value.max(other.value) / self.value.min(other.value)
     }
 
+    /// By the numbers alone: other zeros, or 8 to 12 times.
+    fn is_about_ten_times(&self, other: &Number) -> bool {
+        let times = self.times(other);
+        is_power_of_ten(times) || TEN.contains(&times)
+    }
+
     /// Whether both can be for one thing at all. A bare number may be a price, a percent or a time that lost its word.
     fn is_of_kind(&self, other: &Number) -> bool {
         match (self.kind, other.kind) {
@@ -165,11 +171,15 @@ fn is_one_short_word(a: &str, b: &str) -> bool {
 
 // ---------------------------------------------------------------- the question
 
-/// "Is the hosting 500 or 5,000?": two of its readings are ten times apart. No later number answers that, whatever it is for.
+/// "Is the hosting 500 or 5,000?": two of its readings are ten times apart, in whatever money or measure. No later number answers that, whatever it is for.
 pub fn is_ten_times_question(asked: &Fact) -> bool {
     let readings = numbers(asked);
-    let is_far = |a: &Number, b: &Number| a.is_of_kind(b) && !a.is_same(b) && (is_power_of_ten(a.times(b)) || TEN.contains(&a.times(b)));
-    readings.iter().any(|a| readings.iter().any(|b| is_far(a, b)))
+    readings.iter().any(|a| readings.iter().any(|b| a.is_about_ten_times(b)))
+}
+
+/// The quick look before [`is_ten_times_away`]: whether one of these facts has a reading about ten times or a power of ten away from `fact`, of any kind.
+pub fn may_be_ten_times_away(fact: &Fact, old: &[Fact]) -> bool {
+    Number::of(fact).is_some_and(|new| old.iter().flat_map(numbers).any(|old| old.is_about_ten_times(&new)))
 }
 
 /// Whether number `k` of line `at` is ten times away from another one that was said before it in this call. `older`: the lines before it by their
