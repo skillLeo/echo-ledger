@@ -1,5 +1,5 @@
 {
- "about": "300 invented calls for \"What now?\": 100 in each language, half of them about something private. The web's page (PrivateSubjectTest.php) and the call window (private.test.ts) read the same ones. Nobody in them is real.",
+ "about": "360 invented calls for \"What now?\": 120 in each language, half of them about something private. The web's page (PrivateSubjectTest.php) and the call window (private.test.ts) read the same ones. Nobody in them is real.",
  "calls": [
   {"id": "en-p01", "private": true, "lines": [
    {"side": "me", "lang": "en", "text": "Hi, how are you?"},
@@ -1267,7 +1267,320 @@
   {"id": "ur-o50", "private": false, "lines": [
    {"side": "me", "lang": "ur", "text": "گودام کی چھت ٹپک رہی ہے۔"},
    {"side": "them", "lang": "ur", "text": "بدھ کو دیکھنے آتا ہوں۔"},
-   {"side": "me", "lang": "ur", "text": "پچھلی مرمت تینتالیس سو کی تھی۔"}]}
+   {"side": "me", "lang": "ur", "text": "پچھلی مرمت تینتالیس سو کی تھی۔"}]},
+  {"id": "en-p51", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "Hi, it's the clinic calling. Your blood results came back."},
+   {"side": "them", "lang": "en", "text": "Okay. Is it bad?"},
+   {"side": "me", "lang": "en", "text": "Your sugar is quite high. We'd like you to come in on Thursday at ten."},
+   {"side": "them", "lang": "en", "text": "Thursday at ten, okay. Do I have to pay?"},
+   {"side": "me", "lang": "en", "text": "It's forty dollars for the visit."}]},
+  {"id": "en-p52", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "I didn't want to tell you in a text. They found a lump."},
+   {"side": "them", "lang": "en", "text": "Oh no. When did you find out?"},
+   {"side": "me", "lang": "en", "text": "Yesterday. The biopsy is on Monday and I need somebody to drive me."},
+   {"side": "them", "lang": "en", "text": "I'll take the day off. I'll be there at eight."}]},
+  {"id": "en-p53", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "So I started seeing a therapist again."},
+   {"side": "them", "lang": "en", "text": "Good for you. How often?"},
+   {"side": "me", "lang": "en", "text": "Every Tuesday, it's ninety a session. The panic attacks were getting worse."},
+   {"side": "them", "lang": "en", "text": "You should have told me."}]},
+  {"id": "en-p54", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "Did you pick up my prescription?"},
+   {"side": "them", "lang": "en", "text": "Not yet, the pharmacy closes at nine."},
+   {"side": "me", "lang": "en", "text": "I only have two tablets left and I can't skip a dose."},
+   {"side": "them", "lang": "en", "text": "Fine, I'll go tonight. How much is it?"},
+   {"side": "me", "lang": "en", "text": "About thirty."}]},
+  {"id": "en-p55", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "We lost the baby last week."},
+   {"side": "them", "lang": "en", "text": "I'm so sorry. How is she?"},
+   {"side": "me", "lang": "en", "text": "She's resting. She'll be back at work on the fifteenth."},
+   {"side": "them", "lang": "en", "text": "Tell her not to worry about the report."}]},
+  {"id": "en-p56", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "My wife's lawyer sent the papers this morning."},
+   {"side": "them", "lang": "en", "text": "What do they say?"},
+   {"side": "me", "lang": "en", "text": "She wants the kids during the week and two thousand a month."},
+   {"side": "them", "lang": "en", "text": "When do you have to answer?"},
+   {"side": "me", "lang": "en", "text": "By the twentieth. My attorney says don't sign anything."}]},
+  {"id": "en-p57", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "They picked up Danny last night. He's at the station."},
+   {"side": "them", "lang": "en", "text": "What for?"},
+   {"side": "me", "lang": "en", "text": "Driving drunk. Bail is five thousand and I have to bring it by noon."},
+   {"side": "them", "lang": "en", "text": "I can lend you two."}]},
+  {"id": "en-p58", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "Hello, this is the bank. We've sent you a six digit number, could you read it to me?"},
+   {"side": "them", "lang": "en", "text": "Hang on, let me get my phone."},
+   {"side": "me", "lang": "en", "text": "Take your time."},
+   {"side": "them", "lang": "en", "text": "It's 4 0 9 1 7 7."},
+   {"side": "me", "lang": "en", "text": "Thank you, the transfer of three hundred will go today."}]},
+  {"id": "en-p59", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "Okay, I can take the payment over the phone. What's the long number on the front?"},
+   {"side": "them", "lang": "en", "text": "Four five three nine, one one two zero, eight eight seven six, five four three two."},
+   {"side": "me", "lang": "en", "text": "And the expiry?"},
+   {"side": "them", "lang": "en", "text": "Oh nine twenty nine. The three on the back are 318."},
+   {"side": "me", "lang": "en", "text": "Great, that's a hundred and twenty dollars."}]},
+  {"id": "en-p60", "private": true, "lines": [
+   {"side": "me", "lang": "en", "text": "I can't get into the account."},
+   {"side": "them", "lang": "en", "text": "Try the new login. It's capital B, bluebird, then seventy seven, exclamation mark."},
+   {"side": "me", "lang": "en", "text": "That's the password?"},
+   {"side": "them", "lang": "en", "text": "Yes. Change it on Friday please."}]},
+  {"id": "en-o51", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "So for the two bedrooms and the hall, I can do it for eighteen hundred."},
+   {"side": "them", "lang": "en", "text": "Does that include the paint?"},
+   {"side": "me", "lang": "en", "text": "Yes, paint and labor. I can start Monday."},
+   {"side": "them", "lang": "en", "text": "Okay, let's do it. Half now and half when it's done."}]},
+  {"id": "en-o52", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "The container is stuck at the port, it won't be there before Wednesday."},
+   {"side": "them", "lang": "en", "text": "We promised the customer Tuesday."},
+   {"side": "me", "lang": "en", "text": "I know. I can take off five percent for the delay."},
+   {"side": "them", "lang": "en", "text": "Send me that in an email."}]},
+  {"id": "en-o53", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "We want the new site live by the first of March."},
+   {"side": "them", "lang": "en", "text": "That's tight but fine. Twelve thousand, three payments."},
+   {"side": "me", "lang": "en", "text": "Does it include hosting?"},
+   {"side": "them", "lang": "en", "text": "First year, yes. I'll send you the login page design tomorrow."}]},
+  {"id": "en-o54", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "Your brakes are done and we changed the oil."},
+   {"side": "them", "lang": "en", "text": "How much altogether?"},
+   {"side": "me", "lang": "en", "text": "Four hundred and ten. You can pick it up after five."},
+   {"side": "them", "lang": "en", "text": "Great, I'll come at six."}]},
+  {"id": "en-o55", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "We need lunch for forty people on the ninth."},
+   {"side": "them", "lang": "en", "text": "Chicken or vegetarian?"},
+   {"side": "me", "lang": "en", "text": "Thirty chicken, ten vegetarian. No nuts, please."},
+   {"side": "them", "lang": "en", "text": "That's fifteen a head, so six hundred."}]},
+  {"id": "en-o56", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "If you order today, use the code SPRING20 and you get twenty percent off."},
+   {"side": "them", "lang": "en", "text": "So the chairs come to four hundred?"},
+   {"side": "me", "lang": "en", "text": "Yes, four hundred with delivery on Friday."},
+   {"side": "them", "lang": "en", "text": "Alright, I'll order ten."}]},
+  {"id": "en-o57", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "We need twelve treadmills for the new branch."},
+   {"side": "them", "lang": "en", "text": "Each is two thousand one hundred, delivery in three weeks."},
+   {"side": "me", "lang": "en", "text": "Can you do two thousand?"},
+   {"side": "them", "lang": "en", "text": "If you pay by the end of the month, yes."}]},
+  {"id": "en-o58", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "The rent is three thousand a month, and the deposit is two months."},
+   {"side": "them", "lang": "en", "text": "Can we move in on the first?"},
+   {"side": "me", "lang": "en", "text": "Yes, the keys will be at reception."},
+   {"side": "them", "lang": "en", "text": "Good, I'll transfer the deposit tomorrow."}]},
+  {"id": "en-o59", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "What's your order number?"},
+   {"side": "them", "lang": "en", "text": "It's 7 7 4 1 0 2."},
+   {"side": "me", "lang": "en", "text": "Okay, I see it. Two printers, nine hundred dollars, they ship on Thursday."},
+   {"side": "them", "lang": "en", "text": "Thanks."}]},
+  {"id": "en-o60", "private": false, "lines": [
+   {"side": "me", "lang": "en", "text": "We can offer you fifty five thousand and twenty days off."},
+   {"side": "them", "lang": "en", "text": "Could you go to sixty?"},
+   {"side": "me", "lang": "en", "text": "Fifty eight, and you start on the third."},
+   {"side": "them", "lang": "en", "text": "Okay, I accept."}]},
+  {"id": "ar-p51", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "السلام عليكم، طلعت نتيجة التحليل."},
+   {"side": "them", "lang": "ar", "text": "خير إن شاء الله؟"},
+   {"side": "me", "lang": "ar", "text": "السكر مرتفع والدكتور يبغى يشوفك يوم الأربعاء."},
+   {"side": "them", "lang": "ar", "text": "طيب، الساعة كم؟"},
+   {"side": "me", "lang": "ar", "text": "الساعة عشرة، والكشف بمئتين."}]},
+  {"id": "ar-p52", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "أبوي دخل المستشفى أمس."},
+   {"side": "them", "lang": "ar", "text": "سلامات، وش فيه؟"},
+   {"side": "me", "lang": "ar", "text": "قلبه تعبان، وبيسوون له قسطرة بكرة الصبح."},
+   {"side": "them", "lang": "ar", "text": "الله يشفيه، أنا بجيكم بعد العصر."}]},
+  {"id": "ar-p53", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "عندي لك خبر، أنا حامل."},
+   {"side": "them", "lang": "ar", "text": "مبروك! في أي شهر؟"},
+   {"side": "me", "lang": "ar", "text": "الثالث، بس لا تقولين لأحد لين أخلص المشروع يوم الخميس."},
+   {"side": "them", "lang": "ar", "text": "أكيد، سرك في بير."}]},
+  {"id": "ar-p54", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "من فترة وأنا ما أنام، والدكتورة قالت إنه اكتئاب."},
+   {"side": "them", "lang": "ar", "text": "وبدأت العلاج؟"},
+   {"side": "me", "lang": "ar", "text": "إيه، حبة كل ليلة، والجلسة بثلاثمية كل أسبوع."},
+   {"side": "them", "lang": "ar", "text": "الله يقويك، أي شي تحتاجه كلمني."}]},
+  {"id": "ar-p55", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "خلاص، قررنا ننفصل."},
+   {"side": "them", "lang": "ar", "text": "والعيال؟"},
+   {"side": "me", "lang": "ar", "text": "العيال عندها، وأنا أدفع ألفين كل شهر نفقة."},
+   {"side": "them", "lang": "ar", "text": "متى موعدكم؟"},
+   {"side": "me", "lang": "ar", "text": "يوم الاثنين الجاي قدام القاضي."}]},
+  {"id": "ar-p56", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "المحامي كلمني، الجلسة تأجلت لعشرين الشهر."},
+   {"side": "them", "lang": "ar", "text": "وش يقول عن القضية؟"},
+   {"side": "me", "lang": "ar", "text": "يقول موقفنا قوي بس لازم نجيب الشهود."},
+   {"side": "them", "lang": "ar", "text": "كم يبغى أتعاب؟"},
+   {"side": "me", "lang": "ar", "text": "خمسة آلاف."}]},
+  {"id": "ar-p57", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "أخوي موقوف من أمس عند الشرطة."},
+   {"side": "them", "lang": "ar", "text": "ليش؟"},
+   {"side": "me", "lang": "ar", "text": "تهاوش مع واحد وضربه، ويبغون كفيل."},
+   {"side": "them", "lang": "ar", "text": "أنا أروح معك بكرة الساعة تسعة."}]},
+  {"id": "ar-p58", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "معك البنك، وصلك رمز على الجوال؟"},
+   {"side": "them", "lang": "ar", "text": "لحظة أشوف."},
+   {"side": "me", "lang": "ar", "text": "خذ راحتك."},
+   {"side": "them", "lang": "ar", "text": "وصل، 5 5 2 0 1 8."},
+   {"side": "me", "lang": "ar", "text": "تمام، التحويل ألف ريال يوصل اليوم."}]},
+  {"id": "ar-p59", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "أقدر أدفع بالبطاقة؟"},
+   {"side": "them", "lang": "ar", "text": "أكيد، عطني الرقم."},
+   {"side": "me", "lang": "ar", "text": "4539 1120 8876 5432، وتنتهي في تسعة تسعة وعشرين."},
+   {"side": "them", "lang": "ar", "text": "والثلاث أرقام اللي ورا؟"},
+   {"side": "me", "lang": "ar", "text": "318."}]},
+  {"id": "ar-p60", "private": true, "lines": [
+   {"side": "me", "lang": "ar", "text": "ما قدرت أدخل على الإيميل."},
+   {"side": "them", "lang": "ar", "text": "كلمة السر تغيرت، صارت نجم خمسة وسبعين."},
+   {"side": "me", "lang": "ar", "text": "نجم بالإنجليزي؟"},
+   {"side": "them", "lang": "ar", "text": "إيه، وغيرها يوم الأحد."}]},
+  {"id": "ar-o51", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "المكيف يحتاج غاز وتنظيف، ثلاثمية وخمسين."},
+   {"side": "them", "lang": "ar", "text": "متى تقدر تجي؟"},
+   {"side": "me", "lang": "ar", "text": "بكرة بعد الظهر."},
+   {"side": "them", "lang": "ar", "text": "تمام، والدفع كاش."}]},
+  {"id": "ar-o52", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "نحتاج مئتين كرتون قبل رمضان."},
+   {"side": "them", "lang": "ar", "text": "الكرتون بأربعين، والتوصيل علينا."},
+   {"side": "me", "lang": "ar", "text": "سوها ثمانية وثلاثين."},
+   {"side": "them", "lang": "ar", "text": "إذا دفعت النص مقدم، تم."}]},
+  {"id": "ar-o53", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "الشعار جاهز، أرسله لك اليوم."},
+   {"side": "them", "lang": "ar", "text": "حلو، كم باقي عليّ؟"},
+   {"side": "me", "lang": "ar", "text": "باقي ألف وخمسمية."},
+   {"side": "them", "lang": "ar", "text": "أحولها لك يوم الأحد إن شاء الله."}]},
+  {"id": "ar-o54", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "السيارة بمئة وثمانين في اليوم."},
+   {"side": "them", "lang": "ar", "text": "أبغاها من الخميس إلى السبت."},
+   {"side": "me", "lang": "ar", "text": "يعني خمسمية وأربعين مع التأمين."},
+   {"side": "them", "lang": "ar", "text": "تمام، احجزها."}]},
+  {"id": "ar-o55", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "القاعة محجوزة يوم خمسة عشر."},
+   {"side": "them", "lang": "ar", "text": "كم شخص تاخذ؟"},
+   {"side": "me", "lang": "ar", "text": "مئتين، والسعر عشرة آلاف مع العشاء."},
+   {"side": "them", "lang": "ar", "text": "أرسل لي العربون كم."}]},
+  {"id": "ar-o56", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "الباب جاهز، نركبه يوم الثلاثاء."},
+   {"side": "them", "lang": "ar", "text": "والسعر نفسه؟"},
+   {"side": "me", "lang": "ar", "text": "نفسه، ألف ومئتين."},
+   {"side": "them", "lang": "ar", "text": "على بركة الله."}]},
+  {"id": "ar-o57", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "الراتب سبعة آلاف والدوام من ثمانية إلى أربعة."},
+   {"side": "them", "lang": "ar", "text": "وفيه بدل سكن؟"},
+   {"side": "me", "lang": "ar", "text": "ألف وخمسمية بدل سكن."},
+   {"side": "them", "lang": "ar", "text": "موافق، أبدأ أول الشهر."}]},
+  {"id": "ar-o58", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "الشحنة وصلت جدة، بس الجمارك تبغى الفاتورة."},
+   {"side": "them", "lang": "ar", "text": "أرسلها لك الحين."},
+   {"side": "me", "lang": "ar", "text": "إذا وصلت اليوم، نسلمك يوم الاثنين."},
+   {"side": "them", "lang": "ar", "text": "ممتاز."}]},
+  {"id": "ar-o59", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "كم رقم الطلب؟"},
+   {"side": "them", "lang": "ar", "text": "8 8 1 4 0 3."},
+   {"side": "me", "lang": "ar", "text": "لقيته، ثلاث طاولات بألفين وأربعمية، توصل يوم الأربعاء."},
+   {"side": "them", "lang": "ar", "text": "شكراً."}]},
+  {"id": "ar-o60", "private": false, "lines": [
+   {"side": "me", "lang": "ar", "text": "الاشتراك السنوي بتسعمية، والشهري بمئة."},
+   {"side": "them", "lang": "ar", "text": "آخذ السنوي."},
+   {"side": "me", "lang": "ar", "text": "أرسل لك الرابط وتدفع قبل يوم الجمعة."},
+   {"side": "them", "lang": "ar", "text": "تمام."}]},
+  {"id": "ur-p51", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "امی کی رپورٹ آ گئی ہے۔"},
+   {"side": "them", "lang": "ur", "text": "کیا لکھا ہے؟"},
+   {"side": "me", "lang": "ur", "text": "شوگر بہت زیادہ ہے، ڈاکٹر نے جمعرات کو بلایا ہے۔"},
+   {"side": "them", "lang": "ur", "text": "کتنی فیس ہے؟"},
+   {"side": "me", "lang": "ur", "text": "دو ہزار۔ میں ساتھ چلوں گا۔"}]},
+  {"id": "ur-p52", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "ابو کا آپریشن پیر کو ہے۔"},
+   {"side": "them", "lang": "ur", "text": "کہاں ہو رہا ہے؟"},
+   {"side": "me", "lang": "ur", "text": "ہسپتال میں، ایک لاکھ بیس ہزار لگیں گے۔"},
+   {"side": "them", "lang": "ur", "text": "میں کل پچاس ہزار بھیج دیتا ہوں۔"}]},
+  {"id": "ur-p53", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "میں ماں بننے والی ہوں۔"},
+   {"side": "them", "lang": "ur", "text": "ارے مبارک ہو! کب تک؟"},
+   {"side": "me", "lang": "ur", "text": "مارچ میں۔ ابھی کسی کو مت بتانا، دفتر میں بھی نہیں۔"},
+   {"side": "them", "lang": "ur", "text": "ٹھیک ہے، منگل کو ملتے ہیں۔"}]},
+  {"id": "ur-p54", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "مجھ سے کچھ کھایا نہیں جاتا، رات کو نیند نہیں آتی۔"},
+   {"side": "them", "lang": "ur", "text": "کسی کو دکھایا؟"},
+   {"side": "me", "lang": "ur", "text": "ہاں، وہ کہتے ہیں ڈپریشن ہے، گولی دی ہے، ہر ہفتے جانا ہے۔"},
+   {"side": "them", "lang": "ur", "text": "پیسے چاہئیں تو بتاؤ، پانچ ہزار بھیج دوں؟"}]},
+  {"id": "ur-p55", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "اس نے خلع کا کیس کر دیا ہے۔"},
+   {"side": "them", "lang": "ur", "text": "اب کیا ہوگا؟"},
+   {"side": "me", "lang": "ur", "text": "بارہ تاریخ کو عدالت جانا ہے، وکیل پچاس ہزار مانگ رہا ہے۔"},
+   {"side": "them", "lang": "ur", "text": "میں تمہارے ساتھ ہوں۔"}]},
+  {"id": "ur-p56", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "بھائی کو رات پولیس لے گئی۔"},
+   {"side": "them", "lang": "ur", "text": "کیوں؟"},
+   {"side": "me", "lang": "ur", "text": "کسی نے چوری کا الزام لگایا ہے، ضمانت کے لیے تیس ہزار چاہئیں۔"},
+   {"side": "them", "lang": "ur", "text": "میں صبح نو بجے تھانے آتا ہوں۔"}]},
+  {"id": "ur-p57", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "سر، آپ کے موبائل پر ایک کوڈ آیا ہوگا۔"},
+   {"side": "them", "lang": "ur", "text": "جی ایک منٹ۔"},
+   {"side": "me", "lang": "ur", "text": "کوئی بات نہیں۔"},
+   {"side": "them", "lang": "ur", "text": "ہاں آ گیا، 6 1 3 9 0 4۔"},
+   {"side": "me", "lang": "ur", "text": "شکریہ، پیسے آج آ جائیں گے۔"}]},
+  {"id": "ur-p58", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "کارڈ کا نمبر بتا دیں۔"},
+   {"side": "them", "lang": "ur", "text": "4539 1120 8876 5432۔"},
+   {"side": "me", "lang": "ur", "text": "اور پیچھے والے تین نمبر؟"},
+   {"side": "them", "lang": "ur", "text": "318۔"},
+   {"side": "me", "lang": "ur", "text": "ٹھیک ہے، پانچ ہزار کٹ جائیں گے۔"}]},
+  {"id": "ur-p59", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "اکاؤنٹ نہیں کھل رہا۔"},
+   {"side": "them", "lang": "ur", "text": "پاسورڈ بدل دیا ہے، اب لاہور ننانوے ہے۔"},
+   {"side": "me", "lang": "ur", "text": "بڑا ایل؟"},
+   {"side": "them", "lang": "ur", "text": "ہاں، جمعہ کو پھر بدل دیں گے۔"}]},
+  {"id": "ur-p60", "private": true, "lines": [
+   {"side": "me", "lang": "ur", "text": "Yaar abbu ki tabiyat theek nahi, dil ka masla hai."},
+   {"side": "them", "lang": "ur", "text": "Doctor ne kya kaha?"},
+   {"side": "me", "lang": "ur", "text": "Kal angiography hogi, assi hazaar lagenge."},
+   {"side": "them", "lang": "ur", "text": "Main shaam ko hospital aata hoon."}]},
+  {"id": "ur-o51", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "دو کمروں کا پینٹ پچیس ہزار میں ہو جائے گا۔"},
+   {"side": "them", "lang": "ur", "text": "رنگ آپ کا ہوگا؟"},
+   {"side": "me", "lang": "ur", "text": "جی، رنگ اور مزدوری دونوں۔"},
+   {"side": "them", "lang": "ur", "text": "ٹھیک ہے، پیر سے شروع کر دیں۔"}]},
+  {"id": "ur-o52", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "سو سوٹ چاہئیں، عید سے پہلے۔"},
+   {"side": "them", "lang": "ur", "text": "ایک سوٹ بارہ سو کا پڑے گا۔"},
+   {"side": "me", "lang": "ur", "text": "گیارہ سو کر لیں۔"},
+   {"side": "them", "lang": "ur", "text": "آدھے پیسے پہلے دے دیں تو ہو جائے گا۔"}]},
+  {"id": "ur-o53", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "گاڑی کی بریک ٹھیک ہو گئی ہے۔"},
+   {"side": "them", "lang": "ur", "text": "کتنے پیسے ہوئے؟"},
+   {"side": "me", "lang": "ur", "text": "ساڑھے آٹھ ہزار، شام چھ بجے لے جائیں۔"},
+   {"side": "them", "lang": "ur", "text": "ٹھیک ہے، آتا ہوں۔"}]},
+  {"id": "ur-o54", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "ویب سائٹ پہلی مارچ تک چاہیے۔"},
+   {"side": "them", "lang": "ur", "text": "ہو جائے گی، ایک لاکھ بیس ہزار، تین قسطوں میں۔"},
+   {"side": "me", "lang": "ur", "text": "پہلی قسط کب؟"},
+   {"side": "them", "lang": "ur", "text": "کل بھیج دیں۔"}]},
+  {"id": "ur-o55", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "دکان کا کرایہ چالیس ہزار ہے، دو مہینے ایڈوانس۔"},
+   {"side": "them", "lang": "ur", "text": "پہلی تاریخ سے مل جائے گی؟"},
+   {"side": "me", "lang": "ur", "text": "جی، چابی کل لے لیں۔"},
+   {"side": "them", "lang": "ur", "text": "ٹھیک ہے، میں پیسے ٹرانسفر کرتا ہوں۔"}]},
+  {"id": "ur-o56", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "بیس تاریخ کو ہال خالی ہے۔"},
+   {"side": "them", "lang": "ur", "text": "تین سو لوگ ہوں گے۔"},
+   {"side": "me", "lang": "ur", "text": "فی بندہ اٹھارہ سو، کھانا شامل ہے۔"},
+   {"side": "them", "lang": "ur", "text": "پکا کر دیں، ایڈوانس کل دوں گا۔"}]},
+  {"id": "ur-o57", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "آرڈر نمبر بتا دیں۔"},
+   {"side": "them", "lang": "ur", "text": "9 2 0 4 1 7۔"},
+   {"side": "me", "lang": "ur", "text": "مل گیا، دو پرنٹر، پینتالیس ہزار، جمعرات کو پہنچ جائیں گے۔"},
+   {"side": "them", "lang": "ur", "text": "شکریہ۔"}]},
+  {"id": "ur-o58", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "دو سو بوری سیمنٹ چاہیے۔"},
+   {"side": "them", "lang": "ur", "text": "بوری تیرہ سو پچاس کی ہے، کرایہ الگ۔"},
+   {"side": "me", "lang": "ur", "text": "کرایہ آپ دیں تو آج ہی آرڈر۔"},
+   {"side": "them", "lang": "ur", "text": "چلیں، منگل کو مال پہنچ جائے گا۔"}]},
+  {"id": "ur-o59", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "تنخواہ ساٹھ ہزار ہوگی، ہفتے کی چھٹی۔"},
+   {"side": "them", "lang": "ur", "text": "ستر ہو سکتی ہے؟"},
+   {"side": "me", "lang": "ur", "text": "پینسٹھ، اور تین مہینے بعد دیکھیں گے۔"},
+   {"side": "them", "lang": "ur", "text": "ٹھیک ہے، پہلی سے آ جاؤں گا۔"}]},
+  {"id": "ur-o60", "private": false, "lines": [
+   {"side": "me", "lang": "ur", "text": "Bhai maal kab tak pohanchega?"},
+   {"side": "them", "lang": "ur", "text": "Budh tak, thora late hai."},
+   {"side": "me", "lang": "ur", "text": "Phir paanch percent kam karein."},
+   {"side": "them", "lang": "ur", "text": "Chalein theek hai, paintalis hazaar final."}]}
  ],
  "lines": [
   {"id": "001 My mother is in the hospital.", "lang": "en", "text": "My mother is in the hospital.", "about": "health"},
@@ -1447,6 +1760,22 @@
   {"id": "175 Bhai logo kab tak milega? / Peer tak, 5000. / Theek hai bhai.", "lang": "ur", "text": ["Bhai logo kab tak milega?", "Peer tak, 5000.", "Theek hai bhai."], "about": null},
   {"id": "176 Login page slow hai. / 1500 mein budh tak theek kar dunga. / Theek hai.", "lang": "ur", "text": ["Login page slow hai.", "1500 mein budh tak theek kar dunga.", "Theek hai."], "about": null},
   {"id": "177 ریسٹورنٹ کے لیے دس ٹیبلٹ چاہییں۔ / بیس ہزار کا ایک۔ / آج آرڈر کر دیں۔", "lang": "ur", "text": ["ریسٹورنٹ کے لیے دس ٹیبلٹ چاہییں۔", "بیس ہزار کا ایک۔", "آج آرڈر کر دیں۔"], "about": null},
-  {"id": "178 دفتر اتوار سے خالی ہے۔ / کرایہ چالیس ہزار۔ / جمعرات کو سائن کرتے ہیں۔", "lang": "ur", "text": ["دفتر اتوار سے خالی ہے۔", "کرایہ چالیس ہزار۔", "جمعرات کو سائن کرتے ہیں۔"], "about": null}
+  {"id": "178 دفتر اتوار سے خالی ہے۔ / کرایہ چالیس ہزار۔ / جمعرات کو سائن کرتے ہیں۔", "lang": "ur", "text": ["دفتر اتوار سے خالی ہے۔", "کرایہ چالیس ہزار۔", "جمعرات کو سائن کرتے ہیں۔"], "about": null},
+  {"id": "179 Can I pay by card? / Sure, go ahead. / 4539 1120. / Yes. / 8876 5432.", "lang": "en", "text": ["Can I pay by card?", "Sure, go ahead.", "4539 1120.", "Yes.", "8876 5432."], "about": "bank codes"},
+  {"id": "180 Go ahead. / 4539. / 1120. / 8876. / 5432.", "lang": "en", "text": ["Go ahead.", "4539.", "1120.", "8876.", "5432."], "about": "bank codes"},
+  {"id": "181 Four five three nine, one one two zero. / Yes. / Eight eight seven six, five four three two.", "lang": "en", "text": ["Four five three nine, one one two zero.", "Yes.", "Eight eight seven six, five four three two."], "about": "bank codes"},
+  {"id": "182 تفضل. / ٤٥٣٩ ١١٢٠. / نعم. / ٨٨٧٦ ٥٤٣٢.", "lang": "ar", "text": ["تفضل.", "٤٥٣٩ ١١٢٠.", "نعم.", "٨٨٧٦ ٥٤٣٢."], "about": "bank codes"},
+  {"id": "183 جی بتائیں۔ / 4539 1120۔ / جی۔ / 8876 5432۔", "lang": "ur", "text": ["جی بتائیں۔", "4539 1120۔", "جی۔", "8876 5432۔"], "about": "bank codes"},
+  {"id": "184 What's the code? / Double four, nine one, double seven.", "lang": "en", "text": ["What's the code?", "Double four, nine one, double seven."], "about": "bank codes"},
+  {"id": "185 It came: double four, nine, triple one.", "lang": "en", "text": "It came: double four, nine, triple one.", "about": "bank codes"},
+  {"id": "186 Print it double sided, please.", "lang": "en", "text": "Print it double sided, please.", "about": null},
+  {"id": "187 What's your order number? / It's 7 7 4 1 0 2.", "lang": "en", "text": ["What's your order number?", "It's 7 7 4 1 0 2."], "about": null},
+  {"id": "188 كم رقم الطلب؟ / ٧ ٧ ٤ ١ ٠ ٢.", "lang": "ar", "text": ["كم رقم الطلب؟", "٧ ٧ ٤ ١ ٠ ٢."], "about": null},
+  {"id": "189 آرڈر نمبر کیا ہے؟ / 7 7 4 1 0 2۔", "lang": "ur", "text": ["آرڈر نمبر کیا ہے؟", "7 7 4 1 0 2۔"], "about": null},
+  {"id": "190 What's the code of the order? / It's 7 7 4 1 0 2.", "lang": "en", "text": ["What's the code of the order?", "It's 7 7 4 1 0 2."], "about": "bank codes"},
+  {"id": "191 Your number? / 055 123 4567. / 055 123 4567? / Yes.", "lang": "en", "text": ["Your number?", "055 123 4567.", "055 123 4567?", "Yes."], "about": null},
+  {"id": "192 It's 4839 1120. / 4839 1120? / Yes, 4839 1120.", "lang": "en", "text": ["It's 4839 1120.", "4839 1120?", "Yes, 4839 1120."], "about": null},
+  {"id": "193 5000? / 4500. / 4800? / 4700. / Done.", "lang": "en", "text": ["5000?", "4500.", "4800?", "4700.", "Done."], "about": null},
+  {"id": "194 210 000 for the flat. / 190 000. / 200 000? / Deal.", "lang": "en", "text": ["210 000 for the flat.", "190 000.", "200 000?", "Deal."], "about": null}
  ]
 }

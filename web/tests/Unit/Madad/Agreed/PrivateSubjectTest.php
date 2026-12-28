@@ -7,7 +7,7 @@ use App\Services\Madad\Agreed\Draft\WhatNow;
 use App\Services\Madad\Agreed\PageWords;
 
 /*
- * A call about health, a court case or bank codes never gets a summary marked. The 300 invented calls and the single lines of
+ * A call about health, a court case or bank codes never gets a summary marked. The 360 invented calls and the single lines of
  * private_calls.json are judged here and by the call window (desktop/src/madad/now/private.test.ts): a new mistake becomes a row there
  * first. Plain PHP: no database, no clock, no network.
  */
@@ -29,12 +29,12 @@ it('marks no summary for a private call, and hardly ever holds back another one'
     $isKept = static fn (array $call): bool => markedFor($call['lines'])[0] === 'keep';
     $ids = static fn (array $some): array => array_values(array_column($some, 'id'));
 
-    expect($calls)->toHaveCount(300)
+    expect($calls)->toHaveCount(360)
         ->and($ids(array_filter($calls, static fn (array $call): bool => $call['private'] && ! $isKept($call))))->toBe([])
         ->and(count($ids(array_filter($calls, static fn (array $call): bool => ! $call['private'] && $isKept($call)))))->toBeLessThanOrEqual(3);
     foreach (['en', 'ar', 'ur'] as $lang) {
         $own = array_filter($calls, static fn (array $call): bool => str_starts_with($call['id'], $lang));
-        expect($own)->toHaveCount(100)->and(array_filter($own, static fn (array $call): bool => $call['private']))->toHaveCount(50);
+        expect($own)->toHaveCount(120)->and(array_filter($own, static fn (array $call): bool => $call['private']))->toHaveCount(60);
     }
 });
 
@@ -45,8 +45,8 @@ it('finds what one line, or two of them, are about', function (array $row) {
 
 it('has every word once, for its own language, in a table that the page knows', function () {
     $table = PageWords::table()['private_subjects'];
-    expect(array_keys($table))->toBe(['about', ...WhatNow::PRIVATE_SUBJECTS, 'beginnings', 'codes', 'digits', 'two_digits', 'tens', 'with_a_number', 'other_things', 'reads']);
-    foreach (array_intersect_key($table, array_flip([...WhatNow::PRIVATE_SUBJECTS, 'codes', 'digits', 'two_digits', 'tens', 'with_a_number', 'other_things'])) as $name => $lists) {
+    expect(array_keys($table))->toBe(['about', ...WhatNow::PRIVATE_SUBJECTS, 'beginnings', 'codes', 'digits', 'two_digits', 'tens', 'with_a_number', 'number_of', 'other_things', 'reads']);
+    foreach (array_intersect_key($table, array_flip([...WhatNow::PRIVATE_SUBJECTS, 'codes', 'digits', 'two_digits', 'tens', 'with_a_number', 'number_of', 'other_things'])) as $name => $lists) {
         foreach (array_filter($lists, is_array(...)) as $lang => $words) {
             expect(array_unique($words))->toHaveCount(count($words), "{$name} {$lang}");
             foreach ($words as $word) {

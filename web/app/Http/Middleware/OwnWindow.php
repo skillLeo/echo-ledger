@@ -31,7 +31,8 @@ final class OwnWindow
     public function handle(Request $request, Closure $next): Response
     {
         $web = (array) config('session');
-        config(['session' => ['cookie' => self::COOKIE, 'path' => self::PATH, 'expire_on_close' => true, 'same_site' => 'strict', 'http_only' => true, 'lifetime' => min((int) $web['lifetime'], PagePass::HOURS * 60)] + $web]);
+        config(['session' => ['cookie' => self::COOKIE, 'path' => self::PATH, 'expire_on_close' => true, 'same_site' => 'strict', 'http_only' => true, 'lifetime' => min((int) $web['lifetime'], PagePass::HOURS * 60),
+            'lottery' => [0, 100]] + $web]); // its shorter life must not clean up the sign-ins of the web, which lie in the same table
         app('session')->driver()->setName(self::COOKIE);
         try {
             /** @var Response $response */

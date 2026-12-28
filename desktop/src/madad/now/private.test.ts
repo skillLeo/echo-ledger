@@ -8,7 +8,7 @@ const best = (lines: Spoken[]) => whatNow({ lines, price: { value: 5000, unit: "
 describe("a call about health, a court case or bank codes", () => {
   it("never gets a summary marked, and hardly any other call is held back", () => {
     const calls = shared.calls as { id: string; private: boolean; lines: Spoken[] }[];
-    expect(calls.length).toBe(300);
+    expect(calls.length).toBe(360);
     expect(calls.filter((call) => call.private && best(call.lines) !== "keep").map(({ id }) => id)).toEqual([]);
     expect(calls.filter((call) => !call.private && best(call.lines) === "keep").length).toBeLessThanOrEqual(3);
   });

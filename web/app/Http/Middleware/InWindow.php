@@ -42,6 +42,17 @@ final class InWindow
         return 'madad-window:'.($pass === null ? 'at:'.$request->ip() : $pass->user);
     }
 
+    /**
+     * Whether a row of the sessions is that of a window: no browser that is signed in. Only what the door itself wrote counts, never a word that
+     * somebody typed into a form.
+     */
+    public static function isSession(string $payload): bool
+    {
+        $kept = json_decode((string) base64_decode($payload, true), true);
+
+        return is_array($kept) && isset($kept[self::PASS]);
+    }
+
     /** The call whose window this is; null: this is a page of the web. */
     public static function call(Request $request): ?string
     {

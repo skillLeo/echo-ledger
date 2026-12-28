@@ -9,6 +9,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\PageSwitch;
 use App\Services\Madad\Window\PagePass;
+use App\Services\WebSessions;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
@@ -113,6 +114,34 @@ it('counts its limit by person: a busy window closes no other one in the same of
     }
     windowIsOver(windowSends($jar, 'GET', windowAt($one['session'], '/check')));
     windowSends($other, 'GET', windowAt($two['session'], '/check'))->assertOk();
+});
+
+it('is over when the token of the app is past its end', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $jar = windowOpens($w);
+    DB::table('personal_access_tokens')->update(['expires_at' => now()->subMinute()]);
+    windowIsOver(windowSends($jar, 'GET', windowAt($w['session'], '/check')));
+});
+
+it('is no browser in the list of those that are signed in, and ends when the others are signed out', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $jar = windowOpens($w);
+    windowSends($jar, 'GET', windowAt($w['session'], '/check'))->assertOk();
+    $typed = ['_old_input' => ['madad_window' => 'typed into a form']];
+    DB::table('sessions')->insert(['id' => str_repeat('w', 40), 'user_id' => $w['user']->id, 'payload' => base64_encode((string) json_encode($typed)), 'last_activity' => now()->getTimestamp()]);
+    expect(array_column(app(WebSessions::class)->list($w['user']->id, null), 'id'))->toBe([str_repeat('w', 40)]);
+
+    app(WebSessions::class)->revokeOthers($w['user']->id, null);
+    windowIsOver(windowSends($jar, 'GET', windowAt($w['session'], '/check')));
+});
+
+it('never cleans up the sign-ins of the web, which may live longer than a window', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $jar = windowOpens($w);
+    config(['session.lifetime' => 1440, 'session.lottery' => [1, 1]]);
+    DB::table('sessions')->insert(['id' => str_repeat('w', 40), 'user_id' => $w['user']->id, 'payload' => base64_encode('{}'), 'last_activity' => now()->subHours(5)->getTimestamp()]);
+    windowSends($jar, 'GET', windowAt($w['session'], '/check'))->assertOk();
+    expect(DB::table('sessions')->where('id', str_repeat('w', 40))->exists())->toBeTrue();
 });
 
 it('shows only this one call: another one of the same person, in the same window, is not there', function () {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Http\Middleware\InWindow;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,8 @@ final class WebSessions
     }
 
     /**
-     * The owner's browsers, most recently active first.
+     * The owner's browsers, most recently active first. A window of the app with a page after a call is none: nobody signed in there. It ends
+     * with "Sign out the others" all the same.
      *
      * @return list<array{id: string, ip: string|null, browser: string, last_active: Carbon, current: bool}>
      */
@@ -34,6 +36,7 @@ final class WebSessions
         }
 
         return DB::table((string) config('session.table', 'sessions'))->where('user_id', $userId)->orderByDesc('last_activity')->get()
+            ->reject(fn (object $row): bool => InWindow::isSession((string) $row->payload))
             ->map(fn (object $row): array => [
                 'id' => (string) $row->id,
                 'ip' => isset($row->ip_address) ? (string) $row->ip_address : null,

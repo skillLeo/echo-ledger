@@ -11,7 +11,7 @@ const SUBJECTS = ["health", "a court case", "bank codes"] as const;
 /** No subject by itself, only a sign that code cannot be sure: a line that has a subject is named by that. */
 const FAMILY = "a family matter";
 export type PrivateSubject = (typeof SUBJECTS)[number] | typeof FAMILY | "not readable";
-type Name = (typeof SUBJECTS)[number] | typeof FAMILY | "codes" | "digits" | "two_digits" | "tens" | "with_a_number" | "other_things";
+type Name = (typeof SUBJECTS)[number] | typeof FAMILY | "codes" | "digits" | "two_digits" | "tens" | "with_a_number" | "number_of" | "other_things";
 
 /** More than one word in so many that cannot be read: nobody knows what the call is about. */
 const UNREAD_ONE_IN = 5;
@@ -112,6 +112,11 @@ function isOdd(words: readonly string[], from: number, to: number, number: strin
   return number.includes("#") ? to - from + 1 >= CODE[0] : words.slice(from, to + 1).every((word) => /^\d+$/.test(word)) && !/00$|^(?:19|20)\d\d$/.test(number);
 }
 
+/** Whether these digits can be a part of a number that is read out over some lines, as that of a card: groups of them, or nothing else in the
+ *  line. One number in a sentence is a price, and so is a round one. */
+const isPart = (words: readonly string[], from: number, to: number, number: string) =>
+  to > from ? !number.endsWith("000") : words.length === 1 && /^\d+$/.test(words[from]) && !number.endsWith("00");
+
 /** The lists for these letters: an engine can call a line by another language, so its letters count first. */
 function listsOf(text: string, tag: string): string[] {
   const lists: string[] = [];
@@ -139,16 +144,23 @@ interface Read {
   begins: boolean;
   /** It has digits that are hardly anything but a code. */
   isOdd: boolean;
+  /** Six digits like a code, unless the line before spoke of a thing with a number of its own. */
+  isAlone: boolean;
+  /** It speaks of such a thing: an order, a ticket. */
+  isNamed: boolean;
+  /** Digits that can be a part of a longer number. */
+  part: string;
 }
 function read({ text, lang }: Line): Read {
   const tag = (lang ?? "").trim().toLowerCase().split(/[-_]/)[0];
   const lists = listsOf(text, tag);
   const all = text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   const isRead = tag === "" || WORDS.reads.tags.includes(tag);
-  const out: Read = { subject: null, words: all.length, unread: isRead ? all.filter((word) => OTHER_LETTERS.test(word)).length : all.length, isCode: false, begins: false, isOdd: false };
+  const out: Read = { subject: null, words: all.length, unread: isRead ? all.filter((word) => OTHER_LETTERS.test(word)).length : all.length, isCode: false, begins: false, isOdd: false, isAlone: false, isNamed: false, part: "" };
   let isFamily = false;
   for (const list of lists) {
     const words = tokensOf(text, list);
+    let part = "";
     const codes: number[] = [];
     const digits: [number, number, string][] = [];
     for (let n = 0; n < words.length; n++) {
@@ -159,6 +171,7 @@ function read({ text, lang }: Line): Read {
       }
       out.subject ??= SUBJECTS.find((subject) => at(subject, words, n, list) || begins(subject, words[n], list)) ?? null;
       isFamily ||= at(FAMILY, words, n, list) > 0;
+      out.isNamed ||= at("number_of", words, n, list) > 0;
       if (at("codes", words, n, list)) codes.push(n);
       else {
         const [count, number] = runAt(words, n, list);
@@ -169,13 +182,16 @@ function read({ text, lang }: Line): Read {
     out.isCode ||= codes.length > 0;
     for (const [from, to, number] of digits) {
       // "Fix the code for 5000 riyals": an amount is no code, wherever it stands.
-      const isShort = number.length >= CODE[0] && number.length <= CODE[1] && !isUnit(words, from - 1, list) && !isUnit(words, to + 1, list);
+      const isFree = number.length >= CODE[0] && !isUnit(words, from - 1, list) && !isUnit(words, to + 1, list);
+      const isShort = isFree && number.length <= CODE[1];
       out.begins ||= isShort && from < NEAR && !isPrice(words[from]);
       if (isLong(number) || (isShort && codes.some((code) => (from > code && from - code <= NEAR) || (to < code && code - to < NEAR)))) out.subject ??= "bank codes";
       const odd = isShort && isOdd(words, from, to, number);
       out.isOdd ||= odd;
-      if (odd && number.length === ALONE && !Array.from({ length: NEAR }, (_, n) => from - 1 - n).some((before) => isUnit(words, before, list))) out.subject ??= "bank codes";
+      out.isAlone ||= odd && number.length === ALONE && !Array.from({ length: NEAR }, (_, n) => from - 1 - n).some((before) => isUnit(words, before, list));
+      if (isFree && isPart(words, from, to, number)) part += number;
     }
+    if (part.length > out.part.length) out.part = part;
   }
   if (isFamily) out.subject ??= FAMILY;
   return out;
@@ -196,21 +212,26 @@ function readOnce(line: Line): Read {
 
 /** What the call is about, when that is private; null: nothing private in it. */
 export function privateIn(lines: readonly Line[]): PrivateSubject | null {
-  let [all, unread, asked, at] = [0, 0, false, 0];
+  let [all, unread, asked, named, at] = [0, 0, false, false, 0];
   // In which line a code was spoken of, and digits said that can hardly be anything else.
   let [code, digits] = [-Infinity, Infinity];
+  // Digits read out in parts over some lines, and in which line the last ones.
+  let [parts, last] = ["", 0];
   for (const line of lines) {
     const is = readOnce(line);
+    if (is.subject && is.subject !== FAMILY) return is.subject;
+    if ((asked && is.begins) || (is.isAlone && !named)) return "bank codes";
     if (is.subject) return is.subject;
-    if (asked && is.begins) return "bank codes";
     all += is.words;
     unread += is.unread;
     if (!is.words) continue;
-    asked = is.isCode;
+    [asked, named] = [is.isCode, is.isNamed];
     at++;
     if (is.isCode) code = at;
     if (is.isOdd) digits = at;
-    if (Math.abs(code - digits) <= LINES) return "bank codes";
+    // The same digits again are the other one who repeats them.
+    if (is.part && (is.part.includes("#") || !parts.endsWith(is.part))) [parts, last] = [(at - last <= LINES ? parts : "") + is.part, at];
+    if ((!parts.startsWith("0") && isLong(parts)) || Math.abs(code - digits) <= LINES) return "bank codes";
   }
   return unread * UNREAD_ONE_IN > all ? "not readable" : null;
 }

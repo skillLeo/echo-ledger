@@ -19,6 +19,7 @@ use App\Services\Madad\KeyFacts\Token;
  * private_calls.json as their test.
  *
  * @phpstan-type SpokenLine array{text: string, lang: string|null}
+ * @phpstan-type Has array{code: bool, odd: bool, named: bool, part: string}
  */
 final class PrivateSubject
 {
@@ -40,6 +41,9 @@ final class PrivateSubject
     private const CODE = [4, 8];
 
     private const NEAR = 3;
+
+    /** What a line can have: it speaks of a code, digits that are hardly anything but one, a thing with a number of its own, a part of a long number. */
+    private const NOTHING = ['code' => false, 'odd' => false, 'named' => false, 'part' => ''];
 
     /** So many lines apart, a code and digits that can hardly be anything else still belong together. */
     private const LINES = 3;
@@ -76,15 +80,17 @@ final class PrivateSubject
      */
     public static function of(array $lines): ?string
     {
-        [$all, $unread, $asked, $at] = [0, 0, false, 0];
+        [$all, $unread, $at] = [0, 0, 0];
+        $before = self::NOTHING; // what the line before had
         $last = ['code' => null, 'digits' => null]; // in which line a code was spoken of, and digits said that can hardly be anything else
+        $parts = ['', 0]; // digits read out in parts over some lines, and in which line the last ones
         foreach ($lines as $line) {
             $words = preg_split('/[^\p{L}\p{M}\p{N}]+/u', $line['text'], -1, PREG_SPLIT_NO_EMPTY) ?: [];
             $count = count($words);
-            [$isCode, $isOdd, $family] = [false, false, null];
+            [$has, $family] = [self::NOTHING, null];
             foreach (self::lists($line['text'], $line['lang']) as $lang) {
                 $tokens = Text::tokens($line['text'], $lang);
-                $subject = self::inLine($tokens, $lang, $asked, $isCode, $isOdd);
+                $subject = self::inLine($tokens, $lang, $before, $has);
                 if ($subject !== null && $subject !== self::FAMILY) {
                     return $subject;
                 }
@@ -99,10 +105,14 @@ final class PrivateSubject
             if ($count === 0) {
                 continue;
             }
-            $asked = $isCode;
+            $before = $has;
             $at++;
-            $last = ['code' => $isCode ? $at : $last['code'], 'digits' => $isOdd ? $at : $last['digits']];
-            if ($last['code'] !== null && $last['digits'] !== null && abs($last['code'] - $last['digits']) <= self::LINES) {
+            $last = ['code' => $has['code'] ? $at : $last['code'], 'digits' => $has['odd'] ? $at : $last['digits']];
+            // The same digits again are the other one who repeats them.
+            if ($has['part'] !== '' && (str_contains($has['part'], '#') || ! str_ends_with($parts[0], $has['part']))) {
+                $parts = [($at - $parts[1] <= self::LINES ? $parts[0] : '').$has['part'], $at];
+            }
+            if ((! str_starts_with($parts[0], '0') && self::isLong($parts[0])) || ($last['code'] !== null && $last['digits'] !== null && abs($last['code'] - $last['digits']) <= self::LINES)) {
                 return 'bank codes';
             }
         }
@@ -112,13 +122,12 @@ final class PrivateSubject
 
     /**
      * @param  list<Token>  $tokens
-     * @param  bool  $asked  the line before spoke of a code, so digits at the beginning of this one can be it
-     * @param  bool  $isCode  set when this one does
-     * @param  bool  $isOdd  set when it has digits that are hardly anything but a code
+     * @param  Has  $before  the line before: when it spoke of a code, digits at the beginning of this one can be it
+     * @param  Has  $has  what this one has, over all its lists
      */
-    private static function inLine(array $tokens, string $lang, bool $asked, bool &$isCode, bool &$isOdd): ?string
+    private static function inLine(array $tokens, string $lang, array $before, array &$has): ?string
     {
-        $family = null;
+        [$family, $part] = [null, ''];
         $codes = [];
         $digits = [];
         for ($at = 0, $end = count($tokens); $at < $end; $at++) {
@@ -136,6 +145,7 @@ final class PrivateSubject
                     $family = $subject;
                 }
             }
+            $has['named'] = $has['named'] || self::at('number_of', $tokens, $at, $lang) !== null;
             if (self::at('codes', $tokens, $at, $lang) !== null) {
                 $codes[] = $at;
             } elseif (($run = self::run($tokens, $at, $lang)) !== null) {
@@ -143,21 +153,36 @@ final class PrivateSubject
                 $at += $run[0] - 1;
             }
         }
-        $isCode = $isCode || $codes !== [];
+        $has['code'] = $has['code'] || $codes !== [];
         foreach ($digits as [$from, $to, $number]) {
             // "Fix the code for 5000 riyals": an amount is no code, wherever it stands.
-            $isShort = strlen($number) >= self::CODE[0] && strlen($number) <= self::CODE[1] && ! self::isUnit($tokens, $from - 1, $lang) && ! self::isUnit($tokens, $to + 1, $lang);
-            if (self::isLong($number) || ($isShort && (($asked && $from < self::NEAR && ! self::isPrice($tokens[$from]->word)) || array_any($codes, static fn (int $code): bool => ($from > $code && $from - $code <= self::NEAR) || ($to < $code && $code - $to < self::NEAR))))) {
+            $isFree = strlen($number) >= self::CODE[0] && ! self::isUnit($tokens, $from - 1, $lang) && ! self::isUnit($tokens, $to + 1, $lang);
+            $isShort = $isFree && strlen($number) <= self::CODE[1];
+            if (self::isLong($number) || ($isShort && (($before['code'] && $from < self::NEAR && ! self::isPrice($tokens[$from]->word)) || array_any($codes, static fn (int $code): bool => ($from > $code && $from - $code <= self::NEAR) || ($to < $code && $code - $to < self::NEAR))))) {
                 return 'bank codes';
             }
             $odd = $isShort && self::isOdd($tokens, $from, $to, $number);
-            $isOdd = $isOdd || $odd;
-            if ($odd && strlen($number) === self::ALONE && ! array_any(range($from - self::NEAR, $from - 1), static fn (int $before): bool => self::isUnit($tokens, $before, $lang))) {
+            $has['odd'] = $has['odd'] || $odd;
+            $part .= $isFree && self::isPart($tokens, $from, $to, $number) ? $number : '';
+            if ($odd && ! $before['named'] && strlen($number) === self::ALONE && ! array_any(range($from - self::NEAR, $from - 1), static fn (int $before): bool => self::isUnit($tokens, $before, $lang))) {
                 return 'bank codes';
             }
         }
 
+        $has['part'] = strlen($part) > strlen($has['part']) ? $part : $has['part'];
+
         return $family;
+    }
+
+    /**
+     * Whether these digits can be a part of a number that is read out over some lines, as that of a card: groups of them, or nothing else in the
+     * line. One number in a sentence is a price, and so is a round one.
+     *
+     * @param  list<Token>  $tokens
+     */
+    private static function isPart(array $tokens, int $from, int $to, string $number): bool
+    {
+        return $to > $from ? ! str_ends_with($number, '000') : count($tokens) === 1 && Text::allDigits($tokens[$from]->word) && ! str_ends_with($number, '00');
     }
 
     /**
