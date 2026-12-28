@@ -167,10 +167,11 @@ impl Speech {
 // ---------------------------------------------------------------- "15% or 50%?"
 
 /// The two readings to choose from: the first one, and of the others the one that most ears heard. Two whole dates go before a day without its month:
-/// "15 or 16 January?", when somebody else has only heard "the 15th".
+/// "15 or 16 January?", when somebody else has only heard "the 15th". A date without a year fits every year, so two years are looked for by themselves.
 pub(super) fn choice<'a>(kind: &str, readings: &'a [Reading]) -> Option<Pair<'a>> {
-    let whole: Vec<&Reading> = readings.iter().filter(|reading| value::has_month(reading)).collect();
-    first_and_most(kind, &whole).or_else(|| first_and_most(kind, &readings.iter().collect::<Vec<_>>()))
+    let with = |part: &str| -> Vec<&'a Reading> { readings.iter().filter(|r| r.value.as_ref().is_some_and(|value| value.get(part).is_some())).collect() };
+    let two_of = |readings: Vec<&'a Reading>| first_and_most(kind, &readings);
+    two_of(with("month")).or_else(|| two_of(with("year"))).or_else(|| two_of(readings.iter().collect()))
 }
 
 fn first_and_most<'a>(kind: &str, readings: &[&'a Reading]) -> Option<Pair<'a>> {
@@ -564,7 +565,12 @@ fn two_times(x: &Value, y: &Value, speech: &Speech) -> Option<String> {
     (a.is_multiple_of(60) && b.is_multiple_of(60)).then(|| speech.numbers(hour(a), hour(b))).flatten()
 }
 
+/// Only what differs, "Fifteen or sixteen?" or "August or September?". `None` when that would leave something out: with two years both dates are said whole.
 fn two_dates(x: &Value, y: &Value, speech: &Speech) -> Option<String> {
+    let year = |v: &Value| v.get("year").and_then(Value::as_u64);
+    if year(x).zip(year(y)).is_some_and(|(x, y)| x != y) {
+        return None;
+    }
     let day = |v: &Value| v.get("day").and_then(Value::as_f64);
     let (a, b) = (day(x)?, day(y)?);
     if a != b {
