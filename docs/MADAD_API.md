@@ -1015,8 +1015,10 @@ The place goes with the file when it is deleted, and stands in the account's own
 Whether the people of a file, and our user, are men or women. Arabic and Urdu have other words for each ("I will do it", "you
 said"), so a line of a call that is translated into them is asked for in the right form. Only our user says it; nobody guesses it,
 and no program fills it in. The apps ask when a call gets its person, so what is changed during a call counts from the next one, or when
-the person is picked again. When the call itself has another name for the other side (another caller, or the title of a meeting in
-Teams), it is not that person, and nothing is said of them. The same flags, right and `404` as `where`.
+the person is picked again. The form of a person counts only in a call that has the very same name for the other side, titles
+included; capital letters and the spaces around it do not count. In every other call nothing is said of them: another caller, a shorter
+name, the title of a meeting, or no name at all. The server and the apps are held to the same rows
+(`services/madad-record/tests/same_name.json`). The same flags, right and `404` as `where`.
 
 ```json
 {"me": "him", "people": [{"name": "Sara", "spoken_to_as": "her"}, {"name": "Omar", "spoken_to_as": null}]}

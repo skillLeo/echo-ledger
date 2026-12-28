@@ -71,34 +71,41 @@ it('has a row for each person of a company, and none for a product', function ()
     speakAsk(speakFile($user, ['Sara'], 'team', 'Builders'))->assertOk()->assertJsonPath('people', [['name' => 'Sara', 'spoken_to_as' => null]]);
 });
 
-it('knows the one person of a file by the name that a call had for them', function (): void {
-    $file = speakFile(User::factory()->create());
-    SpeakTo::say($file, 'James', 'him');
-    speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => 'him']]);
-    speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => 'her'])->assertOk();
-    expect($file->refresh()->spoken_to_as)->toBe(['james' => 'her']);
+/** The rows that the app is held to as well: when the name of a call is that of a person. */
+function sameNames(): array
+{
+    $rows = json_decode((string) file_get_contents(base_path('../services/madad-record/tests/same_name.json')), true, flags: JSON_THROW_ON_ERROR)['rows'];
+    expect(array_unique(array_column($rows, 'same')))->toHaveCount(2);
 
-    // Another call had another name: whose name stands in the file's own is still theirs.
-    SpeakTo::say($file, 'Omar', 'him');
-    speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => 'her']]);
-    speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => null])->assertOk();
-    expect($file->refresh()->spoken_to_as)->toBe(['james' => 'both', 'omar' => 'him']);
+    return $rows;
+}
+
+it('has a form only for the very same name, as the app does', function (): void {
+    $user = User::factory()->create();
+    foreach (sameNames() as ['person' => $person, 'call' => $call, 'same' => $same]) {
+        $row = "[{$person}] and [{$call}]";
+        // What was said on the person's page, read for a call; also of a contact beside another one.
+        $file = speakFile($user, [$person, 'Zeta'], 'client', 'Harbour Works');
+        SpeakTo::sayOf($file, $person, 'her');
+        SpeakTo::sayOf($file, 'Zeta', 'him');
+        expect(SpeakTo::of($file->refresh(), $call))->toBe($same ? 'her' : null, $row)
+            // Then the page after that call asks, and does not take what is known of somebody else.
+            ->and(SpeakTo::isAnswered($file, $call))->toBe($same, $row);
+
+        // What was said after a call, read on the page of the one person of a file.
+        $file = speakFile($user, name: $person);
+        SpeakTo::say($file, $call, 'her');
+        expect(SpeakTo::people($file->refresh()))->toBe([['name' => $person, 'spoken_to_as' => $same ? 'her' : null]], $row);
+    }
 });
 
-it('does not take another caller for the one person of a file', function (): void {
+it('does not take another caller for the one person of a file, and keeps what was said of both', function (): void {
     $file = speakFile(User::factory()->create());
     SpeakTo::say($file, 'Omar', 'him');
+    SpeakTo::say($file, 'James', 'him');
     speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => null]]);
     speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => 'her'])->assertOk()->assertJsonPath('people.0.spoken_to_as', 'her');
-    expect($file->refresh()->spoken_to_as)->toBe(['omar' => 'him', 'james · harbor foods' => 'her']);
-});
-
-it('keeps what our user says of the file itself beside the names of two calls that are not in it', function (): void {
-    $file = speakFile(User::factory()->create());
-    SpeakTo::say($file, 'Omar', 'him');
-    SpeakTo::say($file, 'Noor', 'her');
-    speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => null]]);
-    speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => 'him'])->assertOk()->assertJsonPath('people.0.spoken_to_as', 'him');
+    expect($file->refresh()->spoken_to_as)->toBe(['omar' => 'him', 'james' => 'him', 'james · harbor foods' => 'her']);
 });
 
 it('is our user\'s own: nobody else reads it or changes it, also not in the same workspace', function (): void {
