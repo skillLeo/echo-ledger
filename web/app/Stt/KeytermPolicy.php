@@ -121,16 +121,19 @@ final class KeytermPolicy
     /**
      * What an engine is sent of [$terms]: without numbers (forEngines()) while the server's switch for it is on
      * (NumberChecks), as people wrote them while it is off. The switch is asked only when there is a number to take out.
-     * A term that is only a currency never goes, whatever the switch says.
      *
      * @param  iterable<mixed>  $terms
+     * @param  bool  $noCurrencies  a term that is only a currency does not go either (ChangeSwitch::RIYALS)
      * @return list<string>
      */
-    public static function toSend(iterable $terms): array
+    public static function toSend(iterable $terms, bool $noCurrencies = false): array
     {
-        $written = self::withoutCurrencies(self::sanitize($terms));
-        // Once more after the numbers: "100 Saudi riyals" leaves "Saudi riyals".
-        $without = self::withoutCurrencies(self::forEngines($written));
+        $written = self::sanitize($terms);
+        if ($noCurrencies) {
+            // The currencies once more after the numbers: "100 Saudi riyals" leaves "Saudi riyals".
+            return self::withoutCurrencies(self::toSend(self::withoutCurrencies($written)));
+        }
+        $without = self::forEngines($written);
 
         return $without === $written || NumberChecks::on() ? $without : $written;
     }

@@ -135,6 +135,12 @@ The v2.1 flags and `call_rules` have been on for the owner's account since 25 No
 `live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
 same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
 
+One change of the texts has its own switch, in Admin › Settings › Vocabulary, not here: **Write “riyals” where an engine
+wrote “reals”**. It is off after a deploy. First **Our test account only** (`php artisan echoledger:test-account <email> --apply`
+flags it): record a short English call there that says "seven thousand five hundred riyals" and read the text. **Everyone** only
+when the owner says so. Expected and no fault: "4,000 Saudi reals" stays as it is, because a word stands in between. The way
+back is **Off**.
+
 **Before these go to Everyone:**
 
 - `ca_screen_help`: `https://<server>/privacy`, section "Screen help", says what is sent on Android ("of your whole

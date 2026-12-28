@@ -28,7 +28,7 @@ final class SettingsSearch
     /** @var array<string, array{0: string, 1: string, 2: string}> section => [group, title, keywords] */
     public const SECTIONS = [
         'language' => ['general', 'Language & time', 'default language time zone timezone english urdu hindi automatic'],
-        'vocabulary' => ['general', 'Vocabulary', 'keyterms names jargon corrections replace always write words'],
+        'vocabulary' => ['general', 'Vocabulary', 'keyterms names jargon corrections replace always write words riyals reals currency test account everyone'],
         'assist_connection' => ['general', 'Call Assistant connection', 'live assist relay vps shared hosting automatic connection transport health check address server backup model hedge first word'],
         'engine' => ['recording', 'Transcription engine', 'final transcript voice notes provider assemblyai elevenlabs azure whisper soniox accuracy'],
         'routing' => ['recording', 'Engine per language', 'language urdu arabic english auto other engine routing order fallback backup wait hours busy retry groq whisper soniox elevenlabs assemblyai gemini script show as views roman claude budget longest transcript characters edit'],

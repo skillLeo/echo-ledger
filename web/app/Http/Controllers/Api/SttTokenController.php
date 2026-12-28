@@ -254,8 +254,8 @@ final class SttTokenController extends Controller
         // its first message, for the whole stream, the recording's after the call too: it gets the project's and the
         // server's terms, as plain captions do. Read only once the captions are on
         // and within the month's limits.
-        $plain = $stt->keytermsFor($client);
-        $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $plain;
+        $plain = $stt->keytermsFor($client, workspaceId: $device->workspace_id);
+        $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client, workspaceId: $device->workspace_id) : $plain;
 
         // Each channel's grant starts one provider session: AssemblyAI refuses an account's new sessions past its limit
         // per minute (close 1008), so a start past this device's or person's share, or the account's limit, is not sent

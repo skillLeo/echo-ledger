@@ -3365,7 +3365,9 @@ run once more as Urdu. New fields:
   changed when it is about Brazil, or about Oman and Saudi Arabia or Qatar. "reels" is changed only from 1,000 on beside a
   word of a price, and in "a 60-reel repair". The words keep their times, `edited_at` stays null, and `GET /api/search` finds the
   recording by both (the highlight is on the word shown). An edit that takes the price out of the line removes its entry.
-  The console shows it under the line; an app that does not know the field shows the text as it is.
+  The console shows it under the line; an app that does not know the field shows the text as it is. Only where the change
+  is switched on (`changes.riyals`: off, our test account only, everyone; off by default, docs/ADMIN_GUIDE.md "Changes that
+  start with our test account"). While it is off no line carries `mended`, and every text is as the engine wrote it.
 - Library items: `transcript.final_error_code` (since v1.1.2; `no_audio` when nothing was heard),
   `alternate_transcript_id`, `alternate_status` and `alternate_language` (the other version: the previous
   transcript after "Re-transcribe as", or a second engine's run), and `final_progress`.

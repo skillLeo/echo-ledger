@@ -46,6 +46,7 @@ use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Services\Views\TranscriptViews;
+use App\Services\Workspaces\ChangeSwitch;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\TestWorkspaces;
@@ -222,6 +223,7 @@ class Settings extends Page
             'assemblyai_streaming_starts_per_minute' => StreamingStarts::limitFrom($all[StreamingStarts::SETTING] ?? null),
             'groq_plan' => isset(GroqPacer::PLANS[$all['groq.plan'] ?? '']) ? $all['groq.plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini_model' => GeminiDriver::modelOr($all['gemini.model'] ?? null),
+            ...collect(ChangeSwitch::CHANGES)->mapWithKeys(fn (array $row, string $change): array => [ChangeSwitch::field($change) => ChangeSwitch::choice($all[$change] ?? null)])->all(),
             'elevenlabs_hears' => app(SettingsRepository::class)->mayHear(SttProviderKey::ElevenLabs),
             'elevenlabs_base_url' => $all['elevenlabs.base_url'],
             'elevenlabs_model_id' => $all['elevenlabs.model_id'],
@@ -372,6 +374,7 @@ class Settings extends Page
                                 ])
                                 ->columns(4)->defaultItems(0)->maxItems(TextReplacements::MAX_RULES)->addActionLabel('Add a correction')
                                 ->helperText('Applied to every new final transcript; the original stays in the transcript history and can be restored.'),
+                            ...self::changeFields(),
                         ]),
                     $this->section('assist_connection')
                         ->description('How the apps reach Call Assistant during a call. A dedicated relay runs on a VPS (its secret and certificate pins are on API Credentials). Shared hosting (emergency only) needs nothing more. Each session keeps the connection it started with.')
@@ -969,6 +972,15 @@ class Settings extends Page
     /** Engines per language in the form: room for every cloud engine (five since Gemini, v1.5). */
     private const ROUTE_SLOTS = 5;
 
+    /** @return list<Select> one row for each change that starts with our test account (ChangeSwitch) */
+    private static function changeFields(): array
+    {
+        return array_map(fn (string $change, array $row): Select => Select::make(ChangeSwitch::field($change))->label($row[0])->options(ChangeSwitch::CHOICES)
+            ->selectablePlaceholder(false)->required()
+            ->helperText(fn (): string => $row[1].(TestWorkspaces::ids() === [] ? ' No account is marked as a test account yet.' : '')),
+            array_keys(ChangeSwitch::CHANGES), ChangeSwitch::CHANGES);
+    }
+
     /** @return list<Select> the engines of each language, in order */
     private static function routingFields(): array
     {
@@ -1363,6 +1375,7 @@ class Settings extends Page
             StreamingStarts::SETTING => (int) ($state['assemblyai_streaming_starts_per_minute'] ?? StreamingStarts::ACCOUNT_DEFAULT),
             'groq.plan' => isset(GroqPacer::PLANS[$state['groq_plan'] ?? '']) ? $state['groq_plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini.model' => GeminiDriver::modelOr($state['gemini_model'] ?? null),
+            ...collect(ChangeSwitch::CHANGES)->map(fn (array $row, string $change): string => ChangeSwitch::choice($state[ChangeSwitch::field($change)] ?? $before[$change] ?? null))->all(),
             SettingsRepository::ELEVENLABS_HEARS => (bool) ($state['elevenlabs_hears'] ?? false),
             'elevenlabs.base_url' => rtrim((string) $state['elevenlabs_base_url'], '/'),
             'elevenlabs.model_id' => $state['elevenlabs_model_id'],

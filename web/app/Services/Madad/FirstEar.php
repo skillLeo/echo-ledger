@@ -131,7 +131,7 @@ final class FirstEar
         }
         // The names of this project, the likeliest first; then the words today's captions know, and the vocabulary of everybody.
         $names = $file === null ? [] : LikelyNames::all($file);
-        $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true));
+        $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true, workspaceId: $workspaceId));
         $places = array_flip($this->takeRoom($device, $call->id, $sides, $longest));
         $held = $this->atTheEngine($places, $call->id, count($sides));
         try {

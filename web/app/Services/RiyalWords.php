@@ -8,6 +8,7 @@ use App\Enums\TranscriptKind;
 use App\Models\Client;
 use App\Models\Transcript;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Workspaces\ChangeSwitch;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
 
@@ -86,7 +87,8 @@ final class RiyalWords
 
     /**
      * Mends [$transcript], not saved yet, when it is a finished English one. Live captions stay as they were shown; a
-     * comparison run keeps the words of its engine until it becomes the transcript (EngineComparison).
+     * comparison run keeps the words of its engine until it becomes the transcript (EngineComparison). Only where the change is
+     * switched on (ChangeSwitch).
      */
     public static function mend(Transcript $transcript): bool
     {
@@ -97,6 +99,9 @@ final class RiyalWords
             return false;
         }
         $session = $transcript->captureSession;
+        if (! ChangeSwitch::on(ChangeSwitch::RIYALS, $session->workspace_id)) {
+            return false;
+        }
         $client = $session->client;
         $rules = [...TextReplacements::rules($client?->replacements), ...app(SettingsRepository::class)->globalReplacements()];
         [$mended, $count] = self::inLines($segments, trim($session->title."\n".($client === null ? '' : self::project($client))), implode("\n", array_column($rules, 'from')));

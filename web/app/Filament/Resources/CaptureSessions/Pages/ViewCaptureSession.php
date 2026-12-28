@@ -66,6 +66,7 @@ use App\Services\TranscribeLater;
 use App\Services\TranscriptDiff;
 use App\Services\TranscriptEditor;
 use App\Services\Views\TranscriptViews;
+use App\Services\Workspaces\ChangeSwitch;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
@@ -320,7 +321,8 @@ class ViewCaptureSession extends ViewRecord
 
         // Otherwise, as the apps: the new names and numbers the edit brought in, offered for the vocabulary it can go to.
         $vocab = ConsoleV2::library() && $learn === [] && $this->vocabularyTarget() !== false
-            ? TranscriptEditor::newTerms($before[$index], TranscriptEditor::cleanText($text), PlaceNames::isNew()) : [];
+            ? TranscriptEditor::newTerms($before[$index], TranscriptEditor::cleanText($text), PlaceNames::isNew(),
+                ChangeSwitch::on(ChangeSwitch::RIYALS, $this->session()->workspace_id)) : [];
 
         return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['learn' => $learn, 'vocab' => $vocab,
             'vocab_project' => $vocab !== [] && $this->vocabularyTarget() instanceof Client ? $this->vocabularyTarget()->name : null];

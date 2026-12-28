@@ -242,6 +242,19 @@ Server usage. What guards the bill, the disk or your work still counts everybody
 use, the live sessions given and refused on Settings (its rows know no person), the disk, and requests, feedback and reports
 that wait for an answer.
 
+**Changes that start with our test account.** A change of what people read has one row under Admin panel → Settings →
+General → Vocabulary with three values: **Off** (as it starts), **Our test account only** (the workspaces flagged above) and
+**Everyone**. A settings file never carries it. Turned off again, new texts are as before; a text that was changed meanwhile
+stays as it is, with what the engine wrote beside it. The first one is **Write “riyals” where an engine wrote “reals”**:
+
+- In a new finished English transcript "7,500 reals" becomes "7,500 riyals", only right after a number. The recording's page
+  shows what the engine wrote, and a search finds both. "Reels" become riyals only from 1,000 on beside a word of a price, and
+  in "a 60-reel repair"; else they are films.
+- A call about Oman gets "rials". A call about Brazil, or about Oman and Saudi Arabia or Qatar, stays as it is.
+- "4,000 Saudi reals" stays as it is, because a word stands between the number and the currency.
+- Keyterms that are only a currency ("riyals", "SAR") are then not given to an engine, which would write them where rupees
+  were said.
+
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself

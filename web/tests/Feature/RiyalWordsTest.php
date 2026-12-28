@@ -18,6 +18,7 @@ use App\Services\ShortNoteCheck;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptStore;
 use App\Services\Views\TranscriptViews;
+use App\Services\Workspaces\ChangeSwitch;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use App\Stt\Data\Word;
@@ -29,6 +30,9 @@ use Tests\Feature\Admin\Support\AdminTestHelpers;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 uses(InteractsWithDeviceApi::class, AdminTestHelpers::class);
+
+// Off until somebody turns it on: what each of its three values does stands in Admin/ChangeSwitchTest.
+beforeEach(fn () => app(SettingsRepository::class)->set(ChangeSwitch::RIYALS, ChangeSwitch::EVERYONE));
 
 /*
 | An engine writes "reals" where a caller says "riyals". In a finished English text the word directly behind a number becomes
@@ -284,7 +288,7 @@ it('sends no word to an engine that is only a currency', function (string $term)
     $client = Client::factory()->create();
     $client->keyterms()->createMany([['term' => $term], ['term' => 'Farah Khan']]);
 
-    expect(KeytermPolicy::toSend([$term, 'Farah Khan']))->toBe(['Farah Khan'])
+    expect(KeytermPolicy::toSend([$term, 'Farah Khan'], noCurrencies: true))->toBe(['Farah Khan'])
         ->and(app(SttManager::class)->keytermsFor($client))->toBe(['Farah Khan'])
         ->and(app(SttManager::class)->keytermsFor($client, neverNumbers: true))->toBe(['Farah Khan'])
         ->and($client->keytermList())->toBe([$term, 'Farah Khan']);
@@ -295,12 +299,12 @@ it('sends no currency that is left when a number was taken out', function (strin
     $client = Client::factory()->create();
     $client->keyterms()->create(['term' => $term]);
 
-    expect(KeytermPolicy::toSend([$term]))->toBe([])->and(app(SttManager::class)->keytermsFor($client))->toBe([])
+    expect(KeytermPolicy::toSend([$term], noCurrencies: true))->toBe([])->and(app(SttManager::class)->keytermsFor($client))->toBe([])
         ->and(app(SttManager::class)->keytermsFor($client, neverNumbers: true))->toBe([]);
 })->with(['100 Saudi riyals', '500 riyals', 'five thousand Omani rials']);
 
 it('still sends names and words that only look like a currency', function (string $term): void {
-    expect(KeytermPolicy::toSend([$term]))->toBe([$term]);
+    expect(KeytermPolicy::toSend([$term], noCurrencies: true))->toBe([$term]);
 })->with(['Dinar Trading', 'Saudi', 'Omani', 'CAD', 'QR', 'BD', 'Pound', 'US', 'May', 'Dirham Bank', 'فرح خان', 'Reels']);
 
 it('says under a currency that it is not used for listening', function (): void {
