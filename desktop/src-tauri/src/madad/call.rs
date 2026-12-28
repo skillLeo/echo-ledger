@@ -84,12 +84,23 @@ impl Picked {
     }
 }
 
+/// The languages that stand in a ticket: what our user speaks and what they speak. `None`: nobody has said it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Spoken {
+    pub me: Option<String>,
+    pub them: Option<String>,
+}
+
 /// What a call needs of the app around it. Nothing here may take long, only the ticket may.
 pub trait Here: Send + Sync {
     /// The call that is recorded now (its client_ref).
     fn recording(&self) -> Option<Arc<str>>;
     /// The server's own id of `recording`, once its captions have opened it there.
     fn session(&self, recording: &str) -> Option<String>;
+    /// The languages that a ticket for `recording` would name now. `None`: it is not the call that is recorded.
+    fn spoken(&self, _recording: &str) -> Option<Spoken> {
+        None
+    }
     /// Asks the server for the relay's ticket for its recording `session`, with the file of `person`. A person the server
     /// does not know (any more) means a ticket without a file, not a no.
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
@@ -205,6 +216,10 @@ impl Calls {
             run.way.mute(of(side), muted);
         }
         true
+    }
+
+    /// The languages of the call that runs may be known better than before, and its state shows nothing new.
+    pub fn languages_known(&self) {
     }
 
     /// The names of the call that runs, the likeliest first.
