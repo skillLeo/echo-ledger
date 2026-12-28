@@ -135,7 +135,7 @@ impl Reader<'_> {
     /// and it always asks: engines and people mean "each one, and the twenty" by the same words. Not الساعة الواحدة والعشرين دقيقة, twenty past one.
     pub(super) fn the_one_and(&self, n: usize) -> Option<(usize, f64)> {
         let list = &self.b.words;
-        if self.lang != "ar" || self.toks.get(n)?.latin || n > 0 && self.word(n - 1).contains("ساع") {
+        if self.lang != "ar" || self.toks.get(n)?.latin {
             return None;
         }
         let the = |front: &str| front.ends_with("ال") || front.ends_with("لل");
@@ -151,6 +151,11 @@ impl Reader<'_> {
         let near = self.near(at + 1);
         let coin = |k: usize| self.b.currency.at(&self.toks, k, false).is_some() || self.b.percent.at(&self.toks, k, false).is_some();
         let (sized, paid) = (near && self.is_size(at + 1), near && coin(at + 1));
+        // the hour, and not المساعد الواحد والعشرين ألف or سعر الساعة الواحد والعشرين ريال
+        let hour = n > 0 && arabic_prefixes(self.word(n - 1)).iter().map(|(_, w)| w.as_str()).chain([self.word(n - 1)]).any(|w| w == "ساعه");
+        if hour && !(sized || paid) {
+            return None;
+        }
         // الحادي والعشرين alone is the twenty first, which has its own way
         let length = || near && self.b.duration.at(&self.toks, at + 1, false).is_some_and(|(unit, _)| unit.name() != "month");
         if one == FIRST_OF_TENS[0] && ten < 40.0 && !(sized || paid || length()) {
@@ -159,10 +164,10 @@ impl Reader<'_> {
         if joined.ends_with("ال") {
             return Some((at, ten));
         }
-        // الواحد وعشرين ألف, without its second "the": not للشخص الواحد وعشرين ريال للطفل, and not behind a price: خمسين ريال، الواحد وعشرين ريال
+        // الواحد وعشرين ألف, without its second "the". Before a coin alone not للشخص الواحد وعشرين ريال للطفل, and not behind a price: خمسين ريال، الواحد وعشرين ريال
         let of_thing = n > 0 && self.near(n) && (self.word(n - 1) == "كل" || arabic_prefixes(self.word(n - 1)).iter().any(|(p, _)| the(p)));
         let priced = || front.ends_with("ال") && (n.saturating_sub(6)..n).any(|k| coin(k) || first_is_digit(self.word(k)));
-        (!of_thing && (sized || paid && !priced())).then_some((at, ten))
+        (sized || paid && !of_thing && !priced()).then_some((at, ten))
     }
 
     /// في اليوم الخامس والعشرين, باليوم الواحد والعشرين, في اليوم 25: a day of the month or of the work, and never "per day". Nobody says which one it
@@ -175,8 +180,8 @@ impl Reader<'_> {
             "باليوم" | "لليوم" => i + 1,
             _ => return None,
         };
-        // في اليوم الـ25, في اليوم رقم 25
-        let at = behind + usize::from(matches!(self.word(behind), "ال" | "رقم") && first_is_digit(self.word(behind + 1)));
+        // في اليوم الـ25, في اليوم رقم 25, في اليوم الموافق 25
+        let at = behind + usize::from(matches!(self.word(behind), "رقم" | "الموافق") || self.word(behind) == "ال" && first_is_digit(self.word(behind + 1)));
         if self.lang != "ar" || !(behind..=at).all(|k| self.near(k)) {
             return None;
         }
@@ -187,7 +192,13 @@ impl Reader<'_> {
             f.odd = true;
             Some((Some(f), next))
         };
+        // في اليوم تاريخ 21, في اليوم الموافق بتاريخ 21/3
+        let named = self.word(at).strip_prefix('ب').unwrap_or(self.word(at));
+        if (price || lead == "في") && self.b.date_word.contains(named) && self.near(at + 1) && (self.number(at + 1).is_some() || self.ordinal(at + 1).is_some() || self.digit_date(at + 1).is_some()) {
+            return Some((None, at));
+        }
         let counted = |k: usize| self.near(k) && (self.unit_at(k) || self.is_size(k));
+        let mut apart = false;
         let month = |k: usize| self.month_behind(k).is_some() || self.b.date_word.contains(self.word(k)) || self.b.of_month.at(&self.toks, k, false).is_some();
         let (day, after) = if let Some((ten, v)) = self.the_one_and(at) {
             if v > 30.0 || !month(ten + 1) && counted(ten + 1) {
@@ -195,7 +206,21 @@ impl Reader<'_> {
             }
             (v + 1.0, ten + 1)
         } else if self.word(at).strip_prefix("ال").is_some_and(|w| self.b.words.ordinal.contains_key(w)) {
-            let (v, after) = self.ordinal(at)?;
+            let (mut v, mut after) = self.ordinal(at)?;
+            // الخامس و العشرين, its "and" for itself
+            let ten = |k: usize| self.b.words.value.get(self.word(k).strip_prefix("ال").unwrap_or(self.word(k))).copied().filter(|t| self.near(k) && (20.0..=90.0).contains(t));
+            if self.near(after) && self.word(after) == "و"
+                && let Some(ten) = ten(after + 1).filter(|_| v < 10.0)
+            {
+                if ten >= 40.0 {
+                    return if price { per(after + 2) } else { None };
+                }
+                (v, after) = (v + ten, after + 2);
+                if let Some((month, next)) = self.month_behind(after).filter(|_| v <= 31.0) {
+                    return Some(never_clear(self.with_year(v, &month, next), true));
+                }
+                apart = true;
+            }
             if self.near(after) && self.look(after).is_some_and(|k| k.and && k.kind == K::Value && k.v >= 40.0) {
                 return if price { per(after + 1) } else { None }; // الخامس والأربعين
             }
@@ -206,8 +231,20 @@ impl Reader<'_> {
                 return None;
             }
             (v, after)
+        } else if self.digit_date(at).is_some() {
+            // في اليوم 25/3
+            return if price || lead == "في" {
+                Some((None, at))
+            } else if lead == "باليوم" {
+                per(behind)
+            } else {
+                None
+            };
         } else {
             let n = self.number(at).filter(|n| is_int(n.value) && (1.0..=31.0).contains(&n.value) && self.look(at).is_none_or(|k| !k.and))?;
+            if n.next == at + 1 && self.b.weekday.at(&self.toks, at, false).is_some() {
+                return None; // في اليوم الاثنين: Monday
+            }
             let ranged = self.near(n.next) && (self.b.range_words.contains(self.word(n.next)) || self.b.one_breath.or.contains(self.word(n.next)));
             let more = self.near(n.next) && self.number(n.next).is_some_and(|m| m.value < 100.0);
             if month(n.next) && (price || lead == "في") {
@@ -224,7 +261,7 @@ impl Reader<'_> {
             }
             (n.value, n.next)
         };
-        if month(after) {
+        if month(after) && !apart {
             return Some((None, at)); // the day is read with its month
         }
         let mut f = Fact::new("date", num_str(day), None);

@@ -2392,6 +2392,9 @@ final class Reader
             return [new Fact('time', $named[0][1], $named[0][0]), $i + $named[1]];
         }
         $said = $this->at('clock_before', $i)[1] ?? 0;
+        if ($said > 0 && $this->theOneAnd($i + $said) !== null) {
+            return null; // سعر الساعة الواحدة والعشرين ألف
+        }
         // المرحلة الثانية مساء: the second phase
         $noun = $said === 0 && $i > 0 && $this->joined($i) && preg_match('/^ال.*ه$/us', $this->word($i - 1)) === 1;
         $hour = $noun ? null : $this->at('clock_hours', $i + $said, true);

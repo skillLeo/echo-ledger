@@ -3205,6 +3205,9 @@ impl<'a> Reader<'a> {
             return Some((Some(Fact::new("time", minutes, Some(&half))), i + n)); // midnight, noon
         }
         let said = self.b.clock_before.at(t, i, false).map_or(0, |(_, n)| n);
+        if said > 0 && self.the_one_and(i + said).is_some() {
+            return None; // سعر الساعة الواحدة والعشرين ألف
+        }
         // المرحلة الثانية مساء: the second phase
         let after_noun = said == 0 && i > 0 && strip(&t[i].gap).is_empty() && self.word(i - 1).starts_with("ال") && self.word(i - 1).ends_with('ه');
         if let Some((hit, n)) = self.b.clock_hours.at(t, i + said, false).or_else(|| self.b.clock_hours.at(t, i + said, true))

@@ -66,7 +66,7 @@ trait OneBreath
     private function theOneAnd(int $n): ?array
     {
         $words = $this->b->words;
-        if ($this->lang !== 'ar' || ! isset($this->toks[$n]) || $this->toks[$n]->latin || str_contains($this->word($n - 1), 'ساع')) {
+        if ($this->lang !== 'ar' || ! isset($this->toks[$n]) || $this->toks[$n]->latin) {
             return null;
         }
         $the = static fn (string $front): bool => str_ends_with($front, 'ال') || str_ends_with($front, 'لل');
@@ -90,6 +90,10 @@ trait OneBreath
         }
         $near = $this->joined($at + 1);
         [$sized, $paid] = [$near && $this->isSize($at + 1), $near && $this->isAny(['currency', 'percent'], $at + 1)];
+        // the hour, and not المساعد الواحد والعشرين ألف or سعر الساعة الواحد والعشرين ريال
+        if (! $sized && ! $paid && in_array('ساعه', [$this->word($n - 1), ...array_column(Text::arabicPrefixes($this->word($n - 1)), 1)], true)) {
+            return null;
+        }
         // الحادي والعشرين alone is the twenty first, which has its own way
         $length = $near ? $this->at('duration', $at + 1)[0] ?? 'month' : 'month';
         if ($one === self::FIRST_OF_TENS[0] && $ten < 40 && ! $sized && ! $paid && $length === 'month') {
@@ -98,14 +102,17 @@ trait OneBreath
         if (str_ends_with($joined, 'ال')) {
             return [$at, $ten];
         }
-        // الواحد وعشرين ألف, without its second "the": not للشخص الواحد وعشرين ريال للطفل, and not behind a price: خمسين ريال، الواحد وعشرين ريال
+        if ($sized) {
+            return [$at, $ten];
+        }
+        // الواحد وعشرين ألف, without its second "the". Before a coin alone not للشخص الواحد وعشرين ريال للطفل, and not behind a price: خمسين ريال، الواحد وعشرين ريال
         if ($this->joined($n) && $n > 0 && ($this->word($n - 1) === 'كل' || array_any(Text::arabicPrefixes($this->word($n - 1)), static fn (array $form): bool => $the($form[0])))) {
             return null;
         }
         $priced = fn (): bool => str_ends_with($front, 'ال') && $n > 0
             && array_any(range(max($n - 6, 0), $n - 1), fn (int $k): bool => $this->isAny(['currency', 'percent'], $k) || Text::startsWithDigit($this->word($k)));
 
-        return $sized || ($paid && ! $priced()) ? [$at, $ten] : null;
+        return $paid && ! $priced() ? [$at, $ten] : null;
     }
 
     /**
@@ -125,16 +132,22 @@ trait OneBreath
         if ($this->lang !== 'ar' || $behind === null) {
             return null;
         }
-        // في اليوم الـ25, في اليوم رقم 25
-        $at = $behind + (in_array($this->word($behind), ['ال', 'رقم'], true) && Text::startsWithDigit($this->word($behind + 1)) ? 1 : 0);
+        // في اليوم الـ25, في اليوم رقم 25, في اليوم الموافق 25
+        $at = $behind + (in_array($this->word($behind), ['رقم', 'الموافق'], true) || ($this->word($behind) === 'ال' && Text::startsWithDigit($this->word($behind + 1))) ? 1 : 0);
         if (! $this->joined($behind) || ! $this->joined($at)) {
             return null;
         }
         $price = $i > 0 && $this->joined($i) && $last !== null && in_array($last->kind, self::PRICES, true) && $this->tokenAt($last->end - 1) === $i - 1;
         $priced = $price || $this->whole()['priced'];
         $per = static fn (int $next): array => [new Fact('per', 'day', odd: true), $next];
+        // في اليوم تاريخ 21, في اليوم الموافق بتاريخ 21/3
+        if (($price || $lead === 'في') && $this->b->has('date_word', preg_replace('/^ب/u', '', $this->word($at))) && $this->joined($at + 1)
+            && ($this->number($at + 1) ?? $this->ordinal($at + 1) ?? $this->digitDate($at + 1)) !== null) {
+            return [null, $at];
+        }
         $counted = fn (int $k): bool => $this->joined($k) && ($this->unitAt($k) || $this->isSize($k));
         $month = fn (int $k): bool => $this->monthBehind($k) !== null || $this->b->has('date_word', $this->word($k)) || $this->at('of_month', $k) !== null;
+        $apart = false;
         $one = $this->theOneAnd($at);
         if ($one !== null) {
             [$day, $after] = [$one[1] + 1, $one[0] + 1];
@@ -143,6 +156,22 @@ trait OneBreath
             }
         } elseif (str_starts_with($this->word($at), 'ال') && isset($this->b->words->ordinal[substr($this->word($at), strlen('ال'))])) {
             [$day, $after] = $this->ordinal($at) ?? [0, $at];
+            // الخامس و العشرين, its "and" for itself
+            $ten = $day < 10 && $this->joined($after) && $this->word($after) === 'و' && $this->joined($after + 1)
+                ? $this->b->words->value[preg_replace('/^ال/u', '', $this->word($after + 1))] ?? 0 : 0;
+            if ($ten >= 40 && $ten <= 90) {
+                return $price ? $per($after + 2) : null;
+            }
+            if ($ten >= 20 && $ten <= 90) {
+                [$day, $after, $apart] = [$day + $ten, $after + 2, true];
+                $named = $day <= 31 ? $this->monthBehind($after) : null;
+                if ($named !== null) {
+                    $date = $this->withYear($day, ...$named);
+                    $date[0]->odd = true;
+
+                    return $date;
+                }
+            }
             $next = $this->joined($after) ? $this->look($after) : null;
             if ($next !== null && $next[2] && $next[0] === 'value' && $next[1] >= 40) {
                 return $price ? $per($after + 1) : null; // الخامس والأربعين
@@ -153,9 +182,12 @@ trait OneBreath
             if (! $priced && ! $month($after)) {
                 return null;
             }
+        } elseif ($this->digitDate($at) !== null) {
+            // في اليوم 25/3
+            return $price || $lead === 'في' ? [null, $at] : ($lead === 'باليوم' ? $per($behind) : null);
         } else {
             $n = $this->number($at);
-            if ($n === null || ! self::isDay($n['value']) || ($this->look($at)[2] ?? false)) {
+            if ($n === null || ($n['next'] === $at + 1 && $this->at('weekday', $at) !== null) || ! self::isDay($n['value']) || ($this->look($at)[2] ?? false)) {
                 return null;
             }
             [$day, $after] = [$n['value'], $n['next']];
@@ -176,7 +208,7 @@ trait OneBreath
             }
         }
 
-        return $month($after) ? [null, $at] : [new Fact('date', Text::str($day), odd: true), $after]; // with its month the day is read behind this
+        return $month($after) && ! $apart ? [null, $at] : [new Fact('date', Text::str($day), odd: true), $after]; // with its month the day is read behind this
     }
 
     /** Nothing stands at word [$n], or a comma or a stop before it. What was said before is closed there. */

@@ -184,7 +184,10 @@ final class Belongs
                 continue;
             }
             // «في الأسبوع الخامس» is one week, not each week: what else it says of the price nobody can tell.
-            if ($lang === 'ar' && preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1) {
+            // «في اليوم 25/3», «في اليوم الموافق 25 مارس»: that day too.
+            $isDate = $per[2] === 'day' && array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'date' && $fact->start >= $per[1]
+                && preg_match('/^\s*(?:(?:الموافق|رقم|ب?تاريخ)\s+)*$/u', mb_substr($line->text, $per[1], $fact->start - $per[1], 'UTF-8')) === 1);
+            if ($lang === 'ar' && ($isDate || preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1)) {
                 $per[2] = null;
             }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {

@@ -2249,5 +2249,15 @@
 {"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["me: أدفع الواحد والعشرين ألف ريال"], "c": [["L1", "الواحد والعشرين ألف ريال", "price"]], "x": "-"},
 {"w": "a yes behind such a day is not sure to be for the price", "l": "ar", "t": ["them: ممكن تسويها بخمسة آلاف ريال؟ في اليوم الواحد والعشرين.", "me: تمام."], "c": [["L1", "بخمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "-"},
 {"w": "a yes behind such a day is not sure to be for the price", "l": "ar", "t": ["them: ممكن تسويها بخمسة آلاف ريال؟ الواحد والعشرين.", "me: تمام."], "c": [["L1", "بخمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "-"},
-{"w": "a yes behind such a day is not sure to be for the price", "l": "ar", "t": ["them: ممكن تسويها بخمسة آلاف ريال؟ في اليوم 25.", "me: تمام."], "c": [["L1", "بخمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "-"}
+{"w": "a yes behind such a day is not sure to be for the price", "l": "ar", "t": ["them: ممكن تسويها بخمسة آلاف ريال؟ في اليوم 25.", "me: تمام."], "c": [["L1", "بخمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم 25/3"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم 25 مارس"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: في اليوم 25/3 ندفع خمسة آلاف ريال"], "c": [["L1", "خمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم رقم خمسة وعشرين"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم الخامس و العشرين"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم الخامس و العشرين من مارس"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["me: ندفع للمساعد الواحد والعشرين ألف ريال"], "c": [["L1", "الواحد والعشرين ألف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم الموافق 25/3"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم الموافق 21"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"},
+{"w": "a day of the month beside a price is no price a day and no price for each one", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال في اليوم تاريخ 21"], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "-"}
 ]
