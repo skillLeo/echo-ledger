@@ -4,6 +4,8 @@
 //! Closing the window never touches the recording. Nothing in this folder can stop, pause or start one; only the Stop
 //! button's own command does.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 /// The recording, as `recording:state` tells it every second.
@@ -28,7 +30,13 @@ pub enum Why {
     /// and the captions have their own window, as without this one.
     #[serde(rename = "closed")]
     NotWanted,
+    /// The window is asked for and has no page: it is on its way ([`Call::bar_now`]). Never in [`Shows`].
+    Away,
 }
+
+/// A window that has had no page for this long has the small bar in its place. A page that is lost on a computer with time to
+/// spare is back before, and a bar that comes and goes is worse than none.
+pub const AWAY_AFTER: Duration = Duration::from_secs(3);
 
 /// What is on the screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,6 +118,14 @@ impl Call {
             Shows::Bar(why) => Some(BarNews { paused: self.recording == Recording::Paused, why }),
             Shows::Nothing | Shows::Window => None,
         }
+    }
+
+    /// The small bar as it is to be now (pure): [`Self::bar`], and during a call also in the place of a window that is to show
+    /// and has no page. `drawn`: it has one. `stood`: the bar stood there until now, and stays until the window is there; else it
+    /// comes once the window has been `away` for [`AWAY_AFTER`].
+    pub fn bar_now(self, drawn: bool, stood: bool, away: Duration) -> Option<BarNews> {
+        let in_its_place = self.recording != Recording::Off && self.shows == Shows::Window && !drawn && (stood || away >= AWAY_AFTER);
+        self.bar().or_else(|| in_its_place.then_some(BarNews { paused: self.recording == Recording::Paused, why: Why::Away }))
     }
 }
 
@@ -193,6 +209,34 @@ mod tests {
         assert_eq!(closed.bar(), Some(BarNews { paused: false, why: Why::Closed }));
         assert_eq!(play(&[START, Event::Close, Event::Open]).shows, Shows::Window);
         assert_eq!(play(&[START, Event::Close, Event::Open]).bar(), None);
+    }
+
+    #[test]
+    fn a_window_without_its_page_has_the_bar_in_its_place_until_it_is_there() {
+        let long = Duration::from_secs(3 * 3600);
+        let away = |paused| Some(BarNews { paused, why: Why::Away });
+        let open = play(&[START]);
+        // It comes only once the window has been away for a while: a page that is back at once shows no bar.
+        assert_eq!([0, 2_999, 3_000, 60_000].map(|ms| open.bar_now(false, false, Duration::from_millis(ms))), [None, None, away(false), away(false)]);
+        assert_eq!(open.after(PAUSE).bar_now(false, false, long), away(true), "paused goes first");
+        // The window is there: no bar, whatever was before.
+        assert_eq!(open.bar_now(true, true, long), None);
+        // "Open again" on a window that has to load its page: the bar stays, or there would be nothing at all.
+        let opened = play(&[START, Event::Failed, Event::Open]);
+        assert_eq!(opened.bar_now(false, true, Duration::ZERO), away(false));
+        assert_eq!(opened.bar_now(true, true, Duration::ZERO), None);
+        // The bar for a window that is closed or given up says what it always said.
+        for ended in [Event::Close, Event::Failed] {
+            let call = play(&[START, ended]);
+            for (drawn, stood) in [(true, true), (false, true), (true, false), (false, false)] {
+                assert_eq!(call.bar_now(drawn, stood, long), call.bar(), "{ended:?}");
+            }
+        }
+        // Nothing is recorded: no bar says that a recording goes on.
+        assert_eq!(play(&[Event::Open]).bar_now(false, true, long), None);
+        assert_eq!(play(&[START, END]).bar_now(false, true, long), None);
+        assert_eq!(Call::default().bar_now(false, true, long), None);
+        assert_eq!(serde_json::to_value(away(false)).unwrap(), serde_json::json!({ "paused": false, "why": "away" }));
     }
 
     #[test]

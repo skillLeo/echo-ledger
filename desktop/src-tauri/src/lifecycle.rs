@@ -606,6 +606,8 @@ fn spawn_build(app: &AppHandle, label: &'static str) {
     // a cold WebView2), and builds on the workers (6 at start in the smoke test, on 4 workers) left the async runtime
     // nothing to run anything else with until the main thread was done (the Server 2022 stall, run 44059717761).
     tauri::async_runtime::spawn_blocking(move || {
+        // After the browser process under every window ended.
+        crate::page_life::until_calm();
         let built = if label == MAIN {
             build_main(&app)
         } else {
