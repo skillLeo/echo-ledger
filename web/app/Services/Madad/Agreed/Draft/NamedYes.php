@@ -23,9 +23,9 @@ final class NamedYes
     /** A bare "okay" counts for what was said not longer ago than this many lines. */
     private const FAR = 12;
 
-    public static function canBe(string $text): bool
+    public static function canBe(string $text, string $lang): bool
     {
-        return array_any(preg_split('/(?<=[.!?؟۔\n])\s+/u', trim($text)) ?: [], static fn (string $sentence): bool => preg_match('/[?؟]\s*$/u', $sentence) !== 1);
+        return self::saysYes($text, $lang) || array_any(preg_split('/(?<=[.!?؟۔\n])\s+/u', trim($text)) ?: [], static fn (string $sentence): bool => preg_match('/[?؟]\s*$/u', $sentence) !== 1);
     }
 
     /**
@@ -48,9 +48,7 @@ final class NamedYes
             return false;
         }
         $lang = Said::language($is['text'], $is['lang']);
-        // "Okay. And who opens the door?" is a yes with a question behind it.
-        $saysYes = static fn (string $part): bool => KeyFacts::answer($part, $lang) === 'yes';
-        if ($far <= self::FAR && ($saysYes($is['text']) || array_any(Sentences::parts($is['text']), static fn (array $part): bool => $saysYes(mb_substr($is['text'], $part[0], $part[1] - $part[0]))))) {
+        if ($far <= self::FAR && self::saysYes($is['text'], $lang)) {
             return true;
         }
         // The line of the offer holds its own value: that is no yes.
@@ -58,5 +56,13 @@ final class NamedYes
         $again = KeyFacts::read($is['text'], $lang);
 
         return array_any($offered, static fn (Fact $fact): bool => array_any($again, static fn (Fact $other): bool => KeyFacts::same($fact, $other)));
+    }
+
+    /** A yes that we know, also in one part of the line: "Okay, and who opens the door?" is a yes with a question behind it. */
+    private static function saysYes(string $text, string $lang): bool
+    {
+        $isYes = static fn (string $part): bool => KeyFacts::answer($part, $lang) === 'yes';
+
+        return $isYes($text) || array_any(Sentences::parts($text), static fn (array $part): bool => $isYes(mb_substr($text, $part[0], $part[1] - $part[0])));
     }
 }

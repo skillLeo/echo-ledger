@@ -223,7 +223,9 @@ final class PageLines
      */
     private static function isYes(array $line, string $yes, array $call): bool
     {
-        return ! isset($call['lines'][$yes]) || NamedYes::canBe($call['lines'][$yes]['text'])
+        $is = $call['lines'][$yes] ?? null;
+
+        return $is === null || NamedYes::canBe($is['text'], Said::language($is['text'], $is['lang']))
             || array_any([$line['value'], ...$line['options']], static fn (array $value): bool => isset($value['money']) || isset($value['percent']));
     }
 
