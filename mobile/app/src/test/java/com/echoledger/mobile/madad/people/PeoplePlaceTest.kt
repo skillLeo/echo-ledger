@@ -313,8 +313,10 @@ class PeoplePlaceTest : ScreenTest() {
         tap(row("Is James a man or a woman?"))
         wait("Arabic and Urdu have different words for each.")
         tap(button("Woman"))
-        pumpUntil("it is saved") { people.forms == mapOf("James" to "her") }
+        pumpUntil("it is saved") { people.forms == mapOf("James" to "her") && toasts.current?.message == "Saved" }
         wait("Woman")
+        // One toast at a time: the next one waits until this one is gone.
+        toasts.current?.dismiss()
         people.refuses = IOException("no line")
         tap(row("Is James a man or a woman?"))
         tap(button("Not said"))

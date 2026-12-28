@@ -410,6 +410,8 @@ class CheckedCallTest {
         assertEquals(listOf(sara), told.toList())
         // The record breaks: the new one knows it without asking again.
         play.ears.single().heard.words(1, "break")
+        // It is told after it has begun, so behind what was waiting already.
+        until("the new record knows it") { told.size == 2 }
         play.settle()
         assertEquals(listOf(sara, sara), told.toList())
         assertEquals(2, play.spokenTo.size)
