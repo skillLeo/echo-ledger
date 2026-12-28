@@ -1417,15 +1417,17 @@ impl<'a> Reader<'a> {
             first_is_digit(w) || is_a_number(w) || l.hundreds.contains_key(w) || l.dual.contains_key(w)
         };
         let Some(p) = i.checked_sub(1) else { return false };
+        // والعشرين, "and THE twenty", is the end of "the 21st": only a plain وعشرين can be another number
+        let is_plain = !self.word(i + 1).starts_with("وال");
         // "fifty riyals, each, and twenty riyals the delivery"
         if !strip(&self.toks[i].gap).is_empty() {
-            return price_ends(i) && coin(i + 2);
+            return is_plain && price_ends(i) && coin(i + 2);
         }
         // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals", and "50 riyals in one day, and 20 for the delivery"
         if self.word(p) == "اليوم" || self.b.weekday.at(&self.toks, p, false).is_some() {
             let a_day = || self.word(p) == "اليوم" && p > 1 && self.word(p - 1) == "في" && price_ends(p - 1) && self.near(p - 1);
             let for_a_thing = || self.near(i + 2) && self.word(i + 2).starts_with("لل") && self.b.duration.at(&self.toks, i + 2, true).is_none();
-            return coin(i + 2) || self.is_size(i + 2) || a_day() && for_a_thing();
+            return coin(i + 2) || self.is_size(i + 2) || is_plain && a_day() && for_a_thing();
         }
         let is_a_price = |k: usize| coin(k) || first_is_digit(self.word(k)) || is_a_number(self.word(k)) || arabic_prefixes(self.word(k)).iter().any(|(_, w)| is_a_number(w));
         let from = (1..=i).rev().find(|k| !strip(&self.toks[*k].gap).is_empty()).unwrap_or(0);
@@ -3186,9 +3188,10 @@ impl<'a> Reader<'a> {
                 if n > 1 && self.one_number(nxt - 1) == Some(1.0) && strip(self.toks.get(nxt).map_or("", |t| t.gap.as_str())).is_empty() && self.look(nxt).is_some_and(tens) {
                     continue;
                 }
-                // "A full year and a half" ends there. In "half now, a full year, and the half on delivery" the half is a payment, and before other words
-                // nobody knows whose it is: then both ask.
-                let is_its_own = |_: &f64| value != 1.0 || self.near(nxt) && self.line_ends(nxt + 1);
+                // "A full year and a half" is as "a year and a half". But "THE half", والنص, or one behind a comma is a payment: "half now, a full year,
+                // and the half on delivery". And when a half was said before, nobody knows whose this one is: then both ask.
+                let is_a_half = |k: usize| self.look(k).is_some_and(|k| matches!(k.kind, K::Half | K::Part));
+                let is_its_own = |_: &f64| value != 1.0 || self.near(nxt) && (self.line_ends(nxt + 1) || !self.word(nxt).starts_with("وال") && !(0..i).any(is_a_half));
                 if let Some(extra) = self.and_a_part(nxt).filter(is_its_own) {
                     value += extra;
                     nxt += 1;
@@ -4487,7 +4490,11 @@ impl<'a> Reader<'a> {
     fn one_unit(&self, i: usize) -> Got {
         let t = &self.toks;
         let a = small_word(&t[i].word);
-        let j = if a { i + 1 } else { i };
+        let mut j = if a { i + 1 } else { i };
+        // "a full year and a half"; "a full year" alone is no fact
+        if a && matches!(self.word(j), "full" | "whole") && self.near(j + 1) && self.b.duration.at(t, j + 1, false).is_some_and(|(_, n)| [self.word(j + n + 1), self.word(j + n + 2), self.word(j + n + 3)] == ["and", "a", "half"]) {
+            j += 1;
+        }
         if j >= t.len() {
             return None;
         }

@@ -3147,6 +3147,14 @@
    "source": "الضمان سنة كاملة",
    "translation": "The warranty is one year",
    "doubts": []
+  },
+  {
+   "id": "T274",
+   "lang": "ar",
+   "to": "en",
+   "source": "الضمان سنة كاملة ونص",
+   "translation": "The warranty is a full year and a half",
+   "doubts": []
   }
  ]
 }

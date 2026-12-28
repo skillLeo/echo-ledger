@@ -28638,6 +28638,75 @@
     false
    ],
    "note": "the 21st of January, also behind a price"
+  },
+  {
+   "id": "R2016",
+   "lang": "ar",
+   "text": "ندفع خمسة آلاف ريال في اليوم الواحد والعشرين للمقاول",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ],
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "number",
+     21,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true,
+    true
+   ],
+   "note": "\"and THE twenty\" is the 21st: never a sure 20"
+  },
+  {
+   "id": "R2017",
+   "lang": "ar",
+   "text": "خمسين ريال، الواحد والعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     21,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "with \"the\" it may be the 21 riyals: a question"
+  },
+  {
+   "id": "R2018",
+   "lang": "ar",
+   "text": "الضمان سنة كاملة ونص إن شاء الله",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "live_only": [
+    true
+   ],
+   "note": "as \"a year and a half, God willing\": one and a half, and it asks"
   }
  ],
  "compare": [
