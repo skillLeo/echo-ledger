@@ -1,0 +1,10 @@
+com.echoledger.mobile.madad.*
+com.echoledger.mobile.ui.v2.ProfileDetailsTest
+com.echoledger.mobile.ui.v2.V2SettingsTest
+com.echoledger.mobile.ui.v2.V2SettingsParityTest
+com.echoledger.mobile.ui.v2.SettingsTwoLevelsTest
+com.echoledger.mobile.ui.v2.SettingsHelpSearchTest
+com.echoledger.mobile.ui.v2.SettingsCardsTest
+com.echoledger.mobile.ui.v2.BottomBarScreenTest
+com.echoledger.mobile.ui.v2.AccountSheetTest
+com.echoledger.mobile.ui.v2.TakePhotoTest
