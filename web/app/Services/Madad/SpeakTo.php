@@ -31,14 +31,12 @@ final class SpeakTo
     private const NO_PERSON = ['project', 'team'];
 
     /**
-     * What an unknown caller or a meeting has where others have a name, and nobody as a name of their own. The apps have the same words
-     * (services/madad-record, keeper/translate.rs).
+     * What an unknown caller or a meeting has where others have a name. No word is here that is the name of a person, a firm or a group by
+     * itself ("Daily", "Google", "Team"). The apps have the same words (services/madad-record, keeper/translate.rs).
      */
     private const NO_NAMES = [
-        'meeting', 'meetings', 'sync', 'call', 'standup', 'stand', 'up', 'kickoff', 'kick', 'off', 'catch', 'weekly', 'daily',
-        'monthly', 'team', 'project', 'review', 'planning', 'demo', 'interview', 'zoom', 'google', 'whatsapp', 'microsoft', 'teams',
-        'video', 'audio', 'voice', 'phone', 'incoming', 'outgoing', 'missed', 'unknown', 'caller', 'number', 'private', 'user',
-        'contact', 'اجتماع', 'الاجتماع', 'مكالمة', 'میٹنگ', 'کال',
+        'meeting', 'meetings', 'sync', 'standup', 'kickoff', 'weekly', 'monthly', 'review', 'planning', 'interview', 'incoming',
+        'outgoing', 'missed', 'unknown', 'caller', 'number', 'private', 'اجتماع', 'الاجتماع', 'میٹنگ',
     ];
 
     /** @return HeOrShe::HER|HeOrShe::HIM|null null: only words that fit both */
@@ -117,26 +115,53 @@ final class SpeakTo
     }
 
     /**
-     * Whose form counts in a call that has [$name] for the other side. A call that names nobody is with the one person of the file that our
-     * user picked for it. With more people nobody can tell, and a file where a rule or a match put the call says nothing of who it was.
+     * Whose form counts in a call that has [$name] for the other side: the person of the file with the very same name. A call that names
+     * nobody is with the one person of the file that our user picked for it, when that one has a name: whoever stands there as a number is
+     * not another number. With more people nobody can tell, and a file where a rule or a match put the call says nothing of who it was.
      */
     public static function personOf(Client $file, string $name, bool $isPicked): string
     {
-        $people = $isPicked && self::namesNobody($name) ? self::names($file) : [];
+        $people = self::names($file);
+        $only = $isPicked && count($people) === 1 && self::namesNobody($name) && ! self::namesNobody($people[0]) ? $people[0] : null;
 
-        return count($people) === 1 ? $people[0] : $name;
+        return array_find($people, static fn (string $one): bool => self::isSameName($one, $name)) ?? $only ?? $name;
+    }
+
+    private static function isSameName(string $one, string $other): bool
+    {
+        return self::key($one) === self::key($other) || (self::numberIn($one) !== null && self::numberIn($one) === self::numberIn($other));
     }
 
     /**
      * Whether what a call has for the other side is no person's name: nothing, a number, a code of Google Meet or Zoom, or a title made only
-     * of numbers and [NO_NAMES]. Everything else may name somebody.
+     * of [NO_NAMES] and digits. Everything else may name somebody.
      */
     private static function namesNobody(string $name): bool
     {
-        $words = preg_split('/[\x00-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F\x{A0}\x{B7}\x{200E}\x{200F}\x{2013}\x{2014}\x{202A}-\x{202E}\x{2066}-\x{2069}]+/u', $name, -1, PREG_SPLIT_NO_EMPTY);
-        $is_none = static fn (string $word): bool => preg_match('/^[0-9٠-٩۰-۹]+$/Du', $word) === 1 || in_array(mb_strtolower($word), self::NO_NAMES, true);
+        $words = self::wordsIn(self::key($name));
+        $is_known = static fn (string $word): bool => in_array($word, self::NO_NAMES, true);
+        $is_title = array_any($words, $is_known) && array_all($words, static fn (string $word): bool => $is_known($word) || self::isDigits($word));
 
-        return preg_match('/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/D', trim($name)) === 1 || ($words !== false && array_all($words, $is_none));
+        return in_array(self::key($name), ['', 'zoom meeting'], true) || $is_title || self::numberIn($name) !== null || preg_match('/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/D', trim($name)) === 1;
+    }
+
+    /** The digits of a number that somebody calls from, or of a meeting. Fewer than seven can be what somebody is called ("786"). */
+    private static function numberIn(string $name): ?string
+    {
+        $all = implode('', self::wordsIn($name));
+
+        return self::isDigits($all) && mb_strlen($all) > 6 ? $all : null;
+    }
+
+    private static function isDigits(string $word): bool
+    {
+        return preg_match('/^[0-9٠-٩۰-۹]+$/Du', $word) === 1;
+    }
+
+    /** @return list<string> */
+    private static function wordsIn(string $name): array
+    {
+        return preg_split('/[\x00-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F\x{A0}\x{B7}\x{200E}\x{200F}\x{2013}\x{2014}\x{202A}-\x{202E}\x{2066}-\x{2069}]+/u', $name, -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
     /**

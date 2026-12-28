@@ -88,13 +88,16 @@ it('has a form only for the very same name, as the app does', function (): void 
         $file = speakFile($user, [$person, 'Zeta'], 'client', 'Harbour Works');
         SpeakTo::sayOf($file, $person, 'her');
         SpeakTo::sayOf($file, 'Zeta', 'him');
-        expect(SpeakTo::of($file->refresh(), $call))->toBe($same ? 'her' : null, $row)
-            // Then the page after that call asks, and does not take what is known of somebody else.
-            ->and(SpeakTo::isAnswered($file, $call))->toBe($same, $row);
+        foreach ([true, false] as $isPicked) {
+            $who = SpeakTo::personOf($file->refresh(), $call, $isPicked);
+            expect(SpeakTo::of($file, $who))->toBe($same ? 'her' : null, $row)
+                // Then the page after that call asks, and does not take what is known of somebody else.
+                ->and(SpeakTo::isAnswered($file, $who))->toBe($same, $row);
+        }
 
         // What was said after a call, read on the page of the one person of a file.
         $file = speakFile($user, name: $person);
-        SpeakTo::say($file, $call, 'her');
+        SpeakTo::say($file, SpeakTo::personOf($file, $call, isPicked: true), 'her');
         expect(SpeakTo::people($file->refresh()))->toBe([['name' => $person, 'spoken_to_as' => $same ? 'her' : null]], $row);
     }
 });
@@ -110,7 +113,7 @@ it('is that of the only person of a file when the call names nobody, as in the a
             ->and(SpeakTo::personOf($nobody, $call, isPicked: true))->toBe($call, "[{$call}]")
             ->and(SpeakTo::personOf($one, $call, isPicked: false))->toBe($call, "[{$call}]");
     }
-    foreach ([...sameNames('may_name_somebody'), ...array_column(sameNames(), 'call')] as $call) {
+    foreach (sameNames('may_name_somebody') as $call) {
         expect(SpeakTo::personOf($one, $call, isPicked: true))->toBe($call, "[{$call}]");
     }
 });
