@@ -85,8 +85,6 @@ pub(crate) struct Topic {
     pub last: Option<Worth>,
     /// It is not part of another price.
     pub apart: Option<Apart>,
-    /// The start of the line that it came up in. 0 for a topic of the file.
-    pub since_ms: u64,
 }
 
 #[derive(Clone)]
@@ -112,9 +110,9 @@ impl Topic {
     }
 
     /// A topic of this call has one name, in the language it was spoken. On a card it stands for all three.
-    pub fn new(id: String, kind: TopicKind, name: &str, lang: &str, since_ms: u64) -> Self {
+    pub fn new(id: String, kind: TopicKind, name: &str, lang: &str) -> Self {
         let names = Names { en: name.into(), ar: name.into(), ur: name.into() };
-        Topic { id, kind, names, names_as_written: BTreeMap::from([(lang.into(), name.into())]), holds: Vec::new(), deal: None, last: None, apart: None, since_ms }
+        Topic { id, kind, names, names_as_written: BTreeMap::from([(lang.into(), name.into())]), holds: Vec::new(), deal: None, last: None, apart: None }
     }
 }
 
@@ -182,7 +180,6 @@ fn topic(entry: &Value) -> Option<Topic> {
         deal: worth(&entry["deal"]["value"]).zip(proofs(&entry["deal"]["proof"])).map(|(value, proof)| Deal { value, proof }),
         last: worth(&entry["last"]["value"]),
         apart: has_own_price.zip(proofs(&entry["apart"]["proof"])).map(|(has_own_price, proof)| Apart { has_own_price, proof }),
-        since_ms: 0,
     })
 }
 

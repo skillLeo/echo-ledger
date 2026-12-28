@@ -1,6 +1,6 @@
 //! What the checks know at this moment. The rules read it; only `Checks` changes it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use madad_core::text::tokens;
@@ -244,10 +244,10 @@ impl Known {
     /// The words of line `at` are settled: the topics its first look calls new are topics of this call from now on. `count` goes
     /// up by one for each.
     pub fn take_topics(&mut self, at: usize, count: &mut u32) {
-        let (lang, start_ms) = (self.lines[at].lang, self.lines[at].line.start_ms);
+        let lang = self.lines[at].lang;
         match std::mem::replace(&mut self.lines[at].look, Looked::NotAsked) {
             Looked::Fits(fitting) => {
-                let answer = fitting.with_ids(|topic| self.take_topic(topic, lang, start_ms, count));
+                let answer = fitting.with_ids(|topic| self.take_topic(topic, lang, count));
                 self.lines[at].look = Looked::Answer(Box::new(answer));
             }
             look => self.lines[at].look = look,
@@ -255,7 +255,7 @@ impl Known {
     }
 
     /// Its id. One with the name of a known topic is that topic, one whose name cannot be trusted is none.
-    fn take_topic(&mut self, new: &NewTopic, lang: &str, start_ms: u64, count: &mut u32) -> Option<String> {
+    fn take_topic(&mut self, new: &NewTopic, lang: &str, count: &mut u32) -> Option<String> {
         let name = new.name.as_deref()?;
         if let Some(known) = self.topic_called(name, lang) {
             return Some(known);
@@ -263,7 +263,7 @@ impl Known {
         *count += 1;
         let id = format!("c-{count}");
         self.new_named.put(name, self.new_topics.len());
-        self.new_topics.push(Topic::new(id.clone(), new.kind, name, lang, start_ms));
+        self.new_topics.push(Topic::new(id.clone(), new.kind, name, lang));
         Some(id)
     }
 
@@ -298,16 +298,6 @@ impl Known {
         of_call.and_then(|known| known.deal.as_ref()).or(topic.deal.as_ref())
     }
 
-    /// The topics that something was agreed about in this call or taken back, each time with the start of the newest line at that moment.
-    pub fn agreed_here(&self) -> impl Iterator<Item = (&Topic, u64)> {
-        self.deals.iter().filter_map(|known| Some((self.topic(&known.topic)?, known.after_ms)))
-    }
-
-    /// The newest line at that moment of the call.
-    pub fn newest_at(&self, ms: u64) -> Option<usize> {
-        self.lines.partition_point(|seen| seen.line.start_ms <= ms).checked_sub(1)
-    }
-
     /// Both sides have said yes to this value since line `at`: it is the newest deal of a topic of this card.
     pub fn came_true(&self, at: usize, finding: &Finding, value: &Worth) -> bool {
         let start_ms = self.lines[at].line.start_ms;
@@ -319,11 +309,6 @@ impl Known {
     /// The newest number somebody named for a topic before line `at`.
     pub fn said_before(&self, topic: &Topic, at: usize) -> Option<&Worth> {
         self.lines[..at].iter().rev().flat_map(|seen| seen.said.iter().rev()).find(|said| said.topic.id == topic.id && said.value.kind != "text").map(|said| &said.value)
-    }
-
-    /// The same for all topics at once, by their ids.
-    pub fn all_said_before(&self, at: usize) -> HashMap<&str, &Worth> {
-        self.lines[..at].iter().flat_map(|seen| &seen.said).filter(|said| said.value.kind != "text").map(|said| (said.topic.id.as_str(), &said.value)).collect()
     }
 
     /// The value of a topic as it stands before line `at`: the deal, what was said in this call, or what the file heard last.

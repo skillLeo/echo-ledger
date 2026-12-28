@@ -116,7 +116,7 @@ async fn without_the_model_the_cards_of_the_code_alone_come_and_nothing_is_sent_
 #[tokio::test]
 async fn a_model_that_lies_gives_no_card() {
     let lies: [Value; 4] = [
-        json!({"act": "offer", "use": "now", "facts": [{"f": "f99", "topic": "t-website", "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false}),
+        json!({"act": "offer", "use": "now", "facts": [{"f": "f99", "topic": "t-website", "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"}),
         total_of("t-of-another-file"),
         json!("The website costs 9,000 riyals."),
         json!({"act": "offer", "facts": []}),

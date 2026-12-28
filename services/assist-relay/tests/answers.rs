@@ -107,7 +107,7 @@ async fn company(Of(company): Of<Arc<Company>>, body: String) -> Response {
     if body.get("tools").is_none() {
         // The first look: every number is the whole price of the app.
         let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-app", "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}],
-                          "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false});
+                          "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
         let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 75});
         return pieces::answer(&json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "stop_reason": "end_turn", "usage": usage,
                                       "content": [{"type": "text", "text": look.to_string()}]}));

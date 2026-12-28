@@ -31,15 +31,11 @@ fn percent(value: u32) -> Value {
     json!({"kind": "percent", "value": value})
 }
 
-/// What a model is asked: the file, and behind it everything else.
+/// Both parts of what a model is asked.
 fn question(checks: &Checks, id: &LookId) -> (Value, Value) {
     let question = checks.question(id).expect("it waits for its answer");
-    let read = |part: &str| serde_json::from_str::<Value>(part).expect("JSON");
-    let mut rest = read(&question.call());
-    for (part, entries) in [("topics", question.topics()), ("lines", question.lines())] {
-        rest[part] = entries.iter().map(|entry| read(entry)).collect();
-    }
-    (read(&question.file()), rest)
+    let read = |part: String| serde_json::from_str(&part).expect("JSON");
+    (read(question.file()), read(question.call()))
 }
 
 #[test]
@@ -84,7 +80,7 @@ fn what_matters_is_asked_once() {
     let (file, rest) = question(&checks, &id);
     assert_eq!(file["topics"][0], json!({"id": "t-website", "kind": "price", "names": {"ar": "الموقع", "en": "Website", "ur": "ویب سائٹ"}, "value": riyals(5000)}));
     let new = json!({"side": "them", "lang": "en", "text": "So the website is 4,000 riyals?", "facts": [{"f": "f1", "kind": "amount", "text": "4,000 riyals"}]});
-    assert_eq!(rest, json!({"topics": [], "lines": [{"side": "me", "text": "Good morning."}], "line": new}));
+    assert_eq!(rest, json!({"in_this_call": [], "lines": [{"side": "me", "text": "Good morning."}], "line": new}));
     assert!(checks.line(&later(&price, 2, State::Clear)).0 == Step::Quiet, "the second ear agrees: the same words, no second question");
     checks.look(&id, Look::new(answer("question", &[("f1", "t-website")])));
     assert!(checks.question(&id).is_none(), "the question is over");
@@ -193,12 +189,12 @@ fn what_is_new_in_the_call_stands_behind_the_file() {
     checks.deal(&serde_json::from_value::<Agreed>(agreed).expect("a deal"));
     let next = asked(checks.line(&line("them-2", 4_000, "And 200 riyals?")).0);
     assert_eq!(checks.question(&next).expect("it waits").file(), file);
-    let logo = json!({"id": "c-1", "kind": "price", "names": {"en": "logo"}, "value": riyals(800)});
-    let lines = json!([
-        {"side": "me", "text": "The first payment is 30 percent.", "now": [{"id": "t-first-payment", "value": percent(30)}]},
-        {"side": "them", "text": "The logo is 800 riyals.", "now": [logo, {"id": "t-website", "value": riyals(4800)}]},
+    let new = json!([
+        {"id": "t-website", "value": riyals(4800)},
+        {"id": "t-first-payment", "value": percent(30)},
+        {"id": "c-1", "kind": "price", "names": {"en": "logo"}, "value": riyals(800)},
     ]);
-    assert_eq!(question(&checks, &next).1["lines"], lines, "each value stands behind the line that it came with");
+    assert_eq!(question(&checks, &next).1["in_this_call"], new);
 }
 
 #[test]
@@ -463,7 +459,7 @@ fn an_answer_for_other_words_or_another_file_is_dropped() {
     checks.pack(1, old_pack());
     let id = asked(checks.line(&line("them-2", 1_500, "The website for 4,000 riyals.")).0);
     let (file, rest) = question(&checks, &id);
-    assert_eq!((&file["topics"], &rest["topics"], &rest["lines"]), (&json!([]), &json!([]), &json!([])), "nothing of the old file, not even a name");
+    assert_eq!((&file["topics"], &rest["in_this_call"], &rest["lines"]), (&json!([]), &json!([]), &json!([])), "nothing of the old file, not even a name");
     state(&mut checks, &call(Some("p_test")), 3_000);
     assert!(checks.pick() == 2 && checks.look(&id, look()).is_empty());
     checks.pack(0, old_pack());
@@ -560,9 +556,7 @@ fn what_was_said_before_the_pack_came_is_compared_with_it() {
     assert_eq!(topics, ["t-website"; 4]);
     let id = asked(checks.line(&line("them-7", 8_000, "The website is 5,000 riyals.")).0);
     // Nothing stands beside the file any more: the topic is the file's own, and its agreed price counts until another one is agreed.
-    let rest = question(&checks, &id).1;
-    let changes = rest["lines"].as_array().expect("a list").iter().filter(|line| line.get("now").is_some()).count();
-    assert_eq!((&rest["topics"], changes), (&json!([]), 0));
+    assert_eq!(question(&checks, &id).1["in_this_call"], json!([]));
 }
 
 /// Without the first look too: it may be late or switched off.
@@ -717,72 +711,6 @@ fn an_answer_that_does_not_fit_its_question_says_nothing() {
         assert!(say(&mut checks, &line("them-1", 0, text), look).is_empty(), "lie {i}");
         assert_eq!((checks.counts().lies, checks.counts().answers), (1, 0), "lie {i}");
     }
-}
-
-/// The first look writes only what it has to say: a fact without `use` has that of its line, and a list that is missing is empty. The long form of
-/// 27 December, with every word, means the same.
-#[test]
-fn an_answer_may_leave_out_what_goes_without_saying() {
-    for (whole, own, is_told) in [("now", "now", true), ("past", "past", false), ("now", "past", false), ("past", "now", true)] {
-        let fact = json!({"f": "f1", "topic": "t-website", "is": "total", "use": own, "stance": "fixed", "better": "unknown"});
-        let short = json!({"act": "offer", "use": whole, "facts": [fact], "open": [], "yes_to": []});
-        let mut long = short.clone();
-        for (field, value) in [("includes", json!([])), ("new_topics", json!([])), ("asks_me", json!(false)), ("answer_from", json!("none"))] {
-            long[field] = value;
-        }
-        long["facts"][0]["covers"] = json!([]);
-        let told = [short, long].map(|look| {
-            let mut checks = open_call();
-            let out = say(&mut checks, &line("them-1", 0, "The website for 4,000 riyals."), look);
-            assert_eq!((checks.counts().lies, checks.counts().answers), (0, 1), "{whole} {own}");
-            out
-        });
-        assert_eq!(told[0], told[1], "{whole} {own}");
-        assert_eq!(told[0].iter().any(|out| out.get("card").is_some()), is_told, "{whole} {own}");
-    }
-}
-
-/// "Can you do the logo too?" holds no number and nothing that the file knows. Without a look at it the price behind it would belong to nothing, and nobody
-/// would see that it is another one later.
-#[test]
-fn a_thing_that_comes_up_in_a_question_has_its_price_from_the_next_line() {
-    let mut checks = open_call();
-    let mut look = answer("question", &[]);
-    look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": "logo"}}]);
-    assert!(say(&mut checks, &line("them-1", 0, "Can you do the logo for us too?"), look).is_empty());
-    let out = say(&mut checks, &line("them-2", 2_000, "I can pay 800 riyals for it."), answer("offer", &[("f1", "c-1")]));
-    assert_eq!((out.len(), &out[0]["said"]["topic"]["names"]["en"]), (1, &json!("logo")), "{out:?}");
-    checks.line(&line("me-1", 4_000, "Fine, thank you."));
-    let out = say(&mut checks, &line("them-3", 60_000, "So the logo for 600 riyals."), answer("offer", &[("f1", "c-1")]));
-    assert!(out.iter().any(|out| out["card"]["item"]["check"] == 2), "another price for the same thing in this call: {out:?}, quiet {:?}", checks.counts().quiet);
-}
-
-/// The logo has a price in the first minute. Then they talk about ten other things for half an hour, and then about "the brand mark": only a model that is
-/// told of the logo can know that it is the same thing.
-#[test]
-fn a_thing_of_the_first_minute_is_known_half_an_hour_later() {
-    let mut checks = open_call();
-    let new = |name: &str| {
-        let mut look = answer("offer", &[("f1", "n1")]);
-        look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": name}}]);
-        look
-    };
-    let things = ["chair", "table", "lamp", "carpet", "mirror", "window", "door", "garden", "kitchen", "fence"];
-    say(&mut checks, &line("them-1", 0, "The logo is 900 riyals."), new("logo"));
-    for n in 2..=800_u32 {
-        let thing = things[n as usize % things.len()];
-        let topic = n as usize % things.len();
-        let words = format!("The {thing} is {} riyals.", 100 + n % 7);
-        let (side, at) = (if n % 2 == 0 { "me" } else { "them" }, u64::from(n) * 4_000);
-        let look = if n < 2 + things.len() as u32 { new(thing) } else { answer("statement", &[("f1", format!("c-{}", 2 + (topic + things.len() - 2) % things.len()).as_str())]) };
-        say(&mut checks, &line(&format!("{side}-{n}"), at, &words), look);
-        assert_eq!(checks.counts().lies, 0, "line {n}");
-    }
-    let id = asked(checks.line(&line("them-801", 3_204_000, "The brand mark is 800 riyals.")).0);
-    let logo = question(&checks, &id).1["topics"].as_array().into_iter().flatten().flat_map(|entry| entry["now"].as_array().into_iter().flatten()).find(|now| now["id"] == "c-1").cloned();
-    assert_eq!(logo, Some(json!({"id": "c-1", "kind": "price", "names": {"en": "logo"}, "value": riyals(900)})));
-    let out = json_of(checks.look(&id, Look::new(answer("offer", &[("f1", "c-1")]))));
-    assert!(out.iter().any(|out| out["card"]["item"]["check"] == 2), "{out:?}, quiet {:?}", checks.counts().quiet);
 }
 
 /// The name of a new topic was only pointed at by a model, so it must stand in the line, in words that nobody doubts.

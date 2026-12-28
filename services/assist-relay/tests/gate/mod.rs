@@ -169,7 +169,7 @@ pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Va
     let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let means = lines(row).iter().find(|known| known["side"] == line["side"] && plain(text(known, "text")) == plain(text(line, "text"))).map(|line| &line["means"]);
     let at = place(row, line);
-    let Some(means) = means else { return json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false}) };
+    let Some(means) = means else { return json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"}) };
     let whole = means["use"].as_str().unwrap_or("now");
     let mut numbers: Vec<&Value> = list(&means["numbers"]).iter().collect();
     let fact = |fact: &Value| {
@@ -188,7 +188,7 @@ pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Va
     let facts: Vec<Value> = list(&line["facts"]).iter().filter_map(fact).collect();
     // Who wishes for something waits for an answer.
     let asks_me = text(line, "side") == "them" && facts.iter().any(|fact| fact["stance"] == "wish");
-    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "open": [], "yes_to": yes_to(row, asked), "new_topics": [], "asks_me": asks_me})
+    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "open": [], "yes_to": yes_to(row, asked), "new_topics": [], "asks_me": asks_me, "answer_from": "none"})
 }
 
 /// Which line of the row this is.

@@ -516,19 +516,9 @@ impl Checks {
 
     // ---- the first look
 
-    #[cfg(test)]
-    pub(crate) fn known(&self) -> &Known {
-        &self.known
-    }
-
     /// The data part of the question to the model. Nothing else writes one.
     pub fn question(&self, id: &LookId) -> Option<LookQuestion> {
         look::question(&self.known, self.waiting(id)?)
-    }
-
-    /// Somebody still needs the answer.
-    pub fn needs(&self, id: &LookId) -> bool {
-        self.waiting(id).is_some()
     }
 
     /// What every question about the open file begins with. A model that has read it once answers the first real one sooner.

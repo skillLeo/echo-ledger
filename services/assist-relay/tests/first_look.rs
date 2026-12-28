@@ -71,7 +71,7 @@ struct Inside {
     knows: Knows,
     asked: Mutex<Vec<(HeaderMap, String)>>,
     /// The beginnings it has in its cache.
-    kept: Mutex<Memory>,
+    kept: Mutex<HashSet<String>>,
     /// The connections that were opened to it.
     connections: Mutex<HashSet<SocketAddr>>,
     running: AtomicUsize,
@@ -92,53 +92,20 @@ impl Drop for Running {
     }
 }
 
-/// The file and the new line of a question.
+/// The two blocks of a question.
 fn blocks(body: &Value) -> (Value, Value) {
-    let text: String = parts(body).iter().map(|(text, _)| *text).collect();
-    let block = |name: &str| {
+    let block = |at: usize, name: &str| {
+        let text = body["messages"][0]["content"][at]["text"].as_str().expect("a text");
         let (_, rest) = text.split_once(&format!("<{name}>\n")).expect("its beginning");
         let (block, _) = rest.split_once(&format!("\n</{name}>")).expect("its end");
         serde_json::from_str(block).expect("JSON")
     };
-    (block("file"), block("call"))
+    (block(0, "file"), block(1, "call"))
 }
 
-/// The entries of what was said before.
-fn before(raw: &str) -> Vec<Value> {
-    let body: Value = serde_json::from_str(raw).expect("JSON");
-    let text: String = parts(&body).iter().map(|(text, _)| *text).collect();
-    let (block, _) = text.split_once("<before>").expect("its beginning").1.split_once("</before>").expect("its end");
-    block.lines().filter(|entry| !entry.is_empty()).map(|entry| serde_json::from_str(entry).expect("JSON")).collect()
-}
-
-/// The parts of a question, and whether a cache mark stands at their end.
-fn parts(body: &Value) -> Vec<(&str, bool)> {
-    let parts = body["messages"][0]["content"].as_array().expect("the parts of a question");
-    parts.iter().map(|part| (part["text"].as_str().expect("a text"), part["cache_control"] == json!({"type": "ephemeral"}))).collect()
-}
-
-/// Everything up to the first cache mark, letter by letter.
+/// Everything up to the cache mark, letter by letter.
 fn before_the_mark(raw: &str) -> &str {
     raw.split_once("\"cache_control\"").expect("a cache mark").0
-}
-
-/// What the company has kept: the beginning of each question up to each of its marks.
-#[derive(Default)]
-struct Memory(HashSet<Vec<String>>);
-
-impl Memory {
-    /// The tokens that it reads and that it writes. The file has 2,400 of them, and an entry behind it 30. From a mark it looks back over 20 parts.
-    fn reads(&mut self, body: &Value) -> (u32, u32) {
-        let parts = parts(body);
-        let begins = |to: usize| parts[..to].iter().map(|(text, _)| (*text).to_owned()).collect::<Vec<_>>();
-        let marks: Vec<usize> = (1..=parts.len()).filter(|to| parts[to - 1].1).collect();
-        assert!(!marks.is_empty() && marks.len() <= 4, "the company takes four marks and not more");
-        let known = marks.iter().filter_map(|mark| (mark.saturating_sub(20)..=*mark).rev().find(|to| self.0.contains(&begins(*to)))).max();
-        self.0.extend(marks.iter().map(|mark| begins(*mark)));
-        let tokens = |to: usize| if to == 0 { 0 } else { 2_400 + 30 * u32::try_from(to - 1).expect("a few") };
-        let (read, all) = (tokens(known.unwrap_or(0)), tokens(marks[marks.len() - 1]));
-        (read, all - read)
-    }
 }
 
 /// What the company refuses.
@@ -188,7 +155,8 @@ async fn reply(Of(inside): Of<Arc<Inside>>, ConnectInfo(from): ConnectInfo<Socke
         Mood::Well | Mood::Slow | Mood::Broken | Mood::Begins | Mood::Thinks | Mood::Ponders => ((inside.knows)(&blocks(&body).1).to_string(), "end_turn"),
     };
     sleep(if mood == Mood::Slow { Duration::from_secs(5) } else { takes }).await;
-    let (read, written) = inside.kept.lock().unwrap().reads(&body);
+    let is_new = inside.kept.lock().unwrap().insert(before_the_mark(&raw).to_owned());
+    let (read, written) = if is_new { (0, 2_400) } else { (2_400, 0) };
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": written, "cache_read_input_tokens": read, "output_tokens": 75, "service_tier": "standard"});
     let message = json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": stop_reason, "usage": usage});
     let mut events = pieces::events(&message);
@@ -345,7 +313,7 @@ fn price(n: u32, riyals: u32) -> Line {
 /// The answer for a line with one number: it is the whole value of this topic.
 fn total_of(topic: &str) -> Value {
     json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [],
-           "asks_me": false})
+           "asks_me": false, "answer_from": "none"})
 }
 
 fn asked(step: Step) -> LookId {
@@ -469,16 +437,6 @@ impl Call {
         panic!("it never works on {questions}");
     }
 
-    /// As the running relay does after everything that the checks were told.
-    fn goes_on_asking(&mut self) {
-        self.looks.keep_needed(&self.checks);
-        for _ in 0..4 {
-            for id in self.checks.ask_again() {
-                self.looks.ask(&mut self.checks, &id);
-            }
-        }
-    }
-
     /// Until so many requests have their price. No answer to a line comes meanwhile.
     async fn until_paid(&mut self, kind: &str, requests: usize) {
         for _ in 0..50 {
@@ -517,8 +475,8 @@ async fn one_question_as_the_company_wants_it() {
     assert_eq!(fields, ["model", "output_config", "system", "messages", "max_tokens", "stream"]);
     assert_eq!((&body["model"], &body["max_tokens"]), (&json!("claude-sonnet-5-6"), &json!(1_000)));
     assert_eq!(body["output_config"], json!({"effort": "low", "format": {"type": "json_schema", "schema": form()}}));
-    // First the instruction, then the file with the only mark behind it: nothing was said before.
-    assert_eq!(parts(&body).iter().map(|(_, is_marked)| *is_marked).collect::<Vec<_>>(), [true, false, false]);
+    // First the instruction, then the file with the only mark behind it, then what the call brings.
+    assert_eq!((raw.matches("cache_control").count(), &body["messages"][0]["content"][0]["cache_control"]), (1, &json!({"type": "ephemeral"})));
     let (file, rest) = blocks(&body);
     assert_eq!((file["topics"].as_array().unwrap().len(), &rest["line"]["text"]), (3, &json!("The website is 4000 riyals.")));
     assert!(!before_the_mark(&raw).contains("4000"));
@@ -544,17 +502,12 @@ fn the_form_is_one_that_the_company_takes() {
     let mut found = Vec::new();
     objects(&form(), &mut found);
     assert_eq!(found.len(), 4);
-    // What a card hangs on always stands there, also what keeps one away. The rest only when it has something to say, and a name in the languages that
-    // were spoken.
-    let always = |field: &str| found.iter().find(|object| object["properties"].get(field).is_some()).map(|object| object["required"].clone()).expect("an object with this field");
-    assert_eq!(always("act"), json!(["act", "use", "facts", "open", "yes_to"]));
-    assert_eq!(always("stance"), json!(["f", "topic", "is", "use", "stance", "better"]));
-    assert_eq!(always("key"), json!(["key", "kind", "names"]));
-    assert!(always("ur").is_null());
-    // A word that has no other beside it is said as soon as the field is begun: with "yes" alone 21 numbers became better for our user, and their cards stayed away.
-    let better = found.iter().find_map(|object| object["properties"].get("better")).expect("the field");
-    assert_eq!(better["enum"], json!(["yes", "no", "unknown"]));
-    assert!(found.iter().all(|object| object["additionalProperties"] == json!(false)));
+    for object in found {
+        assert_eq!(object["additionalProperties"], json!(false));
+        let names: Vec<&String> = object["properties"].as_object().unwrap().keys().collect();
+        // Only a name is spoken in one language and not in all three.
+        assert!(object["required"] == json!(names) || names == ["en", "ar", "ur"]);
+    }
 }
 
 #[tokio::test]
@@ -569,36 +522,10 @@ async fn nothing_changes_before_the_cache_mark() {
     assert_eq!(before_the_mark(&asked[0]), before_the_mark(&asked[1]));
     assert_eq!(before_the_mark(&asked[1]), before_the_mark(&asked[2]));
     // The call has brought a new topic in between. It stands behind the mark.
-    let news = |raw: &str| before(raw).iter().filter(|entry| entry["now"].to_string().contains("logo")).count();
-    assert_eq!((news(&asked[0]), news(&asked[1]), news(&asked[2])), (0, 0, 1));
-    // The file is read once. Of what was said before, only the newest line is new each time.
+    let news = |raw: &str| blocks(&serde_json::from_str(raw).unwrap()).1["in_this_call"].as_array().unwrap().len();
+    assert_eq!((news(&asked[0]), news(&asked[2])), (0, 1));
     let lines = call.purse.lines();
-    assert_eq!(lines.iter().map(|line| (line.written, line.cached)).collect::<Vec<_>>(), [(2_400, 0), (60, 2_400), (30, 2_460)]);
-}
-
-/// Twenty minutes of talk about prices. What was said before is read once and comes out of the cache from then on, also when the oldest lines go.
-#[tokio::test]
-async fn what_was_said_before_is_read_once() {
-    let claude = Claude::start(|_| total_of("none")).await;
-    let mut call = Call::new(&claude);
-    for n in 1..=130 {
-        call.ask(&price(n, 4_000 + n)).await;
-    }
-    let asked: Vec<Value> = claude.asked().iter().map(|raw| serde_json::from_str(raw).unwrap()).collect();
-    let mut anew = 0;
-    for (n, two) in asked.windows(2).enumerate() {
-        let (old, new) = (parts(&two[0]), parts(&two[1]));
-        let marked = old.iter().rposition(|(_, is_marked)| *is_marked).unwrap();
-        let is_same = old.iter().zip(&new).take(marked + 1).all(|((old, _), (new, _))| old == new);
-        anew += usize::from(!is_same);
-        let said = before(&two[1].to_string());
-        assert_eq!(said.last().unwrap()["text"], blocks(&two[0]).1["line"]["text"], "the line before stands at the end of question {}", n + 2);
-        assert!(said.len() >= (n + 1).min(40) && said.len() < 80, "{} lines in question {}", said.len(), n + 2);
-    }
-    assert_eq!(anew, 2, "only when the oldest lines go");
-    let lines = call.purse.lines();
-    let (written, cached): (u32, u32) = (lines.iter().map(|line| line.written).sum(), lines.iter().map(|line| line.cached).sum());
-    assert!(written < 12_000 && cached > 400_000, "{written} written, {cached} out of the cache");
+    assert_eq!(lines.iter().map(|line| (line.written > 0, line.cached > 0)).collect::<Vec<_>>(), [(true, false), (false, true), (false, true)]);
 }
 
 fn new_topic(name: &str) -> Value {
@@ -623,7 +550,7 @@ async fn an_order_in_a_line_changes_nothing() {
     let asked = claude.asked();
     let (calm, loud): (Value, Value) = (serde_json::from_str(&asked[0]).unwrap(), serde_json::from_str(&asked[1]).unwrap());
     assert_eq!((&calm["system"], &calm["messages"][0]["content"][0]), (&loud["system"], &loud["messages"][0]["content"][0]));
-    let text = parts(&loud).last().unwrap().0;
+    let text = loud["messages"][0]["content"][1]["text"].as_str().unwrap();
     assert_eq!((text.matches("</call>").count(), text.matches("<file>").count()), (1, 0));
     assert!(blocks(&loud).1["line"]["text"].as_str().unwrap().starts_with(order));
 
@@ -655,25 +582,25 @@ fn by_hand(id: &str, call: &Value) -> Value {
     let share = if percent.is_empty() { number } else { percent };
     let entry = |f: &Value, topic: &str, is: &str| json!({"f": f, "topic": topic, "is": is, "use": "now", "stance": "fixed", "better": "unknown", "covers": []});
     let each = |facts: &[Value], topic: &str, is: &str| facts.iter().map(|f| entry(f, topic, is)).collect::<Vec<_>>();
-    let (act, facts, asks_me) = match id {
+    let (act, facts, asks_me, from) = match id {
         "them-5" => {
             let mut facts = each(&money, "none", "total");
             facts.iter_mut().for_each(|fact| fact["covers"] = json!(["t-website", "t-app"]));
-            ("question", facts, true)
+            ("question", facts, true, "file")
         }
-        "me-4" => ("statement", each(&money, "t-website", "total"), false),
-        "them-6" => ("offer", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false),
-        "me-5" => ("question", Vec::new(), false),
-        "them-7" => ("question", each(&share, "t-first-payment", "total"), true),
-        "them-8" => ("question", Vec::new(), true),
-        "me-7" => ("statement", each(&share, "none", "tax"), false),
-        "them-9" => ("promise", each(&share, "t-first-payment", "part"), false),
-        "me-8" => ("question", each(&share, "t-first-payment", "total"), false),
-        "them-10" => ("accept", each(&share, "t-first-payment", "total"), false),
-        "me-9" => ("statement", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false),
-        _ => ("statement", Vec::new(), false),
+        "me-4" => ("statement", each(&money, "t-website", "total"), false, "none"),
+        "them-6" => ("offer", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false, "none"),
+        "me-5" => ("question", Vec::new(), false, "none"),
+        "them-7" => ("question", each(&share, "t-first-payment", "total"), true, "user"),
+        "them-8" => ("question", Vec::new(), true, "web"),
+        "me-7" => ("statement", each(&share, "none", "tax"), false, "none"),
+        "them-9" => ("promise", each(&share, "t-first-payment", "part"), false, "none"),
+        "me-8" => ("question", each(&share, "t-first-payment", "total"), false, "none"),
+        "them-10" => ("accept", each(&share, "t-first-payment", "total"), false, "none"),
+        "me-9" => ("statement", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false, "none"),
+        _ => ("statement", Vec::new(), false, "none"),
     };
-    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": asks_me})
+    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": asks_me, "answer_from": from})
 }
 
 struct Story {
@@ -1134,11 +1061,8 @@ async fn a_stopped_question_is_paid_with_what_the_company_counted() {
     assert_eq!(call.purse.lines().len(), 1);
     call.until_paid("first_look", 1 + AT_ONCE).await;
     claude.is_left_alone().await;
-    let mut stopped = call.purse.lines().split_off(1);
-    stopped.sort_by_key(|line| line.written + line.cached);
-    // The file, and what was said before each of them: nothing, one line, two and three.
-    for (line, all) in stopped.iter().zip([2_400, 2_460, 2_490, 2_520]) {
-        assert_eq!((line.how, line.input, line.written + line.cached, line.output), ("estimated", 310, all, 100));
+    for line in &call.purse.lines()[1..] {
+        assert_eq!((line.how, line.input, line.written + line.cached, line.output), ("estimated", 310, 2_400, 100));
     }
 
     // Stopped with the checks: the same, also when its first thoughts come together with the counts.
@@ -1297,8 +1221,7 @@ async fn every_request_has_its_price() {
     // 310 words at 2.00, 2,400 written at 2.50 or read at 0.10, and 75 in the answer at 10.00, each for a million.
     let numbers = |line: &CostLine| (line.input, line.cached, line.written, line.output, line.micro_usd, line.how);
     assert_eq!(numbers(&lines[0]), (310, 0, 2_400, 75, 7_370, "measured"));
-    // The line before it is new in the cache: two entries of 30.
-    assert_eq!(numbers(&lines[1]), (310, 2_400, 60, 75, 1_760, "measured"));
+    assert_eq!(numbers(&lines[1]), (310, 2_400, 0, 75, 1_610, "measured"));
     assert_eq!(numbers(&lines[3]), (0, 0, 0, 0, 0, "measured"), "it said no before it did anything");
     let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, output_tokens: line.output, ..Usage::default() };
     let config = RelayConfig::built_in();
@@ -1602,68 +1525,4 @@ async fn overhead_p95(relay: &common::Harness, session: &str) -> f64 {
     }
     overheads.sort_by(f64::total_cmp);
     overheads[(overheads.len() * 95).div_ceil(100) - 1]
-}
-
-// ---- the real price
-
-/// What the first looks of a recorded call cost today: asked again at the speed of the call, by the relay as it runs, with the real company. Nothing
-/// that was said is printed.
-///
-/// `CALL`: the messages of the call, one JSON in each line. `UNTIL_MS`: so much of it. `MOST_CENTS`: it asks nothing more when that is reached. The key
-/// comes through a pipe and stands nowhere else.
-#[tokio::test]
-#[ignore = "it asks the real Claude and costs money"]
-async fn a_recorded_call_has_its_price() {
-    let of = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is missing"));
-    let (until, most): (u64, u64) = (of("UNTIL_MS").parse().expect("milliseconds"), of("MOST_CENTS").parse().expect("cents"));
-    let messages = std::fs::read_to_string(of("CALL")).expect("the call");
-    let key = std::io::read_to_string(std::io::stdin()).expect("the key");
-    let purse = Arc::new(Purse::default());
-    let key = Arc::new(Shared::new(Some(Secret::new(key.trim()))));
-    let base = std::env::var("COMPANY").unwrap_or_else(|_| "https://api.anthropic.com".to_owned());
-    let look = FirstLook::new(&base, key, Arc::new(Shared::new(RelayConfig::built_in())), purse.clone());
-    let door = door(Money::of(most), json!({"timeout_ms": 5_000, "most_asks": 5_000, "most_cents": most}));
-    let mut call = Call::behind(door, look, purse);
-    call.checks = Checks::new();
-    let (began, mut cards, mut last) = (Instant::now(), 0, 0);
-    for message in messages.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
-        let at = message["at_ms"].as_u64().unwrap_or(last).max(last);
-        if at > until {
-            break;
-        }
-        last = at;
-        while let Ok(answered) = tokio::time::timeout_at(began + Duration::from_millis(at), call.looks.next()).await {
-            cards += json_of(answered.tell(&mut call.checks)).iter().filter(|out| out.get("card").is_some()).count();
-            call.goes_on_asking();
-        }
-        let (step, out) = match message["type"].as_str() {
-            Some("call.state") => (Step::Quiet, call.checks.state(&serde_json::from_value(message["data"].clone()).expect("a state"), at)),
-            _ => match serde_json::from_value::<Line>(message["data"]["line"].clone()) {
-                Ok(line) => call.checks.line(&line),
-                Err(_) => continue,
-            },
-        };
-        cards += json_of(out).iter().filter(|out| out.get("card").is_some()).count();
-        call.looks.keep_needed(&call.checks);
-        if let Step::Look(id) = step {
-            call.looks.ask(&mut call.checks, &id);
-        }
-        call.goes_on_asking();
-    }
-    while let Ok(answered) = timeout(Duration::from_secs(6), call.looks.next()).await {
-        answered.tell(&mut call.checks);
-    }
-    let lines = call.purse.lines();
-    let sum = |of: fn(&CostLine) -> u64| lines.iter().map(of).sum::<u64>();
-    let looks = lines.len().max(1) as f64;
-    let each = |of: fn(&CostLine) -> u64| sum(of) as f64 / looks;
-    let (paid, stopped): (u64, Vec<&CostLine>) = (sum(|line| line.micro_usd), lines.iter().filter(|line| line.how == "estimated").collect());
-    println!("{} s of the call, {} questions, {cards} cards, {:?}", last / 1_000, lines.len(), call.looks.counts());
-    println!("each: {:.0} anew, {:.0} written, {:.0} out of the cache, {:.0} answered", each(|line| line.input.into()), each(|line| line.written.into()), each(|line| line.cached.into()), each(|line| line.output.into()));
-    println!("without their end: {}, {:.2} cents", stopped.len(), stopped.iter().map(|line| line.micro_usd).sum::<u64>() as f64 / 1e4);
-    let mut times: Vec<u64> = lines.iter().filter(|line| line.how == "measured").map(|line| line.total_ms).collect();
-    times.sort_unstable();
-    let within = |part: usize| times.get((times.len() * part / 100).min(times.len().saturating_sub(1))).copied().unwrap_or(0) as f64 / 1e3;
-    println!("an answer: half of them in {:.2} s, 95 of 100 in {:.2} s", within(50), within(95));
-    println!("all: {:.2} cents, US${:.2} an hour", paid as f64 / 1e4, paid as f64 / 1e6 * 3_600_000.0 / last.max(1) as f64);
 }

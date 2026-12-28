@@ -3,7 +3,7 @@
 
 mod talk;
 
-use madad_checks::{Checks, Look, LookId, LookQuestion, Out, Step, Tap};
+use madad_checks::{Checks, Look, LookId, Out, Step, Tap};
 use madad_record::record::State;
 use serde_json::{Value, json};
 use talk::{answer, asked, json as sent, later, line, open_call};
@@ -47,11 +47,6 @@ fn in_turn(talk: &[Turn]) -> Vec<Heard> {
     talk.iter().enumerate().map(heard).collect()
 }
 
-/// All that is asked about one line: what was said before it, the line, and the wishes.
-fn whole(question: &LookQuestion) -> String {
-    [question.topics().concat(), question.lines().concat(), question.call()].concat()
-}
-
 /// The cards that stand at the end, whether there ever was one, and how often anybody was asked.
 struct End {
     open: Vec<String>,
@@ -89,7 +84,7 @@ fn play(talk: &[Heard], comes: &[usize]) -> End {
             let Some(next) = waiting.iter().position(|(at, _)| comes[*at] <= now) else { break };
             let (at, look) = waiting.remove(next);
             // Its line has other words now, or another question.
-            let Some(question) = checks.question(&look).map(|question| whole(&question)) else { continue };
+            let Some(question) = checks.question(&look).map(|question| question.call()) else { continue };
             let (_, answer) = talk[at].looks.iter().find(|(words, _)| question.contains(words)).expect("an answer");
             out.extend(match answer.clone() {
                 Some(mut answer) => {
@@ -468,7 +463,7 @@ fn what_our_line_may_be_a_yes_to_has_an_end() {
             let mut asks: Vec<LookId> = if let Step::Look(id) = checks.line(said).0 { vec![id] } else { Vec::new() };
             asks.extend(checks.ask_again());
             while let Some(id) = asks.pop() {
-                let Some(question) = checks.question(&id).map(|question| whole(&question)) else { continue };
+                let Some(question) = checks.question(&id).map(|question| question.call()) else { continue };
                 most = most.max(question.matches("\"w\":").count());
                 if is_answered || id.line_id != "me-1" {
                     read_only_theirs(&mut checks, &id);

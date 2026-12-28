@@ -1300,7 +1300,7 @@ mod tests {
         checks.take(out);
         let Step::Look(id) = step else { panic!("a price is asked about") };
         let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [],
-                          "new_topics": [], "asks_me": false});
+                          "new_topics": [], "asks_me": false, "answer_from": "none"});
         let out = checks.checks.look(&id, madad_checks::Look::new(look));
         checks.take(out);
     }
@@ -1321,7 +1321,7 @@ mod tests {
             checks.take(out);
             let Step::Look(id) = step else { panic!("it is asked about") };
             let facts = json!([{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "stance": stance, "better": "unknown", "covers": []}]);
-            let look = json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": yes_to, "new_topics": [], "asks_me": false});
+            let look = json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": yes_to, "new_topics": [], "asks_me": false, "answer_from": "none"});
             let out = checks.checks.look(&id, madad_checks::Look::new(look));
             checks.take(out);
         };

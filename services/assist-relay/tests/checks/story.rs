@@ -35,7 +35,7 @@ fn teller(data: &Value, lines: Arc<Mutex<HashMap<String, Value>>>) -> impl Fn(&V
             facts.push(json!({"f": fact.rsplit('/').next(), "topic": told["topic"], "is": or("is", json!("total")), "use": or("use", json!("now")), "stance": "fixed", "better": "unknown", "covers": or("covers", json!([]))}));
         }
         json!({"act": look["act"].as_str().unwrap_or("statement"), "use": "now", "facts": facts, "includes": look.get("includes").unwrap_or(&json!([])), "open": [], "yes_to": [], "new_topics": [],
-               "asks_me": false})
+               "asks_me": false, "answer_from": "none"})
     }
 }
 
