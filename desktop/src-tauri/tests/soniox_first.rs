@@ -29,7 +29,7 @@ use desktop_lib::stt::kept::{FOR_ROOM, KEPT_MAX, Kept};
 use desktop_lib::stt::one_stream::{Feature, Shown};
 use desktop_lib::stt::protocol::SttEvent;
 use desktop_lib::stt::seam::Said;
-use desktop_lib::stt::shared::{Carrier, PracticeStop, STALE_RUN, SharedStream};
+use desktop_lib::stt::shared::{Carrier, PracticeStop, STALE_RUN, SharedStream, waits_with_its_sound};
 use desktop_lib::stt::stream::{SessionOptions, SessionUsage, run_session_into};
 use desktop_lib::stt::{RefusalSource, caption_event};
 use futures_util::{SinkExt, StreamExt};
@@ -355,22 +355,27 @@ struct Answer {
     soniox: Option<Does>,
     keeps_sound: bool,
     takes: Duration,
+    /// Neither engine can take it: `429 engines_full`.
+    full: bool,
 }
 
 /// Two words are said meanwhile.
 const SOON: Duration = Duration::from_millis(900);
 
 fn first_soniox(does: Does) -> Answer {
-    Answer { soniox: Some(does), keeps_sound: true, takes: SOON }
+    Answer { soniox: Some(does), keeps_sound: true, takes: SOON, full: false }
 }
 
 /// Today's engine in Soniox's place, in the server's first answer.
 fn at_once_today_s(takes: Duration) -> Answer {
-    Answer { soniox: None, keeps_sound: true, takes }
+    Answer { soniox: None, keeps_sound: true, takes, full: false }
 }
 
 /// Today's engine for a call that asks again.
-const TODAY_S: Answer = Answer { soniox: None, keeps_sound: false, takes: SOON };
+const TODAY_S: Answer = Answer { soniox: None, keeps_sound: false, takes: SOON, full: false };
+
+/// Soniox takes its time and gives no key, and today's engine can't take the start either.
+const NOBODY: Answer = Answer { soniox: None, keeps_sound: false, takes: Duration::from_secs(4), full: true };
 
 // ---- the app ---------------------------------------------------------------------------------------------------------
 
@@ -529,11 +534,15 @@ impl App {
     }
 
     /// The server's next answer (`RunSpec::grants`).
-    async fn token(&self) -> SttTokenResponse {
+    async fn token(&self) -> Result<SttTokenResponse, AppError> {
         let answer = self.0.answers.lock().unwrap().pop_front().expect("the app asked once more than it should");
         tokio::time::sleep(answer.takes).await;
         if let Some(does) = answer.soniox {
             *self.0.engines.soniox.lock().unwrap() = does;
+        }
+        if answer.full {
+            self.0.asked.lock().unwrap().push((self.0.elapsed_ms(), "nobody".into()));
+            return Err(AppError::Server { status: 429, message: "No engine has room.".into(), code: Some("engines_full".into()), retry_after_secs: Some(5) });
         }
         let soniox = answer.soniox.is_some();
         let provider = if soniox { "soniox" } else { "assemblyai" };
@@ -562,7 +571,7 @@ impl App {
                 ..Grant::default()
             });
         }
-        SttTokenResponse {
+        Ok(SttTokenResponse {
             provider: Some(provider.into()),
             mode: "cloud".into(),
             expires_at: None,
@@ -572,7 +581,7 @@ impl App {
             other_engine: Some(true),
             falls_back: soniox,
             keeps_sound: answer.keeps_sound,
-        }
+        })
     }
 
     /// `shared::open_run`, `LiveCaptions::start_shared` and `RunSpec::open_first`
@@ -583,10 +592,15 @@ impl App {
         let mut sound = app.kept.lock().unwrap().clone();
         let asked_at = Instant::now();
         let token = self.token().await;
-        if from_the_ask && !token.keeps_sound {
+        let needed = match &token {
+            Ok(token) => token.keeps_sound,
+            Err(error) => waits_with_its_sound(error) && app.stream.is_current(generation),
+        };
+        if from_the_ask && !needed {
             (sound, *app.kept.lock().unwrap()) = (None, None);
             CHANNELS.into_iter().for_each(|channel| app.set_live_sink(channel, None));
         }
+        let token = token?;
         let until = Instant::now() + Duration::from_millis(3_500);
         while sound.is_some() && app.sockets.load(Ordering::SeqCst) > 0 && Instant::now() < until {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -793,6 +807,11 @@ async fn full_before_the_start_by_our_own_count() {
 #[tokio::test(flavor = "multi_thread")]
 async fn no_answer_for_four_seconds_before_the_start() {
     no_word_is_lost(&call(&[at_once_today_s(Duration::from_secs(4))]).await, &["assemblyai"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_answer_for_four_seconds_and_then_nobody_can_take_it() {
+    no_word_is_lost(&call(&[NOBODY, TODAY_S]).await, &["nobody", "assemblyai"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

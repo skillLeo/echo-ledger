@@ -1142,6 +1142,12 @@ pub fn queue_wait(wait: Duration, seed: u128) -> Duration {
     wait + Duration::from_millis((seed % (QUEUE_SPREAD.as_millis() + 1)) as u64)
 }
 
+/// Whether a start that failed so is asked for again with all that was said since it was asked for (pure): no engine has
+/// room, and up to a minute waits for the first one that has.
+pub fn waits_with_its_sound(_e: &AppError) -> bool {
+    false
+}
+
 /// Reads a failed open (pure): the server's queue (`429 streaming_busy`) waits for `Retry-After`; its throttle (any
 /// other `429`), a lost connection or a provider hiccup back off; anything else stops trying with the server's own plain
 /// sentence where there is one.

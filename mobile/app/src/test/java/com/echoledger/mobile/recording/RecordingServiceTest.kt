@@ -2394,14 +2394,17 @@ class RecordingServiceTest : AppTest() {
 
     /**
      * The server takes half a second over the first token. The engine that hears in the end gets every sample from the ask
-     * on, in its order ([wholeFromTheAsk]), or only what is said once the token is there, as always.
+     * on, in its order ([wholeFromTheAsk]), or only what is said once the token is there, as always. [full]: that first
+     * answer is that no engine can take it.
      */
-    private fun heardFromTheAsk(streams: Int, sonioxFirst: (Int) -> Boolean?, wholeFromTheAsk: Boolean) {
+    private fun heardFromTheAsk(streams: Int, sonioxFirst: (Int) -> Boolean?, wholeFromTheAsk: Boolean, full: Boolean = false) {
         val said = java.util.concurrent.atomic.AtomicLong()
         val askedAt = java.util.concurrent.atomic.AtomicLong(-1)
         val givenAt = java.util.concurrent.atomic.AtomicLong()
         val heard = java.io.ByteArrayOutputStream()
         val hears = hearsAll(java.util.concurrent.atomic.AtomicInteger(), heard)
+        val noes = java.util.concurrent.atomic.AtomicInteger(if (full) 1 else 0)
+        val nobody = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":1000}"""
         captionsOn(
             if (streams == 2) listOf(sonioxWithoutCredit(), hears) else listOf(hears),
             // Its own waits would be a minute.
@@ -2413,6 +2416,7 @@ class RecordingServiceTest : AppTest() {
                     givenAt.set(said.get())
                 }
             },
+            instead = { if (noes.getAndDecrement() > 0) com.echoledger.mobile.testsupport.FakeServer.json(429, nobody) else null },
             otherEngine = true,
             sonioxFirst = sonioxFirst,
             microphone = { numberedMicrophone(said) }
@@ -2452,6 +2456,10 @@ class RecordingServiceTest : AppTest() {
     @Test
     fun `an engine that gave no key costs no word, for the one that takes its start hears from the ask on`() =
         heardFromTheAsk(streams = 1, sonioxFirst = { false }, wholeFromTheAsk = true)
+
+    @Test
+    fun `a start that no engine can take waits with all that was said since the ask`() =
+        heardFromTheAsk(streams = 1, sonioxFirst = { null }, wholeFromTheAsk = true, full = true)
 
     @Test
     fun `a server that asked nobody else first is heard from its token on, as always`() =
