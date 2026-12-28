@@ -39,7 +39,7 @@ impl Keeper {
 
     /// The numbers of a line that settles which are clear by themselves and far away: they are held in it with both readings, until [`Keeper::ask_far`].
     /// The line may have the words of ear 2, and those have no doubt when it settles. The ids of them.
-    pub(super) fn find_far(&self, i: usize, line: &mut Line, own: &mut [State]) -> Vec<String> {
+    pub(super) fn find_far(&mut self, i: usize, line: &mut Line, own: &mut [State]) -> Vec<String> {
         let is_clear = |(k, fact): &(usize, &Fact)| own[*k] == State::Clear && is_a_number(fact);
         let clear: Vec<usize> = line.facts.iter().enumerate().filter(is_clear).map(|(k, _)| k).collect();
         if clear.is_empty() || !self.can_be_far(i, line) {
@@ -49,6 +49,7 @@ impl Keeper {
         let far: Vec<(usize, Reading)> = clear.into_iter().filter_map(|k| Some((k, before.last_of_the_same(line, &lang, k)?))).collect();
         let mut ids = Vec::new();
         for (k, last) in far {
+            self.lines[i].older.push((line.facts[k].id.clone(), last.clone()));
             line.facts[k].readings.push(last);
             own[k] = State::Held;
             ids.push(line.facts[k].id.clone());
@@ -67,8 +68,8 @@ impl Keeper {
     }
 
     /// The same for one number that becomes clear later: by a late ear, by listening again, or because its other end is clear. Never what our user
-    /// tapped or the one who said it said again. `line`: with this news in it.
-    pub(super) fn far_later(&self, i: usize, line: &Line, asked: &[Asked], change: &Change) -> Option<Change> {
+    /// tapped or the one who said it said again. `line`: with this news in it. Also the older number, when no ear heard it in this line.
+    pub(super) fn far_later(&self, i: usize, line: &Line, asked: &[Asked], change: &Change) -> Option<(Change, Option<Reading>)> {
         let id = &change.fact.id;
         let is_done = matches!(change.by, By::Tap | By::Answer) || self.lines[i].picked.contains(id);
         if change.fact.state != State::Clear || is_done || !is_a_number(&change.fact) || !self.can_be_far(i, line) {
@@ -85,10 +86,11 @@ impl Keeper {
         plain.facts[k].readings = vec![own.clone()];
         let last = self.said_before(i).last_of_the_same(&plain, &self.lang_of(line), k)?;
         // What an ear heard in another way stays in the question.
+        let was_heard = change.fact.readings.iter().any(|one| *one != own && one.value == last.value);
         let others = change.fact.readings.iter().filter(|one| **one != own && one.value != last.value).cloned();
         let readings: Vec<Reading> = std::iter::once(own.clone()).chain(std::iter::once(last.clone())).chain(others).collect();
         let fact = Fact { state: State::Checking, tries: Some(change.fact.tries.unwrap_or(1).max(1)), readings, ..change.fact.clone() };
-        Some(Change { fact, by: By::Ears, ..change.clone() })
+        Some((Change { fact, by: By::Ears, ..change.clone() }, Some(last).filter(|_| !was_heard)))
     }
 }
 
@@ -219,6 +221,54 @@ mod tests {
         assert_eq!((state_of(&call, &two).as_str(), state_of(&call, &three).as_str()), ("clear", "clear"));
     }
 
+    /// The older number belongs to another line. Whoever says it again speaks of that one, and the new number may be right.
+    #[test]
+    fn only_a_tap_chooses_the_older_number() {
+        for (lang, talk) in [
+            ("en", ["The website is 5,000 riyals.", "Okay, 500 riyals.", "And the website is 5,000 riyals, as I said."]),
+            ("en", ["The website is 5,000 riyals.", "So the website is 500 riyals.", "Yes, 5,000 riyals."]),
+            ("ar", ["الموقع بخمسة آلاف ريال.", "طيب، خمسمية ريال.", "والموقع بخمسة آلاف ريال مثل ما قلت."]),
+            ("ur", ["ویب سائٹ پانچ ہزار ریال کی ہے۔", "ٹھیک ہے، پانچ سو ریال۔", "اور ویب سائٹ پانچ ہزار ریال کی ہے۔"]),
+        ] {
+            let mut call = Call::new();
+            let ids: Vec<String> = (2_000..).step_by(4_000).zip(talk).map(|(at, text)| both(&mut call, at, "them", lang, text)).collect();
+            assert_eq!(numbers(&call, &ids[1]), [(500.0, "ask".to_string(), vec![500.0, 5_000.0])], "{talk:?}");
+            call.until(60_000);
+            assert_ne!(numbers(&call, &ids[1])[0].1, "clear", "{talk:?}");
+            assert_eq!(numbers(&call, &ids[1])[0].0, 500.0, "{talk:?}");
+        }
+    }
+
+    /// What our user did not choose says nothing any more: neither that the number was said before, nor that it is the last one.
+    #[test]
+    fn after_a_tap_only_the_chosen_number_counts() {
+        for (then, wanted) in [("So the website is 500 riyals.", [500.0, 5_000.0]), ("So the website is 50,000 riyals.", [50_000.0, 5_000.0])] {
+            let mut call = Call::new();
+            let one = end(&mut call, 2_000, "them", "en", "The website is 500 riyals.");
+            let settled = settled(&call, &one, "The website is 5,000 riyals.");
+            call.put(2_800, "settled", settled);
+            call.until(20_000);
+            let asked = line(&call, &one)["facts"].as_array().unwrap().iter().find(|fact| fact["state"] == "ask").expect("a question").clone();
+            let reading = asked["readings"].as_array().unwrap().iter().position(|reading| reading["value"].as_f64() == Some(5_000.0)).unwrap();
+            call.put(21_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": one, "fact_id": asked["id"], "reading": reading}}));
+            assert_eq!(numbers(&call, &one)[0].1, "clear");
+            let two = both(&mut call, 24_000, "them", "en", then);
+            assert_eq!(numbers(&call, &two), [(wanted[0], "ask".to_string(), wanted.to_vec())], "{then}");
+        }
+    }
+
+    /// A tap puts the older number into this line, so it stands in the language of this line.
+    #[test]
+    fn the_older_number_is_written_in_the_language_of_the_line() {
+        let mut call = Call::new();
+        both(&mut call, 2_000, "them", "en", "The website is 5,000 riyals.");
+        let two = both(&mut call, 6_000, "me", "ar", "تمام، خمسمية ريال.");
+        let facts = line(&call, &two)["facts"].as_array().unwrap();
+        let price = facts.iter().find(|fact| fact["state"] == "ask").expect("a question");
+        let texts: Vec<String> = price["readings"].as_array().unwrap().iter().map(|one| one["text"].as_str().unwrap().to_string()).collect();
+        assert!(texts.len() == 2 && !texts[1].contains("riyal"), "{texts:?}");
+    }
+
     #[test]
     fn the_same_number_again_and_a_number_that_is_meant_so_get_no_mark() {
         for talk in [
@@ -244,14 +294,17 @@ mod tests {
         call.put(3_400, "settled", late);
         assert_eq!((state_of(&call, &one).as_str(), state_of(&call, &two).as_str()), ("clear", "ask"));
 
-        for late_by in [3_000, 8_000] {
-            let mut call = Call::new();
-            both(&mut call, 2_000, "them", "en", TALKS[0].1);
-            let two = end(&mut call, 6_000, "them", "en", TALKS[0].2);
-            let late = settled(&call, &two, TALKS[0].2);
-            call.put(6_000 + late_by, "settled", late);
-            call.until(40_000);
-            assert_ne!(state_of(&call, &two), "clear", "{late_by} ms late");
+        // One end of a range waits for the other one, and comes in with it.
+        for text in [TALKS[0].2, "So the website is 500 to 600 riyals."] {
+            for late_by in [3_000, 8_000] {
+                let mut call = Call::new();
+                both(&mut call, 2_000, "them", "en", TALKS[0].1);
+                let two = end(&mut call, 6_000, "them", "en", text);
+                let late = settled(&call, &two, text);
+                call.put(6_000 + late_by, "settled", late);
+                call.until(40_000);
+                assert!(numbers(&call, &two).iter().all(|number| number.1 != "clear"), "{text} {late_by} ms late: {:?}", numbers(&call, &two));
+            }
         }
     }
 

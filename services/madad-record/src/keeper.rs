@@ -155,6 +155,9 @@ struct Entry {
     asked: Vec<doubts::Asked>,
     /// Facts whose value our user tapped, or the one who said it said again.
     picked: Vec<String>,
+    /// The older number of another line that stands in a question here ([`Keeper::find_far`]), with the fact that has it. No ear heard it in this
+    /// line, so only our user may choose it.
+    older: Vec<(String, crate::record::Reading)>,
     /// Facts that are clear by themselves and wait for another one.
     waiting: Vec<doubts::Waiting>,
     /// Somebody heard a "not" or a yes in it, or that nobody said one, and it could not come into the record. So nothing is used of

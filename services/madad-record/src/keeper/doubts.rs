@@ -915,10 +915,15 @@ impl Keeper {
             }
         };
         let id = change.fact.id.clone();
-        if let Some(far) = self.far_later(i, &line, &asked, change) {
+        if let Some((far, last)) = self.far_later(i, &line, &asked, change) {
+            self.lines[i].older.extend(last.map(|last| (id.clone(), last)));
             self.put_into(i, shape, &far, text);
             return self.end_try(i, &id, false);
         }
+        // What waited for this one is clear with it, and may be far away too.
+        let is_new = |fact: &&Fact| fact.id != id && fact.state == State::Clear && shape.line.facts.iter().any(|old| old.id == fact.id && old.state == State::Held);
+        let released: Vec<Change> = line.facts.iter().filter(is_new).map(|fact| Change::new(fact.clone(), State::Clear, change.by)).collect();
+        let later: Vec<_> = released.iter().filter_map(|one| self.far_later(i, &line, &asked, one)).collect();
         let Some(k) = line.facts.iter().position(|fact| fact.id == id) else { return };
         if change.fact.state == State::Ask {
             line.facts[k].question = Some(self.question(&line, &change.fact, &lang));
@@ -950,6 +955,13 @@ impl Keeper {
             entry.wanted.push((id.clone(), command));
         }
         self.send_line(i, kind, line, About { fact_id: Some(id.clone()), command_id, ..about });
+        for (far, last) in later {
+            let id = far.fact.id;
+            let Some(fact) = self.lines[i].fact(&id).filter(|fact| fact.state == State::Clear).cloned() else { continue };
+            self.lines[i].older.extend(last.map(|last| (id.clone(), last)));
+            self.put(i, &Change::new(Fact { tries: far.fact.tries, readings: far.fact.readings, ..fact }, State::Checking, By::Ears), None);
+            self.end_try(i, &id, false);
+        }
         match change.fact.state {
             State::Ask => self.question_card(i, &id),
             State::Clear => self.answered(i),
@@ -1194,7 +1206,9 @@ impl Keeper {
             let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && is_said(fact) && fact.ears.unwrap_or(1) >= 2).cloned().collect();
             let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear, &self.names) else { continue };
             let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
-            if fact.readings.get(reading).is_some_and(says) {
+            // The older number belongs to another line. Whoever says it again speaks of that one: "And the website is 5,000, as I said."
+            let is_older = |value: &Reading| self.lines[k].older.iter().any(|(of, older)| *of == id && older.value == value.value);
+            if fact.readings.get(reading).is_some_and(|value| says(value) && !is_older(value)) {
                 self.pick(k, &id, reading, By::Answer);
             }
         }

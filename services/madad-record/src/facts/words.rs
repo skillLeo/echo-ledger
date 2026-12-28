@@ -129,6 +129,11 @@ impl Lists {
             is_one(&word) || word.strip_suffix("'s").is_some_and(is_one) || arabic_prefixes(&word).iter().any(|(_, rest)| is_one(rest))
         })
     }
+
+    /// Whether a word is "and", or begins with it as Arabic writes it.
+    pub fn is_and(&self, word: &str, lang: &str) -> bool {
+        self.by_lang.values().any(|words| words.and.single().any(|and| and == word)) || (lang.starts_with("ar") && word.starts_with('و') && word.chars().count() > 3)
+    }
 }
 
 fn small(words: &Words) -> impl Iterator<Item = String> {

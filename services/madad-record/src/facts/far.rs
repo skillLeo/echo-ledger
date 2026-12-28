@@ -8,17 +8,18 @@
 //! | The same digits with other zeros, one of them with a money | "5,000 riyals" … "500 then", "16,000 ريال" … "ستة عشر" | 10 times |
 //! | One word in common, in the same part of both lines | "الموقع بخمسة آلاف" … "نص ألف للموقع" | 8 to 125 times |
 //!
-//! And when they are not, or the distance is meant: another money or another "a month", a count or a percent said close by that explains it
-//! ("10 boxes", "10% now"), a bare number that was just said as a percent, a number that was just said so before, and a last number for the same
-//! thing that is near. The borders were chosen
-//! by counting on whole talks. Nothing here knows a word of a talk.
+//! And when they are not, or the distance is meant: another money or another "a month", a count of the same thing or a percent said close by that
+//! explains it ("10 boxes", "10% now"), a bare number that was just said as a percent, a number that was just said so before and not for another
+//! thing, and a last number for the same thing that is near. The borders were chosen by counting on whole talks. Nothing here knows a word of a
+//! talk.
 
 use madad_core::value::num_str;
 use madad_translate::about;
 
+use super::say;
 use super::text::{Text, has_lists};
 use super::words::lists;
-use crate::record::{Fact, Reading};
+use crate::record::{Fact, Reading, State};
 
 /// Two numbers with a word in common are far from each other from here on. Beyond the second one they are for two things: 45 boxes and
 /// 94,000 riyals.
@@ -48,8 +49,13 @@ fn size(kind: &str, reading: &Reading) -> Option<f64> {
     (matches!(kind, "amount" | "number" | "percent" | "duration") && value > 0.0).then_some(value)
 }
 
+/// What a fact may be: all of its readings while it is a question, and afterwards only the one that it has. What our user did not choose
+/// says nothing any more.
 fn sizes(fact: &Fact) -> impl Iterator<Item = (f64, &Reading)> {
-    fact.readings.iter().filter_map(|reading| Some((size(&fact.kind, reading)?, reading)))
+    let is_open = matches!(fact.state, State::Held | State::Checking | State::Ask);
+    let has_its_own = fact.readings.iter().any(|reading| reading.value == fact.value);
+    let counts = move |reading: &&Reading| is_open || !has_its_own || reading.value == fact.value;
+    fact.readings.iter().filter(counts).filter_map(|reading| Some((size(&fact.kind, reading)?, reading)))
 }
 
 fn times(a: f64, b: f64) -> f64 {
@@ -82,7 +88,8 @@ fn can_be_compared(new: &Fact, value: f64, old: &Fact, before: f64) -> bool {
     }
 }
 
-/// The words of the part of the line in which the fact stands, without those of any fact.
+/// The words of the part of the line in which the fact stands, without those of any fact. "The website is 5,000 and the hosting is 500": what
+/// stands behind the last "and" between two numbers is for the second one.
 fn words_beside(line: &SaidLine, fact: &Fact) -> Vec<String> {
     let text = Text::new(line.text, line.lang);
     let Some(at) = text.span(fact.in_shown) else { return Vec::new() };
@@ -91,6 +98,10 @@ fn words_beside(line: &SaidLine, fact: &Fact) -> Vec<String> {
     let ends = |k: usize| matches!(text.chars[k], '.' | ',' | ';' | ':' | '!' | '?' | '،' | '؛' | '؟' | '۔' | '\n') && !is_in_a_fact(k);
     let from = (0..at.0).rev().find(|k| ends(*k)).map_or(0, |k| k + 1);
     let to = (at.1..text.chars.len()).find(|k| ends(*k)).unwrap_or(text.chars.len());
+    let numbers: Vec<_> = line.facts.iter().filter(|fact| sizes(fact).next().is_some()).filter_map(|fact| text.span(fact.in_shown)).collect();
+    let and = |from: usize, to: usize| text.words.iter().rev().find(|word| word.start >= from && word.end <= to && lists().is_and(&word.word, line.lang)).map(|word| word.start);
+    let from = numbers.iter().map(|number| number.1).filter(|end| *end <= at.0).max().and_then(|end| and(end, at.0)).map_or(from, |and| and.max(from));
+    let to = numbers.iter().map(|number| number.0).filter(|start| *start >= at.1).min().and_then(|start| and(at.1, start)).map_or(to, |and| and.min(to));
     let is_ours = |start: usize, end: usize| start >= from && end <= to && !is_in_a_fact(start);
     text.words.iter().filter(|word| is_ours(word.start, word.end) && !word.word.contains(|c: char| c.is_ascii_digit())).filter_map(|word| thing(&word.text)).collect()
 }
@@ -102,14 +113,54 @@ fn thing(word: &str) -> Option<String> {
 
 fn is_one_word(a: &str, b: &str) -> bool {
     let is_long = a.chars().count().min(b.chars().count()) >= 4;
-    a == b || (is_long && (a.starts_with(b) || b.starts_with(a)))
+    a == b || (is_long && (a.starts_with(b) || b.starts_with(a))) || is_one_short_word(a, b)
 }
 
-/// Whether a count or a percent of these lines makes the one number out of the other: 50 riyals, 10 boxes, 500 riyals.
-fn is_explained<'a>(times: f64, lines: impl Iterator<Item = &'a SaidLine<'a>>, own: [&Fact; 2]) -> bool {
-    lines.flat_map(|line| line.facts).filter(|fact| !own.iter().any(|one| std::ptr::eq(*one, *fact))).any(|fact| {
-        sizes(fact).any(|(value, _)| if fact.kind == "percent" { is_near(times * value, 100.0) } else { value > 1.0 && is_near(times, value) })
-    })
+/// ڈبہ, ڈبے and ڈبوں are a box, boxes and "of the boxes". Such short words of Arabic and Urdu keep their endings elsewhere.
+fn is_one_short_word(a: &str, b: &str) -> bool {
+    const ENDS: [&str; 11] = ["", "ه", "ة", "ہ", "ے", "ي", "ی", "ا", "وں", "ون", "ات"];
+    let same: usize = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
+    !a.is_ascii() && !b.is_ascii() && a[..same].chars().count() >= 2 && ENDS.contains(&&a[same..]) && ENDS.contains(&&b[same..])
+}
+
+fn in_common(mine: &[String], theirs: &[String]) -> usize {
+    mine.iter().filter(|word| theirs.iter().any(|other| is_one_word(word, other))).count()
+}
+
+/// What a count counts: "boxes" in "10 boxes", and nothing in "we meet at 10".
+fn counted(line: &SaidLine, count: &Fact) -> Vec<String> {
+    let text = Text::new(line.text, line.lang);
+    let Some(at) = text.span(count.in_shown) else { return Vec::new() };
+    let own = text.words.iter().filter(|word| word.start >= at.0 && word.end <= at.1);
+    own.chain(text.words.iter().filter(|word| word.start >= at.1).take(2)).filter_map(|word| thing(&word.text)).collect()
+}
+
+/// A number and the older one that it is far away from, with the words beside them.
+struct Far<'a> {
+    times: f64,
+    new: (&'a SaidLine<'a>, &'a Fact, &'a [String]),
+    old: (&'a Fact, Vec<String>),
+}
+
+impl Far<'_> {
+    /// Whether this other number of a line close by makes the one out of the other: 50 riyals, 10 boxes, 500 riyals.
+    fn is_explained_by(&self, line: &SaidLine, other: &Fact) -> bool {
+        let ((new_line, new, mine), (old, theirs)) = (self.new, &self.old);
+        if std::ptr::eq(other, new) || std::ptr::eq(other, *old) {
+            return false;
+        }
+        sizes(other).any(|(value, _)| match other.kind.as_str() {
+            // "The website with 10 percent tax" makes no website of a tenth. "10 percent now, that is 500 for the website" does, and so does "500 then".
+            "percent" => is_near(self.times * value, 100.0) && (std::ptr::eq(line.text, new_line.text) || in_common(mine, theirs) == 0),
+            // Ten days explain a price only when one of the two is for a day.
+            "duration" => is_near(self.times, value) && new.per.is_some() != old.per.is_some(),
+            "number" => {
+                let counted = if value > 1.0 && is_near(self.times, value) { counted(line, other) } else { Vec::new() };
+                in_common(&counted, mine) + in_common(&counted, theirs) > 0
+            }
+            _ => false,
+        })
+    }
 }
 
 /// The last number for the same thing, when number `k` of the line is far away from it. `before`: the lines before it, the newest first.
@@ -128,49 +179,55 @@ pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option
     }
     let has_money = |old: &Fact| fact.unit.is_some() || old.unit.is_some();
     let mine = words_beside(&line, fact);
-    let mut digits_of: Option<(f64, usize, &Fact)> = None;
-    let mut word_of: Option<(usize, f64, usize, &Fact)> = None;
+    let mut digits_of: Option<(f64, usize, &Fact, &Reading)> = None;
+    let mut word_of: Option<(usize, (f64, usize, &Fact, &Reading))> = None;
+    let mut is_said_before = false;
     for (n, old_line) in before.iter().enumerate() {
         // The last number of a line is the last one that was said.
         for old in old_line.facts.iter().rev() {
             // An open question has all of its readings, and the nearest one counts: whoever says one of them again is not far away.
-            let Some(size) = sizes(old).map(|(size, _)| size).min_by(|a, b| times(*a, value).total_cmp(&times(*b, value))) else { continue };
+            let Some((size, reading)) = sizes(old).min_by(|a, b| times(a.0, value).total_cmp(&times(b.0, value))) else { continue };
             if !can_be_compared(fact, value, old, size) {
                 continue;
             }
             let far = times(value, size);
             let is_price = matches!((fact.kind.as_str(), old.kind.as_str()), ("amount" | "number", "amount" | "number"));
             let lines = if has_money(old) { LINES_WITH_MONEY } else { LINES_BARE };
+            let theirs = if mine.is_empty() { Vec::new() } else { words_beside(old_line, old) };
+            let same = in_common(&mine, &theirs);
             if is_price && n < LINES_WITH_MONEY && is_near(far, 1.0) {
-                return None;
+                // "The hosting is 500." "So the website is 500." It was said, and for another thing: the last one for the website still counts. The
+                // words of two languages do not say whether it is another one.
+                if same > 0 || mine.is_empty() || theirs.is_empty() || old_line.lang != line.lang {
+                    return None;
+                }
+                is_said_before = true;
             }
             if digits_of.is_none() && is_price && n < lines && value.max(size) >= LARGE && digits(value) == digits(size) {
-                digits_of = Some((far, n, old));
+                digits_of = Some((far, n, old, reading));
             }
-            if !mine.is_empty() {
-                let theirs = words_beside(old_line, old);
-                let same = mine.iter().filter(|word| theirs.iter().any(|other| is_one_word(word, other))).count();
-                if same > word_of.map_or(0, |(most, ..)| most) {
-                    word_of = Some((same, far, n, old));
-                }
+            if same > word_of.map_or(0, |(most, _)| most) {
+                word_of = Some((same, (far, n, old, reading)));
             }
         }
     }
-    let word_of = word_of.map(|(_, far, n, old)| (far, n, old));
+    let word_of = word_of.map(|(_, one)| one);
     // The last number for the same thing is near: so this one is right, whatever another number looks like.
     if word_of.is_some_and(|(far, ..)| far < FAR.0) {
         return None;
     }
-    let by_digits = digits_of.filter(|(far, ..)| *far >= FAR.0);
+    let by_digits = digits_of.filter(|(far, ..)| *far >= FAR.0 && !is_said_before);
     let by_word = word_of.filter(|(far, ..)| *far <= FAR.1);
-    let is_meant = |(far, n, old): &(f64, usize, &Fact)| {
-        let close = std::iter::once(&line).chain(&before[..before.len().min(LINES_OF_A_COUNT)]).chain(before.iter().skip(*n).take(2));
-        is_explained(*far, close, [fact, old])
+    let is_meant = |(times, n, old, _): &(f64, usize, &Fact, &Reading)| {
+        let far = Far { times: *times, new: (&line, fact, &mine), old: (*old, words_beside(&before[*n], old)) };
+        let mut close = std::iter::once(&line).chain(&before[..before.len().min(LINES_OF_A_COUNT)]).chain(before.iter().skip(*n).take(2));
+        close.any(|line| line.facts.iter().any(|other| far.is_explained_by(line, other)))
     };
-    let (_, _, old) = by_digits.filter(|one| !is_meant(one)).or(by_word.filter(|one| !is_meant(one)))?;
-    let first = old.readings.first()?;
-    let kind = first.kind.clone().or_else(|| Some(old.kind.clone())).filter(|kind| *kind != fact.kind);
-    Some(Reading { kind, ears: 1, ..first.clone() })
+    let (_, n, old, reading) = by_digits.filter(|one| !is_meant(one)).or(by_word.filter(|one| !is_meant(one)))?;
+    let of = reading.kind.clone().unwrap_or_else(|| old.kind.clone());
+    // In the language of the new line: a tap puts it there.
+    let text = if before[n].lang == line.lang { None } else { say::alone(&of, reading, line.lang) };
+    Some(Reading { kind: Some(of).filter(|kind| *kind != fact.kind), ears: 1, text: text.unwrap_or_else(|| reading.text.clone()), ..reading.clone() })
 }
 
 #[cfg(test)]
@@ -215,6 +272,56 @@ mod tests {
             ("ur-Latn", &["website ke 5000 riyal honge.", "theek hai, website ke 500 riyal."], &["5,000 riyal"]),
             ("ar", &["الـ website بخمسة آلاف ريال.", "أوكي، الـ website بخمسمية ريال."], &["5,000 ريال"]),
             ("ur", &["website کا budget 5,000 ریال ہے۔", "تو website کے 500 ریال۔"], &["5,000 ریال"]),
+        ]);
+    }
+
+    /// A time, a tax or a count of something else explains no price, and the price of another thing in between says nothing about this one.
+    #[test]
+    fn what_has_nothing_to_do_with_it_explains_nothing() {
+        check(&[
+            ("en", &["The website is 5,000 riyals.", "It takes 10 days.", "So the website is 500 riyals."], &["5,000 riyals"]),
+            ("en", &["I call you in 10 minutes.", "The website is 5,000 riyals.", "So the website is 500 riyals."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals.", "We meet at 10.", "So the website is 500 riyals."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals and it has 10 pages.", "So the website is 500 riyals."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals with 10 percent tax.", "So the website is 500 riyals."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals and the hosting is 500 riyals.", "So the website is 500 riyals."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals.", "The hosting is 500 riyals.", "So the website is 500 riyals."], &["5,000 riyals"]),
+            ("ar", &["الموقع بخمسة آلاف ريال.", "يحتاج عشرة أيام.", "يعني الموقع بخمسمية ريال."], &["5,000 ريال"]),
+            ("ar", &["الموقع بخمسة آلاف ريال.", "مع ضريبة عشرة بالمية.", "يعني الموقع بخمسمية ريال."], &["5,000 ريال"]),
+            ("ar", &["الموقع بخمسة آلاف ريال والاستضافة بخمسمية ريال.", "يعني الموقع بخمسمية ريال."], &["5,000 ريال"]),
+            ("ur", &["ویب سائٹ کے پانچ ہزار ریال ہوں گے۔", "اس میں دس دن لگیں گے۔", "تو ویب سائٹ کے پانچ سو ریال۔"], &["5,000 ریال"]),
+            ("ur", &["کمرہ پانچ ہزار ریال کا ہے۔", "ہم دس لوگ ہیں۔", "تو کمرہ پانچ سو ریال کا ہے۔"], &["5,000 ریال"]),
+            ("ar", &["الغرفة بخمسة آلاف ريال.", "نحن عشرة أشخاص.", "يعني الغرفة بخمسمية ريال."], &["5,000 ريال"]),
+            ("ur", &["ویب سائٹ پانچ ہزار ریال اور ہوسٹنگ پانچ سو ریال۔", "تو ویب سائٹ کے پانچ سو ریال۔"], &["5,000 ریال"]),
+            ("ur-Latn", &["website ke 5000 riyal honge.", "das din lagenge.", "to website ke 500 riyal."], &["5,000 riyal"]),
+        ]);
+    }
+
+    /// Whoever says a price again may say it with any word. So another word alone never says that it is for another thing, also when that costs a
+    /// question for "the hosting is 500": both numbers may be right there, and nothing changes by itself.
+    #[test]
+    fn the_same_digits_are_asked_whatever_stands_beside_them() {
+        check(&[
+            ("en", &["The website is 5,000 riyals.", "I transfer 500 riyals tomorrow."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals.", "Then we agree on 500 riyals."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals.", "The total is 500 riyals."], &["5,000 riyals"]),
+            ("en", &["The website is 5,000 riyals.", "The hosting is 500 riyals."], &["5,000 riyals"]),
+            ("ar", &["الموقع بخمسة آلاف ريال.", "بحول لك خمسمية ريال بكرة."], &["5,000 ريال"]),
+            ("ar", &["الموقع بخمسة آلاف ريال.", "المجموع خمسمية ريال."], &["5,000 ريال"]),
+            ("ur", &["ویب سائٹ کے پانچ ہزار ریال ہوں گے۔", "میں کل پانچ سو ریال بھیج دوں گا۔"], &["5,000 ریال"]),
+            ("ur", &["ویب سائٹ کے پانچ ہزار ریال ہوں گے۔", "تو پانچ سو ریال طے ہیں۔"], &["5,000 ریال"]),
+        ]);
+    }
+
+    /// Said before for this thing or with any other word, and a price for a day.
+    #[test]
+    fn a_number_that_was_said_before_is_not_asked() {
+        check(&[
+            ("en", &["The website is 5,000 riyals.", "The hosting is 500 riyals.", "I transfer 5,000 riyals tomorrow."], &[]),
+            ("en", &["The website is 5,000 riyals and the logo is 700 riyals.", "So the logo is 700 riyals and the website is 5,000 riyals."], &[]),
+            ("en", &["The car is 200 riyals a day.", "I need it for 10 days.", "So the car is 2,000 riyals."], &[]),
+            ("ar", &["الموقع بخمسة آلاف ريال.", "والاستضافة بخمسمية ريال.", "بحول لك خمسة آلاف ريال بكرة."], &[]),
+            ("ur", &["ویب سائٹ پانچ ہزار ریال کی ہے۔", "ہوسٹنگ پانچ سو ریال کی ہے۔", "میں کل پانچ ہزار ریال بھیج دوں گا۔"], &[]),
         ]);
     }
 
