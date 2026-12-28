@@ -9,7 +9,10 @@
 //!
 //! The server may name two of them. Then both get the line at the same moment, and the second one stands in for the first where that one is
 //! late, down, or not right. Each gets the question that was measured with it.
+//!
+//! It may also name others for one direction ("ar-en"), and then those translate it in the place of the ones for every line.
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use madad_core::names::NameIn;
@@ -82,24 +85,58 @@ pub(super) struct Named {
     question: Question,
 }
 
+/// Everybody whom the server names, and for what.
+#[derive(Debug, Default)]
+pub(super) struct Team {
+    /// For every line whose direction is not in the other list.
+    others: Vec<Named>,
+    by_direction: BTreeMap<String, Vec<Named>>,
+}
+
+impl Team {
+    /// `has_room`: whether the server has said how much this company may be asked. `company`: see [`Named::all`].
+    pub(super) fn of(row: &Row, company: impl Fn(&str) -> Option<ProviderKind>, has_room: impl Fn(Way) -> bool) -> Self {
+        let named = |models: &[String]| {
+            let mut all = Named::all(models, row, &company);
+            all.retain(|named| has_room(named.way));
+            all
+        };
+        Team {
+            others: named(&row.models),
+            by_direction: row.by_direction.iter().map(|(direction, models)| (direction.clone(), named(models))).collect(),
+        }
+    }
+
+    /// Who gets a line, the first one first. A language may come with its country or its letters ("ar-AE", "ur-Latn").
+    pub(super) fn for_line(&self, from: &str, to: &str) -> &[Named] {
+        let bare = |tag: &str| tag.split(['-', '_']).next().unwrap_or_default().to_lowercase();
+        self.by_direction.get(&format!("{}-{}", bare(from), bare(to))).unwrap_or(&self.others)
+    }
+
+    /// A model that is named for several directions comes several times.
+    pub(super) fn all(&self) -> impl Iterator<Item = &Named> {
+        self.others.iter().chain(self.by_direction.values().flatten())
+    }
+}
+
 impl Named {
-    /// The one or two that the server names. `company`: whose model it is, by our list of the models. Left out: one that is unknown, of a
-    /// company without a way here, or with a question that is none. The server's own question is for the first one.
-    pub(super) fn all(row: &Row, company: impl Fn(&str) -> Option<ProviderKind>) -> Vec<Self> {
+    /// The one or two of `models`. `company`: whose model it is, by our list of the models. Left out: one that is unknown, of a
+    /// company without a way here, or with a question that is none. The server's own question is for the first one of those for every line.
+    fn all(models: &[String], row: &Row, company: impl Fn(&str) -> Option<ProviderKind>) -> Vec<Self> {
         let of = |(place, name): (usize, &String)| {
             let way = Way::to(company(name)?)?;
             let ours = || match way {
                 Way::Anthropic => Question::long(),
                 Way::Openai => Question::short(),
             };
-            let question = match row.question.as_ref().filter(|_| place == 0) {
+            let question = match row.question.as_ref().filter(|_| row.models.first() == Some(name)) {
                 Some(question) => Question::read(question)?,
                 None => ours(),
             };
             Some(Named { way, model: lasting(name), row: row.clone(), stands_in: place > 0, question })
         };
-        let is_first = |(place, name): &(usize, &String)| !row.models[..*place].contains(name);
-        row.models.iter().enumerate().take(MOST_MODELS).filter(is_first).filter_map(of).collect()
+        let is_first = |(place, name): &(usize, &String)| !models[..*place].contains(name);
+        models.iter().enumerate().take(MOST_MODELS).filter(is_first).filter_map(of).collect()
     }
 
     pub(super) fn to(&self) -> To {

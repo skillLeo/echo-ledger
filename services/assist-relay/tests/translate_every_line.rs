@@ -653,6 +653,113 @@ async fn the_trouble_of_one_model_is_not_that_of_the_one_that_stands_in() {
     assert_eq!((companies.times(), companies.doubtful()), (seen.0 + 1, seen.1));
 }
 
+/// Each direction may have a translator of its own. All others get the one for every line.
+fn by_direction(rows: &mut Value) {
+    rows["asks"]["every_line"]["by_direction"] = json!({"ar-en": [DOUBTFUL], "ar-ur": [DOUBTFUL, MODEL], "ur-ar": [DOUBTFUL], "en-ar": []});
+}
+
+fn in_direction(n: u32, from: &str, to: &str) -> Translate {
+    let text = format!("{LINE} {n}");
+    serde_json::from_value(json!({"line_id": format!("them-{n}"), "text": text, "from": from, "to": to, "keep": [], "every_line": true})).expect("a job")
+}
+
+#[tokio::test]
+async fn each_direction_has_the_translator_that_the_server_names_for_it() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    companies.inside.takes_ms.store(100, Ordering::SeqCst);
+    call.switch(by_direction);
+    let (dear, cheap) = ((Some(DOUBTFUL), false, false), (Some(MODEL), false, false));
+    let rows = [
+        ("ar", "en", vec![dear]),
+        ("ar-AE", "en", vec![dear]),
+        ("ar", "ur", vec![(Some(DOUBTFUL), false, true), (Some(MODEL), true, false)]),
+        ("ur", "ar", vec![dear]),
+        ("ur-Latn", "ar", vec![dear]),
+        ("ur", "en", vec![cheap]),
+        ("en", "ur", vec![cheap]),
+        ("hi", "en", vec![cheap]),
+        // Nobody is named for this one, so what the engine that hears wrote stays there.
+        ("en", "ar", vec![(None, false, false)]),
+    ];
+    for (n, (from, to, wanted)) in (1..).zip(rows) {
+        call.ask(in_direction(n, from, to));
+        for wanted in wanted {
+            let done = call.next().await;
+            assert_eq!(told(&done), wanted, "{from}-{to}");
+            assert_eq!(done.answer.as_ref().err(), wanted.0.is_none().then_some(&WhyNot::Off), "{from}-{to}");
+        }
+    }
+    // Both are paid by the same purse, and each question counts.
+    assert_eq!((call.used.every_line_so_far().0, companies.doubtful(), companies.times()), (9, 5, 4));
+
+    // Only directions are named: every other line is nobody's.
+    call.switch(|rows| {
+        by_direction(rows);
+        rows["asks"]["every_line"]["models"] = json!([]);
+    });
+    call.ask(in_direction(20, "ar", "en"));
+    assert_eq!(told(&call.next().await), dear);
+    call.ask(in_direction(21, "en", "ur"));
+    assert_eq!(call.next().await.answer, Err(WhyNot::Off));
+}
+
+/// The model of one direction is down. That is no trouble of the other directions, and in the calls of its own it is left alone.
+#[tokio::test]
+async fn the_trouble_of_one_direction_is_not_that_of_another() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(by_direction);
+    companies.inside.other_fails.store(500, Ordering::SeqCst);
+    for n in 1..=FAULTS_IN_A_ROW {
+        call.ask(in_direction(n, "ar", "en"));
+        assert_eq!(call.next().await.answer, Err(WhyNot::Down));
+        // A good answer of the other model says nothing of this one.
+        call.ask(in_direction(100 + n, "en", "ur"));
+        assert_eq!(told(&call.next().await), (Some(MODEL), false, false));
+    }
+    let seen = companies.doubtful();
+    call.ask(in_direction(50, "ur", "ar"));
+    assert_eq!((call.next().await.answer, companies.doubtful()), (Err(WhyNot::Paused), seen));
+    call.ask(in_direction(51, "en", "ur"));
+    assert!(call.next().await.answer.is_ok());
+    // Where it is named beside the other one, that one goes on.
+    call.ask(in_direction(52, "ar", "ur"));
+    assert_eq!([call.next().await, call.next().await].each_ref().map(told), [(None, false, true), (Some(MODEL), true, false)]);
+}
+
+/// Another question of the server is for one model, the first one for every line, and it goes with it into every direction.
+#[tokio::test]
+async fn the_servers_question_stays_with_its_model_in_every_direction() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(|rows| {
+        by_direction(rows);
+        rows["asks"]["every_line"]["question"] = json!({"text": "Say it in {into}, from {from} to {to}.\n<line> is the line.", "into": {"en": "polite English"}});
+    });
+    call.ask(in_direction(1, "en", "ur"));
+    call.next().await;
+    call.ask(in_direction(2, "ar", "ur"));
+    let _ = (call.next().await, call.next().await);
+    let told: Vec<Value> = companies.asked().iter().map(|body| body["instructions"].clone()).collect();
+    assert_eq!(told, ["Say it in Urdu, from English to Urdu.\n<line> is the line.", "Say it in Urdu, from Arabic to Urdu.\n<line> is the line."]);
+    let other = companies.inside.doubtful.lock().unwrap()[0]["system"][0]["text"].as_str().unwrap().to_owned();
+    assert!(other.starts_with("Translate one line of a live business phone call from Arabic to Urdu."), "the other model keeps ours: {other}");
+}
+
+/// The app has the right also when only directions are named, and the connection to every company is there before the first line.
+#[tokio::test]
+async fn a_call_opens_the_connections_of_all_directions() {
+    let world = World::new().await;
+    let mut rows = switches();
+    by_direction(&mut rows);
+    rows["asks"]["every_line"]["models"] = json!([]);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (_app, ready) = world.call(&with_rights(Some(RIGHTS))).await;
+    assert_eq!((&ready["rights"], &ready["every_line_ms"]), (&json!(RIGHTS), &json!(2_000)));
+    until("both connections", || world.companies.inside.opened.lock().unwrap().len() == 2).await;
+}
+
 /// The money for every line is one purse for both. When the dear one has no room in it any more, the cheap one goes on.
 #[tokio::test]
 async fn the_cheap_one_goes_on_when_the_money_for_the_dear_one_is_over() {

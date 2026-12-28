@@ -1280,9 +1280,13 @@ soon as a line is finished. What the live engine wrote stands there meanwhile, a
   in `data` says that it is the one of the second model, and `more: true` that the other one may still answer. When one of them fails,
   the app hears nothing of it while the other one may still come; a `not_here` says that nothing more comes. Which one stands there the
   app decides: the first one that its check calls right, or else the first one of all, with a mark.
+- It may name others for one direction (`by_direction`, `{"ar-en": ["…"]}`). Those get the lines of that direction in the place of the ones
+  for every line, and an empty list is nobody: such a job is `not_here`, and what the live engine wrote stays. A country or the letters
+  of a language do not count (`ar-AE` is `ar`, `ur-Latn` is `ur`).
 - The relay waits 5 s for an answer, longer than `every_line_ms`: a right one that comes late still takes the place of a line with a mark,
   and that of the first model the place of the text that had stood in for it.
-- The question is ours, or the `question` that the server names in `asks` for the first model. A model of OpenAI gets the short one
+- The question is ours, or the `question` that the server names in `asks` for the first model of those for every line, wherever that one
+  is asked. A model of OpenAI gets the short one
   (services/madad-translate/data/every_line_question.json), one of Anthropic the long one with examples (every_line_question_long.json):
   so each was measured. The fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five
   minutes (`cache_control`), from 512 tokens on: ours has about 1,000 to 1,300, and is read again for a twentieth of its price. What was
@@ -1292,10 +1296,10 @@ soon as a line is finished. What the live engine wrote stands there meanwhile, a
   that nobody knows it. The short one does so only when our user has said it of one of them (`when_known` in its file). Never whose call it
   is, a real name for a speaker, a brief, a fact or a rule. The request
   to OpenAI says `store: false`.
-- Each model has four places and faults of its own, and both together one switch and one set of limits. So a company that is down or slow
+- Each model has four places and faults of its own, whatever the direction, and all together one switch and one set of limits. So a company that is down or slow
   holds up neither the doubtful lines nor the other model, and the other way round. Only the key and the room are those of its company: a model of Anthropic shares them with the doubtful lines. The
   money comes out of the same purse: the `cents` of the ticket.
-- When the ticket of a call has the right, the relay opens its connection to each company at once, with a question about the model
+- When the ticket of a call has the right, the relay opens its connection to the company of each model at once, whatever its direction, with a question about the model
   that costs nothing and says nothing of the call: the first one on a new connection takes 2 to 4 seconds.
 - How often an answer has a word of one region in Arabic, or a familiar "you" in Urdu, is a number in the relay's log at the end of the
   call (`off_style`), never the word. Such an answer goes to the app like any other.

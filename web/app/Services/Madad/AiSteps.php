@@ -159,19 +159,26 @@ final class AiSteps
     /**
      * The model that translates every finished line, when the setting names one (EveryLine) and it is open, and behind it the one that
      * stands in for it. It is no kind of the page: who translates is one setting of the server. A model of a company that the relay has
-     * no way to is nothing here.
+     * no way to is nothing here. `by_direction` is there when the setting names somebody else for a direction, also when that one is shut:
+     * then nobody translates it but the engine that hears.
      *
-     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, question?: array<string, mixed>}>
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, by_direction?: array<string, list<string>>, question?: array<string, mixed>}>
      */
     public function everyLine(): array
     {
         $asks = fn (string $model): bool => in_array($this->engines->row($model)['company'] ?? null, (array) config('madad.MA-04d.rights.'.EveryLine::ID.'.engines'), true);
-        $models = array_values(array_filter($this->openModels(EveryLine::models()), $asks));
-        $limits = self::limits(EveryLine::ID, EveryLine::limits(count($models)));
-        $question = $models === [] ? null : EveryLine::question();
-        $is_shut = $models === [] || in_array(null, $limits, true) || $question === false || ! $this->calls->on();
+        $open = fn (array $models): array => array_values(array_filter($this->openModels($models), $asks));
+        $named = EveryLine::named();
+        $models = $open($named['models']);
+        $by = array_map($open, $named['by_direction']);
+        $most = max(array_map(count(...), [$models, ...array_values($by)]));
+        $limits = self::limits(EveryLine::ID, EveryLine::limits($most));
+        $question = $most === 0 ? null : EveryLine::question();
+        // A question is for the first model of those for every line. Without one it would be asked of nobody.
+        $is_shut = $most === 0 || in_array(null, $limits, true) || $question === false || ($question !== null && $models === []) || ! $this->calls->on();
+        $row = ['models' => $models, ...$limits, ...($by === [] ? [] : ['by_direction' => $by]), ...($question === null ? [] : ['question' => $question])];
 
-        return $is_shut ? [] : [EveryLine::ID => ['models' => $models, ...$limits, ...($question === null ? [] : ['question' => $question])]];
+        return $is_shut ? [] : [EveryLine::ID => $row];
     }
 
     /**

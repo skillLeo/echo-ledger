@@ -174,6 +174,9 @@ pub struct Row {
     /// Another question than ours, for the model that translates every line. Missing means ours.
     #[serde(default)]
     pub question: Option<serde_json::Value>,
+    /// Who translates every line of one direction ("ar-en") in the place of `models`. An empty list: nobody. Missing means `models` for all.
+    #[serde(default)]
+    pub by_direction: BTreeMap<String, Vec<String>>,
 }
 
 /// By the name of the kind. One that is not there is off.
@@ -693,7 +696,7 @@ mod tests {
 
     /// Every kind is on, each with more than the call has. The door, and the call's money.
     fn all_on(cents: u64) -> (Door, Money) {
-        let row = |kind: Kind| (kind.name().to_owned(), Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 5_000, most_cents: 1_000, fast: false, question: None });
+        let row = |kind: Kind| (kind.name().to_owned(), Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 5_000, most_cents: 1_000, fast: false, question: None, by_direction: BTreeMap::new() });
         let asks = Asks::from(ALL_KINDS.map(row));
         let (rooms, money) = (Arc::<Rooms>::default(), Money::of(cents));
         rooms.told(COMPANY, Share::default());
@@ -783,7 +786,7 @@ mod tests {
     #[test]
     fn nothing_leaves_before_the_server_has_named_the_room_at_the_company() {
         let rooms = Arc::new(Rooms::default());
-        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, fast: false, question: None };
+        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, fast: false, question: None, by_direction: BTreeMap::new() };
         let asks = Arc::new(Shared::new(Asks::from([(Kind::FirstLook.name().to_owned(), row)])));
         let door = Door::new(asks, Arc::clone(&rooms), &prices(), Money::of(50), Kinds::default());
         let asked = || door.open(Kind::FirstLook, MODEL, "en", 1_000).map(Paid::unused);
