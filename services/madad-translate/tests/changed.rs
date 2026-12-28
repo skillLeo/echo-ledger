@@ -325,6 +325,52 @@ fn every_word_of_the_table_counts() {
     assert!(wrong.is_empty(), "{} of {tried}\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Names of which nothing is left when they are read aloud: "bin", and every one in letters of another language.
+#[test]
+fn a_name_without_a_sound_stops_nothing() {
+    let mut wrong = Vec::new();
+    for (before, now, what) in [
+        ("Khalid Bin Walid will come.", "Khalid Bin Walid is coming.", ""),
+        ("Khalid Walid will come.", "Khalid bin Walid will come.", ""),
+        ("Bin Walid pays Omar.", "Omar pays Bin Walid.", "name"),
+        ("Omar pays Иван today.", "Иван pays Omar today.", "name"),
+        ("We met Иван today.", "We met Пётр today.", "name"),
+        ("We met Иван today.", "Today we met Иван.", ""),
+    ] {
+        for (before, now) in [(before, now), (now, before)] {
+            let found = found("تمام، بنشوف هالموضوع مع بعض.", "ar", "en", before, now, &NameList::new(&[]));
+            if found != what {
+                wrong.push(format!("{before} => {now}: {found:?}, not {what:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Whatever two models write: the comparison ends, and the call goes on. 12,000 pairs out of odd pieces, always the same ones.
+#[test]
+fn no_text_stops_it() {
+    const PIECES: [&str; 84] = [
+        "Bin", "bin", "Ibn", "Al", "El-", "Abu", "Khalid", "Omar", "Tim", "Иван", "Пётр", "李", "É", "Éa", "İstanbul", "ẞ", "ﬁne", "Ω", "A", "I", "I'm", "'s", "’s", "x's", "بن", "ابن", "ال", "الـ", "و", "ولا", "ما",
+        "مو", "خالد", "عمر", "تسع", "ريال", "هادي", "ﷺ", "ﷲ", "ـ", "ّ", "نہیں", "نہ", "کل", "پرسوں", "اتوار", "یاسر", "not", "no", "without", "until", "unless", "un", "safe", "unsafe", "half", "hundred", "a hundred and",
+        "0", "00", "1", "99999999999999999999", "1.5", "1,000", "50%", "%", "$", "٥", "۵", "٪", "3:00", "25:99", "31/02", "next", "week", "Sunday", "🙂", "👨\u{200d}👩", "\u{200f}", "\u{202b}", "\u{0}", "\u{feff}", "\n", "\u{301}",
+    ];
+    const BETWEEN: [&str; 8] = [" ", " ", " ", "", ". ", "، ", "-", "؟ "];
+    let mut state: u64 = 100;
+    let mut any = |of: usize| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 40).expect("24 bits") % of
+    };
+    let names = NameList::new(&[]);
+    for _ in 0..12_000 {
+        let mut text = || (0..any(7)).map(|_| format!("{}{}", PIECES[any(PIECES.len())], BETWEEN[any(BETWEEN.len())])).collect::<String>();
+        let (line, before, now) = (text(), text(), text());
+        let (from, to) = [("ar", "en"), ("en", "ar"), ("ur", "en"), ("en", "ur"), ("ar", "ur"), ("ur", "ar"), ("en", "ur-Latn")][any(7)];
+        found(&line, from, to, &before, &now, &names);
+        assert_eq!(found(&line, from, to, &now, &now, &names), "", "the same text: {now:?}");
+    }
+}
+
 /// Nobody has these names in a list. The line says them, and so does one of the two translations.
 #[test]
 fn a_name_in_no_list_is_seen_wherever_it_stands() {
@@ -344,6 +390,12 @@ fn a_name_in_no_list_is_seen_wherever_it_stands() {
             ("Joe will pay.", "en", "ar", "هو بيدفع.", "جو بيدفع.", "name"),
             ("Tom will pay.", "en", "ur", "ٹم پیسے دے گا۔", "ٹوم پیسے دے گا۔", ""),
             ("Tom will pay.", "en", "ar", "تيم بيدفع.", "توم بيدفع.", "name"),
+            ("Samir will pay.", "en", "ar", "سامر بيدفع.", "سمير بيدفع.", "name"),
+            ("Rashad will pay.", "en", "ar", "راشد بيدفع.", "رشاد بيدفع.", "name"),
+            ("Huda will pay.", "en", "ar", "هادي بيدفع.", "هدى بيدفع.", "name"),
+            ("هنان بتدفع.", "ar", "en", "Hana will pay.", "Hanan will pay.", "name"),
+            ("Brandon will pay.", "en", "ar", "برندن بيدفع.", "براندن بيدفع.", ""),
+            ("الرياض جاهزة.", "ar", "en", "We spoke with Riyadh today.", "We spoke with Riyad today.", ""),
             ("يوسف بيدفع.", "ar", "en", "Yousef will pay.", "Yusuf will pay.", ""),
             ("محمد بيدفع.", "ar", "en", "Mohammed will pay.", "Muhammad will pay.", ""),
             // the line was heard in another way

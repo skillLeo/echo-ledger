@@ -703,15 +703,17 @@ impl Read {
             let is_latin = !arabic_letters(&own.tok.text) && !arabic_letters(&theirs.tok.text);
             let are_two = || match (&own.known, &theirs.known) {
                 // Tim and Tom, Maya and Maha: the same sounds, and other vowels
-                _ if is_latin => !are_one_name(without_al(&own.tok.text), without_al(&theirs.tok.text)),
+                _ if is_latin => !are_one_name(&spelling(&own.tok.text), &spelling(&theirs.tok.text)),
                 _ if have_other_vowels(&own.tok.word, &theirs.tok.word) => true,
-                (Some(one), Some(two)) => differ(&one.name, &two.name),
+                // هادي and هدى, ناصر and نصر: everybody knows both
+                (Some(one), Some(two)) => differ(&one.name, &two.name) || (self.lang == "ar" && long_vowels(&one.name) != long_vowels(&two.name)),
                 (Some(_), None) => self.lang == "ur" && end(&own.tok.text) != end(&theirs.tok.text),
                 _ => false,
             };
             // جو and جا have the same one sound
             let is_short = || arabic_letters(&own.tok.text) && spoken.says_short(own);
-            own.tok.word == theirs.tok.word || (!is_short() && own.sounds.iter().any(|sounds| theirs.sounds.contains(sounds)) && !are_two())
+            let is_spelled_alike = is_latin && spelling(&own.tok.text) == spelling(&theirs.tok.text);
+            own.tok.word == theirs.tok.word || is_spelled_alike || (!is_short() && own.sounds.iter().any(|sounds| theirs.sounds.contains(sounds)) && !are_two())
         };
         self.toks.iter().any(|word| (self.is_name(word, spoken) || self.may_be_name(word, spoken)) && !other.toks.iter().any(|theirs| is_same(word, theirs)))
     }
@@ -769,6 +771,11 @@ impl Read {
     }
 }
 
+/// "Riyadh" and "Riyad", "Alnoor" and "Al Noor".
+fn spelling(name: &str) -> String {
+    without_al(name).replace("dh", "d")
+}
+
 /// "Alnoor" and "Al Noor".
 fn without_al(name: &str) -> &str {
     let rest = ["Al-", "El-", "al-", "el-", "Al", "El"].iter().find_map(|small| name.strip_prefix(small));
@@ -810,15 +817,33 @@ fn letter_by_letter(name: &str) -> Vec<String> {
     all
 }
 
-/// تيم and توم, نیہا and نوہا: Arabic letters write only the long vowels, and here they are others.
+/// The long vowels of a word behind each of its consonants.
+fn long_vowels(word: &str) -> Vec<Vec<char>> {
+    let mut all = vec![Vec::new()];
+    for c in word.chars() {
+        let vowel = match c {
+            'و' => 'O',
+            'ي' | 'ی' | 'ے' => 'I',
+            'ا' | 'أ' | 'إ' | 'آ' | 'ى' | 'ة' | 'ه' | 'ہ' => 'A',
+            _ => {
+                all.push(Vec::new());
+                continue;
+            }
+        };
+        if let Some(last) = all.last_mut() {
+            last.push(vowel);
+        }
+    }
+    all
+}
+
+/// تيم and توم, سامر and سمير: Arabic letters write only the long vowels, and here they are others or stand at another place. One more or one
+/// less is the same name in another spelling: برندن, براندن.
 fn have_other_vowels(one: &str, two: &str) -> bool {
-    let vowels = |word: &str| -> Vec<bool> { word.chars().skip(1).filter_map(|c| match c {
-        'و' => Some(true),
-        'ي' | 'ی' => Some(false),
-        _ => None,
-    }).collect() };
-    let (one, two) = (vowels(one), vowels(two));
-    one.len() == two.len() && one != two
+    let (one, two) = (long_vowels(one), long_vowels(two));
+    let more = |one: &[Vec<char>], two: &[Vec<char>]| one.iter().zip(two).any(|(a, b)| a.len() > b.len());
+    let is_another = one.iter().zip(&two).any(|(a, b)| !a.is_empty() && !b.is_empty() && a.iter().all(|vowel| !b.contains(vowel)));
+    one.len() == two.len() && (is_another || (more(&one, &two) && more(&two, &one)))
 }
 
 /// "Khalid pays Omar" and "Omar pays Khalid": the same names, and each does what the other one did. Only for two that everybody knows or that the
@@ -827,7 +852,8 @@ fn have_changed_places(was: &Read, is: &Read, spoken: &Spoken) -> bool {
     let names = |read: &Read| -> Vec<Vec<String>> {
         let mut all: Vec<Vec<String>> = Vec::new();
         for word in read.toks.iter().filter(|word| read.is_name(word, spoken)) {
-            let sounds = word.known.as_ref().map_or_else(|| word.sounds[0].clone(), |name| sounds(&name.name));
+            // a word in letters that nobody here reads aloud has no sounds: then it is known by its letters
+            let sounds = word.known.as_ref().map(|name| sounds(&name.name)).or_else(|| word.sounds.first().cloned()).unwrap_or_else(|| vec![word.tok.word.clone()]);
             if !all.contains(&sounds) {
                 all.push(sounds);
             }
@@ -886,7 +912,8 @@ fn are_two(was: &Read, is: &Read, spoken: &Spoken) -> bool {
         let theirs: HashSet<&Vec<String>> = other.toks.iter().flat_map(|word| &word.sounds).collect();
         let near = |i: Option<usize>| i.and_then(|i| one.toks.get(i)).map(|word| word.tok.word.clone());
         let is_alone = |word: &Word| arabic_letters(&word.tok.text) && word.sounds.first().is_some_and(|sounds| sounds.len() > 2) && !word.sounds.iter().any(|sounds| theirs.contains(sounds));
-        one.toks.iter().enumerate().filter(|(_, word)| is_alone(word)).map(|(i, word)| (word.sounds[0].clone(), [near(i.checked_sub(1)), near(Some(i + 1))])).collect()
+        let beside = |i: usize| [near(i.checked_sub(1)), near(Some(i + 1))];
+        one.toks.iter().enumerate().filter(|(_, word)| is_alone(word)).filter_map(|(i, word)| Some((word.sounds.first()?.clone(), beside(i)))).collect()
     };
     let is_beside_the_same = |one: &[Option<String>; 2], two: &[Option<String>; 2]| one[0] == two[0] || one[1] == two[1];
     let (was, is) = (own(was, is), own(is, was));
