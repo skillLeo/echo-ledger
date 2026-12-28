@@ -134,7 +134,7 @@ impl Reader<'_> {
     }
 
     /// Nothing but a space stands before word `n`.
-    fn near(&self, n: usize) -> bool {
+    pub(super) fn near(&self, n: usize) -> bool {
         self.toks.get(n).is_some_and(|t| strip(&t.gap).is_empty())
     }
 

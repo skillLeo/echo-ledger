@@ -28454,6 +28454,190 @@
     false
    ],
    "note": "fifty each, and the twenty"
+  },
+  {
+   "id": "R1997",
+   "lang": "ar",
+   "text": "النص مقدم، سنة كاملة، والنص عند الاستلام",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "duration",
+     1,
+     "year"
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "live_only": [
+    false,
+    true,
+    false
+   ],
+   "note": "half now, a full year, half on delivery: never one year and a half"
+  },
+  {
+   "id": "R1998",
+   "lang": "ar",
+   "text": "دفعتين، نص الحين سنة كاملة ونص بعد أربع شهور",
+   "facts": [
+    [
+     "duration",
+     2,
+     "installment"
+    ],
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "duration",
+     1,
+     "year"
+    ],
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "duration",
+     4,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    true,
+    true,
+    false
+   ],
+   "live_only": [
+    false,
+    false,
+    true,
+    false,
+    false
+   ],
+   "note": "whose half it is nobody knows: both ask"
+  },
+  {
+   "id": "R1999",
+   "lang": "ar",
+   "text": "العقد عام كامل ونص، والتسليم الأحد",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "year"
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "live_only": [
+    true,
+    false
+   ],
+   "note": "a comma closes the year and its half"
+  },
+  {
+   "id": "R2000",
+   "lang": "ar",
+   "text": "خمسين ريال في اليوم الواحد وعشرين للتوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "number",
+     20,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "fifty a day, and 20 for the delivery: never 21"
+  },
+  {
+   "id": "R2001",
+   "lang": "ar",
+   "text": "خمسين ريال، الواحد وعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "a price and its coin, then \"each\": the delivery is 20"
+  },
+  {
+   "id": "R2002",
+   "lang": "ar",
+   "text": "ندفع خمسين ريال في اليوم الواحد وعشرين من يناير",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "the 21st of January, also behind a price"
   }
  ],
  "compare": [

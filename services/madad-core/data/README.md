@@ -43,7 +43,7 @@ In `number_words.json`:
 | `units.late_money` | words that are money only behind a number ("750 reals"); `only_before` holds what must follow a word that also counts things ("8,200 real a year", not "8,200 real people") |
 | `units.coin_on_screen` | how the coin stands on the screen when the engine wrote it in its own way |
 | `when.month_link` | what may stand between a day and its month; `joined` is written into the month (7 ليونيو) |
-| `units.duration_one_live` | "a whole year", "one week" in Arabic: a length of one. Only the live checks read it. The server's reader leaves it alone, because there these words beside a price say what the price is for: "eight thousand, the whole year" is 8,000 per year. A row of `key_facts.json` names such a fact with `live_only`: the server reads everything else of the row and not that fact |
+| `units.duration_one_live` | "a whole year", "one week" in Arabic: a length of one. The Rust reader has it, for everything in a live call: the checks need it. The server's reader leaves it alone, because there these words beside a price say what the price is for: "eight thousand, the whole year" is 8,000 per year. A row of `key_facts.json` names such a fact with `live_only`: the server reads everything else of the row and not that fact |
 | `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
 | `units.three_decimals` | money with three digits after the point (Kuwait, Bahrain, Oman): 12.500 KWD is 12.5. "12.500 riyals" stays 12,500 |
 | `units.three_decimals_maybe` | a dinar with no country: 750.000 is 750,000 or 750, both readings stay, and two ears that wrote it are a question |

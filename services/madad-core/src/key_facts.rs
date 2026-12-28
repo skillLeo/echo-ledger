@@ -1409,13 +1409,25 @@ impl<'a> Reader<'a> {
     /// خمسين ريال الواحد, للمكيف الواحد: a price stands before it, or a thing, and "the one" is each of them. Anywhere before it in the same part:
     /// خمسين ريال بس الواحد, خمسين ريال في اليوم الواحد.
     fn has_its_price_or_name(&self, i: usize, l: &Words) -> bool {
-        let Some(p) = i.checked_sub(1).filter(|_| strip(&self.toks[i].gap).is_empty()) else { return false };
-        // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals"
-        if self.word(p) == "اليوم" || self.b.weekday.at(&self.toks, p, false).is_some() {
-            return self.b.currency.at(&self.toks, i + 2, false).is_some() || self.is_size(i + 2);
-        }
         let is_a_number = |w: &str| l.value.contains_key(w) || l.scale.contains_key(w) || l.hundred.contains(w);
-        let is_a_price = |k: usize| self.b.currency.at(&self.toks, k, false).is_some() || first_is_digit(self.word(k)) || is_a_number(self.word(k)) || arabic_prefixes(self.word(k)).iter().any(|(_, w)| is_a_number(w));
+        let coin = |k: usize| self.b.currency.at(&self.toks, k, false).is_some();
+        // the number and its coin end right before word `k`: خمسين ريال، and 50 ريال
+        let price_ends = |k: usize| k > 1 && coin(k - 1) && self.near(k - 1) && {
+            let w = self.word(k - 2);
+            first_is_digit(w) || is_a_number(w) || l.hundreds.contains_key(w) || l.dual.contains_key(w)
+        };
+        let Some(p) = i.checked_sub(1) else { return false };
+        // "fifty riyals, each, and twenty riyals the delivery"
+        if !strip(&self.toks[i].gap).is_empty() {
+            return price_ends(i) && coin(i + 2);
+        }
+        // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals", and "50 riyals in one day, and 20 for the delivery"
+        if self.word(p) == "اليوم" || self.b.weekday.at(&self.toks, p, false).is_some() {
+            let a_day = || self.word(p) == "اليوم" && p > 1 && self.word(p - 1) == "في" && price_ends(p - 1) && self.near(p - 1);
+            let for_a_thing = || self.near(i + 2) && self.word(i + 2).starts_with("لل") && self.b.duration.at(&self.toks, i + 2, true).is_none();
+            return coin(i + 2) || self.is_size(i + 2) || a_day() && for_a_thing();
+        }
+        let is_a_price = |k: usize| coin(k) || first_is_digit(self.word(k)) || is_a_number(self.word(k)) || arabic_prefixes(self.word(k)).iter().any(|(_, w)| is_a_number(w));
         let from = (1..=i).rev().find(|k| !strip(&self.toks[*k].gap).is_empty()).unwrap_or(0);
         let is_the_thing = || arabic_prefixes(self.word(p)).iter().any(|(front, _)| front.ends_with("ال") || front.ends_with("لل"));
         self.after_number(i, l) || (from..i).any(is_a_price) || is_the_thing()
@@ -3159,8 +3171,8 @@ impl<'a> Reader<'a> {
         (i + 1..self.toks.len().min(i + 7)).take_while(free).any(|k| self.b.only.contains(self.word(k)))
     }
 
-    /// Arabic hides a number in the word ending: أسبوعين = two weeks, ريالين = two riyals. And سنة كاملة, "a full year", is one: only here, the
-    /// server's reader leaves it alone (`units.duration_one_live`).
+    /// Arabic hides a number in the word ending: أسبوعين = two weeks, ريالين = two riyals. And سنة كاملة, "a full year", is one: only in
+    /// this reader, for the call that is live. The server's reader leaves it alone (`units.duration_one_live`).
     fn dual_word(&self, i: usize) -> Got {
         if !matches!(self.lang, "ar" | "en") {
             return None;
@@ -3174,11 +3186,17 @@ impl<'a> Reader<'a> {
                 if n > 1 && self.one_number(nxt - 1) == Some(1.0) && strip(self.toks.get(nxt).map_or("", |t| t.gap.as_str())).is_empty() && self.look(nxt).is_some_and(tens) {
                     continue;
                 }
-                if let Some(extra) = self.and_a_part(nxt) {
+                // "A full year and a half" ends there. In "half now, a full year, and the half on delivery" the half is a payment, and before other words
+                // nobody knows whose it is: then both ask.
+                let is_its_own = |_: &f64| value != 1.0 || self.near(nxt) && self.line_ends(nxt + 1);
+                if let Some(extra) = self.and_a_part(nxt).filter(is_its_own) {
                     value += extra;
                     nxt += 1;
                 }
-                return Some((Some(Fact::new(kind, value, Some(&unit))), nxt));
+                let mut fact = Fact::new(kind, value, Some(&unit));
+                // As with "a week", a translation or an ear without it says nothing else: سنة كاملة, "a full year".
+                fact.soft = value == 1.0;
+                return Some((Some(fact), nxt));
             }
         }
         None

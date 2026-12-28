@@ -3082,6 +3082,71 @@
    "source": "کل خرچہ کتنا آئے گا؟",
    "translation": "How much will it cost tomorrow?",
    "doubts": []
+  },
+  {
+   "id": "T266",
+   "lang": "ar",
+   "to": "en",
+   "source": "الضمان سنة كاملة",
+   "translation": "The warranty is a full year",
+   "doubts": [],
+   "note": "a full year, month or week says no more than \"a year\": no mark on a right translation"
+  },
+  {
+   "id": "T267",
+   "lang": "ar",
+   "to": "en",
+   "source": "الضمان سنة كاملة",
+   "translation": "The warranty is for a whole year",
+   "doubts": []
+  },
+  {
+   "id": "T268",
+   "lang": "ar",
+   "to": "en",
+   "source": "ندفع عن شهر كامل",
+   "translation": "We pay for a full month",
+   "doubts": []
+  },
+  {
+   "id": "T269",
+   "lang": "ar",
+   "to": "en",
+   "source": "يحتاج أسبوع كامل",
+   "translation": "It needs a whole week",
+   "doubts": []
+  },
+  {
+   "id": "T270",
+   "lang": "ar",
+   "to": "en",
+   "source": "الضمان سنة وحدة",
+   "translation": "The warranty is a single year",
+   "doubts": []
+  },
+  {
+   "id": "T271",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الضمان سنة كاملة",
+   "translation": "وارنٹی ایک سال کی ہے",
+   "doubts": []
+  },
+  {
+   "id": "T272",
+   "lang": "en",
+   "to": "ar",
+   "source": "The warranty is a full year",
+   "translation": "الضمان سنة كاملة",
+   "doubts": []
+  },
+  {
+   "id": "T273",
+   "lang": "ar",
+   "to": "en",
+   "source": "الضمان سنة كاملة",
+   "translation": "The warranty is one year",
+   "doubts": []
   }
  ]
 }

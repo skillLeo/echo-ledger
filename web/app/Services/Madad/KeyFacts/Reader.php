@@ -301,14 +301,23 @@ final class Reader
      */
     private function hasItsPriceOrName(int $i, Words $l): bool
     {
-        if ($i < 1 || ! $this->joined($i)) {
+        if ($i < 1) {
             return false;
         }
-        // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals"
-        if ($this->word($i - 1) === 'اليوم' || $this->at('weekday', $i - 1) !== null) {
-            return $this->at('currency', $i + 2) !== null || $this->isSize($i + 2);
-        }
         $number = static fn (string $w): bool => isset($l->value[$w]) || isset($l->scale[$w]) || isset($l->hundred[$w]);
+        // the number and its coin end right before word $k: خمسين ريال، and 50 ريال
+        $priceEnds = fn (int $k): bool => $k > 1 && $this->at('currency', $k - 1) !== null && $this->joined($k - 1)
+            && (Text::startsWithDigit($this->word($k - 2)) || $number($this->word($k - 2)) || isset($l->hundreds[$this->word($k - 2)]) || isset($l->dual[$this->word($k - 2)]));
+        // "fifty riyals, each, and twenty riyals the delivery"
+        if (! $this->joined($i)) {
+            return $priceEnds($i) && $this->at('currency', $i + 2) !== null;
+        }
+        // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals", and "50 riyals in one day, and 20 for the delivery"
+        if ($this->word($i - 1) === 'اليوم' || $this->at('weekday', $i - 1) !== null) {
+            return $this->at('currency', $i + 2) !== null || $this->isSize($i + 2)
+                || ($this->word($i - 1) === 'اليوم' && $i > 2 && $this->word($i - 2) === 'في' && $this->joined($i - 2) && $priceEnds($i - 2)
+                    && $this->joined($i + 2) && str_starts_with($this->word($i + 2), 'لل') && $this->at('duration', $i + 2, true) === null);
+        }
         $aPrice = fn (int $k): bool => $this->at('currency', $k) !== null || Text::startsWithDigit($this->word($k)) || $number($this->word($k))
             || array_any(Text::arabicPrefixes($this->word($k)), static fn (array $form): bool => $number($form[1]));
         $from = $i;
