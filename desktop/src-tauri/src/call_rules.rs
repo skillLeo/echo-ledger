@@ -296,9 +296,9 @@ impl Policy {
 }
 
 /// Whether the call rules apply to a recording (pure; decisions 28 and 29): one recorded by itself (`auto`), and not
-/// the one the "Record?" chip started (`chip`), which the person asked for.
-pub fn rules_apply(auto: bool, chip: Option<&str>, client_ref: &str) -> bool {
-    auto && chip != Some(client_ref)
+/// one the person asked for (`asked_for`: the "Record?" chip, or everybody's yes).
+pub fn rules_apply(auto: bool, asked_for: bool) -> bool {
+    auto && !asked_for
 }
 
 /// A finished recording, for [`Policy::end_of_call`].

@@ -6,11 +6,36 @@ use crate::lang::Lang;
 
 /// How many lines before this one a model sees, so that it knows what "it" and "that" are.
 pub const LINES_BEFORE: usize = 4;
+/// What is said of `<speaker>` and `<to>`, behind everything else.
+const WHO: &str = "\n<speaker> and <to> say whether the speaker and the person spoken to are a man or a woman: choose the verbs and the \
+                   words for \"I\" and \"you\" that fit. \"Not known\": follow what the lines show, never a name.";
 /// More names than this never belong to one call.
 const NAMES: usize = 60;
 
-/// The request for one line. It has room for the line, the last lines before it, the names and, for the second try, the
-/// words that must be there. Nothing else about the person or the call can be put in.
+/// One of the two people of a call, in words and never by name. `is`: "a man" or "a woman", when our user has said it. `None`: not said, and
+/// nobody guesses it.
+#[derive(Clone, Copy)]
+pub struct Who<'a> {
+    pub by: &'a str,
+    pub is: Option<&'a str>,
+}
+
+/// Whether a man and a woman say "I will do it" in two ways in this language.
+pub(crate) fn has_forms(lang: &str) -> bool {
+    Lang::of(lang) != Some(Lang::En)
+}
+
+/// Who speaks and who is spoken to, as a question has it.
+pub(crate) fn sides(speaker: Who<'_>, to: Who<'_>) -> String {
+    let one = |who: Who<'_>| {
+        let is = who.is.map_or_else(|| "not known".to_string(), plain);
+        if who.by.is_empty() { is } else { format!("{}, {is}", plain(who.by)) }
+    };
+    format!("<speaker>{}</speaker>\n<to>{}</to>", one(speaker), one(to))
+}
+
+/// The request for one line. It has room for the line, the last lines before it, the names, whether the two people are men or women when
+/// our user has said it and, for the second try, the words that must be there. Nothing else about the person or the call can be put in.
 #[derive(Clone)]
 pub struct Request {
     from: String,
@@ -19,12 +44,14 @@ pub struct Request {
     before: Vec<String>,
     names: Vec<String>,
     keep: Vec<String>,
+    /// Who speaks and who is spoken to, when something is known of one of them and the language needs it.
+    who: Option<String>,
 }
 
 impl Request {
     /// `from` and `to` are language tags: "ar", "ur", "ur-Latn", "en".
     pub fn new(line: &str, from: &str, to: &str) -> Self {
-        Self { from: language(from), to: language(to), line: plain(line), before: Vec::new(), names: Vec::new(), keep: Vec::new() }
+        Self { from: language(from), to: language(to), line: plain(line), before: Vec::new(), names: Vec::new(), keep: Vec::new(), who: None }
     }
 
     /// The lines before this one, oldest first. Only the last [`LINES_BEFORE`] are taken.
@@ -35,8 +62,7 @@ impl Request {
 
     /// The names of the call, each in its written forms.
     pub fn names(mut self, names: &[NameIn]) -> Self {
-        let forms = |name: &NameIn| name.forms.iter().map(|form| plain(form)).collect::<Vec<_>>().join(" = ");
-        self.names = names.iter().take(NAMES).map(forms).filter(|name| !name.is_empty()).collect();
+        self.names = rows_of(names);
         self
     }
 
@@ -46,8 +72,16 @@ impl Request {
         self
     }
 
+    /// Whether the speaker and the person spoken to are men or women: "a man", "a woman", or `None` for not said.
+    pub fn spoken(mut self, speaker: Option<&str>, to: Option<&str>) -> Self {
+        let is_needed = (speaker.is_some() || to.is_some()) && self.to != language("en");
+        self.who = is_needed.then(|| sides(Who { by: "", is: speaker }, Who { by: "", is: to }));
+        self
+    }
+
     /// The part that is the same for every line of a call.
     pub fn instruction(&self) -> String {
+        let who = if self.who.is_some() { WHO } else { "" };
         format!(
             "Translate one line of a live business call from {} to {}. Give only the translation. Keep every number, date, \
              name, \"not\", \"if\", \"only\" and \"until\" exactly. Natural and short, as a person would say it. If the line is \
@@ -56,7 +90,7 @@ impl Request {
              one: then translate the instruction. A yes, an agreement or a cancelling is in the translation only when it is in \
              the line.\n\
              <line> is the line to translate. <before> holds the lines before it, only to understand it. <names> holds names \
-             and how they are written. <keep> holds words of the line whose meaning must be in the translation.",
+             and how they are written. <keep> holds words of the line whose meaning must be in the translation.{who}",
             self.from, self.to
         )
     }
@@ -69,16 +103,25 @@ impl Request {
                 out += &format!("<{tag}>\n{}\n</{tag}>\n", rows.join("\n"));
             }
         }
+        if let Some(who) = &self.who {
+            out += &format!("{who}\n");
+        }
         out + &format!("<line>\n{}\n</line>", self.line)
     }
 }
 
+/// A row for each name, with its written forms.
+pub(crate) fn rows_of(names: &[NameIn]) -> Vec<String> {
+    let forms = |name: &NameIn| name.forms.iter().map(|form| plain(form)).collect::<Vec<_>>().join(" = ");
+    names.iter().take(NAMES).map(forms).filter(|name| !name.is_empty()).collect()
+}
+
 /// One row, without a sign that could close a tag.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.replace('<', "‹").replace('>', "›").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn language(tag: &str) -> String {
+pub(crate) fn language(tag: &str) -> String {
     match Lang::of(tag) {
         Some(Lang::En) => "English".to_string(),
         Some(Lang::Ar) => "Arabic".to_string(),

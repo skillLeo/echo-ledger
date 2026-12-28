@@ -792,6 +792,10 @@ html[data-window="dictation"] .overlay-root { justify-content: center; align-ite
 .dictation-words > span { flex: none; }
 .dictation-hint { color: var(--glass-muted); }
 .dictation-status { color: var(--glass-muted); }
+/* A sentence that says why, or what happens meanwhile, is never cut: it has two lines. */
+.dictation-status, .dictation-capsule.ended .dictation-line { white-space: normal; line-height: 1.3; }
+.dictation-status:lang(ur), .dictation-capsule.ended .dictation-line:lang(ur) { line-height: 1.5; }
+.dictation-capsule.ended { padding-inline-end: var(--space-3); }
 .dictation-words { flex: 1 1 auto; animation: words-in var(--motion-slow) var(--ease-out); }
 .dictation-keys { flex: none; font-family: inherit; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--glass-border); background: var(--glass-hover); color: var(--glass-text); }
 /* Right-click: the capsule's one item, in the line's place. */

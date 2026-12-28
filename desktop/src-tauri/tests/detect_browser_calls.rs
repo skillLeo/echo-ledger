@@ -665,6 +665,6 @@ fn the_evening_of_26_december_is_recorded() {
     assert!(started.contains("lock(&state.detect.call).started(root_pid);\n            lock(&state.detect.ask).recorded(steady_ms(), root_pid);"), "{start}");
     let actions = include_str!("../src/actions.rs");
     let call = &actions[actions.find("pub async fn start_call_recording_with(").unwrap()..];
-    assert!(call[..call.find("\n}\n").unwrap()].contains("state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id)"));
+    assert!(call[..call.find("\n}\n").unwrap()].contains("state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id.clone(), waits, &goes_on)"));
     assert!(include_str!("../src/audio/mod.rs").contains("RecordingMode::Call => Streams { mic: true, system: true },"));
 }

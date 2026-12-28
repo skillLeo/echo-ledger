@@ -1,5 +1,6 @@
 // Claude's messages address, as Anthropic's pages describe it, read on 25 December 2026:
 //   https://platform.claude.com/docs/en/api/messages, /api/errors and /build-with-claude/streaming beside it
+//   /api/models/retrieve, read on 27 December 2026
 //   and the facts that services/assist-relay/src/provider/anthropic.rs keeps, checked in November 2026
 //
 // It hears nothing: a row fits by the text of the request (`asks`). Its odd sides are kept on purpose: a stream comes in
@@ -93,12 +94,15 @@ function answer({ headers, body, pick }) {
   return row && answerOf(asked, row.writes ?? row.hears, row.finish ?? 'end_turn');
 }
 
+/** What a relay asks to have its connection open before the first line. */
+const about = (id) => () => ({ status: 200, json: { type: 'model', id, display_name: id, created_at: '2026-01-01T00:00:00Z' } });
+
 export default {
   id: 'claude-messages',
   reads: true,
   key: { header: 'x-api-key' },
   wrong: invalid,
-  routes: { 'POST /v1/messages': answer },
+  routes: { 'POST /v1/messages': answer, 'GET /v1/models/claude-sonnet-5-6': about('claude-sonnet-5-6') },
   /** What comes after a good beginning, when the engine is overloaded in the middle of a stream. */
   stops: event(wrong('overloaded_error', 'Overloaded')),
   refuse: {

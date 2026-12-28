@@ -16,7 +16,7 @@
     <div class="legal">
         @include('legal.draft')
         <h1>Terms of Service</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-25')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-28')->format('F j, Y') }}</p>
 
         <h2>What @brand is</h2>
         <p>@brand keeps a complete record of the conversations that matter in your work: meetings with clients, with your manager or your team, interviews, consultations and voice notes. It records them on your phone or computer, with both sides of the conversation, and turns each one into a written record you can search, share and rely on: a transcript of who said what, readable versions in Roman Urdu, Urdu and English, notes and summaries, next to the recording itself.</p>
@@ -24,6 +24,7 @@
 
         <h2>Your account</h2>
         <ul>
+            <li>You must be 18 or older to use @brand.</li>
             <li>Keep your password, sign-in codes and two-step codes to yourself. You are responsible for what is done with your account.</li>
             <li>Tell us at once if you think someone else used it; you can sign out every device under Settings → Devices.</li>
             <li>You can delete your account at any time under Settings → Privacy & data, or on the <a href="{{ route('account.delete') }}">Delete your account</a> page. It is erased 7 days later, with everything only it owns.</li>

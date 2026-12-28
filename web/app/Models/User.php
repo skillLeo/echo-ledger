@@ -75,6 +75,7 @@ use Laravel\Passport\HasApiTokens;
  * @property Carbon|null $suspended_at since v1.6: the super admin's suspend switch (signs in nowhere, devices refused)
  * @property string|null $suspended_reason
  * @property Carbon|null $terms_accepted_at when the Terms and the Privacy Policy were accepted at sign-up (since v1.6)
+ * @property Carbon|null $adult_confirmed_at when "I am 18 or older" was ticked at sign-up; null for an account from before the tick, or from an app too old to ask
  * @property bool $ui_classic the person's "Switch back to classic" (since 2.0.0-a: every ui_v2.* interface flag off)
  * @property string|null $ui_design since 2.0.0-g: classic | v2 | null (never chose); ui_classic is kept equal to "classic"
  * @property int|null $staff_role_id since v1.6 (P2.5): the person's staff role on the admin panel; null = not staff (the super admin needs none)
@@ -83,6 +84,7 @@ use Laravel\Passport\HasApiTokens;
  * @property Carbon|null $recovery_codes_generated_at since 2.0.0-l: when the two-step recovery codes were last made (any path)
  * @property array<string, mixed>|null $email_restore since 2.0.0-l: the open "Put my address back" window (EmailChange), encrypted
  * @property int|null $avatar_version since 2.0.0-l: the profile picture's version (App\Services\Accounts\Avatars); null = initials
+ * @property string|null $spoken_to_as how Arabic and Urdu speak of the person: her or him; null = not said (App\Services\Madad\SpeakTo)
  * @property int|null $avatar_color since 2.0.0-r §6 (BE-06): the initials' colour the person chose, 0 to 7; null = their id's (avatarColor())
  * @property int $used_bytes what the person's recordings, screens, files and Trash take (STO-B, App\Services\Storage\StorageMeter)
  * @property Carbon|null $storage_counted_at when used_bytes was last counted
@@ -310,6 +312,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'transcription_key_checked_at' => 'datetime',
             'suspended_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
+            'adult_confirmed_at' => 'datetime',
             'support_access_until' => 'datetime',
             'student_sent_at' => 'datetime',
             'student_verified_at' => 'datetime',

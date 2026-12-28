@@ -123,6 +123,7 @@ impl Fed {
                     format!("not_heard_again {about} round {:?}", one.round)
                 }
                 Input::NotTranslated(one) => format!("not_translated {}", one.line_id),
+                Input::Translates(one) => format!("translates {} within {:?}", one.every_line, one.within_ms),
                 Input::Translation(one) => format!("translation {}", one.line_id),
                 Input::Card(one) => format!("card {} check {}", one.item.id, one.item.check),
                 Input::CardGone(one) => format!("card_gone {} {:?}", one.id, one.reason),
@@ -131,6 +132,7 @@ impl Fed {
                 Input::Sentences(one) => format!("sentences {:?}", one.state),
                 Input::Looks(one) => format!("looks {:?}", one.state),
                 Input::Pack(one) => format!("pack {:?}", one.state),
+                Input::SpokenTo(one) => format!("spoken_to, {} people", one.people.len()),
                 Input::Agreed(one) => format!("agreed {:?} {} items", one.item.state, one.item.items.len()),
                 Input::Command(one) => format!("command {} {}", one.command, one.command_id),
             },
@@ -935,6 +937,7 @@ fn name_of(input: &Input) -> &'static str {
         Input::Fact(_) => "fact",
         Input::NotHeardAgain(_) => "not_heard_again",
         Input::NotTranslated(_) => "not_translated",
+        Input::Translates(_) => "translates",
         Input::Translation(_) => "translation",
         Input::Card(_) => "card",
         Input::CardGone(_) => "card_gone",
@@ -944,6 +947,7 @@ fn name_of(input: &Input) -> &'static str {
         Input::Looks(_) => "looks",
         Input::Pack(_) => "pack",
         Input::FileNames(_) => "file_names",
+        Input::SpokenTo(_) => "spoken_to",
         Input::Agreed(_) => "agreed",
         Input::Command(_) => "command",
     }

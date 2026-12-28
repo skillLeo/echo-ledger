@@ -9,6 +9,10 @@
 //!
 //! When it is used up the extras end, and nothing else: the recording and the captions never ask here.
 //!
+//! **Money beside it.** On a server for our own trial the look for problems has money of its own (`keeps_cents` in its row,
+//! [`crate::checks::used::Row`]): the ticket has both together, and [`Money::keeps`] says how much of it is for everything else. All
+//! of that stays there whatever the look spends, and every share of the call is a share of that. So the look makes nobody poorer.
+//!
 //! Every question is counted here too, in the row of its language, engine and job ([`super::numbers`]): so nothing is spent
 //! that the server does not hear of.
 
@@ -51,6 +55,10 @@ struct Purse {
     until: u64,
     /// The most a ticket of this call gave: what the whole call may cost.
     most: u64,
+    /// So much of it is for everything but the look for problems, which has the rest. `None`: one purse for all of them.
+    keeps: Option<u64>,
+    /// One question alone is paid with it, and no call ([`Money::of_one_question`]).
+    is_alone: bool,
     /// Not even a clip fits any more: the price of the first one that did not.
     short_of: Option<u64>,
     /// What the server has booked of it, each time with the second of its answer.
@@ -78,9 +86,20 @@ impl Purse {
         self.limit() == 0 || self.short_of.is_some()
     }
 
+    /// What the call may cost without the money that the look for problems has of its own.
+    fn without_the_look(&self) -> u64 {
+        self.keeps.map_or(self.most, |keeps| keeps.min(self.most))
+    }
+
     /// So much of the call's money is kept for what matters more than a question that leaves `percent` of it alone.
     fn kept(&self, percent: u64) -> u64 {
-        self.most.saturating_mul(percent) / 100
+        self.without_the_look().saturating_mul(percent) / 100
+    }
+
+    /// What the look may have spent in all when everything else keeps `keeps`. A ticket with less than both together takes it from
+    /// the look.
+    fn for_the_look(&self, keeps: u64) -> u64 {
+        self.limit().saturating_sub(if self.is_alone { 0 } else { keeps })
     }
 
     /// Takes `price` when it fits and `keep` is still there after it. A price nobody knows never does.
@@ -102,6 +121,19 @@ impl Money {
         money
     }
 
+    /// What one question may cost that belongs to no call. Nobody else is paid with it, so the look keeps nothing for others.
+    pub fn of_one_question(cents: u64) -> Self {
+        let money = Money::of(cents);
+        money.purse().is_alone = true;
+        money
+    }
+
+    /// The look for problems has money of its own, says the server, and this much is for everything else, in millionths of a US
+    /// dollar. `None`: it says no such thing.
+    pub fn keeps(&self, keeps: Option<u64>) {
+        self.purse().keeps = keeps;
+    }
+
     fn purse(&self) -> MutexGuard<'_, Purse> {
         // A panic while holding the lock leaves plain numbers behind; carry on with them.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
@@ -111,7 +143,7 @@ impl Money {
     ///
     /// Its cents are what the person has left without what the server had booked by then. So that much of this call is paid
     /// already, and they are for the rest. What the relay is not sure of counts as not booked: that is never too much.
-    pub(super) fn ticket(&self, cents: Option<u64>, at: i64) {
+    pub(crate) fn ticket(&self, cents: Option<u64>, at: i64) {
         let given = cents.unwrap_or(0).saturating_mul(CENT);
         let mut purse = self.purse();
         let sure = |(booked, _): &&(i64, u64)| *booked < at.saturating_sub(LEEWAY_SECS);
@@ -138,7 +170,7 @@ impl Money {
     /// not.
     pub(super) fn is_little(&self) -> bool {
         let purse = self.purse();
-        purse.is_used_up() || purse.with_aside() < purse.most / LITTLE
+        purse.is_used_up() || purse.with_aside() < purse.without_the_look() / LITTLE
     }
 
     /// Sets the highest `price` of a question aside, in millionths of a US dollar; it counts in `row`. `None`: it does not fit,
@@ -152,6 +184,15 @@ impl Money {
         let mut purse = self.purse();
         let keep = purse.kept(percent);
         let fits = purse.take(price, keep);
+        drop(purse);
+        fits.then(|| self.held(row, price))
+    }
+
+    /// The same for a look that has money of its own: `own` is what it has spent or set aside before, and `keeps` what is for
+    /// everything else ([`Money::keeps`]). It never takes a cent of that.
+    pub fn hold_of_its_own(&self, row: Row, price: u64, own: u64, keeps: u64) -> Option<Held> {
+        let mut purse = self.purse();
+        let fits = own.saturating_add(price) <= purse.for_the_look(keeps) && purse.take(price, 0);
         drop(purse);
         fits.then(|| self.held(row, price))
     }
@@ -191,6 +232,12 @@ impl Money {
     pub fn could_pay_and_keep(&self, price: u64, percent: u64) -> bool {
         let purse = self.purse();
         price > 0 && price <= purse.with_aside().saturating_sub(purse.kept(percent))
+    }
+
+    /// The same for a look of [`Money::hold_of_its_own`]: `own` is what it has paid, without what is set aside.
+    pub fn could_pay_of_its_own(&self, price: u64, own: u64, keeps: u64) -> bool {
+        let purse = self.purse();
+        price > 0 && own.saturating_add(price) <= purse.for_the_look(keeps) && price <= purse.with_aside()
     }
 
     /// An engine hears a clip, when there is money for it. Without, nothing is sent, and the answer is that of an engine that
@@ -582,6 +629,82 @@ mod tests {
         assert!(money.could_pay(10_000), "it may all come back");
         first.sent().answered(9_000);
         assert!(!money.could_pay(1_001));
+    }
+
+    /// The owner's own trial: 1,000 cents for the call, and 600 of its own for the look.
+    #[test]
+    fn a_look_with_money_of_its_own_leaves_everybody_else_what_they_have_without_it() {
+        let (call, look) = (1_000 * CENT, 600 * CENT);
+        let shares = |money: &Money| [money.is_little(), money.could_pay_and_keep(CENT, 40), money.could_pay_and_keep(CENT, 25), money.could_pay(CENT)];
+        for others in (0..=1_000).step_by(50) {
+            let without = Money::of(1_000);
+            let with = Money::of(1_600);
+            with.keeps(Some(call));
+            // The look spends all it can, one question after the other, and has 600 for it however much the others spent before.
+            for money in [&without, &with] {
+                if others > 0 {
+                    money.hold(ROW, others * CENT).expect("it fits").answered(others * CENT);
+                }
+            }
+            let mut own = 0;
+            while let Some(held) = with.hold_of_its_own(ROW, 7 * CENT, own, call) {
+                held.answered(5 * CENT);
+                own += 5 * CENT;
+            }
+            assert!(own <= look && own + 7 * CENT > look, "{others}: {own}");
+            assert!(!with.could_pay_of_its_own(7 * CENT, own, call));
+            // Now the others can do what they could do without a look: not a cent less.
+            assert!(with.purse().left() >= without.purse().left(), "{others}");
+            let (has, had) = (shares(&with), shares(&without));
+            assert!(!has[0] || had[0], "{others}: the second ear hears less for it");
+            assert!(has[1..].iter().zip(&had[1..]).all(|(has, had)| *has || !had), "{others}: {has:?}, without a look {had:?}");
+        }
+    }
+
+    #[test]
+    fn two_looks_in_the_same_second_have_the_money_of_one() {
+        let money = Money::of(1_600);
+        let (price, keeps) = (350 * CENT, 1_000 * CENT);
+        let first = money.hold_of_its_own(ROW, price, 0, keeps).expect("it fits");
+        // The first one has no answer yet: what it may cost is set aside. It can come back, so this is not the end of the look.
+        assert!(money.hold_of_its_own(ROW, price, price, keeps).is_none());
+        assert!(money.could_pay_of_its_own(price, 0, keeps));
+        first.answered(10 * CENT);
+        assert!(money.hold_of_its_own(ROW, price, 10 * CENT, keeps).is_some());
+    }
+
+    /// The internet was away, or ten minutes are over: the new ticket has what is left of both together.
+    #[test]
+    fn a_new_ticket_gives_the_look_its_money_only_once() {
+        let money = Money::of(1_600);
+        let keeps = 1_000 * CENT;
+        money.hold_of_its_own(ROW, 600 * CENT, 0, keeps).expect("it fits").answered(600 * CENT);
+        let look_is_over_and_the_others_have_theirs = |when: &str| {
+            assert!(!money.could_pay_of_its_own(CENT, 600 * CENT, keeps), "{when}");
+            assert!(money.could_pay(1_000 * CENT), "{when}");
+            assert!(!money.could_pay(1_000 * CENT + 1), "{when}");
+        };
+        money.ticket(Some(1_600), 1_000);
+        look_is_over_and_the_others_have_theirs("the server has not booked it yet");
+        let (number, _) = money.part("c-1", 1_010, false).expect("there is something");
+        money.booked(number, 1_010);
+        money.ticket(Some(1_000), 1_010 + LEEWAY_SECS + 1);
+        look_is_over_and_the_others_have_theirs("the server has booked it");
+    }
+
+    #[test]
+    fn a_ticket_with_less_than_both_together_takes_it_from_the_look() {
+        // The person's month is nearly over.
+        for (cents, for_the_look) in [(1_600, 600), (1_300, 300), (1_000, 0), (400, 0), (0, 0)] {
+            let money = Money::of(cents);
+            let price = CENT;
+            assert_eq!(money.could_pay_of_its_own(price, 0, 1_000 * CENT), for_the_look > 0, "{cents}");
+            assert_eq!(money.could_pay_of_its_own(for_the_look * CENT, 0, 1_000 * CENT), for_the_look > 0, "{cents}");
+            assert!(money.hold_of_its_own(ROW, for_the_look * CENT + 1, 0, 1_000 * CENT).is_none(), "{cents}");
+        }
+        // One question alone, before any call: nobody else is there to keep it for.
+        assert!(Money::of_one_question(3).could_pay_of_its_own(3 * CENT, 0, 1_000 * CENT));
+        assert!(!Money::of_one_question(3).could_pay_of_its_own(3 * CENT + 1, 0, 1_000 * CENT));
     }
 
     #[test]

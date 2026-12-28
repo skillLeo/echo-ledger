@@ -41,10 +41,10 @@ it('gives the engine per language in docs/PROVIDERS.md in the order of the code'
         throw new RuntimeException("No engine known for \"{$cell}\" in docs/PROVIDERS.md");
     };
 
-    // The table right after "Engine per language": | Language | 1st | 2nd | 3rd | 4th |, one row per routing key.
+    // The table right after "Engine per language": | Language | 1st | 2nd | 3rd | …, one row per routing key.
     $start = strpos($doc, '**Engine per language.**');
     expect($start)->not->toBeFalse();
-    preg_match('/\| Language \| 1st \| 2nd \| 3rd \| 4th \|\n\|[-|]+\|\n((?:\|.*\|\n)+)/', substr($doc, (int) $start), $table);
+    preg_match('/\| Language \| 1st \| 2nd \| 3rd \|(?: 4th \|)?\n\|[-|]+\|\n((?:\|.*\|\n)+)/', substr($doc, (int) $start), $table);
     expect($table)->not->toBeEmpty();
 
     $rows = [];

@@ -310,6 +310,9 @@ fn picked() -> MutexGuard<'static, Picked> {
 pub fn opens(app: &AppHandle, call: &str) {
     let recording = hear::recording_of(call);
     let waits = picked().take(recording.as_deref());
+    if waits.is_none() && let Some(recording) = recording {
+        super::speak::look(app, recording, None);
+    }
     if let Some((file, turn)) = waits {
         let (app, call) = (app.clone(), call.to_owned());
         // Asked from the worker itself, while it opens the record. Somebody picked in the call itself: the older one is not given any more.
@@ -333,8 +336,10 @@ fn give(app: &AppHandle, picked: &mut Picked, call: String, file: Option<String>
                 eprintln!("[echoledger] who the call is with could not be written down yet: {e}");
             }
             let app = app.clone();
-            tauri::async_runtime::spawn(write_later(&PICKED, recordings, recording, move |recording| hear::recorded_now(&app).as_deref() == Some(recording)));
+            tauri::async_runtime::spawn(write_later(&PICKED, recordings, recording.clone(), move |recording| hear::recorded_now(&app).as_deref() == Some(recording)));
         }
+        // Also when nobody is picked any more: what was asked before is about another one, and our user is still our user.
+        super::speak::look(app, recording, file.clone());
     }
     super::pick(call, file);
 }
@@ -458,9 +463,8 @@ pub async fn madad_who(window: WebviewWindow) -> AppResult<Value> {
     let state = window.state::<AppState>();
     let known = {
         let info = state.capture.info().filter(|info| info.mode == RecordingMode::Call);
-        let caller = state.recording_caller.lock().unwrap_or_else(|p| p.into_inner());
-        let caller = caller.as_ref().filter(|(of, _)| info.as_ref().is_some_and(|info| info.client_ref == *of)).map(|(_, caller)| caller);
-        known(info.as_ref().map(|info| info.source_app.as_str()), caller)
+        let caller = info.as_ref().and_then(|info| state.recording_caller.of(&info.client_ref));
+        known(info.as_ref().map(|info| info.source_app.as_str()), caller.as_ref())
     };
     state.api()?.who_may_be_on_the_call(&known).await.map_err(for_page)
 }

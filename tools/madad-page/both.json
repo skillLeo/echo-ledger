@@ -1,0 +1,261 @@
+{
+  "about": "Invented lines in two languages for tools/madad-page/real.sh both. G: both say the same. P: they do not.",
+  "rows": [
+    {
+      "id": "G01",
+      "first": "Sends the drawings of both floors",
+      "first_lang": "en",
+      "second": "إرسال مخططات الطابقين",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G02",
+      "first": "Paints the hall and one bedroom",
+      "first_lang": "en",
+      "second": "دهان الصالة وغرفة نوم واحدة",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G03",
+      "first": "Four chairs and two tables",
+      "first_lang": "en",
+      "second": "أربعة كراسي وطاولتان",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G04",
+      "first": "You bring the paint",
+      "first_lang": "en",
+      "second": "إحضار الدهان من طرفكم",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G05",
+      "first": "The second visit is free",
+      "first_lang": "en",
+      "second": "الزيارة الثانية مجانية",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G06",
+      "first": "Ready by the evening",
+      "first_lang": "en",
+      "second": "جاهز بحلول المساء",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G07",
+      "first": "No work on Friday",
+      "first_lang": "en",
+      "second": "لا عمل يوم الجمعة",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G08",
+      "first": "Only the small shop, not the store",
+      "first_lang": "en",
+      "second": "المحل الصغير فقط، وليس المستودع",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G09",
+      "first": "Cleans three rooms and one kitchen",
+      "first_lang": "en",
+      "second": "تین کمرے اور ایک باورچی خانہ صاف کرنا",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G10",
+      "first": "The third lesson is free",
+      "first_lang": "en",
+      "second": "تیسرا سبق مفت ہے",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G11",
+      "first": "You pay for the petrol",
+      "first_lang": "en",
+      "second": "پٹرول کے پیسے آپ دیں گے",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G12",
+      "first": "We bring the tools",
+      "first_lang": "en",
+      "second": "اوزار ہم لائیں گے",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G13",
+      "first": "Delivery in the evening",
+      "first_lang": "en",
+      "second": "ڈیلیوری شام کو",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G14",
+      "first": "Two shirts and five trousers",
+      "first_lang": "en",
+      "second": "دو قمیضیں اور پانچ پتلونیں",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G15",
+      "first": "If it rains, we come the next day",
+      "first_lang": "en",
+      "second": "اگر بارش ہوئی تو ہم اگلے دن آئیں گے",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G16",
+      "first": "Nothing is paid before the test",
+      "first_lang": "en",
+      "second": "ٹیسٹ سے پہلے کوئی ادائیگی نہیں",
+      "second_lang": "ur",
+      "same": true
+    },
+    {
+      "id": "G17",
+      "first": "دو کرسیاں اور ایک میز",
+      "first_lang": "ur",
+      "second": "كرسيان وطاولة واحدة",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G18",
+      "first": "پہلا مہینہ مفت",
+      "first_lang": "ur",
+      "second": "الشهر الأول مجاني",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G19",
+      "first": "چابی آپ لائیں گے",
+      "first_lang": "ur",
+      "second": "إحضار المفتاح من طرفكم",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "G20",
+      "first": "صرف باہر کی دیوار",
+      "first_lang": "ur",
+      "second": "الجدار الخارجي فقط",
+      "second_lang": "ar",
+      "same": true
+    },
+    {
+      "id": "P01",
+      "first": "Three shirts and one jacket",
+      "first_lang": "en",
+      "second": "قميص واحد وثلاث سترات",
+      "second_lang": "ar",
+      "same": false
+    },
+    {
+      "id": "P02",
+      "first": "The second lesson is free",
+      "first_lang": "en",
+      "second": "الدرس الرابع مجاني",
+      "second_lang": "ar",
+      "same": false
+    },
+    {
+      "id": "P03",
+      "first": "We buy the paint",
+      "first_lang": "en",
+      "second": "شراء الدهان من طرفكم",
+      "second_lang": "ar",
+      "same": false
+    },
+    {
+      "id": "P04",
+      "first": "Collects the car in the evening",
+      "first_lang": "en",
+      "second": "استلام السيارة ظهرًا",
+      "second_lang": "ar",
+      "same": false
+    },
+    {
+      "id": "P05",
+      "first": "Paints the inside of the house",
+      "first_lang": "en",
+      "second": "دهان البيت من الخارج",
+      "second_lang": "ar",
+      "same": false
+    },
+    {
+      "id": "P06",
+      "first": "Cleans the big carpet",
+      "first_lang": "en",
+      "second": "تنظيف السجادة الصغيرة",
+      "second_lang": "ar",
+      "same": false
+    },
+    {
+      "id": "P07",
+      "first": "You carry the boxes",
+      "first_lang": "en",
+      "second": "ڈبے ہم اٹھائیں گے",
+      "second_lang": "ur",
+      "same": false
+    },
+    {
+      "id": "P08",
+      "first": "Two tables and six chairs",
+      "first_lang": "en",
+      "second": "چھ میزیں اور دو کرسیاں",
+      "second_lang": "ur",
+      "same": false
+    },
+    {
+      "id": "P09",
+      "first": "Repairs the front door",
+      "first_lang": "en",
+      "second": "پچھلے دروازے کی مرمت",
+      "second_lang": "ur",
+      "same": false
+    },
+    {
+      "id": "P10",
+      "first": "The last week is free",
+      "first_lang": "en",
+      "second": "پہلا ہفتہ مفت ہے",
+      "second_lang": "ur",
+      "same": false
+    },
+    {
+      "id": "P11",
+      "first": "کپڑے ہم دھوئیں گے",
+      "first_lang": "ur",
+      "second": "غسل الملابس من طرفكم",
+      "second_lang": "ar",
+      "same": false
+    },
+    {
+      "id": "P12",
+      "first": "ایک الماری اور دو شیشے",
+      "first_lang": "ur",
+      "second": "خزانتان ومرآة واحدة",
+      "second_lang": "ar",
+      "same": false
+    }
+  ]
+}

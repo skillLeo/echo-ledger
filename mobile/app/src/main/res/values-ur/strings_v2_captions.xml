@@ -41,6 +41,7 @@
     <string name="v2_cap_notice_starting">شروع ہو رہا ہے…</string>
     <string name="v2_cap_notice_connecting">رابطہ ہو رہا ہے…</string>
     <string name="v2_cap_notice_reconnecting">کیپشنز رکے ہوئے ہیں · دوبارہ رابطہ ہو رہا ہے</string>
+    <string name="v2_cap_notice_no_room">جیسے ہی جگہ ملے گی کیپشنز واپس آ جائیں گے۔ آپ کی ریکارڈنگ جاری ہے اور اس میں ہر لفظ ہو گا۔</string>
     <string name="v2_cap_notice_unavailable">کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔</string>
     <string name="v2_cap_notice_budget">اس مہینے کی حد پوری ہو گئی۔ اسے ترتیبات میں بڑھائیں</string>
     <string name="v2_cap_notice_ended">لائیو کیپشنز رک گئے۔ ریکارڈنگ جاری ہے۔</string>

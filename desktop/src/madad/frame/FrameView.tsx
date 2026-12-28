@@ -13,6 +13,7 @@ import { menuProps } from "./menuText";
 import { PopUp } from "./PopUp";
 import { PRIVACY, type PrivacyKind } from "./privacy";
 import { frameSize, sameSize, type FrameSize } from "./size";
+import type { OnlyYou } from "./onlyYou";
 import { SwitchedOff, type VoicesOff } from "./SwitchedOff";
 
 /** The core's call.state, with "after" and "ended" shown alike. */
@@ -64,13 +65,13 @@ export interface FrameViewProps {
   startReason?: string | null;
   /** The call is read only: nothing of it is saved. Then nothing here says that it is recorded, and what needs a saved call is off. */
   keepsNothing?: boolean;
+  /** Only our user's microphone is recorded, and why. */
+  onlyYou?: OnlyYou;
   /** After a call: it has no recording that could be opened, so there is no button for one. */
   noRecording?: boolean;
   captionsOn: boolean;
   /** Null or left out: not known, or nobody can switch a voice here. */
   voicesOff?: VoicesOff | null;
-  /** The recording runs and holds nothing, because the app may use neither side of the call. */
-  nothingRecorded?: boolean;
   /** Who speaks now, for the bars beside the voices. */
   talking?: "me" | "them" | null;
   /** Back after a crash, before the lines are here again. */
@@ -131,8 +132,8 @@ const notYet = (action: FrameAction, { works, lang, keepsNothing, whyNot }: Pick
 const CLOSE: Record<Moment, WordKey> = { before: "window.close", live: "L.close", paused: "window.closeWhilePaused", after: "window.close" };
 /** The words of a call that is read only live in this window alone, so with the window the listening ends. */
 const endsWithWindow = (moment: Moment, keepsNothing?: boolean) => !!keepsNothing && (moment === "live" || moment === "paused");
-const closeWord = (moment: Moment, { keepsNothing, nothingRecorded }: Pick<FrameViewProps, "keepsNothing" | "nothingRecorded">): WordKey =>
-  endsWithWindow(moment, keepsNothing) ? "readOnly.close" : nothingRecorded && moment === "live" ? "window.close" : CLOSE[moment];
+const closeWord = (moment: Moment, { keepsNothing, onlyYou }: Pick<FrameViewProps, "keepsNothing" | "onlyYou">): WordKey =>
+  endsWithWindow(moment, keepsNothing) ? "readOnly.close" : onlyYou === "voice.nothing" && moment === "live" ? "window.close" : CLOSE[moment];
 
 function useFrameSize(sideView: boolean | null) {
   const box = useRef<HTMLDivElement>(null);
@@ -241,10 +242,10 @@ export function FrameView(props: FrameViewProps) {
         <div className="mdf-main">
           <main className="mdf-middle" tabIndex={-1}>
             {typeof children === "function" ? children(size, () => setOpen("file")) : children}
-            {props.catchingUp && !props.nothingRecorded && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
+            {props.catchingUp && props.onlyYou !== "voice.nothing" && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
           </main>
           {(moment === "live" || moment === "paused") && props.foot === undefined && (
-            <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} nothingRecorded={props.nothingRecorded} onTurnOn={onAction} />
+            <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onlyYou={props.onlyYou} onTurnOn={onAction} />
           )}
           {(stripOpen || !size.side) && !waits && (
             <section className="mdf-strip" aria-label={assistant}>
@@ -397,7 +398,7 @@ function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: Priv
 }
 
 /** The side view: who, how the call stands, and the way back to the big window. */
-function SideTopBar({ lang, moment, keepsNothing, nothingRecorded, time, file, privacy, onAction, works, ownButtons, signs, foot, fileFixed, adjust, words, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
+function SideTopBar({ lang, moment, keepsNothing, onlyYou, time, file, privacy, onAction, works, ownButtons, signs, foot, fileFixed, adjust, words, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
   const w = (key: WordKey) => word(key, lang);
   return (
     <header className="mdf-top">
@@ -416,13 +417,13 @@ function SideTopBar({ lang, moment, keepsNothing, nothingRecorded, time, file, p
       {foot !== undefined && adjust && <span ref={adjustFrom}><IconButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={() => onAction("adjust")} /></span>}
       <div className="mdf-window-buttons">
         {foot === undefined && <IconButton icon="whole" label={w("side.whole")} onPress={() => onAction("whole_window")} />}
-        {ownButtons && <IconButton icon="close" label={w(closeWord(moment, { keepsNothing, nothingRecorded }))} onPress={() => onAction("close")} />}
+        {ownButtons && <IconButton icon="close" label={w(closeWord(moment, { keepsNothing, onlyYou }))} onPress={() => onAction("close")} />}
       </div>
     </header>
   );
 }
 
-function TopBar({ lang, moment, keepsNothing, nothingRecorded, time, file, app, privacy, layout, onLayout, onAction, works, ownButtons, signs, foot, fileFixed, adjust, stacked, short, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** No room for a second way to close. */ short: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
+function TopBar({ lang, moment, keepsNothing, onlyYou, time, file, app, privacy, layout, onLayout, onAction, works, ownButtons, signs, foot, fileFixed, adjust, stacked, short, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** No room for a second way to close. */ short: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
   const inCall = moment === "live" || moment === "paused";
   const w = (key: WordKey) => word(key, lang);
   return (
@@ -469,7 +470,7 @@ function TopBar({ lang, moment, keepsNothing, nothingRecorded, time, file, app, 
           {/* The small bar takes the window away, and says nothing of what goes with it. */}
           {!short && !endsWithWindow(moment, keepsNothing) && <IconButton icon="mini" turns label={w("L.mini")} onPress={() => onAction("small_bar")} />}
           {!stacked && <IconButton icon="max" label={w("window.bigger")} onPress={() => onAction("bigger")} />}
-          <IconButton icon="close" label={w(closeWord(moment, { keepsNothing, nothingRecorded }))} onPress={() => onAction("close")} />
+          <IconButton icon="close" label={w(closeWord(moment, { keepsNothing, onlyYou }))} onPress={() => onAction("close")} />
         </div>
       )}
     </header>

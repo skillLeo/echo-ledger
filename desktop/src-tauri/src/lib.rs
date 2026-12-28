@@ -40,6 +40,7 @@ pub mod thumbs;
 pub mod my_account;
 pub mod net;
 pub mod notifications;
+pub mod of_each;
 pub mod overlay;
 pub mod owner;
 pub mod page_life;
@@ -123,7 +124,7 @@ pub struct AppState {
     /// The Live Assist session that runs, if any.
     pub assist: assist::Registry,
     /// The recording a Live Assist session from a prep saves without the after-call card (its `client_ref`).
-    pub assist_auto_saved: Mutex<Option<String>>,
+    pub assist_auto_saved: of_each::OfEach<()>,
     pub capture: audio::CaptureController,
     pub live: stt::LiveCaptions,
     /// The recording's one live stream (PILL-05): captions and Live Assist subscribe; `live` carries its sockets.
@@ -136,6 +137,8 @@ pub struct AppState {
     /// The dictation box's cancels, which a start or a finish still waiting checks (PILL-06).
     pub dictation_cancels: dictation::Cancels,
     pub auto_started: AtomicBool,
+    /// How many automatic starts wait for the computer to open its sound now: the end of the call ends them too.
+    pub opening_by_itself: actions::StartsByItself,
     pub recording_started_at: Mutex<Option<Instant>>,
     pub library: tokio::sync::Mutex<LibraryCache>,
     pub upload_notify: tokio::sync::Notify,
@@ -158,7 +161,7 @@ pub struct AppState {
     /// The after-call window (the call choice): the card, the one confirmation or the grouped card, and what Undo needs.
     pub after_call: Mutex<after_call::Surfaces>,
     /// The choice made on the pill's menu for the running recording (its client_ref): no card when it ends.
-    pub call_choice: Mutex<Option<(String, after_call::CallChoice)>>,
+    pub call_choice: of_each::OfEach<after_call::CallChoice>,
     /// "Recording this call · Don't record" beside the pill: the recording it is for and when it started.
     pub start_banner: Mutex<Option<(String, Instant)>>,
     /// Coach's "Help on every call automatically": the month whose Live Assist minutes are used.
@@ -183,13 +186,13 @@ pub struct AppState {
     /// The recording of the last OS notification, opened when that notification brings the app forward (B18).
     pub notified: Mutex<Option<(String, Instant)>>,
     /// The language chip of the running recording (its client_ref and the choice, none = automatic), set on the pill.
-    pub recording_language: Mutex<Option<(String, Option<String>)>>,
+    pub recording_language: of_each::OfEach<Option<String>>,
     /// The language they were heard to speak in the running recording (its client_ref), until our user picks one.
     pub heard_language: Mutex<Option<(String, String)>>,
     /// The chip changes of the running recording (its client_ref and the marks), sent with the upload (v1.2).
-    pub recording_language_marks: Mutex<Option<(String, Vec<net::models::LanguageMarkDto>)>>,
+    pub recording_language_marks: of_each::OfEach<Vec<net::models::LanguageMarkDto>>,
     /// Caller names (since v1.2): who the running recording is with (its client reference and the caller).
-    pub recording_caller: Mutex<Option<(String, net::models::CallerDto)>>,
+    pub recording_caller: of_each::OfEach<net::models::CallerDto>,
     /// Screen moments (v1.5): the capture beside a call recording, the key that seals stored screens, what the plan
     /// and the server said.
     pub screens: screens::Screens,
@@ -200,9 +203,9 @@ pub struct AppState {
     /// The sign-in each recording of this run started in, kept until its decision is stored: whose it is is told from
     /// it as the decision is stored (`owner::recording_owner`).
     pub recording_sign_ins: owner::RecordingSignIns,
-    /// The recording started from the "Record?" chip (its client_ref): the person's own act, so no call rule, Don't
+    /// The recordings started from the "Record?" chip, or with everybody's yes: the person's own act, so no call rule, Don't
     /// record or short call deletes it (decisions 28 and 29); it still stops by itself.
-    pub chip_recording: Mutex<Option<String>>,
+    pub chip_recording: of_each::OfEach<()>,
     /// The offer of a rule on a confirmation now, for the sign-in it was made for, until it is answered, undone, no
     /// longer on screen or its time is over (contract 2.0.0-x).
     pub rule_offer: Mutex<crate::call_prefs::OfferSlot>,
@@ -290,7 +293,7 @@ impl AppState {
             ui_announced: ui_flags::Announced::default(),
             flags_heard: AtomicBool::new(false),
             assist: assist::Registry::default(),
-            assist_auto_saved: Mutex::new(None),
+            assist_auto_saved: Default::default(),
             capture: audio::CaptureController::default(),
             live: stt::LiveCaptions::default(),
             stream: stt::shared::SharedStream::default(),
@@ -301,6 +304,7 @@ impl AppState {
             dictation_stop_requested: AtomicBool::new(false),
             dictation_cancels: dictation::Cancels::default(),
             auto_started: AtomicBool::new(false),
+            opening_by_itself: actions::StartsByItself::default(),
             recording_started_at: Mutex::new(None),
             library: tokio::sync::Mutex::new(library),
             upload_notify: tokio::sync::Notify::new(),
@@ -314,7 +318,7 @@ impl AppState {
             pill_hidden: AtomicBool::new(false),
             captions_on_resume: AtomicBool::new(false),
             after_call: Mutex::new(after_call::Surfaces::default()),
-            call_choice: Mutex::new(None),
+            call_choice: Default::default(),
             start_banner: Mutex::new(None),
             auto_help_budget: Mutex::new(actions::AutoHelpBudget::default()),
             bluetooth_mic: AtomicBool::new(false),
@@ -325,15 +329,15 @@ impl AppState {
             capture_test: AtomicBool::new(false),
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
-            recording_language: Mutex::new(None),
+            recording_language: Default::default(),
             heard_language: Mutex::new(None),
-            recording_language_marks: Mutex::new(None),
-            recording_caller: Mutex::new(None),
+            recording_language_marks: Default::default(),
+            recording_caller: Default::default(),
             screens: screens::Screens::new(Box::new(screens::platform::Native), screen_keys),
             browser_sign_in: Mutex::new(None),
             pending_sign_up: Mutex::new(None),
             recording_sign_ins: owner::RecordingSignIns::default(),
-            chip_recording: Mutex::new(None),
+            chip_recording: Default::default(),
             rule_offer: Mutex::new(crate::call_prefs::OfferSlot::default()),
             prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
@@ -446,10 +450,7 @@ impl AppState {
     /// The language of a recording: its chip when one was chosen on the pill, else the app's transcription language
     /// (none: the server uses the client's or the console default).
     pub fn recording_language(&self, client_ref: &str) -> Option<String> {
-        match &*self.recording_language.lock().unwrap_or_else(|p| p.into_inner()) {
-            Some((r, language)) if r == client_ref => language.clone(),
-            _ => self.lock_settings().transcription_language.clone(),
-        }
+        self.recording_language.of(client_ref).unwrap_or_else(|| self.lock_settings().transcription_language.clone())
     }
 
     /// The language they were heard to speak in a recording. Our user has said nothing about it since.
@@ -570,7 +571,16 @@ impl AppState {
     /// What the system allows now, taken into the memory of what was granted (a permission that went is said once).
     /// System audio that did not record although the privacy call allows it counts as off (`Memory::overlay`).
     pub fn permissions_now(&self) -> permissions::Permissions {
-        let now = self.permission_memory_now().overlay(permissions::read());
+        self.take_permissions(permissions::read())
+    }
+
+    /// The same before a start, which waits for nothing without a limit: none when the computer does not say it in time.
+    pub fn permissions_in_time(&self) -> Option<permissions::Permissions> {
+        audio::in_time::allowed(permissions::read).map(|read| self.take_permissions(read))
+    }
+
+    fn take_permissions(&self, read: permissions::Permissions) -> permissions::Permissions {
+        let now = self.permission_memory_now().overlay(read);
         if cfg!(target_os = "macos") {
             let screens_wanted = self.lock_settings().screen_moments;
             let (can_tell, run) = (permissions::can_tell_not_asked(), permissions::this_run());
@@ -1356,6 +1366,8 @@ pub fn run() {
             people::people_list,
             people::person_get,
             people::person_label,
+            people::person_speak,
+            people::person_speak_set,
             people::person_where,
             people::person_where_set,
             people::person_rules,

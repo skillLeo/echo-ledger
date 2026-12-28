@@ -131,6 +131,27 @@ describe.each(["classic", "v2"] as const)("Profile, %s", (design) => {
     expect(said.error).toHaveLength(1);
   });
 
+  it("Man or woman: not said at first, saved at once, and back to what it was when it could not be saved", async () => {
+    if (design === "classic") return;
+    serve({ spoken_to_as: (c) => ok({ ...ME, ...c.body }) });
+    profile(design);
+    await act(flushAsync);
+    const choice = () => screen.getByRole("combobox", { name: /^Man or woman/ });
+    expect(choice()).toHaveTextContent("Not said");
+    const take = async (label: string) => {
+      fireEvent.click(choice());
+      fireEvent.click(await screen.findByRole("option", { name: label }));
+      await act(flushAsync);
+    };
+    await take("Woman");
+    expect(choice()).toHaveTextContent("Woman");
+    serve({ spoken_to_as: refuse(500, "server_error", {}) });
+    await take("Not said");
+    expect(calls("spoken_to_as").map((c) => c.body)).toEqual([{ spoken_to_as: "her" }, { spoken_to_as: null }]);
+    expect(choice()).toHaveTextContent("Woman");
+    expect(said.error).toHaveLength(1);
+  });
+
   it("Remove picture asks first", async () => {
     serve({ avatar_remove: ok(null, 204) });
     profile(design, { ...ME, avatar_url: "https://ledger.example.test/a", avatar_version: 3 });

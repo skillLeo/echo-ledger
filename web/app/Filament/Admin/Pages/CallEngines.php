@@ -337,6 +337,7 @@ class CallEngines extends Page
         return match (true) {
             app(EngineKeys::class)->mayBeUsed($company) => $toDo,
             self::closedListFault() !== null => [...$toDo, 'Shut like all others until the list of closed companies is right (top of this page).'],
+            ! in_array($company, (array) config('madad.MA-04d.engines_not_allowed'), true) => [...$toDo, 'It may not hear customers now (Settings, ElevenLabs).'],
             default => $toDo ?: ['It is on the list of closed companies (config/madad.php).'],
         };
     }

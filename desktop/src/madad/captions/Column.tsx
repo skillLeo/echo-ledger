@@ -1,6 +1,6 @@
 // The lines of one side, or of everybody. A new word draws its own line again and nothing else; a new line draws itself
 // and the one before it, which gets small. Where everything stands is stayPut.ts.
-import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Component, Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AskAgain } from "../again";
 import { CaptionLine } from "../CaptionLine";
 import { langProps } from "../bidi";
@@ -10,6 +10,7 @@ import { paintLine, type LineView } from "../store/paintLine";
 import { faces } from "../styles";
 import { word } from "../words";
 import { CaptionIcon } from "./icons";
+import { MissingRow, missingIn, missingUnder } from "./MissingSound";
 import { Face, clockTime, nameOf } from "./people";
 import { stayPut, type Look, type StayPut } from "./stayPut";
 
@@ -47,14 +48,16 @@ interface LineProps {
   stay: StayPut;
   /** With the round picture, the name and the time: everybody stands in one column. */
   withFace: boolean;
+  /** So many places without sound stand under it. They count with its height. */
+  missing: number;
 }
 
-const Line = memo(function Line({ id, isBig, view, stay, withFace }: LineProps) {
+const Line = memo(function Line({ id, isBig, view, stay, withFace, missing }: LineProps) {
   const { line, painted, ...pointing } = usePainted(id, view, !isBig);
   const el = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (painted) stay.drawn(id, el.current, isBig);
-  }, [stay, id, painted, isBig]);
+  }, [stay, id, painted, isBig, missing]);
   useLayoutEffect(() => () => stay.drawn(id, null), [stay, id]);
   const { name, letter } = nameOf(line?.record, view.call, view.uiLang, view.myName);
   const who = useMemo(() => name && <span className="mdb-name"><bdi>{name}</bdi></span>, [name]);
@@ -85,7 +88,8 @@ interface ColumnProps {
 }
 
 export const Column = memo(function Column({ list: name, label, view, sizes, opensAt }: ColumnProps) {
-  const list = useLineStore().lists[name];
+  const store = useLineStore();
+  const list = store.lists[name];
   const ids = useLineIds(name);
   const [{ start, big }, look] = useState<Look>({});
   const [stay] = useState(() => stayPut(list, look));
@@ -105,6 +109,8 @@ export const Column = memo(function Column({ list: name, label, view, sizes, ope
   }, [stay, list, opensAt]);
 
   const newest = big ?? ids[ids.length - 1];
+  const missing = missingUnder(missingIn(view.call?.missing, name), ids, lines.ids, store);
+  const missingRows = (id: string) => missing.get(id)?.map((at) => <MissingRow key={at.start_ms} at={at} uiLang={view.uiLang} local={view.localDigits} />);
   const room = (px: number): ReactNode => <div className="mdb-room" style={{ blockSize: px }} />;
   return (
     <div className="mdb-column" data-list={name}>
@@ -113,7 +119,13 @@ export const Column = memo(function Column({ list: name, label, view, sizes, ope
         {room(lines.above)}
         <div className="mdb-page">
           <div ref={page} className={`mdw-lines${name === "me" ? " mdw-lines--me" : ""}`}>
-            {lines.ids.map((id) => <Line key={id} id={id} isBig={id === newest} view={view} stay={stay} withFace={name === "all"} />)}
+            {missingRows("")}
+            {lines.ids.map((id) => (
+              <Fragment key={id}>
+                <Line id={id} isBig={id === newest} view={view} stay={stay} withFace={name === "all"} missing={missing.get(id)?.length ?? 0} />
+                {missingRows(id)}
+              </Fragment>
+            ))}
           </div>
         </div>
         {room(lines.below)}

@@ -192,7 +192,15 @@ class V2WordsTest {
             File("src/main/java/com/echoledger/mobile/ui/v2").walkTopDown().filter {
                 it.extension == "kt"
             }.joinToString("\n") { it.readText() }
-        assertFalse(Regex("""30\s*(days|دن)""").containsMatchIn(everything))
+        // The one other "30 days", in these exact words and only once: how long the company that writes screen help's answer
+        // may have a picture. It says nothing of Trash.
+        val companys = listOf(
+            "to the company that writes the answer, which deletes it within 30 days",
+            "جواب لکھنے والی کمپنی کو جاتی ہے، جو اسے 30 دن کے اندر حذف کر دیتی ہے"
+        )
+        for (words in companys) assertEquals(words, 2, everything.split(words).size)
+        val rest = companys.fold(everything) { text, words -> text.replace(words, "") }
+        assertFalse(Regex("""30\s*(days|دن)""").containsMatchIn(rest))
     }
 
     @Test

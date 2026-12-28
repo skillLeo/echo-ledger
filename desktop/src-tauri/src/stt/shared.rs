@@ -65,6 +65,9 @@ pub trait Carrier {
     fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
         self.terminate(end);
     }
+    /// The next run waits for an engine with room, also when none ever ran: up to a minute of what is said is kept for it.
+    /// After [`Carrier::terminate_and_keep`].
+    fn wait_for_room(&self) {}
     /// Nobody waits for the next run any more: what was kept for it goes, and nothing more is kept. A run that has its
     /// sound already goes on.
     fn forget_sound(&self) {}
@@ -307,6 +310,17 @@ impl SharedStream {
 
     pub fn shown(&self, feature: Feature) -> Shown {
         self.plan().shown(feature)
+    }
+
+    /// The engine that refused the last run as full, for the next token to name.
+    pub fn refused_by(&self) -> Option<String> {
+        self.plan().refused_by().map(str::to_string)
+    }
+
+    /// The token of the run the stream is on came: whether the server has another engine should this one refuse the
+    /// stream. Asked under the sockets' lock, so never with this stream's order lock, which an end takes before that one.
+    pub fn other_engine(&self, can_take_over: Option<bool>) {
+        self.plan().other_engine(can_take_over);
     }
 
     /// Run `generation` is the one the stream is on.
@@ -628,6 +642,12 @@ impl SharedStream {
         })
     }
 
+    /// Whether the end of `recording` has begun ([`Self::end`]): its last words may still be on their way, and until they are
+    /// there it still counts as running.
+    pub fn ended(&self, recording: &str) -> bool {
+        lock(&self.ended_for).as_deref() == Some(recording)
+    }
+
     /// Call Assistant is starting beside the recording: captions refused for the plan meanwhile wait for its answer
     /// ([`AssistGate`]).
     pub fn assist_starting(&self) {
@@ -712,8 +732,9 @@ impl SharedStream {
                 app.refused(kind, if plan.wants(Feature::Captions) || plan.wants(Feature::ReadOnly) || !plan.listening() { super::RefusalSource::Captions } else { super::RefusalSource::Assist });
             }
             let was_live = matches!(plan.phase(), Phase::Open);
-            let steps = plan.ended(how, Instant::now());
-            if was_live && records && plan.due().is_some() {
+            let steps = plan.ended_on(how, provider, Instant::now());
+            // Refused by a server that changes engines: also the first start's sound goes to the engine that takes over.
+            if (was_live || plan.refused_by().is_some()) && records && plan.due().is_some() {
                 self.broke.store(true, Ordering::SeqCst);
             }
             steps
@@ -730,6 +751,7 @@ impl SharedStream {
     pub fn open_failed(&self, app: &impl Carrier, generation: u64, failed: impl Into<OpenFailed>) {
         let OpenFailed { error: e, practice } = failed.into();
         let mut practice_stop = None;
+        let records = app.recording().is_some();
         let current = self.change_for(app, generation, |plan| {
             eprintln!("[echoledger] live stream: run {generation} did not open ({})", e.code().unwrap_or("error"));
             let now = Instant::now();
@@ -746,6 +768,13 @@ impl SharedStream {
             match open_failure(&e) {
                 // Spread a little, so the devices the server queued together don't all ask again at once.
                 OpenFailure::Queued(wait) => plan.queued(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),
+                OpenFailure::Full(wait) => {
+                    let steps = plan.no_room(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128()));
+                    if records && plan.waits_for_room() {
+                        self.broke.store(true, Ordering::SeqCst);
+                    }
+                    steps
+                }
                 OpenFailure::Throttled(wait) => plan.throttled(now, wait),
                 OpenFailure::Dropped => plan.ended(Ended::Dropped, now),
                 OpenFailure::Note(note) => {
@@ -870,6 +899,9 @@ impl SharedStream {
                 Step::Terminate => {
                     let end = || self.generation.fetch_add(1, Ordering::SeqCst);
                     if self.resumes() { app.terminate_and_keep(&end) } else { app.terminate(&end) }
+                    if self.resumes() && self.plan().waits_for_room() {
+                        app.wait_for_room();
+                    }
                     // A change of practice's language keeps its microphone (the gap's audio goes to the new run);
                     // any other end stops it.
                     if self.practice_keep_mic.swap(false, Ordering::SeqCst) {
@@ -916,7 +948,7 @@ impl SharedStream {
                     app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE));
                 }
             }
-            Shown::Starting if !self.assist_starting_told.swap(true, Ordering::SeqCst) => app.assist_starting(),
+            Shown::Starting | Shown::NoRoom if !self.assist_starting_told.swap(true, Ordering::SeqCst) => app.assist_starting(),
             Shown::Live => {
                 let told = self.assist_told.swap(false, Ordering::SeqCst);
                 if self.assist_starting_told.swap(false, Ordering::SeqCst) || told {
@@ -965,14 +997,28 @@ impl Carrier for AppHandle {
         }
     }
 
+    fn wait_for_room(&self) {
+        let state = self.state::<crate::AppState>();
+        let Some(info) = state.capture.info() else { return };
+        let since = |channel| (channel, state.stream.heard_until(&info.client_ref, channel));
+        let sides: Vec<_> = sides(info.mode, &state.server_caption_channels()).into_iter().map(since).collect();
+        state.live.keep_for_room(self, &info.client_ref, state.capture.elapsed_ms(), &sides);
+    }
+
     fn forget_sound(&self) {
-        self.state::<crate::AppState>().capture.forget_live_sound();
+        let state = self.state::<crate::AppState>();
+        state.capture.forget_live_sound();
+        if state.live.forget_kept(state.stream.call_wants()) {
+            state.capture.set_live_sink(Channel::Mic, None);
+            state.capture.set_live_sink(Channel::System, None);
+        }
     }
 
     fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
         let app = self.clone();
+        let refused_by = Arc::new(Mutex::new(self.state::<crate::AppState>().stream.refused_by()));
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback }).await {
+            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback, refused_by }).await {
                 app.state::<crate::AppState>().stream.open_failed(&app, generation, e);
             }
         });
@@ -1064,6 +1110,8 @@ pub fn assist_trouble(e: &AppError) -> &'static str {
 pub enum OpenFailure {
     /// The server holds new sessions back for this long (its queue of new sessions: `429 streaming_busy`).
     Queued(Duration),
+    /// No engine has room (`429 engines_full`): asked again after this long, the person told in one honest sentence.
+    Full(Duration),
     /// The server's limit on asking (another `429`): reconnecting, after at least this long.
     Throttled(Duration),
     /// The network or the server failed for now: back off and try again.
@@ -1089,7 +1137,11 @@ pub fn open_failure(e: &AppError) -> OpenFailure {
         AppError::Network(_) => OpenFailure::Dropped,
         AppError::Server { status: 429, retry_after_secs, code, .. } => {
             let wait = Duration::from_secs(retry_after_secs.unwrap_or(15).clamp(1, MAX_QUEUE_WAIT.as_secs()));
-            if code.as_deref() == Some("streaming_busy") { OpenFailure::Queued(wait) } else { OpenFailure::Throttled(wait) }
+            match code.as_deref() {
+                Some("streaming_busy") => OpenFailure::Queued(wait),
+                Some("engines_full") => OpenFailure::Full(wait),
+                _ => OpenFailure::Throttled(wait),
+            }
         }
         AppError::Server { code: Some(code), .. } if code == "budget_exceeded" => OpenFailure::Note(Some(super::BUDGET_REACHED.to_string())),
         AppError::Server { code: Some(code), .. } if code == "session_not_recording" => OpenFailure::Note(Some(super::CAPTIONS_TOO_LONG.to_string())),
@@ -1311,10 +1363,11 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
             own |= kept.is_some();
             let sink = kept.unwrap_or_else(|| {
                 let timeline = timelines.iter().find(|(c, _)| *c == channel).map(|(_, timeline)| timeline.clone());
+                let ahead = timeline.as_ref().map(|timeline| timeline.ahead());
                 let begins = timeline.map(|timeline| Arc::new(move |ms, behind| timeline.begins_at(ms, behind)) as Arc<dyn Fn(u64, u64) + Send + Sync>);
                 // After a break: what was said since the side's last finished line comes first.
                 let since = resumes.then(|| state.stream.heard_until(&info.client_ref, channel));
-                LiveSink { to, begins, since, listens: Some(listens.clone()) }
+                LiveSink { to, begins, since, listens: Some(listens.clone()), ahead }
             });
             state.capture.set_live_sink(channel, Some(sink));
         }

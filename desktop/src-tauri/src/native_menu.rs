@@ -439,8 +439,14 @@ async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()
             crate::assist::stop::stop(app);
             Ok(())
         }
-        CoreStep::StopRecording if state.capture.is_recording() => crate::actions::stop_recording(app, false).await,
-        CoreStep::StopRecording => Ok(()),
+        CoreStep::StopRecording => {
+            // As every Stop: a start that still waits for the computer ends, whatever runs or is being finished.
+            state.capture.stop_pressed();
+            match crate::actions::press(&state, crate::pending::Press::Stop, None) {
+                crate::actions::Pressed::Runs(_) => crate::actions::stop_recording(app, false).await,
+                _ => Ok(()),
+            }
+        }
         CoreStep::TogglePause => crate::actions::toggle_pause(app).await,
         CoreStep::CaptureScreen => crate::actions::capture_screen_now(app),
         CoreStep::ToggleCaptions => crate::actions::toggle_captions(app).await,

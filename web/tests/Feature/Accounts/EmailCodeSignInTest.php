@@ -394,7 +394,7 @@ describe('POST /api/auth/code/verify', function () {
 describe('POST /api/auth/sign-up', function () {
     it('makes the confirmed account on the default plan with its own workspace and signs the device in', function () {
         $token = signUpTokenFor($this, 'new.person@example.test');
-        $answer = $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'Nida Khan', 'accept_terms' => true, 'device_name' => 'Nida phone',
+        $answer = $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'Nida Khan', 'accept_terms' => true, 'adult' => true, 'device_name' => 'Nida phone',
             'platform' => 'android', 'app_version' => '1.6.0', 'os_version' => '16', 'install_id' => 'nida-install-1'])->assertCreated()
             ->assertJsonPath('device.name', 'Nida phone');
 
@@ -404,6 +404,7 @@ describe('POST /api/auth/sign-up', function () {
             ->and($user->hasVerifiedEmail())->toBeTrue()
             ->and($user->has_password)->toBeFalse()
             ->and($user->terms_accepted_at)->not->toBeNull()
+            ->and($user->adult_confirmed_at)->not->toBeNull()
             ->and($user->is_super_admin)->toBeFalse()
             ->and($workspace->plan->key)->toBe(Plan::FREE)
             ->and(Device::query()->findOrFail($answer->json('device.id'))->user_id)->toBe($user->id)
@@ -433,6 +434,26 @@ describe('POST /api/auth/sign-up', function () {
         $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'Nida', 'accept_terms' => true, 'platform' => 'android'])
             ->assertStatus(422)->assertJsonPath('code', 'invalid_code');
         expect(User::query()->where('email', 'new.person@example.test')->exists())->toBeFalse();
+    });
+
+    it('makes the account of an older app that knows no tick for 18 or older, and keeps no time for it', function () {
+        $token = signUpTokenFor($this, 'older.app@example.test');
+        $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'Older App', 'accept_terms' => true, 'platform' => 'android', 'app_version' => '2.2.0'])
+            ->assertCreated();
+
+        $user = User::query()->where('email', 'older.app@example.test')->firstOrFail();
+        expect($user->adult_confirmed_at)->toBeNull()->and($user->terms_accepted_at)->not->toBeNull();
+    });
+
+    it('refuses an app that says the person is not 18, and keeps the sign-up token for the right answer', function () {
+        $token = signUpTokenFor($this, 'new.person@example.test');
+        foreach ([false, null, 'no'] as $adult) {
+            $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'Nida', 'accept_terms' => true, 'adult' => $adult, 'platform' => 'android'])
+                ->assertStatus(422)->assertJsonPath('code', 'validation_failed')->assertJsonStructure(['errors' => ['adult']]);
+        }
+        expect(User::query()->where('email', 'new.person@example.test')->exists())->toBeFalse();
+
+        $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'Nida', 'accept_terms' => true, 'adult' => true, 'platform' => 'android'])->assertCreated();
     });
 
     it('joins the workspace an invitation for the address waits in: the code proved it', function () {

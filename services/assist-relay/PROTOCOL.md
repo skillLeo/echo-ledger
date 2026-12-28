@@ -1114,7 +1114,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `sub`, `ws`, `sid`, `dev` | the person, the workspace, the recording at the server, and the device that records: these four belong together. `sid` only ties the connection to that recording. It is not the `call` of a message, and the two are never compared |
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
-| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`. A missing list, a missing name and an unknown name are each a no. `ear2_me` stands for something only beside `ear2`: the second ear hears every line of our user too. Without it a line of our user without a fact and without an unsure word is not heard again, also when the app asks for it (`no_ear`). When a new ticket leaves it out, such lines that wait or that an engine has already end at once, each with `no_ear` |
+| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`, `every_line`. A missing list, a missing name and an unknown name are each a no. `ear2_me` stands for something only beside `ear2`: the second ear hears every line of our user too. Without it a line of our user without a fact and without an unsure word is not heard again, also when the app asks for it (`no_ear`). When a new ticket leaves it out, such lines that wait or that an engine has already end at once, each with `no_ear`. `every_line` stands for something only beside `translate`, and only in a relay that is built for our own trial (MADAD_ALL_ON): any other one names it to no app ("Every line", below) |
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 | `pack_v` | when the server last learned something new for that file, on the clock of the pack's `version`. A relay with an older pack asks for a new one. Missing: nobody knows |
 | `quiet` | the checks that are switched off for this person, by the numbers of their cards (docs/MADAD_CONTRACT.md, 6.1): the call shows no card of them and no sentence for one. Missing: none. What is no number of a card is ignored |
@@ -1197,7 +1197,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
 | `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with a `text` or an empty one, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` a sentence, when there is one. For an empty `say.ask` nothing: it is switched off (`HELP_ME`, `src/checks/run.rs`). For a `say.ask` with a `text`, with the right `checks`, always one answer, unless a newer question or another file comes first: a `note`, or a sentence when our user asks how to say something. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
-| `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try | A `result` of `translation`, or `not_here`, at most 3.0 s later ("Translating a line", below) |
+| `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try. Or `every_line: true` for a finished line that nobody doubts | A `result` of `translation`, or `not_here`, at most 3.0 s later, with `every_line` 5.0 s and perhaps two of them ("Translating a line" and "Every line", below) |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
 what they have said since their last line. If the line turns out to be just that, in the language of the line before it,
@@ -1253,6 +1253,7 @@ translation is not right, or when other words stand in the line now. It needs th
 goes on while the checks are paused or off. What a model gets: the line, the four lines before it as this relay has them, the
 names of the list that are said in these five, and with `again` the words in `keep`. Never whose call it is, a brief, a fact, a
 rule or a name that nobody said. The first try goes to `first` of relay.toml, `[translate]`, the one with `again` to `again`.
+Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinking first, was the weakest on hard lines.
 
 - Both are asked only while the server names `translation` in `asks`, with that model, gives the relay a key and room at the
   company, and the call has money for the highest price of this line. The room is a quarter of what the relay has
@@ -1262,8 +1263,51 @@ rule or a name that nobody said. The first try goes to `first` of relay.toml, `[
   after five faults of the company in a row it asks nothing for this call for 30 s.
 - A line that is only "yes", "okay", "thank you" or a greeting has its translation at once, without a model.
 - The text is not checked here: the app compares the numbers, the names, every "not" and every yes by code before it shows it.
+- `said_by` and `said_to` of the job, each `her` or `him`: how the one who says the line and the one it is said to are spoken to. "I will do
+  it" is another word for a man and for a woman in Arabic and Urdu. The app sends them only when our user has said it on their own page or on
+  the page of the person this call is with, and never for a translation into English. Left out, or another word: not said, and then the
+  question is the one from before, letter by letter. They stand in the question as "a man" or "a woman" and nowhere else, in no log either.
 - The same job again, after a break for example, is not a second question. A job with other words for the same line takes the
   place of the one before, `line.gone` ends it, and nothing more is said of either.
+
+**Every line.** The server may name a model that translates each finished line, and not only a doubtful one: `every_line` in `asks`
+(docs/MADAD_API.md, "Every line"). That is a model of OpenAI or of Anthropic, and a model of another company is asked nothing until its
+way is built (`src/hearing/every_line.rs`). `ready` and `ticket` name the right `every_line` to the app, with `every_line_ms`: so long the
+server lets a line wait, from its last word, 3000 at the most. Only then the app sends the job `translate` with `every_line: true`, as
+soon as a line is finished. What the live engine wrote stands there meanwhile, and stays when nothing comes in time.
+
+- The server may name two models. Then both get the line at the same moment, and each answer is a `result` of its own: `stands_in: true`
+  in `data` says that it is the one of the second model, and `more: true` that the other one may still answer. When one of them fails,
+  the app hears nothing of it while the other one may still come; a `not_here` says that nothing more comes. Which one stands there the
+  app decides: the first one that its check calls right, or else the first one of all, with a mark.
+- It may name others for one direction (`by_direction`, `{"ar-en": ["…"]}`). Those get the lines of that direction in the place of the ones
+  for every line, and an empty list is nobody: such a job is `not_here`, and what the live engine wrote stays. A country or the letters
+  of a language do not count (`ar-AE` is `ar`, `ur-Latn` is `ur`).
+- The relay waits 5 s for an answer, longer than `every_line_ms`: a right one that comes late still takes the place of a line with a mark,
+  and that of the first model the place of the text that had stood in for it.
+- The question is ours, or the `question` that the server names in `asks` for the first model of those for every line, wherever that one
+  is asked. A model of OpenAI gets the short one
+  (services/madad-translate/data/every_line_question.json), one of Anthropic the long one with examples (every_line_question_long.json):
+  so each was measured. Into Urdu both also have a few rules (`rules`): how a deposit, "agreed", a half hour, a unit and another adult
+  have to be said. The fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five
+  minutes (`cache_control`), from 512 tokens on: ours has about 1,000 to 1,300, into Urdu some more, and is read again for a twentieth of its price. What was
+  written and read stands in the line about its money.
+- What the model gets: the line, the six lines before it as this relay has them, for each whether our user or the other person said it,
+  and the names that are said in these seven. The long question also says who is spoken to, and of both whether that is a man or a woman, or
+  that nobody knows it. The short one does so only when our user has said it of one of them (`when_known` in its file). Never whose call it
+  is, a real name for a speaker, a brief, a fact or a rule. The request
+  to OpenAI says `store: false`.
+- Each model has four places and faults of its own, whatever the direction, and all together one switch and one set of limits. So a company that is down or slow
+  holds up neither the doubtful lines nor the other model, and the other way round. Only the key and the room are those of its company: a model of Anthropic shares them with the doubtful lines. The
+  money comes out of the same purse: the `cents` of the ticket.
+- When the ticket of a call has the right, the relay opens its connection to the company of each model at once, whatever its direction, with a question about the model
+  that costs nothing and says nothing of the call: the first one on a new connection takes 2 to 4 seconds.
+- How often an answer has a word of one region in Arabic, or a familiar "you" in Urdu, is a number in the relay's log at the end of the
+  call (`off_style`), never the word. Such an answer goes to the app like any other.
+- Each answer has `every_line: true` in `data`. A `not_here` for such a job has it too, with the `text` of the job: by then the app may
+  have asked for other words of the same line.
+- Without the right, without the row of the server or in a relay that is not built for it, such a job is `not_here`, and every other
+  message and question is as it was.
 
 **An older line.** After 90 seconds the relay has neither the line nor its sound, and it does not keep them longer for this.
 When our user wants an older line heard again, the app hands over that one line once more, out of the recording on the
@@ -1375,7 +1419,7 @@ it passes on.
   a moment does not count. The app puts it into `call.state.sentences`, so no window sends a question that nobody can answer.
 - `looks` `{"state": "off" | "on"}`: whether a model looks at the lines, told like `sentences`: `looks: "off"` in `ready`, and once
   each way when it changes. `off` while the ticket has no right `checks`, the server gives no key for the models or has
-  `first_look` switched off, its money or that of the call is used up, or five questions in a row had no answer that can be
+  `first_look` switched off, its money (`most_cents`, and on a server for our own trial `keeps_cents`) or that of the call is used up, or five questions in a row had no answer that can be
   used, until one has. The captions go on, and only the plainest prices are still compared, by code. So without a card nobody
   knows whether a line fits, and no window says "Nothing to fix" (contract, section 6.4).
   The app puts it into `call.state.looks`; `checks` stays `on` there, because the second ear goes on.
@@ -1430,10 +1474,12 @@ it passes on.
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
     `data.made_from` is what the app shows.
-  - `of: "translation"`: `data` is `{"text": "…", "again": false}`, the line in the language that the job asked for. `text` is that of
+  - `of: "translation"`: `data` is `{"text": "…", "again": false, "by": "claude-sonnet-5-6"}`, the line in the language that the job asked for. `text` is that of
     the job here, and not the line's `heard`. `again` is always there and is the one of the job: `true` for the answer of the second
     try. After a break the first job goes out twice, and its two answers are one opinion: only an answer with `again: true` is a
-    second engine's.
+    second engine's. `by` is the model that wrote it; when both tries went to the same one, its two answers are one opinion too, and
+    what only may be right keeps its mark. It is missing for a line that is only a "yes" or a greeting: no model wrote that.
+    `every_line: true` is there only when the job had it.
   - `of: "card"`, without `line_id` and `text`: a card of the checks, `{"made_from": [{"line_id", "text"}], "item": {…}}`
     (`FromChecks` in services/madad-record/src/input.rs). `made_from` names every line it stands on, with the exact words the
     app showed; when one of them says something else by now, the app drops the card. With an `id` the app has already it is the
@@ -1461,8 +1507,8 @@ it passes on.
   - `of: "say_gone"`, without `line_id` and `text`: `{"id", "reason"}`: the sentence is not right any more (`fact_changed`,
     `line_gone`, `file_changed`, `wrong`, `replaced` for another day on the card), or `expired` when the ticket allows no
     checks any more. It comes before whatever takes its place.
-- `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do now, or cannot read, or that came to
-  nothing (`translate`).
+- `not_here` `{"do", "line_id", "fact_id"?, "round"?, "every_line"?, "text"?}`: the job is one this relay does not do now, or cannot read, or that came to
+  nothing (`translate`). `every_line` and `text` are there only for a job to translate that had `every_line`.
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
   the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `paused`
@@ -1553,7 +1599,7 @@ the number for lost. A message without a number, as a job, never goes to a page.
 | Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
 | Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |
 | Money for listening again, inside that | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
-| Lines translated at a time | 4 of one call, and 16 that wait | `not_here`; the live translation stays |
+| Lines translated at a time | 4 of one call, and 4 more of those with `every_line` for each model; 20 questions with those that wait | `not_here`; the live translation stays |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | An older line | 1 at a time, 20 s of sound, gone 10 s after its first message; its clip counts as a clip cut | `busy`, `too_long`; the question comes at once |
 | Web pages | 5 of one call, 1,000 in all | the oldest of the call goes; 503 |

@@ -21,6 +21,8 @@ final class Fact
         public int $end = -1,
         public array $also = [],
         public array $twoMeanings = [],
+        /** Urdu "kal" that may be kul too, "in total": کل کتنے جوڑے چاہییں. Its translation may say either. */
+        public bool $orTotal = false,
         /** "a week": never a reason for a red line when the other side leaves it out. */
         public bool $soft = false,
         /** The scale of the last part (1000 in "fifteen thousand"), for ranges; null counts as 1. */

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use madad_record::input::Input;
+use madad_record::input::{Input, Translates};
 use madad_record::output::{Message, Out};
 use madad_record::record::Side;
 use madad_record::{Keeper, Now, Settings};
@@ -119,7 +119,8 @@ struct Call {
 }
 
 impl Call {
-    fn begin(seed: u64) -> Self {
+    /// `every_line`: a model translates every finished line of it.
+    fn begin(seed: u64, every_line: bool) -> Self {
         let talk = Talk::new("ar", "en");
         let state = held(|| a_state("ar", "en"));
         let (keeper, first) = held(|| Keeper::new("c_long", Now { steady_ms: START, rec_ms: 0 }, state, Settings { hear_all_of_me: true }));
@@ -144,6 +145,9 @@ impl Call {
             wrong: Vec::new(),
         };
         call.give(first);
+        if every_line {
+            call.call(|keeper, now| keeper.take(now, Input::Translates(Translates { every_line, within_ms: None })));
+        }
         call.moves();
         call
     }
@@ -333,8 +337,8 @@ fn at_percent(took: &[u32], percent: f64) -> f64 {
 
 /// The lists of names and words belong to the program, not to a call: they are read once, and here a short call reads them. What
 /// they hold.
-fn lists(seed: u64) -> i64 {
-    let mut call = Call::begin(seed);
+fn lists(seed: u64, every_line: bool) -> i64 {
+    let mut call = Call::begin(seed, every_line);
     call.until(2 * MINUTE);
     let keeper = call.keeper;
     held(move || {
@@ -343,15 +347,21 @@ fn lists(seed: u64) -> i64 {
     BYTES.load(Ordering::Relaxed)
 }
 
+/// One after the other: the memory is counted for the whole program.
 #[test]
 fn three_hours_stay_small_and_fast_and_a_late_reader_misses_nothing() {
+    let wrong = [false, true].map(three_hours);
+    assert!(wrong.iter().all(Vec::is_empty), "as always, and with a model for every line: {wrong:#?}");
+}
+
+fn three_hours(every_line: bool) -> Vec<String> {
     let optimised = !cfg!(debug_assertions);
     let minutes = number("MADAD_MINUTES").unwrap_or(if optimised { 180 } else { 14 });
     let seed = number("MADAD_SEED").unwrap_or(2026);
-    println!("long: MADAD_SEED={seed} MADAD_MINUTES={minutes}");
-    let lists = lists(seed);
+    println!("long: MADAD_SEED={seed} MADAD_MINUTES={minutes}, a model for every line: {every_line}");
+    let lists = lists(seed, every_line);
     println!("the lists of names and words hold {} KB", lists >> 10);
-    let mut call = Call::begin(seed);
+    let mut call = Call::begin(seed, every_line);
     let (mut marks, mut early) = (Vec::new(), 1);
     println!("minute   lines   memory in KB");
     for minute in 1..=minutes {
@@ -457,5 +467,5 @@ fn three_hours_stay_small_and_fast_and_a_late_reader_misses_nothing() {
     if left > 1 << 20 {
         wrong.push(format!("{left} bytes stay when the record is gone"));
     }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    wrong
 }

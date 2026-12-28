@@ -18,7 +18,7 @@ use assist_relay::hearing::money::Money;
 use assist_relay::hearing::numbers::NUMBERS_PATH;
 use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::hearing::translate::{
-    AT_ONCE, Done, IN_TIME, MOST_OPEN, TranslateConfig, Translations, Translator, Used,
+    AT_ONCE, Choice, Done, IN_TIME, MOST_OPEN, TranslateConfig, Translations, Translator, Used,
 };
 use assist_relay::hearing::Calls;
 use assist_relay::internal::{ENGINE_KEYS_PATH, ENGINE_ROWS_PATH};
@@ -36,8 +36,10 @@ use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep, timeout};
 
 const KEY: &str = "made-up-key-of-the-translations";
-const FIRST: &str = "claude-haiku-5-5";
+const FIRST: &str = "claude-sonnet-5-6";
 const AGAIN: &str = "claude-sonnet-5-6";
+/// It translated until 27 December 2026. A server may still name it.
+const QUICK: &str = "claude-haiku-5-5";
 const LINE: &str = "ہم 4000 پیس مارچ میں بھیجیں گے";
 const TEXT: &str = "We will send 4000 pieces in March";
 
@@ -90,7 +92,7 @@ fn is_wrong(headers: &HeaderMap, body: &Value) -> bool {
     let version = headers.get("anthropic-version").and_then(|value| value.to_str().ok());
     let thinking = &body["thinking"];
     version != Some("2026-10-21")
-        || !(body["model"] == FIRST || (body["model"] == AGAIN && thinking.is_null()))
+        || !(body["model"] == AGAIN && thinking.is_null())
         || !body["max_tokens"].as_u64().is_some_and(|most| most > 0)
         || ["temperature", "top_p", "top_k"].iter().any(|field| body.get(field).is_some())
         || body["system"][0]["text"].as_str().is_none_or(str::is_empty)
@@ -211,15 +213,15 @@ impl Costs for Bills {
 
 // ---- a call
 
-/// The server's switches: both models, with room and money.
+/// The server's switches, also with the model that nobody asks any more, with room and money.
 fn switches() -> Value {
     json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-           "asks": {"translation": {"models": [FIRST, AGAIN], "timeout_ms": 3_000, "most_asks": 1_000, "most_cents": 1_000}}})
+           "asks": {"translation": {"models": [QUICK, AGAIN], "timeout_ms": 3_000, "most_asks": 1_000, "most_cents": 1_000}}})
 }
 
 fn job(n: u32, text: &str) -> Translate {
     let line_id = format!("them-{n}");
-    Translate { line_id, text: text.to_owned(), from: Some("ur".to_owned()), to: "en".to_owned(), keep: Vec::new(), again: false }
+    Translate { line_id, text: text.to_owned(), from: Some("ur".to_owned()), to: "en".to_owned(), keep: Vec::new(), again: false, every_line: false, said_by: None, said_to: None }
 }
 
 fn person(forms: &[&str]) -> NameIn {
@@ -324,14 +326,13 @@ async fn one_line_goes_in_and_its_translation_comes_back_with_its_price() {
     assert!(headers.get("anthropic-beta").is_none());
     let mut fields: Vec<&String> = body.as_object().unwrap().keys().collect();
     fields.sort();
-    assert_eq!(fields, ["max_tokens", "messages", "model", "output_config", "system", "thinking"]);
+    assert_eq!(fields, ["max_tokens", "messages", "model", "output_config", "system"], "this model takes no word on its thinking");
     assert_eq!((&body["model"], &body["output_config"]), (&json!(FIRST), &json!({"effort": "low"})));
-    assert_eq!(body["thinking"], json!({"type": "disabled"}), "it answers at once");
     assert_eq!(body["messages"], json!([{"role": "user", "content": [{"type": "text", "text": format!("<line>\n{LINE}\n</line>")}]}]));
     let instruction = body["system"][0]["text"].as_str().unwrap();
     assert!(instruction.starts_with("Translate one line of a live business call from Urdu to English."), "{instruction}");
     let most = body["max_tokens"].as_u64().unwrap();
-    assert!((200..600).contains(&most), "room for twice the line, and not for a story: {most}");
+    assert!((1_200..1_600).contains(&most), "room for twice the line and for what it thinks, and not for a story: {most}");
 
     let bills = call.bills();
     let [bill] = bills.as_slice() else { panic!("one line, one bill: {bills:?}") };
@@ -341,8 +342,27 @@ async fn one_line_goes_in_and_its_translation_comes_back_with_its_price() {
     assert_eq!(call.has_paid_its_bills(), cost(FIRST), "what it did not cost came back");
 }
 
+/// The quick one was the weakest on hard lines: relay.toml cannot name it, and no line goes to it, also when the server still allows it.
 #[tokio::test]
-async fn the_second_try_goes_to_the_other_model_with_the_words_that_must_stay() {
+async fn the_quick_one_translates_nothing_any_more() {
+    let claude = Claude::start().await;
+    for thinking in [false, true] {
+        let quick = Choice { model: QUICK.to_owned(), effort: "low".to_owned(), thinking };
+        let mut config = RelayConfig::built_in();
+        config.translate = TranslateConfig { first: quick.clone(), again: quick, ..TranslateConfig::default() };
+        assert!(config.translate.check().is_err());
+        let mut call = Call::with(&claude, Money::of(1_000), config);
+        for (n, again) in [(1, false), (2, true)] {
+            call.ask(Translate { again, ..job(n, LINE) });
+            assert_eq!(call.next().await.answer, Err(WhyNot::Off));
+        }
+        assert_eq!(call.has_paid_its_bills(), 0);
+    }
+    assert_eq!(claude.times(), 0);
+}
+
+#[tokio::test]
+async fn the_second_try_goes_to_its_own_model_with_the_words_that_must_stay() {
     let claude = Claude::start().await;
     claude.mood(Mood::Thinks);
     let mut call = Call::new(&claude);
@@ -503,7 +523,7 @@ async fn without_a_switch_a_key_room_or_money_no_line_leaves() {
     type Change = Box<dyn FnOnce(&mut Value)>;
     let closed: [(&str, WhyNot, u64, Change); 7] = [
         ("off", WhyNot::Off, 50, Box::new(|rows| rows["asks"] = json!({}))),
-        ("only the other model", WhyNot::Off, 50, Box::new(translation("models", json!([AGAIN])))),
+        ("only the other model", WhyNot::Off, 50, Box::new(translation("models", json!([QUICK])))),
         ("no word on the company", WhyNot::Off, 50, Box::new(|rows| rows["companies"] = json!({}))),
         ("no room", WhyNot::Busy, 50, Box::new(|rows| rows["companies"]["anthropic"]["a_minute"] = json!(0))),
         ("no money in the ticket", WhyNot::NoMoney, 0, Box::new(|_| {})),
@@ -570,7 +590,7 @@ async fn a_call_has_only_so_many_lines_and_so_much_money_for_them() {
     assert_eq!(call.answer(job(4, LINE)).await, Err(WhyNot::NoMoney));
     assert_eq!(claude.times(), 2);
 
-    // The highest price of a line of the other model is more than a cent: a second one does not fit into two cents while the
+    // The highest price of a line of this model is more than a cent: a second one does not fit into two cents while the
     // first is on its way, and does when it was cheaper than that.
     let mut call = Call::new(&claude);
     call.switch(|rows| rows["asks"]["translation"]["most_cents"] = json!(2));
@@ -767,7 +787,7 @@ async fn no_word_of_the_call_and_no_key_can_be_printed() {
 fn the_settings_name_the_two_models_and_nothing_else_is_taken() {
     let built_in = RelayConfig::built_in();
     assert_eq!(built_in.translate, TranslateConfig::default(), "relay.toml and a file without the part say the same");
-    assert_eq!((built_in.translate.first.model.as_str(), built_in.translate.first.thinking), (FIRST, false));
+    assert_eq!((built_in.translate.first.model.as_str(), built_in.translate.first.thinking), (FIRST, true));
     assert_eq!((built_in.translate.again.model.as_str(), built_in.translate.again.thinking), (AGAIN, true));
     assert_eq!(built_in.translate.check(), Ok(()));
     let second = built_in.model(AGAIN).expect("its price");
@@ -835,7 +855,7 @@ fn asked_for(n: u64, text: &str) -> Value {
 }
 
 fn translated(n: u64, text: &str, translation: &str) -> Value {
-    json!({"type": "result", "call": "c_1", "line_id": format!("them-{n}"), "text": text, "of": "translation", "data": {"text": translation, "again": false}})
+    json!({"type": "result", "call": "c_1", "line_id": format!("them-{n}"), "text": text, "of": "translation", "data": {"text": translation, "again": false, "by": FIRST}})
 }
 
 fn not_here(n: u64) -> Value {
@@ -857,6 +877,7 @@ async fn the_app_gives_the_job_and_gets_the_text_with_the_words_it_was_made_from
     app.job("translate", asked_for(3, "جی ہاں")).await;
     let yes = app.next().await;
     assert_eq!((&yes["line_id"], &yes["of"], &yes["data"]["again"]), (&json!("them-3"), &json!("translation"), &json!(false)));
+    assert_eq!(yes["data"].get("by"), None, "no model wrote it");
     assert_eq!(world.claude.times(), 1, "a yes asks nobody");
 }
 
@@ -872,7 +893,7 @@ async fn every_translation_says_whether_it_answers_the_second_try() {
         }
         let mut wanted = translated(1, LINE, TEXT);
         wanted["data"]["again"] = json!(again);
-        // The second time it is the kept answer, and it says the same.
+        // The second time it is the kept answer, and it says the same, also who wrote it.
         for _ in 0..2 {
             app.job("translate", job.clone()).await;
             assert_eq!(app.next().await, wanted);

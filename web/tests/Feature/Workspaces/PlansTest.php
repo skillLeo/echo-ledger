@@ -200,6 +200,7 @@ describe('features on their routes', function () {
     });
 
     it('never switches off suggested fixes, nor the free features; since v1.6 views are a paid feature', function () {
+        premiumEngineOn();
         $plan = Plan::free();
 
         expect($plan->allows('suggestions'))->toBeTrue()->and($plan->allows('record'))->toBeTrue()->and($plan->allows('export'))->toBeTrue();

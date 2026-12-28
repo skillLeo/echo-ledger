@@ -101,6 +101,7 @@ object SettingsTree {
     val extraItems: List<SettingsIndex.Item> = listOf(
         SettingsIndex.Item("profile.name", "profile", "", "Name", "name my name display full rename naam"),
         SettingsIndex.Item("profile.photo", "profile", "", "Profile picture", "photo picture avatar image camera tasveer"),
+        SettingsIndex.Item("profile.spoken_to_as", "profile", "", "Man or woman", "gender arabic urdu translation mard aurat"),
         SettingsIndex.Item("setup.helper", SETUP, "", "Capture helper", "shizuku adb wireless debugging pairing helper capture both sides"),
         SettingsIndex.Item(
             "setup.checks",
@@ -266,6 +267,7 @@ object SettingsTree {
         "plan.promo" to R.string.v2_set_item_plan_promo,
         "profile.name" to R.string.v2_acct_name,
         "profile.photo" to R.string.v2_acct_picture,
+        "profile.spoken_to_as" to R.string.v2_acct_form,
         "account.signin" to R.string.v2_set_item_account_signin,
         "account.everywhere" to R.string.v2_set_item_account_everywhere,
         "account.export" to R.string.v2_set_item_account_export,

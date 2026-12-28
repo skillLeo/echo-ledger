@@ -9,12 +9,62 @@ already exist; this page is the full list, the status page and the error-reporti
 |---|---|---|
 | `/healthz` on the server | database, cache, storage, the cron (scheduler), the queue, the nightly backup | an outside monitor (below) |
 | `echoledger:heartbeat` → healthchecks.io (`HEALTHCHECK_PING_URL`) | the cron stopped | healthchecks.io → email, phone |
-| Error alerts (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`) | a 500, a job that failed for good, a failed backup, the list of deletions not reaching the backup bucket for 10 minutes | ntfy on the phone, email |
-| `echoledger:health --report` every 5 minutes | a PHP extension missing, the recordings cipher broken | admin banner, email |
-| `assist:relay-check` every 5 minutes | the Live Assist relay does not answer | Admin → Usage → Call Assistant stats |
+| The alarms (`ERROR_ALERT_EMAIL`, `ERROR_ALERT_WEBHOOK_URL`) | an error, a job that failed for good, a failed backup, the list of deletions not reaching the backup bucket for 10 minutes, a company that refuses our key or has no credit or no room for us, a full disk | email, ntfy on the phone |
+| `echoledger:health --report` every 5 minutes | a PHP extension missing, the recordings cipher broken | admin banner, the alarms |
+| `assist:relay-check` every minute | the Live Assist relay does not answer, 3 times in a row | the alarms, Admin → Usage → Call Assistant stats |
+| `website-watch.sh` on the relay's server, every minute | the website does not answer, 3 times in a row | email from the relay's server |
 | The relay VPS's watchdog and resource checks (deploy/vps) | the relay hangs; CPU, memory or disk over 80 % | ntfy (`/etc/echoledger-ops/alert.env`) |
 
-All of these stop when the server stops. Only an outside monitor sees that.
+Everything the web server says stops when it stops. Then the relay's server says it, and the other way round.
+
+## The alarms: one mail for each problem
+
+Every problem is one mail with exactly three lines: **What is broken**, **What the customer sees**, **What we do**. There
+is one more when it is over, and nothing in between, however long it lasts. The number in the subject (`Problem 4F2A`,
+`Over 4F2A`) is the same in both. No mail holds a name, an address, a key or words of a call. The sentences stand in one
+table: `web/app/Services/Health/AlarmKind.php`. A problem that the table does not know gets a general text that says so.
+
+- **The technical words** are not in the mail. Whoever repairs it reads them on the server: `php artisan echoledger:alarms`
+  lists every open problem with them. The webhook and the log have them too.
+- **When it is over:** at once where the server sees that it works again (the disk, the database, a check, the other
+  server, a company that does what we ask).
+- **When nobody can see it,** such as a job that failed once: after a little more than a day without it the mail says
+  `Quiet 4F2A`: it did not happen again, and what it left behind may still be open. Look at it on the server.
+- **Repaired it?** `php artisan echoledger:alarms --done=4F2A` closes the problem and sends its last mail. Then the next
+  failure of the same kind is told anew; without it the same problem stays one mail, whoever it meets. The two about
+  calls that go wrong cannot be closed by hand: they are over when the numbers of the week are good again.
+- **Broken again** soon after: told an hour after the last mail at the earliest (`ERROR_ALERT_REPEAT_MINUTES`). At most 10
+  mails go in an hour (`ERROR_ALERT_PER_HOUR`); the others wait for the next hour and are not lost.
+- **Who gets them:** `ERROR_ALERT_EMAIL` gets every one. Each super admin also gets those about the relay, a company's
+  credit or key, PHP, a disk that fills up and calls that go wrong. With no address set, nobody hears of the others.
+- **The mail settings** must also stand in the web server's `.env` (`MAIL_…`): the ones from Admin › Settings are in the
+  database, so without the others nobody hears that the database is down.
+- **A full disk** does not stop the mails: the open problems are kept in `storage/framework/alerts`, in a file whose room
+  is taken beforehand. When not even that can be written, one mail goes each full hour until it can.
+- A deploy does not empty that folder. Leave
+  `ERROR_ALERT_CACHE_STORE` out of the `.env`: `file` would forget them at each deploy and tell everything again.
+
+## The two servers watch each other
+
+A server that is down cannot send a mail. So the web server asks the relay (`https://<relay host>/healthz`) every minute,
+and the relay's server asks the website (`https://<server>/health/php`) every minute. After 3 misses in a row the one that
+lives sends the mail, after 3 answers in a row it says that it is over.
+
+**When both are down at the same time, nobody can say it.** The same is true when the living one cannot send mail at that
+moment. No mail is therefore no proof that all is well.
+
+To set, once, on the servers (never in the repo or a chat):
+
+| Server | What | How to try it |
+|---|---|---|
+| Web | `ERROR_ALERT_EMAIL` and the `MAIL_…` lines in the `.env`; the cron with `schedule:run` | `php artisan schedule:list` shows `echoledger:alarms` and `assist:relay-check` every minute |
+| Relay | `harden.sh` once more, then `ALERT_MAIL_URL`, `ALERT_MAIL_USER`, `ALERT_MAIL_PASSWORD`, `ALERT_MAIL_FROM` and `ALERT_MAIL_TO` in `/etc/echoledger-ops/alert.env` (deploy/vps/README.md, "The watch on the website") | `sudo /usr/local/lib/echoledger-ops/website-watch.sh --test-mail`, then `check.sh` |
+
+**Maintenance is an outage too:** `php artisan down` for more than 3 minutes sends the mail of the relay's server. Stop its
+watch before (`systemctl stop echoledger-website-watch.timer`) and start it after.
+
+**An idea for later:** a free watcher outside of both, such as UptimeRobot. Only that one would see both down together.
+The next section says how.
 
 ## Outside checks (UptimeRobot Free)
 

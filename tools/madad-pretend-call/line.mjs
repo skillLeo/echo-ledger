@@ -196,7 +196,7 @@ function checkFact(fact, { start_ms, end_ms, heard, shown, facts }, refuse) {
   const mine = readings.find((reading) => same(reading, fact)) ?? listed;
   if (!mine) refuse('readings', `${id}: no reading has its value`);
   else if (mine.ears !== ears) refuse('ears', `${id} has ears ${ears}, the reading with its value has ${mine.ears}`);
-  if (value === undefined && readings.some((reading) => reading.value !== undefined)) refuse('readings', `${id} has no value, and a reading has one`);
+  if (value === undefined && readings.some((reading) => (reading.value ?? null) !== null)) refuse('readings', `${id} has no value, and a reading has one`);
   readings.forEach((reading, i) => {
     if (fact.readings[i].kind === kind) refuse('readings', `${id}: reading ${i} names the kind of its fact, which is only for another one`);
     if (readings.slice(0, i).some((other) => same(other, reading))) refuse('readings', `${id}: reading ${i} says the same as one before it`);
@@ -220,8 +220,10 @@ function checkFact(fact, { start_ms, end_ms, heard, shown, facts }, refuse) {
   }
   if (value !== null && state !== 'ask') {
     for (const [name, reading] of [['heard', readings[0]], ['shown', now]]) {
-      if (reading && (reading.value === null) !== missing.includes(name)) {
-        refuse('covers', `${id}: missing ${reading.value === null ? 'does not name' : 'names'} ${name}, where it was ${reading.value === null ? 'not ' : ''}said`);
+      // Not heard there, or written so that nobody can read it while another ear wrote a value.
+      const isGone = value !== undefined && (reading?.value ?? null) === null;
+      if (reading && isGone !== missing.includes(name)) {
+        refuse('covers', `${id}: missing ${isGone ? 'does not name' : 'names'} ${name}, where it was ${isGone ? 'not ' : ''}said`);
       }
     }
   }

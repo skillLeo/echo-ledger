@@ -84,6 +84,13 @@
     <string name="md_pe_them">The other side</string>
     <string name="md_pe_you">You</string>
 
+    <!-- Whether the person is a man or a woman, for Arabic and Urdu -->
+    <string name="md_pe_form_ask">Is %1$s a man or a woman?</string>
+    <string name="md_pe_form_him">Man</string>
+    <string name="md_pe_form_her">Woman</string>
+    <string name="md_pe_form_none">Not said</string>
+    <string name="md_pe_form_why">Arabic and Urdu have different words for each.</string>
+
     <!-- One fact and its proof -->
     <string name="md_pe_proof">Show the proof</string>
     <string name="md_pe_hear">Hear it</string>

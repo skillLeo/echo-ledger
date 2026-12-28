@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::input::{Command, HeardWord};
+use crate::input::{Command, HeardWord, SpokenAs, form};
 use crate::json;
 use crate::record::{Fact, Side};
 
@@ -105,6 +105,15 @@ pub struct Translate {
     /// translation says every fact and still does not look right. It is only written when it is true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub again: bool,
+    /// It goes to the model that translates every finished line (`Input::Translates`). Only written when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every_line: bool,
+    /// Whether the one who says it and the one it is said to are spoken to as a woman or as a man. Only written when our user has said it
+    /// and `to` is a language that needs it.
+    #[serde(default, deserialize_with = "form", skip_serializing_if = "Option::is_none")]
+    pub said_by: Option<SpokenAs>,
+    #[serde(default, deserialize_with = "form", skip_serializing_if = "Option::is_none")]
+    pub said_to: Option<SpokenAs>,
 }
 
 #[cfg(test)]

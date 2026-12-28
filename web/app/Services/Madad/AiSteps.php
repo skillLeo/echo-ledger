@@ -30,6 +30,9 @@ final class AiSteps
     /** They are read while they are written: the time limit is that of the first words. */
     public const FIRST_WORDS = ['sentence', 'short_reply'];
 
+    /** The look for problems at each line. */
+    private const LOOK = 'first_look';
+
     /** Their model has a fast way: the answer comes sooner and costs twice as much. Off until somebody switches it on. */
     public const FAST = ['sentence'];
 
@@ -139,7 +142,7 @@ final class AiSteps
     /**
      * What the relay may ask now, by kind. What is not named is off.
      *
-     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, fast?: true}>
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, keeps_cents?: int, fast?: true}>
      */
     public function give(): array
     {
@@ -152,8 +155,38 @@ final class AiSteps
                 $give[$id] = $this->asked((array) $this->row($id));
             }
         }
+        if (isset($give[self::LOOK]) && ($own = (int) config('madad.MA-04d.look_cents')) > 0) {
+            // Only on a server for our own trial: the look has money of its own in the ticket, and so much of it is for the rest.
+            $kept = $this->isOn('after_call') ? (int) config('madad.MA-04d.after_call_cents') : 0;
+            $give[self::LOOK]['keeps_cents'] = max(0, (int) config('madad.MA-04d.ticket_cents') - $own - $kept);
+        }
 
-        return $give;
+        return [...$give, ...$this->everyLine()];
+    }
+
+    /**
+     * The model that translates every finished line, when the setting names one (EveryLine) and it is open, and behind it the one that
+     * stands in for it. It is no kind of the page: who translates is one setting of the server. A model of a company that the relay has
+     * no way to is nothing here. `by_direction` is there when the setting names somebody else for a direction, also when that one is shut:
+     * then nobody translates it but the engine that hears.
+     *
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, by_direction?: array<string, list<string>>, question?: array<string, mixed>}>
+     */
+    public function everyLine(): array
+    {
+        $asks = fn (string $model): bool => in_array($this->engines->row($model)['company'] ?? null, (array) config('madad.MA-04d.rights.'.EveryLine::ID.'.engines'), true);
+        $open = fn (array $models): array => array_values(array_filter($this->openModels($models), $asks));
+        $named = EveryLine::named();
+        $models = $open($named['models']);
+        $by = array_map($open, $named['by_direction']);
+        $most = max(array_map(count(...), [$models, ...array_values($by)]));
+        $limits = self::limits(EveryLine::ID, EveryLine::limits($most));
+        $question = $most === 0 ? null : EveryLine::question();
+        // A question is for the first model of those for every line. Without one it would be asked of nobody.
+        $is_shut = $most === 0 || in_array(null, $limits, true) || $question === false || ($question !== null && $models === []) || ! $this->calls->on();
+        $row = ['models' => $models, ...$limits, ...($by === [] ? [] : ['by_direction' => $by]), ...($question === null ? [] : ['question' => $question])];
+
+        return $is_shut ? [] : [EveryLine::ID => $row];
     }
 
     /**

@@ -167,7 +167,7 @@ fn every_feature_reaches_the_page_in_the_registry_order_the_server_sends() {
     let mut in_text: Vec<&str> = sent.keys().map(String::as_str).collect();
     in_text.sort_by_key(|k| raw.find(&format!("\"{k}\": {{")).unwrap_or(usize::MAX));
     let entitlements: Entitlements = serde_json::from_str(&raw).unwrap();
-    assert_eq!(entitlements.features.len(), 15);
+    assert_eq!(entitlements.features.len(), 14);
     assert_eq!(entitlements.features.keys().collect::<Vec<_>>(), in_text);
     assert_eq!(entitlements.features.keys().next(), Some("record"));
     let wire = serde_json::to_string(&entitlements).unwrap();

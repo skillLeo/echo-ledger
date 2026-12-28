@@ -157,6 +157,7 @@ it('shows the second engine\'s words under the line in the console and drops the
 
 it('uses ElevenLabs when Whisper wrote the transcript, and skips without a second engine', function () {
     checkPrep();
+    elevenLabsHearsCustomers(lists: false);
     Http::fake(['api.elevenlabs.io/v1/speech-to-text' => Http::response(['transcription_id' => 'tr_clip', 'text' => 'Send it to Sara'], 200),
         'api.elevenlabs.io/v1/speech-to-text/transcripts/*' => Http::response([], 200)]);
     $transcript = checkedTranscript($this, 'groq');

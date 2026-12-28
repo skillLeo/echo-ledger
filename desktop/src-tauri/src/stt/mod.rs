@@ -35,6 +35,7 @@ use tokio::sync::watch;
 
 use crate::audio::live_feed::LiveSink;
 use crate::audio::types::Channel;
+use crate::dictation::waiting::{server_heard, Waiting};
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
 use crate::net::uploader::{UsageSink, UsageStep};
@@ -272,6 +273,9 @@ pub struct RunHooks {
     pub usage: Option<UsageAs>,
     /// The token asks for Soniox (CA-A9: AssemblyAI refused this start as busy, and its two retries too).
     pub fallback: bool,
+    /// The engine that refused the run before this one as full. Named by the first token this run asks for and by no
+    /// later one: its hand-over a quarter of an hour on is no refusal.
+    pub refused_by: Arc<Mutex<Option<String>>>,
 }
 
 /// What a run's token is asked for as and its usage report says it was (a practice: `practice` and its Live Assist
@@ -303,12 +307,14 @@ struct Granted {
     sign_in: crate::owner::SignIn,
     /// Its streams translate what they hear ([`RunSpec::translated_grants`]).
     translated: bool,
+    /// The server has another engine should this one refuse the stream as full; none: it never changes engines.
+    other_engine: Option<bool>,
 }
 
 impl Granted {
     /// The grants of `channels` in `token`, asked for in sign-in `sign_in`.
     fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
-        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false }
+        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false, other_engine: token.other_engine }
     }
 
     /// Whether every one of `channels` has a stream this app can open.
@@ -392,11 +398,28 @@ pub struct LiveCaptions {
     pub terms: Arc<terms::AssistTerms>,
     /// The call whose sound is kept while its stream is opened again (`kept`; none with its flags off).
     kept: Mutex<Option<KeptCall>>,
+    /// The dictation that runs, or whose words are still to come: what it does while no engine has room.
+    waiting: Mutex<Option<Arc<Waiting>>>,
+}
+
+/// A dictation its person has finished ([`LiveCaptions::finish`]): its own wait and its own sockets.
+pub struct Finishing {
+    waiting: Option<Arc<Waiting>>,
+    closing: Option<Closing>,
+}
+
+impl Finishing {
+    /// No other one could start since it was finished, unless it was cancelled.
+    pub fn held_its_place(&self) -> bool {
+        self.waiting.as_ref().is_some_and(|waiting| waiting.holds_its_place())
+    }
 }
 
 /// A call's kept sound, and the senders the capture gives it to for the whole recording.
 struct KeptCall {
     kept: Arc<kept::Kept>,
+    /// Only for captions that waited for an engine with room ([`LiveCaptions::keep_for_room`]).
+    for_room: bool,
     inputs: [UnboundedSender<Vec<u8>>; 2],
 }
 
@@ -433,6 +456,9 @@ struct RunSpec {
     kept: Option<Arc<kept::Kept>>,
     /// Another language was picked: this one run is translated as these say. The call itself says so only once it hears.
     anew: Option<heard::Languages>,
+    /// A dictation's: how it waits for an engine with room. None for every other: the one stream opens its next session
+    /// itself.
+    waiting: Option<Arc<Waiting>>,
 }
 
 impl RunSpec {
@@ -445,10 +471,12 @@ impl RunSpec {
     /// The token for a run, as a start asks for it (`fallback`: Soniox, CA-A9). A call that is translated asks for its
     /// translated streams first.
     async fn grants(&self, fallback: bool) -> AppResult<Granted> {
-        if !fallback && let Some(granted) = self.translated_grants().await {
+        let refused = self.hooks.as_ref().and_then(|hooks| hooks.refused_by.lock().unwrap_or_else(|p| p.into_inner()).take());
+        // An engine that has no room has none for a translated stream either: captions go on at another one.
+        if !fallback && refused.is_none() && let Some(granted) = self.translated_grants().await {
             return granted;
         }
-        grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await
+        grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback, refused).await
     }
 
     /// Who the recorded call is with, asked for anew for every stream: another person can be picked at any time.
@@ -603,7 +631,11 @@ impl RunSpec {
             let socket_run = run.clone();
             let channel = run.sockets[index].channel;
             let probe = probing.then(latency::Probe::new_registered);
-            let options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
+            let mut options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
+            if first && let Some(waiting) = self.waiting.as_ref().filter(|_| granted.other_engine.is_some() || granted.provider.is_none()) {
+                waiting.moves_on();
+                options = options.with_audio_gate(waiting.gate()).with_another(self.another_engine(&run, index, &granted, &usage, waiting));
+            }
             let ear = self.heard.as_ref().map(|heard| Arc::new(heard.ear(channel, run.serial)));
             let hear = {
                 let (app, spec, run, ear) = (app.clone(), self.clone(), run.clone(), ear.clone());
@@ -623,6 +655,16 @@ impl RunSpec {
                                 handover::StartNews::Some => stream.started_some(&app, hooks.generation),
                                 handover::StartNews::Quiet => {}
                             }
+                        }
+                    }
+                    if let Some(waiting) = &spec.waiting {
+                        // Cancelled, or done: no word of it reaches the box or the text, which are the next dictation's.
+                        if !waiting.wanted() {
+                            return;
+                        }
+                        // It had waited for this engine: the box says no more that it waits.
+                        if matches!(event, SttEvent::Started) && waiting.waited() {
+                            spec.say(true, None);
                         }
                     }
                     // The provider's words never reach a window: the one stream says what went wrong in its own
@@ -685,14 +727,23 @@ impl RunSpec {
                     (Some(hooks), result) => app.state::<crate::AppState>().stream.session_ended(&app, hooks.generation, provider.as_deref(), result),
                     (None, Err(e)) => {
                         if reports_refusals(provider.as_deref())
+                            && !spec.waiting.as_ref().is_some_and(|waiting| waiting.refusal_told())
                             && let (Some(kind), Some(source)) = (one_stream::refusal_kind(&e), refusal_source(&spec.use_case))
                         {
                             report_refusal(&app, kind, source);
                         }
+                        // Cancelled while it waited: its box is closed, or another dictation's by now.
+                        if spec.waiting.as_ref().is_some_and(|waiting| !waiting.wanted()) {
+                            return;
+                        }
                         let line = one_stream::plain_end(&spec.use_case, &e).to_string();
                         app.state::<CaptionHub>().send(spec.targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false, plan: None });
                     }
-                    (None, Ok(())) => {}
+                    (None, Ok(())) => {
+                        if let Some(waiting) = &spec.waiting {
+                            waiting.heard_out();
+                        }
+                    }
                 }
             };
             let (running, idle, open) = (self.running.clone(), self.idle.clone(), open.clone());
@@ -760,6 +811,77 @@ impl RunSpec {
                 let (_, grant) = granted.as_ref()?.grants.iter().find(|(channel, _)| *channel == socket.channel)?;
                 socket.set_limit(grant.max_session_seconds);
                 Some(grant.clone())
+            })
+        })
+    }
+}
+
+impl RunSpec {
+    /// The start of a dictation no engine has room for: a stream with nobody at its other end yet.
+    fn no_engine_yet(&self) -> Granted {
+        let grants = self.channels.iter().map(|channel| (*channel, crate::net::models::Grant { channel: channel.grant_name().into(), ..Default::default() })).collect();
+        let sign_in = self.app.state::<crate::AppState>().signed_in_now();
+        Granted { provider: None, grants, grant_id: None, sign_in, translated: false, other_engine: Some(true) }
+    }
+
+    /// One line in this run's own windows (a dictation's box).
+    fn say(&self, live: bool, line: Option<&str>) {
+        self.app.state::<CaptionHub>().send(self.targets, CaptionEvent::Status { live, recording: false, provider: None, message: line.map(str::to_string), retry: false, plan: None });
+    }
+
+    /// A dictation's engine has no room: another one's grant, asked for until there is one or the sound that waits would
+    /// be more than is kept. The engine that refused is named once, and its grant is settled at nothing.
+    fn another_engine(&self, run: &Arc<handover::Run>, index: usize, granted: &Granted, usage: &Arc<Mutex<RunUsage>>, waiting: &Arc<Waiting>) -> stream::Fresh {
+        let (spec, run, usage, waiting) = (self.clone(), Arc::downgrade(run), usage.clone(), waiting.clone());
+        let has = Arc::new(Mutex::new(granted.clone()));
+        stream::Fresh::new(move || {
+            let (spec, run, usage, waiting, has) = (spec.clone(), run.clone(), usage.clone(), waiting.clone(), has.clone());
+            Box::pin(async move {
+                let before = has.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                let mut refused = before.provider.clone();
+                if reports_refusals(refused.as_deref()) && let Some(source) = refusal_source(&spec.use_case) {
+                    report_refusal(&spec.app, "too_many", source);
+                }
+                waiting.no_room(Instant::now());
+                if waiting.wanted() {
+                    spec.say(false, Some(one_stream::DICTATION_WAITS));
+                }
+                let next = loop {
+                    if !waiting.wanted() {
+                        return None;
+                    }
+                    let asked = grants_for(&spec.app, spec.person(), &spec.token_use_case, &spec.channels, spec.token_session.as_deref(), spec.language.clone(), false, refused.clone()).await;
+                    // Named once, but to a server that heard it: without network the next question names it again.
+                    if server_heard(&asked) {
+                        refused = None;
+                    }
+                    match asked {
+                        Ok(next) => break next,
+                        Err(e) => {
+                            let wait = waiting.ask_again(&e, Instant::now())?;
+                            waiting.pause(wait).await.then_some(())?;
+                        }
+                    }
+                };
+                let run = run.upgrade();
+                let grant = next.grants.first().map(|(_, grant)| grant.clone());
+                let (Some(run), Some(grant), true, true) = (run, grant, waiting.wanted(), still_theirs(&before.sign_in, &next.sign_in)) else {
+                    unopened(&spec.app, &spec.token_use_case, spec.token_session.clone(), &next);
+                    return None;
+                };
+                if before.grant_id.is_some() {
+                    unopened(&spec.app, &spec.token_use_case, spec.token_session.clone(), &before);
+                }
+                {
+                    let mut usage = usage.lock().unwrap_or_else(|p| p.into_inner());
+                    usage.grant_id = next.grant_id.clone();
+                    usage.provider = next.provider.clone().unwrap_or_default();
+                    usage.sign_in = next.sign_in.clone();
+                }
+                waiting.moved();
+                run.sockets[index].set_limit(grant.max_session_seconds);
+                *has.lock().unwrap_or_else(|p| p.into_inner()) = next;
+                Some(grant)
             })
         })
     }
@@ -915,6 +1037,7 @@ impl LiveCaptions {
             heard,
             kept: None,
             anew: None,
+            waiting: None,
         }
     }
 
@@ -958,12 +1081,27 @@ impl LiveCaptions {
         language: Option<String>,
     ) -> AppResult<Vec<(Channel, UnboundedSender<Vec<u8>>)>> {
         self.stop();
-        let spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);
+        let mut spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);
+        spec.waiting = (use_case == "dictation").then(Arc::default);
+        // A cancel reaches it from here on.
+        self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clone_from(&spec.waiting);
         // Before the token is asked for: whether a Call Assistant session's names may be built into it.
         let names = spec.names();
         let asked_at = Instant::now();
-        let granted = spec.grants(false).await.map_err(|e| token_error(use_case, e))?;
+        let mut waits = false;
+        let granted = match spec.grants(false).await {
+            // The person speaks already: the sound waits for the first engine that has room.
+            Err(e) if spec.waiting.is_some() && e.code() == Some("engines_full") => {
+                waits = true;
+                spec.no_engine_yet()
+            }
+            granted => granted.map_err(|e| token_error(use_case, e))?,
+        };
         let (provider, sign_in) = (granted.provider.clone(), granted.sign_in.clone());
+        let state = app.state::<crate::AppState>();
+        // Before its stream runs, which says by itself how it goes on from here: after it, this line would wipe that out.
+        let line = waits.then(|| one_stream::DICTATION_WAITS.to_string());
+        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: !waits, recording: state.capture.is_recording(), provider, message: line, retry: false, plan: None });
         let senders = {
             let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
             let (senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
@@ -974,8 +1112,6 @@ impl LiveCaptions {
             }
             senders
         };
-        let state = app.state::<crate::AppState>();
-        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider, message: None, retry: false, plan: None });
         Ok(senders)
     }
 
@@ -1021,6 +1157,7 @@ impl LiveCaptions {
         if let Some(old) = live.take() {
             old.stop();
         }
+        stream.other_engine(granted.other_engine);
         let sign_in = granted.sign_in.clone();
         let (mut senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
         if let (Some(kept), Some(inputs)) = (&spec.kept, inputs) {
@@ -1061,6 +1198,13 @@ impl LiveCaptions {
     /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
     fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
         let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        // Captions that waited for an engine with room ([`Self::keep_for_room`]) go on with what was kept.
+        if spec.heard.is_none()
+            && let Some(waited) = call.as_ref().filter(|call| call.kept.recording() == recording)
+        {
+            spec.kept = Some(waited.kept.clone());
+            return Some(waited.inputs.clone());
+        }
         let Some(heard) = spec.heard.as_ref().filter(|_| sound_waits(recording)) else {
             *call = None;
             return None;
@@ -1075,7 +1219,7 @@ impl LiveCaptions {
             for channel in &spec.channels {
                 app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink(*channel, inputs[channel.index()].clone())));
             }
-            *call = Some(KeptCall { kept, inputs });
+            *call = Some(KeptCall { kept, for_room: false, inputs });
         }
         let call = call.as_ref()?;
         spec.kept = Some(call.kept.clone());
@@ -1091,6 +1235,38 @@ impl LiveCaptions {
         }
         call.iter().for_each(|call| call.kept.park());
         call.is_some()
+    }
+
+    /// No engine has room for the captions of `recording`: from now on (`at_ms`) up to a minute of what `sides` say is
+    /// kept for the one that has, behind what the capture still has of each (since its last finished line, `ms`). A call
+    /// whose words are kept has its sound already.
+    pub fn keep_for_room(&self, app: &AppHandle, recording: &str, at_ms: u64, sides: &[(Channel, u64)]) {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        if !sound_waits(recording) || call.as_ref().is_some_and(|call| call.kept.recording() == recording) {
+            return;
+        }
+        // The plan may be carried out on a thread of its own; the sound goes through a task.
+        let _within = tauri::async_runtime::handle().inner().enter();
+        let kept = Arc::new(kept::Kept::new(recording, at_ms).at_most(kept::FOR_ROOM));
+        let inputs = [Channel::Mic, Channel::System].map(|channel| {
+            let app = app.clone();
+            kept.feed(channel, move || app.state::<crate::AppState>().stream.call_wants())
+        });
+        for (channel, since) in sides {
+            app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink_since(*channel, inputs[channel.index()].clone(), *since)));
+        }
+        *call = Some(KeptCall { kept, for_room: true, inputs });
+    }
+
+    /// No next stream is on its way. Nobody `listens` any more, or the wait for an engine with room is over: what was kept
+    /// goes. Returns whether the capture has to let go of it too: captions that gave up still listen, but to nothing.
+    pub fn forget_kept(&self, listens: bool) -> bool {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        let waited = call.as_ref().is_some_and(|call| call.for_room);
+        if waited || !listens {
+            *call = None;
+        }
+        waited && listens
     }
 
     /// `to` as the capture takes it, when it is `channel`'s sender of the kept call.
@@ -1110,6 +1286,56 @@ impl LiveCaptions {
     /// Asks every session to terminate (they flush their final turn first).
     pub fn stop(&self) {
         let _ = self.stop_run();
+    }
+
+    /// A dictation that is cancelled: it stops, and what still waits of its sound goes to nobody. Whether it had to wait
+    /// for an engine, so its words were still to come.
+    pub fn cancel(&self) -> bool {
+        let waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let to_come = waiting.as_ref().is_some_and(|waiting| waiting.holds_its_place());
+        if let Some(waiting) = waiting {
+            waiting.cancel();
+        }
+        self.stop();
+        to_come
+    }
+
+    /// The words of a dictation are still to come ([`Waiting::holds_its_place`]): no other one starts meanwhile.
+    pub fn words_to_come(&self) -> bool {
+        self.waiting.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|waiting| waiting.holds_its_place())
+    }
+
+    /// The person has finished their dictation: it stops. What is returned is this one's own, whatever starts after it.
+    pub fn finish(&self) -> Finishing {
+        let waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(waiting) = &waiting {
+            waiting.finish();
+        }
+        Finishing { waiting, closing: self.stop_run() }
+    }
+
+    /// The last words of the dictation that `ends`, when it had to wait for an engine: they are waited for here, however
+    /// long all of its sound takes. `heard`: words of it have come; one without any may still be refused now. Returned:
+    /// whether its box has to say why no word came ([`Waiting::says_why`]).
+    pub async fn late_words(&self, ends: Finishing, heard: bool) -> bool {
+        let Some(waiting) = ends.waiting else { return false };
+        if waiting.may_still_wait(heard)
+            && let Some(closing) = &ends.closing
+        {
+            tokio::select! {
+                () = closing.wait(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
+                _ = waiting.pause(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
+            }
+        }
+        let says_why = waiting.says_why();
+        // Done: nothing more of it leaves this computer, and no word of it is taken for the next one's. Only this one's
+        // place is given back, should a cancel and another start have come meanwhile.
+        waiting.cancel();
+        let mut held = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
+        if held.as_ref().is_some_and(|now| Arc::ptr_eq(now, &waiting)) {
+            *held = None;
+        }
+        says_why
     }
 
     /// [`Self::stop`], returning the run that was live, to wait for its own last turns ([`Closing::wait`]).
@@ -1163,7 +1389,8 @@ where
 /// A token from the server for `use_case` and the grants of `channels` (no socket opened yet), Soniox asked for with
 /// `fallback` (CA-A9). A refused token comes back as the server's error (`budget_exceeded` also blocks captions until
 /// the next config read).
-async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
+#[allow(clippy::too_many_arguments)]
+async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool, refused: Option<String>) -> AppResult<Granted> {
     let state = app.state::<crate::AppState>();
     // The client and the sign-in it is, together: the grant is that sign-in's account's.
     let (api, sign_in) = state.api_signed_in()?;
@@ -1171,9 +1398,9 @@ async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, cha
     let client_id = state.settings().client_id.clone();
     let session_id = session_id.map(str::to_string);
     let ask = |client: Option<String>| {
-        let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
+        let (api, names, session, language, refused) = (api.clone(), names.clone(), session_id.clone(), language.clone(), refused.clone());
         let use_case = use_case.to_string();
-        async move { api.stt_token_with(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref(), fallback).await }
+        async move { api.stt_token_with(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref(), fallback, refused.as_deref()).await }
     };
     let fetched = match with_person(person, &ask).await {
         Some(answer) => answer.map(|token| (token, None)),
@@ -1333,8 +1560,8 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
 fn practice_heard(app: &AppHandle, channel: Channel, kept: Option<&seam::Said>) {
     let state = app.state::<crate::AppState>();
     let line = match kept {
-        Some(seam::Said::Partial(text)) => state.assist.heard_partial(channel, text),
-        Some(seam::Said::Final(words)) => state.assist.heard_final(channel, &words.text, words.start_ms, words.end_ms),
+        Some(seam::Said::Partial(text)) => state.assist.heard_partial(shared::PRACTICE_RUN, channel, text),
+        Some(seam::Said::Final(words)) => state.assist.heard_final(shared::PRACTICE_RUN, channel, &words.text, words.start_ms, words.end_ms),
         None => return,
     };
     crate::assist::live::emit_line(app, line);
@@ -1343,7 +1570,7 @@ fn practice_heard(app: &AppHandle, channel: Channel, kept: Option<&seam::Said>) 
 /// `words`, a finished turn of `recording`, into its transcript, where one sentence heard on both channels (the
 /// microphone re-hearing the speakers) is kept once, on the side it was said on, judged by each channel's level over
 /// each line.
-fn push_kept(captions: &mut captions::CaptionBuffer, state: &crate::AppState, recording: &str, channel: Channel, words: &seam::Words) -> Heard {
+pub(crate) fn push_kept(captions: &mut captions::CaptionBuffer, state: &crate::AppState, recording: &str, channel: Channel, words: &seam::Words) -> Heard {
     let turn = FinalTurn { wall_ms: now_ms(), channel, text: words.text.clone(), start_ms: words.start_ms, end_ms: words.end_ms };
     let levels = |t: &FinalTurn| {
         let (from, to) = echo::heard_span(t);
@@ -1352,18 +1579,34 @@ fn push_kept(captions: &mut captions::CaptionBuffer, state: &crate::AppState, re
     captions.push_heard(recording, turn, levels)
 }
 
-/// Live Assist hears every finished turn kept, the microphone's as context; never an echo, and one sent before it was
-/// found to be one no longer goes with the session's turns. Screen help hears it too.
-fn assist_heard(app: &AppHandle, channel: Channel, words: &seam::Words, heard: &Heard) {
-    let state = app.state::<crate::AppState>();
-    if let Heard::Replaced { echo } = heard {
-        state.assist.unheard_final(echo.channel, &echo.text);
-    }
-    if !matches!(heard, Heard::Echo { .. }) {
-        let line = state.assist.heard_final(channel, &words.text, words.start_ms, words.end_ms);
+/// Live Assist hears every finished turn of its recording that is kept ([`session_hears`]). Screen help hears it too.
+fn assist_heard(app: &AppHandle, recording: &str, channel: Channel, words: &seam::Words, heard: &Heard) {
+    if let Some(line) = session_hears(&app.state::<crate::AppState>(), recording, channel, words, heard) {
         crate::assist::live::emit_line(app, line);
         crate::assist::screen_help::heard(app, channel, &words.text);
     }
+}
+
+/// A finished turn of `recording` for the session of that recording, the microphone's as context; never an echo, and one sent
+/// before it was found to be one no longer goes with the session's turns. None: nothing of it is the session's that runs, or the
+/// person wants that recording gone.
+pub(crate) fn session_hears(state: &crate::AppState, recording: &str, channel: Channel, words: &seam::Words, heard: &Heard) -> Option<crate::assist::Line> {
+    let assist = &state.assist;
+    if let Heard::Replaced { echo } = heard {
+        assist.unheard_final(recording, echo.channel, &echo.text);
+    }
+    if matches!(heard, Heard::Echo { .. }) || !assist.hears(recording) || crate::assist::live::unwanted(state, recording) {
+        return None;
+    }
+    Some(assist.heard_final(recording, channel, &words.text, words.start_ms, words.end_ms))
+}
+
+/// [`session_hears`] for words of `recording` as they come.
+pub(crate) fn session_hears_partial(state: &crate::AppState, recording: &str, channel: Channel, text: &str) -> crate::assist::Line {
+    if !state.assist.hears(recording) || crate::assist::live::unwanted(state, recording) {
+        return crate::assist::Line::default();
+    }
+    state.assist.heard_partial(recording, channel, text)
 }
 
 /// A turn's half that a hand-over cut and nothing followed (`seam`): shown when it came, kept now on its own as any
@@ -1380,7 +1623,7 @@ fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording:
     let state = app.state::<crate::AppState>();
     state.screens.heard(&words.text);
     let heard = push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);
-    assist_heard(app, channel, &words, &heard);
+    assist_heard(app, recording, channel, &words, &heard);
     let running = state.capture.info().map(|i| i.client_ref);
     if !shows_turn(Some(recording), running.as_deref(), state.recording_switch.load(Ordering::SeqCst)) {
         return heard;
@@ -1429,10 +1672,10 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     let mut heard = Heard::Kept;
     let mut partial = None;
     match (&caption, recording) {
-        (CaptionEvent::Partial { text, .. }, Some(_)) => {
-            // Live Assist (1.9.0-e): the other person's words as they come; never the microphone's.
+        (CaptionEvent::Partial { text, .. }, Some(recording)) => {
+            // Live Assist (1.9.0-e): the other person's words as they come, of its own recording; never the microphone's.
             if let Some(seam::Said::Partial(words)) = &kept {
-                let line = state.assist.heard_partial(channel, words);
+                let line = session_hears_partial(&state, recording, channel, words);
                 crate::assist::live::emit_line(app, line);
             }
             if shows {
@@ -1460,7 +1703,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
             }
             drop(captions);
             if let Some(words) = kept {
-                assist_heard(app, channel, words, &heard);
+                assist_heard(app, recording, channel, words, &heard);
             }
         }
         (CaptionEvent::Final { text, .. }, None) => state.dictation_text.lock().unwrap().push(text.clone()),
@@ -1527,6 +1770,32 @@ mod tests {
         let code = include_str!("mod.rs");
         let call = &code[code.find("fn kept_call(").unwrap()..];
         assert!(call.find("spec.heard.as_ref().filter(|_| sound_waits(recording)) else {").unwrap() < call.find("kept::Kept::new(").unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_sound_of_a_wait_is_gone_with_it() {
+        let live = LiveCaptions::default();
+        let keep = |for_room: bool| {
+            let kept = Arc::new(kept::Kept::new("rec-1", 0));
+            let gone = Arc::downgrade(&kept);
+            let inputs = [Channel::Mic, Channel::System].map(|channel| kept.feed(channel, || true));
+            *live.kept.lock().unwrap() = Some(KeptCall { kept, for_room, inputs });
+            gone
+        };
+        // The recording ended, or captions were switched off, while they waited; and captions that gave up.
+        for (for_room, listens, capture_too) in [(true, false, false), (true, true, true), (false, false, false)] {
+            let gone = keep(for_room);
+            assert_eq!(live.forget_kept(listens), capture_too);
+            // Its tasks end with the last sender.
+            for _ in 0..100 {
+                tokio::task::yield_now().await;
+            }
+            assert!(gone.upgrade().is_none(), "for room: {for_room}, listens: {listens}");
+        }
+        // A call whose words are kept: its own sound stays while somebody listens.
+        let kept = keep(false);
+        assert!(!live.forget_kept(true));
+        assert!(kept.upgrade().is_some());
     }
 
     /// The languages themselves: `hearing::app`; that they stay its own: `tests/stt_heard.rs`.
@@ -1640,7 +1909,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -1659,7 +1928,7 @@ mod tests {
             "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
         }))
         .unwrap();
-        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false };
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None };
         let call = on(&[Channel::Mic, Channel::System]);
         assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
 
@@ -1759,7 +2028,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path();
         b.save(dir).unwrap();
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false, other_engine: None };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
         let (owner, switched) = crate::owner::whose(&granted.sign_in, &at(2, &b), None);
         crate::net::uploader::finish_report(dir, report, owner.as_ref(), Some(&b), switched).unwrap();
@@ -1841,16 +2110,16 @@ mod tests {
         assert!(on_caption.contains("let kept = treat.kept(&caption);"));
         assert!(on_caption.contains("practice_heard(app, channel, kept.as_ref());"));
         assert!(on_caption.contains("&& let Some(said) = &kept\n    {\n        state.screens.heard(said.text());"));
-        assert!(on_caption.contains("if let Some(seam::Said::Partial(words)) = &kept {\n                let line = state.assist.heard_partial(channel, words);"));
+        assert!(on_caption.contains("if let Some(seam::Said::Partial(words)) = &kept {\n                let line = session_hears_partial(&state, recording, channel, words);"));
         assert!(on_caption.contains("if let Some(words) = kept {\n                heard = push_kept(&mut captions, &state, recording, channel, words);"));
-        assert!(on_caption.contains("if let Some(words) = kept {\n                assist_heard(app, channel, words, &heard);"));
+        assert!(on_caption.contains("if let Some(words) = kept {\n                assist_heard(app, recording, channel, words, &heard);"));
         assert!(on_caption.contains("(CaptionEvent::Final { text, .. }, None) => state.dictation_text.lock().unwrap().push(text.clone()),"));
         for call in ["heard_final(", "push_heard(", "screen_help::heard(", "unheard_final("] {
             assert!(!on_caption.contains(call), "{call} only through what is kept");
         }
         // A cut half nothing followed is kept as any final is, and taken back from the windows when it was an echo.
         let half = &src[src.find("fn keep_cut_half(").unwrap()..src.find("fn on_caption(").unwrap()];
-        for step in ["practice_heard(app, channel, Some(&seam::Said::Final(words)));", "state.screens.heard(&words.text);", "push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);", "assist_heard(app, channel, &words, &heard);", "CaptionEvent::Retract {"] {
+        for step in ["practice_heard(app, channel, Some(&seam::Said::Final(words)));", "state.screens.heard(&words.text);", "push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);", "assist_heard(app, recording, channel, &words, &heard);", "CaptionEvent::Retract {"] {
             assert!(half.contains(step), "{step}");
         }
     }

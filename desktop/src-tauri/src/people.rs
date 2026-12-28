@@ -112,6 +112,18 @@ pub async fn person_where_set(state: State<'_, AppState>, id: String, country: O
     ask(&state, Method::PUT, project_path(&id, "/where"), Some(place_body(country.as_deref(), city.as_deref()))).await
 }
 
+/// How each person of the file is spoken to in Arabic and Urdu, and our user.
+#[tauri::command]
+pub async fn person_speak(state: State<'_, AppState>, id: String) -> AppResult<Value> {
+    ask(&state, Method::GET, project_path(&id, "/speak"), None).await
+}
+
+/// Says it of one of them, `her` or `him`; without a form it is not said.
+#[tauri::command]
+pub async fn person_speak_set(state: State<'_, AppState>, id: String, name: String, form: Option<String>) -> AppResult<Value> {
+    ask(&state, Method::PUT, project_path(&id, "/speak"), Some(json!({ "name": name, "spoken_to_as": form }))).await
+}
+
 /// The private rules for one person, in their order.
 #[tauri::command]
 pub async fn person_rules(state: State<'_, AppState>, id: String) -> AppResult<Value> {

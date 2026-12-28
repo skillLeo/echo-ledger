@@ -361,6 +361,37 @@ mod tests {
         assert!(took[..took.find("\n}\n").unwrap()].contains("crate::words::follow_names(config.ui().is_on(\"ca_names\"));"));
     }
 
+    /// The title and the body of every notice `code` says through its own `say(app, NAME, …)`: that puts them through tr() by a
+    /// name, where [`every_line_the_core_says_through_tr_is_known`] sees no line. None when one is said that isn't a const of it.
+    fn said_by_name(code: &str) -> Option<Vec<String>> {
+        let calls = regex::Regex::new(r"[^\w.:]say\(\s*&?app,\s*([^,]+),").unwrap();
+        let mut lines = Vec::new();
+        for call in calls.captures_iter(code) {
+            let written = format!(r#"const {}: \(&str, &str\) = \(\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",?\s*\);"#, regex::escape(call[1].trim()));
+            let hit = regex::Regex::new(&written).unwrap().captures(code)?;
+            lines.extend([hit[1].replace("\\\"", "\""), hit[2].replace("\\\"", "\"")]);
+        }
+        Some(lines)
+    }
+
+    #[test]
+    fn every_notice_said_by_its_name_is_known() {
+        let source = include_str!("app_life/goes_on.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        assert!(code.contains("tr(title)") && code.contains("tr(body)"), "say() puts both through tr()");
+        let lines = said_by_name(code).expect("each notice is a const of that file, so this test can read it");
+        assert_eq!(lines.len(), 2 * code.matches(" say(app, ").count(), "every one is seen: {lines:?}");
+        assert!(lines.len() >= 6, "{lines:?}");
+        let known = known();
+        for line in lines {
+            assert!(known.contains(&line), "{line:?} is not in src/i18n/coreWords.json");
+        }
+        // It sees a new one, and one written where it is said.
+        let more = "\nconst NEW: (&str, &str) = (\"A \\\"title\\\"\", \"A body\");\nfn f() { say(app, NEW, None) }";
+        assert_eq!(said_by_name(more).unwrap(), ["A \"title\"", "A body"]);
+        assert_eq!(said_by_name("fn f() { say(app, (\"A title\", \"A body\"), None) }"), None);
+    }
+
     #[test]
     fn every_line_the_core_says_through_tr_is_known() {
         // The English the core puts through tr() and tr_with() is in the list the window translates.
@@ -414,12 +445,23 @@ mod tests {
             crate::taskbar::TRAY_TIP.1,
             crate::call_guard::STOP_FIRST,
             crate::app_life::SAVING_REASON,
+            crate::app_life::goes_on::GOES_ON.0,
+            crate::app_life::goes_on::GOES_ON.1,
+            crate::app_life::goes_on::STOPPED.0,
+            crate::app_life::goes_on::STOPPED.1,
             crate::after_call_card::MENU_TITLE,
             crate::overlay::pill_life::NOTE_SAVED,
             crate::overlay::pill_life::RECORDING_SAVED,
             crate::permissions::REFUSALS[0],
             crate::permissions::REFUSALS[1],
             crate::permissions::REFUSALS[2],
+            crate::permissions::NOTHING_OPENED,
+            crate::permissions::STILL_OPENS,
+            crate::permissions::STOPPED_FIRST,
+            crate::call_guard::JOINED_LATE.0,
+            crate::call_guard::JOINED_LATE.1,
+            crate::call_guard::JOINED_LATE.2,
+            crate::call_guard::NEVER_JOINED,
             crate::assist::live::PRACTICE_DURING_RECORDING,
             crate::assist::live::PRACTICE_NO_MICROPHONE,
             crate::assist::project::NOT_PUT_BACK,

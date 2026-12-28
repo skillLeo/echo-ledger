@@ -2421,6 +2421,92 @@
                         </div>
                     </div>
 
+                                                                        
+        <div                                        wire:partial="schema-component::form.general.changes_riyals"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.general.changes_riyals\u0022,\u0022exposedMethods\u0022:[\u0022getOptionLabel\u0022,\u0022getSearchResultsForJs\u0022,\u0022getOptionsForJs\u0022,\u0022getOptionLabelsForJs\u0022],\u0022path\u0022:\u0022data.changes_riyals\u0022,\u0022containerPath\u0022:\u0022data\u0022}'))"
+                                                        wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
+                            <div
+                    class="fi-sc-component"
+                >
+                    
+        <div data-field-wrapper class="fi-fo-select-wrp fi-fo-field">
+            
+                            <div
+                    class="fi-fo-field-label-col"                >
+                    
+                    <div
+                        class="fi-fo-field-label-ctn"                    >
+                        
+                                                    <label                                                                    for="form.general.changes_riyals"
+                                                                class="fi-fo-field-label"
+                            >
+                                
+                                                                    <span class="fi-fo-field-label-content">
+                                        Write “riyals” where an engine wrote “reals”<sup aria-hidden="true" class="fi-fo-field-label-required-mark">*</sup>                                                                            </span>
+                                
+                                                            </label>
+                        
+                                            </div>
+
+                                    </div>
+            
+                            <div class="fi-fo-field-content-col">
+                    
+                                            
+        <div x-on:focus-input.stop="$el.querySelector('select')?.focus()" class="fi-fo-select fi-fo-select-native fi-input-wrp">
+            
+                        <div class="fi-input-wrp-content-ctn">
+                
+
+                                    
+                    <select
+                        aria-describedby="form.general.changes_riyals-helper-text" id="form.general.changes_riyals" required="required" wire:model="data.changes_riyals" class="fi-select-input"                    >
+                        
+                                                                                    <option
+                                                                        value="off"
+                                >
+                                    Off                                </option>
+                                                                                                                <option
+                                                                        value="test"
+                                >
+                                    Our test account only                                </option>
+                                                                                                                <option
+                                                                        value="everyone"
+                                >
+                                    Everyone                                </option>
+                                                                        </select>
+                
+                    </div>
+
+                    </div>
+
+                            
+                    
+        <div id="form.general.changes_riyals-helper-text" class="fi-sc fi-inline  fi-sc-has-gap fi-sc-dense">
+                                                
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022data.changes_riyals\u0022,\u0022containerPath\u0022:\u0022data\u0022}'))"
+                                                                >
+                            <div
+                    class="fi-sc-component"
+                >
+                    
+        <span
+                                    class="fi-sc-text"        >
+            Only in new finished English transcripts and only right after a number: “7,500 reals” becomes “7,500 riyals”. The recording’s page shows what the engine wrote. A call about Oman gets “rials”, a call about Brazil stays as it is. Keyterms that are only a currency are then not given to an engine. No account is marked as a test account yet.        </span>
+
+                        </div>
+                    </div>
+
+                                            </div>
+
+        
+                                    </div>
+            
+                    </div>
+
+                        </div>
+                    </div>
+
                                             </div>
 
         

@@ -29,6 +29,7 @@
     <string name="v2_in_send_again">دوبارہ بھیجیں</string>
     <string name="v2_in_name">آپ کا نام</string>
     <string name="v2_in_accept">مجھے شرائط اور پرائیویسی پالیسی منظور ہیں</string>
+    <string name="v2_in_adult">میری عمر 18 سال یا اس سے زیادہ ہے</string>
     <string name="v2_in_terms">شرائط</string>
     <string name="v2_in_privacy">پرائیویسی</string>
     <string name="v2_in_create">اکاؤنٹ بنائیں</string>

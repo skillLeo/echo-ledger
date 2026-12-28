@@ -350,7 +350,7 @@ impl Keeper {
         line.shown.stable = speaking.words.stable();
         if let Some(translation) = &mut line.translation {
             translation.text = speaking.live.text().to_string();
-            translation.stable = speaking.live.stable();
+            translation.stable = self.fixed_of(translation.stable, speaking.live.stable());
         }
         let lang = self.lang_of(&line);
         let found = facts::moving(&line.shown.text, &lang, &self.names);

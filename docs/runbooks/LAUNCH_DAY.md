@@ -109,7 +109,7 @@ it off reaches the apps the next time they read their settings.
 | `ca_prep_v2` | The desktop Assistant page's three choices and Get ready's new result | **Everyone** |
 | `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
 | `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once on for everyone) | **Everyone** |
-| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, once the privacy page has its three new sentences (below) |
+| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, after the privacy page and the apps with the new sentences (below) |
 | `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off: the phone app's side comes after launch |
 | `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first (below) |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac (below) |
@@ -135,12 +135,21 @@ The v2.1 flags and `call_rules` have been on for the owner's account since 25 No
 `live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
 same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
 
+One change of the texts has its own switch, in Admin › Settings › Vocabulary, not here: **Write “riyals” where an engine
+wrote “reals”**. It is off after a deploy. First **Our test account only** (`php artisan echoledger:test-account <email> --apply`
+flags it): record a short English call there that says "seven thousand five hundred riyals" and read the text. **Everyone** only
+when the owner says so. Expected and no fault: "4,000 Saudi reals" stays as it is, because a word stands in between. The way
+back is **Off**.
+
 **Before these go to Everyone:**
 
 - `ca_screen_help`: `https://<server>/privacy`, section "Screen help", says what is sent on Android ("of your whole
   screen"), how long it is kept, and that a phone asks before the first picture of each call. Without these three
-  sentences the switch stays off. And `sqlite3 --version` answers on the relay server
-  (services/assist-relay/DEPLOY.md §1). Then one test account's list first, as for every flag.
+  sentences the switch stays off. The order is: the page, then the apps, then this switch. The page may be first, because
+  the apps show nothing of screen help while the switch is off. The apps must be before the switch, because 2.3.1 and
+  older say "Nothing is kept", which is not true: so in Admin › App versions the lowest version is the first one that
+  says "Not saved" (computer and phone), or no device in use is older. And `sqlite3 --version` answers on the relay
+  server (services/assist-relay/DEPLOY.md §1). Then one test account's list first, as for every flag.
 - `ca_mic_prompt_v2` and `ca_privacy_v2`: one check in a real call on a Mac, with the release's app and both flags on
   for one test account. Turn on Settings › Calls & meetings › **Ask about unknown apps**, put the main window at the
   top right of the main screen, and join a call with someone on a website EchoLedger does not record by itself (a
@@ -189,7 +198,7 @@ Anything that crosses a line below starts docs/runbooks/INCIDENT.md at the level
 |---|---|---|---|
 | Website, console, connector, relay up | Uptime monitors (docs/runbooks/MONITORING.md) | Red for more than 5 minutes: S0 | Deployer; the **Owner**'s phone out of hours |
 | Server health | `https://<server>/healthz` | Any check not `ok`; the backup older than 36 hours: S1 | Deployer |
-| Server errors | The error alerts to `<alerts-address>` (and Sentry, once its DSN is set) | A new kind of error, or more than 10 of one kind in an hour: S1 | Deployer |
+| Server errors | The error alerts to `<alerts-address>` (and Sentry, once its DSN is set) | Each mail "Problem …" is a new one: S1. It comes once, so how often it happens is in the log (and in Sentry) | Deployer |
 | Relay journal | DEPLOY.md §12, check 5 | Any `startup_failed`, `report_dropped` or `report_queue_full`; many `auth_rejected` after the first 15 minutes: S1 | Deployer |
 | Speech-to-text capacity | Admin › Settings › Storage › Monthly limit › **Live sessions given and refused**, and the red banner on the admin dashboard | Any refusal: people could not start a call. A higher provider plan is a payment: **Owner** | Deployer, then **Owner** |
 | Spend | The hourly spend alert email; each provider's console | Any alert: find the account or the loop within the hour. Raising a limit: **Owner** | Deployer, then **Owner** |

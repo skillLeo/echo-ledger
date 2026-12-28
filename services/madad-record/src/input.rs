@@ -5,7 +5,7 @@
 //! A result says which exact text it was made from. If that text has changed since, the keeper drops the result, so a
 //! late answer can never put an old number back on the screen.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use serde_json::{Map, Value};
 
@@ -23,6 +23,8 @@ pub enum Input {
     Call(Map<String, Value>),
     /// The names of this call, as the user writes them. Before the first words, and again when the file changes.
     Names(Vec<Name>),
+    /// How the two people are spoken to, as our user has said it. When a call begins, and again when the file changes.
+    SpokenTo(SpokenTo),
     /// The relay is there, is away, or came back without this call. `checks` in `call.state` follows by itself: `paused` while it
     /// is away, unless the user switched the checks off.
     Relay(Relay),
@@ -74,6 +76,9 @@ pub enum Input {
     FileNames(FileNames),
     /// Which lines of our user ear 2 hears from now on (`ears.mode`). While nobody says it, what the record began with counts.
     Ears(HearsMe),
+    /// Whether a model translates every finished line from now on. While nobody says it, only a line gets one whose translation is
+    /// missing or does not fit.
+    Translates(Translates),
     /// The deal of this call, with all its items.
     Agreed(FromDeal),
 
@@ -101,6 +106,39 @@ pub struct Name {
     pub kind: Option<String>,
     /// The way the user writes it first, then its other forms (Arabic, Urdu, English).
     pub forms: Vec<String>,
+}
+
+/// As to a woman or as to a man: Arabic and Urdu need it ("I will do it" is another word). Only our user says it, and nobody guesses it.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpokenAs {
+    Her,
+    Him,
+}
+
+/// A form in a message. Left out, `null` and a word that is not known here: not said.
+pub(crate) fn form<'de, D: Deserializer<'de>>(from: D) -> Result<Option<SpokenAs>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(from)?).ok())
+}
+
+/// What our user has said of themselves and of the people of one file. It stands in no message to a window: it goes along with a line that
+/// is translated ([`crate::output::Translate`]), and with no line of another file.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SpokenTo {
+    #[serde(default)]
+    pub file_id: Option<String>,
+    #[serde(default, deserialize_with = "form")]
+    pub me: Option<SpokenAs>,
+    /// One, or each person of a company.
+    #[serde(default)]
+    pub people: Vec<Person>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Person {
+    pub name: String,
+    #[serde(default, deserialize_with = "form")]
+    pub spoken_to_as: Option<SpokenAs>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +184,14 @@ pub enum EarsMode {
     All,
     /// Only those with a fact, a name or an unsure word.
     Facts,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Translates {
+    pub every_line: bool,
+    /// How long a line waits for that model, from its end. Missing: 2 s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within_ms: Option<u64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -339,6 +385,19 @@ pub struct Translated {
     /// answers are one opinion. Missing (an older relay): the same text as the first answer is no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
+    /// Which model wrote it. Both tries may be set to the same one, and then its two answers are one opinion. Missing (an older
+    /// relay): two tries are two models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The `every_line` of the job.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every_line: bool,
+    /// Two models may be asked for every line at the same moment. This is the answer of the one that stands in for the other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stands_in: bool,
+    /// The other one is still at work. Without it nothing more comes for this job.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 /// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear
@@ -375,6 +434,11 @@ pub enum WhyNot {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct NotTranslated {
     pub line_id: String,
+    /// The `every_line` of the job, and then also its text: the line may have other words by now, and another question.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every_line: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_from: Option<String>,
 }
 
 /// A card, a sentence or the deal, as in sections 6.1 to 6.3.

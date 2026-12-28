@@ -569,7 +569,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The new account's name, with the Terms accepted. */
+    /** The new account's name, with the Terms accepted and "I am 18 or older" ticked. */
     fun signInCreateAccount(name: String) = viewModelScope.launch {
         val state = _signInState.value
         val token = state.signUpToken ?: return@launch

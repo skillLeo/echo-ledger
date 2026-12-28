@@ -15,6 +15,8 @@
 //!    the words of the live engine (`text`, and `words` with place and confidence) and the `facts` with their ids.
 //! 3. `clip` holds that side alone from the line's start to its end, with up to 300 ms before and after; `clip.from_ms()`
 //!    and `clip.to_ms()` are places in the recording. `samples()` are 16 kHz mono, `wav()` is the same as a file.
+//!    What an engine hears in those 300 ms belongs to the lines beside this one. But a number, a day or a "not" there that is not
+//!    of the same person's line before (`before`) is a word of this line that ear 1 lost: it gets a doubt ([`compare`]).
 //! 4. It gives back a stream of [`lines::Answer`]s: each goes to the app with the line and its exact words. The first one
 //!    gives the line's place free for the next line. After 6 s, or when the call, the ticket, the right or the line ends,
 //!    the stream is dropped: keep the `Ask` in it, and copy no sound out.
@@ -38,6 +40,7 @@ mod call;
 mod calls;
 pub mod compare;
 mod early;
+pub mod every_line;
 pub mod ears;
 pub mod keys;
 pub mod file;

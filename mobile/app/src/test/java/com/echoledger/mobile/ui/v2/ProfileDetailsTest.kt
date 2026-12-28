@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.data.AccountWorkspaceDto
@@ -67,10 +68,10 @@ class ProfileDetailsTest : ScreenTest() {
         assertNull(ProfileFacts.since(AccountDto(email = "a@b.c"), Locale.ENGLISH, ZoneOffset.UTC))
     }
 
-    private fun show(a: AccountDto, plan: PlanState? = null, language: EchoLanguage = EchoLanguage.English) = show {
+    private fun show(a: AccountDto, plan: PlanState? = null, language: EchoLanguage = EchoLanguage.English, forms: Boolean = false) = show {
         EchoV2Theme(darkTheme = false, language = language) {
             CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
-                ProfilePage(a, onChanged = {}, onEmail = {}, onBack = {}, plan = plan)
+                ProfilePage(a, onChanged = {}, onEmail = {}, onBack = {}, plan = plan, forms = forms)
             }
         }
     }
@@ -86,8 +87,20 @@ class ProfileDetailsTest : ScreenTest() {
     }
 
     @Test
+    fun manOrWomanStartsWithNotSaidAndGivesThreeChoices() {
+        show(account(), forms = true)
+        compose.onNodeWithText("Man or woman").assertExists()
+        compose.onNodeWithText("Not said").assertExists()
+        compose.onNodeWithText("Man or woman").performClick()
+        pumpUntil("the choices") { compose.onAllNodesWithText("Woman").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Man").assertExists()
+        assertTrue(compose.onAllNodesWithText("Not said").fetchSemanticsNodes().size == 2)
+    }
+
+    @Test
     fun aConfirmedOwnAccountShowsOnlySince() {
         show(account())
+        assertTrue(compose.onAllNodesWithText("Man or woman").fetchSemanticsNodes().isEmpty())
         pumpUntil("Member since") { compose.onAllNodesWithText("Member since").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithText("Not verified").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("Workspace").fetchSemanticsNodes().isEmpty())

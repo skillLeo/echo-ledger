@@ -19,6 +19,7 @@ require_once __DIR__.'/../../Support/vendor_names.php';
  */
 
 beforeEach(function (): void {
+    premiumEngineOn();
     config(['echoledger.country_header' => 'CF-IPCountry']);
     Plan::query()->where('key', 'free')->update(['monthly_minutes' => 120, 'practice_minutes' => 30]);
     Plan::query()->where('key', 'pro')->update(['monthly_minutes' => 600, 'price_pkr' => 2999]);
@@ -133,7 +134,7 @@ it('lists the student offer and the 7-day trial only while each is on, never Com
     // The trial is on by default (PR-H06), and Admin › Sign-up's switch wins over the config.
     config(['echoledger.site.trial.live' => true, 'echoledger.site.student_offer.live' => true]);
     $html = (string) $this->get('/pricing')->getContent();
-    expect($html)->toContain('data-offer="student"')->toContain('30% off Pro')->toContain('university email')
+    expect($html)->toContain('data-offer="student"')->toContain('30% off Pro')->toContain('university email')->toContain('30% off Pro with a university email, if you are 18 or older.')->toContain('Anyone 18 or older with a university email')
         ->toContain('data-offer="trial"')->toContain('7 days')->not->toContain('Coming soon');
     app(SettingsRepository::class)->set(Trials::SETTING, false);
     $html = (string) $this->get('/pricing')->getContent();

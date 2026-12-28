@@ -947,4 +947,75 @@ class SttStreamerTest {
         assertTrue("handed over: it takes no more", refused.handOver().isEmpty())
         next.stop()
     }
+
+    /** Where the server changes engines, a minute of sound waits, none of it is lost, and it leaves faster than it was said. */
+    @Test
+    fun `after a long wait all of the sound goes out in order, a little at once and the rest faster than it was said`() {
+        upgrade(null)
+        val sut = streamer(grant().copy(longWait = true))
+        sut.start()
+        assertTrue(connected.await(5, TimeUnit.SECONDS))
+        // 12 s, each piece with its own number: more than the ten seconds of a stream that never waits for room.
+        repeat(240) { n -> sut.sendPcm(ByteArray(1_600) { n.toByte() }) }
+
+        serverSocket!!.send(begin)
+        awaitFrames(40)
+        val first = System.nanoTime()
+        Thread.sleep(300)
+        assertTrue("not all at once: ${received.size}", received.size < 100)
+        awaitFrames(80)
+        val tookMs = (System.nanoTime() - first) / 1_000_000
+        assertTrue("faster than it was said: $tookMs ms for 2 s", tookMs < 2_000)
+        assertEquals("nothing was let go", 0, sut.letGoMs())
+        assertEquals((0 until 80).map { it.toByte() }, received.take(80).map { (it as ByteArray).first() })
+        sut.stop()
+    }
+
+    @Test
+    fun `a stream that is stopped once all is sent sends every word's end first`() {
+        upgrade(null)
+        val sut = streamer(grant().copy(longWait = true))
+        sut.start()
+        assertTrue(connected.await(5, TimeUnit.SECONDS))
+        sut.sendPcm(ByteArray(1_600 * 45 + 700) { 5 })
+        sut.stopOnceSent()
+        assertFalse("not heard yet", sut.allSent())
+
+        serverSocket!!.send(begin)
+        awaitFrames(47)
+        val audio = received.filterIsInstance<ByteArray>()
+        assertEquals("45 whole pieces and the rest", 46, audio.size)
+        assertEquals(700, audio.last().count { it == 5.toByte() })
+        assertTrue("then it says that it ends: ${received.last()}", received.last().toString().contains("Terminate"))
+    }
+
+    /** Soniox hears at once and may refuse a moment later: what it was given by then was heard by nobody. */
+    @Test
+    fun `the sound a refusing Soniox was given already goes to the next engine too`() {
+        val soniox = java.util.concurrent.CountDownLatch(1)
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        if (soniox.count == 0L) return
+                        soniox.countDown()
+                        webSocket.send("""{"error_code":429,"error_message":"Maximum number of concurrent requests reached"}""")
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
+                }
+            ).build()
+        )
+        val refused = ending(grant().copy(protocol = "soniox_rt", initMessages = emptyList()))
+        refused.start()
+        refused.sendPcm(ByteArray(1_600) { 1 })
+        assertEquals(SttCapacity.End.Busy, awaitEnd())
+        refused.sendPcm(ByteArray(1_600) { 2 })
+        val rest = refused.handOver()
+        assertEquals(listOf<Byte>(1, 2), listOf(rest.first(), rest.last()))
+        assertEquals(3_200, rest.size)
+        assertFalse("its sound goes to the next one now", refused.sendPcm(ByteArray(1_600) { 3 }))
+    }
 }

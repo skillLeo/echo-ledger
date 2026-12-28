@@ -106,6 +106,9 @@ class PracticeMic(
         /** A speech token for the microphone alone, in [language] (null: the person's own); [fallback] asks for Soniox (CA-A9). */
         suspend fun token(language: String?, fallback: Boolean): SttTokenResponse
 
+        /** The same; [refusedBy]: the engine that refused the last stream as full. */
+        suspend fun token(language: String?, fallback: Boolean, refusedBy: String?): SttTokenResponse = token(language, fallback)
+
         /** A stream of [grant]: its events, and how it ended when it wasn't stopped ([onEnd]). */
         fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): Stream
 
@@ -230,7 +233,7 @@ class PracticeMic(
             trouble(Trouble.NotSetUp)
             return null
         }
-        capacity.granted(token.provider)
+        capacity.granted(token.provider, token.otherEngine)
         val mine = generation.incrementAndGet()
         capacity.opened(mine, 1)
         val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event, mine) }, { end -> ended(end, mine) })
@@ -253,13 +256,17 @@ class PracticeMic(
 
     /** A token in [language]; the server's queue is waited out as it says while not stopped. Null when refused. */
     private suspend fun token(language: String?): SttTokenResponse? {
+        // Named once: the server that queues the start has heard it.
+        var full = capacity.refused()
         while (true) {
             try {
-                return parts.token(language, capacity.fallback())
+                val secondEngine = capacity.fallback()
+                return parts.token(language, secondEngine, full)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                if (e.code == "streaming_busy" && !stopped) {
+                if ((e.code == "streaming_busy" || e.code == SttCapacity.ENGINES_FULL) && !stopped) {
+                    full = null
                     delay(SttCapacity.queueWaitMs(e) + Random.nextLong(0, SttCapacity.QUEUE_SPREAD_MS + 1))
                     if (stopped) return null
                     continue
@@ -375,14 +382,19 @@ class PracticeMic(
      * never the transcription minutes), [SttStreamer], [AudioRecord] and the app's live usage (its usage worker).
      */
     private class AndroidParts(private val context: Context, private val api: ApiClient, private val sessionId: String) : Parts {
-        override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse =
-            api.sttToken(USE_CASE, listOf("me"), clientId = null, sessionId = sessionId, language = language, fallback = fallback)
+        override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse = token(language, fallback, null)
+
+        override suspend fun token(language: String?, fallback: Boolean, refusedBy: String?): SttTokenResponse =
+            api.sttToken(USE_CASE, listOf("me"), null, sessionId = sessionId, language = language, fallback = fallback, refused = refusedBy)
 
         override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): Stream {
             val stream = SttStreamer(grant, onEvent, onEnd = onEnd)
             return object : Stream {
                 override fun start() = stream.start()
-                override fun send(pcm: ByteArray) = stream.sendPcm(pcm)
+                override fun send(pcm: ByteArray) {
+                    stream.sendPcm(pcm)
+                }
+
                 override fun stop() = stream.stop()
                 override fun opened(): Boolean = stream.opened()
                 override fun streamedMs(): Long = stream.streamedMs()

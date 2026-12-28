@@ -19,12 +19,14 @@ pub struct Action {
 }
 
 /// Every action the window may ask for; anything else is refused before a request is made.
-pub const ACTIONS: [Action; 23] = [
+pub const ACTIONS: [Action; 24] = [
     Action { name: "security", method: "GET", path: "account/security" },
     Action { name: "proof_code", method: "POST", path: "account/proof-code" },
     Action { name: "name", method: "PATCH", path: "account" },
     // The interface language (BE-06): the same PATCH, its own name so the window's refusal words fit.
     Action { name: "language", method: "PATCH", path: "account" },
+    // How Arabic and Urdu speak of the person: the same PATCH.
+    Action { name: "spoken_to_as", method: "PATCH", path: "account" },
     Action { name: "avatar_remove", method: "DELETE", path: "account/avatar" },
     Action { name: "email", method: "POST", path: "account/email" },
     Action { name: "email_confirm", method: "POST", path: "account/email/confirm" },
@@ -64,9 +66,10 @@ pub fn route(name: &str, id: Option<&str>) -> AppResult<(&'static str, String)> 
 /// carries only its own field. Retention sends its days, What to delete, or both; Export my data only its proof; the
 /// sidebar its order, hidden items, names, items seen or Reset (the phone's tabs are the phone's). Other actions' bodies
 /// are as the window writes them.
-const PATCH_FIELDS: [(&str, &[&str]); 5] = [
+const PATCH_FIELDS: [(&str, &[&str]); 6] = [
     ("name", &["name"]),
     ("language", &["language"]),
+    ("spoken_to_as", &["spoken_to_as"]),
     ("retention", &["days", "scope"]),
     ("export", &["password", "otp", "email_code"]),
     ("sidebar_save", &["order", "hidden", "names", "seen", "reset"]),
@@ -540,6 +543,9 @@ mod tests {
         assert_eq!(route("language", None).unwrap(), ("PATCH", "account".to_string()));
         // The same PATCH: each action sends only its own field.
         assert!(body_ok("language", &serde_json::json!({"language": "ur"})));
+        assert_eq!(route("spoken_to_as", None).unwrap(), ("PATCH", "account".to_string()));
+        assert!(body_ok("spoken_to_as", &serde_json::json!({"spoken_to_as": null})));
+        assert!(!body_ok("spoken_to_as", &serde_json::json!({"spoken_to_as": "her", "name": "X"})));
         assert!(!body_ok("language", &serde_json::json!({"language": "ur", "name": "X"})));
         assert!(!body_ok("name", &serde_json::json!({"language": "ur"})));
         assert!(body_ok("name", &serde_json::json!({"name": "Ayesha"})));

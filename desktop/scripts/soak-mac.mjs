@@ -24,6 +24,10 @@
 //   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
 // --steady yes: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
 // hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
+// --light yes: nothing looks into the app while it records, so its open files and threads are not counted. Its footprint is: that look
+// holds nothing still.
+// --question own: the app was never allowed anything, so macOS asks the person at its first recording. --question other: macOS asks about
+// another program at that moment. Nobody answers for a while, and then somebody says yes: startBehind() says what has to happen.
 // --app-env NAME=VALUE: the app starts with it (a pretended fault that only EchoLedger Test knows).
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -34,7 +38,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { footprints, grown, LOOK, ofWebKit, together } from "./madad-real-window/memory-mac.mjs";
 import { allow } from "./madad-real-window/permissions-mac.mjs";
-import { whereItStands } from "./madad-real-window/tap-look.mjs";
+import { makeTapLook, opened, questions, sayYes as allowIt, whereItStands } from "./madad-real-window/tap-look.mjs";
+import { afterYes, soundAfter, tooLittle } from "./madad-real-window/verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { minutes: "60", warmup: "10", "app-growth-mb": "48", "webview-growth-mb": "96", "file-growth": "300", "length-tolerance-s": "10", calls: "1", "call-seconds": "20" };
@@ -80,6 +85,8 @@ const captionsLog = options.captions === "yes" ? join(out, "captions.jsonl") : n
 const person = options.person ?? null;
 const appOut = join(out, "app-out.txt");
 const appErr = join(out, "app-err.txt");
+/** The same with the time of each line in front, only where a question of macOS stands. */
+const appLines = join(out, "app-lines.txt");
 // --identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
 const identifier = options.identifier ?? "com.echoledger.desktop";
 const dataDir = join(homedir(), "Library", "Application Support", identifier);
@@ -149,6 +156,8 @@ function sample(minute, phase, folder) {
   const wall = last ? (now - last.at) / 1000 : 0;
   const appCpu = me?.cpu ?? 0;
   const webkitCpu = webkit.reduce((s, p) => s + p.cpu, 0);
+  // The looks before this may take twenty seconds, and not the same each time.
+  const readAt = Date.now();
   const mic = folder ? size(join(folder, "mic.wav")) : -1;
   const system = folder ? size(join(folder, "system.wav")) : -1;
   const seen = requests();
@@ -156,8 +165,8 @@ function sample(minute, phase, folder) {
     minute, phase, at_utc: new Date(now).toISOString().slice(0, 19) + "Z",
     app_footprint_mb: appFootprint === null ? "" : mb(appFootprint),
     app_resident_mb: me ? mb(me.rss) : "",
-    app_open_files: me ? openFiles(appPid) : "",
-    app_threads: me ? threads(appPid) : "",
+    app_open_files: me && options.light !== "yes" ? openFiles(appPid) : "",
+    app_threads: me && options.light !== "yes" ? threads(appPid) : "",
     app_cpu_pct: wall > 0 ? Math.round(((appCpu - last.appCpu) / wall) * 1000) / 10 : "",
     webview_processes: webkit.length,
     webview_footprint_mb: pages.footprint ?? "",
@@ -167,7 +176,7 @@ function sample(minute, phase, folder) {
     mic_db: folder ? level(join(folder, "mic.wav")) : "", system_db: folder ? level(join(folder, "system.wav")) : "",
     requests: seen.length, server_errors: seen.filter((r) => r.status >= 500).length, webview_each: pages.each,
   };
-  last = { at: now, appCpu, webkitCpu };
+  last = { at: now, readAt, appCpu, webkitCpu };
   if (!rows.length) writeFileSync(csv, `${Object.keys(row).join(",")}\n`);
   appendFileSync(csv, `${Object.values(row).join(",")}\n`);
   rows.push(row);
@@ -213,8 +222,94 @@ async function start() {
   return null;
 }
 
+/** When this recording began: with its sound file. */
+const beganAt = (folder) => statSync(join(folder, "mic.wav")).birthtimeMs;
+
+/** What the app wrote so far of recordings that did not begin. */
+const refusals = () => (existsSync(appErr) ? readFileSync(appErr, "utf8").split("\n").filter((line) => line.includes("did not start:")) : []);
+
+/** One press for a recording, and "Everybody said yes" where the call window asks for that. */
+async function press() {
+  if (sayYes() === "pressed") return;
+  const asked = waitsForYes();
+  pressShortcut();
+  for (let waited = 0; waited < 10_000 && !(waitsForYes() > asked && sayYes() === "pressed"); waited += 500) await sleep(500);
+}
+
+/**
+ * The first recording while a question of macOS stands on the screen. What was seen goes into `facts.question`, and verdict.mjs, `question`,
+ * judges it. The recording's folder, when one began by itself; null: it has to be started like any other.
+ */
+async function startBehind(kind) {
+  const found = { kind, stands: 0, looks: 0, silent: 0, slowest: 0, told: [], began: null, yes: [], yesAt: [], after: null, hears: null };
+  facts.question = found;
+  const before = new Set(recordings());
+  const fresh = () => recordings().find((name) => !before.has(name) && existsSync(join(recordingsDir, name, "mic.wav")));
+  /** Looks for `long` whether the app still answers: one whose main thread waits for the sound lists no windows. */
+  const watch = async (long, until = () => false) => {
+    const from = Date.now();
+    while (Date.now() - from < long && alive() && !until()) {
+      const at = Date.now();
+      const said = spawnSync("osascript", ["-e", `tell application "System Events" to count windows of (first process whose unix id is ${appPid})`], { timeout: 15_000 });
+      found.looks += 1;
+      if (said.status !== 0) found.silent += 1;
+      found.slowest = Math.max(found.slowest, Date.now() - at);
+      found.stands = Math.max(found.stands, questions());
+      if (found.began === null && fresh()) found.began = at - pressedAt;
+      await sleep(500);
+    }
+    return Date.now() - from;
+  };
+  /** Says yes. The time is that before the press: what the press takes counts as the app's. */
+  const answer = () => { found.yesAt.push(Date.now()); found.yes.push(allowIt()); };
+  let pressedAt = Date.now();
+  if (kind === "other") {
+    const none = join(work, "no-orders.txt");
+    writeFileSync(none, "");
+    const asks = opened(makeTapLook(work, { allowed: false, name: "TapAsks" }).app, [none, "900", "app"], join(out, "asks.jsonl"), (line) => { found.hears = Boolean(line.blocks); });
+    await watch(8_000);
+    if (!found.stands) { asks.end(); return null; }
+    // Two presses: the second one must not hang behind the first.
+    for (let i = 0; i < 2 && found.began === null; i += 1) {
+      const told = refusals().length;
+      await press();
+      pressedAt = Date.now();
+      await watch(30_000, () => refusals().length > told || Boolean(fresh()));
+      if (refusals().length > told) found.told.push({ after: Date.now() - pressedAt, words: refusals().at(-1).replace(/^.*did not start: /, "") });
+    }
+    whereItStands(join(out, "question"), [appPid]);
+    // macOS asks that program twice, for the microphone and then for the computer's sound, seconds later. While the second question stands no
+    // program gets the computer's sound, and when a program is ended with its question open, others may wait for minutes. So all of them are answered,
+    // until that program hears.
+    for (let waited = 0; waited < 40_000 && !found.hears; waited += 500) {
+      if (questions()) { answer(); await sleep(1_000); }
+      await sleep(500);
+    }
+    await sleep(5_000);
+    asks.end();
+    return found.began === null ? null : join(recordingsDir, fresh());
+  }
+  await press();
+  pressedAt = Date.now();
+  // One for the microphone and one for the computer's sound. Each waits for twenty seconds.
+  for (let i = 0; i < 3; i += 1) {
+    await watch(i ? 8_000 : 15_000, () => questions() > 0);
+    if (!questions()) break;
+    await watch(20_000);
+    answer();
+    await sleep(1_000);
+  }
+  whereItStands(join(out, "question"), [appPid]);
+  await watch(15_000, () => Boolean(fresh()));
+  found.told = refusals().map((line) => ({ words: line.replace(/^.*did not start: /, "") }));
+  if (!fresh()) return null;
+  found.after = afterYes(beganAt(join(recordingsDir, fresh())), found.yesAt);
+  return join(recordingsDir, fresh());
+}
+
 let server = null;
 let player = null;
+let clock = null;
 let keychainsBefore = [];
 let defaultBefore = "";
 try {
@@ -236,8 +331,11 @@ try {
   if (!requirement) throw new Error("The app has no designated requirement (codesign -d -r-).");
   const blob = join(work, "requirement.bin");
   run("csreq", ["-r-", "-b", blob], { input: requirement, stdio: ["pipe", "pipe", "pipe"] });
-  allow(identifier, readFileSync(blob).toString("hex"));
-  say(`Permissions written for ${identifier} (${requirement.slice(0, 80)}…): microphone, system audio.`);
+  if (options.question === "own") say(`No permission is written for ${identifier}: macOS asks for it.`);
+  else {
+    allow(identifier, readFileSync(blob).toString("hex"));
+    say(`Permissions written for ${identifier} (${requirement.slice(0, 80)}…): microphone, system audio.`);
+  }
 
   // ---- The stand-in server and the signed-in device ---------------------------------------------------------------------
   const token = randomBytes(24).toString("hex");
@@ -283,6 +381,11 @@ try {
   player = spawn("sh", ["-c", 'while :; do afplay "$1" || exit 1; done', "sh", call], { stdio: "ignore", detached: true });
   await sleep(2000);
   if (player.exitCode !== null) throw new Error("The call sound stopped playing at once.");
+  // The app's lines have no times: here they get one, to compare with what macOS says.
+  if (options.question) {
+    writeFileSync(appErr, "");
+    clock = spawn("sh", ["-c", 'tail -n +1 -F "$1" | perl -MTime::HiRes=time -MPOSIX=strftime -ne \'$| = 1; my $t = time; printf "%d %s %s", $t * 1000, strftime("%H:%M:%S", gmtime $t), $_\' > "$2"', "sh", appErr, appLines], { stdio: "ignore", detached: true });
+  }
   if (options.steady === "yes") run("sudo", ["-n", "renice", "-n", "-20", "-p", run("pgrep", ["-x", "afplay"]).trim()]);
 
   // ---- The app (opened as a person opens it, so the permissions are its own), and the recording ---------------------------
@@ -320,8 +423,9 @@ try {
   }
 
   const already = sent().length;
-  const folder = await start();
+  const folder = (options.question ? await startBehind(options.question) : null) ?? (await start());
   const startedAt = Date.now();
+  if (options.question && folder) facts.began = new Date(beganAt(folder)).toISOString();
   if (!folder) throw new Error(`No recording started. The app said: ${tryRun("tail", ["-15", appErr]).split("\n").join(" | ")}`);
   await sleep(2000);
   if (!existsSync(join(folder, "system.wav"))) fail("The recording has no system.wav: it is not a two-sided call recording.");
@@ -330,24 +434,34 @@ try {
   // ---- Every minute -------------------------------------------------------------------------------------------------------
   let micBefore = 0;
   let systemBefore = 0;
+  // While a question of macOS stood, it recorded before this script could go on.
+  const recordsSince = options.question ? beganAt(folder) : startedAt;
+  let readBefore = recordsSince;
   for (let minute = 1; minute <= minutes; minute += 1) {
     while (Date.now() < startedAt + 60000 * minute && alive()) await sleep(Math.min(1000, Math.max(10, startedAt + 60000 * minute - Date.now())));
     if (!alive()) { fail(`The app stopped during minute ${minute}.`); break; }
     if (player.exitCode !== null) fail(`The call sound stopped playing during minute ${minute}.`);
     const row = sample(minute, "recording", folder);
-    if (row.mic_seconds - micBefore < 50) fail(`mic.wav grew ${Math.round((row.mic_seconds - micBefore) * 10) / 10} s in minute ${minute}.`);
-    if (row.system_seconds - systemBefore < 50) fail(`system.wav grew ${Math.round((row.system_seconds - systemBefore) * 10) / 10} s in minute ${minute}.`);
+    const between = Math.round((last.readAt - readBefore) / 100) / 10;
+    for (const [side, grew] of [["mic", row.mic_seconds - micBefore], ["system", row.system_seconds - systemBefore]]) {
+      if (tooLittle(grew, between)) fail(`${side}.wav grew ${Math.round(grew * 10) / 10} s of ${between} s in minute ${minute}.`);
+    }
     if (row.mic_db < -50) fail(`The microphone side was silent in minute ${minute} (${row.mic_db} dB over the last 10 s).`);
     if (row.system_db < -50) fail(`The computer's-sound side was silent in minute ${minute} (${row.system_db} dB over the last 10 s).`);
     micBefore = row.mic_seconds;
     systemBefore = row.system_seconds;
+    readBefore = last.readAt;
+  }
+  if (options.question) {
+    whereItStands(join(out, "after"), [appPid], 40_000);
+    if (options.question === "own") facts.question.sound = soundAfter(readFileSync(appLines, "utf8"), facts.question.yesAt);
   }
 
   // ---- Stopped as it was started, finished, uploaded --------------------------------------------------------------------
   if (alive()) {
     pressShortcut();
     const stoppedAt = Date.now();
-    facts.recordedSeconds = Math.round((stoppedAt - startedAt) / 100) / 10;
+    facts.recordedSeconds = Math.round((stoppedAt - recordsSince) / 100) / 10;
     say(`Stopped after ${facts.recordedSeconds} s.`);
     let done = null;
     for (let waited = 0; waited < 15 * 60000 && !done; waited += 1000) {
@@ -391,10 +505,12 @@ try {
   }
 
   // ---- What the short calls say, from the fifth on ---------------------------------------------------------------------------
+  // In a light run nobody counts the open files and the threads. Memory that nobody measured is red in each run.
+  const isCounted = (column) => options.light !== "yes" || !["app_open_files", "app_threads"].includes(column);
   const short = rows.filter((r) => r.phase === "short call");
   if (short.length >= 2) {
     facts.growthOverCalls = {};
-    for (const [what, column, bound] of [["app", "app_footprint_mb", bounds.app], ["WebKit", "webview_footprint_mb", bounds.webview], ["app open files", "app_open_files", bounds.files]]) {
+    for (const [what, column, bound] of [["app", "app_footprint_mb", bounds.app], ["WebKit", "webview_footprint_mb", bounds.webview], ["app open files", "app_open_files", bounds.files]].filter(([, column]) => isCounted(column))) {
       const { from, to, change, wrong } = grown(short, column, bound);
       facts.growthOverCalls[what] = `${from} -> ${to} (change ${change} from call ${short[0].minute} to call ${short.at(-1).minute}; bound ${bound})`;
       if (wrong === "not measured") fail(`${what}: nobody measured it at call ${short[0].minute} or at call ${short.at(-1).minute}, so nobody knows whether it grew.`);
@@ -418,7 +534,7 @@ try {
       { name: "app open files", column: "app_open_files", bound: bounds.files, unit: "" },
       { name: "app threads", column: "app_threads", bound: null, unit: "" },
     ];
-    for (const m of measures) {
+    for (const m of measures.filter(({ column }) => isCounted(column))) {
       const { change, wrong } = grown(settled, m.column, m.bound);
       const trend = slope(settled.filter((r) => r[m.column] !== "").map((r) => ({ x: r.minute, y: Number(r[m.column]) })));
       const peak = Math.max(...recorded.map((r) => Number(r[m.column]) || 0));
@@ -462,6 +578,7 @@ try {
   if (alive()) { tryRun("kill", [String(appPid)]); await sleep(3000); tryRun("kill", ["-9", String(appPid)]); }
   if (player && player.exitCode === null) { try { process.kill(-player.pid); } catch { /* already gone */ } }
   tryRun("pkill", ["-x", "afplay"]);
+  if (clock) { try { process.kill(-clock.pid); } catch { /* already gone */ } }
   if (server && server.exitCode === null) server.kill();
   if (keychainsBefore.length) tryRun("security", ["list-keychains", "-d", "user", "-s", ...keychainsBefore]);
   if (defaultBefore) tryRun("security", ["default-keychain", "-d", "user", "-s", defaultBefore]);

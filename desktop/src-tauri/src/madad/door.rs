@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use madad_record::input::{Command, Relay};
+use madad_record::input::{Command, Relay, SpokenTo};
 use madad_record::output::Message;
 
 use super::recorded::{Recorded, Time};
@@ -43,6 +43,11 @@ pub enum Order {
     /// The call the app records at this moment; `None`: it records no call.
     Recorded(Option<Recorded>, Time),
     Command(Command),
+    /// How the people of the call that is recorded as `recording` are spoken to.
+    SpokenTo {
+        recording: Arc<str>,
+        said: SpokenTo,
+    },
     /// The window `label` follows from message `from` on, or from a snapshot with the newest `lines` lines.
     Follow {
         label: String,

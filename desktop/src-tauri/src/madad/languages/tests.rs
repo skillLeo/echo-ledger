@@ -240,7 +240,7 @@ fn everything_that_asks_for_the_languages_of_a_call_gets_the_changed_ones() {
     assert!(include_str!("../languages.rs").contains("change(&call, Pair { reads: me, speaks: them }, By::Person)"));
     assert!(engine.contains("by == By::Person && pair.speaks.is_some()") && keeps.contains("speaks_from(&state, recording, speaks.clone(), at_ms.unwrap_or_else("));
     // What was heard is only a hint, also for every ear after the first one, and marked where it was heard first.
-    assert!(engine.contains("state.heard_language(recording).is_none()\n        && state.recording_language.lock()") && keeps.contains("(By::Heard { from_ms }, Some(speaks)) => crate::actions::heard_from(&state, recording, speaks, from_ms)"));
+    assert!(engine.contains("state.heard_language(recording).is_none()\n        && state.recording_language.of(recording)") && keeps.contains("(By::Heard { from_ms }, Some(speaks)) => crate::actions::heard_from(&state, recording, speaks, from_ms)"));
     // The transcript of the file goes by what our user said alone: a heard language is in its marks, and only as "not known".
     let actions = include_str!("../../actions.rs");
     assert_eq!(actions.matches("language: state.recording_language(").count(), 2);

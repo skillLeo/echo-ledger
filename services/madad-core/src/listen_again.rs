@@ -16,6 +16,10 @@
 //!    it hears something else.
 //! 10. An ordinary word is checked the same way, but nobody sees it unless it is still open at the end ("Not heard
 //!     clearly", no question). With `show_words` the red line comes at once, as for a price.
+//! 11. Only here and not in Python, because the rules above count values and see no words: a number that somebody said with a half or a
+//!     quarter word ([`said_with_a_part`]: sawa, derh, dhai, saarhe, paune, "and a half", "less a quarter") may be confirmed by votes and is
+//!     never changed by them. And "subah" directly before a round number hides a "sawa" ([`or_a_quarter_more`]): that one is never clear.
+//!     Who runs the loop asks both questions.
 //!
 //! An event machine with no network and no clock: it gets events and returns [`Action`]s, so the same cases
 //! (`data/listen_again.json`) run against the Python reference, this crate and the phone. A vote is an `Option<Value>`;
@@ -37,9 +41,13 @@
 //! with [`LIMIT_MS`] stay exact. A NaN vote is outside the port: Python groups NaN votes by object identity.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::OnceLock;
 
-use crate::value::Value;
+use crate::data::{number_words, strings};
+use crate::key_facts::{Fact, language, read};
+use crate::text::{Token, fold, tokens};
+use crate::value::{Value, py_mod};
 
 /// At most this many more listens.
 pub const MAX_TRIES: u32 = 3;
@@ -399,6 +407,130 @@ impl Doubt {
     }
 }
 
+// ---- a half and a quarter ----
+
+/// The languages with lists of their own.
+const LANGS: [&str; 4] = ["ar", "ur", "ur-Latn", "en"];
+/// صبح, "morning". It sounds as سوا does, "a quarter more".
+const MORNING: [&str; 5] = ["صبح", "subah", "subha", "subh", "sabah"];
+/// A crore, a lakh, a thousand and a hundred: what سوا stands before when a number is written in digits.
+const ROUND: [f64; 4] = [1e7, 1e5, 1e3, 1e2];
+
+/// The words of a language that say a half or a quarter, and those that they are said of: hundred, ہزار, لاکھ, "million", with how much that is.
+struct Parts {
+    words: HashSet<String>,
+    rounds: HashMap<String, f64>,
+}
+
+fn parts(lang: &str) -> Option<&'static Parts> {
+    static ALL: OnceLock<Vec<(&str, Parts)>> = OnceLock::new();
+    let all = ALL.get_or_init(|| LANGS.iter().map(|lang| (*lang, parts_of(lang))).collect());
+    all.iter().find(|(one, _)| *one == lang).map(|(_, parts)| parts)
+}
+
+fn parts_of(lang: &str) -> Parts {
+    let own = &number_words()["numbers"][lang];
+    let keys = |name: &str, fits: &dyn Fn(f64) -> bool| -> Vec<String> {
+        let table = own[name].as_object().into_iter().flatten();
+        table.filter(|(_, v)| v.as_f64().is_some_and(fits)).map(|(word, _)| word.clone()).collect()
+    };
+    let is_part = |v: f64| py_mod(v, 1.0) != 0.0;
+    let clock = &number_words()["when"]["clock_minutes"]["parts"];
+    let words = [
+        keys("prefix_part", &is_part),
+        keys("part_after", &is_part),
+        // ڈیڑھ and ڈھائی, also as engines write them
+        keys("value", &is_part),
+        keys("before_scale", &is_part),
+        strings(&own["half"]),
+        strings(&own["quarter"]),
+        // the English words, also in other letters
+        strings(&clock["half"]),
+        strings(&clock["quarter"]),
+    ];
+    let mut rounds: HashMap<String, f64> = strings(&own["hundred"]).iter().map(|word| (fold(word, lang), 100.0)).collect();
+    for table in ["scale", "scale_after"] {
+        let table = own[table].as_object().into_iter().flatten();
+        rounds.extend(table.filter_map(|(word, by)| Some((fold(word, lang), by.as_f64()?))));
+    }
+    if lang == "ur-Latn" {
+        // "subah 3 million": in Latin letters people write the English word, and the list of Urdu has it in its own letters only. Not "thousand": in
+        // "100 thousand" the quarter is one of a lakh.
+        let english = number_words()["numbers"]["en"]["scale"].as_object().into_iter().flatten();
+        rounds.extend(english.filter_map(|(word, by)| Some((fold(word, lang), by.as_f64().filter(|by| *by >= 1e6)?))));
+    }
+    Parts { words: words.iter().flatten().map(|word| fold(word, lang)).collect(), rounds }
+}
+
+/// Whether this is a number of hundreds or more that was said with a half or a quarter: سوا تین لاکھ, ڈیڑھ سو, ألف ونص, ثلاثة آلاف إلا ربع, "half a
+/// million", and "2.5 million" or "1,000.5" as engines write it. The small word is quickly lost, and it is a lot of money: 250,000 or 100,000. Not a
+/// time: "ساڑھے نو بجے" has its own rules. In Urdu 250,000 in digits is one as well: nobody has another word for it than ڈھائی لاکھ.
+pub fn said_with_a_part(fact: &Fact, lang: &str) -> bool {
+    let lang = language(lang);
+    let (Some(value), Some(parts)) = (fact.value.num().filter(|_| is_counted(fact)), parts(lang)) else { return false };
+    let words = tokens(&fact.text, lang);
+    let is_round = |word: &str| parts.rounds.contains_key(word);
+    // پونے سو is 75
+    if value.abs() < 100.0 && !words.iter().any(|word| is_round(&word.word)) {
+        return false;
+    }
+    let has_a_part = |round: f64| value > round && value < 100.0 * round && py_mod(value, round) != 0.0 && py_mod(value * 4.0, round) == 0.0;
+    if lang.starts_with("ur") && ROUND.into_iter().find(|round| value >= *round).is_some_and(has_a_part) {
+        return true;
+    }
+    let is_part = |word: &str| parts.words.contains(word) || word.strip_prefix('و').is_some_and(|word| parts.words.contains(word));
+    // "2.5" before a million, and "1,000.5": nobody says the point
+    let has_quarters = |word: &str| {
+        let number = word.replace([',', '٬'], "").replace('٫', ".").parse::<f64>();
+        number.is_ok_and(|number| py_mod(number, 1.0) != 0.0 && py_mod(number * 4.0, 1.0) == 0.0)
+    };
+    words.iter().enumerate().any(|(n, one)| {
+        let is_before_round = || words.get(n + 1).is_some_and(|next| is_round(&next.word));
+        is_part(&one.word) || has_quarters(&one.word) && (is_before_round() || value.floor() >= 100.0 && py_mod(value.floor(), 100.0) == 0.0)
+    })
+}
+
+/// The numbers of a line that "subah" (morning) stands directly before, each with the other number it may be: صبح تین لاکھ is three lakh in the morning, or
+/// سوا تین لاکھ, 325,000, and nobody can hear which. Not an hour ("subah nau baje"), not a number that has its half already, and not where another
+/// word or a mark stands between them.
+pub fn or_a_quarter_more(line: &str, lang: &str) -> Vec<(Fact, f64)> {
+    let lang = language(lang);
+    if !lang.starts_with("ur") {
+        return Vec::new();
+    }
+    let words = tokens(line, lang);
+    let is_morning = |word: &Token| MORNING.iter().any(|morning| fold(morning, lang) == word.word);
+    // The word behind each morning, when nothing but a space stands between them.
+    let behind: Vec<i64> = words
+        .iter()
+        .zip(words.iter().skip(1))
+        .filter(|(word, next)| is_morning(word) && next.gap.chars().all(char::is_whitespace))
+        .map(|(_, next)| next.start as i64)
+        .collect();
+    if behind.is_empty() {
+        return Vec::new();
+    }
+    let more = |fact: &Fact| {
+        let value = fact.value.num().filter(|_| is_counted(fact) && !said_with_a_part(fact, lang))?;
+        let of_words = tokens(&fact.text, lang).iter().filter_map(|word| parts(lang)?.rounds.get(&word.word).copied()).collect::<Vec<_>>();
+        // سوا تین ملین is a quarter of a million more. Nobody says it of two such words, دو ہزار پانچ سو.
+        let round = match of_words[..] {
+            [] => ROUND.into_iter().find(|round| value >= *round && py_mod(value, *round) == 0.0)?,
+            [round] => round,
+            _ => return None,
+        };
+        // Nor سوا سو ہزار: for a hundred thousand there is a bigger word
+        (py_mod(value, round) == 0.0 && value < 100.0 * round).then_some(value + round / 4.0)
+    };
+    let of_a_morning = read(line, Some(lang)).into_iter().filter(|fact| behind.contains(&fact.start));
+    of_a_morning.filter_map(|fact| Some((more(&fact)?, fact))).map(|(more, fact)| (fact, more)).collect()
+}
+
+/// What is counted, and no time, no day and no row of digits.
+fn is_counted(fact: &Fact) -> bool {
+    matches!(fact.kind.as_str(), "amount" | "number" | "percent" | "duration")
+}
+
 /// A pretend engine's answer for [`play`]: (delay in ms, value, worked).
 pub type Answer = (i64, Option<Value>, bool);
 
@@ -514,4 +646,115 @@ pub fn play(doubt: &mut Doubt, answers: &HashMap<String, Vec<Answer>>, step_ms: 
         bench.act(out);
     }
     bench.seen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The last number of a line.
+    fn number(line: &str, lang: &str) -> Fact {
+        read(line, Some(lang)).into_iter().rfind(is_counted).unwrap_or_else(|| panic!("no number in {line}"))
+    }
+
+    #[test]
+    fn a_number_with_a_half_or_a_quarter_word_is_known_however_an_engine_writes_it() {
+        for (lang, line) in [
+            ("ur", "قیمت سوا سو روپے ہے"),
+            ("ur", "قیمت ڈیڑھ ہزار روپے ہے"),
+            ("ur", "قیمت ڈھائی لاکھ روپے ہے"),
+            ("ur", "قیمت ساڑھے تین کروڑ روپے ہے"),
+            ("ur", "قیمت پونے دو لاکھ روپے ہے"),
+            ("ur", "قیمت پونے سو روپے ہے"),
+            ("ar", "السعر مية إلا ربع درهم"),
+            ("ur", "قیمت سوا 100 روپے ہے"),
+            ("ur", "قیمت ساڑھے 700 روپے ہے"),
+            ("ur", "قیمت 2.5 لاکھ روپے ہے"),
+            ("ur", "قیمت 250,000 روپے ہے"),
+            ("ur", "قیمت 350 روپے ہے"),
+            ("ur-PK", "قیمت ڈھائی لاکھ روپے ہے"),
+            ("ur-Latn", "qeemat sawa teen lakh rupay hai"),
+            ("ur-Latn", "qeemat dhai hazaar rupay hai"),
+            ("ar", "السعر ألف ونص درهم"),
+            ("ar", "السعر ثلاثة آلاف وربع درهم"),
+            ("ar", "السعر 3000 ونص درهم"),
+            ("ar", "السعر 1,000.5 درهم"),
+            ("ar", "السعر نص مليون درهم"),
+            ("en", "It is one and a half thousand dollars"),
+            ("en", "It is half a million dollars"),
+            ("en", "It is 2.5 million dollars"),
+            ("en", "It is three and a quarter million dollars"),
+        ] {
+            let fact = number(line, lang);
+            assert!(said_with_a_part(&fact, lang), "{line}: {fact:?}");
+        }
+    }
+
+    #[test]
+    fn other_numbers_times_and_small_prices_are_not_meant() {
+        for (lang, line) in [
+            ("ur", "قیمت تین لاکھ روپے ہے"),
+            ("ur", "قیمت 340,000 روپے ہے"),
+            ("ur", "قیمت ڈھائی روپے ہے"),
+            ("ar", "السعر ثلاثة آلاف درهم"),
+            ("ar", "السعر 12.50 درهم"),
+            ("en", "It is 1,250.50 dollars"),
+            ("en", "It is 2.4 million dollars"),
+            ("en", "It is 99.5 dollars"),
+        ] {
+            let fact = number(line, lang);
+            assert!(!said_with_a_part(&fact, lang), "{line}: {fact:?}");
+        }
+        for (lang, line) in [("ur", "میں ساڑھے نو بجے آؤں گا"), ("en", "Come at half past nine."), ("ar", "نجي الساعة تسعة ونص")] {
+            for fact in read(line, Some(lang)) {
+                assert!(!said_with_a_part(&fact, lang), "{line}: {fact:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_morning_right_before_a_round_number_may_be_a_quarter_more() {
+        for (lang, line, more) in [
+            ("ur", "کیا آپ صبح تین لاکھ روپے دیں گے؟", 325_000.0),
+            ("ur", "گاڑی کی قیمت صبح لاکھ روپے ہے۔", 125_000.0),
+            ("ur", "کل صبح دو سو روپے ملے تھے۔", 225.0),
+            ("ur", "آج صبح ہزار روپے لیے تھے۔", 1_250.0),
+            ("ur", "آج صبح کروڑ روپے کا سودا ہوا ہے۔", 12_500_000.0),
+            ("ur", "کیا آپ صبح 300,000 روپے دیں گے؟", 325_000.0),
+            ("ur", "کیا آپ صبح 3 لاکھ روپے دیں گے؟", 325_000.0),
+            ("ur-Latn", "Aap kal subah teen lakh rupay dein ge", 325_000.0),
+            ("ur", "صبح ہزار لوگ آئے", 1_250.0),
+            // a quarter of what was said, not of a lakh
+            ("ur", "کیا آپ صبح تین ملین روپے دیں گے؟", 3_250_000.0),
+            ("ur", "کیا آپ صبح 3 ملین روپے دیں گے؟", 3_250_000.0),
+            ("ur", "کیا آپ صبح تیس لاکھ روپے دیں گے؟", 3_025_000.0),
+            ("ur-Latn", "Aap subh teen lakh rupay dein ge", 325_000.0),
+            // the English words, as people write them in Latin letters
+            ("ur-Latn", "Aap subah 3 million rupay dein ge", 3_250_000.0),
+            ("ur-Latn", "Aap subah do million rupay dein ge", 2_250_000.0),
+            ("ur-Latn", "Aap subah 1 billion rupay dein ge", 1_250_000_000.0),
+            ("ur-Latn", "Aap subah 50 thousand rupay dein ge", 50_250.0),
+            ("ur-Latn", "Aap subah 100 thousand rupay dein ge", 125_000.0),
+        ] {
+            let found = or_a_quarter_more(line, lang);
+            assert_eq!(found.iter().map(|(_, more)| *more).collect::<Vec<_>>(), [more], "{line}: {found:?}");
+        }
+        for (lang, line) in [
+            ("ur", "کل صبح، تین لاکھ روپے ملے تھے۔"),
+            ("ur", "صبح آپ کو تین لاکھ روپے ملے تھے۔"),
+            ("ur", "کل صبح ساڑھے تین لاکھ روپے ملے تھے۔"),
+            ("ur", "کل صبح 350,000 روپے ملے تھے۔"),
+            // "sawa" stands with one of these words, and nobody says it of two
+            ("ur", "کل صبح دو ہزار پانچ سو روپے ملے تھے۔"),
+            ("ur", "کل صبح پانچ لوگ آئے تھے۔"),
+            ("ur", "کل صبح 1,234 روپے ملے تھے۔"),
+            ("ar", "الصبح ثلاثة آلاف درهم"),
+            ("en", "This morning 3000 dollars came"),
+            ("ur", "میں صبح نو بجے آؤں گا"),
+            ("ur", "صبح 9 بجے"),
+            ("ur", "کل صبح"),
+        ] {
+            assert_eq!(or_a_quarter_more(line, lang), [], "{line}");
+        }
+    }
 }

@@ -54,6 +54,7 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.dictation.DictationHistory
 import com.echoledger.mobile.dictation.DictationPhase
 import com.echoledger.mobile.dictation.DictationText
+import com.echoledger.mobile.dictation.DictationTokens
 import com.echoledger.mobile.dictation.DictationUi
 import com.echoledger.mobile.dictation.HistoryEntry
 import com.echoledger.mobile.dictation.Replacement
@@ -61,12 +62,30 @@ import com.echoledger.mobile.dictation.Snippet
 import com.echoledger.mobile.ui.design.OutlinedTextField
 import com.echoledger.mobile.ui.design.TextButton
 
-/** The line above the microphone: the phrase so far, what is happening, or why dictation could not start. */
-fun keyboardStatus(ui: DictationUi, holdToTalk: Boolean): String = when (ui.phase) {
-    DictationPhase.Connecting -> "Connecting…"
-    DictationPhase.Listening -> ui.preview.ifBlank { if (holdToTalk) "Listening… let go to insert" else "Listening… tap again to insert" }
-    DictationPhase.Finishing -> "Inserting…"
-    DictationPhase.Idle -> ui.message ?: if (holdToTalk) "Hold the microphone while you speak" else "Tap the microphone and speak"
+/**
+ * The line above the microphone: the phrase so far, what is happening, or why dictation could not start or stopped. It
+ * says "Listening" only while a stream hears the person.
+ */
+fun keyboardStatus(ui: DictationUi, holdToTalk: Boolean): String = when {
+    // Nothing hears the person any more: said at once, and it stays after letting go.
+    ui.unheard && ui.message != null -> ui.message
+
+    ui.phase == DictationPhase.Connecting -> "Connecting…"
+
+    // The words wait for an engine with room, also after letting go.
+    ui.waits -> DictationTokens.WAITS
+
+    ui.phase == DictationPhase.Listening -> ui.preview.ifBlank {
+        when {
+            ui.unheard -> "Starting…"
+            holdToTalk -> "Listening… let go to insert"
+            else -> "Listening… tap again to insert"
+        }
+    }
+
+    ui.phase == DictationPhase.Finishing -> "Inserting…"
+
+    else -> ui.message ?: if (holdToTalk) "Hold the microphone while you speak" else "Tap the microphone and speak"
 }
 
 /** Keys the voice keyboard sends to the focused field. */
@@ -139,12 +158,14 @@ private fun FlowBar(level: Float) {
 
 @Composable
 private fun MicButton(ui: DictationUi, holdToTalk: Boolean, enabled: Boolean, keys: KeyboardKeys) {
+    // While the words go in it is the start button again: a tap then dictates on, as holding it does.
+    val stops = ui.active && ui.phase != DictationPhase.Finishing
     val label = when {
-        ui.active -> "Stop and insert"
+        stops -> "Stop and insert"
         holdToTalk -> "Hold to dictate"
         else -> "Start dictation"
     }
-    val toggle = { if (ui.active) keys.finish() else keys.start() }
+    val toggle = { if (stops) keys.finish() else keys.start() }
     val gesture = if (!enabled) {
         Modifier
     } else if (holdToTalk) {
@@ -164,12 +185,12 @@ private fun MicButton(ui: DictationUi, holdToTalk: Boolean, enabled: Boolean, ke
         Modifier.clickable(onClickLabel = label) { toggle() }
     }
     Box(
-        Modifier.size(64.dp).clip(CircleShape).background(if (ui.active) Brand.Violet else Brand.SurfaceAlt).then(gesture)
+        Modifier.size(64.dp).clip(CircleShape).background(if (stops) Brand.Violet else Brand.SurfaceAlt).then(gesture)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            if (ui.active) Icons.Rounded.Stop else Icons.Outlined.Mic,
+            if (stops) Icons.Rounded.Stop else Icons.Outlined.Mic,
             contentDescription = null,
             tint = if (enabled) Brand.Text else Brand.Muted
         )

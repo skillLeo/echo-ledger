@@ -35,8 +35,8 @@ beforeEach(function () {
     $vault->put('groq', 'api_key', 'gsk_test_key_1234567890');
     $vault->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
     $vault->put('soniox', 'api_key', 'soniox-test-key');
-    // The shipped lists: Arabic starts with ElevenLabs, Urdu and English with Whisper on Groq.
-    app(SettingsRepository::class)->set('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES);
+    // ElevenLabs is on: Arabic starts with it, Urdu and English with Whisper on Groq.
+    elevenLabsHearsCustomers();
     app(SettingsRepository::class)->set('routing.open_premium_for', ['ar']);
 });
 

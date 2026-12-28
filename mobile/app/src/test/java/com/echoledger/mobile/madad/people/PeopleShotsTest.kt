@@ -105,6 +105,13 @@ class PeopleShotsTest : ScreenTest() {
         PersonScreen("james", null, around(), onBack = {})
     }
 
+    @Test
+    fun manOrWoman() = take("man-or-woman", until = { it.of(R.string.md_pe_form_why) }) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            EchoSheetContent(null, onClose = {}) { FormChoice(SpeakAnswer.Person("James", SpeakAnswer.HIM)) {} }
+        }
+    }
+
     private fun sheet(name: String, sheet: Sheet, until: Int) = take(name, until = { it.of(until) }) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             EchoSheetContent(null, onClose = {}) {

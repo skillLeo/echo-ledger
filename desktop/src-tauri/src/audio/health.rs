@@ -108,6 +108,8 @@ pub struct SystemSide {
 pub enum SystemProblem {
     /// The system side could not open: the reason.
     Failed(String),
+    /// The computer has not answered yet: it may open at any moment, and nothing is known about a permission.
+    NotYet,
     /// It opened but its buffers carry no data at all: what macOS does when System Audio Recording is not allowed.
     NoData,
     /// It delivers frames, but only exact silence for the first [`NO_SOUND_AFTER_MS`] while the microphone hears the
@@ -122,6 +124,7 @@ impl SystemProblem {
     pub fn reason(&self) -> String {
         match self {
             SystemProblem::Failed(why) => format!("the system audio tap did not open: {why}"),
+            SystemProblem::NotYet => super::types::NOT_YET.to_string(),
             SystemProblem::NoData => format!("the system audio tap delivered buffers with no audio data for {} s", SYSTEM_CHECK_AFTER_MS / 1_000),
             SystemProblem::NoSound => format!("the system audio tap heard only silence for {} s while the call's app played sound", NO_SOUND_AFTER_MS / 1_000),
         }
@@ -138,7 +141,7 @@ impl SystemProblem {
     /// Whether this shows System Audio Recording holding the other side back (kept for Setup and the next recording),
     /// not only that the computer's sound was not heard.
     pub fn names_permission(&self) -> bool {
-        !matches!(self, SystemProblem::NoSound)
+        !matches!(self, SystemProblem::NoSound | SystemProblem::NotYet)
     }
 }
 
@@ -148,6 +151,9 @@ impl SystemProblem {
 /// Zero-valued frames otherwise, however long, are a quiet call, never this.
 pub fn system_side_problem(side: &SystemSide) -> Option<SystemProblem> {
     if let Some(why) = &side.failure {
+        if why == super::types::NOT_YET {
+            return Some(SystemProblem::NotYet);
+        }
         return Some(SystemProblem::Failed(why.clone()));
     }
     if side.running_ms < SYSTEM_CHECK_AFTER_MS || side.signal {
@@ -193,10 +199,11 @@ pub enum SystemVerdict {
 
 impl SystemWatch {
     /// Takes in one look at the system side (pure). A warning stays until the other side is heard: a resume or a try
-    /// again starts the counts afresh, and those first seconds (no problem known yet) never take it away.
+    /// again starts the counts afresh, and those first seconds (no problem known yet) never take it away. A side that is
+    /// not open now is missing now, however well it was heard before.
     pub fn look(&mut self, side: &SystemSide) -> SystemVerdict {
-        if side.signal {
-            self.heard = true;
+        self.heard |= side.signal;
+        if side.signal && side.failure.is_none() {
             let had = self.problem.take().is_some();
             (self.retried, self.after_retry) = (false, false);
             if had || !self.confirmed {
@@ -205,12 +212,18 @@ impl SystemWatch {
             }
             return SystemVerdict::Same;
         }
+        // The computer has answered, and the other side delivers: it is recorded, also while nobody there speaks.
+        if self.problem == Some(SystemProblem::NotYet) && side.failure.is_none() && side.frames > 0 {
+            self.problem = None;
+            self.confirmed = true;
+            return SystemVerdict::Recording;
+        }
         let Some(now) = system_side_problem(side) else { return SystemVerdict::Same };
         if now == SystemProblem::NoSound && self.heard {
             return SystemVerdict::Same;
         }
         // Silence has no "quit and reopen" words: after a try, the same guess is nothing new (no second log line or note).
-        let reopen_turn = self.retried && !self.after_retry && now != SystemProblem::NoSound;
+        let reopen_turn = self.retried && !self.after_retry && !matches!(now, SystemProblem::NoSound | SystemProblem::NotYet);
         if reopen_turn {
             self.after_retry = true;
         }
@@ -230,9 +243,10 @@ impl SystemWatch {
 
     /// The warning for the running recording: what kind and its words; none while the other side records.
     pub fn warning(&self) -> Option<(crate::permissions::OtherSide, &'static str)> {
-        use crate::permissions::{OtherSide, SYSTEM_NO_SOUND, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN};
+        use crate::permissions::{OtherSide, SYSTEM_NO_SOUND, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN, SYSTEM_NOT_YET};
         self.problem.as_ref().map(|problem| match problem {
             SystemProblem::NoSound => (OtherSide::NoSound, SYSTEM_NO_SOUND),
+            SystemProblem::NotYet => (OtherSide::NotYet, SYSTEM_NOT_YET),
             _ => (OtherSide::Permission, if self.after_retry { SYSTEM_NOT_RECORDED_REOPEN } else { SYSTEM_NOT_RECORDED }),
         })
     }

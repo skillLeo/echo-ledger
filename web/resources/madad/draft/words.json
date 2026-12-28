@@ -646,6 +646,12 @@
    "ur": "ٹیکس کے ساتھ"
   }
  },
+ "in_price": {
+  "about": "Written by code beside a thing that is in the price, as \"Not included\" is for the others.",
+  "en": "in the price",
+  "ar": "ضمن السعر",
+  "ur": "قیمت میں شامل"
+ },
  "countries": {
   "about": "The money of a country, for \"riyals\" and \"dinars\" that were said without the country.",
   "SA": "SAR",

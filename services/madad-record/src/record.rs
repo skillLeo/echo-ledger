@@ -561,10 +561,24 @@ pub struct CallState {
     pub app: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// Where the sound of a side was missing although it was there, the oldest first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Vec<MissingSound>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vars: Option<Map<String, Value>>,
+}
+
+/// The computer lost the sound of this side from here to there. Nobody knows what was said meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingSound {
+    pub side: Side,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// For a part of it nobody can say whether anything is missing: it is as long as it can be.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maybe: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

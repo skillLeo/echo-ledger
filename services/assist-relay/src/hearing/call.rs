@@ -16,6 +16,7 @@ use madad_record::input::Name;
 use madad_record::output::Translate;
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use madad_translate::LINES_BEFORE;
+use madad_translate::every_line::{EVERY_LINE_BEFORE, is_off_style};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -24,10 +25,11 @@ use super::again::{self, AROUND_MS, Again, COPIES, Cut, Of, Open};
 use super::agreed::CallAgreed;
 use super::answers::CallAnswers;
 use super::calls::{Place, Refused};
-use super::early::Pausing;
+use super::early::{Part, Pausing};
+use super::every_line::EVERY_LINE;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
 use super::file::CallFile;
-use super::limits::{Bucket, ClipFor, Full, Hold, Meter};
+use super::limits::{Bucket, ClipFor, Cutting, Full, Hold, Meter, Stretch};
 use super::lines::{
     Answer, Checks, Heard, Line, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State,
     Unread, read,
@@ -86,7 +88,7 @@ const EAR_WAIT: Duration = Duration::from_secs(6);
 const CUT_WAIT: Duration = Duration::from_millis(500);
 /// The longest line that is heard: one of at most 18 seconds, and the sound around it that a second engine gets. No clip is
 /// longer than this and what a listen again has around it.
-const MAX_CLIP_MS: u64 = 20_000;
+pub(super) const MAX_CLIP_MS: u64 = 20_000;
 /// Bytes of one millisecond of a clip.
 const CLIP_BYTES_PER_MS: u64 = 32;
 /// What a second engine gets around a line, and that the clip is there once.
@@ -160,6 +162,8 @@ struct Waiting {
     asked: SecondEar,
     ready_at_ms: u64,
     give_up: Instant,
+    /// What was heard of its beginning, for the case that nobody hears all of it.
+    part: Option<Part>,
     /// Counts the job's own bytes.
     held: Hold,
 }
@@ -229,6 +233,11 @@ struct Counts {
     /// Lines that a model translated, and those that got no translation.
     translated: u64,
     not_translated: u64,
+    /// The same for the model that translates every line.
+    every_line: u64,
+    no_every_line: u64,
+    /// Of the first ones: how many have a word of one region or a familiar "you".
+    off_style: u64,
     /// Older lines whose sound was handed over, and pieces of sound that came for no job.
     older: u64,
     unasked: u64,
@@ -265,7 +274,8 @@ fn next_answer(line_id: String, first: bool, mut rest: Listening, until: Instant
 
 /// The sound of a line whose facts are listened to again.
 enum LineSound {
-    NotCut,
+    /// What it is cut for.
+    NotCut(ClipFor),
     Cut(Arc<Cut>),
     /// It is gone, or there is no room for it.
     None,
@@ -338,7 +348,7 @@ pub(super) struct Call {
     /// There was an engine for this call.
     had_engine: bool,
     sides: [Bucket; 2],
-    cutting: Bucket,
+    cutting: Cutting,
     /// A clip did not fit any more into what one call may have heard again.
     no_clips: bool,
     reading: Bucket,
@@ -396,7 +406,7 @@ impl Call {
             had_engine: place.calls.ears.anybody(),
             sound: CallSound::new(&held, place.calls.cutter),
             sides: [side(), side()],
-            cutting: Bucket::new(CUT_MS_PER_SECOND, CUT_MS_AT_ONCE, now),
+            cutting: Cutting::new(CUT_MS_PER_SECOND, CUT_MS_AT_ONCE, now),
             no_clips: false,
             reading: Bucket::new(limits.read_bytes_per_second, limits.read_burst_bytes, now),
             place,
@@ -477,6 +487,9 @@ impl Call {
             not_allowed = self.counts.not_allowed,
             translated = self.counts.translated,
             not_translated = self.counts.not_translated,
+            every_line = self.counts.every_line,
+            no_every_line = self.counts.no_every_line,
+            off_style = self.counts.off_style,
             older = self.counts.older,
             unasked = self.counts.unasked,
             forgot = self.counts.forgot,
@@ -610,7 +623,7 @@ impl Call {
         self.take_ticket(claims, now);
         self.checks.say_again();
         self.agreed.say_again();
-        let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        let (rights, sound) = (self.rights(), self.claims.allows_sound());
         let sentences = (!self.checks.sentences()).then_some("off");
         let looks = (!self.checks.looks()).then_some("off");
         let pack = self.checks.file_now();
@@ -619,6 +632,7 @@ impl Call {
                 call: self.record.as_deref(),
                 resumed,
                 rights,
+                every_line_ms: self.every_line_ms(),
                 sound,
                 piece: self.config.again.enabled,
                 sentences,
@@ -666,6 +680,9 @@ impl Call {
         if !self.claims.allows(Right::Translate) {
             self.translating.stop();
         }
+        if self.translates_every_line() {
+            self.translating.open_every_line();
+        }
         let left = self
             .claims
             .exp
@@ -702,6 +719,7 @@ impl Call {
         self.forget_names();
         self.pausing = Pausing::default();
         self.again.begin();
+        self.cutting.begins();
         self.translating.forget();
         // Before its file closes: what was agreed in the record before is for that file.
         self.agreed.begin();
@@ -1169,13 +1187,12 @@ impl Call {
             Heard::State(state, _) => {
                 return self.on_state(state, now);
             }
-            Heard::Line(line) => {
+            Heard::Line(line) => self.on_line(line, Vec::new(), early, now).await,
+            Heard::Open(line, open) => self.on_line(line, open, early, now).await,
+            Heard::Clear(line, cleared) => {
                 self.pausing.line(&line);
                 self.lines.keep(line, now);
-            }
-            Heard::Open(line, open) => {
-                self.pausing.line(&line);
-                self.lines.keep(line, now);
+                let open = self.lines.is_clear(*cleared);
                 self.listen_again(open, now).await;
             }
             Heard::ListenAgain(open, old) => self.on_listen_again(*open, old, now).await,
@@ -1213,11 +1230,17 @@ impl Call {
             Heard::Other => {}
         }
         self.again.go_on(&self.lines, now);
-        if let Some(line) = early {
-            let open = self.lines.settled_early(line);
-            self.listen_again(open, now).await;
-        }
         ControlFlow::Continue(())
+    }
+
+    /// The app says a line, with the facts that are open in it. `early`: it settled, and more of it may need a check
+    /// ([`Lines::settled_early`]).
+    async fn on_line(&mut self, line: Line, open: Vec<Open>, early: Option<Box<madad_record::record::Line>>, now: Instant) {
+        self.pausing.line(&line);
+        self.lines.keep(line, now);
+        let mut all = early.map_or_else(Vec::new, |early| self.lines.settled_early(early));
+        all.extend(open);
+        self.listen_again(all, now).await;
     }
 
     fn on_state(&mut self, state: State, now: Instant) -> ControlFlow<&'static str> {
@@ -1263,11 +1286,12 @@ impl Call {
     }
 
     async fn say_rights(&mut self) {
-        let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        let (rights, sound) = (self.rights(), self.claims.allows_sound());
         self.send(
             Reply::Ticket {
                 call: self.record.as_deref(),
                 rights,
+                every_line_ms: self.every_line_ms(),
                 sound,
             }
             .text(),
@@ -1278,8 +1302,22 @@ impl Call {
     /// Puts a line in the row of those that a second engine hears. `bytes`: how long the job is.
     async fn second_ear(&mut self, asked: SecondEar, bytes: usize, now: Instant) {
         let no_clips = matches!(self.paused, Some((Why::NoClips, _)));
-        if !(self.checks_on() || no_clips) || !self.claims.allows(Right::Ear2) {
+        let is_on = self.state.checks == Checks::On && self.paused.is_none();
+        if !(is_on || no_clips) {
             return;
+        }
+        // The app may not know yet that this right is gone. It waits for nobody then, and may ask again when it has it.
+        if !self.claims.allows(Right::Ear2) {
+            self.count(NoClip::NotAllowed);
+            let data = json!({ "no_clip": NoClip::NotAllowed.code() });
+            let result = Reply::Result {
+                call: self.record.as_deref(),
+                line_id: &asked.line.id,
+                text: &asked.line.heard,
+                of: "ear2",
+                data: &data,
+            };
+            return self.send(result.text()).await;
         }
         match self.lines.start(&asked.line, now) {
             Start::Now => {}
@@ -1307,6 +1345,7 @@ impl Call {
         self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
         self.pausing.line(&asked.line);
         let started = self.pausing.take(&asked);
+        let part = self.pausing.part_of(&asked.line);
         if started.is_none() && self.waiting.len() >= MAX_WAITING {
             return self.no_clip(&asked.line.id, NoClip::Row).await;
         }
@@ -1317,13 +1356,14 @@ impl Call {
         if let Some(started) = started {
             // It is being heard already, so it needs neither a clip nor a turn.
             let (line_id, is_spare) = (asked.line.id.clone(), asked.is_spare());
-            let ask = self.ask(asked, started, held);
+            let ask = self.ask(asked, started, part, held);
             let answers = self.place.calls.ears.go_on(ask);
             return self.listen(line_id, is_spare, answers);
         }
         self.waiting.push_back(Waiting {
             ready_at_ms: asked.line.end_ms.saturating_add(AFTER_MS + PACKET_MS),
             give_up: now + SOUND_WAIT,
+            part,
             asked,
             held,
         });
@@ -1332,8 +1372,12 @@ impl Call {
     /// Facts of one line are open, or our user wants one heard again: the loops start. Where one cannot, the fact stays as it is,
     /// and the app need not wait for it.
     async fn listen_again(&mut self, open: Vec<Open>, now: Instant) {
-        let mut sound = LineSound::NotCut;
-        for open in open {
+        let is_word = open.iter().all(|open| open.fact.kind == "word");
+        let mut sound = LineSound::NotCut(if is_word { ClipFor::Words } else { ClipFor::Again });
+        for mut open in open {
+            if let Some((line, known)) = self.lines.listen_to(&open.line_id) {
+                open.looks_at(&Of::new(line, known));
+            }
             if !self.again.wants(&open) {
                 continue;
             }
@@ -1413,7 +1457,7 @@ impl Call {
             return;
         };
         let (sound, side, at) = older.sound_and_place();
-        let cut = self.cut_for_again(Some(sound), side, at, now).await;
+        let cut = self.cut_for_again((Some(sound), side), at, ClipFor::Again, now).await;
         match cut {
             Ok(cut) => {
                 let cut = Arc::new(cut);
@@ -1502,7 +1546,7 @@ impl Call {
 
     async fn start_again(
         &mut self,
-        open: Box<Open>,
+        mut open: Box<Open>,
         sound: &mut LineSound,
         now: Instant,
     ) -> Result<(), Box<Open>> {
@@ -1521,14 +1565,7 @@ impl Call {
         let Some((line, known)) = of_it else {
             return Err(open);
         };
-        let of = Of {
-            side: line.side,
-            start_ms: line.start_ms,
-            end_ms: line.end_ms,
-            lang: line.lang.as_deref(),
-            heard: &line.heard,
-            known,
-        };
+        let of = Of::new(line, known);
         let place = match again::place(&open, &of, names.list()) {
             Ok(place) => place,
             // An ear has written its words, and nobody who hears them again can confirm this value.
@@ -1537,6 +1574,7 @@ impl Call {
             }
             Err(_) => return Err(open),
         };
+        open.small = again::small_words(&open.fact, &of);
         if !self.again.has_room() {
             return Err(open);
         }
@@ -1547,8 +1585,8 @@ impl Call {
         let listeners = listeners.paid_by(&self.place.money);
         let (side, at) = (line.side, (line.start_ms, line.end_ms));
         self.agreed.listens(line);
-        if matches!(sound, LineSound::NotCut) {
-            *sound = match self.cut_for_again(None, side, at, now).await {
+        if let LineSound::NotCut(what) = *sound {
+            *sound = match self.cut_for_again((None, side), at, what, now).await {
                 Ok(cut) => LineSound::Cut(Arc::new(cut)),
                 Err(_) => LineSound::None,
             };
@@ -1568,9 +1606,9 @@ impl Call {
     /// The sound around a line, once for all facts in it: out of the sound that runs, or out of the `older` line's own.
     async fn cut_for_again(
         &mut self,
-        older: Option<&mut CallSound>,
-        side: Side,
+        (older, side): (Option<&mut CallSound>, Side),
         at: (u64, u64),
+        what: ClipFor,
         now: Instant,
     ) -> Result<Cut, NoClip> {
         // The sound of the call comes first: this only takes memory that stays free beside it.
@@ -1583,7 +1621,7 @@ impl Call {
         }
         let mut held = Hold::none(&self.held);
         let until = Instant::now() + CUT_WAIT;
-        let around = (AROUND_MS, COPIES);
+        let around = (what, AROUND_MS, COPIES);
         let clip = self.clip((older, side), at, around, &mut held, now, until);
         Ok(Cut::new(&clip.await?, held))
     }
@@ -1635,8 +1673,11 @@ impl Call {
     /// A line has no translation, or one that is not right. A model needs only its words: so nothing that pauses the checks
     /// stops it, and no line that is heard again waits for it.
     async fn translate(&mut self, job: Translate) {
-        if !self.claims.allows(Right::Translate) {
-            return self.not_translated(&job.line_id).await;
+        if !self.claims.allows(Right::Translate) || (job.every_line && !self.translates_every_line()) {
+            return self.not_translated(job).await;
+        }
+        if job.every_line {
+            return self.translate_every_line(job);
         }
         let Some(before) = self.lines.before(&job.line_id, LINES_BEFORE) else {
             return;
@@ -1646,32 +1687,89 @@ impl Call {
         self.translating.ask(job, &before, &names);
     }
 
-    /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
-    /// after a break the first job can be answered twice, and that is one opinion and not two.
-    async fn on_translated(&mut self, done: Done) {
-        let Done { job, answer } = done;
-        let Ok(text) = answer else {
-            return self.not_translated(&job.line_id).await;
+    /// The same for a line that nobody doubts, by the model that the server names: with more lines before it, and who said each.
+    fn translate_every_line(&mut self, job: Translate) {
+        let Some(before) = self.lines.said_before(&job.line_id, EVERY_LINE_BEFORE) else {
+            return;
         };
-        self.counts.translated += 1;
+        let texts: Vec<&str> = before.iter().map(|(_, text)| *text).chain([job.text.as_str()]).collect();
+        let names = self.names.said_in(&texts);
+        let side = self.lines.side(&job.line_id);
+        self.translating.ask_every_line(job, side, &before, &names);
+    }
+
+    /// Whether this ticket lets a model translate every line, and this relay can.
+    fn translates_every_line(&self) -> bool {
+        self.claims.allows(Right::Translate)
+            && self.claims.allows(Right::EveryLine)
+            && self.place.calls.translator.has_every_line()
+    }
+
+    /// How long a line may wait for that model, in ms.
+    fn every_line_ms(&self) -> Option<u64> {
+        self.place.calls.translator.every_line_ms().filter(|_| self.translates_every_line())
+    }
+
+    /// The rights that count here, by name.
+    fn rights(&self) -> Vec<&'static str> {
+        let mut rights = self.claims.allowed();
+        if !self.translates_every_line() {
+            rights.retain(|right| *right != EVERY_LINE);
+        }
+        rights
+    }
+
+    /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
+    /// after a break the first job can be answered twice, and that is one opinion and not two. So are two answers `by` one model.
+    async fn on_translated(&mut self, done: Done) {
+        let Done { job, answer, by, stands_in, more } = done;
+        let text = match answer {
+            Ok(text) => text,
+            // The other model may still answer: the app hears of it when nothing more comes.
+            Err(_) if more => return,
+            Err(_) => return self.not_translated(job).await,
+        };
+        if job.every_line {
+            self.counts.every_line += 1;
+            self.counts.off_style += u64::from(is_off_style(&text, &job.to, self.names.list()));
+        } else {
+            self.counts.translated += 1;
+        }
+        let mut data = json!({ "text": text, "again": job.again });
+        if let Some(by) = by {
+            data["by"] = json!(by);
+        }
+        if job.every_line {
+            data[EVERY_LINE] = json!(true);
+        }
+        for (name, is_so) in [("stands_in", stands_in), ("more", more)] {
+            if is_so {
+                data[name] = json!(true);
+            }
+        }
         let result = Reply::Result {
             call: self.record.as_deref(),
             line_id: &job.line_id,
             text: &job.text,
             of: TRANSLATION,
-            data: &json!({ "text": text, "again": job.again }),
+            data: &data,
         };
         self.send(result.text()).await;
     }
 
     /// The live translation stays, and nobody waits for another one.
-    async fn not_translated(&mut self, line_id: &str) {
-        self.counts.not_translated += 1;
+    async fn not_translated(&mut self, job: Translate) {
+        if job.every_line {
+            self.counts.no_every_line += 1;
+        } else {
+            self.counts.not_translated += 1;
+        }
         let job = NotHere {
             job: "translate",
-            line_id: line_id.to_owned(),
+            line_id: job.line_id,
             fact_id: None,
             round: None,
+            every_line: job.every_line.then_some(job.text),
         };
         self.not_here(&job).await;
     }
@@ -1685,6 +1783,8 @@ impl Call {
                 line_id: &job.line_id,
                 fact_id: job.fact_id.as_deref(),
                 round: job.round,
+                every_line: job.every_line.is_some(),
+                text: job.every_line.as_deref(),
             }
             .text(),
         )
@@ -1732,7 +1832,12 @@ impl Call {
                     let answers = self.place.calls.ears.hear(ask);
                     self.listen(line_id, is_spare, answers);
                 }
-                Err(why) => self.no_clip(&line_id, why).await,
+                Err((why, Some(ask))) => {
+                    self.count(why);
+                    let answers = self.place.calls.ears.only_a_part(*ask, why.code());
+                    self.listen(line_id, is_spare, answers);
+                }
+                Err((why, None)) => self.no_clip(&line_id, why).await,
             }
         }
     }
@@ -1766,7 +1871,7 @@ impl Call {
             .clip(
                 (None, Side::Them),
                 voice,
-                ONCE,
+                (ClipFor::Pause, ONCE.0, ONCE.1),
                 &mut held,
                 now,
                 Instant::now(),
@@ -1789,18 +1894,23 @@ impl Call {
         }
     }
 
-    async fn cut(&mut self, waiting: Waiting, now: Instant, until: Instant) -> Result<Ask, NoClip> {
+    /// `Err`: why there is no clip, and who was heard at its beginning.
+    async fn cut(&mut self, waiting: Waiting, now: Instant, until: Instant) -> Result<Ask, (NoClip, Option<Box<Ask<()>>>)> {
         let Waiting {
-            asked, mut held, ..
+            asked, part, mut held, ..
         } = waiting;
         let place = (asked.line.start_ms, asked.line.end_ms);
+        let what = (ClipFor::of(&asked.facts), ONCE.0, ONCE.1);
         let clip = self
-            .clip((None, asked.line.side), place, ONCE, &mut held, now, until)
-            .await?;
-        Ok(self.ask(asked, clip, held))
+            .clip((None, asked.line.side), place, what, &mut held, now, until)
+            .await;
+        match clip {
+            Ok(clip) => Ok(self.ask(asked, clip, part, held)),
+            Err(why) => Err((why, part.map(|part| Box::new(self.ask(asked, (), Some(part), held))))),
+        }
     }
 
-    fn ask<C>(&self, asked: SecondEar, clip: C, held: Hold) -> Ask<C> {
+    fn ask<C>(&self, asked: SecondEar, clip: C, part: Option<Part>, held: Hold) -> Ask<C> {
         let SecondEar {
             line,
             ear1,
@@ -1816,9 +1926,11 @@ impl Call {
             text: line.heard,
             words,
             facts,
+            before: self.lines.line_before(&line.id),
             names: self.names.clone(),
             money: self.place.money.clone(),
             clip,
+            part,
             held,
         }
     }
@@ -1840,7 +1952,7 @@ impl Call {
         &mut self,
         (older, side): (Option<&mut CallSound>, Side),
         (from_ms, to_ms): (u64, u64),
-        (around, copies): (u64, u64),
+        (what, around, copies): (ClipFor, u64, u64),
         held: &mut Hold,
         now: Instant,
         until: Instant,
@@ -1856,7 +1968,7 @@ impl Call {
             self.no_clips = true;
             return Err(NoClip::Spent);
         }
-        if !self.cutting.take(ms as usize, now) {
+        if !self.cutting.take(what, Stretch { side, from_ms, to_ms, clip_ms: ms }, now) {
             return Err(NoClip::Spent);
         }
         held.grow((ms * CLIP_BYTES_PER_MS * copies) as usize)
@@ -1887,6 +1999,19 @@ impl Call {
 
     /// There is no clip of this line, so nothing more will come for it: the app need not wait.
     async fn no_clip(&mut self, line_id: &str, why: NoClip) {
+        self.count(why);
+        self.on_answer(
+            line_id,
+            Some(Answer {
+                of: "ear2",
+                data: json!({ "no_clip": why.code() }),
+                wrote: None,
+            }),
+        )
+        .await;
+    }
+
+    fn count(&mut self, why: NoClip) {
         let counts = &mut self.counts;
         *match why {
             NoClip::Row => &mut counts.no_row,
@@ -1898,15 +2023,6 @@ impl Call {
             NoClip::TooLong | NoClip::Sound(_) => &mut counts.no_sound,
             NoClip::NotAllowed => &mut counts.not_allowed,
         } += 1;
-        self.on_answer(
-            line_id,
-            Some(Answer {
-                of: "ear2",
-                data: json!({ "no_clip": why.code() }),
-                wrote: None,
-            }),
-        )
-        .await;
     }
 
     /// An engine answered, or has nothing more to say.
@@ -1941,10 +2057,17 @@ impl Call {
         let wrote = answer.as_mut().and_then(|answer| answer.wrote.take());
         if let Some(wrote) = &wrote {
             self.lines.wrote(line_id, wrote.clone());
+            if let Some((line, known)) = self.lines.listen_to(line_id) {
+                self.again.hears(line_id, &Of::new(line, known));
+            }
         }
-        let both = answer.as_ref().map_or_else(Vec::new, |answer| {
-            self.lines.both_heard(line_id, &answer.data)
-        });
+        if let (Some(answer), Some(wrote)) = (&mut answer, &wrote) {
+            self.lines.leave_chosen(line_id, &mut answer.data, &wrote.text);
+        }
+        let mut open = self.lines.mornings_of_ear2(line_id);
+        if let Some(answer) = &answer {
+            open.extend(self.lines.both_heard(line_id, &answer.data));
+        }
         // The line was taken back meanwhile.
         let Some(line) = self.lines.heard(line_id) else {
             return;
@@ -1970,7 +2093,7 @@ impl Call {
             self.send(result).await;
         }
         // The app has it now, and what both ears heard alike waits there for one more check.
-        self.listen_again(both, Instant::now()).await;
+        self.listen_again(open, Instant::now()).await;
     }
 
     /// At most one a second: an app that sends nonsense is not answered for each piece of it. Whether it was said.

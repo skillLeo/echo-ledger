@@ -137,6 +137,11 @@ export interface Said { text: string; lang: string }
 /** Where a person is: "Karachi, Pakistan", and the clock there ("Asia/Karachi") unless the country has several. */
 export interface Where { id: string; name: string; tz?: string }
 
+/** How Arabic and Urdu speak of a person. */
+export type Form = "her" | "him";
+/** One person of the file; null: our user has not said it. */
+export interface Spoken { name: string; form: Form | null }
+
 export interface Person {
   row: PersonRow;
   /** Set only by the person's own press; the days off and the clock of the other side count from here. */
@@ -145,6 +150,8 @@ export interface Person {
   where_guess?: Where;
   /** Every place there is to choose. Left out: the source knows of no places, and nothing about them is drawn. */
   places?: Choices;
+  /** Its people, man, woman or not said. Left out: the source has no such part, and nothing about it is drawn. */
+  forms?: Spoken[];
   topics: Topic[];
   calls: CallRow[];
   documents: DocumentRow[];
@@ -225,6 +232,8 @@ export interface PeopleSource {
   setAuto?: (id: string, on: boolean) => Promise<void>;
   /** The id of a place; null: not known, and the question is not asked again. */
   setWhere: (id: string, place: string | null) => Promise<void>;
+  /** Null: not said. */
+  setForm: (id: string, name: string, form: Form | null) => Promise<void>;
   /** Puts calls in a file; the answer takes them out again. */
   file: (callIds: string[], personId: string) => Promise<() => Promise<void>>;
   files?: FileWay;

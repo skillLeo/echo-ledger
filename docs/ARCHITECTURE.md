@@ -50,7 +50,7 @@ soft-delete rows act as sync tombstones.
 
 | Table | Purpose | Key constraints |
 |---|---|---|
-| `users` | Console accounts: `is_super_admin`, `current_workspace_id`, TOTP secret and recovery codes (encrypted). | A user needs a workspace membership or `is_super_admin` to open the console. |
+| `users` | Console accounts: `is_super_admin`, `current_workspace_id`, TOTP secret and recovery codes (encrypted). `spoken_to_as` is how Arabic and Urdu speak of the person (`her`, `him`; null: not said), as they said it themselves. | A user needs a workspace membership or `is_super_admin` to open the console. |
 | `plans` | Limits: `monthly_minutes`, `storage_bytes`, `max_devices` (null = no limit). | Default plan "Personal". |
 | `workspaces` | The unit that owns data: name, `plan_id`. | Every root table below has a `workspace_id`. |
 | `workspace_user` | Membership with a `role` (`owner` or `member`). | Unique `(workspace, user)`; a workspace always keeps one owner. |
@@ -64,7 +64,7 @@ soft-delete rows act as sync tombstones.
 
 | Table | Purpose | Key constraints |
 |---|---|---|
-| `clients` | People or companies: name, colour, avatar, pinned, language, retention days, speaker names, text replacements. | Unique per user in the database; names are also unique per workspace by validation. |
+| `clients` | People or companies: name, colour, avatar, pinned, language, retention days, speaker names, text replacements. `spoken_to_as` is how a page after a call and the translation of a call speak to each person of it, by name (`her`, `him`, `both`; not there: not asked yet), as our user said it (`App\Services\Madad\SpeakTo`). | Unique per user in the database; names are also unique per workspace by validation. |
 | `client_keyterms` | Vocabulary hints per client. | Unique `(client_id, term)`, max 100 characters. |
 | `capture_sessions` | One conversation: source labels, client, title, timing, `pauses`, status, final provider, `pinned`, `keep_forever`, `speaker_names`, `media_erased_at`. | Unique `(device_id, client_ref)` makes creation idempotent. Soft deletes are the tombstones and the undo bin. |
 | `session_markers` | Bookmarks: `at_ms`, tag, note, source (`device` or `web`). | Indexed by session and time. |
@@ -99,7 +99,7 @@ sent version, its text and one answer to it (`App\Services\Madad\AgreementOnPage
 | `client_agreements` | A deal both sides said yes to: its exact text in all its languages, the read-back and both yes lines. A change is a new version. | Unique `(root_id, version)`. The text of a version never changes: `text_hash` is its SHA-256, a yes carries the hash it was said to (`yes_hash`), and the database refuses a yes under another text. A text exchanged past the application no longer fits its hash and is not given out. Stays when the call it was agreed in is deleted. |
 | `client_places` | Where the person of a project is (country, and a city when it is in the list), as our user said it, for the days off and the clock on their side. Without a country they were asked and did not say. | One row per project. Read and written by `App\Services\Madad\Where` only. What a phone number suggests is never stored. |
 | `client_sentences` | The questions our user can begin a call with, encrypted, with a mark of the facts they were made from. `writing` until the answer is there; `written` without any when none was good enough. | One row per project and mark, made under the lock of the project before the model is asked, so nobody asks twice. Rows of other facts go every night (`madad-forget-old-sentences`). Written by `App\Services\Madad\Pack\Sentences` only, through `ProjectFacts`. |
-| `client_page_drafts` | A page after a call while it is prepared: its lines, what was left out and why, encrypted. Only its owner sees it, and nothing of it goes to the other side. `waiting`, `written` (one model wrote it, nobody checked it yet), `ready` or `failed`. | One row per recording. Goes with its recording and its project, and when the recording moves to another project. Read and written by `App\Services\Madad\PageDrafts` and `Agreed\Draft\PageMaker` only. |
+| `client_page_drafts` | A page after a call while it is prepared: its lines with the questions to its owner that are still open (a line with one stands on no page), what was left out and why, encrypted. Only its owner sees it, and nothing of it goes to the other side. `waiting`, `written` (one model wrote it, nobody checked it yet), `ready` or `failed`. | One row per recording. Goes with its recording and its project, and when the recording moves to another project. Read and written by `App\Services\Madad\PageDrafts` and `Agreed\Draft\PageMaker` only. |
 
 One closed fact stands for each topic: the `agreed` or `cancelled` one that was said last, whatever order the calls are read in.
 `ProjectFacts` marks the others as replaced when it saves one (`addFact`) and when the person taps "Right" (`confirm`), and

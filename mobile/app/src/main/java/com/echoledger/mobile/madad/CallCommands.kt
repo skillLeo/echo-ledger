@@ -53,6 +53,12 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
             }
         )
 
+        /** A grey value of a line that was cut has one reading, and our user says that it is right. */
+        fun right(line: String, fact: String) = pick(Why(line, fact), reading = 0)
+
+        /** The whole line: every value in it that nobody is sure of. */
+        fun hearAgain(line: String) = about("line.listen_again", line, key = "line_id")
+
         private fun about(name: String, what: String, key: String = "id"): CallCommand =
             CallCommand(name, JsonObject(mapOf(key to JsonPrimitive(what))))
     }

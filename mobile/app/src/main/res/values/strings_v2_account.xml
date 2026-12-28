@@ -189,6 +189,11 @@
     </plurals>
     <!-- Profile, besides the name and email, as on the computer. -->
     <string name="v2_acct_not_verified">Not verified</string>
+    <string name="v2_acct_form">Man or woman</string>
+    <string name="v2_acct_form_him">Man</string>
+    <string name="v2_acct_form_her">Woman</string>
+    <string name="v2_acct_form_none">Not said</string>
+    <string name="v2_acct_form_why">Arabic and Urdu have different words for each.</string>
     <string name="v2_acct_workspace">Workspace</string>
     <string name="v2_acct_since">Member since</string>
     <string name="v2_acct_workspace_role">%1$s, %2$s</string>

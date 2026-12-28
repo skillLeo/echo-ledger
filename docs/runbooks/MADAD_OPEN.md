@@ -22,7 +22,7 @@ the door is open (section 4), Admin › Engines for calls shows them under each 
 | Groq | second ear | a higher limit, asked for in writing. Its paid plan hears 10 lines a minute and 100 a day, which one call of ten minutes uses up. Then the new numbers go into `MA-14a.limits`, and its line goes | `to_do`, `groq` |
 | Microsoft (`mai-2.5`, the first in the relay's list) | second ear | nobody has written down yet whether it trains on what it gets (`trains` is empty in its own print), so its row is not complete. Then a key for calls with its place | `web/resources/madad/engines.jsonl` |
 | Soniox | the translated captions, and it can hear a finished recording | its data processing terms have to be accepted in its console. **The translated captions do not wait for this line:** they run without it as soon as they are switched on (`FirstEar`). So accept the terms before section 4 | `to_do`, `soniox` |
-| AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed` | `engines_not_allowed` |
+| AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed`. ElevenLabs also needs Settings, "ElevenLabs may hear customers", which is off | `engines_not_allowed` |
 
 **AssemblyAI as the second ear** is built in and shut: the relay asks it before Groq, and the two rights name it. It opens for
 everybody at once, so only in this order:
@@ -46,8 +46,8 @@ What follows from it, for the person Madad is open for:
 - One company cannot be opened for one account only. The relay gets one list of engines for all calls, and the ticket of a
   call names no company.
 - The translated captions need neither of them. They come from Soniox and need its key and room at Soniox.
-- `MA-06a.open_streams` is 4: **two translated calls at the same time, for everybody together.** It is under half of the 10
-  streams that Soniox gives an account. Enough for one person who tries it, not for customers.
+- `MA-06a.open_streams` is 48: **24 translated calls at the same time, for everybody together.** It is under half of the 100
+  streams that Soniox gives our account since 28 December 2026.
 
 ## 2. Before the day
 
@@ -65,6 +65,10 @@ The site is down for the swap of the code and the migrations. Keep it under a mi
 website every 15 seconds.
 
 ## 3. Put it there, everything off
+
+The relay first, then the website, never the other way round. A relay from before 27 December 2026 asks Claude Haiku first for a doubtful
+line, and this website no longer allows it that model: between the two steps a doubtful line would keep the translation of the live engine.
+On the way back it is the website first, then the relay.
 
 1. **Relay** (`services/assist-relay/DEPLOY.md`, section 4): build and install the release, note the old one.
    - nginx: the four places `/v1/call`, `/v1/call/view`, `/v1/madad/try` and `/healthz` as in section 6, with the two zones
@@ -116,8 +120,8 @@ The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the 
 Not the same as section 4 with "everyone". Before it, all of this is true:
 
 - One second ear is open (section 1).
-- Soniox gives the account more streams, and `MA-14a.limits.soniox.streams` and `MA-06a.open_streams` are raised together.
-  With today's numbers the third call at the same moment gets no translation.
+- 24 translated calls at the same moment are enough: the next one gets no translation. For more, Soniox gives the account more
+  streams, and `MA-14a.limits.soniox.streams` and `MA-06a.open_streams` are raised together.
 - The company of the second ear allows more than 10 lines a minute and 100 a day.
 - Two workers read finished calls.
 - What a person's month may cost is what the owner decided (`MA-04d`).

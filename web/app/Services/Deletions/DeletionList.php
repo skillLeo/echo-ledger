@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Deletions;
 
+use App\Services\Health\AlarmKind;
 use App\Services\Health\ErrorAlerts;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -155,7 +156,7 @@ final class DeletionList
         Log::critical('A deletion could not be written to the list kept for restores: '.$line->json().' ('.$error->getMessage().')');
         ErrorAlerts::problem('deletions-write', 'A deletion was not written to the list kept for restores', [
             'After a restore from a backup it would come back. See the log for the line, and check that '.$this->folder().' can be written.',
-        ]);
+        ], AlarmKind::Deletions);
     }
 
     /** Appends [$text] whole, one writer at a time; a line an earlier crash cut off is ended first. */

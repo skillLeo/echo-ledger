@@ -164,7 +164,8 @@ it('keeps names, prices and the key out of the address, the title, the headers, 
     Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
         $logged .= $event->message.json_encode($event->context, JSON_UNESCAPED_UNICODE);
     });
-    $w = pageWorld();
+    // The account has a name by chance, and one in some thousands is called "Khalid" too.
+    $w = pageWorld(user: User::factory()->create(['name' => 'Somebody Else']));
     $token = pageLink($w);
     $page = pageGet($token);
     // The one line of the card that a chat app draws holds the owner's first name, and only this line: SendPageTest reads the rest.
@@ -175,7 +176,9 @@ it('keeps names, prices and the key out of the address, the title, the headers, 
     pagePress($token, ['answer' => 'yes', 'name' => ''])->assertStatus(422);
     pagePress($token, PAGE_YES)->assertOk();
     // A fingerprint is chance: one in a few hundred holds "4711". Only whole ones are left out, never digits alone.
-    $rows = (string) preg_replace('/(?<![0-9a-z])(?=[0-9]*[a-f])[0-9a-f]{40,}(?![0-9a-z])/i', '(fingerprint)', pageEveryRow());
+    // So does one in a few hundred ids of a recording or a notification (UUID), and now and then the id of a row (ULID).
+    $rows = (string) preg_replace(['/(?<![0-9a-z])(?=[0-9]*[a-f])[0-9a-f]{40,}(?![0-9a-z])/i', '/(?<![0-9a-z-])[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![0-9a-z-])/', '/(?<![0-9a-z])01[0-9a-hjkmnp-tv-z]{24}(?![0-9a-z])/'],
+        ['(fingerprint)', '(id)', '(id)'], pageEveryRow());
     $everywhere = $logged.$outside.$rows;
 
     foreach (['James', 'Khalid', 'Al Amri', 'Harbor', '5,000', '500000', '4711', $token] as $word) {
@@ -338,7 +341,7 @@ it('always says that something is not in the price, whatever else its line has',
     pageGet($token, '/copy')->assertOk()->assertSee(explode(' | ', $en)[1])->assertSee(explode(' | ', $ar)[1]);
 })->with([
     'a name' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة']], 'Hosting | Not in this price', 'الاستضافة | غير مشمول في السعر'],
-    'a name and a price' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'value' => ['money' => 80000, 'unit' => 'SAR']], 'Hosting | Not in this price · 800 SAR', 'الاستضافة | غير مشمول في السعر · 800 ريال'],
+    'a name and a price' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'value' => ['money' => 80000, 'unit' => 'SAR']], 'Hosting | Not in this price · 800 SAR', "الاستضافة | غير مشمول في السعر · \u{2068}800 ريال\u{2069}"],
     'a name and words' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'text' => ['en' => 'Paid by the year', 'ar' => 'تدفع كل سنة']], 'Hosting | Not in this price · Paid by the year', 'الاستضافة | غير مشمول في السعر · تدفع كل سنة'],
     'a person' => [['who' => 'james', 'text' => ['en' => 'Buys the hosting', 'ar' => 'يشتري الاستضافة']], 'James Carter | Not in this price · Buys the hosting', 'جيمس كارتر | غير مشمول في السعر · يشتري الاستضافة'],
     'only words' => [['text' => ['en' => 'The hosting', 'ar' => 'الاستضافة']], 'Not in this price | The hosting', 'غير مشمول في السعر | الاستضافة'],

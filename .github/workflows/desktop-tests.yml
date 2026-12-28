@@ -94,7 +94,7 @@ jobs:
   core:
     name: The core (Rust)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -124,23 +124,30 @@ jobs:
           mkdir -p ../dist && echo '<!doctype html>' > ../dist/index.html
           cargo check --locked --all-targets --keep-going
 
-      # Compiled in a step of its own, so the limit of the next one is about the tests alone (they take 6 minutes). One that
-      # never ended held the machine for the job's 45 minutes, run after run (25 Dec 2026).
+      # Compiled in a step of its own, so the limits of the next two are about the tests alone. One that never ended held the
+      # machine for the job's whole time, run after run (25 Dec 2026).
       - name: Compile its tests
         working-directory: desktop/src-tauri
         run: cargo test --locked --no-run
 
-      # `shell: bash` makes a fault before the pipe count (pipefail). Every command runs, as in the Mac build.
-      - name: Its tests, and once more with every Call Assistant flag on
+      # Each pass has its own limit: together they outgrew one of 15 minutes, and the second was cut in the middle (28 Dec 2026).
+      # `shell: bash` makes a fault before the pipe count (pipefail).
+      - name: Its tests
+        id: core-tests
         timeout-minutes: 15
         shell: bash
         working-directory: desktop/src-tauri
-        run: |
-          mkdir -p "$RUNNER_TEMP/counts"
-          failed=0
-          cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log" || failed=1
-          ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --locked --lib --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/core.log" || failed=1
-          exit "$failed"
+        run: cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"
+
+      # Also when the pass before failed, as in the Mac build; its words go to the same log, for the names below.
+      - name: Its tests once more, with every Call Assistant flag on
+        if: ${{ !cancelled() && steps.core-tests.outcome != 'skipped' }}
+        timeout-minutes: 15
+        shell: bash
+        working-directory: desktop/src-tauri
+        env:
+          ECHOLEDGER_TEST_CA_FLAGS_ON: 1
+        run: cargo test --locked --lib --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/core.log"
 
       # The Mac and Windows builds stop on a fault of form only after all their tests (48 minutes on 25 Dec 2026); here it
       # is seen in minutes. `unused` is not counted: what only macOS or Windows uses is always unused on Linux.
@@ -157,8 +164,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/counts"
           { sed -nE 's/^test (.+) \.\.\. FAILED$/RUST \1/p' "$RUNNER_TEMP/core.log" 2>/dev/null | sort -u
-            # Those the time limit ended: said to be still running, and never a result.
-            awk '/^test .+ has been running for over 60 seconds$/ { on[$2] = 1 } /^test .+ \.\.\. / { delete on[$2] } END { for (name in on) print "RUST " name }' "$RUNNER_TEMP/core.log" 2>/dev/null | sort
+            # Those the time limit ended: said to be still running, and no result before the next tests begin or the log ends.
+            awk 'function cut() { for (name in on) { print "RUST " name; delete on[name] } }
+              /^running [0-9]+ tests?$/ { cut() }
+              /^test .+ has been running for over 60 seconds$/ { on[$2] = 1 }
+              /^test .+ \.\.\. / { delete on[$2] }
+              END { cut() }' "$RUNNER_TEMP/core.log" 2>/dev/null | sort -u
             awk '/^error/ { what = $0 } /^ *--> / && what { print "RUST clippy " $2 " " what; what = "" }' "$RUNNER_TEMP/clippy.log" 2>/dev/null | sort -u
           } > "$RUNNER_TEMP/counts/core.txt"
           [ -s "$RUNNER_TEMP/counts/core.txt" ] || echo 'RUST build' > "$RUNNER_TEMP/counts/core.txt"

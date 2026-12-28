@@ -65,6 +65,7 @@ import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.CaptionTokens
 import com.echoledger.mobile.net.DiscardWorker
+import com.echoledger.mobile.net.HeldSound
 import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.net.SttCapacity
@@ -1885,6 +1886,8 @@ class RecordingService : LifecycleService() {
         clientId: String?,
         secondEngine: Boolean,
         notNow: (againMs: Long) -> Unit = {},
+        refusedBy: String? = null,
+        keepsSound: Boolean = false,
         again: suspend () -> CaptionTokens.Outcome.Token?
     ): CaptionTokens.Outcome.Token? {
         val api = graph.api() ?: run {
@@ -1925,6 +1928,13 @@ class RecordingService : LifecycleService() {
             // The server queuing new live sessions (429 streaming_busy): "Starting…" until it lets this one start, or
             // "Connecting…" for captions that were live already.
             onBusy = { notice(captionWords(CaptionTokens.words(session.capacity.queued())), true) },
+            // No engine has room: what is said until one has waits, and goes to it first (Madad's ear keeps its own).
+            onFull = {
+                session.noRoom = true
+                if (keepsSound && run == session.captionsRun) session.soundWaits()
+                notice(captionWords(CaptionTokens.words(session.capacity.queued(full = true))), true)
+            },
+            refusedBy = refusedBy,
             // CA-A9: AssemblyAI refused this recording's start as busy, and its two retries: this token asks for Soniox.
             fallback = secondEngine
         ) {
@@ -2002,7 +2012,8 @@ class RecordingService : LifecycleService() {
         if (checks?.captionsOn(session.id) == true) return
         // Captions stopped while this start waited (Help on every call let go of them) start no stream.
         val run = session.captionsRun
-        val given = captionTicket(session, clientId, session.capacity.fallback()) {
+        val secondEngine = session.capacity.fallback()
+        val given = captionTicket(session, clientId, secondEngine, refusedBy = session.capacity.refused(), keepsSound = true) {
             lifecycleScope.launch { startCaptions(session, clientId) }
             null
         } ?: return
@@ -2016,7 +2027,7 @@ class RecordingService : LifecycleService() {
             session.reportUnopened(token)
             return
         }
-        session.capacity.granted(token.provider)
+        session.capacity.granted(token.provider, token.otherEngine)
         session.provider = token.provider
         val set = ++session.streamSet
         val grants = token.grants.filter { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
@@ -2030,23 +2041,33 @@ class RecordingService : LifecycleService() {
             val channel = if (grant.channel == "client") 2 else 1
             // Only AssemblyAI streams hear the session's names (never ElevenLabs, nor Soniox in a busy AssemblyAI's place).
             val names = given.names?.takeIf { grant.protocol == "assemblyai_v3" }?.forSocket()
-            channel to SttStreamer(
+            // The engine times its words from the first sound it got: they are the recording's from here on.
+            val sound = SoundPlace(session::recordedMs)
+            val streamer = SttStreamer(
                 grant,
-                { event -> onCaption(session, channel, event, set) },
+                { event -> onCaption(session, channel, sound.place(event), set) },
                 wsClient,
                 terms = names,
                 onEnd = { end -> captionStreamEnded(session, set, end) }
             )
+            sound.letGoMs = streamer::letGoMs
+            session.places[streamer] = sound
+            channel to streamer
         }
         // One report for the token's streams, under its grant, checkpointed from before they open (API 2.0.0-bx).
         session.track(token, made.map { it.second })
         val replaced = mutableListOf<SttStreamer>()
         for ((channel, streamer) in made) {
             // A stream a busy provider ended hands the audio it held to this one, which sends it first (CA-A9).
-            session.streamers.put(channel, streamer)?.let { earlier ->
-                streamer.carry(earlier.handOver())
-                earlier.stop()
-                replaced += earlier
+            val earlier = session.streamers.put(channel, streamer)
+            // Before the first stream there was none that could hold it (no engine had room).
+            val waited = earlier?.handOver() ?: session.waitedSound(channel)
+            session.places[streamer]?.carriedMs = (waited.size / HeldSound.BYTES_PER_MS).toLong()
+            streamer.carry(waited)
+            earlier?.let {
+                it.stop()
+                session.places.remove(it)
+                replaced += it
             }
             streamer.start()
         }
@@ -2215,6 +2236,8 @@ class RecordingService : LifecycleService() {
         session.captionsRun++
         session.captionsStarted = false
         checks?.captionsOff(session.id)
+        // Nobody listens any more: what waited for an engine goes to nobody.
+        session.soundWaitsNoMore()
         // Their "Starting…" goes with them: nothing starts any more.
         if (captionFeed.value.calm) captionFeed.value = captionFeed.value.noticed(null, calm = false)
         val old = session.streamers.values.toList()
@@ -2360,6 +2383,16 @@ class RecordingService : LifecycleService() {
                 val notNow = { againMs: Long -> throw EarTickets.NotNow(againMs) }
                 captionTicket(session, session.clientId, secondEngine, notNow) {
                     captionTicket(session, session.clientId, secondEngine, notNow) { null }
+                }?.token
+            }
+
+        override fun noRoom(): Boolean = session.noRoom
+
+        override suspend fun ticketAfterRefusal(refusedBy: String): SttTokenResponse? =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                val notNow = { againMs: Long -> throw EarTickets.NotNow(againMs) }
+                captionTicket(session, session.clientId, false, notNow, refusedBy) {
+                    captionTicket(session, session.clientId, false, notNow) { null }
                 }?.token
             }
 
@@ -3056,6 +3089,40 @@ class RecordingService : LifecycleService() {
         @Volatile var quietRefusal: CaptionTokens.Outcome.Refused? = null
         val streamers = ConcurrentHashMap<Int, SttStreamer>()
 
+        /** No engine had room for streams of this recording, once at least. */
+        @Volatile var noRoom = false
+
+        /** Where the sound of each stream stands in the recording. */
+        val places = ConcurrentHashMap<SttStreamer, SoundPlace>()
+
+        /** No engine had room for the first streams: what each side says meanwhile, in memory only. */
+        private val waiting = ConcurrentHashMap<Int, HeldSound>()
+
+        /** From here on the sound of a side without a stream waits. */
+        fun soundWaits() {
+            val sides = if (channels == 2) listOf(1, 2) else listOf(1)
+            for (side in sides) if (streamers[side] == null) waiting.putIfAbsent(side, HeldSound())
+        }
+
+        fun waitedSound(channel: Int): ByteArray = waiting.remove(channel)?.take() ?: ByteArray(0)
+
+        fun soundWaitsNoMore() = waiting.clear()
+
+        /** [samples] of side [channel], just written to the recording, for its captions. */
+        private fun hears(channel: Int, samples: ShortArray) {
+            val held = waiting[channel]
+            if (streamers[channel] == null && held == null) return
+            val pcm = Pcm.toLittleEndianBytes(Pcm.downsample48To16(samples))
+            // One that was taken meanwhile holds no more: its stream is there.
+            if (streamers[channel] == null && held?.add(pcm) == true) return
+            // Twice: a stream that hands over just now takes no more, and the next one is there already.
+            repeat(2) {
+                val streamer = streamers[channel] ?: return
+                places[streamer]?.starts((pcm.size / HeldSound.BYTES_PER_MS).toLong())
+                if (streamer.sendPcm(pcm)) return
+            }
+        }
+
         /** The captions' busy refusals (CA-A9); each token's set of streams by number, and the set starting again. */
         val capacity = capacityPlan()
 
@@ -3283,13 +3350,13 @@ class RecordingService : LifecycleService() {
             encoder.feed(bytes, length)
             debugWav?.write(bytes, length)
             if (stream && channels == 2) ear.put(samples, encoder.framesWritten, frames)
-            if (!stream || streamers.isEmpty()) return
+            if (!stream || (streamers.isEmpty() && waiting.isEmpty())) return
             if (channels == 2) {
                 val (me, client) = Pcm.deinterleave(samples)
-                streamers[1]?.sendPcm(Pcm.toLittleEndianBytes(Pcm.downsample48To16(me)))
-                streamers[2]?.sendPcm(Pcm.toLittleEndianBytes(Pcm.downsample48To16(client)))
+                hears(1, me)
+                hears(2, client)
             } else {
-                streamers[1]?.sendPcm(Pcm.toLittleEndianBytes(Pcm.downsample48To16(samples)))
+                hears(1, samples)
             }
         }
 

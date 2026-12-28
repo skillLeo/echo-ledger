@@ -2242,7 +2242,7 @@
       "en": "Nothing is recorded now. The microphone is off for EchoLedger.",
       "ar": "لا يُسجَّل شيء الآن. الميكروفون غير مسموح به لـ EchoLedger.",
       "ur": "ابھی کچھ ریکارڈ نہیں ہو رہا۔ EchoLedger کے لیے مائیکروفون بند ہے۔",
-      "note": "New text, not in the design: under the captions and in the small bar, when the app may use neither side of the call"
+      "note": "New text, not in the design: the same, when the microphone is not allowed either"
     },
     "voice.turnOn": {
       "en": "Turn on",
@@ -3371,6 +3371,48 @@
       "ar": "«انظر للشاشة» متوقف مؤقتًا. لا يؤثر ذلك في التسجيل ولا في الترجمة.",
       "ur": "”اسکرین دیکھیں“ ابھی عارضی طور پر بند ہے۔ اس سے ریکارڈنگ یا ترجمے پر کوئی اثر نہیں پڑتا۔",
       "note": "New text, not in the design: Look at screen, while the AI answers nothing for now"
+    },
+    "missing.sound": {
+      "en": "The computer’s sound was missing for {n} seconds",
+      "ar": "غاب صوت الكمبيوتر. عدد الثواني: {n}",
+      "ur": "کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی",
+      "note": "New text, not in the design: between two captions, where the computer lost the other side's sound. Nobody may take it for a silence"
+    },
+    "missing.soundOne": {
+      "en": "The computer’s sound was missing for 1 second",
+      "ar": "غاب صوت الكمبيوتر لمدة ثانية واحدة",
+      "ur": "کمپیوٹر کی آواز 1 سیکنڈ تک غائب رہی",
+      "note": "New text, not in the design: the same for one second"
+    },
+    "missing.mark": {
+      "en": "Sound missing",
+      "ar": "صوت مفقود",
+      "ur": "آواز غائب",
+      "note": "New text, not in the design: the name of the bookmark that a recording keeps at that place, at most 40 letters"
+    },
+    "voice.onlyYouYet": {
+      "en": "Only your microphone is recorded. The other person is not recorded yet.",
+      "ar": "لا يُسجَّل إلا ميكروفونك. الشخص الآخر لا يُسجَّل بعد.",
+      "ur": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے۔ دوسرا شخص ابھی ریکارڈ نہیں ہو رہا۔",
+      "note": "New text, not in the design: under the captions and in the small bar, for as long as the computer has not opened its sound"
+    },
+    "voice.onlyYou": {
+      "en": "Only your microphone is recorded, not the other person.",
+      "ar": "لا يُسجَّل إلا ميكروفونك، وليس الشخص الآخر.",
+      "ur": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے، دوسرا شخص نہیں۔",
+      "note": "New text, not in the design: the same, when the computer does not let the app record its sound"
+    },
+    "missing.maybe": {
+      "en": "The computer’s sound may be missing for up to {n} seconds",
+      "ar": "ربما غاب صوت الكمبيوتر. أقصى عدد للثواني: {n}",
+      "ur": "شاید کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی",
+      "note": "New text, not in the design: the same where nobody can say for sure how much is missing. The length is the longest it can be, never 1"
+    },
+    "again.right": {
+      "en": "Right: {value}",
+      "ar": "صحيح: {value}",
+      "ur": "درست: {value}",
+      "note": "New text, from the design's 'Right' (L.right). The person says that a grey number, name or 'not' of a line that was cut off was heard right. With a colon it fits every kind of value, and no word has to agree with it"
     }
   }
 }

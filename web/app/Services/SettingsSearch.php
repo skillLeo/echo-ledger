@@ -28,7 +28,7 @@ final class SettingsSearch
     /** @var array<string, array{0: string, 1: string, 2: string}> section => [group, title, keywords] */
     public const SECTIONS = [
         'language' => ['general', 'Language & time', 'default language time zone timezone english urdu hindi automatic'],
-        'vocabulary' => ['general', 'Vocabulary', 'keyterms names jargon corrections replace always write words'],
+        'vocabulary' => ['general', 'Vocabulary', 'keyterms names jargon corrections replace always write words riyals reals currency test account everyone'],
         'assist_connection' => ['general', 'Call Assistant connection', 'live assist relay vps shared hosting automatic connection transport health check address server backup model hedge first word'],
         'engine' => ['recording', 'Transcription engine', 'final transcript voice notes provider assemblyai elevenlabs azure whisper soniox accuracy'],
         'routing' => ['recording', 'Engine per language', 'language urdu arabic english auto other engine routing order fallback backup wait hours busy retry groq whisper soniox elevenlabs assemblyai gemini script show as views roman claude budget longest transcript characters edit'],
@@ -37,7 +37,7 @@ final class SettingsSearch
         'assemblyai' => ['recording', 'AssemblyAI', 'region eu us streaming model caption speed latency fastest quiet silence milliseconds final transcript models'],
         'groq' => ['recording', 'Groq (Whisper large-v3)', 'plan free developer rate requests audio seconds hour day pacing whisper'],
         'gemini' => ['recording', 'Google Gemini', 'gemini google model pro preview verbatim challenger'],
-        'elevenlabs' => ['recording', 'ElevenLabs', 'scribe base url batch model'],
+        'elevenlabs' => ['recording', 'ElevenLabs', 'scribe base url batch model may hear customers switch off'],
         'azure' => ['recording', 'Azure Speech', 'region endpoint mai transcribe model'],
         'whisper' => ['recording', 'whisper.cpp (self-hosted)', 'server url slice length vad'],
         'captions' => ['captions', 'Live captions', 'engine provider channels client only cost streaming'],

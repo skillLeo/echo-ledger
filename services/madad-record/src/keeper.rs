@@ -25,7 +25,7 @@ use madad_core::names::NameList;
 use serde::Serialize;
 
 use crate::facts;
-use crate::input::{EarsMode, Input, Relay};
+use crate::input::{EarsMode, Input, Relay, SpokenTo};
 use crate::json;
 use crate::output::{Job, Message, Out};
 use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, Sides, State};
@@ -71,10 +71,15 @@ pub struct Keeper {
     call: String,
     call_json: String,
     settings: Settings,
+    /// A model translates every finished line (`Input::Translates`), and how long a line waits for it.
+    every_line: bool,
+    every_line_ms: u64,
     /// What is looked for in every line and in its translation.
     names: NameList,
     /// The same as the app and the relay say it.
     listed: names::Listed,
+    /// How the people of this call are spoken to.
+    spoken_to: SpokenTo,
 
     now: Now,
     /// Where the recording stood still, and for how long.
@@ -244,8 +249,11 @@ impl Keeper {
             call: call.to_string(),
             call_json: json::write(call),
             settings,
+            every_line: false,
+            every_line_ms: translate::EVERY_MS,
             names: NameList::new(&[]),
             listed: names::Listed::default(),
+            spoken_to: SpokenTo::default(),
             now,
             pauses: Vec::new(),
             ahead: now.steady_ms.saturating_sub(now.rec_ms),
@@ -303,6 +311,7 @@ impl Keeper {
         match input {
             Input::Call(change) => self.change_call(change),
             Input::Names(names) => self.own_names(names),
+            Input::SpokenTo(said) => self.spoken_to = said,
             Input::Relay(relay) => self.change_relay(relay),
             Input::Words(words) => self.words(words),
             Input::End(end) => self.end(end),
@@ -313,7 +322,7 @@ impl Keeper {
             Input::Fact(news) => self.news(news),
             Input::Translation(translated) => self.translation(&translated),
             Input::NotHeardAgain(said) => self.not_heard_again(&said),
-            Input::NotTranslated(said) => self.not_translated(&said.line_id),
+            Input::NotTranslated(said) => self.not_translated(&said),
             Input::Card(card) => self.card(card),
             Input::CardGone(away) => self.card_gone(&away),
             Input::Say(say) => self.say(say),
@@ -323,6 +332,10 @@ impl Keeper {
             Input::Pack(has) => self.has_pack(&has),
             Input::FileNames(said) => self.names_of_the_file(said),
             Input::Ears(said) => self.settings.hear_all_of_me = said.mode == EarsMode::All,
+            Input::Translates(said) => {
+                self.every_line = said.every_line;
+                self.every_line_ms = said.within_ms.unwrap_or(translate::EVERY_MS).clamp(translate::LEAST_MS, translate::MOST_MS);
+            }
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -351,6 +364,7 @@ impl Keeper {
                 | Input::Pack(_)
                 | Input::FileNames(_)
                 | Input::Ears(_)
+                | Input::Translates(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {
@@ -585,6 +599,27 @@ pub struct Counts {
     pub unreadable: u64,
     /// Lines and facts that nobody could hear again.
     pub not_heard_again: u64,
+    pub every_line: EveryLine,
+}
+
+/// The questions to the model that translates every line, and what came of them.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct EveryLine {
+    pub asked: u64,
+    /// Its text stands there.
+    pub taken: u64,
+    /// The same, with a mark: our own check does not like something in it.
+    pub marked: u64,
+    /// No answer in the time.
+    pub late: u64,
+    /// It was no translation, or a right one of ear 1 stayed.
+    pub refused: u64,
+    /// Of `taken` and `marked`: the second model stood in for the first.
+    pub stood_in: u64,
+    /// An answer after the time that changed what stood there: a text with a mark, or that of the model that had stood in.
+    pub after: u64,
+    /// The relay said that nothing comes, or it went away. Why, the relay counts.
+    pub nobody: u64,
 }
 
 impl Counts {

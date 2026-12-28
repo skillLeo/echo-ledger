@@ -11,6 +11,7 @@ use App\Models\StorageAddon;
 use App\Services\AuditLog;
 use App\Services\Staff\StaffAccess;
 use App\Services\Storage\StorageAddons;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\Formats;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -93,7 +94,7 @@ class StorageAddonsPage extends Page implements HasTable
         $plans = fn (): array => Plan::query()->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all();
 
         return $table
-            ->query(fn () => StorageAddon::query()->withCount(['sold' => fn (Builder $q) => $q->where('starts_at', '<=', now())->where(fn (Builder $q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))]))
+            ->query(fn () => StorageAddon::query()->withCount(['sold' => fn (Builder $q) => TestWorkspaces::leaveOutPeople($q, 'user_id')->where('starts_at', '<=', now())->where(fn (Builder $q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))]))
             ->defaultSort(fn (Builder $query): Builder => $query->orderBy('sort_order')->orderBy('bytes')->orderBy('id'))
             ->columns([
                 TextColumn::make('name')->weight('bold')->searchable(),

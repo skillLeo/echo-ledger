@@ -224,7 +224,7 @@ describe('what a ticket says', function (): void {
     it('lets a model translate a line for whoever has the translated captions, also without a single check', function (): void {
         madadFlag('gt_captions', true);
         $every = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
-        expect(CallRights::ALL)->toBe([...$every, 'ear2_me'])
+        expect(CallRights::ALL)->toBe([...$every, 'ear2_me', 'every_line'])
             ->and(askTicket($this->device, runningCall($this->device))->assertOk()->json('rights'))->toBe($every);
 
         callChecksFor($this->device, []);

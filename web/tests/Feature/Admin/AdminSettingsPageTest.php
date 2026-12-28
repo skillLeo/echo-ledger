@@ -99,6 +99,7 @@ it('shows the stored defaults when nothing has been saved', function () {
 
 it('saves every field and reads each one back', function () {
     $this->signInAsAdmin();
+    elevenLabsHearsCustomers(lists: false);
     $input = adminChangedSettings();
 
     adminSettingsPage($this)
@@ -225,6 +226,7 @@ it('rejects a provider that is for recordings only for live captions and dictati
 
 it('lets every provider be chosen for final transcripts and voice notes', function (string $provider) {
     $this->signInAsAdmin();
+    elevenLabsHearsCustomers(lists: false);
 
     adminSettingsPage($this)
         ->fillForm(adminChangedSettings(['provider_final_transcript' => $provider, 'provider_voice_note' => $provider]))

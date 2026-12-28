@@ -30,18 +30,19 @@ describe("the words screens get at run time have their Urdu", () => {
 
   it("the caption window's lines from the core: connecting, reconnecting and unavailable", () => {
     const rust = readFileSync(join(here, "..", "..", "src-tauri", "src", "stt", "one_stream.rs"), "utf8");
-    const lines = ["CONNECTING", "RECONNECTING", "UNAVAILABLE"].map((name) => new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(rust)?.[1] ?? name);
-    expect(lines).toEqual(["Connecting…", "Captions paused · reconnecting", "Captions aren't available right now. Your recording is safe."]);
+    const lines = ["CONNECTING", "RECONNECTING", "UNAVAILABLE", "NO_ROOM"].map((name) => new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(rust)?.[1] ?? name);
+    expect(lines).toEqual(["Connecting…", "Captions paused · reconnecting", "Captions aren't available right now. Your recording is safe.", "Captions come back as soon as there is room. Your recording goes on and will have every word."]);
     expect(lines.filter((l) => !catalogue[l])).toEqual([]);
   });
 
   it("the dictation box's lines from the core: the microphone off, and a dictation that ended", () => {
     const src = join(here, "..", "..", "src-tauri", "src");
     const constant = (file: string, name: string) => new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(readFileSync(join(src, file), "utf8"))?.[1] ?? name;
-    const lines = [constant("permissions.rs", "NO_DICTATION"), ...["DICTATION_BUSY", "DICTATION_UNAVAILABLE", "DICTATION_DROPPED"].map((name) => constant(join("stt", "one_stream.rs"), name))];
+    const lines = [constant("permissions.rs", "NO_DICTATION"), ...["DICTATION_BUSY", "DICTATION_UNAVAILABLE", "DICTATION_DROPPED", "DICTATION_WAITS", "DICTATION_COPIED"].map((name) => constant(join("stt", "one_stream.rs"), name))];
     expect(lines).toEqual([
       "The microphone is off for EchoLedger. Allow it in your computer's privacy settings.",
       "Dictation is busy right now. Try again in a minute.", "Dictation isn't available right now.", "Dictation lost its connection. Try again.",
+      "Your words are kept and typed as soon as there is room.", "Your words are copied. Paste them where you want them.",
     ]);
     expect(lines.filter((l) => !catalogue[l])).toEqual([]);
   });

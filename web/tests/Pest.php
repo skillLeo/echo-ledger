@@ -6,6 +6,7 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\User;
+use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
@@ -201,4 +202,29 @@ function rowsNow(string $flag, array $rows): array
 function checkNumbers(): void
 {
     app(InterfaceFlags::class)->set(InterfaceFlags::GT_NUMBERS, true, 0, [], [], 'everyone');
+}
+
+/**
+ * ElevenLabs may hear customers (since MX-70 off, and on no list, until staff switch it on), and stands on the lists as it
+ * did before: for the tests of what happens with it while it is on. Without [$lists] only the switch.
+ */
+function elevenLabsHearsCustomers(bool $lists = true): void
+{
+    $settings = app(SettingsRepository::class);
+    $settings->set(SettingsRepository::ELEVENLABS_HEARS, true);
+    if ($lists) {
+        $settings->set('routing.final', [
+            'en' => ['groq', 'soniox', 'assemblyai', 'elevenlabs'],
+            'ur' => ['groq', 'soniox', 'elevenlabs', 'assemblyai'],
+            'ar' => ['elevenlabs', 'groq', 'soniox', 'assemblyai'],
+            'other' => ['groq', 'soniox', 'elevenlabs', 'assemblyai'],
+            'auto' => ['groq', 'soniox', 'assemblyai', 'elevenlabs'],
+        ]);
+    }
+}
+
+/** A premium engine is on here (MX-70): the plans speak of premium engines, as they always did before. */
+function premiumEngineOn(): void
+{
+    app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
 }

@@ -144,9 +144,16 @@ Policy and programs › App content, top to bottom. Each answer is a draft until
    - Shares the user's current location with other users: No.
    - Purchase of digital goods: No (the Play build has no prices or payments).
    - Web browser or search engine: No.
+   - The answers describe what is in the app, not who may use it: the rating that comes out may be lower than 18. The age
+     limit is the target audience in 5.
    - AI-generated content, if asked: **Yes**. Summaries and answers are written with AI, and every answer can be
      reported in the app.
-5. **Target audience:** 18 and over only. Appeals to children: No. Restrict minor access: on.
+5. **Target audience and content:**
+   - Target age: tick **18 and over** only, every other age empty. The Terms, the Privacy Policy and the sign-up tick
+     say the same.
+   - On the same screen, the box that restricts users Google has determined to be minors (Restrict Minor Access):
+     **ticked**. Whoever has the app already can go on using it.
+   - Could the store listing appeal to children, if asked: **No**.
 6. **News app:** No. **COVID-19 contact tracing or status app:** No.
 7. **Data safety:** §4 below.
 8. **Government app:** No.

@@ -507,6 +507,8 @@ export interface Account {
   avatar_color?: number | null;
   /** The interface language of the apps and the console, "en" or "ur" (since 2.0.0-r, BE-06): the same everywhere. */
   language?: string | null;
+  /** How Arabic and Urdu speak of the person, "her" or "him"; null: not said. */
+  spoken_to_as?: string | null;
   /** The account has a password (one made with Google may not); null from a server before 2.0.0-l. */
   has_password?: boolean | null;
   /** An email change waiting for its code, and until when. */
@@ -952,7 +954,7 @@ export interface MissingPermission {
    * Recording), or `no_sound`: only silence for the call's first 10 s while it played sound ("Can't hear your
    * computer's sound"). A long silence later is the 30-second "not hearing the other side" warning
    * (`capture:far_side`) instead. */
-  otherSide?: "permission" | "no_sound";
+  otherSide?: "permission" | "no_sound" | "not_yet";
 }
 
 export interface PermissionsStatus {
@@ -3186,6 +3188,9 @@ export const api = {
   peopleList: () => invoke<unknown>("people_list"),
   person: (id: string) => invoke<unknown>("person_get", { id }),
   personLabel: (id: string, kind: string | null) => invoke<unknown>("person_label", { id, kind }),
+  personSpeak: (id: string) => invoke<unknown>("person_speak", { id }),
+  /** `her`, `him`, or null: not said. */
+  setPersonSpeak: (id: string, name: string, form: string | null) => invoke<unknown>("person_speak_set", { id, name, form }),
   personWhere: (id: string) => invoke<unknown>("person_where", { id }),
   setPersonWhere: (id: string, country: string | null, city: string | null) => invoke<unknown>("person_where_set", { id, country, city }),
   personRules: (id: string) => invoke<unknown>("person_rules", { id }),

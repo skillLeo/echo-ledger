@@ -188,6 +188,11 @@
         <item quantity="other">آپ نے پچھلے ایک گھنٹے میں یہ کئی بار کیا۔ %1$d منٹ بعد کوشش کریں۔</item>
     </plurals>
     <string name="v2_acct_not_verified">تصدیق شدہ نہیں</string>
+    <string name="v2_acct_form">مرد یا خاتون</string>
+    <string name="v2_acct_form_him">مرد</string>
+    <string name="v2_acct_form_her">خاتون</string>
+    <string name="v2_acct_form_none">نہیں بتایا</string>
+    <string name="v2_acct_form_why">عربی اور اردو میں دونوں کے لیے الفاظ الگ ہیں۔</string>
     <string name="v2_acct_workspace">ورک اسپیس</string>
     <string name="v2_acct_since">کب سے ممبر ہیں</string>
     <string name="v2_acct_workspace_role">%1$s، %2$s</string>

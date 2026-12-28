@@ -185,6 +185,19 @@ impl Case {
 /// madad-core says of these three itself that it cannot see the mistake: two amounts in different money have changed places.
 const NOBODY_SEES: [&str; 3] = ["T226", "T227", "T228"];
 
+/// Those three, each with a right translation of the same line.
+pub fn unseen(json: &str) -> Vec<(Case, String)> {
+    let right = [
+        "ڈیزائن کے لیے 5,000 ریال اور پرنٹنگ کے لیے 3,000 ڈالر",
+        "The design is 5,000 riyals and the printing is 3,000 dollars",
+        "2,000 dirhams in advance and the remaining 900 dollars",
+    ];
+    let rows = table(json, "cases").into_iter().filter(|row| NOBODY_SEES.contains(&text(row, "id")));
+    let all: Vec<_> = rows.map(|row| Case { row, other: None }).zip(right.map(str::to_string)).collect();
+    assert_eq!(all.len(), NOBODY_SEES.len());
+    all
+}
+
 /// Every row of a table of translations whose mistake can be seen.
 pub fn cases(json: &str) -> Vec<Case> {
     let rows = table(json, "cases").into_iter().filter(|row| !NOBODY_SEES.contains(&text(row, "id")));

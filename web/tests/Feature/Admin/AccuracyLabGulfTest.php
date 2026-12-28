@@ -48,6 +48,7 @@ uses(AdminTestHelpers::class);
 beforeEach(function () {
     $this->provesOnSignIn = true;
     Filament::setCurrentPanel('app');
+    elevenLabsHearsCustomers();
 });
 
 function gulfSession(object $test, ?string $language): CaptureSession

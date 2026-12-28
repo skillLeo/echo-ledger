@@ -113,6 +113,99 @@ async fn a_not_that_only_the_second_ear_heard_is_a_question() {
     assert!(asked_at.is_some_and(|after| after <= 750), "{asked_at:?}");
 }
 
+// ---- The first word of a line ----
+
+/// Ear 1 lost the first word and timed the next one rightly, so for the second ear that word is over before the line begins. The language, what
+/// ear 1 wrote, and what the second ear heard: the line begins 300 ms after its clip.
+const LOST: [(&str, &str, &str); 12] = [
+    ("en", "Boxes are in the store.", "|60 Fifteen |300 boxes are in the store."),
+    ("en", "Hundred riyals for the driver.", "|60 Six |300 hundred riyals for the driver."),
+    ("en", "Before Friday, please.", "|60 Not |300 before Friday, please."),
+    ("en", "We meet at the office.", "|60 Monday |300 we meet at the office."),
+    ("en", "First of June we open.", "|60 Twenty |300 first of June we open."),
+    ("ar", "آلاف ريال للسائق.", "|60 ثلاثة |300 آلاف ريال للسائق."),
+    ("ar", "ترسل البضاعة يوم الجمعة.", "|60 لا |300 ترسل البضاعة يوم الجمعة."),
+    ("ar", "نلتقي في المكتب.", "|60 الاثنين |300 نلتقي في المكتب."),
+    ("ur", "ہزار روپے ڈرائیور کے۔", "|60 تین |300 ہزار روپے ڈرائیور کے۔"),
+    ("ur", "قیمت میں ڈیلیوری شامل ہے۔", "|60 نہیں |300 قیمت میں ڈیلیوری شامل ہے۔"),
+    ("ar", "نرسل الـ order.", "|60 الأحد |300 نرسل الـ order."),
+    ("ur", "percent پہلے مہینے میں۔", "|60 پندرہ |300 percent پہلے مہینے میں۔"),
+];
+
+#[tokio::test(start_paused = true)]
+async fn a_first_word_that_only_the_second_ear_has_is_a_question() {
+    for (lang, one, two) in LOST {
+        // Their first line, and one a while after another one.
+        for spoke_before in [false, true] {
+            let relay = relay();
+            let mut app = App::new(&relay, EAR2).await;
+            if spoke_before {
+                relay.stage.does("mai-2.5", says(600, "Good morning."));
+                app.line("Good morning.", "en", "").await;
+                app.pass(3_000).await;
+            }
+            relay.stage.does("mai-2.5", says(600, two));
+            app.line(one, lang, "").await;
+            app.pass(10_000).await;
+            let line = app.now_shown();
+            let facts = line["facts"].as_array().unwrap();
+            let asked: Vec<&Value> = facts.iter().filter(|fact| fact["state"] == "ask").collect();
+            assert_eq!(asked.len(), 1, "one question: {one} / {two}: {line}");
+            let readings = asked[0]["readings"].as_array().unwrap();
+            assert_eq!(readings.len(), 2, "both readings, and nobody chose one: {line}");
+            assert_eq!(line["shown"]["corrected"], json!(null), "{line}");
+        }
+    }
+}
+
+/// An engine starts at the pause, with a clip from 0.3 s before their voice. Ear 1 begins the line 0.3 s behind that voice, where its first
+/// word is: the same clip is good for it, and the word before it is a question.
+#[tokio::test(start_paused = true)]
+async fn a_lost_first_word_is_a_question_in_a_clip_that_began_earlier_too() {
+    for (lang, one, two) in [
+        ("en", "Boxes are in the store.", "|350 Fifteen |650 boxes are in the store."),
+        ("en", "Before Friday, please.", "|350 Not |650 before Friday, please."),
+    ] {
+        let relay = relay();
+        let mut app = after_a_line(&relay).await;
+        relay.stage.does("mai-2.5", says(600, two));
+        let start_ms = app.speaks(2_000).await;
+        app.is_quiet(700).await;
+        app.ends(start_ms + 300, start_ms + 2_000, one, lang).await;
+        app.is_quiet(3_000).await;
+        let asked = relay.stage.asked();
+        assert_eq!((asked.len(), asked[0].clip_ms > 2_500), (1, true), "the early clip: {asked:?}");
+        let line = app.now_shown();
+        let facts = line["facts"].as_array().unwrap();
+        assert_eq!(facts.iter().filter(|fact| fact["state"] == "ask").count(), 1, "{line}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_price_of_the_line_before_is_no_question_in_this_one() {
+    for (lang, before, one, two) in [
+        ("en", "We can pay nine.", "I agree with you.", "|60 nine. |300 I agree with you."),
+        ("ar", "نقدر ندفع تسعة.", "أنا موافق معك.", "|60 تسعة. |300 أنا موافق معك."),
+        ("ur", "ہم دیں گے نو۔", "میں راضی ہوں۔", "|60 نو۔ |300 میں راضی ہوں۔"),
+        ("ar", "نرسل الـ order الأحد.", "أنا موافق معك.", "|60 الأحد. |300 أنا موافق معك."),
+    ] {
+        // They speak on without a pause, and ear 1 makes two lines of it.
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, before));
+        let mut app = App::new(&relay, EAR2).await;
+        app.is_quiet(500).await;
+        let start_ms = app.speaks(3_000).await;
+        app.ends(start_ms, start_ms + 1_500, before, lang).await;
+        app.is_quiet(400).await;
+        relay.stage.does("mai-2.5", says(600, two));
+        app.ends(start_ms + 1_600, start_ms + 3_000, one, lang).await;
+        app.is_quiet(3_000).await;
+        let line = app.now_shown();
+        assert_eq!(line["heard"]["text"], one);
+        assert_eq!((&line["ears"], &line["facts"]), (&json!(2), &json!([])), "{line}");
+    }
+}
+
 // ---- The row ----
 
 #[tokio::test(start_paused = true)]

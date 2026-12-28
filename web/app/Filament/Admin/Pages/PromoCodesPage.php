@@ -12,6 +12,7 @@ use App\Models\PromoCodeUse;
 use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
+use App\Services\Workspaces\TestWorkspaces;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
@@ -32,6 +33,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use UnitEnum;
 
@@ -90,20 +92,31 @@ class PromoCodesPage extends Page implements HasTable
         ];
     }
 
+    /** "3", "3 of 10", or "3 of 10, and 1 by a test account". */
+    private static function used(int $all, int $customers, ?int $most): string
+    {
+        return match (true) {
+            $most === null => (string) $customers,
+            $all === $customers => "{$customers} of {$most}",
+            default => "{$customers} of {$most}, and ".($all - $customers).' by a test account',
+        };
+    }
+
     public function table(Table $table): Table
     {
         $plans = fn (): array => Plan::query()->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all();
         $zone = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
-            ->query(fn () => PromoCode::query()->withCount('uses'))
+            // A test account's use still uses up a code with a limit: the page says so beside the customers' number.
+            ->query(fn () => PromoCode::query()->withCount(['uses', 'uses as customers_count' => fn (Builder $q) => TestWorkspaces::leaveOutPeople($q, 'user_id')]))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('code')->fontFamily('mono')->weight('bold')->searchable()->copyable()->description(fn (PromoCode $p): ?string => $p->note),
                 TextColumn::make('plan')->formatStateUsing(fn (string $state): string => $plans()[$state] ?? $state)->badge(),
                 TextColumn::make('percent')->label('Off')->formatStateUsing(fn (int $state): string => $state.' %'),
                 TextColumn::make('months')->label('Months')->formatStateUsing(fn (int $state): string => $state === 1 ? '1 month' : "{$state} months"),
-                TextColumn::make('uses_count')->label('Used')->formatStateUsing(fn (int $state, PromoCode $p): string => $p->max_uses === null ? (string) $state : "{$state} of {$p->max_uses}"),
+                TextColumn::make('uses_count')->label('Used')->formatStateUsing(fn (int $state, PromoCode $p): string => self::used($state, (int) $p->getAttribute('customers_count'), $p->max_uses)),
                 IconColumn::make('one_per_person')->label('Once each')->boolean(),
                 TextColumn::make('ends_at')->label('Ends')->dateTime('M j, Y H:i', $zone)->placeholder('Never'),
                 TextColumn::make('active')->label('State')->badge()

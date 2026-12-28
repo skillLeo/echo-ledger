@@ -47,7 +47,7 @@ final readonly class Spending
     private const READING = 'client_call_facts';
 
     /** Everything Madad asks for, in the usage ledger. */
-    private const ALL = [CallTicket::USE_CASE, self::READING, 'client_paper_facts', 'client_paper_pages', 'client_page_voice', Sentences::USE_CASE, NameForms::USE_CASE, TrySentence::USE_CASE];
+    private const ALL = [CallTicket::USE_CASE, self::READING, 'client_paper_facts', 'client_paper_pages', 'client_page_write', 'client_page_check', 'client_page_voice', Sentences::USE_CASE, NameForms::USE_CASE, TrySentence::USE_CASE];
 
     public function __construct(private SettingsRepository $settings, private AssistPlans $plans, private AiSteps $steps) {}
 

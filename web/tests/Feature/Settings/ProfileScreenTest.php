@@ -84,6 +84,24 @@ it('sets the language the apps read, English or Urdu only', function () {
     expect(Shell::preferences($this->user->fresh())['app_language'])->toBe('ur');
 });
 
+it('says whether the person is a man or a woman only when they say it, and only where the pages of people are open', function () {
+    $profile = fn (): string => (string) $this->get('/app/settings/profile')->assertOk()->getContent();
+    expect($profile())->not->toContain('data-setting="profile.spoken_to_as"');
+    Livewire::test(EditProfile::class, ['subpage' => 'profile'])->call('setSpokenAs', 'her');
+    expect($this->user->fresh()->spoken_to_as)->toBeNull();
+
+    config(['madad.open' => true]);
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    SettingsContext::forget();
+    expect($profile())->toContain('data-setting="profile.spoken_to_as"')->toContain('Not said')->toContain("value: ''");
+    $page = Livewire::test(EditProfile::class, ['subpage' => 'profile'])->call('setSpokenAs', 'her');
+    expect($this->user->fresh()->spoken_to_as)->toBe('her');
+    $page->call('setSpokenAs', 'both');
+    expect($this->user->fresh()->spoken_to_as)->toBe('her');
+    $page->call('setSpokenAs', '');
+    expect($this->user->fresh()->spoken_to_as)->toBeNull();
+});
+
 it('changes and removes the photo with the apps\' own checks, and shows it on the profile card', function () {
     Livewire::test(EditProfile::class, ['subpage' => 'profile'])
         ->callAction('changePhoto', ['photo' => UploadedFile::fake()->createWithContent('me.png', profileScreenPicture())])

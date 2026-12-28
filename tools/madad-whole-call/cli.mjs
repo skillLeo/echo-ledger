@@ -14,7 +14,7 @@ import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
 import { addresses, keep, play as playInto, start, stop, whoSpeaks } from './stand.mjs';
-import { companiesOf, mostUsdOf } from './way-out.mjs';
+import { companiesOf, mostUsdOf, OF_A_STAND, translatesOf } from './way-out.mjs';
 
 const PRETENDS = [
   'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
@@ -41,7 +41,7 @@ const PRETENDS_BESIDE_REAL = [
 const AT_ONCE = 4;
 
 /** Where the key of each company comes from: `el-secret --env` puts it there, and it leaves this program's settings at once. */
-const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY', anthropic: 'MADAD_CLAUDE_TEST_KEY' };
+const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY', anthropic: 'MADAD_CLAUDE_TEST_KEY', openai: 'MADAD_OPENAI_TEST_KEY' };
 const MOST_USD = '0.50';
 
 const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai,groq]
@@ -49,7 +49,8 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   run        plays the calls and says what came of them; exit code 0 when all of it is right
   start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
              --real soniox,groq,anthropic the keys come on standard input, a line for each company: soniox=<key>. Without
-             "anthropic" the checking model pretends. AssemblyAI (soniox,assemblyai,groq,anthropic) hears a line again only with
+             "anthropic" the checking model pretends, and only with ",openai" behind it a model of OpenAI translates every line.
+             AssemblyAI (soniox,assemblyai,groq,anthropic) hears a line again only with
              one of these two, and Groq is behind it then:
                --voices computer            only "play" speaks there, and nobody can sign in
                --assemblyai-may-hear-me     a person speaks, who has said yes, and training is switched off at AssemblyAI
@@ -68,14 +69,19 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   --groq-day the file that keeps what Groq said last of its day (groq-today.json in --folder when left out). Behind AssemblyAI a
              play may ask it ${MOST_OF_A_PLAY} times. One that would pass what is left today is not played: exit code 3
   --groq-left with "play" and "run": so many are left at Groq now, when somebody has just seen it
-  --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out
+  --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out. For "start" it is all of it until
+             "stop", at most ${OF_A_STAND.most_usd}: at ${100 * OF_A_STAND.look_part} of 100 the look for problems ends, at ${100 * OF_A_STAND.models_part} the models, at the end the ears, and at ${OF_A_STAND.warn.map((part) => 100 * part).join(' and ')} of 100
+             this Mac shows a notice. What a call may cost there: MADAD_LOOK_CENTS (600), MADAD_CALL_CENTS (1000) and
+             MADAD_TRANSLATES_CENTS (400) in the settings of the start, and who translates every line: MADAD_TRANSLATES, MADAD_TRANSLATES_MS
+  --translates with --real: the model that translates every line, or two with a comma, and the second one stands in for the first
+             (claude-sonnet-5-6,gpt-6-luna). When left out it is gpt-6-luna, and only when --real names "openai"
   --practice the same way without money: made-up keys, and pretend companies at its end. --call is one of ${CALLS.join()}`;
 
 const running = new Set();
 
-async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, built, real, practice, 'most-usd': most, 'groq-day': groq_day, 'groq-left': left }) {
-  if (real !== undefined) return runReal({ name: names, folder, built, real, practice, most, groq_day, groq_left: numberOf(left) });
-  if (practice || most !== undefined) throw new Error('--practice and --most-usd belong to --real');
+async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, built, real, practice, translates, 'most-usd': most, 'groq-day': groq_day, 'groq-left': left }) {
+  if (real !== undefined) return runReal({ name: names, folder, built, real, practice, translates, most, groq_day, groq_left: numberOf(left) });
+  if (practice || translates || most !== undefined) throw new Error('--practice, --translates and --most-usd belong to --real');
   const calls = names.split(',');
   const strange = calls.filter((one) => ![...CALLS, TEST_CALL].includes(one));
   if (strange.length) throw new Error(`there is no call ${strange.join(', ')}; there are ${CALLS.join(', ')}, ${TEST_CALL}`);
@@ -172,8 +178,9 @@ function keysOf(companies, practice) {
 }
 
 /** One call out to real companies, or a practice of it. Its table goes into the folder as table.json, without a word of the call. */
-async function runReal({ name, folder, built, real, practice, most = MOST_USD, groq_day, groq_left }) {
+async function runReal({ name, folder, built, real, practice, translates, most = MOST_USD, groq_day, groq_left }) {
   const companies = companiesOf(real);
+  if (translates) translatesOf(translates, companies);
   const keys = keysOf(companies, practice);
   const most_usd = Number(most);
   if (practice ? !CALLS.includes(name) : !existsSync(join(name ?? '', 'call.json'))) throw new Error(practice ? `a practice plays one of ${CALLS.join(', ')}` : 'say with --call the folder of one call that "voices" wrote');
@@ -184,7 +191,7 @@ async function runReal({ name, folder, built, real, practice, most = MOST_USD, g
   const place = join(folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-real-call-')), `${call.name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   if (!built) await build();
   mkdirSync(place, { recursive: true });
-  const machine = new Machine(place, call, { keys, most_usd, practice, groq_day: groq_day && resolve(groq_day) });
+  const machine = new Machine(place, call, { keys, most_usd, practice, translates, groq_day: groq_day && resolve(groq_day) });
   running.add(machine);
   try {
     await machine.start();
@@ -234,7 +241,7 @@ async function stand(command, { folder, call: name, real, practice, voices: said
   if (command === 'start') {
     if (practice && real === undefined) throw new Error('--practice belongs to --real');
     const most_usd = Number(most);
-    if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2');
+    if (!(most_usd > 0 && most_usd <= OF_A_STAND.most_usd)) throw new Error(`--most-usd is more than 0 and at most ${OF_A_STAND.most_usd}`);
     const companies = real === undefined ? undefined : companiesOf(real);
     const speaks = whoSpeaks({ companies, voices: said, may_hear_me });
     const now = await start({ folder, companies, most_usd, practice, speaks, groq_day });
@@ -263,7 +270,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     call: { type: 'string' }, fault: { type: 'string', default: 'none' }, folder: { type: 'string' }, built: { type: 'boolean', default: false },
-    real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, voices: { type: 'string' },
+    real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, translates: { type: 'string' }, voices: { type: 'string' },
     'assemblyai-may-hear-me': { type: 'boolean', default: false }, 'groq-day': { type: 'string' }, 'groq-left': { type: 'string' },
   },
 });

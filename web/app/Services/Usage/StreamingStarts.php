@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Usage;
 
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -104,8 +106,14 @@ final class StreamingStarts
         $limit = $this->accountLimit();
         $share = self::share($limit);
 
+        $full = false;
         try {
-            return $this->counted($start, $limit, $share, $now);
+            $admitted = $this->counted($start, $limit, $share, $now, $full);
+            if ($full) {
+                ErrorAlerts::company($provider, AlarmKind::NoRoom, "Live sessions held back: {$limit} new ones a minute is the account's limit.");
+            }
+
+            return $admitted;
         } catch (LockTimeoutException) {
             Log::notice('Live sessions held back: the start count was busy', ['provider' => $provider, 'sessions' => $sessions]);
 
@@ -113,17 +121,19 @@ final class StreamingStarts
         }
     }
 
-    private function counted(AdmittedStart $start, int $limit, int $share, int $now): AdmittedStart|int
+    /** @param  bool  $full  set when it is the account that has no room, not this device's or person's own share */
+    private function counted(AdmittedStart $start, int $limit, int $share, int $now, bool &$full): AdmittedStart|int
     {
         $provider = $start->provider;
         $sessions = $start->sessions;
 
-        return Cache::lock("streaming-starts:{$provider}:lock", 10)->block(self::LOCK_WAIT_SECONDS, function () use ($start, $limit, $share, $sessions, $provider, $now): AdmittedStart|int {
+        return Cache::lock("streaming-starts:{$provider}:lock", 10)->block(self::LOCK_WAIT_SECONDS, function () use ($start, $limit, $share, $sessions, $provider, $now, &$full): AdmittedStart|int {
             [$deviceStarts, $userStarts, $accountStarts] = array_map(fn (string $key): int => (int) Cache::get($key, 0), $start->keys());
             $counts = ['provider' => $provider, 'sessions' => $sessions, 'device_starts' => $deviceStarts, 'user_starts' => $userStarts,
                 'account_starts' => $accountStarts, 'share' => $share, 'limit' => $limit];
             $ownShare = $deviceStarts + $sessions > $share || $userStarts + $sessions > $share;
             if ($ownShare || $accountStarts + $sessions > $limit) {
+                $full = ! $ownShare;
                 Log::notice($ownShare ? 'Live sessions held back: this device or person has started their share this minute'
                     : 'Live sessions held back: the account has started its limit this minute', $counts);
                 Cache::put(self::ticketKey($start->deviceId), $sessions, self::FALLBACK_TICKET_SECONDS);

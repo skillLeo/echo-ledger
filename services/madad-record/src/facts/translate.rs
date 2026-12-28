@@ -342,7 +342,7 @@ impl Check<'_> {
     /// A plain hour or a month that the shared reader leaves out in this language: "at two", "before March".
     fn other_words(&mut self, k: usize) -> bool {
         if self.facts[k].kind == "day" {
-            return self.two_days(k);
+            return self.two_days(k) || self.in_total(k);
         }
         let (fact, lists) = (&self.facts[k], lists());
         let words = &self.other.words;
@@ -376,6 +376,12 @@ impl Check<'_> {
             self.differs(k, self.said[n].at);
         }
         true
+    }
+
+    /// "In total" for a کل that may be both.
+    fn in_total(&mut self, k: usize) -> bool {
+        let at = self.line.span(self.facts[k].in_shown).and_then(|here| ears::total_for(&self.line, here, &self.other));
+        at.inspect(|at| self.found(k, *at)).is_some()
     }
 
     /// On which side of today a number of days is. `None`: it is only how long something takes.
@@ -533,7 +539,8 @@ impl Check<'_> {
             let month = piece.value.as_ref().and_then(Value::as_u64).filter(|_| piece.kind == "month");
             let said =
                 month.is_some_and(|m| self.line.words.iter().any(|w| lists().months.get(&w.word).is_some_and(|x| u64::from(*x) == m)));
-            if self.spare[n] && !said && group(&piece.kind) > 0 && !piece.core.as_ref().is_some_and(|c| c.soft) {
+            let is_open = self.spare[n] && !said && group(&piece.kind) > 0 && !piece.core.as_ref().is_some_and(|c| c.soft);
+            if is_open && !(piece.kind == "day" && ears::total_for(&self.other, piece.at, &self.line).is_some()) {
                 self.nobody(piece.at);
             }
         }

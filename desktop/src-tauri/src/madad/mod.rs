@@ -36,6 +36,7 @@ pub mod piece;
 pub mod recorded;
 pub mod relay;
 pub mod share_card;
+pub mod speak;
 pub mod speaks;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -233,14 +234,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
     else {
         return Some(read_now(app));
     };
-    let with = crate::pending::running_caller_name(
-        state
-            .recording_caller
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .as_ref(),
-        &info.client_ref,
-    );
+    let with = crate::pending::running_caller_name(state.recording_caller.of(&info.client_ref));
     Some(Some(Recorded {
         paused: state.capture.is_paused(),
         elapsed_ms: moment.elapsed_ms,
@@ -299,7 +293,7 @@ fn tell(app: &AppHandle, door: &Door) {
 fn captions(shown: Shown) -> Captions {
     match shown {
         Shown::Connecting | Shown::Live => Captions::On,
-        Shown::Starting | Shown::Reconnecting => Captions::Reconnecting,
+        Shown::Starting | Shown::NoRoom | Shown::Reconnecting => Captions::Reconnecting,
         Shown::Off | Shown::Unavailable => Captions::Off,
     }
 }
@@ -490,6 +484,13 @@ fn pick(call: String, file: Option<String>) {
     let command_id = format!("app-{}", uuid::Uuid::new_v4().simple());
     if let Some(runs) = &*runs() {
         runs.door.put(Order::Command(madad_record::input::Command { command: "file.pick".into(), command_id, call, data }));
+    }
+}
+
+/// How the people of the call that is recorded as `recording` are spoken to ([`speak`]).
+fn spoken_to(recording: String, said: madad_record::input::SpokenTo) {
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::SpokenTo { recording: recording.into(), said });
     }
 }
 

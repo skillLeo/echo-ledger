@@ -6,6 +6,7 @@ namespace App\Filament\Admin\Pages;
 
 use App\Models\ShareCheckResult;
 use App\Services\Staff\StaffAccess;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\Brand;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -119,7 +120,7 @@ class ShareChecks extends Page implements HasTable
      */
     public static function matrix(): Builder
     {
-        return ShareCheckResult::query()
+        return TestWorkspaces::leaveOutPeople(ShareCheckResult::query(), 'user_id')
             ->select(self::GROUP)
             ->selectRaw('MIN(id) AS id')
             ->selectRaw("SUM(CASE WHEN result = 'pass' THEN 1 ELSE 0 END) AS passed")

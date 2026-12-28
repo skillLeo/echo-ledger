@@ -98,7 +98,7 @@ it('never links Google for a look-alike address to the account', function (strin
     app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
     fakeGoogle(id: 'google-look-alike', email: $typed, name: 'Look Alike');
 
-    $this->get('/auth/google/callback');
+    googleSignUp($this);
 
     expect($this->owner->fresh()->google_id)->toBeNull()
         ->and(Auth::guard('web')->id())->not->toBe($this->owner->id);

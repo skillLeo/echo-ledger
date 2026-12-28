@@ -323,6 +323,7 @@ it('writes Urdu letter forms and Urdu punctuation without touching words, Englis
 });
 
 it('routes Urdu to Groq first, English to AssemblyAI, Arabic to ElevenLabs, and skips Groq without a key', function () {
+    elevenLabsHearsCustomers();
     foreach (['assemblyai', 'elevenlabs'] as $p) {
         app(CredentialVault::class)->put($p, 'api_key', $p.'_test_key_1234567890');
     }

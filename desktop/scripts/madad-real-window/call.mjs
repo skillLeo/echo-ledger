@@ -24,9 +24,17 @@
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - person   somebody is picked in the call window before "Everybody said yes": the live captions are asked for with that person,
 //            so that they know the names that were corrected for them. On a Mac only
+// - asked    only when it is asked for, on a Mac, and before any other: the app was never allowed anything. macOS asks at the first
+//            recording, for the microphone and for the computer's sound, and nobody answers for twenty seconds each time. The app goes on
+//            meanwhile, says nothing wrong, and the recording begins by itself after the yes
+// - behind   the same moment, and the question is about another program: while it stands, no program can open the sound. The app says so
+//            within fifteen seconds, at each press, and records as ever once somebody answered
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute. Both
 //            sides hear the same voice, so whatever only one of the two files has is missing in the other
-// - witness  the same on a Mac, and a program of its own listens beside the app with a tap of its own: it says for each hole whether
+// - clean    the same, and this test does not look into the app: its memory was measured every minute, which holds it still for a moment,
+//            and in the three hours of 27 December 2026 12 of the 20 stops that the app listed came just then
+// - pair     "clean" and "witness" together: nothing looks into the app, and a simple recorder of its own listens beside it
+// - witness  the same as "long" on a Mac, and a program of its own listens beside the app with a tap of its own: it says for each hole whether
 //            the sound had stood still, and whether a second tap had the voice
 // - fifty    --calls (50) calls in one run of the app, with captions: 49 of 20 s, and one of three minutes that is looked at like
 //            the others above
@@ -44,7 +52,7 @@ import { promisify } from "node:util";
 import { answer, now, sleep } from "./smoke.mjs";
 import { heardForPerson, rowsOf } from "./person.mjs";
 import { makeTapLook, opened } from "./tap-look.mjs";
-import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, oneSided, places, pressedInside, processor, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, missedBeside, oneSided, places, pressedInside, processor, question, worse } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -165,8 +173,8 @@ async function measured() {
 
 /** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
 const halts = { jumps: [], look: null, program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null, rounds: [], lines: [] };
-/** The app's own lines about a stop and its second tap. */
-const SOUND = /stood still|last opening|opened anew|opening the stream again|listener|the person is told|warning about the other side/;
+/** The app's own lines about a stop, its second tap and what of the other side never came. */
+const SOUND = /stood still|last opening|opened anew|opening the stream again|listener|the person is told|warning about the other side|was missing for/;
 /** The app waits 3 s from one opening to the next, and longer when it did not help: with more time between them each stop has its own. */
 const halting = [
   ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
@@ -243,7 +251,8 @@ function untouched(summary) {
     rounds: spoken.rounds.filter(({ back }) => back).map(({ change, back }, i, some) => ({ change: place(change), back: place(back), until: place(some[i + 1]?.change ?? back + 6_000) })),
     words: spoken.words.map(([at, ms]) => [place(at), ms]),
     jumps: halts.jumps.map(([at, ms]) => [place(at), ms]),
-    failures: summary ? summary.failures : ["its own script ended without a summary"]
+    failures: summary ? summary.failures : ["its own script ended without a summary"],
+    taps: /^macOS (16|26)\./.test(machine)
   };
   const seconds = (some) => some.map(([at, what]) => [Math.round(at / 160) / 100, what]);
   console.log(`  the app's lines, [second, line]: ${JSON.stringify(seconds(lines))}`);
@@ -280,7 +289,7 @@ async function halted(name, summary) {
 }
 
 /** Both files of a long recording, compared as they grow, and what TapLook had beside the app. */
-const both = { first: null, letters: "", beside: null, said: "" };
+const both = { first: null, letters: "", beside: null, said: "", load: [], look: null };
 const PIECE = 3_200;
 function compare(recording) {
   const files = ["mic.wav", "system.wav"].map((name) => join(recording, name));
@@ -312,23 +321,36 @@ function compared(name) {
   const lines = halts.lines.map(({ at, line }) => [second(at), line]);
   console.log(`  the app's lines, [second, line]: ${JSON.stringify(lines)}`);
   if (both.beside) console.log(`  the program beside it: ${both.said.trim() || "said nothing"}; its jumps, [second, ms]: ${JSON.stringify(jumps)}`);
-  writeFileSync(join(out, `${name}-both.json`), JSON.stringify({ letters: both.letters, lines, jumps, heard }));
-  const found = oneSided(both.letters, { minutes: tests[name].minutes, beside: heard?.length ? { jumps, heard } : null });
-  return { ...found, words: `${found.words}${both.beside && !heard.length ? "; the program beside it heard nothing at all" : ""}; the app opened its sound anew ${lines.filter(([, line]) => line.includes("opened anew")).length} times` };
+  const load = both.load.map(([at, percent]) => [second(at), percent]);
+  writeFileSync(join(out, `${name}-both.json`), JSON.stringify({ letters: both.letters, lines, jumps, heard, load }));
+  const found = oneSided(both.letters, { minutes: tests[name].minutes, beside: heard?.length ? { jumps, heard } : null, load });
+  return { ...found, words: `${found.words}${both.beside && !heard.length ? "; the program beside it heard nothing at all" : ""}${heard?.length ? `; ${missedBeside(heard)}` : ""}; the app opened its sound anew ${lines.filter(([, line]) => line.includes("opened anew")).length} times` };
 }
-const hours = (beside) => ({
+/** How busy the whole computer was in each second. */
+function watchLoad() {
+  const times = () => cpus().reduce((sum, { times: one }) => ({ idle: sum.idle + one.idle, all: sum.all + Object.values(one).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
+  let last = times();
+  both.look = setInterval(() => {
+    const next = times();
+    if (next.all > last.all) both.load.push([Date.now(), Math.round(100 * (1 - (next.idle - last.idle) / (next.all - last.all)))]);
+    last = next;
+  }, 1_000);
+}
+const hours = (beside, light = false) => ({
+  light,
   before: () => { if (beside) halts.look = makeTapLook(out, { allowed: true }).app; },
   minutes: Number(options.minutes),
   words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`,
   captions: true,
   both: true,
   signedIn: () => {
-    Object.assign(both, { first: null, letters: "", beside: null, said: "" });
+    Object.assign(both, { first: null, letters: "", beside: null, said: "", load: [] });
+    watchLoad();
     halts.lines = [];
     if (beside) listenBeside(Number(options.minutes) * 60 + 60);
   },
   events: Array.from({ length: Number(options.minutes) }, (_, i) => [i * 60 + 55, "both files were compared", ({ recording }) => compare(recording)]),
-  over: () => both.beside?.child.end()
+  over: () => { clearInterval(both.look); both.beside?.child.end(); }
 });
 
 /** Two sound cards, and the stops. `listener`: how the app's second tap is held up, which only EchoLedger Test can do. */
@@ -478,7 +500,11 @@ const tests = {
     ]
   },
   person: { minutes: 2, words: "somebody was picked before the yes", captions: true, person: "Nova Clinics", events: [] },
+  asked: { minutes: 2, words: "it recorded after the yes", question: "own", events: [] },
+  behind: { minutes: 2, words: "it recorded after the yes", question: "other", events: [] },
   long: hours(false),
+  clean: hours(false, true),
+  pair: hours(true, true),
   witness: hours(true),
   fifty: { minutes: 3, calls: Number(options.calls), captions: true, events: [] },
   processor: { minutes: 6, captions: true, events: [] }
@@ -520,11 +546,12 @@ async function record(name, built = NEW, kept = name) {
   // The app for people takes its captions another way than the stand-in gives them.
   const test = isToday && name !== "processor" ? { ...tests[name], captions: false } : tests[name];
   if (test.person && !mac) return { result: "not measured", words: "nothing presses the list of people on Windows yet" };
+  if (test.question && !mac) return { result: "not measured", words: "only macOS asks" };
   const folder = join(out, kept);
   // What takes a while is done before anything runs.
   test.before?.();
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : []), ...(test.person ? ["--person", test.person] : [])])
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.light ? ["--light", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : []), ...(test.person ? ["--person", test.person] : []), ...(test.question ? ["--question", test.question] : [])])
     : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : []), ...(test.steady ? ["-Steady", "-AppPriority", load.app] : [])]);
   const seen = [];
   const done = [];
@@ -569,7 +596,8 @@ async function record(name, built = NEW, kept = name) {
   ended.then(() => { running = false; endedAt ||= now(); clearInterval(lines); });
   const look = (pid) => {
     // To list the windows takes this script many seconds on a full computer, and the next moment would come too late.
-    if (test.steady) return;
+    // One look a minute is enough where nothing may disturb the recording.
+    if (test.steady || (test.light && seen.length && now() < seen.at(-1).at + 58_000)) return;
     try { seen.push({ at: now(), windows: windows(pid) }); } catch (error) { notes.push(`the windows could not be listed: ${error.message}`); }
   };
   let app = 0;
@@ -615,6 +643,7 @@ async function record(name, built = NEW, kept = name) {
     try { result.words += `; ${test.more(folder)}`; } catch (error) { Object.assign(result, { result: "not measured", words: `${result.words}; its sound could not be read: ${error.message}` }); }
   }
   if (test.both) Object.assign(result, worse(result, compared(name)));
+  if (test.question) Object.assign(result, worse(question(summary?.question), result));
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
   return { ...result, heard, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }

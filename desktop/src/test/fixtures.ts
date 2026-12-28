@@ -435,7 +435,6 @@ export const FEATURE_REGISTRY: readonly (readonly [string, string, string, strin
   ["screen_moments", "Screen moments", "What was on the screen during a meeting, next to the words that were said.", "pro"],
   ["connector", "Ask an AI assistant", "Ask your AI assistant about your recordings.", "pro"],
   ["team", "Team workspace", "Invite people to a shared workspace, with roles and seats.", "business"],
-  ["premium_engines", "Premium engines", "Extra transcription engines for the hardest calls and languages.", "business"],
   ["live_translate", "Live Translate", "Live subtitles in your language for games and videos.", "business"],
   ["ai_notes", "AI notes", "Project notes, memory and Ask about a project.", "business"],
 ];
@@ -445,7 +444,8 @@ const PAID_KEYS = FEATURE_REGISTRY.filter(([, , , lowest]) => lowest).map(([key]
 
 /**
  * The real sample's answer for a plan: `free` has the six free features, `pro` adds its five, and `business` (the top
- * plan, by the key and name the server sends for it) has all fifteen.
+ * plan, by the key and name the server sends for it) has all fourteen. A fifteenth, premium engines, is sent only while the
+ * server may use one (docs/API.md); an app reads both answers.
  */
 export function sampleEntitlements(planKey: "free" | "pro" | "business"): Entitlements {
   const top = { key: "business", name: "Business", badge: "BUSINESS", color: "#0369a1" };
