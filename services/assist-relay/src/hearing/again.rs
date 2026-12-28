@@ -587,8 +587,10 @@ pub(super) struct Cleared {
 
 impl Cleared {
     /// The number that our user has chosen, or that the one who said it has said again.
-    pub(super) fn chosen(&self) -> Option<&str> {
-        (!self.by_a_check).then_some(&*self.fact_id)
+    pub(super) fn chosen(&self) -> Option<Chosen> {
+        let fact = self.line.facts.iter().find(|fact| !self.by_a_check && fact.id == self.fact_id)?;
+        let (id, kind, unit) = (fact.id.clone(), fact.kind.clone(), fact.unit.clone());
+        Some(Chosen { id, kind, value: fact.value.as_ref()?.as_f64()?, unit })
     }
 
     /// The line for [`mornings_of_ear2`] and [`both_heard`]. `before`: how it was kept until now. What the relay knows of its other facts stays.
@@ -607,21 +609,56 @@ impl Cleared {
     }
 }
 
-/// Our user has chosen these numbers of the line (`chosen`), and only then another ear answers, with `data` ([`super::compare`]). When it `wrote` the
-/// very number that ear 1 has there, it says nothing new, also where that may be another one as well (صبح تین لاکھ): nobody is asked again. Whoever
-/// wrote another number, سوا تین لاکھ too, still opens a doubt.
-pub(super) fn leave_chosen(data: &mut Value, chosen: &[String], wrote: &str, of: &Of<'_>) {
-    let facts = data.get_mut("facts").and_then(Value::as_array_mut).into_iter().flatten();
-    for fact in facts.filter(|fact| chosen.iter().any(|id| fact["id"] == **id) && fact["state"] == "checking") {
-        let (Some(own), Ok(at)) = (fact["readings"][0]["value"].as_f64(), <[usize; 2]>::deserialize(&fact["in_heard"])) else {
-            continue;
-        };
+/// A number that our user has chosen, as it stands on their button.
+pub(super) struct Chosen {
+    pub id: String,
+    kind: String,
+    value: f64,
+    unit: Option<String>,
+}
+
+impl Chosen {
+    pub(super) fn bytes(&self) -> usize {
+        size_of::<Self>() + self.id.len() + self.kind.len() + self.unit.as_ref().map_or(0, String::len)
+    }
+
+    /// Whether ear 1 has this number at the place of the fact, and the other ear `wrote` it there too, so that the only doubt is that it may be another
+    /// one as well: صبح تین لاکھ. Another number, another coin, a price for each month and everything else is news.
+    fn is_all_that_was_heard(&self, fact: &Fact, wrote: &str, of: &Of<'_>) -> bool {
+        let is_mine = |reading: &Reading| reading.kind.as_ref().is_none_or(|kind| *kind == self.kind);
+        let ([own, more], Some(at)) = (&*fact.readings, fact.in_heard) else { return false };
+        let is_own = fact.kind == self.kind && is_mine(own) && number_of(own) == Some(self.value) && own.unit == self.unit;
+        if !is_own || !is_mine(more) || more.unit.is_some() && more.unit != self.unit {
+            return false;
+        }
+        let at = in_chars(of.heard, at);
         // The same number may stand there once more.
-        let place = two_ears(of.heard, wrote, of.lang()).places.in_second(in_chars(of.heard, at));
-        let is_it = |there: &Core| there.value.num() == Some(own) && place.is_some_and(|at| stands_at(there, at));
-        if key_facts::read(wrote, Some(of.lang())).iter().any(is_it) {
-            fact["state"] = json!("held");
-            fact["readings"].as_array_mut().into_iter().for_each(|readings| readings.truncate(1));
+        let Some(there) = two_ears(of.heard, wrote, of.lang()).places.in_second(at) else { return false };
+        let find = |text: &str, at: (usize, usize)| {
+            let is_it = |one: &Core| one.value.num() == Some(self.value) && stands_at(one, at);
+            key_facts::read(text, Some(of.lang())).into_iter().find(is_it)
+        };
+        let (Some(first), Some(second)) = (find(of.heard, at), find(wrote, there)) else { return false };
+        let is_same_thing = first.kind == second.kind && first.unit == second.unit || second.kind == "number" && second.unit.is_none();
+        let is_bare = |one: &Core| one.per.is_none() && one.range.is_none() && !one.except;
+        let other = second.or_else.or(first.or_else);
+        is_same_thing && is_bare(&first) && is_bare(&second) && other.is_some() && number_of(more) == other
+    }
+}
+
+/// Our user has chosen these numbers of the line (`chosen`), and only then another ear answers, with `data` ([`super::compare`]). When it `wrote` the
+/// very number that they chose, it says nothing new, also where that may be another one as well ([`Chosen::is_all_that_was_heard`]): nobody is asked
+/// again. Everything else that it heard still opens a doubt.
+pub(super) fn leave_chosen(data: &mut Value, chosen: &[Chosen], wrote: &str, of: &Of<'_>) {
+    for value in data.get_mut("facts").and_then(Value::as_array_mut).into_iter().flatten() {
+        let Ok(mut fact) = Fact::deserialize(&*value) else { continue };
+        let is_it = |one: &Chosen| one.id == fact.id && fact.state == State::Checking && one.is_all_that_was_heard(&fact, wrote, of);
+        if chosen.iter().any(is_it) {
+            fact.state = State::Held;
+            fact.readings.truncate(1);
+            if let Ok(fact) = serde_json::to_value(fact) {
+                *value = fact;
+            }
         }
     }
 }

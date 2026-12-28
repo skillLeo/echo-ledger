@@ -497,6 +497,54 @@ async fn another_number_that_comes_after_our_user_has_chosen_is_still_asked() {
     }
 }
 
+/// The same figure is another thing with another coin, and so is a number that our user did not choose: a slow ear that writes it is news, however our
+/// user came to their choice.
+#[tokio::test(start_paused = true)]
+async fn after_a_tap_another_coin_or_the_number_that_was_not_chosen_is_asked() {
+    let ur = |number: &str| text(format!("کیا آپ {number} دیں گے؟"));
+    let mut wrong = Vec::new();
+    // ear 1, the quick ear, the number that is tapped, the slow ear, and whether it says something new
+    for (lang, own, quick, tapped, slow, is_news) in [
+        ("en", "The price is 3,000 dollars today.", "The price is 4,000 dollars today.", 3_000.0, "The price is 3,000 dirhams today.", true),
+        ("en", "The price is 3,000 dollars today.", "The price is 4,000 dollars today.", 3_000.0, "The price is 3,000 dollars today.", false),
+        ("en", "The discount is 15 percent today.", "The discount is 50 percent today.", 15.0, "The discount is 15 dirhams today.", true),
+        ("ar", "السعر 2,004 درهم اليوم", "السعر 3,004 درهم اليوم", 2_004.0, "السعر 2,004 دولار اليوم", true),
+        ("ar", "السعر 2,004 درهم اليوم", "السعر 3,004 درهم اليوم", 2_004.0, "السعر 2,004 درهم اليوم", false),
+        ("ur", ur("تین لاکھ روپے"), ur("چار لاکھ روپے"), 300_000.0, ur("صبح تین لاکھ ڈالر"), true),
+        ("ur", ur("تین لاکھ روپے"), ur("چار لاکھ روپے"), 300_000.0, ur("صبح تین لاکھ روپے"), false),
+        ("ur", ur("تین لاکھ روپے"), ur("چار لاکھ روپے"), 400_000.0, ur("صبح تین لاکھ روپے"), true),
+        ("en", "The price is 3,000 dirhams today.", "The price is 4,000 dirhams today.", 3_000.0, "The price is 3,000 riyals today.", true),
+        ("ar", "السعر 2,004 درهم اليوم", "السعر 3,004 درهم اليوم", 2_004.0, "السعر 2,004 ريال اليوم", true),
+        ("ar", "السعر 2,004 درهم في الشهر", "السعر 3,004 درهم في الشهر", 2_004.0, "السعر 2,004 درهم في السنة", true),
+        ("ar", "السعر 2,004 درهم", "السعر 3,004 درهم", 2_004.0, "السعر 2,004 درهم في الشهر", true),
+        ("en", "The rent is 3,000 dirhams per month.", "The rent is 4,000 dirhams per month.", 3_000.0, "The rent is 3,000 dirhams per year.", true),
+    ] {
+        let relay = relay();
+        relay.stage.does_first("mai-2.5", &[says(5_000, slow), says(400, quick)]);
+        for engine in OTHERS {
+            relay.stage.does(engine, says(500, quick));
+        }
+        relay.stage.judge_says(300, Says::CannotTell);
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(own, lang, "").await;
+        app.pass(1_600).await;
+        let line = app.now_shown().clone();
+        let what = format!("{own} / {quick} / {tapped} / {slow}");
+        let fact = line["facts"].as_array().unwrap().iter().find(|fact| fact["readings"].as_array().is_some_and(|all| all.len() == 2));
+        let fact = fact.unwrap_or_else(|| panic!("{what}: no doubt in {line}")).clone();
+        let at = fact["readings"].as_array().unwrap().iter().position(|reading| reading["value"].as_f64() == Some(tapped)).unwrap();
+        let before = app.seen.len();
+        app.command("fact.pick", json!({"line_id": line["id"], "fact_id": fact["id"], "reading": at})).await;
+        app.pass(15_000).await;
+        let after = &app.seen[before..];
+        assert!(after.iter().any(|(_, message)| message["type"] == "fact.clear" && message["data"]["by"] == "tap"), "{what}: chosen");
+        if after.iter().any(|(_, message)| message["type"] == "fact.checking") != is_news {
+            wrong.push(format!("{what}: {}", app.now_shown()["facts"]));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Whether the shared reader itself calls a number one that may be another one.
 fn asks_itself(text: &str, lang: &str) -> bool {
     madad_core::key_facts::read(text, Some(lang)).iter().any(|fact| fact.alike)

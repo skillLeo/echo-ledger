@@ -16,7 +16,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
 
-use super::again::{self, AROUND_MS, Cleared, Known, Of, Open, Wrote};
+use super::again::{self, AROUND_MS, Chosen, Cleared, Known, Of, Open, Wrote};
 use super::compare::LineBefore;
 use super::piece::{Announced, OldLine};
 
@@ -666,7 +666,7 @@ struct Kept {
     /// The line as the app settled it, while facts of it wait for the second engine.
     early: Option<Box<record::Line>>,
     /// The numbers of it that our user has chosen.
-    chosen: Vec<String>,
+    chosen: Vec<Chosen>,
     /// When it came.
     since: Instant,
 }
@@ -678,7 +678,8 @@ impl Kept {
             _ => 0,
         };
         let early = self.early.as_deref().map_or(0, again::bytes);
-        self.line.heard.len() + self.known.bytes() + results + early
+        let chosen: usize = self.chosen.iter().map(Chosen::bytes).sum();
+        self.line.heard.len() + self.known.bytes() + results + early + chosen
     }
 }
 
@@ -880,7 +881,12 @@ impl Lines {
         let Some(kept) = self.find(&id).filter(|kept| kept.work != Work::Gone) else {
             return Vec::new();
         };
-        kept.chosen.extend(cleared.chosen().map(str::to_owned));
+        if let Some(chosen) = cleared.chosen() {
+            // The last tap counts. A line has no more facts than that.
+            kept.chosen.retain(|old| old.id != chosen.id);
+            kept.chosen.truncate(MAX_FACTS - 1);
+            kept.chosen.push(chosen);
+        }
         kept.early = Some(Box::new(cleared.after(kept.early.as_deref())));
         let open = self.mornings_of_ear2(&id);
         self.fit();
