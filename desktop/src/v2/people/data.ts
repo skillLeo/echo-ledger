@@ -161,6 +161,8 @@ export interface TryAnswer {
   kind: "changed" | "rule" | "note" | "quiet";
   /** The card's own words (from the core's templates); empty for "quiet". */
   title: string;
+  /** The word behind the title of a card whose check is only tried by the people of our trial. */
+  trial?: string;
   text: string;
   proof: Proof | null;
   ruleNumber: number | null;
@@ -244,7 +246,7 @@ export interface PeopleSource {
 
 /** What went wrong, in the server's own codes; each has its words (words.ts, "why.…"). Anything else is `failed`. */
 export const WHYS = ["not_allowed", "fact_changed", "fix_needs_value", "fix_needs_day", "fix_needs_included", "rule_needs_number", "rule_one_number", "rule_needs_money", "rules_full", "rule_changed",
-  "not_checked", "rate_limited", "turned_off", "feature_not_in_plan", "budget_exhausted",
+  "not_checked", "kind_off", "rate_limited", "turned_off", "feature_not_in_plan", "budget_exhausted",
   // Earlier calls (oldCalls.ts).
   "price_changed", "busy", "being_read", "no_such_voice", "ai_notes_off", "ai_unavailable", "ai_budget_reached"] as const;
 export type Why = "offline" | "failed" | (typeof WHYS)[number];

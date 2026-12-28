@@ -79,6 +79,8 @@ pub enum Answer {
     Card,
     /// It was looked at, and there is nothing to say about it.
     Quiet,
+    /// Only a check that is switched off for this person had something to say. A call shows nothing then, but all is not well.
+    Off,
     /// The model gave no answer that can be used. In a call it would stay quiet; here our user hears why.
     NotChecked,
 }
@@ -115,16 +117,20 @@ pub(crate) async fn sentence(kit: &Arc<Kit>, asked: &[u8]) -> Result<Tried, NoTr
         let pack = Pack::read(asked.pack.get()).map_err(|_| NoTry::Unreadable)?;
         let once = once(kit, &asked, &line, pack).await;
         micro_usd += once.micro_usd;
-        if once.card.is_some() || once.is_sure {
-            let answer = if once.card.is_some() { Answer::Card } else { Answer::Quiet };
-            return Ok(Tried { answer, card: once.card, micro_usd });
-        }
+        let answer = match &once.card {
+            Some(_) => Answer::Card,
+            None if once.is_hidden => Answer::Off,
+            None if once.is_sure => Answer::Quiet,
+            None => continue,
+        };
+        return Ok(Tried { answer, card: once.card, micro_usd });
     }
     Ok(Tried { answer: Answer::NotChecked, card: None, micro_usd })
 }
 
 struct Once {
     card: Option<Value>,
+    is_hidden: bool,
     is_sure: bool,
     micro_usd: u64,
 }
@@ -159,10 +165,10 @@ async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Onc
     }
     // One line may bring several. This is the one that the app would show first.
     let card = cards.into_iter().min_by_key(rank_of_card).and_then(|card| serde_json::to_value(card).ok());
-    let is_sure = !checks.is_asking() && checks.is_sure();
+    let (is_hidden, is_sure) = (checks.hid_a_card(), !checks.is_asking() && checks.is_sure());
     // A question that is still on its way is paid when it is dropped.
     drop(checks);
-    Once { card, is_sure, micro_usd: money.used() }
+    Once { card, is_hidden, is_sure, micro_usd: money.used() }
 }
 
 fn message(kind: &str, data: &Value) -> Vec<u8> {

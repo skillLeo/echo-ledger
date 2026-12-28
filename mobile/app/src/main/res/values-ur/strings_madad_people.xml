@@ -169,6 +169,7 @@
     <!-- Teach Madad: what did not work -->
     <string name="md_pe_why_offline">انٹرنیٹ نہیں چل رہا۔ یہ محفوظ نہیں ہوا۔</string>
     <string name="md_pe_why_not_checked">Madad ابھی یہ نہیں دیکھ سکا۔ ایک منٹ بعد دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_why_kind_off">اس قسم کی تنبیہ فی الحال بند ہے۔</string>
     <string name="md_pe_why_often">تھوڑی دیر میں بہت زیادہ کوششیں ہو گئیں۔ بعد میں دوبارہ کوشش کریں۔</string>
     <string name="md_pe_why_off">یہ فی الحال بند ہے۔</string>
     <string name="md_pe_why_plan">آپ کے پلان میں یہ شامل نہیں۔</string>

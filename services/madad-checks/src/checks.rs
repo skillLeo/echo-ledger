@@ -47,6 +47,8 @@ pub struct Checks {
     counts: Counts,
     /// The checks that are switched off, by the numbers of their cards.
     off: Vec<u8>,
+    /// One of them had something to say.
+    hid_a_card: bool,
     /// A test or a count wants the cards of [`SHOWS_EXTRA_WORK`], whatever that says.
     wants_extra_work: bool,
 }
@@ -183,6 +185,11 @@ impl Checks {
         let mut out = Vec::new();
         self.close(Reason::FactChanged, None, |open| off.contains(&open.finding.what.check()), &mut out);
         self.one_for_a_number(out)
+    }
+
+    /// Whether a check that is switched off would have given a card since the beginning: then no card does not mean that all is well.
+    pub fn hid_a_card(&self) -> bool {
+        self.hid_a_card
     }
 
     // ---- the call and its file
@@ -732,6 +739,7 @@ impl Checks {
     /// and it is in no count.
     fn give(&mut self, at: usize, finding: Finding, by_a_rule: bool, out: &mut Vec<Out>) {
         if self.off.contains(&finding.what.check()) {
+            self.hid_a_card = true;
             return;
         }
         let seen = &self.known.lines[at];

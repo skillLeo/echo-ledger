@@ -1410,10 +1410,10 @@ it passes on.
   right `sentences`, the server gives no key for the models or has every kind that writes switched off (`sentence`,
   `short_reply`, `answer` in `asks`), or their money or that of the call or of the month is used up. A company that is busy for
   a moment does not count. The app puts it into `call.state.sentences`, so no window sends a question that nobody can answer.
-- `looks` `{"state": "off" | "on"}`: whether a model looks at the lines, told like `sentences`: `looks: "off"` in `ready`, and once
-  each way when it changes. `off` while the ticket has no right `checks`, the server gives no key for the models or has
+- `looks` `{"state": "off" | "on"}`: whether every problem would be found now, told like `sentences`: `looks: "off"` in `ready`, and once
+  each way when it changes. `off` while the ticket has no right `checks`, it names one of the checks 1 to 6 in `quiet`, the server gives no key for the models or has
   `first_look` switched off, its money (`most_cents`, and on a server for our own trial `keeps_cents`) or that of the call is used up, or five questions in a row had no answer that can be
-  used, until one has. The captions go on, and only the plainest prices are still compared, by code. So without a card nobody
+  used, until one has. The captions go on; without a model only the plainest prices are still compared, by code. So without a card nobody
   knows whether a line fits, and no window says "Nothing to fix" (contract, section 6.4).
   The app puts it into `call.state.looks`; `checks` stays `on` there, because the second ear goes on.
 - `pack` `{"state": "none" | "reading" | "ready", "file_id"?}`: what the checks have of the file of this call, whenever it changes.

@@ -267,7 +267,7 @@ data class CallState(
     val sentences: String = "on",
     /** used_up beside off: this call has had as many suggested answers as it may. */
     @SerialName("sentences_why") val sentencesWhy: String? = null,
-    /** Whether a model looks at the lines: on or off. Without one only the plainest prices are compared. */
+    /** Off while not every problem would be found: no model looks at the lines, or a check is off for this person. */
     val looks: String = "on",
     /** The time of day at this message. */
     val wall: String? = null,

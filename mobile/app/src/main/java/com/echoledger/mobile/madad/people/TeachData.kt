@@ -106,7 +106,10 @@ class WhichVoice(
     class Heard(val text: String, val language: String? = null)
 }
 
-/** `POST /api/madad/projects/{project}/try`: a card, "quiet" (looked at, nothing to say) or "not_checked" (nobody could look). */
+/**
+ * `POST /api/madad/projects/{project}/try`: a card, "quiet" (looked at, nothing to say), "not_checked" (nobody could look) or
+ * "off" (only a kind of warning that is turned off had something to say).
+ */
 @Serializable
 class Tried(val answer: String, val card: CallCard? = null)
 
@@ -120,6 +123,7 @@ internal enum class WhyNot(@StringRes val line: Int, val code: String? = null) {
     Gone(R.string.md_pe_gone),
     ReadOnly(R.string.md_pe_read_only, "not_allowed"),
     NotChecked(R.string.md_pe_why_not_checked, "relay_unavailable"),
+    KindOff(R.string.md_pe_why_kind_off),
     TooOften(R.string.md_pe_why_often, "rate_limited"),
     TurnedOff(R.string.md_pe_why_off, "turned_off"),
     NotInPlan(R.string.md_pe_why_plan, "feature_not_in_plan"),

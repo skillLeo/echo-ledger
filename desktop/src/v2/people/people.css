@@ -203,6 +203,7 @@
 .el-people-answer__kind { font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); }
 .el-people-answer[data-tone="warn"] .el-people-answer__kind { color: var(--el-role-warning-default); }
 .el-people-answer[data-tone="note"] .el-people-answer__kind { color: var(--el-role-accent-text); }
+.el-people-answer__trial { flex: none; color: var(--el-role-text-secondary); font-weight: var(--el-text-body-weight); }
 .el-people-answer__text { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); overflow-wrap: anywhere; }
 .el-people-answer[data-tone="quiet"] .el-people-answer__text { font-size: inherit; font-weight: var(--el-text-body-weight); }
 .el-people:lang(ur) .el-people-answer__text { line-height: var(--el-text-urdu-title-s-line); }

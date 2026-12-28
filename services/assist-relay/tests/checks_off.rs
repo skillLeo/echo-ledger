@@ -187,6 +187,36 @@ async fn a_card_of_a_kind_on_trial_says_so_and_nothing_else_changes() {
     assert_eq!(told(&play(Some(json!([1])), Some(json!([1]))).await), Vec::<String>::new(), "off is off for everybody");
 }
 
+/// A line without a card means nothing while a kind of problem is not looked for: the app hears it at once and with each ticket that
+/// changes it, and says "Nothing to fix" only when it is true. No problem is behind a word that is explained, or behind a yes.
+#[tokio::test]
+async fn while_a_kind_of_problem_is_off_the_app_hears_that_not_all_is_checked() {
+    let world = World::simple().await;
+    for (n, (quiet, trial, looks)) in [
+        (None, None, None),
+        (None, Some(json!([1, 2, 3, 4, 6])), None),
+        (Some(json!([8, 9])), None, None),
+        (Some(json!([1, 2, 3, 4, 6])), None, Some("off")),
+        (Some(json!([5])), None, Some("off")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let claims = CallClaims { sid: format!("c-looks-{n}"), quiet: quiet.clone(), trial, ..james() };
+        let mut app = world.relay.open(&claims).await.expect("a place");
+        assert_eq!(app.next().await["looks"].as_str(), looks, "{quiet:?}");
+    }
+
+    let mut app = world.call(&james()).await;
+    let ticket = |n: u64, quiet: Option<Value>| json!({"token": signed(&CallClaims { quiet, ..number(n, james()) })});
+    for (n, quiet, hears) in [(2, Some(json!([6])), vec!["off"]), (3, Some(json!([1, 6])), vec![]), (4, None, vec!["on"])] {
+        app.say("ticket", ticket(n, quiet)).await;
+        let came = app.stay(A_MOMENT * 2).await;
+        let looks: Vec<_> = came.iter().filter(|message| message["type"] == "looks").map(|message| message["state"].as_str().unwrap_or_default()).collect();
+        assert_eq!(looks, hears, "{came:?}");
+    }
+}
+
 /// Our user is put on the list, or taken off it, while the call runs: it counts from the next ticket on.
 #[tokio::test]
 async fn a_kind_goes_on_trial_and_off_again_with_the_next_ticket() {

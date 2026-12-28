@@ -116,6 +116,7 @@ async fn it_is_the_card_that_a_call_shows_for_the_same_words() {
 }
 
 /// The server names both kinds of checks for this person as in the ticket of a call. What is no list of cards is ignored there too.
+/// Where only a check that is off had something to say, the answer is not that all is well.
 #[tokio::test]
 async fn a_check_that_is_off_for_this_person_shows_no_card_and_one_on_trial_says_so() {
     let door = Door::of(World::simple().await).await;
@@ -124,14 +125,19 @@ async fn a_check_that_is_off_for_this_person_shows_no_card_and_one_on_trial_says
         (json!(null), json!(null), ("card", None)),
         (json!([2]), json!([2, 9]), ("card", None)),
         (json!("1"), json!({"1": true}), ("card", None)),
-        (json!([1]), json!(null), ("quiet", None)),
-        (json!([1]), json!([1]), ("quiet", None)),
+        (json!([1]), json!(null), ("off", None)),
+        (json!([1]), json!([1]), ("off", None)),
         (json!([2]), json!([1]), ("card", Some(true))),
     ] {
         (asked["quiet"], asked["trial"]) = (quiet.clone(), trial.clone());
         let tried = door.ask(&asked).await.expect("an answer");
         assert_eq!((tried["answer"].as_str(), tried["card"]["trial"].as_bool()), (Some(says.0), says.1), "{quiet} {trial}: {tried}");
+        assert_eq!(tried.get("card").is_some(), says.0 == "card", "{tried}");
     }
+    // The agreed price: no check has anything to say, off or not.
+    let mut agreed = asks("The website is 5000 riyals.", &pack("p_james", 5_000));
+    agreed["quiet"] = json!([1, 2, 3, 4, 6]);
+    assert_eq!(door.ask(&agreed).await.expect("an answer")["answer"], "quiet");
 }
 
 #[tokio::test]

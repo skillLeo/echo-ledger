@@ -547,7 +547,7 @@ pub struct CallState {
     /// Why not, when our user is told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sentences_why: Option<SentencesWhy>,
-    /// Whether a model looks at the lines now. Missing means on.
+    /// Whether every problem would be found now: a model looks at the lines, and no check is off for this person. Missing means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looks: Option<Looks>,
     /// The time of day at this message's `at_ms`, with offset.

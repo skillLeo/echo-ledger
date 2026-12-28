@@ -40,7 +40,8 @@ final class TrySentence
 
     public const MAX_LETTERS = 300;
 
-    public const ANSWERS = ['card', 'quiet', 'not_checked'];
+    /** `off`: only a check that is off for this person had something to say. */
+    public const ANSWERS = ['card', 'quiet', 'not_checked', 'off'];
 
     /** The relay asks its model at most twice, 1.2 seconds each. */
     private const TIMEOUT_SECONDS = 6;

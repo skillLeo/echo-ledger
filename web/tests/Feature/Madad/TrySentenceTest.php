@@ -91,7 +91,7 @@ it('says quiet, and says apart from it that nobody could look', function (string
     tryRelayAnswers(['answer' => $answer, 'micro_usd' => 0]);
 
     trySentence($this->device, $this->story['file'])->assertOk()->assertExactJson(['answer' => $answer, 'card' => null]);
-})->with(['quiet', 'not_checked']);
+})->with(['quiet', 'not_checked', 'off']);
 
 it('sends the words, the pack of this project, the time and both places, signed as the relay checks it', function (): void {
     tryRelayAnswers();

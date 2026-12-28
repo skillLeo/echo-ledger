@@ -61,6 +61,8 @@ use crate::provider::anthropic;
 const HELP_ME: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 /// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
+/// The checks that find something wrong in a line. 7 cannot be switched off, 8 explains a word, and 9 is a yes of both sides.
+const FINDS_PROBLEMS: std::ops::RangeInclusive<u8> = 1..=6;
 /// A command that comes a second time counts once, while it is among the newest.
 const MOST_COMMANDS: usize = 64;
 /// The app makes the name of a command itself. One that is longer is no name, and what it names is not done.
@@ -1124,10 +1126,16 @@ impl CallChecks {
     }
 
     /// The same for the first look at a line: with it every line with a number, a day or a question is understood. Without it only
-    /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows.
+    /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows. And so it does while
+    /// a check that finds problems is switched off for this person: a line without a card may be the one that it would have found.
     fn can_look(&self) -> bool {
         let is_away = self.looks.as_ref().is_some_and(Looks::is_away);
-        self.allowed && !is_away && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+        self.allowed && !is_away && !self.off.iter().any(|check| FINDS_PROBLEMS.contains(check)) && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+    }
+
+    /// Whether a check that is switched off had something to say.
+    pub fn hid_a_card(&self) -> bool {
+        self.checks.hid_a_card()
     }
 
     /// For the first message of a connection: whether the lines are looked at.
