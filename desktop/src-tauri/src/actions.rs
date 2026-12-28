@@ -190,12 +190,21 @@ pub fn clear_captions(app: &AppHandle) {
 }
 
 /// A recording is over (after its keeping read its turns): its own turns go and the caption windows empty. Another's
-/// stay: a voice note a call took over may still be being kept while the call stops.
+/// stay: a voice note a call took over may still be being kept while the call stops; and the windows, once another records.
 fn forget_captions(app: &AppHandle, recording: Option<&str>) {
+    let state = app.state::<crate::AppState>();
     if let Some(recording) = recording {
-        app.state::<crate::AppState>().captions.lock().unwrap_or_else(|p| p.into_inner()).forget(recording);
+        state.captions.lock().unwrap_or_else(|p| p.into_inner()).forget(recording);
     }
-    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
+    if !shows_another(&state, recording) {
+        app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
+    }
+}
+
+/// Whether the caption windows show the lines of another recording than `recording`, which is over: one that began beside its
+/// unfinished files.
+fn shows_another(state: &crate::AppState, recording: Option<&str>) -> bool {
+    state.capture.info().is_some_and(|now| recording != Some(now.client_ref.as_str()))
 }
 
 /// Captions off: the window hides and the stream keeps the audio back; the session ends a minute later unless captions
@@ -1126,7 +1135,7 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         }
     };
     forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     ended
@@ -1230,7 +1239,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_without_last_turns(app);
+    crate::assist::live::end_without_last_turns(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -1324,7 +1333,7 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -1370,6 +1379,8 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // The sign-in it started in: whose it is is told from it as its decision is stored, and let go of on every way out.
     let started = state.recording_sign_ins.of(&client_ref);
     let _bound = LetGo(&state.recording_sign_ins, &client_ref);
+    // Before it goes off the list: a recording that begins then empties the buffer of all that is not on it.
+    let live_segments = state.captions.lock().unwrap().segments_of(&client_ref);
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&client_ref);
     // Discarded while these files were being finished, by a quit or a Stop just before: nothing of it is kept.
     let gone = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).take_gone(&client_ref);
@@ -1409,7 +1420,6 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     }
 
     let settings = state.settings();
-    let live_segments = state.captions.lock().unwrap().segments_of(&client_ref);
     let mode = finished.info.mode;
     let now = Utc::now();
     let mut decision = PendingDecision::from_recording(
@@ -2543,7 +2553,7 @@ pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     // Live Assist first, at once: its session taken, so it sends nothing more of the call while captions finish (never
     // its unsent turns); only its end goes to the server, in the background. Then Live Translate, captions and the
     // capture stop.
-    crate::assist::live::end_without_last_turns(app);
+    crate::assist::live::end_without_last_turns(app, Some(client_ref.as_str()));
     crate::translate::stop(app);
     if !runs {
         return;
@@ -2884,7 +2894,7 @@ async fn end_after_problem(app: &AppHandle) {
         }
     }
     forget_captions(app, Some(info.client_ref.as_str()));
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, Some(info.client_ref.as_str()));
     emit_status(app);
     emit_recording_state(app);
 }
@@ -4578,7 +4588,7 @@ mod pill_tests {
         // The capture has let go of it, and `decide_finished` has not come yet.
         let over = place("if !runs && !crate::said_yes::gate::goes(&client_ref) {\n        return;");
         let left = place("if !runs {\n        return;");
-        for done in ["crate::call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app);", "crate::translate::stop(app);"] {
+        for done in ["crate::call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app, Some(client_ref.as_str()));", "crate::translate::stop(app);"] {
             assert!(over < place(done) && place(done) < left, "{done}");
         }
         assert!(left < place("end_capture(app).await"), "a call that began since runs on");
@@ -5502,6 +5512,34 @@ pub(crate) mod press_tests {
         assert!(still_read(&app.state).is_empty());
         assert!(body("pub fn clear_captions(").contains(".keep_only(&still_read(&state));"));
         assert!(body("pub fn copy_last_minutes(").contains("whose_captions(&state).map(|of| "), "and nobody copies them with another one's");
+    }
+
+    #[test]
+    fn the_end_of_a_recording_takes_no_lines_of_the_one_that_began_beside_its_files() {
+        let app = app();
+        let turn = |text: &str| crate::stt::captions::FinalTurn { wall_ms: 1_000, channel: crate::audio::types::Channel::System, text: text.into(), start_ms: 0, end_ms: 900 };
+        let says = |recording: &str, text: &str| app.state.captions.lock().unwrap().push_for(recording, turn(text));
+        let lines = |recording: &str| app.state.captions.lock().unwrap().segments_of(recording).len();
+        let first = app.begins();
+        says(&first, "the first client asks");
+        assert!(shows_another(&app.state, None) && !shows_another(&app.state, Some(&first)));
+        let files = app.quit_lets_go();
+        assert!(!shows_another(&app.state, Some(&first)), "nothing else records: the windows empty");
+        // The second one begins, as `clear_captions` does it, and the first one is decided and forgotten.
+        app.state.captions.lock().unwrap().keep_only(&still_read(&app.state));
+        let second = app.begins();
+        says(&second, "the second client tells");
+        assert_eq!((lines(&first), lines(&second)), (1, 1), "the first one's are still read");
+        assert!(shows_another(&app.state, Some(&first)), "the windows show the second one's by now");
+        assert_eq!(app.decided(files), None);
+        in_order("fn forget_captions(", &[".forget(recording);", "if !shows_another(&state, recording) {", "CaptionEvent::Clear"]);
+        // Once it is off the list, the start of a third one empties the buffer of its lines: they are read before that.
+        let files = app.quit_lets_go();
+        assert_eq!(still_read(&app.state), std::slice::from_ref(&second), "the first one is off the list");
+        app.state.captions.lock().unwrap().keep_only(&still_read(&app.state));
+        assert_eq!((lines(&first), lines(&second)), (0, 1));
+        assert_eq!(app.decided(files), None);
+        in_order("fn decide_finished(", &[".segments_of(&client_ref);", ".end_stop(&client_ref);", "PendingDecision::from_recording("]);
     }
 
     #[test]
