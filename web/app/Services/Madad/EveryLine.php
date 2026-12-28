@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad;
 
+use App\Enums\SourceDevice;
+use App\Models\Device;
+
 /**
  * Who translates each finished line of a call: the engine that hears it, or a model that is named here, for every line and not
  * only for a doubtful one. One setting says it (MADAD_TRANSLATES, config madad.MX-59), and nothing of it is there without it:
@@ -29,6 +32,16 @@ final class EveryLine
 
     /** The languages of a call. */
     private const LANGUAGES = ['en', 'ar', 'ur'];
+
+    /**
+     * Whether the app on [$device] shows what comes with it: that a translation has changed since somebody read it, and that a simpler
+     * translator goes on. The phone drops both messages until it has the mark, and a changed number that nobody is told of is worse than
+     * the translation of the engine that hears.
+     */
+    public static function isShownOn(Device $device): bool
+    {
+        return $device->platform->sourceDevice() === SourceDevice::Desktop;
+    }
 
     /** @return list<string> all the models that the setting names, those for every line first */
     public static function models(): array

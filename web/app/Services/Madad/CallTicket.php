@@ -95,7 +95,7 @@ final class CallTicket
         $file = $this->file($asked, $user, $workspaceId);
         $this->workspaces->assertMay($user, $workspaceId, 'record');
         $spoken = ['me' => $asked['langs']['me'] ?? null, 'them' => $asked['langs']['them'] ?? null];
-        $rights = $this->rights($user, $workspaceId, $spoken);
+        $rights = array_values(array_diff($this->rights($user, $workspaceId, $spoken), EveryLine::isShownOn($device) ? [] : [EveryLine::ID]));
         $url = $this->address();
 
         // Under a lock on the person, so that tickets asked for at the same time never hold more than is left.
