@@ -17,7 +17,7 @@
     { "side": "me", "ms": 2100, "text": "That is good news for both of us." },
     { "side": "them", "ms": 2400, "text": "Zentrix can bring the boxes to us.", "translated": "زينتركس يمكنها إحضار الصناديق إلينا.", "known": ["Zentrix"] },
     { "side": "them", "ms": 2200, "text": "Orbitalis pays for the driver.", "translated": "أوربيتاليس تدفع للسائق.", "then": "name.add", "adds": "Orbitalis" },
-    { "side": "me", "ms": 1900, "text": "Fine, we can do that for you." },
+    { "side": "me", "ms": 1900, "text": "Fine, we have forty boxes for you." },
     { "side": "them", "ms": 2500, "text": "Please call Orbitalis before you come.", "translated": "من فضلك اتصل بأوربيتاليس قبل أن تأتي.", "known": ["Orbitalis"] },
     { "side": "me", "ms": 3000, "text": "My brother is waiting at the gate with the papers." }
   ]
