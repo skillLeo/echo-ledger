@@ -97,10 +97,10 @@
  "in_translation": {
   "about": "Words a translation may use for an answer that are not in the shared list.",
   "yes": {
-   "en": ["okay", "ok", "right", "correct", "that's right", "that is right", "that's correct", "that's fine", "of course", "sure", "certainly", "absolutely", "fine", "alright", "all right", "done", "agreed", "will do"],
-   "ar": ["هذا صحيح", "طيب", "تمام", "أوكي", "اوكي", "بالتأكيد", "بالطبع", "طبعا", "حسنا", "حسنًا", "صحيح", "لا مشكلة", "ماشي", "أجل", "بكل سرور", "حاضر"],
+   "en": ["okay", "ok", "right", "correct", "that's right", "that is right", "that's correct", "that's fine", "of course", "sure", "certainly", "absolutely", "fine", "alright", "all right", "done", "agreed", "will do", "why not"],
+   "ar": ["هذا صحيح", "طيب", "تمام", "أوكي", "اوكي", "بالتأكيد", "بالطبع", "طبعا", "حسنا", "حسنًا", "صحيح", "لا مشكلة", "ماشي", "أجل", "بكل سرور", "حاضر", "ليش لا"],
    "ur": ["یہ درست ہے", "یہ ٹھیک ہے", "اوکے", "بالکل", "ضرور", "جی", "درست", "صحیح", "ٹھیک", "یقینا", "یقیناً", "اچھا", "کیوں نہیں"],
-   "ur-Latn": ["ok", "okay", "bilkul", "zaroor", "ji", "durust", "sahi", "theek", "yaqeenan", "acha", "kyun nahi"]
+   "ur-Latn": ["ok", "okay", "bilkul", "zaroor", "ji", "durust", "sahi", "theek", "yaqeenan", "acha", "kyun nahi", "kyu nahi"]
   },
   "no": {
    "en": ["no way", "impossible", "never", "can't", "cannot", "not"],

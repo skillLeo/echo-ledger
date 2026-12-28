@@ -7,6 +7,7 @@
 use std::ops::Range;
 
 use madad_core::key_facts::{Fact as Core, guess_lang, read, same};
+use madad_core::short_answers::{self, Short};
 use madad_record::record::{Fact, Line, State, Topic, Worth};
 
 use crate::forms::{self, Read, Spots};
@@ -58,6 +59,12 @@ impl Asked<'_> {
             return Verdict::Wait;
         }
         let lang = line.lang.as_deref();
+        // "Yeah, no" and جی بالکل نہیں are a no, and what "ok نہیں" is nobody knows: our user asks again.
+        match short_answers::of(&line.shown.text, lang) {
+            Some(Short::No) => return Verdict::No,
+            Some(Short::Ask) => return Verdict::Unclear,
+            Some(Short::Yes | Short::WhyNot) | None => {}
+        }
         let read = self.read(&Said::new(&line.shown.text, lang));
         if is_marked(&line.shown.text) || !(read.is_yes() || read.is_open()) {
             return Verdict::No;
@@ -78,6 +85,7 @@ impl Asked<'_> {
         let is_same = match other {
             None | Some((true, None)) => true,
             Some((false, None)) => false,
+            Some((_, Some(text))) if short_answers::of(text, lang) == Some(Short::Ask) => false,
             Some((_, Some(text))) => {
                 let other = self.read(&Said::new(text, lang));
                 if is_marked(text) || !(other.is_yes() || other.is_open()) {

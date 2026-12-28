@@ -18,6 +18,7 @@ use serde_json::Value as J;
 pub use crate::compare::{Doubt, compare, same, sound_alike, sounds_like_another, two_prices};
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
+use crate::short_answers::{self, Short};
 use crate::text::{Token, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
 use crate::value::{Value, is_int, num_str, num_with_commas, py_floordiv, py_mod, py_round_int, tidy};
 
@@ -4783,7 +4784,8 @@ pub fn said_numbers(text: &str, lang: Option<&str>) -> Vec<f64> {
 }
 
 /// 'yes', 'no' or 'not yet' for a reply. Inshallah and 'let me see' are 'not yet', never 'yes', and so is a yes with a
-/// 'but', an 'if' or a 'not' behind it. "Five thousand is fine" is a yes; a question never answers.
+/// 'but', an 'if' or a 'not' behind it. "Five thousand is fine" is a yes; a question never answers. An answer that nobody can know, "ok نہیں"
+/// or a "why not" ([`short_answers`]), is 'not yet' as well: it never counts as a yes.
 pub fn answer(text: &str, lang: Option<&str>) -> Option<&'static str> {
     answer_at(text, lang).map(|(said, ..)| said)
 }
@@ -4822,7 +4824,21 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
         let to = (i + n..toks.len()).find(|k| r.begins_part(*k) || is_but(*k) || b.but_next.contains(&toks[*k].word)).unwrap_or(toks.len());
         (from..to).all(|k| (i..i + n).contains(&k) || beside.contains(&toks[k].word) || b.answer.at(toks, k, false).is_some()) && !asked()
     };
+    // "Yeah, no", طبعًا لا, "no problem at all": a yes word and a no word that are one answer
+    let tail = toks.last().map_or_else(String::new, |t| slice(&r.chars, t.end, r.chars.len()));
+    let one = short_answers::read(toks, &tail, r.lang);
     while i < toks.len() {
+        if let Some(said) = one.as_ref().filter(|said| said.words.contains(&i)) {
+            let value = match said.value {
+                Short::Yes => "yes",
+                Short::No => "no",
+                Short::Ask | Short::WhyNot => "ask",
+            };
+            found.push((value.to_string(), toks[said.words.start].start, toks[said.words.end - 1].end));
+            explained[said.words.clone()].fill(true);
+            i = said.words.end;
+            continue;
+        }
         let hit = b.answer.at(toks, i, false).filter(|(_, n)| answers(i, *n)).map(|(hit, n)| (hit.name(), n));
         match hit.or_else(|| short.at(toks, i, false).filter(|(_, n)| is_short(i, *n)).map(|(_, n)| ("yes".to_string(), n))) {
             Some((hit, n)) => {
@@ -4843,6 +4859,9 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
     let not = facts.iter().any(|f| f.kind == "not" && toks.iter().zip(&explained).any(|(t, known)| t.start as i64 == f.start && !known));
     let fine = (0..toks.len()).find(|n| accepts(*n)).filter(|_| value || (0..toks.len()).all(accepts)).map(|n| (toks[n].start, toks[n].end));
     let said = |x: &str| found.iter().find(|f| f.0 == x).map(|f| (f.1, f.2));
+    if let Some((start, end)) = said("ask") {
+        return Some(("not yet", start, end));
+    }
     // پر is "on" too: only right behind the yes or where a part of the line begins
     let but = (0..toks.len()).any(|k| is_but(k) || b.but_next.contains(&toks[k].word) && (r.begins_part(k) || k > 0 && explained[k - 1]));
     // جی ہاں پر آج نہیں: the no belongs to the "but" behind the yes

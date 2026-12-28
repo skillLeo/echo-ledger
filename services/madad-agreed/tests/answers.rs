@@ -122,6 +122,36 @@ fn real_yeses_are_taken() {
     assert!(report.is_empty(), "{}", report.join("\n"));
 }
 
+/// Every short answer of the shared table behind a read back. A line that is no yes there never agrees to anything, whatever the ears say: also when
+/// a fact of it says yes. And no yes of the table is taken for a refusal.
+#[test]
+fn a_short_answer_with_a_no_in_it_agrees_to_nothing() {
+    let table: serde_json::Value = serde_json::from_str(madad_core::short_answers::SHORT_ANSWERS).expect("the table");
+    let offers = [("en", "The website is 5,000 riyals."), ("ar", "الموقع بخمسة آلاف ريال."), ("ur", "ویب سائٹ پانچ ہزار ریال کی ہے۔"), ("ur-Latn", "Website paanch hazaar riyal ki hai.")];
+    let mut wrong = Vec::new();
+    for (lang, offer) in offers {
+        for want in ["no", "ask"] {
+            for answer in table["answers"][lang][want].as_array().expect("answers") {
+                let row = Row { lang: lang.into(), answer: answer.as_str().expect("a text").into(), yes: false, offer: offer.into() };
+                let ways = [(true, false), (false, false), (true, true), (false, true)];
+                if ways.iter().any(|(aloud, heard)| is_agreed(&row, *aloud, *heard)) {
+                    wrong.push(format!("{lang} {want}: {}", row.answer));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "taken for a yes: {wrong:#?}");
+}
+
+/// "Why not" agrees when the ears' fact says yes: the record gives it one only behind a question.
+#[test]
+fn why_not_agrees_only_when_its_fact_says_yes() {
+    for (lang, answer, offer) in [("en", "Why not.", "The website is 5,000 riyals."), ("ar", "ليش لا.", "الموقع بخمسة آلاف ريال."), ("ur", "جی، کیوں نہیں۔", "ویب سائٹ پانچ ہزار ریال کی ہے۔"), ("ur-Latn", "Kyun nahi.", "Website paanch hazaar riyal ki hai.")] {
+        let row = Row { lang: lang.into(), answer: answer.into(), yes: true, offer: offer.into() };
+        assert_eq!([is_agreed(&row, true, true), is_agreed(&row, true, false)], [true, false], "{answer}");
+    }
+}
+
 #[derive(Deserialize)]
 struct Next {
     lang: String,

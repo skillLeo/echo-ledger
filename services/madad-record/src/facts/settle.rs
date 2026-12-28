@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::ears::{self, Differs, Heard, Said, Together};
 use super::line::{Screen, Sounds, alone, end_of, fact, finished, reading, usual, wait_for_partners};
-use super::read::{Piece, Span, overlap, read, read_beside};
+use super::read::{Piece, Span, ask_unclear, overlap, read, read_beside};
 use super::text::Text;
 use super::{Ear2Words, HeardLine, value};
 use crate::input::Settled;
@@ -103,6 +103,8 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     if !is_one_way {
         pair.or_the_other(&heard);
     }
+    let is_yes = job.facts.iter().any(|fact| fact.kind == "yesno" && fact.value == Some(json!("yes")));
+    ask_unclear(&mut pair.ones, &mut pair.twos, is_yes);
     both_ears(job, ear2, &pair, heard, names)
 }
 

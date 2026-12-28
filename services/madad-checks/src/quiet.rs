@@ -7,6 +7,7 @@
 
 use std::ops::Range;
 
+use madad_core::short_answers::{self, Short};
 use madad_core::text::Token;
 use madad_record::input::Reason;
 use madad_record::record::{Fact, Side, Worth};
@@ -318,11 +319,23 @@ fn is_taken_back(known: &Known, yes: &Seen, finding: &Finding) -> bool {
     next.filter(goes_on).is_some_and(takes_back)
 }
 
+/// "Why not" is a yes when the line before it asks for one, and a question of its own behind anything else.
+fn answers_a_question(known: &Known, seen: &Seen) -> bool {
+    let before = known.lines.iter().take_while(|line| line.line.id != seen.line.id).filter(|line| line.is_spoken()).last();
+    before.is_some_and(|before| before.line.side != seen.line.side && short_answers::asks_for_yes(&before.line.shown.text, Some(before.lang)))
+}
+
 /// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
 /// no list can name all that may stand behind an "okay".
 fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
     const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
+    // "Absolutely not", "ok نہیں": the yes word in it is no yes.
+    match short_answers::of(&seen.line.shown.text, Some(seen.lang)) {
+        Some(Short::No | Short::Ask) => return false,
+        Some(Short::WhyNot) if !answers_a_question(known, seen) => return false,
+        _ => {}
+    }
     // "Okay, can you give me that": the ear lost its question mark.
     let asks_us = words::places(&[List::AsksFirst], &seen.words, seen.lang).any(|at| at.len() > 1 && seen.begins_a_part(at.start));
     let is_asking = asks_us || seen.sentences.iter().any(Sentence::has_question_mark);

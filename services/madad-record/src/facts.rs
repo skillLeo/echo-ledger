@@ -5,6 +5,7 @@
 //! Pure functions: the same words always give the same facts. No text, whatever is in it, may make them panic.
 
 use madad_core::names::NameList;
+use madad_core::short_answers::{self, Short};
 use serde_json::Value;
 
 use crate::input::{HeardWord, Settled};
@@ -105,6 +106,12 @@ pub fn with_late_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Se
 pub fn as_shown(words: &str, other: &str, lang: &str, names: &NameList) -> String {
     let [words, other] = [words, other].map(|words| text::Text::heard(words, lang, names));
     ears::written(&words, Some(&other), None).text
+}
+
+/// Whether this line is a "why not" that says yes, because the line before it asks for one. Behind anything else nobody knows.
+pub(crate) fn is_yes_to(line: (&str, &str), before: (&str, &str)) -> bool {
+    let written = |(text, lang): (&str, &str)| text::as_written(text, lang).to_string();
+    short_answers::of(line.0, Some(&written(line))) == Some(Short::WhyNot) && short_answers::asks_for_yes(before.0, Some(&written(before)))
 }
 
 /// Whether the words at this place are no value that anybody says ("8-1000 riyals", "3hirtwo"). Who hears them once more has

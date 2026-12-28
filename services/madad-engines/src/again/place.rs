@@ -13,6 +13,7 @@ use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
 use madad_core::names::sounds;
 use madad_core::settle::alike;
+use madad_core::short_answers::{self, Short};
 use madad_core::text::{Token, arabic_letters, fold, slice, tokens};
 
 use crate::clip::Clip;
@@ -359,6 +360,9 @@ pub(super) fn heard_at(place: &Place, written: &Written, next: Option<&str>) -> 
     if fact.kind == "yesno" || (fact.kind == "not" && fact.reply) {
         let said = answers(&all, lang);
         let says = |word: &str| said.iter().any(|(said, _)| *said == word);
+        if let Some(vote) = short_answer(place, text, lang, says("yes"))? {
+            return Ok(plain(Some(vote)));
+        }
         // "Yes. No.": which of them is the answer? And where one ear heard only a "no", a yes is something else.
         if (says("yes") && (says("no") || fact.kind == "not")) || (says(UNCLEAR) && !says("yes")) {
             return Err(NoVote::Elsewhere);
@@ -511,6 +515,30 @@ fn not_a_no(lang: &str) -> Vec<Vec<String>> {
 }
 
 const UNCLEAR: &str = "unclear";
+
+/// An answer with a yes word and a no word in it ([`short_answers`]): "absolutely not" and جی بالکل نہیں are no yes, whatever word stands first.
+/// The vote when all ears heard this answer. No vote at all where nobody can know it, where it says something else than its first word, and
+/// where the two ears do not agree and one of them heard such an answer: that is always asked. `None`: the words decide.
+fn short_answer(place: &Place, text: &str, lang: &str, has_yes: bool) -> Result<Option<Fact>, NoVote> {
+    if !place.facts().any(|(_, reading)| reading.kind == "yesno") {
+        return Ok(None);
+    }
+    let of = |text: &str| short_answers::of(text, Some(lang));
+    let all = |value: &str| place.ears().all(|ear| ear.fact.as_ref().is_some_and(|fact| fact.kind == "yesno" && fact.value.as_str() == Some(value)));
+    let is_mixed = |ear: &Ear| matches!(of(&ear.text), Some(Short::No | Short::Ask | Short::WhyNot));
+    if !all("yes") && !all("no") && place.ears().any(is_mixed) {
+        return Err(NoVote::Elsewhere);
+    }
+    let known = || Ok(place.facts().next().map(|(_, reading)| reading.clone()));
+    match of(text) {
+        Some(Short::No) if all("no") => known(),
+        // The line before decided what the ears' "why not" is.
+        Some(Short::Yes | Short::WhyNot) if all("yes") => known(),
+        Some(Short::No) if !has_yes => Ok(None),
+        Some(Short::Yes) | None => Ok(None),
+        Some(_) => Err(NoVote::Elsewhere),
+    }
+}
 
 /// Every "yes", "no" and [`UNCLEAR`] one among these words, and which words say it. A "no" is read last, when no longer
 /// answer begins there: "no problem" is a yes. "No, problem is the price" has a comma in it and is a no.

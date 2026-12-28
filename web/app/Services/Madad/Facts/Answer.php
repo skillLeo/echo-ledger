@@ -145,7 +145,7 @@ final class Answer
         $yes = $isNamed ? $this->cut(...Sentences::around($this->text, $from, $to, clauses: true)) : $scope;
         // "Not on a Friday." – "Sure, not Friday.": who says the "not" again agrees to it.
         $isSaidAgain = $isNamed && Nearby::nots($this->offer->quote) !== [];
-        if (Nearby::free('never_yes', $line) !== [] || (! $isSaidAgain && in_array(KeyFacts::answer($yes, $this->lang), ['no', 'not yet'], true)) || Answers::isDenied($scope, $this->lang, $this->offer, $isNamed)) {
+        if (Nearby::free('never_yes', $line) !== [] || (! $isSaidAgain && in_array(KeyFacts::answer($yes, $this->lang, $this->offer->quote), ['no', 'not yet'], true)) || Answers::isDenied($scope, $this->lang, $this->offer, $isNamed)) {
             return false;
         }
         if ($this->isAsked($start, $end, $to, $isNamed, $isFirm) || $this->isTakenBack($later, $isFirm || ! $this->offer->isMoney())

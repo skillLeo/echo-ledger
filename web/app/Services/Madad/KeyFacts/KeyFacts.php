@@ -72,9 +72,12 @@ final class KeyFacts
 
     /**
      * "yes", "no" or "not yet" for a reply. Inshallah and "let me see" are "not yet", never "yes", and so is a yes with a
-     * "but", an "if" or a "not" behind it. "Five thousand is fine" is a yes; a question never answers.
+     * "but", an "if" or a "not" behind it. "Five thousand is fine" is a yes; a question never answers. An answer that nobody
+     * can know, "ok نہیں" or a "why not", is "not yet" as well (ShortAnswers): it never counts as a yes.
+     *
+     * @param  string|null  $before  the line it answers: behind a question that asks for a yes, "why not" is one
      */
-    public static function answer(string $text, ?string $lang = null): ?string
+    public static function answer(string $text, ?string $lang = null, ?string $before = null): ?string
     {
         $reader = new Reader($text, $lang ?? self::guessLang($text));
         $book = Book::for($reader->lang);
@@ -116,7 +119,22 @@ final class KeyFacts
 
             return ! $asked && array_all(range($from, $to - 1), static fn (int $k): bool => ($k >= $i && $k < $i + $n) || $book->has('answer_short_with', $toks[$k]->word) || $book->at('answer', $toks, $k) !== null);
         };
+        // "Yeah, no", طبعًا لا, "no problem at all": a yes word and a no word that are one answer
+        $last = $toks === [] ? 0 : $toks[count($toks) - 1]->end;
+        $one = ShortAnswers::read($toks, mb_substr($text, $last, null, 'UTF-8'), $reader->lang);
+        $said = match ($one[0] ?? null) {
+            ShortAnswers::WHY_NOT => $before !== null && ShortAnswers::asksForYes($before) ? 'yes' : 'ask',
+            default => $one[0] ?? null,
+        };
         for ($i = 0; $i < count($toks);) {
+            if ($one !== null && $i >= $one[1] && $i <= $one[2]) {
+                $first ??= $said;
+                $found[$said] = true;
+                $explained += array_fill($one[1], $one[2] - $one[1] + 1, true);
+                $i = $one[2] + 1;
+
+                continue;
+            }
             $hit = $book->at('answer', $toks, $i);
             $hit = $hit !== null && $answers($i, $hit[1]) ? $hit : null;
             $short = $hit === null ? $book->at('answer_short', $toks, $i) : null;
@@ -134,6 +152,9 @@ final class KeyFacts
         $asks = $book->has('asks', $toks[0]->word ?? '') && ! isset($explained[0]) && ! $accepts(1) && ! isset($explained[1]);
         if ($asks || preg_match('/[?؟]'.Text::SPACE.'*$/u', $text)) {
             return null;
+        }
+        if (isset($found['ask'])) {
+            return 'not yet';
         }
         // پر is "on" too: only right behind the yes or where a part of the line begins
         $but = array_any($toks, static fn (Token $t, int $k): bool => $isBut($k) || ($book->has('but_next', $t->word) && ($reader->beginsPart($k) || isset($explained[$k - 1]))));

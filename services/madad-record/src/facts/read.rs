@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use madad_core::key_facts::{self, End, Fact as Core};
 use madad_core::names::{NameList, Written};
+use madad_core::short_answers::{self, Short};
 use madad_core::text::slice;
 use serde_json::{Value, json};
 
@@ -36,6 +37,9 @@ pub(super) struct Piece {
     pub core: Option<Core>,
     /// Every place the shared reader has a fact at that this one stands for.
     pub covers: Vec<Span>,
+    /// An answer that nobody can know, "ok نہیں" or "why not" ([`short_answers`]). Its value is a "no", so it never counts as a yes, and the two
+    /// ears ask for it ([`ask_unclear`]).
+    pub unclear: Option<Short>,
 }
 
 impl Piece {
@@ -53,6 +57,7 @@ impl Piece {
             at,
             core: None,
             covers: Vec::new(),
+            unclear: None,
         }
     }
 
@@ -210,23 +215,65 @@ fn whole_words(text: &Text, found: &mut [Piece]) {
 /// The answer the text gives, when it gives one: at most one for each line. A yes with a condition is "not yet".
 fn answer(text: &Text) -> Option<Piece> {
     let mut found: Vec<(&'static str, Span)> = Vec::new();
+    // "Not yet" and where it is said, when a condition stands behind these words of a yes.
+    let not_yet = |(from, to): (usize, usize)| {
+        let ((words, wider), at) = (condition(text, from, to)?, text.span_of((from, to))?);
+        let at = match (wider, text.span_of(words)) {
+            (true, Some(end)) => (at.0, end.1),
+            (false, Some(alone)) => alone,
+            _ => at,
+        };
+        Some(("not yet", at))
+    };
+    // "Yeah, no", طبعًا لا, "no problem at all": a yes word and a no word that are one answer.
+    let tail: String = text.words.len().checked_sub(1).map(|last| text.behind(last).iter().collect()).unwrap_or_default();
+    let short = short_answers::read(&text.words, &tail, text.lang).map(|said| (said.value, (said.words.start, said.words.end)));
+    if let Some((said, words)) = short
+        && let Some(at) = text.span_of(words)
+    {
+        let one = match said {
+            Short::No => ("no", at),
+            Short::Yes => not_yet(words).unwrap_or(("yes", at)),
+            Short::Ask | Short::WhyNot => match not_yet(words) {
+                Some(one) => one,
+                None => return Some(Piece { unclear: Some(said), ..Piece::new("yesno", Some(json!("no")), at) }),
+            },
+        };
+        found.push(one);
+    }
     for (k, answer, n) in answers(text) {
-        let mut value = answer.value;
-        let Some(mut at) = text.span_of((k, k + n)) else { continue };
-        if value == "yes"
-            && let Some((condition, wider)) = condition(text, k, k + n)
-        {
-            value = "not yet";
-            at = match (wider, text.span_of(condition)) {
-                (true, Some(end)) => (at.0, end.1),
-                (false, Some(alone)) => alone,
-                _ => at,
-            };
+        if short.is_some_and(|(_, (from, to))| k < to && from < k + n) {
+            continue;
         }
-        found.push((value, at));
+        let Some(at) = text.span_of((k, k + n)) else { continue };
+        found.push(if answer.value == "yes" { not_yet((k, k + n)).unwrap_or(("yes", at)) } else { (answer.value, at) });
     }
     let (value, at) = ["not yet", "no", "yes"].iter().find_map(|v| found.iter().find(|(value, _)| value == v))?;
     Some(Piece::new("yesno", Some(json!(value)), *at))
+}
+
+/// Two ears that both heard "ok نہیں" agree on the words and not on what they mean, so one of them gets the yes: that is a red line with both
+/// readings, and the question "Yes or no?". `is_yes`: the line before asked for a yes, and then "why not" is one.
+pub(super) fn ask_unclear(ones: &mut [Piece], twos: &mut [Piece], is_yes: bool) {
+    let answer = |pieces: &[Piece]| pieces.iter().position(|piece| piece.kind == "yesno");
+    let (Some(i), Some(j)) = (answer(ones), answer(twos)) else { return };
+    let (one, two) = (&mut ones[i], &mut twos[j]);
+    let is_no = |piece: &Piece| piece.value == Some(json!("no"));
+    let yes = || Some(json!("yes"));
+    if is_yes && one.unclear == Some(Short::WhyNot) {
+        one.value = yes();
+        if two.unclear == Some(Short::WhyNot) {
+            two.value = yes();
+        }
+        return;
+    }
+    match (one.unclear, two.unclear) {
+        (Some(_), Some(_)) => two.value = yes(),
+        // A "why not" beside a plain no: one of the two may be a yes.
+        (Some(Short::WhyNot), None) if is_no(two) => one.value = yes(),
+        (None, Some(Short::WhyNot)) if is_no(one) => two.value = yes(),
+        _ => {}
+    }
 }
 
 /// The answers that stand where an answer stands: at the start of a part of a sentence, and not in a question. "The deal is

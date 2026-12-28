@@ -564,6 +564,15 @@ impl Keeper {
         self.let_go(k);
     }
 
+    /// "Why not": a yes when the other side has just asked for one. A line that is still being spoken has not asked yet.
+    fn is_yes_to_the_line_before(&self, i: usize, line: &Line, text: &str) -> bool {
+        let before = self.lines[..i].iter().rev().find(|entry| !matches!(entry.phase, Phase::Gone));
+        before.filter(|entry| entry.line.side != line.side && !matches!(entry.phase, Phase::Speaking)).is_some_and(|entry| {
+            let (own, asked) = (self.lang_of(line), self.lang_of(&entry.line));
+            facts::is_yes_to((text, &own), (&entry.line.shown.text, &asked))
+        })
+    }
+
     fn finish(&mut self, mut speaking: Speaking, end: End) {
         let (words, behind) = speaking.words.counts();
         self.counts.words += words;
@@ -614,6 +623,12 @@ impl Keeper {
             fact.state = State::Held;
             fact.tries = Some(0);
             fact.readings.truncate(1);
+        }
+        if self.is_yes_to_the_line_before(i, &line, &text) {
+            for fact in found.iter_mut().filter(|fact| fact.kind == "yesno" && fact.value == Some("no".into())) {
+                fact.value = Some("yes".into());
+                fact.readings.iter_mut().for_each(|reading| reading.value = Some("yes".into()));
+            }
         }
         line.shown = Shown { text: shown_text, from: Ear::Ear1, names: is_written, corrected: false, stable: None };
         line.facts = self.with_ids(i, in_order(found));
@@ -1620,6 +1635,28 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// "Why not" is a yes when the other side has just asked for one. Behind anything else it is asked, and never a yes.
+    #[test]
+    fn why_not_is_read_with_the_line_before() {
+        let table: Value = serde_json::from_str(madad_core::short_answers::SHORT_ANSWERS).expect("the table");
+        for case in table["after"]["cases"].as_array().expect("cases") {
+            let mut call = Call::new();
+            if case["before"].is_string() {
+                call.put(2_100, "end", json!({"side": "me", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": case["before"], "lang": case["lang"]}));
+            }
+            call.put(4_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 3_000, "end_ms": 4_000, "text": case["text"], "lang": case["lang"]}));
+            let line = &call.newest("line.final")["line"];
+            let answer = line["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "yesno").map(|fact| (&fact["value"], &fact["readings"][0]["value"]));
+            let (yes, no) = (json!("yes"), json!("no"));
+            let want = match case["answer"].as_str() {
+                Some("yes") => Some((&yes, &yes)),
+                Some(_) => Some((&no, &no)),
+                None => None,
+            };
+            assert_eq!(answer, want, "{case}");
+        }
     }
 
     #[test]
