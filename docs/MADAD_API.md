@@ -2027,7 +2027,8 @@ What the first address gives:
   when our own rules find an amount or a date in its words, and `heard` stays empty. `later`: its words or their reading are still to come, so
   the app looks again; when it is false the answer stands. **An app never shows a name, a price or a day of it on a lock screen.**
 - A call about health, a court case or bank codes is judged as on the web (AG-17), from its finished words each time it is asked for: `marked` is
-  `keep`, `asks`, `later` and `has_price` are false, and nothing of the subject goes to a notice. The person can still choose the summary.
+  `keep`, `because` says why (the app shows it), `asks`, `later` and `has_price` are false, and nothing of the subject goes to a notice. The
+  person can still choose the summary.
   While the words are written down again `marked` is null and `asks` is false.
 - `marked`: `confirm`, `keep` or null. **With only one side recorded it is null**, `check.each` is true, and every line has its own `tick`: a
   line without one stays off the page.

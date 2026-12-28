@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.madad.own
 import com.echoledger.mobile.madad.people.Buttons
 import com.echoledger.mobile.madad.people.CardBox
 import com.echoledger.mobile.madad.people.Line
@@ -104,7 +105,7 @@ private fun LeftOut(one: CallPage.LeftOut, words: Map<String, String>, desk: Cal
     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
 ) {
     val back = Press(words.say("put_back"), "back", one.id)
-    Line(one.name, EchoV2.type.body, Modifier.weight(1f), color = EchoV2.colors.textSecondary)
+    Line(own(one.name), EchoV2.type.body, Modifier.weight(1f), color = EchoV2.colors.textSecondary)
     EchoButton(back.text, { desk.change(back) }, kind = EchoButtonKind.Quiet, enabled = desk.busy == null)
 }
 
@@ -127,7 +128,7 @@ private fun OneLine(
                 if (about.isNotBlank()) Line(about, EchoV2.type.meta, color = c.textSecondary, saidIn = sheet.language)
                 if (row.says.isNotBlank()) Line(row.says, EchoV2.type.bodyStrong, saidIn = sheet.language)
                 for (small in row.small) Line(small, EchoV2.type.meta, color = c.textSecondary, saidIn = sheet.language)
-                if (row.means.isNotBlank()) Line(row.means, EchoV2.type.meta, color = c.textSecondary)
+                if (row.means.isNotBlank()) Line(own(row.means), EchoV2.type.meta, color = c.textSecondary)
             }
             if (row.startMs != null && onHear != null) {
                 val name = LocalPeopleWords.current.of(R.string.md_af_hear, row.minute.orEmpty())
@@ -171,7 +172,7 @@ private fun Asked(question: CallPage.Question, page: CallPage, desk: CallDesk, o
         for (part in question.parts) {
             Column {
                 if (part.asks.isNotBlank()) Line(part.asks, EchoV2.type.meta, color = c.textSecondary)
-                if (part.says.isNotBlank()) Line(part.says, EchoV2.type.bodyStrong)
+                if (part.says.isNotBlank()) Line(own(part.says), EchoV2.type.bodyStrong)
             }
         }
         if (question.person) {
@@ -211,14 +212,7 @@ private fun Asked(question: CallPage.Question, page: CallPage, desk: CallDesk, o
 
 /** One line in its fields: the words in each language of the page, and what stands for itself, the amount and the day. */
 @Composable
-private fun EditLine(
-    row: CallPage.Row,
-    edit: CallPage.Edit,
-    sheet: CallPage.Sheet,
-    page: CallPage,
-    desk: CallDesk,
-    onDone: () -> Unit
-) {
+private fun EditLine(row: CallPage.Row, edit: CallPage.Edit, sheet: CallPage.Sheet, page: CallPage, desk: CallDesk, onDone: () -> Unit) {
     val words = page.words
     var label by remember(row.id) { mutableStateOf(edit.label) }
     var text by remember(row.id) { mutableStateOf(edit.text) }
@@ -289,8 +283,7 @@ private fun EditLine(
 }
 
 /** "In a few words · العربية". */
-private fun named(name: String, language: String?): String =
-    listOfNotNull(name, language?.let { LANGUAGES[it] ?: it }).joinToString(" · ")
+private fun named(name: String, language: String?): String = listOfNotNull(name, language?.let { LANGUAGES[it] ?: it }).joinToString(" · ")
 
 /** A day, picked in the calendar and never typed. */
 @Composable

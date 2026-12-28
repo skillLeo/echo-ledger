@@ -61,6 +61,17 @@ class BidiTest {
     }
 
     @Test
+    fun `English beside Urdu or Arabic stays whole, and numbers go with the word they stand beside`() {
+        for ((text, drawn) in BESIDE) {
+            assertEquals(drawn, marks(own(text)))
+            val row = drawnRow(own(text), rtl = true)
+            for (i in text.indices) assertEquals("$text at $i", text[i], row.text[row.place(i + 1)])
+        }
+        val inner = "\u2068Smith & Sons\u2069، منگل 5 جنوری"
+        assertEquals("a part of its own inside", "<Smith & Sons>، منگل <5> جنوری", marks(own(inner)))
+    }
+
+    @Test
     fun `what a person wrote comes as it is, but for its parts in a row from the right`() {
         val said = saidRow("40 کارٹن: \u20683,200 ریال\u2069").map { MARKS[it] ?: it }.joinToString("")
         assertEquals("<40> کارٹن: <3,200> ریال", said)
@@ -95,6 +106,29 @@ class BidiTest {
     }
 
     private companion object {
+        /** What stands in a row, and how it is drawn: each `<` and `>` holds one part from left to right. */
+        val BESIDE = listOf(
+            "Smith & Sons · ویب سائٹ" to "<Smith & Sons> · ویب سائٹ",
+            "Smith & Sons کی فائل" to "<Smith & Sons> کی فائل",
+            "Delivery 3 - 5 days، منگل 5 جنوری 2027" to "<Delivery 3 - 5 days>، منگل <5> جنوری <2027>",
+            "5 - 10 days، منگل" to "<5 - 10 days>، منگل",
+            "Delivery 3 - 5 دن" to "<Delivery 3> - <5> دن",
+            "3 - 5 دن" to "<3> - <5> دن",
+            "Website, 8 pages، 3,200 ریال" to "<Website, 8 pages>، <3,200> ریال",
+            "Website, 8 pages: میری تجویز" to "<Website, 8 pages>: میری تجویز",
+            "Go live. Soon، جمعرات 14 جنوری" to "<Go live. Soon>، جمعرات <14> جنوری",
+            "Logo، 800 ریال۔ Which day will you pay?" to "<Logo>، <800> ریال۔ <Which day will you pay?>",
+            "پیر 14 دسمبر 2026, 10:20 AM" to "پیر <14> دسمبر <2026>, <10:20 AM>",
+            "“Okay, منگل کو”" to "“<Okay>, منگل کو”",
+            "Smith & Sons · الموقع" to "<Smith & Sons> · الموقع",
+            "Delivery 3 - 5 days، الثلاثاء 5 يناير 2027" to "<Delivery 3 - 5 days>، الثلاثاء <5> يناير <2027>",
+            "Falcon (Dubai) · الموقع" to "<Falcon (Dubai)> · الموقع",
+            "مع Falcon (Dubai) في دبي" to "مع <Falcon (Dubai)> في دبي",
+            "Website, 8 pages، 3,200 ريال" to "<Website, 8 pages>، <3,200> ريال",
+            "من 3 - 5 أيام" to "من <3> - <5> أيام",
+            "أعمل في Smith & Sons." to "أعمل في <Smith & Sons>.",
+            "5000 SAR, 7 أيام" to "<5000 SAR>, <7> أيام"
+        )
         val MARKS = mapOf('\u2066' to '<', '\u2069' to '>', '\u2067' to '[', '\u2068' to '{', '\u200F' to '|', '\u200E' to '^')
     }
 }

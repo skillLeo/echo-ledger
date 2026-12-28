@@ -265,6 +265,7 @@ class AfterPlaceTest : ScreenTest() {
         open()
         wait("What now?")
         assertFalse(sees("Better"))
+        assertTrue("why it is marked", sees(after.call.because))
         tap("Keep it for me")
         assertEquals(listOf("keep s1"), went)
         assertTrue(after.pressed.isEmpty())
