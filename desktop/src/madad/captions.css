@@ -104,6 +104,8 @@
 @media (forced-colors: active) {
   .mdw-w:is([data-look="checking"], [data-look="ask"], [data-look="unsure"]) { padding-block-end: 0; background: none; text-decoration: underline wavy; text-decoration-thickness: var(--el-call-mark-wave); text-decoration-skip-ink: none; text-underline-offset: var(--mdw-free); }
 }
+/* A name of the list: a fine dotted line in the quiet colour, under the deepest letter of the name. No other word has it. */
+.mdw-w[data-known] { text-decoration: underline dotted var(--el-role-text-secondary); text-decoration-thickness: var(--el-call-mark-line-small); text-decoration-skip-ink: none; text-underline-offset: var(--mdw-free); }
 /* Not about hearing, so another shape: amber straight = heard well but different from the deal; teal = a hint. */
 .mdw-w[data-mark="diff"] {
   color: var(--el-role-warning-default);

@@ -24,7 +24,7 @@ export interface LineView {
 export type Rows = "both" | "yours" | "spoken";
 
 /** What is read of a fact. A moving line gives only its state and its places. */
-type SeenFact = Pick<Fact, "id" | "state" | "in_shown" | "in_translation"> & Partial<Pick<Fact, "value" | "missing" | "question">>;
+type SeenFact = Pick<Fact, "id" | "state" | "in_shown" | "in_translation"> & Partial<Pick<Fact, "kind" | "ref" | "value" | "missing" | "question">>;
 
 interface Place {
   at: TextRange;
@@ -126,6 +126,8 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
         // Also a clear fact is a piece of its own, so the letters around it do not move when its red line goes.
         look,
         mark: look === "clear" ? marks?.[fact.id] : undefined,
+        // Only a name of the list has a `ref`, and only what was checked is known.
+        known: (isThere && fact.state === "clear" && fact.kind === "name" && fact.ref !== undefined) || undefined,
         corrected: (isThere && corrected.includes(fact.id)) || undefined,
         soft: (text === "shown" && better.some(([from, to]) => from < at[1] && to > at[0])) || undefined,
       };
