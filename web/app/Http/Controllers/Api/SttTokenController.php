@@ -240,7 +240,8 @@ final class SttTokenController extends Controller
         $soniox = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null);
         $recording = $useCase === SttUseCase::LiveCaptions ? ($data['session_id'] ?? null) : null;
         // Since 2.0.0-dc: Soniox first for a chosen language whose switch is on; the engine above is the next one then.
-        $first = $useCase === SttUseCase::LiveCaptions && $assist === null && $sonioxFirst->takes($device, $provider, $chosen, $allowed, $soniox, $changes, $recording);
+        $sonioxIsFirst = $useCase === SttUseCase::LiveCaptions && $assist === null && $sonioxFirst->isFirst($device, $provider, $chosen, $allowed, $soniox, $changes, $recording);
+        $first = $sonioxIsFirst && $sonioxFirst->takes((string) $recording, (string) $chosen);
         $today = $provider;
         if ($first) {
             $provider = SttProviderKey::Soniox;
@@ -412,12 +413,13 @@ final class SttTokenController extends Controller
         if ($changes && ($other = $seat->other()) !== null) {
             $answer['other_engine'] = $other;
         }
-        // Since 2.0.0-dc: the app asks again at once when this stream is lost before it began, or refuses for good; and it
-        // sends first what was said since it asked, for Soniox may have taken its time (also when it gave no key).
+        // Since 2.0.0-dc: the app asks again at once when this stream is lost before it began, or refuses for good. Where
+        // Soniox is first in line, whoever takes the start is sent what was said since the app asked: no word is lost while
+        // Soniox takes its time, is full or down.
         if ($fallsBack) {
             $answer['falls_back'] = true;
         }
-        if ($fallsBack || $sonioxFailed) {
+        if ($sonioxIsFirst) {
             $answer['keeps_sound'] = true;
         }
 

@@ -331,7 +331,7 @@ describe('who keeps today\'s engine, whatever the switch says', function () {
         app(CredentialVault::class)->put('azure', 'api_key', 'azure-invented-key-1234567890');
         sfSet('azure.endpoint', 'https://invented.cognitiveservices.azure.com');
         sfSet('azure.region', 'centralindia');
-        expect(app(SonioxFirst::class)->takes($this->device, SttProviderKey::AzureMai, 'ur', null, true, true, null))->toBeFalse();
+        expect(app(SonioxFirst::class)->isFirst($this->device, SttProviderKey::AzureMai, 'ur', null, true, true, null))->toBeFalse();
     });
 });
 
@@ -348,8 +348,22 @@ describe('what the app is told, so that no word is lost', function () {
         sfEngines(Http::response([], 503));
 
         expect(sfAsk($this)->assertJsonPath('provider', 'assemblyai')->json())->toHaveKey('keeps_sound', true)->not->toHaveKey('falls_back');
-        // The minute after that Soniox is not asked, so nothing took time.
-        expect(sfAsk($this)->assertJsonPath('provider', 'assemblyai')->json())->not->toHaveKey('keeps_sound')->not->toHaveKey('falls_back');
+        // The minute after that Soniox is not asked: today's engine is quick, and still gets every word since the ask.
+        $asked = sfAsked('soniox.com');
+        expect(sfAsk($this)->assertJsonPath('provider', 'assemblyai')->json())->toHaveKey('keeps_sound', true)->not->toHaveKey('falls_back')
+            ->and(sfAsked('soniox.com'))->toBe($asked);
+    });
+
+    it('keeps what was said since the ask when Soniox is full, and when it has failed this call', function () {
+        sfSwitch('everyone', 'everyone');
+        sfOthers('soniox', 4);
+        expect(sfAsk($this, 'ar')->assertJsonPath('provider', 'assemblyai')->json())->toHaveKey('keeps_sound', true)->not->toHaveKey('falls_back')
+            ->and(sfAsked('soniox.com'))->toBe(0);
+
+        sfRoom(soniox: 40);
+        $call = $this->openSession();
+        sfAsk($this, session: $call)->assertJsonPath('provider', 'soniox');
+        expect(sfAsk($this, session: $call)->assertJsonPath('provider', 'assemblyai')->json())->toHaveKey('keeps_sound', true)->not->toHaveKey('falls_back');
     });
 
     it('says neither to anybody else', function () {

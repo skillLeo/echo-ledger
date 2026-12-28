@@ -57,21 +57,27 @@ final class SonioxFirst
     ) {}
 
     /**
-     * Whether Soniox takes the captions of [$recording], which would go to [$today]. [$chosen]: the language somebody
-     * chose, null for Auto. [$allowed]: the engines of the person's plan (null: every one). [$soniox]: the app speaks
-     * Soniox's stream; [$changes]: it goes on at another engine by itself.
+     * Whether Soniox is the first engine for the captions of [$recording], which would go to [$today]. [$chosen]: the
+     * language somebody chose, null for Auto. [$allowed]: the engines of the person's plan (null: every one). [$soniox]: the
+     * app speaks Soniox's stream; [$changes]: it goes on at another engine by itself. Such an app sends whoever takes the
+     * start what was said since it asked, so nobody loses a word while the first one is full or down.
      *
      * @param  list<string>|null  $allowed
      */
-    public function takes(Device $device, SttProviderKey $today, ?string $chosen, ?array $allowed, bool $soniox, bool $changes, ?string $recording): bool
+    public function isFirst(Device $device, SttProviderKey $today, ?string $chosen, ?array $allowed, bool $soniox, bool $changes, ?string $recording): bool
     {
         $switch = self::SWITCHES[$chosen ?? ''] ?? null;
 
         return $switch !== null && $today === SttProviderKey::AssemblyAi && $soniox && $changes && $recording !== null && $this->room->on()
             && ($allowed === null || in_array(SttProviderKey::Soniox->value, $allowed, true))
             && ChangeSwitch::on($switch, (int) $device->workspace_id)
-            && $this->fallbacks->available($chosen) && ! SonioxFallback::gaveNoKeyLately()
-            && ! $this->isOver($recording, $chosen);
+            && $this->fallbacks->available($chosen);
+    }
+
+    /** Whether Soniox, first for [$recording], is asked for it now: it gave keys lately and has not failed this call. */
+    public function takes(string $recording, string $language): bool
+    {
+        return ! SonioxFallback::gaveNoKeyLately() && ! $this->isOver($recording, $language);
     }
 
     /** Soniox's grant for a start that takes() gave it, or null when it has none now: AssemblyAI takes the start. */
