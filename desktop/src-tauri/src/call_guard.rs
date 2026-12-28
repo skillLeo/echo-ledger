@@ -5,7 +5,7 @@
 
 use crate::audio::RecordingMode;
 use crate::detect::classify::SourceApp;
-use crate::permissions::{Access, Permissions};
+use crate::permissions::{Access, Kind as PermissionKind, Missing, Permissions};
 
 /// A meeting detected this long without a recording is started by the watchdog.
 pub const BACKUP_AFTER_MS: u64 = 5_000;
@@ -202,8 +202,41 @@ impl OneSided {
     }
 }
 
+/// A call whose computer opened its sound late: its title with the moment, the reason, and what helps the next time.
+pub const JOINED_LATE: (&str, &str, &str) = (
+    "The other side was recorded from :time on",
+    "Before that this computer had not opened its sound, so only your voice was recorded.",
+    "If a question of this computer stands on the screen, answer it before the next call.",
+);
+/// Why only one side was recorded, when the computer never opened its sound.
+pub const NEVER_JOINED: &str = "This computer did not open its sound during the call.";
+
+/// What a finished call says when its other side was not there from the beginning, in the window's language; none when it was, or came
+/// within the first second. Without a sound from the microphone (`mic_heard`) nobody's voice was recorded meanwhile: that is said
+/// elsewhere ([`one_sided`]).
+pub fn joined_late(joined: crate::audio::Joined, mic_heard: bool) -> Option<OneSidedWords> {
+    use crate::audio::Joined;
+    if !mic_heard {
+        return None;
+    }
+    let (title, reason) = match joined {
+        Joined::From(ms) if ms >= 1_000 => {
+            let time = format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60);
+            (crate::words::tr_with(JOINED_LATE.0, &[("time", &time)]), JOINED_LATE.1)
+        }
+        Joined::NotYet => (crate::words::tr(ONLY_YOU), NEVER_JOINED),
+        _ => return None,
+    };
+    Some(OneSidedWords { title, reason: crate::words::tr(reason), fix: crate::words::tr(JOINED_LATE.2), client_ref: None })
+}
+
 const ONLY_YOU: &str = "Only your voice was recorded";
 const ONLY_THEM: &str = "Only the other side was recorded";
+
+/// Whether the after-call check has something to say ([`one_sided`]): only then it matters what the computer allows.
+pub fn is_one_sided(duration_ms: u64, heard: (bool, bool)) -> bool {
+    duration_ms >= CHECK_SIDES_FROM_MS && heard.0 != heard.1
+}
 
 /// The after-call check (pure): a call of at least [`CHECK_SIDES_FROM_MS`] where one side was never heard.
 /// `heard` is (this side, the other side).
@@ -245,10 +278,14 @@ pub fn one_sided(duration_ms: u64, heard: (bool, bool), permissions: &Permission
 pub const CALL_STARTED: &str = "Recording the call, both sides";
 
 /// The toast once Record now has started (REC-03): only a call's says anything; with no meeting on nothing pops up, as
-/// the pill and the window's live status line already say it records, and a stop says nothing.
-pub fn start_notice(plan: &RecordNow) -> Option<&'static str> {
+/// the pill and the window's live status line already say it records, and a stop says nothing. While a side of the call is
+/// `missing` it says that, in the words of the pill, and never "both sides".
+pub fn start_notice(plan: &RecordNow, missing: &[Missing]) -> Option<String> {
     match plan {
-        RecordNow::Call(_) => Some(CALL_STARTED),
+        RecordNow::Call(_) => {
+            let said = missing.iter().find(|m| m.kind == PermissionKind::SystemAudio).or(missing.first());
+            Some(said.map_or_else(|| CALL_STARTED.to_owned(), |m| m.sentence.clone()))
+        }
         _ => None,
     }
 }
@@ -477,6 +514,47 @@ mod tests {
     }
 
     #[test]
+    fn what_the_computer_allows_is_asked_only_for_the_words_and_never_between_a_stop_and_the_filing() {
+        for heard in [(true, true), (true, false), (false, true), (false, false)] {
+            for ms in [10_000, 60_000] {
+                assert_eq!(is_one_sided(ms, heard), one_sided(ms, heard, &ALLOWED, false).is_some(), "{heard:?} {ms}");
+            }
+        }
+        // Without its answer the words name no permission.
+        assert_eq!(one_sided(60_000, (true, false), &Permissions::UNSAID, false).unwrap().reason, one_sided(60_000, (true, false), &ALLOWED, false).unwrap().reason);
+        let actions = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        let of = |start: &str| {
+            let from = &actions[actions.find(start).unwrap()..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        // A Mac whose service hangs kept a stop waiting for ever here: the files were written, and nobody filed them.
+        let check = of("fn check_sides(");
+        let beside = check.find("tauri::async_runtime::spawn_blocking(move || {").unwrap();
+        assert!(check.find("is_one_sided(duration_ms, heard)").unwrap() < beside && beside < check.find("permissions").unwrap(), "{check}");
+        assert!(!of("async fn end_capture_with(").contains("permissions") && !of("fn decide_finished(").contains("permissions"));
+        // Nobody in there asks without a limit, and every look is up to date without an answer too.
+        assert!(!actions.contains("permissions_now("));
+        assert!(of("fn read_recording_permissions(").contains("look_at_missing(") && of("fn system_side_changed(").contains("look_at_missing(&state);"));
+        for looks in ["fn missing_now(", "fn look_at_missing("] {
+            assert!(of(looks).contains("state.permissions_in_time();") && of(looks).contains("crate::permissions::missing_in(") && of(looks).contains(".warning()"), "{looks}");
+        }
+    }
+
+    #[test]
+    fn a_call_whose_other_side_joined_late_says_from_when() {
+        use crate::audio::Joined;
+        assert_eq!(joined_late(Joined::InTime, true), None);
+        assert_eq!(joined_late(Joined::From(999), true), None, "nobody misses that");
+        let late = joined_late(Joined::From(83_400), true).unwrap();
+        assert_eq!((late.title.as_str(), late.reason.as_str()), ("The other side was recorded from 1:23 on", JOINED_LATE.1));
+        let never = joined_late(Joined::NotYet, true).unwrap();
+        assert_eq!((never.title.as_str(), never.reason.as_str()), (ONLY_YOU, NEVER_JOINED));
+        assert_eq!(never.for_recording("rec-1").client_ref.as_deref(), Some("rec-1"));
+        // The microphone was off as well: "only your voice was recorded" would not be true.
+        assert_eq!((joined_late(Joined::NotYet, false), joined_late(Joined::From(83_400), false)), (None, None));
+    }
+
+    #[test]
     fn a_call_with_both_sides_or_a_short_one_says_nothing() {
         assert_eq!(one_sided(60_000, (true, true), &ALLOWED, false), None);
         assert_eq!(one_sided(10_000, (true, false), &ALLOWED, false), None);
@@ -487,9 +565,23 @@ mod tests {
     /// reader, say it records); only a call's start says what it records, both sides. Stopping says nothing either.
     #[test]
     fn record_now_says_only_a_call_s_start() {
-        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom))), Some(CALL_STARTED));
+        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom)), &[]).as_deref(), Some(CALL_STARTED));
         assert_eq!(CALL_STARTED, "Recording the call, both sides");
-        assert_eq!(start_notice(&record_now(false, None)), None, "no meeting on: nothing pops up");
-        assert_eq!(start_notice(&record_now(true, Some(SourceApp::Zoom))), None, "pressed again, it stops in silence");
+        assert_eq!(start_notice(&record_now(false, None), &[]), None, "no meeting on: nothing pops up");
+        // A side that is not there is never called recorded: the words of the pill come instead.
+        let missing = |found, sentence| crate::permissions::missing_with(RecordingMode::Call, &ALLOWED, Some((found, sentence)));
+        for (found, sentence) in [(crate::permissions::OtherSide::NotYet, crate::permissions::SYSTEM_NOT_YET), (crate::permissions::OtherSide::Permission, crate::permissions::SYSTEM_NOT_RECORDED)] {
+            let said = start_notice(&record_now(false, Some(SourceApp::Zoom)), &missing(found, sentence));
+            assert_eq!(said.as_deref(), Some(sentence));
+        }
+        let no_microphone = crate::permissions::missing_with(RecordingMode::Call, &Permissions { microphone: Access::Denied, ..ALLOWED }, None);
+        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom)), &no_microphone), Some(no_microphone[0].sentence.clone()));
+        // It is what the running recording misses, looked at in the moment it is said.
+        let now = include_str!("actions.rs");
+        assert!(now.contains("start_notice(&plan, &missing_now(&state))"));
+        // Nor when this computer does not say what it allows: what the recording itself has just found is enough.
+        let unsaid = crate::permissions::missing_in(RecordingMode::Call, None, &[], Some((crate::permissions::OtherSide::NotYet, crate::permissions::SYSTEM_NOT_YET)));
+        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom)), &unsaid).as_deref(), Some(crate::permissions::SYSTEM_NOT_YET));
+        assert_eq!(start_notice(&record_now(true, Some(SourceApp::Zoom)), &[]), None, "pressed again, it stops in silence");
     }
 }

@@ -117,7 +117,7 @@ The card: `before`, `now`. Proof: the earlier line (`this_call`).
 
 ## 6. Check 3 · Extra work
 
-Nobody sees its cards today (`SHOWS_EXTRA_WORK` in `checks.rs`, on only in a build with MADAD_ALL_ON). In 168 talks that were never seen before, 11 of 12 such problems were found, but lines that change nothing had a card too. This holds for "the app is included, you said" as well, because it is the same card. What they say about the parts of a price still counts for the other checks.
+Only the people of our trial see its cards today: their ticket names check 3 in `trial`, and nobody else has them (`SHOWS_EXTRA_WORK` in `checks.rs`, on for everybody only in a build with MADAD_ALL_ON). The same holds for check 4 (`SHOWS_DAYS_OFF` in `days.rs`). In 168 talks that were never seen before, 11 of 12 such problems were found, but lines that change nothing had a card too. This holds for "the app is included, you said" as well, because it is the same card. What they say about the parts of a price still counts for the other checks.
 
 Their side puts a topic inside a price, and that topic is `apart` or has a deal of its own. The first look must say so (`includes`, or an equal price that `covers` it) with `use: now`. The word "included" alone
 only asks the question, it never makes a card. Quiet when our side gave it away in this call, and when check 1 shows for the same line.

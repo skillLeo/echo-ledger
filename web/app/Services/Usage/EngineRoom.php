@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 
 /**
  * How many live streams each speech engine has open now, for the whole account, and whether one more has room. Soniox
- * takes only so many at the same time (10, more on request) and refuses the next one at its socket, after the app was
+ * takes only so many at the same time (100 for our account, 70 of them here) and refuses the next one at its socket, after the app was
  * given a good key; so a start that finds no room here goes to the next engine before that.
  *
  * What is open is read from the kept grants (SttGrants): captions, dictation, practices, Live Translate and translated
@@ -31,8 +31,11 @@ final class EngineRoom
     /** Whether starts are counted at all. Off, the default: every start goes on as it did before there was a count. */
     public const SETTING = 'streaming.count_open_streams';
 
-    /** The most streams at the same time when Admin has no number: Soniox's own first limit; none for the others. */
-    public const DEFAULTS = ['soniox' => 10];
+    /**
+     * The most streams at the same time when Admin has no number; none for the others. Soniox gives our account 100 since 28
+     * December 2026, and a server of our own tests takes up to 30 of them, which this one cannot see (cap()).
+     */
+    public const DEFAULTS = ['soniox' => 70];
 
     public const MIN = 2;
 
@@ -65,7 +68,7 @@ final class EngineRoom
 
     public function on(): bool
     {
-        return (bool) $this->settings->get(self::SETTING, false);
+        return $this->cap('soniox') !== null || (bool) $this->settings->get(self::SETTING, false);
     }
 
     /** The setting with the most streams [$provider] takes at the same time. */
@@ -82,7 +85,20 @@ final class EngineRoom
     /** The most streams [$provider] takes at the same time, or null when it has no such limit. */
     public function limit(string $provider): ?int
     {
-        return self::whole($this->settings->get(self::setting($provider)), self::MIN) ?? self::DEFAULTS[$provider] ?? null;
+        $limit = self::whole($this->settings->get(self::setting($provider)), self::MIN) ?? self::DEFAULTS[$provider] ?? null;
+
+        return $limit === null ? $this->cap($provider) : min($limit, $this->cap($provider) ?? $limit);
+    }
+
+    /**
+     * The most streams that a server of our own tests may have at [$provider] (config echoledger.soniox_streams_at_most), or
+     * null: the customers' server has none. There nothing goes past the count. A number that makes no sense lets nothing through.
+     */
+    public function cap(string $provider): ?int
+    {
+        $most = $provider === 'soniox' ? config('echoledger.soniox_streams_at_most') : null;
+
+        return $most === null || $most === '' ? null : self::whole($most, 0) ?? 0;
     }
 
     /** How many of an engine's streams only calls that are on may take. */
@@ -100,7 +116,7 @@ final class EngineRoom
     /**
      * Holds places for [$streams] new streams of [$provider]: the place to give back once their grant is kept or failed,
      * or null when there is no room. [$goesOn]: they go on for streams of a call that is on, so the reserve is theirs.
-     * With the count off, or while it can't be asked, the start goes on uncounted.
+     * With the count off, or while it can't be asked, the start goes on uncounted, but never at a server with a cap().
      */
     public function take(string $provider, int $streams, bool $goesOn = false): ?string
     {
@@ -125,7 +141,7 @@ final class EngineRoom
         } catch (LockTimeoutException) {
             Log::notice('Open streams not counted: the count was busy', ['provider' => $provider, 'streams' => $streams]);
 
-            return self::NOT_COUNTED;
+            return $this->cap($provider) === null ? self::NOT_COUNTED : null;
         }
     }
 
@@ -145,7 +161,7 @@ final class EngineRoom
         return match (true) {
             $limit === null => null,
             $goesOn => $limit,
-            default => max(self::MIN, $limit - $this->reserve()),
+            default => min($limit, max(self::MIN, $limit - $this->reserve())),
         };
     }
 

@@ -647,6 +647,7 @@ describe("the long random runs go once a night, never on a push (CI-NIGHT)", () 
       ["Clippy", "env.NIGHT != 'true'"],
       ["Speed", "env.NIGHT != 'true'"],
       ["Three hours", "env.NIGHT != 'true'"],
+      ["Twenty thousand texts", "env.NIGHT != 'true'"],
       ["Ten thousand random runs", "env.NIGHT == 'true'"],
     ]);
   });
@@ -759,7 +760,7 @@ describe("a push tests only the Madad crates it changes, several on one machine 
     expect(crates).toContain("ALL: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' || startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/madad/ci-') }}");
     expect(crates).toContain("group: ${{ fromJSON(needs.find.outputs.groups) }}");
     const cargo = steps(crates).filter((step) => /\bcargo (test|clippy) /.test(step.text) && step.name !== "Ten thousand random runs");
-    expect(cargo).toHaveLength(4);
+    expect(cargo).toHaveLength(5);
     for (const step of cargo) expect(step.text, step.name).toContain("run: bash .github/scripts/each-crate.sh ");
   });
 });
@@ -792,7 +793,7 @@ describe("a test that never ends gives its machine back after minutes and is nam
     expect(names.indexOf("Compile its tests")).toBe(names.findIndex((name) => name.startsWith("Its tests")) - 1);
     // Two passes, each with its limit; the second runs and is counted also when the first is red or was cut.
     const passes = steps(read("workflows/desktop-tests.yml")).filter((one) => one.name.startsWith("Its tests"));
-    expect(passes.map((one) => minutes(one.text))).toEqual([15, 15]);
+    expect(passes.map((one) => minutes(one.text))).toEqual([20, 10]);
     expect(passes[0].text).toContain('run: cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"');
     expect(passes[0].text).toContain("\n        id: core-tests\n");
     expect(passes[1].guard).toBe("${{ !cancelled() && steps.core-tests.outcome != 'skipped' }}");
@@ -1048,5 +1049,160 @@ describe("the phone's release file knows its server, as the desktop's does (ANDR
     const check = all.indexOf("The app knows its server and opens its share links");
     expect(check).toBeGreaterThan(all.indexOf(build.name));
     expect(check).toBeLessThan(all.indexOf("Keep the checked unsigned APK"));
+  });
+});
+
+describe("a build never makes, publishes or changes a public page (28 December 2026: one did, and the public download links were broken for 26 minutes)", () => {
+  /** A page on GitHub: its tag, whether it is hidden (a draft) and whether it is a pre-release. */
+  type Page = [tag: string, hidden: boolean, beta: boolean];
+  const FILES = { "desktop-mac.yml": "EchoLedger_1.5.0_aarch64.dmg", "desktop-windows.yml": "EchoLedger_1.5.0_x64-setup.exe" };
+  // The pages of other tags, around every case: none of them may count for the tag.
+  const OTHERS: Page[] = [["v1.4.9", false, false], ["v1.5.0-beta.2", true, true], ["v1.5.01", true, false], ["xv1.5.0", true, false]];
+  /** The whole question to GitHub, word for word: every page of this repository, read only. */
+  const QUESTION = "api -X GET --paginate repos/someone/app/releases?per_page=100 --jq .[] | [.tag_name, .draft, .prerelease] | @tsv";
+
+  /** Runs the step that attaches the files as GitHub does, with a `gh` of its own that knows these pages, or fails with these words. */
+  const attach = (file: keyof typeof FILES, tag: string, github: Page[] | string) => {
+    const step = steps(read(`workflows/${file}`)).find((one) => one.name === "Attach to the release of this tag")!;
+    const script = step.text.slice(step.text.indexOf("run: |\n") + 7).replace(/^ {10}/gm, "");
+    const dir = scratch("attach-");
+    mkdirSync(join(dir, "downloaded"));
+    for (const name of Object.values(FILES)) writeFileSync(join(dir, "downloaded", name), "file");
+    writeFileSync(join(dir, "answer"), typeof github === "string" ? github : github.map((page) => `${page.join("\t")}\n`).join(""));
+    const answer = typeof github === "string" ? `cat "${dir}/answer" >&2; exit 1` : `cat "${dir}/answer"`;
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${dir}/asked"\ncase "$1" in api) ${answer} ;; esac\n`);
+    chmodSync(join(dir, "gh"), 0o755);
+    writeFileSync(join(dir, "asked"), "");
+    const env = { PATH: `${dir}:${process.env.PATH}`, TAG: tag, GH_REPO: "someone/app", GITHUB_STEP_SUMMARY: join(dir, "summary") };
+    const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env });
+    return { status: run.status, said: run.stdout, errors: run.stderr, asked: readFileSync(join(dir, "asked"), "utf8").split("\n").filter(Boolean) };
+  };
+
+  describe.runIf(process.platform !== "win32").each(Object.keys(FILES) as (keyof typeof FILES)[])("%s", (file) => {
+    it.each<[string, Page]>([["v1.5.0", ["v1.5.0", true, false]], ["v1.5.0-beta.1", ["v1.5.0-beta.1", true, true]]])("the files of %s go to its one hidden page", (tag, page) => {
+      const { status, said, errors, asked } = attach(file, tag, [...OTHERS, page]);
+      expect(status, said + errors).toBe(0);
+      expect(asked).toEqual([QUESTION, `release upload ${tag} --clobber downloaded/${FILES[file]}`]);
+    });
+
+    it.each<[string, string, Page[], RegExp]>([
+      ["no page", "v1.5.0", [], /it has no page\. Make the hidden one as desktop\/RELEASE\.md says/],
+      ["a public page", "v1.5.0", [["v1.5.0", false, false]], /its page is already public.* Do not make a second page/],
+      ["a public pre-release", "v1.5.0-beta.1", [["v1.5.0-beta.1", false, true]], /its page is already public.* Do not make a second page/],
+      ["a public page and a hidden one", "v1.5.0", [["v1.5.0", true, false], ["v1.5.0", false, false]], /its page is already public.* Do not make a second page/],
+      ["a hidden page and a public one", "v1.5.0", [["v1.5.0", false, false], ["v1.5.0", true, false]], /its page is already public.* Do not make a second page/],
+      ["two hidden pages", "v1.5.0", [["v1.5.0", true, false], ["v1.5.0", true, false]], /it has more than one hidden page/],
+      ["two hidden pre-releases", "v1.5.0-beta.1", [["v1.5.0-beta.1", true, true], ["v1.5.0-beta.1", true, true]], /it has more than one hidden page/],
+      ["a beta's page that is no pre-release", "v1.5.0-beta.1", [["v1.5.0-beta.1", true, false]], /a beta's page has to be a pre-release/],
+    ])("%s: it stops, says so and changes nothing", (_, tag, pages, words) => {
+      const { status, said, asked } = attach(file, tag, [...OTHERS, ...pages]);
+      expect(status, said).toBe(1);
+      expect(asked).toEqual([QUESTION]);
+      const errors = said.split("\n").filter(Boolean);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(new RegExp(`^::error::${tag}: .* Nothing was changed\\.$`));
+      expect(errors[0]).toMatch(words);
+      // Only a tag without a page is ever told to make one.
+      expect(/Make the hidden/.test(said)).toBe(pages.length === 0);
+    });
+
+    it("an error of GitHub is shown as it is, and is never a reason to make a page", () => {
+      const { status, said, errors, asked } = attach(file, "v1.5.0", "gh: Resource not accessible by integration (HTTP 403)\n");
+      expect(status).toBe(1);
+      expect(asked).toEqual([QUESTION]);
+      expect(errors).toContain("gh: Resource not accessible by integration (HTTP 403)");
+      expect(said).toMatch(/^::error::v1\.5\.0: GitHub did not say which pages there are.* This is no reason to make a page.* Nothing was changed\.$/m);
+      expect(said).not.toMatch(/Make the hidden/);
+    });
+  });
+
+  it("no workflow has a command that makes, publishes, changes or deletes a page", () => {
+    for (const name of workflows) {
+      // Whole lines of comment are out, and a command written over several lines is one.
+      const commands = read(`workflows/${name}`).split("\n").filter((line) => !/^\s*#/.test(line)).join("\n").replace(/\\\n\s*/g, " ");
+      // `gh release new` is another name of `create`, so the few that may be there are named, not those that may not.
+      const asked = [...commands.matchAll(/\bgh\b[^\n|;&]*?\srelease\s+["']?([\w-]+)/g)].map((found) => found[1]);
+      const release = name === "desktop-mac.yml" || name === "desktop-windows.yml";
+      expect(asked.filter((word) => !["view", "list", "download"].includes(word)), name).toEqual(release ? ["upload"] : []);
+      for (const [call] of commands.matchAll(/\bgh\b[^\n|;&]*?\sapi\s[^\n]*/g)) {
+        const methods = [...call.matchAll(/\s(?:-X|--method)[\s=]*["']?(\w+)/g)].map((found) => found[1]);
+        // With a field or a body, `gh api` writes (POST) unless it is told to read.
+        if (/releases|\s(?:-f|-F|--field|--raw-field|--input)\b/.test(call)) expect(methods, `${name}: ${call}`).not.toEqual([]);
+        expect(methods.filter((method) => method !== "GET"), `${name}: ${call}`).toEqual([]);
+      }
+      expect(commands, name).not.toMatch(/make_latest|action-gh-release|release-action|(?:create|upload)-release|(?:create|update|delete)Release|tagName|releaseId|uploads\.github\.com|api\.github\.com[^\n]*releases/);
+    }
+  });
+
+  it("only the two jobs that attach the files may write to the repository, and they run nothing of it", () => {
+    for (const name of workflows) {
+      const workflow = read(`workflows/${name}`);
+      // Said at the top of every workflow: without it a job gets what the repository's settings give.
+      expect(workflow, name).toMatch(/^permissions:\n(?: {2}.*\n)*? {2}contents: read$/m);
+      const at = workflow.indexOf("\n  release:\n");
+      const release = name === "desktop-mac.yml" || name === "desktop-windows.yml" ? (workflow.slice(at + 1).match(/^ {2}release:\n(?: {4}.*\n|\n)*/)?.[0] ?? "") : "";
+      expect((at < 0 ? workflow : workflow.replace(release, "")), name).not.toMatch(/contents["']?:\s*["']?write|write-all/);
+      if (!release) continue;
+      expect(release.match(/^ {4}permissions:\n {6}contents: write\n(?! {6})/gm), name).toHaveLength(1);
+      expect(release, name).toContain("    if: startsWith(github.ref, 'refs/tags/v')\n");
+      expect([...release.matchAll(/uses: ([\w./-]+)@/g)].map((found) => found[1]), name).toEqual(["actions/download-artifact"]);
+      expect(release.match(/^ +run: /gm), name).toHaveLength(1);
+    }
+  });
+
+  describe("desktop/RELEASE.md", () => {
+    const doc = readFileSync(join(root, "desktop/RELEASE.md"), "utf8");
+    const part = (from: string, to: string) => doc.slice(doc.indexOf(`## ${from}`), doc.indexOf(`## ${to}`));
+    const page = part("The release page", "Releasing the Mac build");
+    /** The page's numbered steps; each error of the jobs above names the one it means. */
+    const step = (number: number) => page.slice(page.indexOf(`\n${number}. **`), number < 6 ? page.indexOf(`\n${number + 1}. **`) : undefined);
+    const PUBLIC = 'gh release edit "v$v" --draft=false --prerelease=false --latest --tag "v$v" --verify-tag';
+    const PUBLIC_BETA = 'gh release edit "v$v" --draft=false --prerelease --latest=false --tag "v$v" --verify-tag';
+    const SHORT = ["EchoLedger-Mac-AppleSilicon.dmg", "EchoLedger-Mac-Intel.dmg", "EchoLedger-Windows-Setup.exe", "EchoLedger-Android.apk"];
+
+    it.each([["Releasing the Mac build", "Release day"], ["Release day", "Privacy checklist"]])("%s: the hidden page first, then the tag", (from, to) => {
+      const steps = part(from, to);
+      const made = steps.indexOf("gh release create ");
+      expect(made).toBeGreaterThan(0);
+      expect(steps.indexOf("git tag ")).toBeGreaterThan(made);
+      expect(steps.indexOf("git push origin ")).toBeGreaterThan(made);
+    });
+
+    it("every command that makes a page makes a hidden one and asks nothing (one answer would be \"Publish release\")", () => {
+      const made = [...doc.matchAll(/gh release create [^`\n]*/g)].map(([command]) => command);
+      expect(made).toHaveLength(3);
+      for (const command of made) expect(command).toMatch(/^gh release create ("v\$v"|v1\.8\.1) --draft --latest=false --title "EchoLedger (\$v|1\.8\.1)" --notes ""$/);
+      expect(doc).not.toMatch(/gh release new/);
+      expect(step(1)).toContain("add `--prerelease` to that command");
+      expect(step(1)).toContain('`gh release edit "v$v" --prerelease`');
+    });
+
+    it("the page goes public only with its eight files, then the four links are looked at, and the way back is there", () => {
+      for (const file of ["EchoLedger_${v}_aarch64.dmg", "EchoLedger_${v}_x64.dmg", "EchoLedger_${v}_x64-setup.exe", ...SHORT, "SHA256SUMS.txt"]) expect(step(3), file).toContain(file);
+      expect(step(4)).toContain(`   ${PUBLIC}\n`);
+      for (const file of [...SHORT, "releases/latest/download/$file"]) expect(step(5), file).toContain(file);
+      expect(step(6)).toContain('   gh release edit "v$old" --latest\n   gh release edit "v$v" --draft\n');
+      // The jobs bring back only their own three; the other five would stay the old ones, under names that are all there.
+      expect(step(6)).toContain('`gh release upload "v$v" <files> --clobber`');
+    });
+
+    it("a page is made public in one place only, a beta's as a pre-release and never as the latest", () => {
+      expect(step(4)).toContain(`\`${PUBLIC_BETA}\``);
+      expect([...doc.matchAll(/gh release edit [^`\n]*--draft=false[^`\n]*/g)].map(([command]) => command)).toEqual([PUBLIC, PUBLIC_BETA]);
+    });
+
+    it("the list of what is missing names exactly the files that are not there", () => {
+      const script = step(3).slice(step(3).indexOf("```bash\n") + 8, step(3).lastIndexOf("```"));
+      const dir = scratch("missing-");
+      const run = (there: string[]) => {
+        writeFileSync(join(dir, "gh"), `#!/bin/sh\nprintf '%s\\n' ${there.map((name) => `'${name}'`).join(" ")}\n`);
+        chmodSync(join(dir, "gh"), 0o755);
+        return spawnSync("bash", ["-c", script], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, v: "1.9.0" } }).stdout.split("\n").filter(Boolean);
+      };
+      const all = ["EchoLedger_1.9.0_aarch64.dmg", "EchoLedger_1.9.0_x64.dmg", "EchoLedger_1.9.0_x64-setup.exe", ...SHORT, "SHA256SUMS.txt"];
+      expect(run(all)).toEqual([]);
+      expect(run(["EchoLedger_1.8.0_x64.dmg", ...all.slice(2, 7), "SHA256SUMS.txt.old"])).toEqual([all[0], all[1], all[7]].map((name) => `MISSING: ${name}`));
+      expect(run([])).toEqual(all.map((name) => `MISSING: ${name}`));
+    });
   });
 });

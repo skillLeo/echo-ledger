@@ -6,8 +6,8 @@
 //! 2. **The room** at the company ([`crate::hearing::room`]): the live answers and the work of the server run in the same
 //!    account, and they come first.
 //! 3. **The money**: that of the kind in this call, and that of the call ([`crate::hearing::money`]), of which each kind leaves a
-//!    part for what matters more ([`Kind::leaves`]). The highest price the question can have is set aside; what it did not cost
-//!    comes back with the answer.
+//!    part for what matters more ([`Kind::leaves`]). In our own trial the first look has money of its own ([`Row::keeps_cents`]).
+//!    The highest price the question can have is set aside; what it did not cost comes back with the answer.
 //!
 //! When one of them says no, nothing leaves, it is no fault of the company, and the line is checked without a model: the rules
 //! of `madad-checks` cost nothing and never ask here. Our user hears once that nobody can write a suggestion any more
@@ -168,12 +168,26 @@ pub struct Row {
     /// For one call. A question that was sent counts, also without an answer.
     pub most_asks: u32,
     pub most_cents: u64,
+    /// Only for the first look, and only on a server for our own trial: its `most_cents` are money of its own beside that of the
+    /// call, and so many cents of the call are for everything else. Missing means one purse for all ([`Kind::leaves`]).
+    #[serde(default)]
+    pub keeps_cents: Option<u64>,
     /// Asks a model that has one for its fast way: sooner, for twice the price. Missing means no.
     #[serde(default)]
     pub fast: bool,
     /// Another question than ours, for the model that translates every line. Missing means ours.
     #[serde(default)]
     pub question: Option<serde_json::Value>,
+    /// Who translates every line of one direction ("ar-en") in the place of `models`. An empty list: nobody. Missing means `models` for all.
+    #[serde(default)]
+    pub by_direction: BTreeMap<String, Vec<String>>,
+}
+
+impl Row {
+    /// What this kind has to leave for everything else, in millionths of a US dollar, when it has money of its own.
+    fn keeps(&self, kind: Kind) -> Option<u64> {
+        self.keeps_cents.filter(|_| kind == Kind::FirstLook).map(|cents| cents.saturating_mul(CENT))
+    }
 }
 
 /// By the name of the kind. One that is not there is off.
@@ -201,11 +215,24 @@ struct Used {
     aside: u64,
     /// The last question found no money for this price, although everything that is set aside would come back.
     short_of: Option<u64>,
+    /// A look with money of its own ([`Row::keeps_cents`]) found none when nearly all of it was spent: it is over for this call. The next
+    /// ticket may bring back a few cents that the server had booked just before the last one, and they do not begin it again. Kept
+    /// is its limit in cents, for only another one does.
+    over_with: Option<u64>,
 }
 
 impl Used {
     fn fits(&self, row: &Row, price: u64) -> bool {
         self.asks < row.most_asks && self.micros.saturating_add(price) <= row.most_cents.saturating_mul(CENT)
+    }
+
+    /// Nearly all of the money of its own is spent: nine tenths.
+    fn has_spent_its_own(&self, row: &Row) -> bool {
+        self.micros.saturating_sub(self.aside).saturating_mul(10) >= row.most_cents.saturating_mul(CENT).saturating_mul(9)
+    }
+
+    fn is_over(&self, row: &Row) -> bool {
+        self.over_with == Some(row.most_cents)
     }
 
     /// The same when every answer had come and cost nothing.
@@ -265,7 +292,16 @@ impl Door {
     /// Whether a question for this price could still leave, when everything that is set aside comes back.
     fn could_pay(&self, kind: Kind, row: &Row, price: u64) -> bool {
         let used = self.kinds.all().of.get(&kind).copied().unwrap_or_default();
-        used.could_fit(row, price) && self.money.could_pay_and_keep(price, kind.leaves())
+        self.fits_at_last(kind, row, price, &used)
+    }
+
+    fn fits_at_last(&self, kind: Kind, row: &Row, price: u64, used: &Used) -> bool {
+        used.could_fit(row, price)
+            && !(row.keeps(kind).is_some() && used.is_over(row))
+            && match row.keeps(kind) {
+                Some(keeps) => self.money.could_pay_of_its_own(price, used.micros.saturating_sub(used.aside), keeps),
+                None => self.money.could_pay_and_keep(price, kind.leaves()),
+            }
     }
 
     /// How long this model may take for this kind of question. `None`: it is not asked at all.
@@ -319,8 +355,23 @@ impl Door {
         let mut all = self.kinds.all();
         let used = all.of.entry(kind).or_default();
         let counts_in = CountsIn { language, engine: model, job: kind.job() };
-        let Some(held) = used.fits(&row, price).then(|| self.money.hold_and_keep(counts_in, price, kind.leaves())).flatten() else {
-            used.short_of = (!used.could_fit(&row, price) || !self.money.could_pay_and_keep(price, kind.leaves())).then_some(price);
+        let keeps = row.keeps(kind);
+        if kind == Kind::FirstLook {
+            self.money.keeps(keeps);
+        }
+        // Its own money is over once and not by turns: a cheaper question does not begin it again, as long as the one that found no
+        // money would find none now.
+        if keeps.is_some() && used.short_of.is_some_and(|price| !self.fits_at_last(kind, &row, price, used)) {
+            pass.unused();
+            return Err(WhyNot::NoMoney);
+        }
+        let hold = || match keeps {
+            Some(keeps) => self.money.hold_of_its_own(counts_in, price, used.micros, keeps),
+            None => self.money.hold_and_keep(counts_in, price, kind.leaves()),
+        };
+        let Some(held) = used.fits(&row, price).then(hold).flatten() else {
+            used.short_of = (!self.fits_at_last(kind, &row, price, used)).then_some(price);
+            used.over_with = (keeps.is_some() && used.short_of.is_some() && used.has_spent_its_own(&row)).then_some(row.most_cents);
             pass.unused();
             return Err(WhyNot::NoMoney);
         };
@@ -693,7 +744,7 @@ mod tests {
 
     /// Every kind is on, each with more than the call has. The door, and the call's money.
     fn all_on(cents: u64) -> (Door, Money) {
-        let row = |kind: Kind| (kind.name().to_owned(), Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 5_000, most_cents: 1_000, fast: false, question: None });
+        let row = |kind: Kind| (kind.name().to_owned(), Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 5_000, most_cents: 1_000, keeps_cents: None, fast: false, question: None, by_direction: BTreeMap::new() });
         let asks = Asks::from(ALL_KINDS.map(row));
         let (rooms, money) = (Arc::<Rooms>::default(), Money::of(cents));
         rooms.told(COMPANY, Share::default());
@@ -766,6 +817,62 @@ mod tests {
         door.open(Kind::FirstLook, MODEL, "en", CENT).expect("the checks go on").settle(CENT, None);
     }
 
+    /// The questions of one call do not all cost the same. When one of them finds no money any more, the look is over: a cheaper one
+    /// behind it would tell the app "on" again, and the next one "off".
+    #[test]
+    fn a_look_with_money_of_its_own_ends_once_and_a_cheaper_question_does_not_begin_it_again() {
+        let row = |cents: u64| json!({"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 99, "most_cents": cents, "keeps_cents": 10}});
+        let World { asks, money, door, .. } = world(1_000, 99, 6);
+        asks.set(serde_json::from_value(row(6)).expect("a row"));
+        let first = open(&door, 4 * CENT).expect("4 of 6 cents");
+        // Most of the first one can come back, so this is no end.
+        assert_eq!((open(&door, 3 * CENT).err(), door.closed(Kind::FirstLook, MODEL)), (Some(WhyNot::NoMoney), None));
+        open(&door, CENT).expect("a cheaper one may").settle(CENT, None);
+        first.settle(4 * CENT, None);
+        assert_eq!((open(&door, 2 * CENT).err(), door.closed(Kind::FirstLook, MODEL)), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)));
+        assert_eq!(open(&door, CENT / 2).err(), Some(WhyNot::NoMoney), "the app has heard that it is over");
+        assert_eq!((door.closed(Kind::FirstLook, MODEL), money.used()), (Some(WhyNot::NoMoney), 5 * CENT));
+        // The server gives it more: it goes on.
+        asks.set(serde_json::from_value(row(8)).expect("a row"));
+        assert_eq!(door.closed(Kind::FirstLook, MODEL), None);
+        open(&door, 2 * CENT).expect("5 of 8 are gone").settle(CENT, None);
+    }
+
+    /// Every ten minutes a new ticket comes. What the server has booked just before it counts as not booked, so for one ticket the look
+    /// has a few cents less, and with the next one it has them again.
+    #[test]
+    fn a_look_that_has_spent_its_own_money_does_not_begin_again_with_a_new_ticket() {
+        let row = |cents: u64| serde_json::from_value(json!({"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 999, "most_cents": cents, "keeps_cents": 1_000}})).expect("a row");
+        let spends = |door: &Door, cents: u64| (0..cents / 5).for_each(|_| open(door, 5 * CENT).expect("it has money").settle(5 * CENT, None));
+        let state = |door: &Door| door.closed(Kind::FirstLook, MODEL);
+        let World { asks, money, door, .. } = world(1_600, 999, 600);
+        asks.set(row(600));
+        spends(&door, 595);
+        money.ticket(Some(1_590), 600);
+        assert_eq!((open(&door, 2 * CENT).err(), state(&door)), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)), "595 of 590 are gone");
+        for (cents, at) in [(1_600, 1_200), (1_591, 1_800), (1_600, 2_400)] {
+            money.ticket(Some(cents), at);
+            assert_eq!((state(&door), open(&door, CENT).err()), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)), "it is over, once: {cents}");
+        }
+        assert_eq!(money.used(), 595 * CENT);
+        assert!(money.could_pay(1_000 * CENT), "everything else has all of its own");
+        // Another limit from the server is news.
+        asks.set(row(700));
+        money.ticket(Some(1_700), 3_000);
+        assert_eq!(state(&door), None);
+        open(&door, 2 * CENT).expect("105 more").settle(CENT, None);
+
+        // A ticket with very little, while most of its money is not spent, is no end: with the next one it goes on.
+        let World { asks, money, door, .. } = world(1_600, 999, 600);
+        asks.set(row(600));
+        spends(&door, 100);
+        money.ticket(Some(1_050), 600);
+        assert_eq!((open(&door, 2 * CENT).err(), state(&door)), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)));
+        money.ticket(Some(1_600), 1_200);
+        assert_eq!(state(&door), None);
+        open(&door, 2 * CENT).expect("500 are left").settle(CENT, None);
+    }
+
     #[test]
     fn a_kind_or_a_model_that_is_not_named_is_off_from_the_next_question_on() {
         let World { asks, money, door, .. } = world(50, 9, 9);
@@ -783,7 +890,7 @@ mod tests {
     #[test]
     fn nothing_leaves_before_the_server_has_named_the_room_at_the_company() {
         let rooms = Arc::new(Rooms::default());
-        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, fast: false, question: None };
+        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, keeps_cents: None, fast: false, question: None, by_direction: BTreeMap::new() };
         let asks = Arc::new(Shared::new(Asks::from([(Kind::FirstLook.name().to_owned(), row)])));
         let door = Door::new(asks, Arc::clone(&rooms), &prices(), Money::of(50), Kinds::default());
         let asked = || door.open(Kind::FirstLook, MODEL, "en", 1_000).map(Paid::unused);

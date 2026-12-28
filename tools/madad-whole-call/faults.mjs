@@ -23,6 +23,8 @@
 //   stands    what stands under a line at the end then; without it what the live engine wrote
 //   ends_so   how its answers end: one word of the app's counts (services/madad-record, `EveryLine`) for each line
 //   stood_in  the lines for which it is the text of the second model
+//   customer  the person is not on the list of our trial, as every customer: a kind of check that is off by its number has no card
+//   reads     every finished text that a line has, one after the other, when the first of two models is late; without it there is one
 //   alone     it is played when all others are over: it would disturb them
 //   by_hand   "all" leaves it out, because it is too long for every day: it is played only when somebody names it
 //
@@ -61,12 +63,31 @@ const TWO_MODELS = (first = ({ translated }) => translated) => ({
   of: 'wrong-price', by: `${EVERY_LINE_MODEL},claude-sonnet-5-6`, every_line: (line, model) => (model === EVERY_LINE_MODEL ? first(line) : line.by_openai), stands: ({ by_openai }) => by_openai, ends_so: () => 'taken',
 });
 
+/**
+ * The first of two models answers so late that the second one stands in for it. `reads` says what is finished in a line, one after the
+ * other. The first one has words of its own, `by_first`: neither the live engine nor the second model writes them.
+ */
+const FIRST_IS_LATE = (ms, reads, first = ({ by_first }) => by_first) => ({
+  ...TWO_MODELS(first),
+  happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms })]],
+  reads,
+  stands: (line) => reads(line).at(-1),
+  stood_in: () => true,
+});
+const TAKEN_BACK = ({ by_openai, by_first }) => [by_openai, by_first];
+const STAYS = ({ by_openai }) => [by_openai];
+
 /** From the line `ears_away_from` on no company hears a line of the call again. */
 export const earsAway = ({ ears, ears_away_from, lines, pause_ms }) => (ears_away_from
   ? [[lines[ears_away_from - 1].start_ms - pause_ms / 2, ({ companies }) => ears.forEach((engine) => companies.fail(engine, 'down'))]] : []);
 
 export const FAULTS = {
   none: { says: 'nothing goes wrong' },
+  'a-customer': {
+    of: 'wrong-price',
+    says: 'nothing goes wrong, and the person is a customer: the kind of check that would warn them finds too few problems, so there is no card',
+    customer: true,
+  },
   'every-line': {
     ...EVERY_LINE_TOO,
     says: 'nothing goes wrong, and a model of OpenAI translates every line',
@@ -113,10 +134,18 @@ export const FAULTS = {
     by: `claude-sonnet-5-6,${EVERY_LINE_MODEL}`,
   },
   'every-line-two-late': {
-    ...TWO_MODELS(),
-    says: 'the first of two models answers after 4 s: at the end of the time the text of the second one stands, and stays',
-    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms: 4_000 })]],
-    stood_in: () => true,
+    ...FIRST_IS_LATE(4_000, TAKEN_BACK),
+    says: 'the first of two models answers after 4 s: at the end of the time the text of the second one stands, and then the first one takes its line back, once',
+  },
+  'every-line-two-late-wrong': {
+    // A text that our check calls right never gives way to one that it does not like (services/madad-record, `late_answer`).
+    ...FIRST_IS_LATE(4_000, (line) => (HAS_NUMBER.test(line.by_openai) ? STAYS : TAKEN_BACK)(line), ({ by_first }) => by_first.replace(/\d+/, '9000')),
+    says: 'the first of two models answers after 4 s and writes another price: the right one of the second model stays, without a mark',
+  },
+  'every-line-two-too-late': {
+    // The relay waits 5 s for an answer (services/assist-relay, `LATE`).
+    ...FIRST_IS_LATE(7_000, STAYS),
+    says: 'the first of two models would answer after 7 s, and nobody waits so long: the text of the second one stays',
   },
   'every-line-two-down': {
     ...TWO_MODELS(),

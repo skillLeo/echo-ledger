@@ -421,6 +421,7 @@ impl Keeper {
             vars: None,
             proof: None,
             private: false,
+            trial: false,
             file_id: None,
             why: Some(Why { line_id: entry.line.id.clone(), fact_id: Some(fact_id.to_string()) }),
             since_ms: None,

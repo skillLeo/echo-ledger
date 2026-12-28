@@ -68,7 +68,7 @@ jobs:
             tools/madad-pretend-engines
           persist-credentials: false
       - name: The rules that decide a run
-        run: node --test desktop/scripts/madad-real-window/verdict.test.mjs desktop/scripts/madad-window/*.test.mjs
+        run: node --test desktop/scripts/madad-real-window/verdict.test.mjs desktop/scripts/madad-real-window/memory-mac.test.mjs desktop/scripts/madad-window/*.test.mjs
       - name: Which tests
         id: which
         env:

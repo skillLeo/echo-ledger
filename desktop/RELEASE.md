@@ -15,7 +15,7 @@ or permission prompt, and a running EchoLedger is left alone). Both workflows ru
 `scripts/smoke-mac.sh` and `scripts/smoke-windows.ps1`, on every runner GitHub offers: on a Mac from the opened .dmg, on
 Windows after the NSIS installer installed it silently (it is uninstalled again after). A crash, a hang or a new crash
 report fails the job. On a `v*` tag "Desktop (macOS)" attaches both DMGs, and "Desktop (Windows)" its installer, to the
-tag's GitHub Release.
+tag's hidden GitHub Release page, which a person makes before the tag ("The release page" below).
 
 ## Windows on Arm
 Every Windows PC runs the x64 installer (Arm PCs under Windows' emulation), and only it is released. On main, v1.1
@@ -73,14 +73,68 @@ What an installed app needs to update itself (v1.6, P3.2):
   --signature=<installer>.sig`. The Mac is released from CI's self-signed build (below).
 - Losing the private key means no more updates for installed apps (they only trust that key): keep the offline backup.
 
+## The release page: hidden first, public last
+Everybody downloads through four short links that never change,
+`https://github.com/skillLeo/echo-ledger/releases/latest/download/<file>`, and they lead to the page that is public and
+"latest". So a person makes the page and a person publishes it, never a build. The jobs "Attach ..." of "Desktop (macOS)"
+and "Desktop (Windows)" put their files on the tag's one hidden page (a draft). They stop, say why and change nothing when
+the tag has no page, when its page is public already, when it has more than one, and when a beta's page is not a
+pre-release. When GitHub gives no answer they stop too: that is no reason to make a page, run the job again.
+
+1. **Before the tag, make the hidden page.** `--notes ""` has to be there: without it `gh` asks questions, and one of the
+   answers is "Publish release".
+   ```bash
+   export GH_REPO=skillLeo/echo-ledger v=1.9.0
+   gh release create "v$v" --draft --latest=false --title "EchoLedger $v" --notes ""
+   ```
+   A beta (`v=1.9.0-beta.1`) is a pre-release from the start and never "latest": add `--prerelease` to that command. A
+   hidden page that was made without it gets it with `gh release edit "v$v" --prerelease`.
+2. **Then the tag.** Its builds attach the first three files below. A job that stopped is started again ("Re-run failed
+   jobs") once the page is right.
+3. **Add the other five by hand** with `gh release upload "v$v" <files>`: the same three under the names of the short
+   links, the signed APK and the checksums. This names each one that is not on the page:
+   ```bash
+   have=$(gh release view "v$v" --json assets --jq '.assets[].name')
+   for file in "EchoLedger_${v}_aarch64.dmg" "EchoLedger_${v}_x64.dmg" "EchoLedger_${v}_x64-setup.exe" \
+     EchoLedger-Mac-AppleSilicon.dmg EchoLedger-Mac-Intel.dmg EchoLedger-Windows-Setup.exe EchoLedger-Android.apk SHA256SUMS.txt; do
+     printf '%s\n' "$have" | grep -qxF "$file" || echo "MISSING: $file"
+   done
+   ```
+4. **Make it public** only when nothing is missing and every file was tried. `--verify-tag` looks only together with
+   `--tag`, and without a tag on GitHub publishing would make one from the main branch:
+   ```bash
+   gh release edit "v$v" --draft=false --prerelease=false --latest --tag "v$v" --verify-tag
+   ```
+   A beta instead: `gh release edit "v$v" --draft=false --prerelease --latest=false --tag "v$v" --verify-tag`.
+5. **Right after it, look at the four links:**
+   ```bash
+   for file in EchoLedger-Mac-AppleSilicon.dmg EchoLedger-Mac-Intel.dmg EchoLedger-Windows-Setup.exe EchoLedger-Android.apk; do
+     link="https://github.com/$GH_REPO/releases/latest/download/$file"
+     echo "$(curl -sIL -o /dev/null -w '%{http_code}' "$link") $(curl -sI -o /dev/null -w '%{redirect_url}' "$link")"
+   done
+   ```
+   Each line has to begin with `200` and name `/download/v$v/` (after a beta: still the last final version). GitHub keeps
+   each answer for one or two minutes, so look a second time after that.
+6. **The way back,** as soon as a link does not answer `200`, with `old` standing for the version before, whose page stays
+   public for this:
+   ```bash
+   gh release edit "v$old" --latest
+   gh release edit "v$v" --draft
+   ```
+   The first line brings the four links back, the second hides the new page. Look at the links again (step 5). The page is
+   hidden now, so the files can be repaired and the jobs can attach again. They replace only their own three, and step 3
+   compares names, not contents: put the other five there again as well, `gh release upload "v$v" <files> --clobber`.
+
 ## Releasing the Mac build (since v1.8.1)
 Decided for v1.8.1 (docs/SIGNING.md): CI builds the self-signed `.dmg` and `EchoLedger.app.tar.gz`, the release shell
 signs that `.app.tar.gz` with `tauri signer sign` (keeping the version binding; the updater key never goes to GitHub),
 and before `echoledger:publish-release` it checks that `codesign -d -r-` on the packaged app pins the self-signed
 certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is never released.
 
-1. Tag the release on main or v1.1 (`git tag v1.8.1 && git push origin v1.8.1`) and wait for "Desktop (macOS)" to pass
-   on both chips. Its "Check the signature" step must say "Signed with the self-signed identity".
+1. Make the hidden page first, `gh release create v1.8.1 --draft --latest=false --title "EchoLedger 1.8.1" --notes ""`
+   ("The release page" above). Then tag the release on main or v1.1 (`git tag v1.8.1 && git push origin v1.8.1`) and wait
+   for "Desktop (macOS)" to pass on both chips. Its "Check the signature" step must say "Signed with the self-signed
+   identity".
 2. In the release shell, download both chips' artifacts of that run, one folder each. Only this repository's own green
    run of the tag at the tag's commit counts (the tag's push, or a run started by hand on the tag), never a pull
    request's and never another branch's at the same commit:
@@ -137,14 +191,15 @@ the Store updates it (`updates::runs`, and the "updater off" row of `src-tauri/s
 real MSIX install).
 
 The order, with `v=1.9.0` standing for the release's version:
-1. **The version, then the tag.** The release commit carries `$v` everywhere: `node tools/release-version.mjs "$v" <phone
-   version code>` sets it in the seven files that hold it (desktop/package.json and its lock, Cargo.toml and its lock,
-   tauri.conf.json, the test that holds it, and the phone's versionName and versionCode), and refuses a version that
-   is not above the newest `v*` tag or a phone code that is not above every installed build (installed apps would never
-   update to it). Run the desktop tests, commit, then `git tag "v$v" && git push origin "v$v"` on main or v1.1.
-   "Desktop (macOS)" and "Desktop (Windows)" build it and attach the `.dmg` files and the Windows installer to the
-   tag's GitHub Release, which they create. The GitHub Release is public before any app is offered the update: that is
-   expected. Only the server publish (step 5) starts updates.
+1. **The version, the hidden page, then the tag.** The release commit carries `$v` everywhere:
+   `node tools/release-version.mjs "$v" <phone version code>` sets it in the seven files that hold it
+   (desktop/package.json and its lock, Cargo.toml and its lock, tauri.conf.json, the test that holds it, and the phone's
+   versionName and versionCode), and refuses a version that is not above the newest `v*` tag or a phone code that is not
+   above every installed build (installed apps would never update to it). Run the desktop tests and commit. Make the
+   hidden page, `gh release create "v$v" --draft --latest=false --title "EchoLedger $v" --notes ""` ("The release page"
+   above, also for a beta), and only then `git tag "v$v" && git push origin "v$v"` on main or v1.1. "Desktop (macOS)" and
+   "Desktop (Windows)" build it and attach the `.dmg` files and the Windows installer to that page. It stays hidden until
+   step 5.
 2. **Sign the Mac packages** in the release shell, one folder per chip ("Releasing the Mac build" above, steps 2 and 3:
    `scripts/release-mac.sh`).
 3. **Sign the Windows installer that is on the GitHub Release.** CI has no updater key, so its installer has no `.sig`.
@@ -178,8 +233,9 @@ The order, with `v=1.9.0` standing for the release's version:
    in `src-tauri/tauri.conf.json` (key id `FBF4156A0A9B5B35`), the signature is of that very file with its trusted
    comment intact, and it names `version:$v` (`requireSignedVersion`). A refused signature would be refused by every
    app, so nothing goes to the server until each line says `ok`.
-5. **Publish on the server.** Copy the files there, then publish the three desktop builds one after the other (Android
-   as in mobile/RELEASE.md):
+5. **Make the page public, then publish on the server.** The page goes first ("The release page" above, steps 3 to 5:
+   the files, public, the four links). It offers no app an update, only the server does. Then copy the files there and
+   publish the three desktop builds one after the other (Android as in mobile/RELEASE.md):
    ```bash
    php artisan echoledger:publish-release "EchoLedger_${v}_x64-setup.exe" --platform=windows --app-version="$v" \
      --signature="EchoLedger_${v}_x64-setup.exe.sig"
@@ -200,7 +256,7 @@ The order, with `v=1.9.0` standing for the release's version:
    done
    ```
 7. **On a test device with the previous version:** Settings → About → Check for updates, Restart, and the new version
-   starts. Then remove older GitHub Releases.
+   starts. Then remove older GitHub Releases, but keep the one before this version: it is the way back.
 
 To see the whole update work without real keys, run "Desktop (update dry run)"
 (`.github/workflows/desktop-update-dryrun.yml`, `scripts/update-dryrun.sh`) on a GitHub macOS runner. It builds N

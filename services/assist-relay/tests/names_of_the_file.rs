@@ -35,16 +35,19 @@ const A_MOMENT: u64 = 1_500;
 /// A server that takes so long is slower than a line: that one takes two and a half seconds.
 const SLOW: u64 = 6_000;
 
-/// The files of the server, by their id: their names, and how long the server takes for them.
+/// The files of the server, by their id: their version, which grows with everything that is saved, and their names; and how long the
+/// server takes for them.
 #[derive(Default)]
 struct Files {
-    names: Mutex<std::collections::HashMap<String, Value>>,
+    names: Mutex<std::collections::HashMap<String, (u64, Value)>>,
     takes_ms: AtomicU64,
 }
 
 impl Files {
     fn has(&self, file_id: &str, names: Value) {
-        self.names.lock().unwrap().insert(file_id.into(), names);
+        let mut files = self.names.lock().unwrap();
+        let version = files.get(file_id).map_or(1, |(version, _)| version + 1);
+        files.insert(file_id.into(), (version, names));
     }
 }
 
@@ -53,10 +56,11 @@ async fn pack(Of(files): Of<Arc<Files>>, body: String) -> Response {
     let file_id = asked["file_id"].as_str().expect("a file");
     let names = files.names.lock().unwrap().get(file_id).cloned();
     sleep(Duration::from_millis(files.takes_ms.load(Ordering::SeqCst))).await;
-    let Some(names) = names else {
+    let Some((version, names)) = names else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    json!({"pack": "1.2", "version": 1, "workspace_id": "ws-1", "user_id": "user-1", "file_id": file_id, "kind": "client",
+    let user_id = if asked["call"] == "c-92" { "user-2" } else { "user-1" };
+    json!({"pack": "1.2", "version": version, "workspace_id": "ws-1", "user_id": user_id, "file_id": file_id, "kind": "client",
            "money": {}, "topics": [], "names": names, "private": {"rules": []}})
     .to_string()
     .into_response()
@@ -152,6 +156,81 @@ async fn a_corrected_name_is_known_to_the_second_ear_in_the_next_call_and_a_wron
     // Both ears write it right: nothing is red.
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Zentrix"]);
     assert!(!marks(&app).iter().any(|state| matches!(*state, "ask" | "checking")), "{:?}", marks(&app));
+}
+
+/// "Add this name" in the middle of a call: the server has it in the file, and the app asks for a new ticket, which says that the
+/// relay's pack is older than that. The choice of the person is still the same one (`file_v`).
+async fn adds(app: &mut App, files: &Files, n: u64, file_id: &str, names: Value) {
+    files.has(file_id, names);
+    app.renew(&CallClaims { pack_v: Some(2), file_v: Some(1), ..with_file(n, file_id) }).await;
+    app.pass(SOON).await;
+}
+
+/// What the app has of a line now: its words, its facts and how sure it is. Its number (`rev`) also grows when the wait for a
+/// translation ends, which this server never sends.
+fn words(app: &App, id: &str) -> Value {
+    let lines = app.seen.iter().filter_map(|(_, message)| message.pointer("/data/line"));
+    let line = lines.rev().find(|line| line["id"] == id).expect("the line");
+    json!([line["heard"], line["shown"], line["facts"], line["state"], line["ears"]])
+}
+
+#[tokio::test]
+async fn a_name_that_our_user_adds_in_the_call_is_known_from_the_next_line_on() {
+    let (relay, files) = world().await;
+    files.has("p_1", json!([]));
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
+    app.pass(SOON).await;
+    told(&mut app);
+    // On no list it is a word like any other: no engine listens for it, and nothing in the line says that it is a name.
+    assert_eq!(hears(&relay, &mut app, SAID, SAID).await, Vec::<String>::new());
+    assert_eq!(marks(&app), Vec::<&str>::new());
+    let id = app.now_shown()["id"].as_str().expect("an id").to_owned();
+    let before = words(&app, &id);
+
+    adds(&mut app, &files, 2, "p_1", zentrix()).await;
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
+    assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Zentrix"]);
+    assert_eq!(marks(&app), ["clear"], "the known name looks like a checked fact");
+    assert_eq!(words(&app, &id), before, "the line from before stays as it was heard");
+}
+
+#[tokio::test]
+async fn a_name_that_was_heard_wrong_and_is_added_right_is_never_wrong_again_without_a_mark() {
+    let (relay, files) = world().await;
+    files.has("p_1", json!([]));
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
+    app.pass(SOON).await;
+    // Both ears hear it wrong, and nobody can know: this is what "Add this name" is for.
+    assert_eq!(hears(&relay, &mut app, HEARD, HEARD).await, Vec::<String>::new());
+    assert_eq!(marks(&app), Vec::<&str>::new());
+    let id = app.now_shown()["id"].as_str().expect("an id").to_owned();
+    let before = words(&app, &id);
+
+    adds(&mut app, &files, 2, "p_1", zentrix()).await;
+    assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, ["Zentrix"]);
+    assert_eq!(marks(&app), ["ask"], "the first ear still hears it wrong: both readings and one question");
+    assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Zentrix"]);
+    assert_eq!(marks(&app), ["clear"]);
+    assert_eq!(words(&app, &id), before, "no list corrects a line backwards");
+}
+
+#[tokio::test]
+async fn a_name_that_one_person_adds_reaches_nobody_else_on_the_same_server() {
+    let (relay, files) = world().await;
+    files.has("p_1", json!([]));
+    files.has("p_2", json!([]));
+    let mut mine = App::with(&relay, CALL, with_file(1, "p_1")).await;
+    let other = CallClaims { sub: "user-2".into(), ..claims(RIGHTS, "c-92", "user-2") };
+    let of_two = CallClaims { n: 1, file_id: Some("p_2".into()), file_v: Some(1), ..other };
+    let mut theirs = App::with(&relay, "c-92", of_two).await;
+    theirs.pass(SOON).await;
+    // The other person says the word before it is added, and after it.
+    assert_eq!(hears(&relay, &mut theirs, SAID, SAID).await, Vec::<String>::new());
+    adds(&mut mine, &files, 2, "p_1", zentrix()).await;
+    assert_eq!(told(&mut mine).last(), Some(&of("p_1", "Zentrix")));
+    assert!(told(&mut theirs).iter().all(|(_, names)| names.is_empty()));
+    assert_eq!(hears(&relay, &mut theirs, SAID, SAID).await, Vec::<String>::new());
+    assert_eq!(marks(&theirs), Vec::<&str>::new());
 }
 
 #[tokio::test]

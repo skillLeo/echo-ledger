@@ -12,6 +12,9 @@ namespace App\Services\Madad;
  * A named model is asked only while its row in Engines is open like any other: our page names the company, its key is there, an
  * admin switched it on. When it is late or down, the translation of the engine that hears stays. The setting may name a second model
  * behind a comma: both get each line at the same moment, and the second one stands in where the first is late, down or not right.
+ *
+ * A direction may have its own, behind a semicolon: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6`. Every other one has the models
+ * without a direction, and where none is named, or only `soniox`, the engine that hears translates.
  */
 final class EveryLine
 {
@@ -24,13 +27,60 @@ final class EveryLine
     /** One for every line, and one that stands in for it. */
     private const MOST_MODELS = 2;
 
-    /** @return list<string> the models that the setting names, the first one first */
+    /** The languages of a call. */
+    private const LANGUAGES = ['en', 'ar', 'ur'];
+
+    /** @return list<string> all the models that the setting names, those for every line first */
     public static function models(): array
     {
-        $named = config('madad.MX-59.translates');
-        $names = array_map(trim(...), is_string($named) ? explode(',', $named) : []);
+        $named = self::named();
 
-        return array_slice(array_values(array_unique(array_diff($names, ['', self::EAR]))), 0, self::MOST_MODELS);
+        return array_values(array_unique(array_merge($named['models'], ...array_values($named['by_direction']))));
+    }
+
+    /**
+     * Who gets a line, the first one first: `models` for every direction that `by_direction` does not have. A setting with a direction that
+     * is none, or that stands there twice, names nobody: nobody shall believe that another one translates than does.
+     *
+     * @return array{models: list<string>, by_direction: array<string, list<string>>}
+     */
+    public static function named(): array
+    {
+        $nobody = ['models' => [], 'by_direction' => []];
+        $setting = config('madad.MX-59.translates');
+        $named = $nobody;
+        $is_said = false;
+        foreach (is_string($setting) ? explode(';', $setting) : [] as $part) {
+            if (trim($part) === '') {
+                continue;
+            }
+            $sides = explode('=', $part);
+            $models = self::list(end($sides));
+            if (count($sides) === 1 && ! $is_said) {
+                [$named['models'], $is_said] = [$models, true];
+
+                continue;
+            }
+            $directions = preg_split('/\s+/', $sides[0], -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if (count($sides) !== 2 || $directions === []) {
+                return $nobody;
+            }
+            foreach ($directions as $direction) {
+                [$from, $to] = [...explode('-', $direction, 2), ''];
+                if ($from === $to || array_diff([$from, $to], self::LANGUAGES) !== [] || isset($named['by_direction'][$direction])) {
+                    return $nobody;
+                }
+                $named['by_direction'][$direction] = $models;
+            }
+        }
+
+        return $named;
+    }
+
+    /** @return list<string> */
+    private static function list(string $names): array
+    {
+        return array_slice(array_values(array_unique(array_diff(array_map(trim(...), explode(',', $names)), ['', self::EAR]))), 0, self::MOST_MODELS);
     }
 
     /**
@@ -54,11 +104,12 @@ final class EveryLine
 
     /**
      * What the model is told, when a file is named for it (MADAD_TRANSLATES_QUESTION): the same shape as the question that the relay has
-     * itself (services/madad-translate/data/every_line_question.json and every_line_question_long.json). It is for the first model.
+     * itself (services/madad-translate/data/every_line_question.json and every_line_question_long.json). It is for the first model of
+     * those for every line, in each direction where that one is asked.
      * null: no file is named, so the relay's own one is asked. false: the file is none, and then no model is asked: nobody shall believe
      * that he tries another question than he does.
      *
-     * @return array{text: string, into: array<string, string>, text_into_english?: string, to_whom?: bool, last?: string, examples?: array{about: string, rows: list<array<string, string>>}}|false|null
+     * @return array{text: string, into: array<string, string>, rules?: array<string, string>, text_into_english?: string, to_whom?: bool, when_known?: string, when_not_known?: string, last?: string, examples?: array{about: string, rows: list<array<string, string|list<string>>>}}|false|null
      */
     public static function question(): array|false|null
     {
@@ -69,13 +120,18 @@ final class EveryLine
         $read = is_string($file) && is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
         $is_text = static fn (mixed $one): bool => is_string($one) && trim($one) !== '';
         $is_whole = static fn (mixed $text): bool => $is_text($text) && array_filter(self::PLACES, static fn (string $place): bool => ! str_contains($text, $place)) === [];
+        $by_language = static fn (mixed $rows): bool => is_array($rows) && $rows !== [] && array_filter($rows, $is_text) === $rows;
         $is_example = static fn (mixed $row): bool => is_array($row) && array_filter(self::EXAMPLE, static fn (string $key): bool => ! $is_text($row[$key] ?? null)) === []
-            && (! array_key_exists('who', $row) || $is_text($row['who']));
+            && (! array_key_exists('who', $row) || $is_text($row['who']))
+            && (! array_key_exists('into', $row) || ($by_language($row['into']) && array_is_list($row['into'])));
         $has = [
             'text' => $is_whole,
-            'into' => static fn (mixed $into): bool => is_array($into) && $into !== [] && array_filter($into, $is_text) === $into,
+            'into' => $by_language,
+            'rules' => static fn (mixed $rules): bool => $by_language($rules) && is_string($read['text']) && str_contains($read['text'], '{rules}'),
             'text_into_english' => $is_whole,
             'to_whom' => is_bool(...),
+            'when_known' => $is_text,
+            'when_not_known' => $is_text,
             'last' => $is_text,
             'examples' => static fn (mixed $all): bool => is_array($all) && $is_text($all['about'] ?? null) && is_array($all['rows'] ?? null) && array_is_list($all['rows'])
                 && array_filter($all['rows'], $is_example) === $all['rows'],
@@ -94,7 +150,7 @@ final class EveryLine
     }
 
     /**
-     * The wait for a line, and the most of one call. Each of [$models] models is one question for a line, and all are paid by one purse.
+     * The wait for a line, and the most of one call. A line goes to [$models] models at the most, each is a question, and one purse pays all.
      *
      * @return array{timeout_ms: mixed, most_asks: mixed, most_cents: mixed}
      */

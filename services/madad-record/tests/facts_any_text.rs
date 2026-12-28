@@ -2,7 +2,7 @@
 
 mod facts_help;
 
-use facts_help::{at, ear2, heard, job, names, words};
+use facts_help::{at, ear2, heard, job, names, settled_text, words};
 use madad_core::names::{NameIn, NameList};
 use madad_record::facts::{HeardLine, alone, answers, as_shown, either, finished, moving, question, swapped, translated, with_ear2, with_late_ear2};
 use madad_record::record::{Fact, Place, State};
@@ -43,6 +43,14 @@ fn a_mark_stays_with_the_word_before_it() {
     let text = "کل\u{fe0f}fifteen";
     let places: Vec<String> = moving(text, "ur", &names()).into_iter().map(|(_, p)| at(text, p)).collect();
     assert_eq!(places, ["کل\u{fe0f}", "fifteen"]);
+    // Also where the shared rules begin the next fact with that mark: no two facts have it.
+    for (text, places) in [
+        ("9,000\u{64b}بعد المغرب", ["9,000\u{64b}", "بعد المغرب"]),
+        ("can't\u{64b}thousand", ["can't\u{64b}", "thousand"]),
+        ("750\u{200c}can't", ["750\u{200c}", "can't"]),
+    ] {
+        assert_eq!(moving(text, "ar", &names()).into_iter().map(|(_, p)| at(text, p)).collect::<Vec<_>>(), places);
+    }
 }
 
 #[test]
@@ -357,19 +365,46 @@ fn questions(fact: &Fact, facts: &[Fact], line: &str, lang: &str, to: &str, name
     }
 }
 
+/// Only ear 2 heard a "not", at the words of a length that no rule doubts: one fact with both readings, never two facts at the same words.
+#[test]
+fn a_not_at_the_words_of_a_week_is_one_more_reading() {
+    let names = names();
+    let rows = [
+        ("en", "A week.", "Not.", "checking duration 1 week «A week» [1 week=1 week(1) | not:not=Not(1)]"),
+        ("en", "Yes, a month.", "Yes, never.", "clear yesno yes «Yes» [yes=Yes(2)] · checking duration 1 month «a month» [1 month=1 month(1) | not:not=never(1)]"),
+        ("en", "a year", "it is not", "checking duration 1 year «a year» [1 year=1 year(1) | not:not=it is not(1)]"),
+    ];
+    for (lang, one, two, expected) in rows {
+        for settle in [with_ear2, with_late_ear2] {
+            assert_eq!(settled_text(&settle(&job(one, lang, words(one, &[]), &names), &ear2(two), &names)), expected, "{one} / {two}");
+        }
+    }
+}
+
+/// In these texts two facts wanted the same words or the same mark: a debug build must see them too.
+const WANTED_TWICE: [u64; 5] = [635, 3952, 9748, 16975, 19372];
+
 #[test]
 fn no_text_makes_it_panic() {
     let names = names();
     let count: u64 = if cfg!(debug_assertions) { 300 } else { 20_000 };
     let written = [WRITTEN, WRITTEN, WRITTEN, KNOWN].concat();
+    let many = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
     for (known, name) in [(KNOWN, "known"), (&written, "written")] {
-        // In text 635 of the known words two facts want the same words: a debug build must see it too.
-        for number in (0..count).chain([635]) {
+        let numbers: Vec<u64> = (0..count).chain(WANTED_TWICE.into_iter().filter(|n| *n >= count)).collect();
+        let fails = |number: &u64| {
             let mut dice = Dice(number.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| try_one(&mut dice, known, &names))).is_err() {
-                panic!("text number {number} of the {name} words");
-            }
-        }
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| try_one(&mut dice, known, &names))).is_err()
+        };
+        // Each thread takes every so-manieth text, so that no text is left out and none is played twice.
+        let mut failed: Vec<u64> = std::thread::scope(|scope| {
+            let (numbers, fails) = (&numbers, &fails);
+            let part = |n: u64| scope.spawn(move || numbers.iter().skip(n as usize).step_by(many as usize).copied().filter(fails).collect::<Vec<_>>());
+            let parts: Vec<_> = (0..many).map(part).collect();
+            parts.into_iter().flat_map(|part| part.join().expect("a thread that catches every panic")).collect()
+        });
+        failed.sort_unstable();
+        assert!(failed.is_empty(), "{} of {} texts of the {name} words fail, by their numbers: {failed:?}", failed.len(), numbers.len());
     }
 }
 

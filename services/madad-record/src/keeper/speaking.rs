@@ -408,7 +408,7 @@ impl Keeper {
             wanted: Vec::new(),
             asked: Vec::new(),
             picked: Vec::new(),
-            older: Vec::new(),
+            far: Vec::new(),
             waiting: Vec::new(),
             is_unsure: false,
             was_cut: false,

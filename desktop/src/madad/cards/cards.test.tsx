@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
-import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from ".";
+import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, trialOf, type AnyCard, type Missed } from ".";
 import { countryText, noteOf, proofText } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said } from "./Said";
@@ -22,6 +22,7 @@ describe("what a card says", () => {
   it("says one sentence for each of the contract's cards", () => {
     expect(Object.fromEntries(Object.entries(samples).map(([name, c]) => [name, [plain(titleOf(c, "en", "James")), said(c, "en", { name: "James" })]]))).toEqual({
       "1-deal-changed": ["Careful: the deal changed", "If you say yes: 4,000 SAR covers Website and Mobile app."],
+      "1-deal-changed-on-trial": ["Careful: the deal changed", "If you say yes: 4,000 SAR covers Website and Mobile app."],
       "2-changed-in-call": ["This changed in the same call", "It was 50%, now it is 30%."],
       "3-extra-work": ["This was never agreed", "Mobile app is not in the deal. Its own price: 150 SAR per hour."],
       "4-day-off": ["That day is a day off", "Monday 22 February is Founding Day in Saudi Arabia."],
@@ -452,5 +453,35 @@ describe("what did I miss", () => {
 
   it("has a calm sentence for a minute with nothing in it", () => {
     for (const lang of LANGS) expect(word("missed.nothing", lang)).not.toMatch(/error|wrong|sorry|خطأ|عذر|غلط|معذرت|!/i);
+  });
+});
+
+describe("a card whose check is not good enough for customers yet", () => {
+  const words = { en: "test", ar: "تجريبي", ur: "ٹیسٹ" } as const;
+
+  it("says so behind its title, in the language of the window, also as one line, and is the same card otherwise", () => {
+    const { trial, ...good } = card("1-deal-changed-on-trial");
+    expect(trial).toBe(true);
+    for (const lang of LANGS) {
+      for (const row of [false, true]) {
+        const shown = (c: AnyCard) => {
+          const { container } = render(<CheckCardView card={c} lang={lang} row={row} />);
+          const word = container.querySelector(".mdc-trial");
+          const said = [word?.previousElementSibling?.className, word?.textContent];
+          word?.remove();
+          const rest = container.innerHTML;
+          cleanup();
+          return { said, rest };
+        };
+        const [tried, proven] = [shown(card("1-deal-changed-on-trial")), shown(good as CheckCard)];
+        expect(tried.said).toEqual(["mdc-title", words[lang]]);
+        expect(proven.said).toEqual([undefined, undefined]);
+        expect(tried.rest).toBe(proven.rest);
+      }
+    }
+  });
+
+  it("stands on no other card of the contract", () => {
+    for (const [name, c] of Object.entries(samples)) expect(trialOf(c, "en"), name).toBe(name === "1-deal-changed-on-trial" ? "test" : undefined);
   });
 });

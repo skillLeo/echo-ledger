@@ -84,6 +84,13 @@
     <string name="md_pe_them">دوسری طرف</string>
     <string name="md_pe_you">آپ</string>
 
+    <!-- Whether the person is a man or a woman, for Arabic and Urdu -->
+    <string name="md_pe_form_ask">%1$s: مرد یا خاتون؟</string>
+    <string name="md_pe_form_him">مرد</string>
+    <string name="md_pe_form_her">خاتون</string>
+    <string name="md_pe_form_none">نہیں بتایا</string>
+    <string name="md_pe_form_why">عربی اور اردو میں دونوں کے لیے الفاظ الگ ہیں۔</string>
+
     <!-- One fact and its proof -->
     <string name="md_pe_proof">ثبوت دکھائیں</string>
     <string name="md_pe_hear">سنیں</string>
@@ -169,6 +176,7 @@
     <!-- Teach Madad: what did not work -->
     <string name="md_pe_why_offline">انٹرنیٹ نہیں چل رہا۔ یہ محفوظ نہیں ہوا۔</string>
     <string name="md_pe_why_not_checked">Madad ابھی یہ نہیں دیکھ سکا۔ ایک منٹ بعد دوبارہ کوشش کریں۔</string>
+    <string name="md_pe_why_kind_off">اس قسم کی تنبیہ فی الحال بند ہے۔</string>
     <string name="md_pe_why_often">تھوڑی دیر میں بہت زیادہ کوششیں ہو گئیں۔ بعد میں دوبارہ کوشش کریں۔</string>
     <string name="md_pe_why_off">یہ فی الحال بند ہے۔</string>
     <string name="md_pe_why_plan">آپ کے پلان میں یہ شامل نہیں۔</string>

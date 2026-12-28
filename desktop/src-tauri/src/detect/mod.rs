@@ -635,7 +635,9 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     // The watchdog (Phase 1C, A5): the meeting auto mode would record, recorded by now or started here.
     let detected = candidate.map(|(_, app)| app).filter(|_| auto_mode).or(recorded.map(|(_, app)| app).filter(|_| auto_mode));
     // Read first: no lock is held while the backup start is logged and set going.
-    let backup = lock(&detect.watchdog).tick(now_ms, detected, recording);
+    // A start that waits for the computer is neither a recording nor a meeting without one: that is looked at when it is over.
+    let is_opening = detected.is_some() && state.capture.is_opening();
+    let backup = if is_opening { None } else { lock(&detect.watchdog).tick(now_ms, detected, recording) };
     if let Some(source) = backup {
         let set_off = candidate.or(recorded).and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
         if let Some(t) = set_off {
@@ -651,6 +653,7 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         lock(&detect.playing).get(Instant::now(), crate::audio::platform::others_playing)
     });
     if let Some(payload) = lock(&detect.far_side).tick(silent_ms, enabled) {
+        eprintln!("[echoledger] capture: {}", if payload.silent { format!("the other side was silent for {} s while another app played: the person is told", payload.seconds) } else { "the warning about the other side is taken back".into() });
         let _ = app.emit("capture:far_side", payload);
     }
     // The system-side check's "Can't hear your computer's sound" (a Mac): whether the call's own app runs its sound

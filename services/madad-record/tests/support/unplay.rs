@@ -95,7 +95,11 @@ impl Ids {
     /// The fact as the ears of the relay would send it: with the id, the kind, the readings and the place of the keeper's own
     /// record. `text` is what its place belongs to, `words` stand there from now on.
     fn news(&self, fact: &mut Fact, line: Option<&Line>, text: &str, words: Option<&mut String>) {
-        let Some(here) = self.find(&fact.id, line) else { return fact.id.clear() };
+        // Whoever answers a question of the keeper says the keeper's own id already. Read as one of the call that was written down it was
+        // another fact of the line now and then: the value of one with the place and the words of the other, which no relay sends.
+        let is_asked = |here: &&Fact| here.id == fact.id && here.kind == fact.kind && here.in_shown == fact.in_shown;
+        let own = line.and_then(|line| line.facts.iter().find(is_asked));
+        let Some(here) = own.or_else(|| self.find(&fact.id, line)) else { return fact.id.clear() };
         fact.id.clone_from(&here.id);
         fact.kind.clone_from(&here.kind);
         fact.in_heard = here.in_heard;

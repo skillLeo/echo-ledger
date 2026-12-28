@@ -288,12 +288,33 @@ fn the_backend_and_the_sentence_use_the_same_gate() {
     assert!(endpoint[..endpoint.find('}').unwrap()].contains("Self::open(streams, tx, false)"));
 }
 
-/// The library's own way to read a packet into a queue ends the app when the device is pulled out while it reads.
+/// What keeps a busy Windows computer from losing sound stands where it works: the thread that takes the sound goes first
+/// for as long as it runs, every stream opens with room, asks nobody about devices while it runs, and hands over what
+/// waits before it stops.
 #[test]
-fn a_packet_on_windows_is_read_in_one_place_that_hands_an_error_back() {
+fn the_thread_that_takes_the_sound_on_windows_goes_first_never_waits_and_leaves_nothing_behind() {
     let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/audio/platform/windows.rs")).unwrap();
+    let body = |start: &str| {
+        let from = source.find(start).unwrap_or_else(|| panic!("{start}"));
+        source[from..from + source[from..].find("\n}\n").unwrap()].to_string()
+    };
+    let thread = body("fn capture_loop(");
+    let first = thread.find("let _first = SoundFirst::take(channel);").expect("before anything else, until the thread ends");
+    assert!(first < thread.find("initialize_mta()").unwrap() && first < thread.find("run_stream(").unwrap());
+    assert!(body("impl SoundFirst {").contains("AvSetMmThreadCharacteristicsW(windows::core::w!(\"Pro Audio\")"));
+
+    let stream = body("fn run_stream(");
+    let opened = stream.find("= with_room(channel, room, ").expect("with room");
+    let running = &stream[stream.find("while !stop.load").expect("the loop")..];
+    assert!(opened < stream.find("client.initialize_client(").unwrap() && opened < stream.find("client.start_stream()").unwrap());
+    for asks in ["input_devices_with(", "get_default_device", "get_device("] {
+        assert!(!running.contains(asks), "{asks} waits for another program");
+    }
+    // The library's own way into a queue ends the app when the device is pulled out while it reads.
     assert!(!source.contains("read_from_device_to_deque"));
-    assert_eq!(source.matches(".read_from_device(").count(), 1, "for the recording and for Live Translate");
+    assert_eq!(source.matches(".read_from_device(").count(), 1, "one place reads a packet, for the recording and for Live Translate");
+    let last = running.rfind("take_packets(").unwrap();
+    assert!(running.find("take_packets(").unwrap() < last && last < running.find("client.stop_stream()").unwrap(), "once more before it stops");
 }
 
 // ---- a recording across a device change ----------------------------------------------------------------------------
@@ -445,16 +466,24 @@ fn a_running_recording_looks_at_its_permissions_again() {
     let actions = include_str!("../src/actions.rs");
     let ticker = &actions[actions.find("fn start_ticker").unwrap()..actions.find("/// Seconds between looks").unwrap()];
     assert!(ticker.contains("read_recording_permissions(&app)"));
-    let reader = &actions[actions.find("fn read_recording_permissions").unwrap()..];
-    // What the system says, with the other side's check (2.0.6) in place of any other line about system audio.
-    assert!(reader.contains("let permissions = state.permissions_now();"));
-    assert!(reader.contains("missing_with(info.mode, &permissions, warning)"));
-    assert!(reader.contains("spawn_blocking"), "the ticker never waits for the system");
+    let body = |start: &str| {
+        let from = &actions[actions.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    };
+    let reader = body("fn read_recording_permissions(");
+    assert!(reader.contains("spawn_blocking(move || {\n        if let Some(kinds) = look_at_missing("), "the ticker never waits for the system");
+    // What the system says, with the other side's check (2.0.6) in place of any other line about system audio; and what is known
+    // of both when the system does not say it in time.
+    let look = body("fn look_at_missing(");
+    assert!(look.contains("let said = state.permissions_in_time();"));
+    assert!(look.contains("let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();"));
+    assert!(look.contains("missing_in(info.mode, said.as_ref(), &missing, warning)") && look.contains("*missing = next;"));
+    assert!(!reader.contains("permissions_now") && !look.contains("permissions_now"), "never without a limit");
     // The other side is looked at every second; what that reads and writes runs beside the ticker too.
     assert!(ticker.contains("check_system_side(&app)"));
     let check = &actions[actions.find("fn check_system_side").unwrap()..actions.find("fn system_side_changed").unwrap()];
     assert!(check.contains("spawn_blocking(move || system_side_changed(&app, verdict))"));
-    assert!(!check.contains("permissions_now"), "no system read on the ticker");
+    assert!(!["permissions_now", "permissions_in_time", "look_at_missing"].iter().any(|asks| check.contains(asks)), "no system read on the ticker");
     // The process list is read by the detection loop's thread, at most every 5 s, never on the ticker.
     assert!(!check.contains("others_playing"));
     let detect = include_str!("../src/detect/mod.rs");

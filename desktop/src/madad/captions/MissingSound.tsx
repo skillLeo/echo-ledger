@@ -8,10 +8,11 @@ import { CaptionIcon } from "./icons";
 
 const NONE: readonly MissingSound[] = [];
 
-/** "The computer's sound was missing for 8 seconds" */
-export function missingWords({ start_ms, end_ms }: MissingSound, uiLang: WindowLang, local?: boolean): string {
-  const n = Math.max(1, Math.round((end_ms - start_ms) / 1000));
-  const text = n === 1 ? word("missing.soundOne", uiLang) : word("missing.sound", uiLang, { n });
+/** "The computer's sound was missing for 8 seconds". One that is only as long as it can be is never told too short. */
+export function missingWords({ start_ms, end_ms, maybe }: MissingSound, uiLang: WindowLang, local?: boolean): string {
+  const seconds = (end_ms - start_ms) / 1000;
+  const n = maybe ? Math.max(2, Math.ceil(seconds)) : Math.max(1, Math.round(seconds));
+  const text = n === 1 ? word("missing.soundOne", uiLang) : word(maybe ? "missing.maybe" : "missing.sound", uiLang, { n });
   return local ? localDigits(text, langProps(uiLang)["data-face"]) : text;
 }
 

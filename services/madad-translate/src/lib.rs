@@ -28,5 +28,5 @@ mod words;
 
 pub use check::{believable, certain, fault, is_half, is_in_same_places, is_no_translation, may_say, says, says_who, suspicion, turns_round};
 pub use content::about;
-pub use ready::ready;
-pub use request::{LINES_BEFORE, Request, tidy};
+pub use ready::{ready, ready_for};
+pub use request::{LINES_BEFORE, Request, Who, tidy};

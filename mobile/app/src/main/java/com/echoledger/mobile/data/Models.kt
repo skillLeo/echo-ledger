@@ -372,7 +372,9 @@ data class Grant(
     /** Soniox's temporary key (`soniox_rt_header` grants): it goes with the connection, never in a message (MA-01). */
     @SerialName("api_key") val apiKey: String? = null,
     /** The server changes engines when one is full: the sound of the wait is kept for this stream (never on the wire). */
-    @kotlinx.serialization.Transient val longWait: Boolean = false
+    @kotlinx.serialization.Transient val longWait: Boolean = false,
+    /** Another engine stands behind this stream's: it hears sooner than this one would be tried again (never on the wire). */
+    @kotlinx.serialization.Transient val fallsBack: Boolean = false
 ) {
     override fun toString(): String = "Grant($channel, $transport, $protocol, ${initMessages.size} init messages)"
 }
@@ -392,6 +394,10 @@ data class SttTokenResponse(
     @SerialName("grant_id") val grantId: String? = null,
     /** The server has another engine should this one refuse the stream as full; null from one that never changes engines. */
     @SerialName("other_engine") val otherEngine: Boolean? = null,
+    /** Another engine stands behind this one: it takes over when this one is lost before it began or refuses for good. */
+    @SerialName("falls_back") val fallsBack: Boolean = false,
+    /** The server's choice of an engine may have taken its time: the stream gets what was said since the token was asked for. */
+    @SerialName("keeps_sound") val keepsSound: Boolean = false,
     /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
     @kotlinx.serialization.Transient val account: UsageAccount? = null
 ) {
@@ -1783,6 +1789,8 @@ data class AccountDto(
     @SerialName("passkeys_available") val passkeysAvailable: Boolean = false,
     /** The account's language, the same on every device (BE-06): `en` or `ur`; the phone speaks it while signed in. */
     val language: String? = null,
+    /** How Arabic and Urdu speak of the person, `her` or `him`; null: not said. */
+    @SerialName("spoken_to_as") val spokenToAs: String? = null,
     /** The initials circle's colour, 0-7 (role.avatar), picked once by the server (BE-06, DES-08). */
     @SerialName("avatar_color") val avatarColor: Int? = null,
     /** Since 2.0.0-am (STO-A): how long recordings are kept, the same on every device; null from an older server. */

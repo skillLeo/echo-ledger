@@ -623,7 +623,7 @@ class ApiClient(
 
     /** Where the server looks for an engine with room, the sound of a stream may wait for one long. */
     private fun waitsLong(token: SttTokenResponse) = token.copy(
-        grants = token.grants.map { it.copy(longWait = token.otherEngine != null) }
+        grants = token.grants.map { it.copy(longWait = token.otherEngine != null, fallsBack = token.fallsBack) }
     )
 
     /** `POST /api/live-translate/token` (since v1.3, Phase B): a short-lived Soniox key for Live Translate. */
@@ -1485,6 +1485,24 @@ class ApiClient(
         call(request, null as KSerializer<Unit>?)
     }
 
+    /** `GET /api/madad/projects/{project}/speak`: whether its people, and our user, are men or women, as far as it was said. */
+    suspend fun speak(id: String): com.echoledger.mobile.madad.people.SpeakAnswer = call(
+        request("madad/projects/${segment(id)}/speak").get().build(),
+        com.echoledger.mobile.madad.people.SpeakAnswer.serializer()
+    )!!
+
+    /** `PUT …/speak {name, spoken_to_as}`: `her`, `him`, or null, not said. */
+    suspend fun sayForm(id: String, name: String, form: String?): com.echoledger.mobile.madad.people.SpeakAnswer {
+        val body = buildJsonObject {
+            put("name", name)
+            put("spoken_to_as", form)
+        }
+        return call(
+            request("madad/projects/${segment(id)}/speak").put(body.toString().toRequestBody(jsonType)).build(),
+            com.echoledger.mobile.madad.people.SpeakAnswer.serializer()
+        )!!
+    }
+
     /** `GET /api/madad/projects/{project}/sources`: what the file was taught from, the newest first. */
     suspend fun sources(id: String): com.echoledger.mobile.madad.people.SourcesAnswer = call(
         request("madad/projects/${segment(id)}/sources").get().build(),
@@ -2260,6 +2278,10 @@ class ApiClient(
     /** `PATCH /api/account {language}` (BE-06): the account's language, `en` or `ur`, for every device. */
     suspend fun updateLanguage(language: String): com.echoledger.mobile.data.AccountDto =
         call(request("account").patch(jsonBody { put("language", language) }).build(), com.echoledger.mobile.data.AccountDto.serializer())!!
+
+    /** `PATCH /api/account {spoken_to_as}`: how Arabic and Urdu speak of the person, `her`, `him`, or null, not said. */
+    suspend fun updateForm(form: String?): com.echoledger.mobile.data.AccountDto =
+        call(request("account").patch(jsonBody { put("spoken_to_as", form) }).build(), com.echoledger.mobile.data.AccountDto.serializer())!!
 
     /** `GET /api/settings/retention` (contract 2.0.0-am, STO-A): Keep recordings for and What to delete. */
     suspend fun retention(): com.echoledger.mobile.data.RetentionDto =

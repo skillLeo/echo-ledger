@@ -16,6 +16,8 @@ export interface Segment {
   text: string;
   look?: Look;
   mark?: Mark;
+  /** A name that is on the list of the person or project, and was heard so. Every other name is a word like any other. */
+  known?: boolean;
   /** Changed once after Listen again: a soft background for a moment. */
   corrected?: boolean;
   /** Heard better by the second engine when the line settled: one soft step, no more. */
@@ -79,9 +81,9 @@ function Worn({ text, wears: s, rtl, face, inside }: { text: string; wears: Segm
   const runs = inside ? [{ text, isolate: false }] : bidiRuns(text, rtl);
   const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : <Fragment key={j}>{apart(r.text, rtl)}</Fragment>));
   if (s.unseen) return <span hidden>{text}</span>;
-  if (!s.look && !s.mark && !s.corrected && !s.soft) return <span>{words}</span>;
-  const deep = WAVY.has(s.look) ? reach(text, face) : 0;
-  const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined, style: deep ? ({ "--mdw-reach": deep } as CSSProperties) : undefined };
+  if (!s.look && !s.mark && !s.known && !s.corrected && !s.soft) return <span>{words}</span>;
+  const deep = WAVY.has(s.look) || s.known ? reach(text, face) : 0;
+  const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-known": s.known ? "" : undefined, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined, style: deep ? ({ "--mdw-reach": deep } as CSSProperties) : undefined };
   // One number or one name carries its look itself: WebKit draws a box around a <bdi> in two pieces.
   if (runs.length === 1 && runs[0].isolate && s.mark !== "agreed") return <bdi {...look}>{runs[0].text}</bdi>;
   return (
@@ -177,9 +179,9 @@ function SmallRow({ line }: { line: PaintedLine }) {
   );
 }
 
-function BigRow({ row, local }: { row: Row; local?: boolean }) {
+function BigRow({ row, local, letters }: { row: Row; local?: boolean; letters?: number }) {
   return (
-    <p className="mdw-big" {...langProps(row.lang)}>
+    <p className="mdw-big" {...langProps(row.lang)} style={letters ? ({ "--mdw-letters": letters } as CSSProperties) : undefined}>
       <Words row={row} local={local} />
     </p>
   );
@@ -199,10 +201,10 @@ export const CaptionLine = memo(function CaptionLine({ line, who, under, onOpen,
   const cls = `mdw-line mdw-line--${line.side}${line.old ? " mdw-line--old" : ""}`;
   const smallFirst = line.side === "them" || line.smallFirst;
   const small = <SmallRow line={line} />;
-  const big = <BigRow row={line.big} local={line.localDigits} />;
+  const big = <BigRow row={line.big} local={line.localDigits} letters={line.letters} />;
   const open = ({ target }: MouseEvent) => !(target as Element).closest("button") && window.getSelection()?.isCollapsed !== false && onOpen?.();
   return (
-    <div {...onTheLine} className={cls} data-opens={onOpen && ""} onClick={onOpen && open} style={line.letters ? ({ "--mdw-letters": line.letters } as CSSProperties) : undefined} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
+    <div {...onTheLine} className={cls} data-opens={onOpen && ""} onClick={onOpen && open} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
       {who ? <div className="mdw-top">{who}{small}</div> : smallFirst ? small : big}
       {who || smallFirst ? big : small}
       {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} local={line.localDigits} />}

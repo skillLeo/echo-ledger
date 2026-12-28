@@ -6,6 +6,7 @@
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //             &missed=said (the answer of "What did I miss?") or 0 (without its button) &again=1 (the button that asks for a line again)
+//             &names=1|offline|nobody, with again=1 (a word can be added as a name; it cannot now; nobody was picked)
 //             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound|coming|ask, with a story
 //             &asked=0|rule (the tab Ask: nothing yet, or an answer that leans on a rule)
 //             &tools=1 (Languages and Look at screen open over their buttons) &langs=changing|failed|unsaid &look=pick|off|secret|answer
@@ -76,6 +77,8 @@ const hand: Window & { madadTo?: (ms: number) => void; madadAsked?: unknown[]; m
 /** window.madadDid: what was pressed, in its order, for the way through a call with the keyboard alone. */
 const did = (what: string) => (...given: unknown[]) => void (hand.madadDid ??= []).push([what, ...given]);
 const MOMENTS = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" } as const;
+/** Only our user's microphone is recorded: "yet", the other side may still come; "no", it is not allowed. */
+const ONLY_YOU = ({ yet: "voice.onlyYouYet", no: "voice.onlyYou" } as const)[params.get("only") ?? ""] ?? null;
 const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: did("onNotImportant"), onWrong: did("onWrong"), onPick: did("onPick"), onDay: did("onDay"), onHearAgain: did("onHearAgain"), onHear: did("onHear"), onOpen: did("onOpen"), onAnother: did("onAnother"), onCopy: did("onCopy"), onAsk: did("onAsk"), onMissed: did("onMissed") };
 /** The other side as the call names it. */
 const other = firstStory?.state.sides.them.name ?? FILE[lang].them;
@@ -183,7 +186,8 @@ function PlainMiddle({ choices, onSplit }: MiddleProps) {
 
 /** window.madadTo(ms): the saved call goes on to that moment, in the same window. window.madadAsked: what was asked for again. */
 let newest = firstStory;
-const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), now: () => newest?.at_ms ?? 0 };
+const ADDS = params.has("names") ? { to: params.get("names") === "nobody" ? null : "p_1", name: (name: string) => (params.get("names") === "offline" ? Promise.reject({ code: "offline" }) : Promise.resolve(name)) } : undefined;
+const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), right: () => {}, now: () => newest?.at_ms ?? 0, add: ADDS };
 
 /** The longest thing the core says when a call cannot start. */
 const REFUSED = {
@@ -239,7 +243,7 @@ function WindowBoard() {
     : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={did("onRemind")} onWhatsApp={did("onWhatsApp")} onCopy={did("onCopy")} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
     <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={!story && moment === "before" && params.get("file") === "none" ? null : known} them={other}
-      app={story?.state.app ?? "Google Meet"} noRecording={moment === "after" && params.get("page") === "kept-nothing"} privacy={privacy} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={did("onAction")} captionsOn={!isOff("captions")} voicesOff={{ me: isOff("me"), them: isOff("them") }} said={params.has("said") ? params.get("said") === "marked" ? { text: word("bar.marked", lang) } : { text: REFUSED[lang], bad: true } : null} talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
+      app={story?.state.app ?? "Google Meet"} noRecording={moment === "after" && params.get("page") === "kept-nothing"} privacy={privacy} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={did("onAction")} captionsOn={!isOff("captions")} voicesOff={{ me: isOff("me"), them: isOff("them") }} onlyYou={ONLY_YOU} said={params.has("said") ? params.get("said") === "marked" ? { text: word("bar.marked", lang) } : { text: REFUSED[lang], bad: true } : null} talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
       stripOpen={!call || stripOpen(call, choices)}
@@ -260,6 +264,7 @@ function WindowBoard() {
 
 const SmallBoard = () => (
   <div className="bars">
+    {ONLY_YOU && <div className="bar-window"><SmallBarView lang={lang} state="recording" privacy="visible" onlyYou={ONLY_YOU} onOpen={() => {}} /></div>}
     {(["recording", "paused", "crashed"] as const).map((state) => <div key={state} className="bar-window"><SmallBarView lang={lang} state={state} privacy="private" onOpen={() => {}} /></div>)}
   </div>
 );

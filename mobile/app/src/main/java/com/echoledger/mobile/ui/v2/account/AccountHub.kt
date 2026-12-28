@@ -265,7 +265,9 @@ fun AccountAndPlanPage(
     signInLit: Boolean = false,
     devices: @Composable () -> Unit = {},
     /** The plan, for Profile's team workspace line. */
-    planState: PlanState? = null
+    planState: PlanState? = null,
+    /** Profile asks whether the person is a man or a woman: only the call window's lines need it. */
+    forms: Boolean = false
 ) {
     val actions = accountActions()
     var route by rememberSaveable { mutableStateOf(AccountRoute.Hub) }
@@ -358,7 +360,8 @@ fun AccountAndPlanPage(
                     onBack = onBack,
                     highlight = highlight,
                     emailFocused = opener == AccountRoute.Email,
-                    plan = planState
+                    plan = planState,
+                    forms = forms
                 )
             }
         }

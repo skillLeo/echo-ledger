@@ -6,6 +6,7 @@ namespace App\Services\Madad\Agreed;
 
 use App\Models\ClientAgreement;
 use App\Models\ClientAgreementEvent;
+use App\Services\Madad\PageNumbers;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -146,6 +147,7 @@ final class PageRows
         }
         foreach ($presses as $press) {
             ClientAgreementEvent::query()->create([...ClientAgreementEvent::row($press, $first->id), 'link_id' => $linkId, ...$keys]);
+            PageNumbers::pressed($first->id, $press['what'], $press['at'], $linkId !== null);
             if ($press['what'] === 'sent') {
                 $this->versions[$press['version'] - 1]->fill(['sent_at' => Carbon::createFromTimestamp($press['at'])]);
             }

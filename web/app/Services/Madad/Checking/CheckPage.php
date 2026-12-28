@@ -26,6 +26,7 @@ use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\PageDrafts;
+use App\Services\Madad\PagesAMonth;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\SpeakTo;
@@ -47,6 +48,7 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type Added from OwnerWork
  * @phpstan-import-type OnLine from OwnerWork
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
+ * @phpstan-import-type Month from PagesAMonth
  *
  * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>}
  * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
@@ -133,12 +135,19 @@ final class CheckPage
 
     /**
      * The owner wants the page. One that is ready only opens, also when the AI notes are off by now: nothing is read or paid again, and
-     * it keeps its languages. False: none can be made for this call.
+     * it keeps its languages. With no page left in this month "What now?" says so, and nothing is made. False: none can be made for this call.
      */
     public function want(string $ownerLanguage): bool
     {
         return ($this->draft['state'] ?? null) === 'ready'
-            || app(PageDrafts::class)->want($this->call, $this->owner, $this->draft['languages'] ?? self::languagesFor($this->call, $this->file, $ownerLanguage)) !== null;
+            || app(PageDrafts::class)->want($this->call, $this->owner, $this->draft['languages'] ?? self::languagesFor($this->call, $this->file, $ownerLanguage)) !== null
+            || ($this->month()['is_full'] && app(PageDrafts::class)->mayMake($this->file, $this->owner));
+    }
+
+    /** @return Month the pages of this month, for the owner alone */
+    public function month(): array
+    {
+        return app(PagesAMonth::class)->of($this->call->id, $this->owner, (int) $this->file->workspace_id);
     }
 
     // ---- What is there ------------------------------------------------------------------------------------------------
@@ -475,6 +484,12 @@ final class CheckPage
         return $this->work['them'] ?? $this->people()[0] ?? '';
     }
 
+    /** The one whose form counts on this page. What the owner answered of who it was, stays as it is. */
+    private function spokenTo(): string
+    {
+        return $this->work['them'] ?? SpeakTo::personOf($this->file, $this->them(), $this->call->filed_by === CaptureSession::FILED_BY_USER);
+    }
+
     /** One name, and not that of a file: a firm said nothing in a call. */
     private function isPersonKnown(): bool
     {
@@ -611,7 +626,7 @@ final class CheckPage
         foreach (['label', 'text'] as $part) {
             $isOwn = $line['mine'] || isset($this->work['lines'][$line['id']][$part]);
             $written = array_intersect_key($line[$part], $isOwn ? [$line['written'][$part] ?? '' => 0] : $line[$part]);
-            $right = [SpeakTo::of($this->file, $this->them()), ...self::spoken(array_diff_key($line[$part], $written))];
+            $right = [SpeakTo::of($this->file, $this->spokenTo()), ...self::spoken(array_diff_key($line[$part], $written))];
             if (array_diff(self::spoken($written), array_filter($right)) !== []) {
                 return new CannotCheck('ask_broken', $part);
             }
@@ -632,7 +647,7 @@ final class CheckPage
     /** Whether the owner is to be asked, once for this person, if a page speaks to them as to a woman or as to a man. [press] `speak` answers it. */
     public function asksHowToSpeak(): bool
     {
-        return ! SpeakTo::isAnswered($this->file, $this->them()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
+        return ! SpeakTo::isAnswered($this->file, $this->spokenTo()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
     }
 
     /** @return list<array<string, string>> the two people of the page, by language */
@@ -721,7 +736,7 @@ final class CheckPage
         $turn = Cache::lock('madad-page-words:'.$this->draft['id'], self::WRITING_SECONDS);
         $may = app(PageDrafts::class)->mayMake($this->file, $this->owner) && $turn->get();
         try {
-            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->them()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
+            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->spokenTo()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
         } finally {
             $may ? $turn->release() : null;
         }
@@ -746,7 +761,7 @@ final class CheckPage
         if (! $this->isPersonKnown()) {
             throw new CannotCheck('who_is_it');
         }
-        SpeakTo::say($this->file, $this->them(), $as);
+        SpeakTo::say($this->file, $this->spokenTo(), $as);
         $this->again();
     }
 
@@ -769,6 +784,7 @@ final class CheckPage
             $made = $work['page'] ?? null;
             $isThere = $made !== null && $made['seen'] === $seen && $this->door()->page($made['id'])?->state() === State::Draft;
             $id = $isThere ? $made['id'] : $this->door()->addPage($page->body(), 'me', ['them'], Kind::Confirm, $this->call->id);
+            app(PagesAMonth::class)->made($this->call->id, $this->owner, (int) $this->file->workspace_id, $id);
 
             return $this->work = [...$work, 'page' => ['id' => $id, 'seen' => $seen]];
         });

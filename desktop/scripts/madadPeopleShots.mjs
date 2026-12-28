@@ -36,14 +36,21 @@ for (const lang of ["en", "ur"]) {
   SHOTS.push([`23-where-ask-${lang}-dark`, `page=person&lang=${lang}`, 1440, 900, [["press", words.other], ["type", words.place, words.uni]]]);
   SHOTS.push([`23-where-clock-${lang}-light`, `page=person&lang=${lang}&theme=light`, 1440, 900, [["press", words.other], ["type", words.place, words.city], ["key", "Enter"]]]);
 }
+// Whether the person is a man or a woman: not said yet, with the choice open, and an answered one.
+const FORM = { en: /man or a woman/, ar: /رجل أم امرأة/, ur: /مرد یا خاتون/ };
+for (const lang of ["en", "ar", "ur"]) for (const theme of ["dark", "light"]) {
+  SHOTS.push([`23-form-asks-${lang}-${theme}`, `page=person&lang=${lang}&theme=${theme}`, 1440, 900, [["press", FORM[lang]]]]);
+  SHOTS.push([`23-form-said-${lang}-${theme}`, `page=person&id=ahmed&lang=${lang}&theme=${theme}`, 1440, 900]);
+}
 // A rule whose words do not say everything is asked about; then what is shown when only the calls are there, and Teach as it is in the app.
 for (const lang of ["en", "ar", "ur"]) {
   const { rule, silent } = wordsFor[lang];
   SHOTS.push([`23-rule-asks-${lang}-dark`, `page=person&tab=rules&lang=${lang}`, 1440, 900, [["write", rule, silent], ["key", "Enter"]]]);
   SHOTS.push([`22-calls-only-${lang}-dark`, `page=list&only=calls&lang=${lang}`, 1440, 900], [`24-server-${lang}-dark`, `page=teach&only=server&lang=${lang}`, 1440, 900]);
 }
-// A sentence that was tried, with the cards of a call: a price, a rule behind its press and open, a day off, nothing, and nobody could look.
-const TRIED = [["price", "4,000 SAR?"], ["rule", "4,200 SAR?"], ["day", "1/1?"], ["quiet", "OK."], ["later", "OK, later."]];
+// A sentence that was tried, with the cards of a call: a price, a rule behind its press and open, a day off, nothing, and nobody could look;
+// a price whose card is only tried by the people of our trial, and one whose kind of card is off.
+const TRIED = [["price", "4,000 SAR?"], ["trial", "4,001 SAR?"], ["off", "4,002 SAR?"], ["rule", "4,200 SAR?"], ["day", "1/1?"], ["quiet", "OK."], ["later", "OK, later."]];
 for (const lang of ["en", "ar", "ur"]) for (const [what, said] of TRIED) {
   const steps = [["fill", "#el-people-could-say", said], ["key", "Enter"]];
   SHOTS.push([`24-try-${what}-${lang}-dark`, `page=teach&only=try&lang=${lang}`, 1440, 900, steps]);

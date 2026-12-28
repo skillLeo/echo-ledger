@@ -811,6 +811,8 @@ struct Asked {
     paused: bool,
     /// [`Press::Discard`] or [`Press::Delete`], until whoever has the files decides about them.
     gone: Option<Press>,
+    /// One of the two was pressed in time, also once that is decided.
+    unwanted: bool,
 }
 
 /// Where `SessionLink::attach` put a session.
@@ -942,6 +944,7 @@ impl SessionLink {
             Press::Stop => asked.by_others = true,
             Press::Discard | Press::Delete => {
                 asked.by_others = true;
+                asked.unwanted |= open;
                 // Nobody reads it any more once it is decided. A Discard is never made less by a Delete after it.
                 if open && asked.gone != Some(Press::Discard) {
                     asked.gone = Some(press);
@@ -953,6 +956,11 @@ impl SessionLink {
     /// Whether `client_ref` was discarded or deleted: told once, to whoever has its files, after [`Self::end_stop`].
     pub fn take_gone(&mut self, client_ref: &str) -> Option<Press> {
         self.asked.get_mut(client_ref)?.gone.take()
+    }
+
+    /// Whether `client_ref` was discarded or deleted, before or while its files were being finished: nothing more of it is sent.
+    pub fn unwanted(&self, client_ref: &str) -> bool {
+        self.asked.get(client_ref).is_some_and(|asked| asked.unwanted)
     }
 
     /// Somebody else than a quit stopped or discarded `client_ref`, also when a quit was stopping it already.

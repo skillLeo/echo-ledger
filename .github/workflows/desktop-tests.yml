@@ -131,10 +131,11 @@ jobs:
         run: cargo test --locked --no-run
 
       # Each pass has its own limit: together they outgrew one of 15 minutes, and the second was cut in the middle (28 Dec 2026).
+      # The first needs 812 s, and 111 more since soniox_first.rs. The limit is there for a test that hangs, not for one that is long.
       # `shell: bash` makes a fault before the pipe count (pipefail).
       - name: Its tests
         id: core-tests
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: bash
         working-directory: desktop/src-tauri
         run: cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"
@@ -142,7 +143,7 @@ jobs:
       # Also when the pass before failed, as in the Mac build; its words go to the same log, for the names below.
       - name: Its tests once more, with every Call Assistant flag on
         if: ${{ !cancelled() && steps.core-tests.outcome != 'skipped' }}
-        timeout-minutes: 15
+        timeout-minutes: 10
         shell: bash
         working-directory: desktop/src-tauri
         env:

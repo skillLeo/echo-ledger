@@ -504,6 +504,9 @@ pub struct AccountDto {
     /// The account has a password (one made with Google may not); `None` from a server before 2.0.0-l.
     #[serde(default)]
     pub has_password: Option<bool>,
+    /// How Arabic and Urdu speak of the person, `her` or `him`; `None`: not said.
+    #[serde(default)]
+    pub spoken_to_as: Option<String>,
     /// An email change waiting for its code, and until when.
     #[serde(default)]
     pub pending_email: Option<String>,
@@ -733,6 +736,14 @@ pub struct SttTokenResponse {
     /// this one (`refused`). None from a server that never changes engines.
     #[serde(default)]
     pub other_engine: Option<bool>,
+    /// Another engine stands behind this one (API 2.0.0-dd): it takes over when this one is lost before it began, or
+    /// refuses for good.
+    #[serde(default)]
+    pub falls_back: bool,
+    /// The server's choice of an engine may have taken its time (API 2.0.0-dd): the stream gets what was said since the
+    /// token was asked for.
+    #[serde(default)]
+    pub keeps_sound: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

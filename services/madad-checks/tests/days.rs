@@ -132,6 +132,28 @@ fn switched_off_a_day_off_has_no_card_and_says_why() {
     assert!(wrong.is_empty(), "{} lines are wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The same lines for a person of our trial: exactly the cards that the check has when it is on. For everybody else the check says that
+/// it had one, so nobody is told that all is well.
+#[test]
+fn on_trial_a_day_off_has_its_card_and_without_it_the_check_says_that_it_hid_one() {
+    let mut wrong = Vec::new();
+    for row in rows("days") {
+        for (name_of_line, text) in lines(&row) {
+            let play = |mut checks: Checks, trial: &[u8]| {
+                checks.try_out(trial);
+                let mut checks = opened(checks, &a_call(&row), &pack());
+                let out = hear(&mut checks, &line(&format!("{}-1", row["side"].as_str().expect("a side")), 0, &text), &row["look"]);
+                (json!(cards(&out)), checks.hid_a_card())
+            };
+            let (shown, tried, others) = (play(Checks::with_days_off(), &[]), play(Checks::new(), &[3, 4]), play(Checks::new(), &[3]));
+            if tried != shown || shown.1 || others != (json!([]), !row["card"].is_null()) {
+                wrong.push(format!("{name_of_line}:\n    on      {shown:?}\n    tried   {tried:?}\n    others  {others:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} lines are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[test]
 fn a_word_the_other_side_may_not_know() {
     let mut wrong = Vec::new();

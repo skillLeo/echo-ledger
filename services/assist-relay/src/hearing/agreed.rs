@@ -138,6 +138,8 @@ pub(super) struct CallAgreed {
     allowed: bool,
     /// The green card is switched off for this person.
     card_is_off: bool,
+    /// This person has the green card only as one of our trial.
+    card_is_tried: bool,
     /// A second ear can hear now.
     hears: bool,
     /// The newest `call.state`.
@@ -230,6 +232,7 @@ impl CallAgreed {
             meter,
             allowed: false,
             card_is_off: false,
+            card_is_tried: false,
             hears: false,
             state: None,
             file: None,
@@ -283,6 +286,11 @@ impl CallAgreed {
             let gone = json!({"id": id, "reason": "expired"});
             self.say.push_back(Word::Gone(gone));
         }
+    }
+
+    /// Whether the green card says that it is only tried. One that is open stays as it is.
+    pub fn try_out_card(&mut self, tried: bool) {
+        self.card_is_tried = tried;
     }
 
     /// Whether a line can be heard by a second ear now.
@@ -723,11 +731,12 @@ impl CallAgreed {
         for out in out {
             match out {
                 Out::Changed(changed) => self.changed_to(changed),
-                Out::Card(card) => {
+                Out::Card(mut card) => {
                     self.counts.agreed += 1;
                     if self.card_is_off {
                         continue;
                     }
+                    card.item.trial = self.card_is_tried;
                     let id = card.item.id.clone();
                     let card = json!(card);
                     self.say.push_back(Word::Card(card.clone()));

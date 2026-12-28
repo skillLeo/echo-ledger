@@ -82,7 +82,7 @@ describe("what a press sends", () => {
   beforeEach(() => {
     resetTauriMock();
     respondAll({
-      people_list: list(), person_get: page(), person_where: { where: null, where_guess: null, where_ask: false, choices: { cities: [], countries: [] } }, person_rules: { data: [] },
+      people_list: list(), person_get: page(), person_where: { where: null, where_guess: null, where_ask: false, choices: { cities: [], countries: [] } }, person_rules: { data: [] }, person_speak: { me: null, people: [] }, person_speak_set: null,
       sessions_bulk: 1, client_create: { data: { id: "p9" } }, client_update: { data: {} }, person_label: null, person_rule_save: null, person_rule_delete: null, person_where_set: null, fact_answer: null, client_file_upload: { data: {} },
     });
   });
@@ -254,6 +254,16 @@ describe("what a press sends", () => {
     expect(await source().oldCalls!("p1").look()).toMatchObject({ off: "ai_notes_off", waitsFor: "ai", asked: true });
     respondWith("old_calls", () => off("a_new_code"));
     expect(await source().oldCalls!("p1").look()).toMatchObject({ off: "ai_unavailable" });
+  });
+
+  it("brings whether each is a man or a woman, and sends one answer; a server without this part has nothing of it", async () => {
+    respondWith("person_speak", () => ({ me: "him", people: [{ name: "Sara", spoken_to_as: "her" }, { name: "Omar", spoken_to_as: null }, { name: "Lee", spoken_to_as: "a new word" }] }));
+    expect((await source().person("p1")).forms).toEqual([{ name: "Sara", form: "her" }, { name: "Omar", form: null }, { name: "Lee", form: null }]);
+    await source().setForm("p1", "Omar", "him");
+    await source().setForm("p1", "Sara", null);
+    expect(callsOf("person_speak_set")).toEqual([{ id: "p1", name: "Omar", form: "him" }, { id: "p1", name: "Sara", form: null }]);
+    respondWith("person_speak", code("not_found"));
+    expect((await source().person("p1")).forms).toBeUndefined();
   });
 
   it("sends a place, or that nobody is to be asked again, and what is right about a fact", async () => {

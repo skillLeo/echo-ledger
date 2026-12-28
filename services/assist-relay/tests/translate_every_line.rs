@@ -408,28 +408,117 @@ async fn the_fixed_part_of_the_question_is_the_same_for_every_line() {
     assert!(!asked[2].to_string().contains("cache_control"), "{}", asked[2]);
 }
 
+fn sha(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The short question, in each direction, letter for letter as it was measured (28 December 2026).
+#[tokio::test]
+async fn the_short_question_is_the_measured_one_in_every_direction() {
+    let measured = [
+        ("ar", "en", "4efe40f104349b283fe892825ae21ea11378f3d04aae5b220685d23052de71ff"),
+        ("en", "ar", "b3efe3c2b83abf82e9c4b8b5f27a3166ef15b9ef484ff8695539da01731dba50"),
+        ("en", "ur", "2489210ff6017e4957e33ed62e9f0da73a804ae3528a7fd7d47a876d2fd70e82"),
+        ("ur", "en", "e6f1d5d246fb883a839dc69d2de0b2fdf2754a9e4a0aa3a742eda1a029431149"),
+        ("ar", "ur", "5c16b6f13df8aaaa2fc5423663464617432a16e7274c2c2bcfcc007715a22d5d"),
+        ("ur", "ar", "93770e4e176291b673d9d380e5d0deddcb41984a08eb91ebac42d4871f305b68"),
+    ];
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    for (n, (from, to, wanted)) in (1..).zip(measured) {
+        call.ask(Translate { from: Some(from.to_owned()), to: to.to_owned(), ..every(n, LINE) });
+        call.next().await;
+        let told = companies.asked().last().unwrap()["instructions"].as_str().unwrap().to_owned();
+        assert_eq!(sha(&told), wanted, "{from}-{to}");
+    }
+}
+
 /// The fixed part of the long question, in each direction, letter for letter as it was measured (28 December 2026). A changed letter is
-/// another question, and then nobody knows how good and how fast it is.
+/// another question, and then nobody knows how good and how fast it is. Into Urdu it is the one with the owner's rules.
 #[tokio::test]
 async fn the_long_question_is_the_measured_one_in_every_direction() {
     let measured = [
         ("ar", "en", "171952985d46401351fa56ce46a31a0a6c8aa0b229477a18f09751fc295fc065"),
         ("en", "ar", "78a1204324211944d249e075ca72bcc4f6bb3c6b92d19050a12f823b627e5fe1"),
-        ("en", "ur", "6293bc62629936861566ca4cfde96006f8af32ab7c67e9e150e0288008a21270"),
+        ("en", "ur", "f8ee1980ee58c81fb9e9137ac55abf90361fa75ef7d903a67b94ae1e61ba4664"),
         ("ur", "en", "ce8334e0a6b403cdc07d88c8ca7111fca3ab4b4006920841be5714b0a3db7234"),
-        ("ar", "ur", "ef69d760a01264536ea9a37b63675471f48b6e2ca1ffdef25a4c8b3842176079"),
+        ("ar", "ur", "db35c6c322d248c4a325526654953514b7b653471631c294b2c2a3e59c521331"),
         ("ur", "ar", "c9e715c7c63e14f13221664f9b0d99610a6342267d0415252c528c2a4b7d01ae"),
     ];
     let companies = Companies::start().await;
     let mut call = Call::new(&companies);
     call.switch(|rows| rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]));
-    for (n, (from, to, sha)) in (1..).zip(measured) {
+    for (n, (from, to, wanted)) in (1..).zip(measured) {
         call.ask(Translate { from: Some(from.to_owned()), to: to.to_owned(), ..every(n, LINE) });
         call.next().await;
         let told = companies.inside.doubtful.lock().unwrap().last().unwrap()["system"][0]["text"].as_str().unwrap().to_owned();
-        let seen: String = Sha256::digest(told.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(seen, sha, "{from}-{to}");
+        assert_eq!(sha(&told), wanted, "{from}-{to}");
     }
+}
+
+/// Our user has said of both people whether they are a man or a woman: every model is told so in all six directions, and none for a
+/// translation into English, which has no such forms.
+#[tokio::test]
+async fn a_man_and_a_woman_are_told_apart_in_every_direction() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(|rows| rows["asks"]["every_line"]["models"] = json!([MODEL, DOUBTFUL]));
+    for (n, (from, to)) in (1..).zip([("ar", "en"), ("en", "ar"), ("en", "ur"), ("ur", "en"), ("ar", "ur"), ("ur", "ar")]) {
+        let job = |n, every_line, forms: Value| {
+            let mut job = json!({"line_id": format!("them-{n}"), "text": LINE, "from": from, "to": to, "keep": [], "every_line": every_line});
+            job.as_object_mut().unwrap().extend(forms.as_object().unwrap().clone());
+            serde_json::from_value::<Translate>(job).expect("a job")
+        };
+        // The app sends no form for English. Should one come, it goes to nobody.
+        let known = json!({"said_by": "him", "said_to": "her"});
+        call.ask(job(n, true, known.clone()));
+        let _ = (call.next().await, call.next().await);
+        let short = companies.asked().last().unwrap().clone();
+        let long = companies.inside.doubtful.lock().unwrap().last().unwrap().clone();
+        call.ask(job(n + 10, false, known));
+        call.next().await;
+        let doubtful = companies.inside.doubtful.lock().unwrap().last().unwrap().clone();
+        let words = |question: &Value| question["messages"][0]["content"][0]["text"].as_str().unwrap().to_owned();
+        let (short, told) = (short["input"].as_str().unwrap().to_owned(), short["instructions"].as_str().unwrap().to_owned());
+        if to == "en" {
+            for text in [&short, &told, &words(&doubtful)] {
+                assert!(!text.contains("a man") && !text.contains("a woman"), "{from}-{to}: {text}");
+            }
+            continue;
+        }
+        for text in [&short, &words(&long)] {
+            assert!(text.contains("<speaker>the other person, a man</speaker>\n<to>our user, a woman</to>"), "{from}-{to}: {text}");
+        }
+        assert!(told.contains("whether that is a man or a woman: choose the verbs"), "{from}-{to}: {told}");
+        assert!(words(&doubtful).contains("<speaker>a man</speaker>\n<to>a woman</to>"), "{from}-{to}");
+    }
+    // Only one of the two is known, and a word that this relay does not know counts as not said.
+    let one = json!({"line_id": "me-40", "text": "Yes, I will do it myself.", "from": "en", "to": "ur", "keep": [], "every_line": true, "said_by": "her", "said_to": "both"});
+    call.ask(serde_json::from_value(one).expect("a job"));
+    let _ = (call.next().await, call.next().await);
+    assert!(companies.asked().last().unwrap()["input"].as_str().unwrap().contains("a woman</speaker>\n<to>our user, not known</to>"));
+}
+
+/// A greeting waits for no model, and it has the form all the same.
+#[tokio::test]
+async fn a_greeting_has_the_form_and_asks_nobody() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    let rows = [
+        ("How are you?", "ur", json!({"said_to": "her"}), "آپ کیسی ہیں؟"),
+        ("How are you?", "ur", json!({"said_to": "him", "said_by": "her"}), "آپ کیسے ہیں؟"),
+        ("How are you?", "ur", json!({}), "آپ کیسے ہیں؟"),
+        ("Can you hear me?", "ar", json!({"said_to": "her"}), "هل تسمعينني؟"),
+        ("Sorry", "ar", json!({"said_by": "her"}), "آسفة"),
+    ];
+    for (n, (text, to, forms, wanted)) in rows.into_iter().enumerate() {
+        for every_line in [true, false] {
+            let mut job = json!({"line_id": format!("them-{n}-{every_line}"), "text": text, "from": "en", "to": to, "keep": [], "every_line": every_line});
+            job.as_object_mut().unwrap().extend(forms.as_object().unwrap().clone());
+            assert_eq!(call.answer(serde_json::from_value(job).expect("a job")).await.as_deref(), Ok(wanted), "{text} {forms}");
+        }
+    }
+    assert_eq!((companies.times(), companies.doubtful()), (0, 0));
 }
 
 /// The server may give another text for the question. One that is no question is not asked, and nobody asks ours in its place.
@@ -586,6 +675,113 @@ async fn the_trouble_of_one_model_is_not_that_of_the_one_that_stands_in() {
     assert_eq!(told(&call.next().await), (Some(MODEL), false, false));
     assert!(timeout(A_MOMENT, call.lines.next()).await.is_err());
     assert_eq!((companies.times(), companies.doubtful()), (seen.0 + 1, seen.1));
+}
+
+/// Each direction may have a translator of its own. All others get the one for every line.
+fn by_direction(rows: &mut Value) {
+    rows["asks"]["every_line"]["by_direction"] = json!({"ar-en": [DOUBTFUL], "ar-ur": [DOUBTFUL, MODEL], "ur-ar": [DOUBTFUL], "en-ar": []});
+}
+
+fn in_direction(n: u32, from: &str, to: &str) -> Translate {
+    let text = format!("{LINE} {n}");
+    serde_json::from_value(json!({"line_id": format!("them-{n}"), "text": text, "from": from, "to": to, "keep": [], "every_line": true})).expect("a job")
+}
+
+#[tokio::test]
+async fn each_direction_has_the_translator_that_the_server_names_for_it() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    companies.inside.takes_ms.store(100, Ordering::SeqCst);
+    call.switch(by_direction);
+    let (dear, cheap) = ((Some(DOUBTFUL), false, false), (Some(MODEL), false, false));
+    let rows = [
+        ("ar", "en", vec![dear]),
+        ("ar-AE", "en", vec![dear]),
+        ("ar", "ur", vec![(Some(DOUBTFUL), false, true), (Some(MODEL), true, false)]),
+        ("ur", "ar", vec![dear]),
+        ("ur-Latn", "ar", vec![dear]),
+        ("ur", "en", vec![cheap]),
+        ("en", "ur", vec![cheap]),
+        ("hi", "en", vec![cheap]),
+        // Nobody is named for this one, so what the engine that hears wrote stays there.
+        ("en", "ar", vec![(None, false, false)]),
+    ];
+    for (n, (from, to, wanted)) in (1..).zip(rows) {
+        call.ask(in_direction(n, from, to));
+        for wanted in wanted {
+            let done = call.next().await;
+            assert_eq!(told(&done), wanted, "{from}-{to}");
+            assert_eq!(done.answer.as_ref().err(), wanted.0.is_none().then_some(&WhyNot::Off), "{from}-{to}");
+        }
+    }
+    // Both are paid by the same purse, and each question counts.
+    assert_eq!((call.used.every_line_so_far().0, companies.doubtful(), companies.times()), (9, 5, 4));
+
+    // Only directions are named: every other line is nobody's.
+    call.switch(|rows| {
+        by_direction(rows);
+        rows["asks"]["every_line"]["models"] = json!([]);
+    });
+    call.ask(in_direction(20, "ar", "en"));
+    assert_eq!(told(&call.next().await), dear);
+    call.ask(in_direction(21, "en", "ur"));
+    assert_eq!(call.next().await.answer, Err(WhyNot::Off));
+}
+
+/// The model of one direction is down. That is no trouble of the other directions, and in the calls of its own it is left alone.
+#[tokio::test]
+async fn the_trouble_of_one_direction_is_not_that_of_another() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(by_direction);
+    companies.inside.other_fails.store(500, Ordering::SeqCst);
+    for n in 1..=FAULTS_IN_A_ROW {
+        call.ask(in_direction(n, "ar", "en"));
+        assert_eq!(call.next().await.answer, Err(WhyNot::Down));
+        // A good answer of the other model says nothing of this one.
+        call.ask(in_direction(100 + n, "en", "ur"));
+        assert_eq!(told(&call.next().await), (Some(MODEL), false, false));
+    }
+    let seen = companies.doubtful();
+    call.ask(in_direction(50, "ur", "ar"));
+    assert_eq!((call.next().await.answer, companies.doubtful()), (Err(WhyNot::Paused), seen));
+    call.ask(in_direction(51, "en", "ur"));
+    assert!(call.next().await.answer.is_ok());
+    // Where it is named beside the other one, that one goes on.
+    call.ask(in_direction(52, "ar", "ur"));
+    assert_eq!([call.next().await, call.next().await].each_ref().map(told), [(None, false, true), (Some(MODEL), true, false)]);
+}
+
+/// Another question of the server is for one model, the first one for every line, and it goes with it into every direction.
+#[tokio::test]
+async fn the_servers_question_stays_with_its_model_in_every_direction() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(|rows| {
+        by_direction(rows);
+        rows["asks"]["every_line"]["question"] = json!({"text": "Say it in {into}, from {from} to {to}.\n<line> is the line.", "into": {"en": "polite English"}});
+    });
+    call.ask(in_direction(1, "en", "ur"));
+    call.next().await;
+    call.ask(in_direction(2, "ar", "ur"));
+    let _ = (call.next().await, call.next().await);
+    let told: Vec<Value> = companies.asked().iter().map(|body| body["instructions"].clone()).collect();
+    assert_eq!(told, ["Say it in Urdu, from English to Urdu.\n<line> is the line.", "Say it in Urdu, from Arabic to Urdu.\n<line> is the line."]);
+    let other = companies.inside.doubtful.lock().unwrap()[0]["system"][0]["text"].as_str().unwrap().to_owned();
+    assert!(other.starts_with("Translate one line of a live business phone call from Arabic to Urdu."), "the other model keeps ours: {other}");
+}
+
+/// The app has the right also when only directions are named, and the connection to every company is there before the first line.
+#[tokio::test]
+async fn a_call_opens_the_connections_of_all_directions() {
+    let world = World::new().await;
+    let mut rows = switches();
+    by_direction(&mut rows);
+    rows["asks"]["every_line"]["models"] = json!([]);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (_app, ready) = world.call(&with_rights(Some(RIGHTS))).await;
+    assert_eq!((&ready["rights"], &ready["every_line_ms"]), (&json!(RIGHTS), &json!(2_000)));
+    until("both connections", || world.companies.inside.opened.lock().unwrap().len() == 2).await;
 }
 
 /// The money for every line is one purse for both. When the dear one has no room in it any more, the cheap one goes on.

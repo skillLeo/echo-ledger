@@ -16,6 +16,22 @@
    (scripts/madadSigns.mjs makes it). It stands behind the pictures: a sign that joins two of them must come from their face. */
 @font-face { font-family: "Caption Signs"; src: url("../assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 100 900; font-display: block; unicode-range: U+AD, U+61C, U+200B-200F, U+202A-202E, U+2060-206F, U+FEFF; }
 
+/* What a row or a word works out for itself stays with it and is not handed down. WebKit keeps the finished style of what stands in
+   something that hands down values of its own, about 8 KB each and up to 16,000 of them, and never finds it again once the line is
+   another one: a long call left thousands. So nothing that comes and goes with the talk hands down a value: each is set where it is
+   read (captions/handedDown.test.ts, window test 16). */
+@property --mdw-big-default { syntax: "*"; inherits: false; }
+@property --mdw-row { syntax: "*"; inherits: false; }
+@property --mdw-room { syntax: "*"; inherits: false; }
+@property --mdw-rise { syntax: "*"; inherits: false; }
+@property --mdw-small { syntax: "*"; inherits: false; }
+@property --mdw-small-line { syntax: "*"; inherits: false; }
+@property --mdw-gap { syntax: "*"; inherits: false; }
+@property --mdw-deep { syntax: "*"; inherits: false; }
+@property --mdw-reach { syntax: "*"; inherits: false; }
+@property --mdw-letters { syntax: "*"; inherits: false; }
+@property --mdw-free { syntax: "*"; inherits: false; }
+
 .mdw {
   /* Inter first: it has no Arabic letters, so Arabic and Urdu letters go to their own face while digits and Latin
      words inside them stay in Inter. */
@@ -45,8 +61,7 @@
    fills in and nothing below it moves. */
 /* Layout containment only: paint containment would clip the red wave and the amber line, which sit under the last
    row's box. A link or an address that is longer than a row goes on in the next one: nothing is cut at the side. */
-.mdw-line { --mdw-small: var(--el-call-caption-original); --mdw-small-line: var(--el-call-caption-original-line); position: relative; display: flex; flex-direction: column; gap: var(--el-call-caption-rows-them); contain: layout style; overflow-wrap: anywhere; }
-.mdw-line--old, .mdw-line--me { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
+.mdw-line { position: relative; display: flex; flex-direction: column; gap: var(--el-call-caption-rows-them); contain: layout style; overflow-wrap: anywhere; }
 .mdw-line--me { gap: var(--el-call-caption-rows-me); }
 /* Who said it, above the small row. */
 .mdw-top { display: flex; flex-direction: column; gap: inherit; }
@@ -69,9 +84,10 @@
 .mdw-line--me .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-gap-me); }
 :is(.mdw-small, .mdw-top) + .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-rows-them); }
 
-.mdw-small { margin: 0; color: var(--el-role-text-secondary); font-size: var(--mdw-small); line-height: var(--mdw-small-line); min-block-size: var(--mdw-small-line); }
-/* Urdu needs its own height also behind "{name} hears:", which is written in the window's language. */
-.mdw-small:is([data-face="ur"], [data-words="ur"]) { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
+.mdw-small { --mdw-small: var(--el-call-caption-original); --mdw-small-line: var(--el-call-caption-original-line); margin: 0; color: var(--el-role-text-secondary); font-size: var(--mdw-small); line-height: var(--mdw-small-line); min-block-size: var(--mdw-small-line); }
+:where(.mdw-line--old, .mdw-line--me) .mdw-small { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
+/* Urdu needs its own height in every line, also behind "{name} hears:", which is written in the window's language. */
+.mdw-line .mdw-small:is([data-face="ur"], [data-words="ur"]) { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
 /* The small row lines up with the big one: right under right-to-left captions. When it runs the other way, its words make
    room for each new one; with --mdw-small-align: start it stands on its own side and they do not. */
 .mdw-line[data-big-dir="rtl"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, right)); }
@@ -104,6 +120,8 @@
 @media (forced-colors: active) {
   .mdw-w:is([data-look="checking"], [data-look="ask"], [data-look="unsure"]) { padding-block-end: 0; background: none; text-decoration: underline wavy; text-decoration-thickness: var(--el-call-mark-wave); text-decoration-skip-ink: none; text-underline-offset: var(--mdw-free); }
 }
+/* A name of the list: a fine dotted line in the quiet colour, under the deepest letter of the name. No other word has it. */
+.mdw-w[data-known] { text-decoration: underline dotted var(--el-role-text-secondary); text-decoration-thickness: var(--el-call-mark-line-small); text-decoration-skip-ink: none; text-underline-offset: var(--mdw-free); }
 /* Not about hearing, so another shape: amber straight = heard well but different from the deal; teal = a hint. */
 .mdw-w[data-mark="diff"] {
   color: var(--el-role-warning-default);

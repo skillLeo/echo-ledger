@@ -37,7 +37,7 @@ use function Pest\Laravel\partialMock;
 */
 
 /** Every switch of Madad. All others are on for everyone here, as after the launch. */
-const MADAD_SWITCHES = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_ear2', 'md_check', 'md_people', 'md_agreed', 'md_page', 'md_sign', 'gt_numbers', 'md_ear2_me'];
+const MADAD_SWITCHES = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_ear2', 'md_check', 'md_people', 'md_agreed', 'md_page', 'md_sign', 'gt_numbers', 'md_ear2_me', 'madad_trial'];
 
 /** The companies' answers, made up: what the server asked them stands in [asked]. */
 final class PretendCompanies

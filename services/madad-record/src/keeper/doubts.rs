@@ -220,7 +220,7 @@ impl Keeper {
             fact.state = State::Held;
         }
         let mut own = own.to_vec();
-        let far = self.find_far(i, &mut line, &mut own);
+        let far = self.find_far(i, &line, &mut own);
         // The ears look first at what may turn the whole line. The others keep what was heard, so nothing looks surer than it is.
         let mut open: Vec<usize> = (0..own.len()).filter(|k| matches!(own[*k], State::Held | State::Checking)).collect();
         open.sort_by_key(|k| !is_line_open(&line.facts[*k]));
@@ -441,7 +441,10 @@ impl Keeper {
         let (wanted, line) = (fact.state, &entry.line);
         let Some(old) = entry.fact(&fact.id).cloned() else {
             match wanted {
-                State::Checking if fact.id.starts_with('#') => self.new_doubt(i, fact, heard_by),
+                State::Checking if fact.id.starts_with('#') => match self.known_since(i, &fact) {
+                    Some(id) => self.late_fact(i, Fact { id, ..fact }, heard_by),
+                    None => self.new_doubt(i, fact, heard_by),
+                },
                 State::Clear => {}
                 _ => self.counts.unreadable += 1,
             }
@@ -470,6 +473,17 @@ impl Keeper {
             _ if is_new || may_turn(&fact, Some(&old)) => self.counts.late += 1,
             _ => {}
         }
+    }
+
+    /// Ear 1 wrote no number there, and an ear that came earlier has put one into the line since: what the next one hears at the same words is news about
+    /// that one, not a new fact.
+    fn known_since(&self, i: usize, fact: &Fact) -> Option<String> {
+        let counts = |fact: &Fact| fact.readings.iter().any(|reading| reading.value.as_ref().is_some_and(serde_json::Value::is_number));
+        let nobody_said = |fact: &Fact| fact.readings.first().is_some_and(|reading| reading.value.as_ref().is_some_and(serde_json::Value::is_null));
+        let is_it = |other: &&Fact| other.in_heard.zip(fact.in_heard).is_some_and(|(known, new)| overlap(known, new));
+        let mut there = self.lines[i].line.facts.iter().filter(is_it);
+        let (one, more) = (there.next()?, there.next());
+        (more.is_none() && [one, fact].into_iter().all(|fact| counts(fact) && nobody_said(fact))).then(|| one.id.clone())
     }
 
     /// Takes news into the line. When it cannot be used and may turn the line, the line is not as sure any more as it looks.
@@ -578,7 +592,8 @@ impl Keeper {
         match (old.state, wanted) {
             // The quiet check is over, and it has heard the same words.
             (State::Held, State::Clear) if is_odd => self.end_held(i, &old.id),
-            (State::Held | State::Clear | State::Checking, State::Checking) => {
+            // Not checked: the line got no second ear, and only the relay knows that the number may be another one all the same.
+            (State::Held | State::Clear | State::Checking | State::NotChecked, State::Checking) => {
                 let by = if news.by == By::User { By::User } else { By::Ears };
                 self.doubt(i, &old, Change::new(fact, State::Checking, by));
             }
@@ -916,8 +931,13 @@ impl Keeper {
             }
         };
         let id = change.fact.id.clone();
-        if let Some((far, others)) = self.far_later(i, &line, &asked, change) {
-            self.lines[i].older.extend(others.into_iter().map(|one| (id.clone(), one)));
+        if let Some(far) = self.far_later(i, &line, &asked, change) {
+            self.is_asked_now(i, &id);
+            if change.by == By::Answer {
+                // The question that stands there goes on, and only a tap ends it now.
+                self.lines[i].picked.retain(|one| *one != id);
+                return;
+            }
             self.put_into(i, shape, &far, text);
             return self.end_as_question(i, &id);
         }
@@ -959,6 +979,8 @@ impl Keeper {
         self.send_line(i, kind, line, About { fact_id: Some(id.clone()), command_id, ..about });
         match change.fact.state {
             State::Ask => self.question_card(i, &id),
+            // An ear heard another number here now.
+            State::Checking => self.look_again_after(i),
             State::Clear => {
                 self.look_again_after(i);
                 self.answered(i);
@@ -1204,7 +1226,7 @@ impl Keeper {
             let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && is_said(fact) && fact.ears.unwrap_or(1) >= 2).cloned().collect();
             let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear, &self.names) else { continue };
             let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
-            if fact.readings.get(reading).is_some_and(|value| says(value) && !self.is_no_answer(k, &id, i, value)) {
+            if fact.readings.get(reading).is_some_and(says) && !self.is_no_answer(k, i) {
                 self.pick(k, &id, reading, By::Answer);
             }
         }

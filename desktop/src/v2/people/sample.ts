@@ -3,9 +3,10 @@
 import {
   PeopleError,
   type CallRow, type DocumentRow, type FactToCheck, type LooseCall, type PeopleSource, type Person, type PersonLabel, type PersonRow, type Proof, type Rule,
-  type RuleMeaning, type Teaching, type Topic, type TryAnswer, type Where,
+  type RuleMeaning, type Spoken, type Teaching, type Topic, type TryAnswer, type Where,
 } from "./data";
 import type { Choices } from "../../madad/pages/beforeAnswer";
+import { calledName } from "../../madad/pages/entries";
 import type { PeopleLang } from "./words";
 import type { OldCalls } from "./useOldCalls";
 
@@ -60,6 +61,9 @@ const placed = (id: string, l: 0 | 1 | 2): Pick<Person, "where" | "where_guess" 
   places: CHOICES,
   ...(id === "ahmed" && { where: placeAt("SA/riyadh", l) }), ...(id === "james" && { where_guess: placeAt("GB/london", l) }), ...(id === "sara" && { where_guess: placeAt("US", l) }),
 });
+
+/** Our user has said it of Ahmed, and of nobody else. */
+const formsOf = (id: string, row: PersonRow): Spoken[] => (row.label === "project" || row.label === "team" ? [] : [{ name: calledName({ name: row.name, kind: row.label }), form: id === "ahmed" ? "him" : null }]);
 
 /** What the server would read in a rule, for the few the tests and pictures write. */
 export function readSample(text: string): RuleMeaning {
@@ -237,14 +241,14 @@ export function sampleSource(lang: PeopleLang, { empty = false, fail = null, wai
   let made = 0;
 
   const blank = (row: PersonRow): { person: Person; teaching: Teaching } => ({
-    person: { row, ...placed(row.id, l), topics: [], calls: [], documents: [], rules: [], ruleIdeas: IDEAS.map((i) => i[l]), auto: false, tries: [] },
+    person: { row, ...placed(row.id, l), forms: formsOf(row.id, row), topics: [], calls: [], documents: [], rules: [], ruleIdeas: IDEAS.map((i) => i[l]), auto: false, tries: [] },
     teaching: { sources: [], choice: null, toCheck: [], calls: [], examples: [] },
   });
   for (const row of people) kept.set(row.id, blank(row));
   if (!empty) {
     kept.set("james", {
       person: {
-        row: people[0], ...placed("james", l), topics: topics(l), calls: calls(l), documents: documents(), auto: true, ruleIdeas: IDEAS.map((i) => i[l]),
+        row: people[0], ...placed("james", l), forms: formsOf("james", people[0]), topics: topics(l), calls: calls(l), documents: documents(), auto: true, ruleIdeas: IDEAS.map((i) => i[l]),
         rules: RULES.map((r, i): Rule => ({ id: `r${i + 1}`, text: r[l], private: i === 0 })), tries: TRIES.map((text) => ({ text: quoted(text), lang: "en" })),
       },
       teaching: teachingOf(l),
@@ -313,6 +317,10 @@ export function sampleSource(lang: PeopleLang, { empty = false, fail = null, wai
     setWhere: (id, place) => answerAfter(() => {
       const kept = of(id);
       kept.person = { ...kept.person, where: place === null ? undefined : placeAt(place, l), where_guess: undefined };
+    }),
+    setForm: (id, name, form) => answerAfter(() => {
+      const kept = of(id);
+      kept.person = { ...kept.person, forms: kept.person.forms?.map((one) => (one.name === name ? { name, form } : one)) };
     }),
     file: (ids, personId) => answerAfter(() => {
       const moved = looseCalls.filter((c) => ids.includes(c.id));

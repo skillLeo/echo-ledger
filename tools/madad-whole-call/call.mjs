@@ -27,6 +27,10 @@ const ASKS_EVERY_LINE = 'Translate one line of a live business phone call';
 export const translatorsOf = ({ by }) => by.split(',');
 /** Whether a pretend company was asked for a finished line. */
 export const isEveryLine = ({ method, body }) => method === 'POST' && body.includes(ASKS_EVERY_LINE);
+/** How the question of the look for problems begins (services/assist-relay/src/checks/look.rs). */
+export const ASKS_LOOK = 'You help a program that follows a business call between ME (our user) and THEM (the other side).';
+/** Whether a company was asked what a line of the call is about. */
+export const isLook = ({ method, body }) => method === 'POST' && body.includes(ASKS_LOOK);
 /** The engines that hear a line again, when the call names none: the one we have a key for. */
 const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
@@ -39,22 +43,22 @@ const HERE = new URL('./calls/', import.meta.url);
 /** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
 export const TEST_CALL = 'harbour';
 /** Every call that is checked in all its parts, the one with the faults first. */
-export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur', 'all-of-me'];
+export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur', 'all-of-me', 'added-name'];
 
 /**
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
  * round after the other: they sound the same each time, and their place tells them apart. With `every_line` a model
  * translates every finished line, and that is what it writes of one; `by` is its name, or two names with a comma, and a line waits
- * `within_ms` for it.
+ * `within_ms` for it. A `customer` is not on the list of our trial.
  */
-export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms } = {}) {
+export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms, customer = false } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
   call.rounds = rounds ?? call.rounds ?? 1;
   if (grant_s !== undefined) call.grant_s = grant_s;
   if (ends_ms !== undefined) call.ends_ms = ends_ms;
   let at = call.starts_ms;
   call.name = name;
-  Object.assign(call, { every_line, by, within_ms });
+  Object.assign(call, { every_line, by, within_ms, customer });
   call.ears ??= EARS;
   // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
   const tones = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices);
@@ -64,8 +68,8 @@ export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVER
     at += line.ms + call.pause_ms;
     return { ...line, loudness: ((i % tones.length) + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
-  // What our user presses after a line: it is settled by then, and nobody speaks yet.
-  call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
+  // What our user presses after a line: it is settled by then, and nobody speaks yet. "name.add" is "Add this name" with the name `adds`.
+  call.commands = call.lines.filter((line) => line.then).map(({ then, adds, end_ms }) => ({ command: then, ...(adds && { name: adds }), at_ms: end_ms + PRESSED_AFTER_MS }));
   call.duration_ms = at - call.pause_ms + call.ends_ms;
   if (call.lines.some((line) => line.ms % 10) || tones.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
   return call;

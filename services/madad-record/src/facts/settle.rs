@@ -94,6 +94,9 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
         let new = if late { None } else { only_second(job, ear2, &pair, heard.written) };
         return new.unwrap_or_else(|| one_ear(job, &line, names, Answer::Other(ear2.ms)));
     }
+    if !is_one_way {
+        pair.or_the_other(&heard);
+    }
     both_ears(job, ear2, &pair, heard, names)
 }
 
@@ -134,7 +137,10 @@ fn add_doubted(text: &Text, pieces: &mut Vec<Piece>, said: Option<&Said>) {
     }
     if let Some(k) = there.first() {
         let old = &mut pieces[*k];
-        if said.core.with_one.is_some() && said.core.kind == old.kind && there.len() == 1 {
+        // صبح تین لاکھ, when the other ear wrote تین لاکھ: the comparison says 325,000, the other number that it may be. Read anew it is 300,000 once
+        // more, and a doubt with one number two times is none.
+        let is_the_other = said.core.or_else.is_some_and(|other| said.core.value.num() == Some(other)) && old.number() != said.core.value.num();
+        if (said.core.with_one.is_some() || is_the_other) && said.core.kind == old.kind && there.len() == 1 {
             piece.covers.append(&mut old.covers);
             (piece.range, piece.per) = (old.range, old.per.take());
             *old = piece;
@@ -266,11 +272,12 @@ fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, mut heard: Heard, n
     for (i, j) in &outcome.both {
         build.agreed(*i, *j, heard);
     }
-    for (one, two) in &outcome.open {
-        build.open(*one, *two);
-    }
+    // Before the doubts: a "not" that only ear 2 heard at the words of such a fact ("a week") is one more reading of it, and no second fact there.
     for i in &outcome.alone {
         build.alone(*i, heard);
+    }
+    for (one, two) in &outcome.open {
+        build.open(*one, *two);
     }
     for (one, k) in build.facts.iter_mut().filter_map(|b| b.one.map(|i| (&mut b.fact, old[i]))) {
         if let Some(k) = k {
@@ -370,6 +377,22 @@ fn is_next_to(text: &Text, a: Span, b: Span) -> bool {
 }
 
 impl Pair<'_> {
+    /// "Subah teen lakh" and صبح تین لاکھ: both ears wrote 300,000, and it may be 325,000. The comparison names the other number itself, but it reads
+    /// both ears in the letters of the line, and of the ear with the other letters it knows nothing.
+    fn or_the_other(&mut self, heard: &Heard) {
+        for (i, j) in self.compare(heard).both {
+            let other = |piece: &Piece| piece.core.as_ref()?.or_else;
+            let Some(more) = other(&self.ones[i]).or_else(|| other(&self.twos[j])) else { continue };
+            let piece = &mut self.twos[j];
+            if let Some(core) = piece.core.as_mut() {
+                core.value = more.into();
+                core.also.clear();
+                piece.value = value::of_core(core);
+                piece.also.clear();
+            }
+        }
+    }
+
     fn compare(&self, heard: &Heard) -> Outcome {
         let mut both = self.the_same(heard);
         both.extend(self.nots(heard));

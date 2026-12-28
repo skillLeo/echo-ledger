@@ -10,6 +10,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -149,6 +150,19 @@ impl Row {
     where
         F: Fn(&Heard) -> bool + Send + 'static,
     {
+        self.hear_until(question, counts, Arc::default())
+    }
+
+    /// The same, until `no_more`: from then on nobody else is asked, and only who has the clip already may still answer.
+    pub fn hear_until<F>(
+        &self,
+        question: Question,
+        counts: F,
+        no_more: Arc<AtomicBool>,
+    ) -> impl Stream<Item = Heard> + Send + use<F>
+    where
+        F: Fn(&Heard) -> bool + Send + 'static,
+    {
         let round = Round {
             waiting: self.who(&question).into_iter().cloned().collect(),
             question: Arc::new(question),
@@ -157,6 +171,7 @@ impl Row {
             hearing: FuturesUnordered::new(),
             next_at: None,
             answered: false,
+            no_more,
         };
         unfold(round, |mut round| async move {
             round.next().await.map(|heard| (heard, round))
@@ -178,6 +193,7 @@ struct Round<F> {
     /// When the next one is asked although nobody has failed.
     next_at: Option<Instant>,
     answered: bool,
+    no_more: Arc<AtomicBool>,
 }
 
 impl<F: Fn(&Heard) -> bool> Round<F> {
@@ -186,7 +202,7 @@ impl<F: Fn(&Heard) -> bool> Round<F> {
             if self.hearing.is_empty() && (self.answered || !self.ask_next()) {
                 return None;
             }
-            let room = !self.answered && self.hearing.len() < AT_ONCE && !self.waiting.is_empty();
+            let room = !self.answered && !self.no_more.load(Ordering::Relaxed) && self.hearing.len() < AT_ONCE && !self.waiting.is_empty();
             tokio::select! {
                 biased;
                 Some((vendor, key, result)) = self.hearing.next() => {
@@ -205,6 +221,9 @@ impl<F: Fn(&Heard) -> bool> Round<F> {
 
     /// Asks the next one that does not rest. False when there is none.
     fn ask_next(&mut self) -> bool {
+        if self.no_more.load(Ordering::Relaxed) {
+            return false;
+        }
         while let Some((seat, key)) = self.waiting.pop_front() {
             let vendor = seat.engine.info().vendor;
             if self.rests.rests(vendor) {

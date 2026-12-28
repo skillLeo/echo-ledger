@@ -569,6 +569,7 @@ mod tests {
         let mut it = reading();
         it.end();
         assert_eq!(it.record(StartedBy::Menu), Record::Go);
+        assert!(!it.is_on(), "a start that may go on finds it off until somebody chooses it");
         assert_eq!(it.record(StartedBy::Backup), Record::Go);
         // "Stop and ask them": everybody is asked first, so what starts by itself waits for the person too.
         let mut it = reading();

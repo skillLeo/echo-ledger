@@ -174,7 +174,7 @@ pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
         if in_sight(&state).is_some() {
             return Err(AppError::Message(crate::words::tr(crate::app_life::SAVING_REASON)));
         }
-        return start_call_recording_with(app, "other", false, true).await;
+        return start_call_recording_with(app, "other", false, true).await.map(drop);
     }
     start_captions(app).await?;
     crate::overlay::call::captions_asked_for();
@@ -190,12 +190,21 @@ pub fn clear_captions(app: &AppHandle) {
 }
 
 /// A recording is over (after its keeping read its turns): its own turns go and the caption windows empty. Another's
-/// stay: a voice note a call took over may still be being kept while the call stops.
+/// stay: a voice note a call took over may still be being kept while the call stops; and the windows, once another records.
 fn forget_captions(app: &AppHandle, recording: Option<&str>) {
+    let state = app.state::<crate::AppState>();
     if let Some(recording) = recording {
-        app.state::<crate::AppState>().captions.lock().unwrap_or_else(|p| p.into_inner()).forget(recording);
+        state.captions.lock().unwrap_or_else(|p| p.into_inner()).forget(recording);
     }
-    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
+    if !shows_another(&state, recording) {
+        app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
+    }
+}
+
+/// Whether the caption windows show the lines of another recording than `recording`, which is over: one that began beside its
+/// unfinished files.
+fn shows_another(state: &crate::AppState, recording: Option<&str>) -> bool {
+    state.capture.info().is_some_and(|now| recording != Some(now.client_ref.as_str()))
 }
 
 /// Captions off: the window hides and the stream keeps the audio back; the session ends a minute later unless captions
@@ -332,19 +341,73 @@ fn session_client(state: &crate::AppState, client_ref: &str) -> AppResult<(crate
 
 pub async fn start_call_recording(app: &AppHandle, source_app: &str, auto: bool) -> AppResult<()> {
     let captions = app.state::<crate::AppState>().settings().captions_on_record;
-    start_call_recording_with(app, source_app, auto, captions).await
+    start_call_recording_with(app, source_app, auto, captions).await.map(drop)
 }
 
-/// Starts a two-channel recording from a clean slate; `captions` decides whether live captions open with it.
-pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: bool, captions: bool) -> AppResult<()> {
+/// The automatic starts that wait for the computer to open its sound, and how many calls have ended.
+#[derive(Default)]
+pub struct StartsByItself {
+    waiting: std::sync::atomic::AtomicUsize,
+    calls_over: std::sync::atomic::AtomicUsize,
+}
+
+impl StartsByItself {
+    fn waits(&self) -> bool {
+        self.waiting.load(Ordering::SeqCst) > 0
+    }
+
+    /// A call is over: what still waits to record it is not wanted any more, whatever it does until it looks.
+    fn call_is_over(&self) {
+        self.calls_over.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// One of them, for as long as this is kept.
+struct OpensByItself<'a> {
+    all: &'a StartsByItself,
+    calls_over: usize,
+}
+
+impl<'a> OpensByItself<'a> {
+    fn now(all: &'a StartsByItself) -> Self {
+        let calls_over = all.calls_over.load(Ordering::SeqCst);
+        all.waiting.fetch_add(1, Ordering::SeqCst);
+        Self { all, calls_over }
+    }
+
+    /// Its call is not over.
+    fn goes_on(&self) -> bool {
+        self.all.calls_over.load(Ordering::SeqCst) == self.calls_over
+    }
+}
+
+impl Drop for OpensByItself<'_> {
+    fn drop(&mut self) {
+        self.all.waiting.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A start by hand waits so long for the answer to a question of the computer. A yes that comes later, when the call may be over
+/// long ago, records nothing. A start by itself ends with its call.
+const BY_HAND_WAITS: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Why a start did not record: the person stopped it, whatever the computer said meanwhile.
+fn why_not(error: AppError, is_stopped: bool) -> AppError {
+    if is_stopped { AppError::Message(crate::words::tr(crate::permissions::STOPPED_FIRST)) } else { error }
+}
+
+/// Starts a two-channel recording from a clean slate; `captions` decides whether live captions open with it. False when it began
+/// none: the call is read only, or another start was first.
+pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: bool, captions: bool) -> AppResult<bool> {
     // A call that is read only is not recorded: the call window asks whether it is to be (`read_only`).
     if !crate::read_only::app::may_record(app) {
-        return Ok(());
+        return Ok(false);
     }
     let state = app.state::<crate::AppState>();
+    let is_stopped = state.capture.is_stopped();
     // One recording at a time: a call during a voice note saves the note and carries on in its pill.
-    let switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
-        CallStart::AlreadyRecording => return Ok(()),
+    let mut switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
+        CallStart::AlreadyRecording => return Ok(false),
         CallStart::SaveNoteFirst => true,
         CallStart::Start => false,
     };
@@ -367,26 +430,52 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // that waits for that leaves a voice note recording.
     crate::said_yes::gate::before_start(app, source_app, auto, captions)?;
     let client_id = recording_project(&state);
-    // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
-    // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
-    let note = if switch { stop_note_for_call(app).await } else { None };
-    if note.is_none() {
-        clear_captions(app); // a new recording never inherits the previous one's lines (a note still being kept keeps its own)
-    }
-    let info = match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id) {
-        Ok(info) => info,
-        Err(e) => {
-            if switch {
-                // The call could not start: the note is still kept, and its pill closes with nothing recording.
-                state.recording_switch.store(false, Ordering::SeqCst);
-                crate::overlay::set_pill_visible(app, false);
-                emit_recording_state(app);
+    let waits = (!auto).then_some(BY_HAND_WAITS);
+    // While the computer asks the person, or the note is stopped, somebody can say no, or choose that the call is only read: from
+    // then on not one moment of it is taken, however late the computer opens its sound.
+    let is_taken_back = || !crate::said_yes::gate::still_agreed() || crate::read_only::app::is_on(app);
+    // The call can end, too, and the person can press Stop: then its start ends as well.
+    let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
+    let goes_on = || !is_taken_back() && !is_stopped() && opening.as_ref().is_none_or(OpensByItself::goes_on);
+    let mut note = None;
+    let info = loop {
+        // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
+        // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
+        if switch {
+            note = stop_note_for_call(app).await;
+        }
+        if note.is_none() {
+            clear_captions(app); // a new recording never inherits the previous one's lines (a note still being kept keeps its own)
+        }
+        match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id.clone(), waits, &goes_on) {
+            Ok(Some(info)) => break info,
+            // A note began to record since this call looked, in the last moment: it is saved as every note is, and the call begins.
+            Ok(None) if note.is_none() && goes_on() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,
+            // Another start was first while this one waited: that one does all that belongs to the beginning, once.
+            Ok(None) => {
+                if let Some(note) = note {
+                    state.recording_switch.store(false, Ordering::SeqCst);
+                    keep_note_without_its_call(app, note);
+                }
+                return Ok(false);
             }
-            if let Some(note) = note {
-                let note_ref = note.stopping.info().client_ref.clone();
-                keep_note_finishing(&state, note_ref, tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note)));
+            Err(e) => {
+                if switch {
+                    // The call could not start: the note is still kept, and its pill closes with nothing recording.
+                    state.recording_switch.store(false, Ordering::SeqCst);
+                    crate::overlay::set_pill_visible(app, false);
+                    emit_recording_state(app);
+                }
+                if let Some(note) = note {
+                    let note_ref = note.stopping.info().client_ref.clone();
+                    keep_note_finishing(&state, note_ref, tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note)));
+                }
+                // Nothing went wrong then: the call window shows what the person chose.
+                if !crate::said_yes::gate::still_agreed() {
+                    return Err(AppError::WaitsForYes);
+                }
+                return if crate::read_only::app::is_on(app) { Ok(false) } else { Err(why_not(e, is_stopped())) };
             }
-            return Err(e);
         }
     };
     // A practice hears on the microphone alone (V23-08): a recording's start ends it. After the capture has started,
@@ -408,6 +497,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(auto, Ordering::SeqCst);
+    drop(opening);
     if crate::call_guard::by_hand(RecordingMode::Call, source_app, auto) {
         crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
     }
@@ -437,13 +527,15 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// What the system lets a recording of `mode` use (Phase 1B): what will be missing from it, or the refusal when it would
-/// hold nothing. It never starts silently empty.
+/// hold nothing. It never starts silently empty. A computer that does not say it in time holds no start up: whether its sound opens
+/// says more, and that has a limit of its own.
 fn checked_permissions(state: &crate::AppState, mode: RecordingMode) -> AppResult<Vec<crate::permissions::Missing>> {
-    match crate::permissions::check_start(mode, &state.permissions_now()) {
+    let Some(now) = state.permissions_in_time() else { return Ok(Vec::new()) };
+    match crate::permissions::check_start(mode, &now) {
         crate::permissions::StartCheck::Go(missing) => Ok(missing),
         // Said in the window's language (permissions::REFUSALS are core words).
         crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(crate::words::tr(&sentence))),
@@ -480,6 +572,8 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
     let stopping = state.capture.detach();
     if let Some(stopping) = &stopping {
         note_save_started(&state, &stopping.info().client_ref);
+        // Now, and not when the call records: it may wait long for the computer, and may never record.
+        crate::assist::live::end_with_note(app, &stopping.info().client_ref);
     }
     // The call's captions window starts empty; the note's turns stay in the buffer for its keeping. Only once its
     // capture stopped: until then a late turn of the note still shows as the recording's own (stt `shows_turn`).
@@ -643,6 +737,7 @@ pub(crate) fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, so
         return Ok(());
     }
     let state = app.state::<crate::AppState>();
+    let is_stopped = state.capture.is_stopped();
     begins_beside(app);
     if !state.is_paired() {
         return Err(AppError::NotPaired);
@@ -659,7 +754,15 @@ pub(crate) fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, so
     }
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
-    let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state))?;
+    // Another start was first while this one waited, or a call takes the place of this one: that one does all that belongs to the
+    // beginning, once.
+    let is_read = || crate::read_only::app::is_on(app);
+    let started = match state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| !is_read() && !is_stopped()) {
+        // The person chose meanwhile that the call is only read.
+        Err(_) if is_read() => None,
+        started => started.map_err(|e| why_not(e, is_stopped()))?,
+    };
+    let Some(info) = started else { return Ok(()) };
     // A recording's start ends a practice and a call that is read only (as a call's does).
     crate::assist::live::end_practice(app);
     crate::read_only::app::end(app);
@@ -713,8 +816,7 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     let stops = in_sight(&state).is_some();
     let meeting = if stops { None } else { state.detect.meeting().map(|m| m.app) };
     let plan = crate::call_guard::record_now(stops, meeting);
-    let notice = crate::call_guard::start_notice(&plan);
-    match plan {
+    match &plan {
         RecordNow::Stop => return stop_recording(app, false).await,
         RecordNow::Call(source) => start_call_recording(app, source.as_str(), false).await?,
         // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
@@ -722,17 +824,31 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     }
     // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records. Nothing
     // does when the call is read only and the call window asks first (`read_only`).
-    if let Some(notice) = notice.filter(|_| state.capture.is_recording()) {
-        toast_to(app, notice, Target::Page("record"));
+    if state.capture.is_recording()
+        && let Some(notice) = crate::call_guard::start_notice(&plan, &missing_now(&state))
+    {
+        toast_to(app, &notice, Target::Page("record"));
     }
     Ok(())
+}
+
+/// What the call recording that runs is missing right now, also before the first look of its check ([`check_system_side`]).
+fn missing_now(state: &crate::AppState) -> Vec<crate::permissions::Missing> {
+    let said = state.permissions_in_time();
+    let mut watch = crate::audio::health::SystemWatch::default();
+    if let Some(side) = state.capture.system_side() {
+        watch.look(&side);
+    }
+    let known = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner());
+    crate::permissions::missing_in(RecordingMode::Call, said.as_ref(), &known, watch.warning())
 }
 
 /// The watchdog's start (Phase 1C, A5): a detected meeting that was not recording after 5 s.
 pub async fn start_backup(app: &AppHandle, source: crate::detect::classify::SourceApp) {
     use crate::call_guard::{BACKUP_BODY, BACKUP_TITLE};
     let state = app.state::<crate::AppState>();
-    if state.capture.is_recording() {
+    // One that still waits for the computer records by itself, and says itself when it cannot.
+    if state.capture.is_recording() || state.capture.is_opening() {
         return;
     }
     match start_call_recording(app, source.as_str(), true).await {
@@ -872,7 +988,7 @@ async fn end_capture_with(app: &AppHandle, pill: PillAfter) -> AppResult<Option<
         mark_missing_sound(&state, done);
     }
     if let (Some(heard), Some(done)) = (sides, finished.as_ref()) {
-        check_sides(app, done.output.duration_ms, heard, &done.info.client_ref);
+        check_sides(app, done.output.duration_ms, heard, done.joined, &done.info.client_ref);
     }
     Ok(finished.map(|f| (f, session, provider)))
 }
@@ -1023,20 +1139,32 @@ pub fn assists_every_call(auto: bool, setting: bool, live_assist: bool) -> bool 
 
 /// After each call (Phase 1C, A5): a side that was never heard is said, with why and how to fix it, as Call capture &
 /// readiness, and on the page (`capture:one_sided`).
-fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), client_ref: &str) {
-    let state = app.state::<crate::AppState>();
-    let whole_system = crate::audio::platform::system_audio_note().is_some();
-    let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else {
-        // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.
-        if crate::call_guard::both_sides_heard(duration_ms, heard) {
-            let _ = app.emit("capture:both_sides", client_ref);
-        }
-        return;
-    };
+fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), joined: crate::audio::Joined, client_ref: &str) {
     // In the window's language, on the page and in the notification; tied to its recording.
-    let words = said.in_words().for_recording(client_ref);
-    let _ = app.emit("capture:one_sided", &words);
-    crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
+    let say = |app: &AppHandle, said: crate::call_guard::OneSidedWords, client_ref: &str| {
+        let words = said.for_recording(client_ref);
+        let _ = app.emit("capture:one_sided", &words);
+        crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
+    };
+    // A side that was not there from the beginning is said first: why it is missing is known then.
+    if let Some(said) = crate::call_guard::joined_late(joined, heard.0) {
+        say(app, said, client_ref);
+    } else if crate::call_guard::both_sides_heard(duration_ms, heard) {
+        // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.
+        let _ = app.emit("capture:both_sides", client_ref);
+    } else if crate::call_guard::is_one_sided(duration_ms, heard) {
+        // What the computer allows is asked for these words only, and beside the stop: the recording is filed and sent whether it
+        // answers or not.
+        let (app, client_ref) = (app.clone(), client_ref.to_owned());
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<crate::AppState>();
+            let allows = state.permissions_in_time().unwrap_or_else(|| state.permission_memory_now().overlay(crate::permissions::Permissions::UNSAID));
+            let whole_system = crate::audio::platform::system_audio_note().is_some();
+            if let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &allows, whole_system) {
+                say(&app, said.in_words(), &client_ref);
+            }
+        });
+    }
 }
 
 /// What a press for the recording on the screen finds.
@@ -1108,13 +1236,29 @@ fn begins_beside(app: &AppHandle) {
 /// manual recording.
 pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if from_auto && !state.auto_started.load(Ordering::SeqCst) {
+    // The call may be over before its own start had an answer from the computer: a yes that comes later records nothing.
+    if from_auto {
+        state.opening_by_itself.call_is_over();
+    }
+    let opens = state.opening_by_itself.waits();
+    if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {
         return Ok(());
     }
-    if press(&state, Press::Stop, None) == Pressed::Finishes {
+    // A note is the person's own: the call that would have taken its place is over, and the note goes on. Before the press: that would
+    // note a Stop on the note, and a log-out that is called off would not begin it again.
+    if from_auto && in_sight(&state).is_some_and(|i| i.mode != RecordingMode::Call) {
         return Ok(());
     }
-    let auto = state.auto_started.load(Ordering::SeqCst);
+    // The person's Stop also ends a start that still waits, for the computer or for the end of a note, beside files that are being
+    // finished too. Before anything else: one that gets through first is what runs, and is stopped below; none gets through later.
+    if !from_auto {
+        state.capture.stop_pressed();
+    }
+    let pressed = press(&state, Press::Stop, None);
+    if pressed == Pressed::Finishes {
+        return Ok(());
+    }
+    let auto = opens || state.auto_started.load(Ordering::SeqCst);
     let running = state.capture.info().map(|i| i.client_ref);
     let ended = match end_capture(app).await {
         Ok(Some((finished, session, provider))) => decide_finished(app, finished, session, provider, auto, true, None).map(drop),
@@ -1126,7 +1270,7 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         }
     };
     forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     ended
@@ -1140,12 +1284,14 @@ pub async fn save_before_quit(app: &AppHandle) {
         .run(|| async {
             let started = Instant::now();
             crate::read_only::app::end(app);
-            if app.state::<crate::AppState>().capture.is_recording() {
+            // Before the look: a start that still waits for the computer either records already or never does.
+            let state = app.state::<crate::AppState>();
+            state.capture.stop_pressed();
+            if state.capture.is_recording() {
                 let _ = stop_recording_for_quit(app).await;
             }
             // Voice notes calls took over may still be being kept: they are saved, not left to come back as recovered,
             // in what is left of the quit's time.
-            let state = app.state::<crate::AppState>();
             let _ = tokio::time::timeout(note_wait(started.elapsed()), async {
                 while !notes_being_kept(&state).is_empty() {
                     tokio::time::sleep(NOTE_SAVES_POLL).await;
@@ -1198,6 +1344,8 @@ fn wanted_gone(state: &crate::AppState, client_ref: &str) -> bool {
 /// card's Delete does, "Deleted · Undo" for 8 s and its files only once that time is over; Undo brings its card back.
 pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    // As every Stop: a call that takes the place of this note may still wait for the computer.
+    state.capture.stop_pressed();
     let running = match press(&state, Press::Delete, None) {
         Pressed::Runs(recording) => Some(recording),
         Pressed::Finishes => return Ok(()),
@@ -1230,7 +1378,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_without_last_turns(app);
+    crate::assist::live::end_without_last_turns(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -1297,6 +1445,10 @@ fn take_call_choice(state: &crate::AppState, client_ref: &str) -> Option<CallCho
 /// nothing is discarded.
 pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    // As every Stop. By name only that recording is meant, and no start beside it.
+    if expected.is_none() {
+        state.capture.stop_pressed();
+    }
     let running = match press(&state, Press::Discard, expected) {
         Pressed::Runs(recording) => Some(recording),
         Pressed::Finishes | Pressed::Another => return Ok(()),
@@ -1324,7 +1476,7 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -1370,6 +1522,8 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // The sign-in it started in: whose it is is told from it as its decision is stored, and let go of on every way out.
     let started = state.recording_sign_ins.of(&client_ref);
     let _bound = LetGo(&state.recording_sign_ins, &client_ref);
+    // Before it goes off the list: a recording that begins then empties the buffer of all that is not on it.
+    let live_segments = state.captions.lock().unwrap().segments_of(&client_ref);
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&client_ref);
     // Discarded while these files were being finished, by a quit or a Stop just before: nothing of it is kept.
     let gone = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).take_gone(&client_ref);
@@ -1409,7 +1563,6 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     }
 
     let settings = state.settings();
-    let live_segments = state.captions.lock().unwrap().segments_of(&client_ref);
     let mode = finished.info.mode;
     let now = Utc::now();
     let mut decision = PendingDecision::from_recording(
@@ -2543,7 +2696,7 @@ pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     // Live Assist first, at once: its session taken, so it sends nothing more of the call while captions finish (never
     // its unsent turns); only its end goes to the server, in the background. Then Live Translate, captions and the
     // capture stop.
-    crate::assist::live::end_without_last_turns(app);
+    crate::assist::live::end_without_last_turns(app, Some(client_ref.as_str()));
     crate::translate::stop(app);
     if !runs {
         return;
@@ -2724,7 +2877,7 @@ pub async fn pause_recording(app: &AppHandle) -> AppResult<()> {
         return Err(AppError::msg("Nothing is recording."));
     }
     if state.capture.is_paused() {
-        return Ok(());
+        return state.capture.pause(); // a resume that still opens the devices ends with it
     }
     let captions = state.stream.captions_on();
     if captions {
@@ -2884,7 +3037,7 @@ async fn end_after_problem(app: &AppHandle) {
         }
     }
     forget_captions(app, Some(info.client_ref.as_str()));
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, Some(info.client_ref.as_str()));
     emit_status(app);
     emit_recording_state(app);
 }
@@ -2944,20 +3097,25 @@ const READ_PERMISSIONS_EVERY: u32 = 3;
 fn read_recording_permissions(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<crate::AppState>();
-        let Some(info) = state.capture.info() else { return };
-        let permissions = state.permissions_now();
-        let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();
-        let next = crate::permissions::missing_with(info.mode, &permissions, warning);
-        // The same recording: a very short one may have ended while the system was asked.
-        if state.capture.info().is_some_and(|i| i.client_ref == info.client_ref) {
-            let mut missing = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner());
-            if *missing != next {
-                eprintln!("[echoledger] capture: what this recording may use changed; {} kind(s) missing now", next.len());
-                *missing = next;
-            }
+        if let Some(kinds) = look_at_missing(&app.state::<crate::AppState>()) {
+            eprintln!("[echoledger] capture: what this recording may use changed; {kinds} kind(s) missing now");
         }
     });
+}
+
+/// Brings up to date what the running recording is missing, also when the system does not say in time what it allows. How many
+/// kinds, when that changed.
+fn look_at_missing(state: &crate::AppState) -> Option<usize> {
+    let info = state.capture.info()?;
+    let said = state.permissions_in_time();
+    // The same recording: a very short one may have ended while the system was asked.
+    state.capture.info().filter(|now| now.client_ref == info.client_ref)?;
+    let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();
+    let mut missing = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner());
+    let next = crate::permissions::missing_in(info.mode, said.as_ref(), &missing, warning);
+    let kinds = (*missing != next).then_some(next.len());
+    *missing = next;
+    kinds
 }
 
 /// Whether the running call recording records the other side (a Mac: macOS lets a copy of EchoLedger it no longer
@@ -3020,10 +3178,7 @@ fn system_side_changed(app: &AppHandle, verdict: crate::audio::health::SystemVer
         }
     }
     drop(watch);
-    let Some(info) = state.capture.info() else { return };
-    let permissions = state.permissions_now();
-    let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();
-    *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = crate::permissions::missing_with(info.mode, &permissions, warning);
+    look_at_missing(&state);
     emit_status(app);
 }
 
@@ -4564,8 +4719,8 @@ mod pill_tests {
         }
         starts.sort();
         assert_eq!(starts.len(), 2, "a new start of a capture needs the gate, or its reason here: {starts:?}");
-        assert!(starts[0].contains("RecordingMode::Call, source_app, client_id"), "{starts:?}");
-        assert!(starts[1].contains("mode, source_app, recording_project(&state)"), "a note or the room, on the microphone: {starts:?}");
+        assert!(starts[0].contains("mode, source_app, recording_project(&state)"), "a note or the room, on the microphone: {starts:?}");
+        assert!(starts[1].contains("RecordingMode::Call, source_app, client_id"), "{starts:?}");
         // Whatever ends a recording ends its yes, and "Someone said no" says itself what happened.
         assert!(body(code(), "fn recording_over(").contains("crate::said_yes::gate::recording_over(app);"));
         assert!(body(code(), "fn drop_for_rule(").contains("if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref, crate::call_rules::STOPPED_TEXT) {\n        crate::refusal::say(app, text,"));
@@ -4578,7 +4733,7 @@ mod pill_tests {
         // The capture has let go of it, and `decide_finished` has not come yet.
         let over = place("if !runs && !crate::said_yes::gate::goes(&client_ref) {\n        return;");
         let left = place("if !runs {\n        return;");
-        for done in ["crate::call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app);", "crate::translate::stop(app);"] {
+        for done in ["crate::call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app, Some(client_ref.as_str()));", "crate::translate::stop(app);"] {
             assert!(over < place(done) && place(done) < left, "{done}");
         }
         assert!(left < place("end_capture(app).await"), "a call that began since runs on");
@@ -4651,9 +4806,10 @@ mod pill_tests {
     fn nothing_records_a_call_that_is_read_only_and_whatever_records_ends_one() {
         // Before anything else of the start: a call that is read only is not recorded, whoever asks (`read_only`).
         let code = code();
-        for name in ["pub async fn start_call_recording_with(", "fn start_microphone_or_sound("] {
+        // A call's start says as well that it began nothing.
+        for (name, nothing) in [("pub async fn start_call_recording_with(", "Ok(false)"), ("fn start_microphone_or_sound(", "Ok(())")] {
             let start = body(code, name);
-            let gate = start.find("if !crate::read_only::app::may_record(app) {\n        return Ok(());\n    }").unwrap_or_else(|| panic!("{name} asks"));
+            let gate = start.find(&format!("if !crate::read_only::app::may_record(app) {{\n        return {nothing};\n    }}")).unwrap_or_else(|| panic!("{name} asks"));
             assert!(gate < start.find("let state = app.state::<crate::AppState>();").unwrap(), "{name}: first");
             // One chosen at the same moment has either seen the capture or is ended here.
             let capture = start.find("state.capture.start(").unwrap();
@@ -4661,8 +4817,20 @@ mod pill_tests {
             assert!(capture < ends && ends < start.find("bind_recording(").unwrap(), "{name}: once the capture runs");
         }
         assert_eq!(code.matches("state.capture.start(").count(), 2, "no other way to record");
+        // Chosen, or a no said, while the computer still opens its sound: that start is over, and whoever pressed gets no error for it.
+        let call = body(code, "pub async fn start_call_recording_with(");
+        let taken = call.find("let is_taken_back = || !crate::said_yes::gate::still_agreed() || crate::read_only::app::is_on(app);").unwrap();
+        let goes_on = call.find("let goes_on = || !is_taken_back() && ").unwrap();
+        let begins = call.find("waits, &goes_on)").unwrap();
+        assert!(taken < goes_on && goes_on < begins);
+        assert!(call[begins..].contains("if !crate::said_yes::gate::still_agreed() {\n                    return Err(AppError::WaitsForYes);\n                }\n                return if crate::read_only::app::is_on(app) { Ok(false) } else { Err(why_not(e, is_stopped())) };"));
+        let note = body(code, "fn start_microphone_or_sound(");
+        assert!(note.contains("Some(BY_HAND_WAITS), &|| !is_read() && !is_stopped())") && note.contains("Err(_) if is_read() => None,"));
+        // And what the start asks the computer before that has an end too.
+        assert!(body(code, "fn checked_permissions(").contains("let Some(now) = state.permissions_in_time() else { return Ok(Vec::new()) };"));
+        assert!(include_str!("lib.rs").contains("audio::in_time::allowed(permissions::read).map(|read| self.take_permissions(read))"));
         // Nothing says "recording" when nothing records.
-        assert!(body(code, "pub async fn record_now(").contains("notice.filter(|_| state.capture.is_recording())"));
+        assert!(body(code, "pub async fn record_now(").contains("if state.capture.is_recording()\n        && let Some(notice) = "));
         assert!(body(code, "pub async fn start_backup(").contains("Ok(()) if !state.capture.is_recording() => {}"));
         assert!(include_str!("assist/live.rs").contains("if !state.capture.is_recording() && crate::read_only::app::is_on(app) {\n            return Err(start_stopped());"));
         // It ends with the app, the sign-in, the switch and its window.
@@ -4720,6 +4888,96 @@ mod pill_tests {
         assert!(forgot < finish.find("start_captions_or_on_resume(&app)").unwrap(), "the call's captions start without them");
         // Stop is the same two steps, one after the other.
         assert!(include_str!("audio/mod.rs").contains("self.detach().map(Stopping::finish).transpose()"));
+    }
+
+    #[test]
+    fn a_recording_is_begun_once_also_when_two_starts_waited_for_the_computer() {
+        // The one that was second leaves before anything of a beginning: whose recording it is, its clock, its captions, its notice.
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        let second = start.find("Ok(None) => {").unwrap();
+        for step in ["bind_recording(", "state.auto_started.store(", "recording_started_at", "on_recording_started(", "help_on_every_call(", "start_captions(app)"] {
+            assert!(second < start.find(step).unwrap(), "{step}");
+        }
+        assert!(start.contains("let waits = (!auto).then_some(BY_HAND_WAITS);"), "a start by itself ends with its call");
+        // What was first can be a note: then the call saves it and begins all the same, and only once more.
+        let after_note = start.find("Ok(None) if note.is_none() && goes_on() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,").unwrap();
+        assert!(start.find("let info = loop {").unwrap() < start.find("note = stop_note_for_call(app).await;").unwrap() && after_note < second);
+        let room = body(code(), "fn start_microphone_or_sound(");
+        assert!(room.find("else { return Ok(()) };").unwrap() < room.find("bind_recording(").unwrap());
+        // The watchdog never starts beside a start that still waits, and is not used up by it.
+        assert!(body(code(), "pub async fn start_backup(").contains("if state.capture.is_recording() || state.capture.is_opening() {\n        return;"));
+        assert!(include_str!("detect/mod.rs").contains("let backup = if is_opening { None } else { lock(&detect.watchdog).tick(now_ms, detected, recording) };"));
+        // Call Assistant that could not start takes back only a recording of its own.
+        assert!(include_str!("assist/live.rs").contains("attempt.started_recording = state.capture.info().filter(|_| is_ours).map(|i| i.client_ref);"));
+    }
+
+    #[test]
+    fn the_end_of_a_call_ends_its_start_while_that_still_waits_for_the_computer() {
+        // The first call on a fresh Mac: its question stands on the screen, the call ends, and somebody allows it an hour later.
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        let [opens, asks, known, over] = ["let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));", "state.capture.start(", "state.auto_started.store(auto, Ordering::SeqCst);", "drop(opening);"]
+            .map(|step| start.find(step).unwrap_or_else(|| panic!("{step}")));
+        assert!(opens < asks && asks < known && known < over, "never a moment in which the end of the call does not know whose recording it is");
+        // Kept from before the note is stopped, over both beginnings, and asked by each of them.
+        assert!(opens < start.find("let info = loop {").unwrap() && start.contains("client_id.clone(), waits, &goes_on)"));
+        assert!(start.contains("let goes_on = || !is_taken_back() && !is_stopped() && opening.as_ref().is_none_or(OpensByItself::goes_on);"));
+        // The person's Stop counts from the first step of a start on: it may wait for seconds before it comes to its devices.
+        for (start, waits) in [("pub async fn start_call_recording_with(", vec!["begins_beside(app);", "checked_permissions(", "stop_note_for_call(app).await", "state.capture.start("]), ("fn start_microphone_or_sound(", vec!["begins_beside(app);", "checked_permissions(", "state.capture.start("])] {
+            let start = body(code(), start);
+            let counts = start.find("let state = app.state::<crate::AppState>();\n    let is_stopped = state.capture.is_stopped();\n").unwrap_or_else(|| panic!("{start}"));
+            assert!(waits.iter().all(|waits| counts < start.find(waits).unwrap()), "{waits:?}");
+        }
+        let stop = body(code(), "pub async fn stop_recording(");
+        assert!(stop.contains("if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {\n        return Ok(());"), "one that the person started goes on");
+        // The end of the call never stops the note that the person began, and is known before anything is looked at.
+        let [over, waits, note, pressed, ends] = ["state.opening_by_itself.call_is_over();", "let opens = state.opening_by_itself.waits();", "if from_auto && in_sight(&state).is_some_and(|i| i.mode != RecordingMode::Call) {\n        return Ok(());", "press(&state, Press::Stop, None)", "end_capture(app).await"]
+            .map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}")));
+        assert!(over < waits && waits < note && note < pressed && pressed < ends, "and no Stop is noted on that note");
+        assert!(note < stop.find("state.capture.stop_pressed();").unwrap(), "nor does it end anything then");
+        assert!(stop.contains("let auto = opens || state.auto_started.load(Ordering::SeqCst);"));
+        // Two can wait at a time (the watchdog's second try): when one of them is through, the other one still waits.
+        let all = super::StartsByItself::default();
+        let first = super::OpensByItself::now(&all);
+        drop(super::OpensByItself::now(&all));
+        assert!(all.waits() && first.goes_on());
+        // The call ends, in whatever moment: this start is not wanted any more, and that of the next call is.
+        all.call_is_over();
+        let next = super::OpensByItself::now(&all);
+        assert!(!first.goes_on() && next.goes_on());
+        drop(first);
+        assert!(all.waits());
+        drop(next);
+        assert!(!all.waits());
+        // Pause ends a resume that still opens.
+        assert!(body(code(), "pub async fn pause_recording(").contains("if state.capture.is_paused() {\n        return state.capture.pause();"));
+    }
+
+    /// A call takes the place of a note and waits for the computer, and the note's pill still stands with its menu. What the person
+    /// presses there finds a note that is being finished, and has to end the start of the call all the same.
+    #[test]
+    fn whatever_ends_a_recording_for_the_person_ends_a_start_that_waits_before_it_looks_what_runs() {
+        // In one breath, the start first: one that gets through before is seen as what runs, and none gets through after it.
+        for (way, steps) in [
+            ("pub async fn stop_recording(", "    if !from_auto {\n        state.capture.stop_pressed();\n    }\n    let pressed = press(&state, Press::Stop, None);\n    if pressed == Pressed::Finishes {\n        return Ok(());"),
+            ("pub async fn stop_and_delete(", "    state.capture.stop_pressed();\n    let running = match press(&state, Press::Delete, None) {"),
+            // By name it means that one recording, and no start beside it.
+            ("pub async fn cancel_recording(", "    if expected.is_none() {\n        state.capture.stop_pressed();\n    }\n    let running = match press(&state, Press::Discard, expected) {"),
+            ("pub async fn save_before_quit(", "            state.capture.stop_pressed();\n            if state.capture.is_recording() {"),
+        ] {
+            assert!(body(code(), way).contains(steps), "{way}");
+        }
+        assert!(include_str!("native_menu.rs").contains("            state.capture.stop_pressed();\n            match crate::actions::press(&state, crate::pending::Press::Stop, None) {"));
+        assert!(!code().split("mod pill_tests").next().unwrap().contains(".end_opening()"), "that one is for a pause and for a note that a call ends");
+    }
+
+    #[test]
+    fn a_start_that_the_person_stopped_says_so_and_not_that_the_computer_gave_no_answer() {
+        let no_answer = || crate::audio::refused(crate::audio::types::CaptureError::NoAnswer);
+        assert_eq!(super::why_not(no_answer(), true).to_string(), crate::words::tr(crate::permissions::STOPPED_FIRST));
+        assert_eq!(super::why_not(no_answer(), false).to_string(), crate::words::tr(crate::permissions::NOTHING_OPENED));
+        // Both starts say it, after what the person chose in the call window.
+        assert!(body(code(), "pub async fn start_call_recording_with(").contains("return if crate::read_only::app::is_on(app) { Ok(false) } else { Err(why_not(e, is_stopped())) };"));
+        assert!(body(code(), "fn start_microphone_or_sound(").contains("Err(_) if is_read() => None,\n        started => started.map_err(|e| why_not(e, is_stopped()))?,"));
     }
 
     #[test]
@@ -5238,6 +5496,14 @@ pub(crate) mod press_tests {
             self.state.capture.detach().unwrap()
         }
 
+        /// A call takes the place of the note: its capture stops, and its files are still to be finished (`stop_note_for_call`).
+        pub(crate) fn a_call_takes_over(&self) -> crate::audio::Stopping {
+            begin_stop(&self.state, self.state.capture.info().as_ref());
+            let note = self.state.capture.detach().unwrap();
+            note_save_started(&self.state, &note.info().client_ref);
+            note
+        }
+
         /// The files are finished, and `decide_finished` begins. What it is told about them.
         pub(crate) fn decided(&self, files: crate::audio::Stopping) -> Option<Press> {
             let finished = files.finish().unwrap();
@@ -5505,6 +5771,34 @@ pub(crate) mod press_tests {
     }
 
     #[test]
+    fn the_end_of_a_recording_takes_no_lines_of_the_one_that_began_beside_its_files() {
+        let app = app();
+        let turn = |text: &str| crate::stt::captions::FinalTurn { wall_ms: 1_000, channel: crate::audio::types::Channel::System, text: text.into(), start_ms: 0, end_ms: 900 };
+        let says = |recording: &str, text: &str| app.state.captions.lock().unwrap().push_for(recording, turn(text));
+        let lines = |recording: &str| app.state.captions.lock().unwrap().segments_of(recording).len();
+        let first = app.begins();
+        says(&first, "the first client asks");
+        assert!(shows_another(&app.state, None) && !shows_another(&app.state, Some(&first)));
+        let files = app.quit_lets_go();
+        assert!(!shows_another(&app.state, Some(&first)), "nothing else records: the windows empty");
+        // The second one begins, as `clear_captions` does it, and the first one is decided and forgotten.
+        app.state.captions.lock().unwrap().keep_only(&still_read(&app.state));
+        let second = app.begins();
+        says(&second, "the second client tells");
+        assert_eq!((lines(&first), lines(&second)), (1, 1), "the first one's are still read");
+        assert!(shows_another(&app.state, Some(&first)), "the windows show the second one's by now");
+        assert_eq!(app.decided(files), None);
+        in_order("fn forget_captions(", &[".forget(recording);", "if !shows_another(&state, recording) {", "CaptionEvent::Clear"]);
+        // Once it is off the list, the start of a third one empties the buffer of its lines: they are read before that.
+        let files = app.quit_lets_go();
+        assert_eq!(still_read(&app.state), std::slice::from_ref(&second), "the first one is off the list");
+        app.state.captions.lock().unwrap().keep_only(&still_read(&app.state));
+        assert_eq!((lines(&first), lines(&second)), (0, 1));
+        assert_eq!(app.decided(files), None);
+        in_order("fn decide_finished(", &[".segments_of(&client_ref);", ".end_stop(&client_ref);", "PendingDecision::from_recording("]);
+    }
+
+    #[test]
     fn a_voice_note_s_button_never_counts_as_a_stop_of_a_call() {
         let app = app();
         let call = app.begins();
@@ -5555,16 +5849,18 @@ pub(crate) mod press_tests {
 
     #[test]
     fn whoever_presses_is_noted_before_anybody_asks_what_records() {
-        for (way, pressed) in [
-            ("pub async fn stop_recording(", "press(&state, Press::Stop, None)"),
-            ("pub async fn stop_and_delete(", "press(&state, Press::Delete, None)"),
-            ("pub async fn cancel_recording(", "press(&state, Press::Discard, expected)"),
-            ("pub async fn pause_recording(", "press(&state, Press::Pause, None)"),
-            ("pub async fn resume_recording(", "press(&state, Press::Resume, None);"),
+        // Only the starts that wait are ended before it, once: that asks nothing.
+        for (way, pressed, ends_starts) in [
+            ("pub async fn stop_recording(", "press(&state, Press::Stop, None)", 1),
+            ("pub async fn stop_and_delete(", "press(&state, Press::Delete, None)", 1),
+            ("pub async fn cancel_recording(", "press(&state, Press::Discard, expected)", 1),
+            ("pub async fn pause_recording(", "press(&state, Press::Pause, None)", 0),
+            ("pub async fn resume_recording(", "press(&state, Press::Resume, None);", 0),
         ] {
             let text = body(way);
-            let at = text.find(pressed).unwrap_or_else(|| panic!("{pressed}: {text}"));
-            assert!(!text[..at].contains("state.capture."), "{text}");
+            let before = &text[..text.find(pressed).unwrap_or_else(|| panic!("{pressed}: {text}"))];
+            assert_eq!(before.matches("state.capture.stop_pressed();").count(), ends_starts, "{text}");
+            assert_eq!(before.matches("state.capture.").count(), ends_starts, "{text}");
         }
         // Buttons that start and stop, or look at what runs, go by what the person sees.
         for way in ["pub async fn toggle_recording(", "pub async fn record_now(", "pub async fn record_into("] {
@@ -5593,7 +5889,7 @@ pub(crate) mod press_tests {
         assert!(!body("pub async fn toggle_recording(").contains("state.capture."));
         in_order("pub(crate) fn press(", &["state.capture.info()", "state.session_link.lock()", "link.start(runs);", "discards(meant,", "link.pressed(press, one);"]);
         let menu = include_str!("native_menu.rs");
-        assert!(menu.contains("CoreStep::StopRecording => match crate::actions::press(&state, crate::pending::Press::Stop, None) {"));
+        assert!(menu.contains("match crate::actions::press(&state, crate::pending::Press::Stop, None) {\n                crate::actions::Pressed::Runs(_) => crate::actions::stop_recording(app, false).await,\n                _ => Ok(()),"));
     }
 
     #[test]
@@ -6053,7 +6349,7 @@ mod missing_sound_tests {
         let flags = |on: bool| UiFlags::read_with(Some(&serde_json::json!({ crate::madad::FLAG: on, "live_assist": true })), false, false);
         let own = vec![MarkerDto { at_ms: 1_000, tag: None, note: Some("Price".into()) }];
         let of = "missing-sound-with-the-switch";
-        keep(of, Missing { from_ms: 5_000, to_ms: 13_000 });
+        keep(of, Missing { from_ms: 5_000, to_ms: 13_000, maybe: false });
         assert_eq!(with_missing_sound(&flags(false), own.clone(), of, "en"), own, "off: as before");
         assert_eq!(with_missing_sound(&UiFlags::default(), own.clone(), of, "en"), own, "before the first answer of the server: as before");
         let marked = with_missing_sound(&flags(true), own.clone(), of, "en");
@@ -6093,7 +6389,7 @@ mod record_here_tests {
         let call = body(code, "pub async fn start_call_recording_with(");
         assert!(call.contains("let client_id = recording_project(&state);"), "{call}");
         let room = body(code, "fn start_microphone_or_sound(");
-        assert!(room.contains("source_app, recording_project(&state))?;"), "{room}");
+        assert!(room.contains("source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| !is_read() && !is_stopped()) {"), "{room}");
         assert!(!call.contains("settings().client_id") && !room.contains("settings().client_id"));
     }
 

@@ -78,12 +78,22 @@ describe('the switch', function (): void {
     });
 
     it('is asked for only where there is a number to take out', function (): void {
+        // A change of a switch reads all of them again and keeps them (CallSoundOnSite::remember): here nothing is known yet.
+        app(InterfaceFlags::class)->forget();
         $asked = 0;
         DB::listen(function ($query) use (&$asked): void {
             $asked += (int) str_contains($query->sql, 'interface_flags');
         });
         expect(KeytermPolicy::toSend(['Farah Khan', 'Al Noor']))->toBe(['Farah Khan', 'Al Noor'])->and($asked)->toBe(0)
             ->and(KeytermPolicy::toSend(['Studio 54']))->toBe(['Studio 54'])->and($asked)->toBeGreaterThan(0);
+    });
+
+    it('is known with its new value right after a change, and nothing older is kept', function (): void {
+        foreach ([true, false, true] as $on) {
+            app(InterfaceFlags::class)->set(InterfaceFlags::GT_NUMBERS, $on, 0, [], []);
+            expect(app(InterfaceFlags::class)->forEveryone(InterfaceFlags::GT_NUMBERS))->toBe($on)
+                ->and(KeytermPolicy::toSend(['Studio 54']))->toBe($on ? ['Studio'] : ['Studio 54']);
+        }
     });
 });
 

@@ -47,6 +47,10 @@ pub struct Checks {
     counts: Counts,
     /// The checks that are switched off, by the numbers of their cards.
     off: Vec<u8>,
+    /// The checks that our user has only as a person of our trial, by the same numbers. They have those of check 3 and check 4 too.
+    on_trial: Vec<u8>,
+    /// A check that is off for this person had something to say.
+    hid_a_card: bool,
     /// A test or a count wants the cards of [`SHOWS_EXTRA_WORK`], whatever that says.
     wants_extra_work: bool,
 }
@@ -109,6 +113,8 @@ pub(crate) struct Case<'a> {
 #[derive(Default)]
 pub(crate) struct Found {
     pub cards: Vec<Finding>,
+    /// There was a card of a kind that only a person of our trial sees, and our user is none.
+    pub is_hidden: bool,
     /// The ids of open cards that have their answer now: they said the agreed price again, somebody named a day that is good.
     pub answered: Vec<String>,
     /// The rules that kept it quiet, for the counts.
@@ -155,7 +161,7 @@ const MOST_ASKED_AGAIN: usize = 10;
 
 /// Whether check 3 shows its cards. In 168 talks that were never seen before, three of six wrong cards were its own (27 December 2026). It
 /// is still looked for, and what they said about the parts of a price still counts. [`Checks::with_extra_work`] has the cards whatever
-/// this says. Only a build with MADAD_ALL_ON shows them: the owner's own trial.
+/// this says. Only a person of our trial sees them ([`Checks::try_out`]), and everybody in a build with MADAD_ALL_ON: the owner's own trial.
 const SHOWS_EXTRA_WORK: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 
 impl Checks {
@@ -183,6 +189,30 @@ impl Checks {
         let mut out = Vec::new();
         self.close(Reason::FactChanged, None, |open| off.contains(&open.finding.what.check()), &mut out);
         self.one_for_a_number(out)
+    }
+
+    /// Only these checks are on trial for this person from now on. They have the cards of check 3 and check 4 too, which nobody else
+    /// sees. When they are no longer on trial, what such a check has shown is taken back. All other checks are the same with or without it.
+    pub fn try_out(&mut self, on_trial: &[u8]) -> Vec<Out> {
+        self.on_trial = on_trial.to_vec();
+        let (extra_work, days_off) = (self.shows_extra_work(), self.shows_days_off());
+        let mut out = Vec::new();
+        self.close(Reason::FactChanged, None, |open| matches!((open.finding.what.check(), extra_work, days_off), (3, false, _) | (4, _, false)), &mut out);
+        self.one_for_a_number(out)
+    }
+
+    fn shows_extra_work(&self) -> bool {
+        SHOWS_EXTRA_WORK || self.wants_extra_work || self.on_trial.contains(&3)
+    }
+
+    fn shows_days_off(&self) -> bool {
+        self.days.shows_days_off || self.on_trial.contains(&4)
+    }
+
+    /// Whether a check that is off for this person, or whose cards nobody sees today, would have given a card since the beginning: then
+    /// no card does not mean that all is well.
+    pub fn hid_a_card(&self) -> bool {
+        self.hid_a_card
     }
 
     // ---- the call and its file
@@ -624,17 +654,23 @@ impl Checks {
         let said = said::said(known, at, &numbers);
         let (mut findings, mut answered) = (Vec::new(), Vec::new());
         let mut no_day = None;
+        let (extra_work, days_off) = (self.shows_extra_work(), self.shows_days_off());
         // An answer that does not fit its question: the whole line stays quiet.
         if known.may_speak() && !matches!(known.lines[at].look, Looked::Lies) {
             let case = Case { known, at, seen: &known.lines[at], numbers: &numbers, cards: &self.cards };
-            for found in [deals::check(&case), self.days.check(&case), self.promises.check(&case), self.rules.check(&case)] {
+            for found in [deals::check(&case), self.days.check(&case, days_off), self.promises.check(&case), self.rules.check(&case)] {
+                self.hid_a_card |= found.is_hidden;
                 findings.extend(found.cards);
                 answered.extend(found.answered);
                 kept_quiet.extend(found.kept_quiet);
             }
             no_day = self.soft_yes.check(&case, &mut kept_quiet);
         }
-        findings.retain(|finding| SHOWS_EXTRA_WORK || self.wants_extra_work || !matches!(finding.what, What::Extra { .. }));
+        findings.retain(|finding| {
+            let is_hidden = !extra_work && matches!(finding.what, What::Extra { .. });
+            self.hid_a_card |= is_hidden;
+            !is_hidden
+        });
         // Right, but nobody has said it.
         findings.retain(|finding| {
             let is_asked = quiet_when(ONLY_ASKED, quiet::is_only_asked(&self.known, at, finding));
@@ -732,6 +768,7 @@ impl Checks {
     /// and it is in no count.
     fn give(&mut self, at: usize, finding: Finding, by_a_rule: bool, out: &mut Vec<Out>) {
         if self.off.contains(&finding.what.check()) {
+            self.hid_a_card = true;
             return;
         }
         let seen = &self.known.lines[at];

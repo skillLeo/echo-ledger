@@ -109,7 +109,7 @@ it off reaches the apps the next time they read their settings.
 | `ca_prep_v2` | The desktop Assistant page's three choices and Get ready's new result | **Everyone** |
 | `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
 | `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once on for everyone) | **Everyone** |
-| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, once the privacy page has its three new sentences (below) |
+| `ca_screen_help` | Screen help, and its looks on the meter | **Everyone**, after the privacy page and the apps with the new sentences (below) |
 | `ca_phone_view` | Show on my phone (needs the relay's `/healthz` to list `companion`) | Off: the phone app's side comes after launch |
 | `ca_project_folder` | Screen help reading the call's project folder | Off for the first week, then **Everyone**, with the plans set to Business only first (below) |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | **Everyone**, after a check in a call on a Mac (below) |
@@ -145,8 +145,11 @@ back is **Off**.
 
 - `ca_screen_help`: `https://<server>/privacy`, section "Screen help", says what is sent on Android ("of your whole
   screen"), how long it is kept, and that a phone asks before the first picture of each call. Without these three
-  sentences the switch stays off. And `sqlite3 --version` answers on the relay server
-  (services/assist-relay/DEPLOY.md §1). Then one test account's list first, as for every flag.
+  sentences the switch stays off. The order is: the page, then the apps, then this switch. The page may be first, because
+  the apps show nothing of screen help while the switch is off. The apps must be before the switch, because 2.3.1 and
+  older say "Nothing is kept", which is not true: so in Admin › App versions the lowest version is the first one that
+  says "Not saved" (computer and phone), or no device in use is older. And `sqlite3 --version` answers on the relay
+  server (services/assist-relay/DEPLOY.md §1). Then one test account's list first, as for every flag.
 - `ca_mic_prompt_v2` and `ca_privacy_v2`: one check in a real call on a Mac, with the release's app and both flags on
   for one test account. Turn on Settings › Calls & meetings › **Ask about unknown apps**, put the main window at the
   top right of the main screen, and join a call with someone on a website EchoLedger does not record by itself (a

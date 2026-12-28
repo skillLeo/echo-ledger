@@ -1117,7 +1117,7 @@ fn run_of_side(feed: &mut LiveFeed, port: u16, since: Option<u64>) -> SideRun {
     let (lines, timeline) = (Arc::new(Mutex::new(Vec::new())), Timeline::new(0, std::time::Instant::now()));
     let (sink, times) = (lines.clone(), timeline.clone());
     let begins = Some(Arc::new(move |ms, behind| timeline.begins_at(ms, behind)) as Arc<dyn Fn(u64, u64) + Send + Sync>);
-    feed.attach(Channel::System, Some(LiveSink { to, begins, since, listens: None }), 0, 0);
+    feed.attach(Channel::System, Some(LiveSink { to, begins, since, listens: None, ahead: None }), 0, 0);
     let options = if since.is_some() { SessionOptions::LIVE.resumed() } else { SessionOptions::LIVE };
     let hear = move |event| {
         if let SttEvent::Final { text, start_ms: Some(start), end_ms: Some(end) } = event {

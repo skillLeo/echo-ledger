@@ -62,6 +62,9 @@ const CHANNELS: [Channel; 2] = [Channel::Mic, Channel::System];
 struct Press {
     command: String,
     at_ms: u64,
+    /// The name of "Add this name".
+    #[serde(default)]
+    name: Option<String>,
 }
 
 /// Where everything is, written by tools/madad-whole-call/machine.mjs.
@@ -151,6 +154,7 @@ async fn a_whole_call() {
     door.put(Order::Follow { label: "window".into(), from: None, lines: None, reader: Box::new(window) });
     tokio::spawn({
         let (door, person, commands, app) = (door.clone(), plan.picks.then(|| plan.project.clone()), plan.commands.clone(), app.clone());
+        let (api, calls, recording, project) = (api.clone(), calls.clone(), recording.clone(), plan.project.clone());
         async move {
             let Ok(call) = began.await else { return };
             let press = |n: usize, command: &str, data: Value| {
@@ -163,6 +167,12 @@ async fn a_whole_call() {
             for (n, one) in commands.into_iter().enumerate() {
                 while app.began.get().is_none_or(|began| began.elapsed() < Duration::from_millis(one.at_ms)) {
                     tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                if let Some(name) = &one.name {
+                    // STAND-IN: the app's own command for it needs its window. These are the two things it does (madad::names).
+                    api.add_name(&project, name).await.unwrap();
+                    calls.knows_more(&recording);
+                    continue;
                 }
                 press(n + 2, &one.command, json!({}));
             }

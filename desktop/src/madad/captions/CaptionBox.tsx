@@ -2,6 +2,7 @@
 // going its own way. One column: everybody, for a narrow window too. Only the last line: one sentence, big.
 // It takes the lines from the line store around it and fills the element it stands in.
 import { memo, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { useCardGoesToo } from "../again";
 import { langProps } from "../bidi";
 import { useCallState } from "../store/hooks";
 import type { Rows } from "../store/paintLine";
@@ -39,6 +40,7 @@ export interface CaptionBoxProps {
 const rowsOf = (original: boolean, translation: boolean): Rows => (original && translation ? "both" : original ? "spoken" : "yours");
 
 export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, letters, digits, original = true, translation = true, split, divider, heads, onWholeLine }: CaptionBoxProps) {
+  useCardGoesToo();
   const call = useCallState();
   const rows = rowsOf(original, translation);
   const them = call?.sides.them.name;

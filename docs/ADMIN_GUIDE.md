@@ -257,6 +257,22 @@ stays as it is, with what the engine wrote beside it. The first one is **Write �
 - Keyterms that are only a currency ("riyals", "SAR") are then not given to an engine, which would write them where rupees
   were said.
 
+**Soniox first for live captions.** Two more of these changes stand where they belong, under Admin panel → Settings →
+Captions → **Live captions**: one row for captions in Urdu and one for captions in Arabic, each **Off** (as it starts), **Our
+test account only** or **Everyone**. Each row has the numbers that were measured, and says what is missing while it can do
+nothing (Soniox's key, or **Move on before a speech engine is full**).
+
+- Only a call whose language somebody chose in the app or on the project, never Auto. Dictation, practice and a call with
+  the Call Assistant keep today's engine.
+- Today's engine stands behind Soniox. When Soniox is full, down, slow to start or without credit, the call goes on with
+  today's engine by itself, with the words said meanwhile, and keeps it for the rest of the call.
+- The app must be new enough: older apps get today's engine, whatever the switch says.
+- In Arabic, Soniox writes some numbers as they are spoken ("5 and 70,000" for 75,000), and the captions show them so.
+- The Privacy Policy on the website names Soniox first for a language from the minute its row is not **Off**, our test account
+  included, and shows that day as its last change.
+- **Back to today's engine** turns both off at once. Calls that are on keep the engine they have until their stream
+  ends; the next start is as before.
+
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
@@ -286,7 +302,9 @@ reports.
   Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
   list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them. It hears nobody
   until **ElevenLabs may hear customers** is on (Settings → Recording → ElevenLabs, off by default): until then the next
-  engine takes its place everywhere, also with its key saved, and "off now" stands behind its name here.
+  engine takes its place everywhere, also with its key saved, and "off now" stands behind its name here. Google Gemini
+  hears nobody either until **Google Gemini may hear customers** is on (Settings → Recording → Google Gemini, off by
+  default). The privacy page does not name Google; it has to before you switch this on.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini; people read of them, on the pricing page, in the apps and in a plan's own description,
@@ -886,8 +904,8 @@ person waits without captions or loses a dictation.
 - **Soniox: live sessions at the same time** and **AssemblyAI: live sessions at the same time**: what your account
   there allows. Change the number on the day the account changes. Empty for AssemblyAI means no such limit.
 - A call uses one session for each side, a dictation or a practice one. **Kept for calls that are on** holds some back
-  for calls that already run, 2 by default. So 10 at Soniox are four calls at the same time; the fifth goes to
-  AssemblyAI.
+  for calls that already run, 2 by default. So 70 at Soniox, the default, are 34 calls at the same time; the next
+  one goes to AssemblyAI. Our account has 100 since 28 December 2026: the other 30 are for our own tests, below.
 - No engine has room: the newer apps keep up to a minute of what is said, in memory only, and show "Captions come back
   as soon as there is room. Your recording goes on and will have every word." Older apps show "Starting…". The recording
   is never touched.
@@ -895,6 +913,9 @@ person waits without captions or loses a dictation.
   about 15 minutes after its last sign.
 - Sessions started with the same key outside this server (a test, another server) are not counted. Lower the number while
   such a test runs.
+- A server for our own tests gets `ECHOLEDGER_SONIOX_STREAMS_AT_MOST=30` in its environment. Then it never has more than 30
+  sessions open at Soniox, whatever stands on this page, and 70 stay free for customers. Two servers do not see each other's
+  sessions, so the numbers of all of them together stay at 100 or less. Never set it on the customers' server.
 
 ### When AssemblyAI refuses live sessions (since 2.1)
 
@@ -1204,7 +1225,7 @@ gets only the kind of error.
 |---|---|
 | PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. Shared hosting, with no sudo: the official Linux build in the account's home, as in [web/DEPLOY.md](../web/DEPLOY.md) "qpdf on shared hosting (no sudo)". |
 | Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
-| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq or Gemini) with its key in Admin › API Credentials. |
+| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox or Groq) with its key in Admin › API Credentials. |
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |

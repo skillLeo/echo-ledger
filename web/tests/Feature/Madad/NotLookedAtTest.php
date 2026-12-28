@@ -342,6 +342,7 @@ it('gives facts to nobody but the parts that are looked at here', function () {
     expect($uses)->toBe([
         'Services/Madad/AfterCall.php', // Says it, and takes the answer.
         'Services/Madad/Checking/CheckPage.php', // Says it beside the words of the older call (CheckPageTest).
+        'Services/Madad/Checking/HeardSoFar.php', // Says it: while a page is made, and in the notes to copy (PagesAMonthTest).
         'Services/Madad/Pack/BeforeCall.php', // Says it.
         'Services/Madad/Pack/CallPack.php', // Leaves it out.
         'Services/Madad/Pack/Known.php', // Hands it on with its mark.

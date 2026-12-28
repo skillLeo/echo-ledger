@@ -362,7 +362,13 @@ describe('the real rows', function (): void {
     });
 
     it('leave the live streams of translated calls under half of what the company allows, with one number for both', function (): void {
-        expect(app(CompanyRoom::class)->of('soniox')['streams'] * CompanyRoom::relays())->toBe(config('madad.MA-06a.open_streams'))->toBe(4);
+        // 100 since 28 December 2026: 49 are under half, so 24 calls with two streams each.
+        $half = app(CompanyRoom::class)->of('soniox')['streams'] * CompanyRoom::relays();
+        expect($half)->toBe(49)->and(config('madad.MA-06a.open_streams'))->toBe(2 * intdiv($half, 2))->toBe(48);
+    });
+
+    it('leave the finished recordings of the customers more than half of the 25 that Soniox takes at the same time', function (): void {
+        expect(app(CompanyRoom::class)->of('soniox'))->toMatchArray(['at_once' => 12, 'streams' => 49, 'a_minute' => 499]);
     });
 
     // A report of the relay with an id that is not there is refused whole, and its cost is booked nowhere.

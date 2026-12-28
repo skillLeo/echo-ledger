@@ -34,7 +34,8 @@ const EARTH: (i32, i32) = (-12 * 60, 14 * 60);
 
 /// Whether check 4 shows its cards. In 15 ordinary calls 16 of 17 were wrong (27 December 2026): a Saturday that was over, a habit, small
 /// talk. The first look is still asked about the day: a rule of our user may need the answer. [`crate::Checks::with_days_off`] has the
-/// cards whatever this says. Only a build with MADAD_ALL_ON shows them: the owner's own trial.
+/// cards whatever this says. Only a person of our trial sees them ([`crate::Checks::try_out`]), and everybody in a build with
+/// MADAD_ALL_ON: the owner's own trial.
 const SHOWS_DAYS_OFF: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 
 /// What the two checks remember in one call.
@@ -323,11 +324,12 @@ impl Days {
         named(seen, places.of(seen.line.side)).iter().any(|named| places.is_ahead(named.day) && is_off(named.day) && !named.is_known_to_be_off(seen))
     }
 
-    pub fn check(&mut self, case: &Case) -> Found {
+    /// `days_off`: whether our user sees the cards of check 4.
+    pub fn check(&mut self, case: &Case, days_off: bool) -> Found {
         let mut found = Found::default();
         self.told.retain(|(_, line_id)| *line_id != case.seen.line.id && case.known.line(line_id).is_some());
         if let Some(places) = Places::new(case.known, case.seen.line.start_ms) {
-            day_off(case, &places, self.shows_days_off, &mut found);
+            day_off(case, &places, days_off, &mut found);
             self.other_words(case, &places, &mut found);
         }
         found
@@ -369,6 +371,7 @@ fn day_off(case: &Case, places: &Places, is_shown: bool, found: &mut Found) {
     let Some(card) = card(&places.at_work(who(*topic)), named.day, places) else { return };
     if !is_shown {
         found.kept_quiet.push("day_off_is_switched_off");
+        found.is_hidden = true;
         return;
     }
     let is_there = |date: &str| case.cards.iter().any(|open| open.line_id != seen.line.id && matches!(&open.finding.what, What::DayOff(card, _) if card.date == date));

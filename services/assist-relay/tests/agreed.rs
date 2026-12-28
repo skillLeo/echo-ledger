@@ -342,6 +342,23 @@ async fn without_its_card_what_both_said_yes_to_is_agreed_and_saved_all_the_same
     assert_eq!((state(&app).as_str(), points(&app).len()), ("agreed", 2));
 }
 
+/// A person of our trial has the green card with its word, and only then.
+#[tokio::test]
+async fn the_green_card_says_that_it_is_only_tried() {
+    for (trial, says) in [(None, None), (Some(json!([1])), None), (Some(json!([9])), Some(true))] {
+        let claims = CallClaims {
+            trial: trial.clone(),
+            ..with_file(1, "p_1", 1)
+        };
+        let (relay, _server) = world().await;
+        let mut app = App::with(&relay, CALL, claims).await;
+        app.pass(300).await;
+        agree_on(&relay, &mut app, OFFER).await;
+        let card = newest(&app, "check.card").expect("a card")["card"].clone();
+        assert_eq!((card["check"].as_u64(), card.get("trial").and_then(Value::as_bool)), (Some(9), says), "{trial:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_yes_that_is_taken_back_at_once_never_reaches_the_server() {
     let (relay, server) = world().await;

@@ -13,6 +13,7 @@
 //! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
 //! - [`filing`]: the call is saved in that person's file.
+//! - [`names`]: "Add this name" on a word of the captions.
 //! - [`languages`]: another language in the middle of a call.
 //! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
@@ -32,10 +33,12 @@ pub mod hear;
 pub mod languages;
 pub mod last_records;
 pub mod link;
+pub mod names;
 pub mod piece;
 pub mod recorded;
 pub mod relay;
 pub mod share_card;
+pub mod speak;
 pub mod speaks;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -483,6 +486,13 @@ fn pick(call: String, file: Option<String>) {
     let command_id = format!("app-{}", uuid::Uuid::new_v4().simple());
     if let Some(runs) = &*runs() {
         runs.door.put(Order::Command(madad_record::input::Command { command: "file.pick".into(), command_id, call, data }));
+    }
+}
+
+/// How the people of the call that is recorded as `recording` are spoken to ([`speak`]).
+fn spoken_to(recording: String, said: madad_record::input::SpokenTo) {
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::SpokenTo { recording: recording.into(), said });
     }
 }
 

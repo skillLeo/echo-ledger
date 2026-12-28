@@ -95,6 +95,9 @@ internal class Trial(private val ask: suspend (String) -> Tried) {
 
                 tried.answer == "card" && tried.card?.known == true -> Tryout.Card(words, tried.card)
 
+                // Only a kind of warning that is turned off had something to say: that is not "nothing" either.
+                tried.answer == "off" -> Tryout.Failed(WhyNot.KindOff)
+
                 // Nobody could look, or this version cannot say what they saw: that is not "nothing".
                 else -> Tryout.Failed(WhyNot.NotChecked)
             }

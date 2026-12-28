@@ -87,12 +87,12 @@ it('says of our privacy page only what is true there', function () {
             ? expect($text)->toContain('Our privacy page names it, but does not say yet all that it has to say.')->not->toContain('does not name it')
             : expect($text)->toContain('Our privacy page does not name it.')->not->toContain('names it, but');
     }
-    // Named there, without the 55 days.
-    expect($privacy)->toContain('<td>Google Gemini')->not->toContain('55 days')
+    // Not named there since 28 December 2026: nothing goes to Google. Before it comes back the page names it, with the 55 days.
+    expect($privacy)->not->toContain('Gemini')->not->toContain('55 days')
         ->and(($this->section)($page, 'Google Gemini'))->toContain('Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.');
-    // No live sound goes there and the page's text does not say so any more; what it does not say is how long a copy stays.
-    expect($privacy)->toContain('<td>ElevenLabs')->not->toContain('live captions can go to ElevenLabs')
-        ->and(($this->section)($page, 'ElevenLabs'))->not->toContain('live sound')->toContain('Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.');
+    // Since 28 December 2026 no live sound goes there and the page does not say so: it has to say it again first, and how long a copy stays.
+    expect($privacy)->toContain('<td>ElevenLabs')->not->toContain('can go to ElevenLabs')
+        ->and(($this->section)($page, 'ElevenLabs'))->not->toContain('live sound')->toContain('Our privacy page has to say again that live captions can go there.')->toContain('Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.');
 });
 
 it('shows what hears a call live, without a switch, and where that is set', function () {
@@ -184,14 +184,17 @@ it('says why nothing is open when the list of closed companies cannot be trusted
     'no list' => [null, 'Every engine is shut: the list of closed companies is missing in config/madad.php.'],
 ]);
 
-it('says that ElevenLabs may not hear customers once nothing else keeps it closed', function () {
+it('says that a company with a switch of its own may not hear customers once nothing else keeps it closed', function (string $name, Closure $switchOn) {
     config(['madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => []]);
     $this->signInAsAdmin();
-    expect(($this->section)(($this->openPage)(), 'ElevenLabs'))->toContain('It may not hear customers now (Settings, ElevenLabs).')->not->toContain('closed companies');
+    expect(($this->section)(($this->openPage)(), $name))->toContain("It may not hear customers now (Settings, {$name}).")->not->toContain('closed companies');
 
-    elevenLabsHearsCustomers(lists: false);
-    expect(($this->section)(($this->openPage)(), 'ElevenLabs'))->not->toContain('may not hear customers');
-});
+    $switchOn();
+    expect(($this->section)(($this->openPage)(), $name))->not->toContain('may not hear customers');
+})->with([
+    'ElevenLabs' => ['ElevenLabs', fn () => elevenLabsHearsCustomers(lists: false)],
+    'Google Gemini' => ['Google Gemini', fn () => geminiHearsCustomers()],
+]);
 
 it('says of a row that is on and not complete that nothing goes there', function () {
     openEngines();

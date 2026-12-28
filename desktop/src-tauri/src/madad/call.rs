@@ -214,6 +214,14 @@ impl Calls {
         }
     }
 
+    /// The server knows more of the file than the newest ticket of `recording` says. The next one says it, and then the relay reads
+    /// the file again.
+    pub fn knows_more(&self, recording: &str) {
+        if let Some(run) = self.lock().run.as_ref().filter(|run| &*run.recording == recording) {
+            run.sender.wants_another();
+        }
+    }
+
     /// The switch went off, or the sign-in of the call is over: at once, whatever the record of the call still has to say.
     /// The recording that runs now gets no other link, also when its record begins again.
     pub fn end_all(&self) {

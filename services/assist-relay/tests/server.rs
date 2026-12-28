@@ -22,9 +22,11 @@ async fn healthz_names_the_contract_and_that_the_relay_takes_phones_and_check_he
     let (head, body) = answer.split_once("\r\n\r\n").expect("a body");
     assert!(head.to_ascii_lowercase().contains("cache-control: no-store"), "{head}");
     let body: Value = serde_json::from_str(body).expect("JSON");
+    // A relay that is built for the owner's trial says that too, and no other one does.
+    let features = if option_env!("MADAD_ALL_ON").is_some_and(|on| !on.is_empty()) { json!(["companion", "trial"]) } else { json!(["companion"]) };
     assert_eq!(
         body,
-        json!({"status": "ok", "version": env!("CARGO_PKG_VERSION"), "contract": "1.10.5", "features": ["companion"]})
+        json!({"status": "ok", "version": env!("CARGO_PKG_VERSION"), "contract": "1.10.5", "features": features})
     );
 
     // The container check reads only the status line.

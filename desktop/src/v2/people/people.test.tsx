@@ -363,6 +363,49 @@ describe("one person", () => {
   });
 });
 
+describe("whether the person is a man or a woman", () => {
+  const button = (name: string | RegExp) => screen.findByRole("button", { name });
+  const pick = (name: string) => fireEvent.click(screen.getByRole("menuitemradio", { name }));
+
+  it("starts with not said, takes each answer and takes it back", async () => {
+    const { source } = open({ start: james });
+    fireEvent.click(await button("Is James a man or a woman? Not said"));
+    expect(screen.getAllByRole("menuitemradio").map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([["Man", "false"], ["Woman", "false"], ["Not said", "true"]]);
+    expect(screen.getByText("Arabic and Urdu have different words for each.")).toBeTruthy();
+    pick("Man");
+    expect(plain((await button("Is James a man or a woman? Man")).textContent)).toBe("James: Man");
+    expect(screen.queryByText("Arabic and Urdu have different words for each.")).toBeNull();
+    expect((await source.person("james")).forms).toEqual([{ name: "James", form: "him" }]);
+    fireEvent.click(await button("Is James a man or a woman? Man"));
+    pick("Not said");
+    await button("Is James a man or a woman? Not said");
+    expect((await source.person("james")).forms).toEqual([{ name: "James", form: null }]);
+  });
+
+  it("asks it of each person of a company, and of nobody in a project", async () => {
+    const source = sampleSource("en");
+    const person = source.person;
+    source.person = async (id) => ({ ...(await person(id)), forms: id === "james" ? [{ name: "Sara", form: "her" }, { name: "Omar", form: null }] : [] });
+    open({ start: james, source });
+    expect(plain((await button("Is Sara a man or a woman? Woman")).textContent)).toBe("Sara: Woman");
+    expect(plain((await button("Is Omar a man or a woman? Not said")).textContent)).toBe("Omar: Not said");
+    cleanup();
+    open({ start: { page: "person", id: "web" }, source });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText(/man or a woman|Man or woman/)).toBeNull();
+  });
+
+  it("stays as it was when it could not be saved", async () => {
+    const source = sampleSource("en");
+    source.setForm = () => Promise.reject(new PeopleError("offline"));
+    open({ start: james, source });
+    fireEvent.click(await button("Is James a man or a woman? Not said"));
+    pick("Woman");
+    expect(await screen.findByText(/offline/i)).toBeTruthy();
+    await button("Is James a man or a woman? Not said");
+  });
+});
+
 describe("where the person is", () => {
   const evening = () => new Date("2027-01-07T22:30:00Z");
   const ahmed = { page: "person", id: "ahmed" } as const;

@@ -55,6 +55,9 @@ class AccountActions(private val api: suspend () -> ApiClient?) {
 
     suspend fun rename(name: String): AccountResult<AccountDto> = run { it.updateName(name) }
 
+    /** A man (`him`), a woman (`her`), or null: not said. */
+    suspend fun sayForm(form: String?): AccountResult<AccountDto> = run { it.updateForm(form) }
+
     /** Keep recordings for [days] (0: Never delete; null: the plan's default), the same on every device. */
     suspend fun setRetentionDays(days: Int?): AccountResult<RetentionDto> = run { it.setRetentionDays(days) }
 

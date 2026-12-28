@@ -168,8 +168,15 @@ final class CheckPageController extends Controller
             default => $check->draft['state'],
         };
 
+        $month = $check->month();
+        // Nothing was made because none was left, and now there are pages again: it begins as if nobody had asked.
+        $state = $state === 'failed' && $check->draft['reason'] === 'month' && ! $month['is_full'] && ! $check->hasLines() ? 'none' : $state;
+
         return $this->show('now', $request, $check, $no, [
             'state' => $state,
+            'month' => $month,
+            // Only where a page would have to be made: one that is there goes on.
+            'notes' => $month['is_full'] && ($state === 'none' || ($state === 'failed' && ! $check->hasLines())) ? HeardSoFar::notes($check) : null,
             'reason' => $check->draft['reason'] ?? null,
             'now' => $now,
             'heard' => $state === 'waiting' ? HeardSoFar::of($check) : null,

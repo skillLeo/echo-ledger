@@ -217,7 +217,7 @@ async fn go_on(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     if !state.capture.is_recording() {
         // What Stop does besides, and a quit leaves to the app's end.
-        crate::assist::live::end_with_recording(app);
+        crate::assist::live::end_with_recording(app, Some(&was.recording));
         crate::actions::clear_captions(app);
         crate::actions::emit_status(app);
         crate::actions::emit_recording_state(app);
@@ -274,7 +274,7 @@ async fn start(app: &AppHandle, was: &Was) -> AppResult<bool> {
     *AGAIN.lock().unwrap_or_else(|p| p.into_inner()) = Some((was.clone(), None));
     let work = async {
         if was.mode == RecordingMode::Call {
-            return crate::actions::start_call_recording_with(app, &was.source, was.by_itself, was.captions).await;
+            return crate::actions::start_call_recording_with(app, &was.source, was.by_itself, was.captions).await.map(drop);
         }
         crate::actions::start_microphone_or_sound(app, was.mode, &was.source)?;
         // Only a call's start goes past the gate, which does this for it.
@@ -632,7 +632,7 @@ mod tests {
         };
         // After the keeping, ready for the next quit first; what Stop does besides only while nothing else records, whose own it
         // would be.
-        in_order(body("async fn go_on("), &["wait_for(|asked| *asked == 0)", "super::quit_save().again();", ".take() else { return };", "if !state.capture.is_recording() {", "end_with_recording(app);", "clear_captions(app);", "emit_status(app);", "emit_recording_state(app);", "still_there(app, call).await", "let next = decide(&state, &was, call_goes_on);", "match next {"]);
+        in_order(body("async fn go_on("), &["wait_for(|asked| *asked == 0)", "super::quit_save().again();", ".take() else { return };", "if !state.capture.is_recording() {", "end_with_recording(app, Some(&was.recording));", "clear_captions(app);", "emit_status(app);", "emit_recording_state(app);", "still_there(app, call).await", "let next = decide(&state, &was, call_goes_on);", "match next {"]);
         // Every refusal of a start holds here too: signed out, storage full, permissions, read only, everybody's yes.
         in_order(body("async fn start("), &["follow_again(app, call);", "= Some((was.clone(), None));", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)", "start_microphone_or_sound(app, was.mode, &was.source)?;", "began(app, &now.client_ref, None);", "start_captions(app).await", "start_log::by(StartedBy::CalledOff, work)", "Err(AppError::WaitsForYes)", "started?;"]);
         // What was chosen is there before anything can hear, show or help the new one, with a yes and without.

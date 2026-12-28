@@ -1,0 +1,100 @@
+# What EchoLedger's Windows uninstaller and setup do while it runs or right after it ran, on Windows 11 on Arm, where the
+# x64 app runs under Windows' own emulation, and on Server 2025 beside it (desktop/scripts/uninstall-trial-windows.ps1,
+# which says each case). First with the setup a person downloads: only looked at, nobody can change it any more. Then with
+# the same released program packed once more with this branch's installer hooks (desktop/src-tauri/windows): that one has
+# to do its work, or its job is red. Nothing is compiled, published or signed in.
+#
+# Runs by hand only, after a change to the installer hooks (GitHub offers that once this file is on the default branch):
+# gh workflow run desktop-uninstall-trial.yml --ref <branch>
+name: Desktop (uninstall trial)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-uninstall-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    name: The released program in a setup with this branch's hooks
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The app's Cargo.toml names crates of services/.
+          sparse-checkout: |
+            desktop
+            services
+          persist-credentials: false
+      - name: The setup a person downloads
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path setups | Out-Null
+          Invoke-WebRequest -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/EchoLedger-Windows-Setup.exe" -OutFile setups/released.exe -MaximumRetryCount 3 -RetryIntervalSec 5
+      # As tauri-action bundles a build, only that the program is the released one, 16 bytes longer to tell it apart.
+      - name: Pack its program again
+        shell: pwsh
+        run: |
+          $release = 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release'
+          7z x -y "-o$release" setups/released.exe echoledger-desktop.exe | Out-Null
+          $program = [System.IO.File]::Open((Resolve-Path "$release/echoledger-desktop.exe").Path, 'Append')
+          $program.Write([byte[]]::new(16), 0, 16)
+          $program.Close()
+          Push-Location desktop
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
+          '{"version":"2.99.0"}' > ../version.json
+          npx tauri bundle --target x86_64-pc-windows-msvc --bundles nsis --ci --config ../version.json
+          if ($LASTEXITCODE -ne 0) { throw 'It could not be packed.' }
+          Pop-Location
+          Copy-Item "$release/bundle/nsis/EchoLedger_2.99.0_x64-setup.exe" setups/repaired.exe
+          Get-ChildItem setups
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: setups
+          path: setups
+          if-no-files-found: error
+          retention-days: 3
+
+  trial:
+    name: ${{ matrix.case }}, ${{ matrix.setup }}, ${{ matrix.runner }}
+    needs: pack
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-11-arm]
+        case: [held, killed, running, update-silent, update-passive, update-window]
+        setup: [released, repaired]
+        exclude:
+          # How long the file stays held is not up to the setup.
+          - case: held
+            setup: repaired
+        include:
+          - { runner: windows-2025, case: running, setup: repaired }
+          - { runner: windows-2025, case: update-passive, setup: repaired }
+          - { runner: windows-2025, case: update-window, setup: repaired }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: setups
+          path: setups
+      - name: Remove it or set it up again, and what is left
+        shell: pwsh
+        env:
+          CASE: ${{ matrix.case }}
+          SETUP: ${{ matrix.setup }}
+        run: |
+          $with = @{ Released = (Resolve-Path setups/released.exe).Path; Case = $env:CASE }
+          if ($env:SETUP -eq 'repaired') { $with.Repaired = (Resolve-Path setups/repaired.exe).Path }
+          ./desktop/scripts/uninstall-trial-windows.ps1 @with

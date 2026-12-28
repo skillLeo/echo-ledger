@@ -662,9 +662,9 @@ jobs:
           path: ${{ runner.temp }}/msix-check
           if-no-files-found: ignore
 
-  # A v* tag's GitHub Release gets the Windows installer (the release is made when the tag has none yet; the Mac
-  # workflow attaches its .dmg files to the same one). The installer only: never its PDB. Nothing else in this workflow
-  # can write to the repository.
+  # A v* tag's GitHub Release gets the Windows installer, on its hidden page: a build never makes one and never publishes
+  # (the Mac workflow attaches its .dmg files to the same one). The installer only: never its PDB. Nothing else in this
+  # workflow can write to the repository.
   release:
     name: Attach the installer to the release
     needs: [front, build, smoke]
@@ -684,9 +684,24 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          case "$TAG" in *-*) prerelease=--prerelease ;; *) prerelease= ;; esac
-          # The Mac workflow may make it at the same moment: a create that loses that race finds it made.
-          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "EchoLedger $TAG" --notes "Desktop builds of $TAG." $prerelease || gh release view "$TAG" > /dev/null
+          # A build never makes a page, never publishes one and never changes one that is public: a person makes the hidden page
+          # (a draft) before the tag, and makes it public when every file is there and tried (desktop/RELEASE.md).
+          stop() {
+            echo "::error::$TAG: $1 Nothing was changed."
+            exit 1
+          }
+          # Every page is asked for, not "the page of this tag": a tag can have a public page and a hidden one, or two hidden ones.
+          pages=$(gh api -X GET --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | [.tag_name, .draft, .prerelease] | @tsv') ||
+            stop "GitHub did not say which pages there are, its own words are above. This is no reason to make a page: run this job again."
+          found=$(printf '%s\n' "$pages" | awk -F '\t' -v tag="$TAG" '$1 == tag { print ($2 == "true" ? "hidden" : "public") ($3 == "true" ? " pre-release" : "") }')
+          case "$found" in
+            "") stop "it has no page. Make the hidden one as desktop/RELEASE.md says (The release page, step 1), then run this job again." ;;
+            *public*) stop "its page is already public, and a build never changes a public page. Do not make a second page. If it went public too early, desktop/RELEASE.md has the way back (The release page, step 6)." ;;
+            *hidden*hidden*) stop "it has more than one hidden page. Keep one and delete the others on GitHub's Releases page, then run this job again." ;;
+          esac
+          case "$TAG $found" in
+            *-*" hidden") stop "a beta's page has to be a pre-release, and this one is not. Mark it as one (desktop/RELEASE.md, The release page, step 1), then run this job again." ;;
+          esac
           if [ -z "$(find downloaded -name '*-setup.exe')" ]; then
             echo "::error::No installer in the artifact"
             exit 1

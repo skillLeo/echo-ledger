@@ -189,9 +189,9 @@ it('exports exactly the settings that the page saves, and the Sign-up page\'s', 
     $saved = [...Setting::query()->pluck('key')->all(), 'signup.allowed_domains', 'signup.mode', 'signup.per_ip_day'];
     // Since STO-A the retention dry run stays out of a settings file: an imported file never turns it off. Since launch
     // (2.3) Turn off now too: an emergency stop is this server's, never copied to another or put back by an old file. And
-    // since MX-70 whether ElevenLabs may hear customers: a file never turns it on. The changes that start with our test
+    // since MX-70 whether ElevenLabs may hear customers, since MX-89 Google Gemini: a file never turns it on. The changes that start with our test
     // account (ChangeSwitch) neither: an old file would open one for customers.
-    $saved = array_values(array_diff($saved, ['retention.dry_run', 'ai.off', 'elevenlabs.hears_customers', ...array_keys(ChangeSwitch::CHANGES)]));
+    $saved = array_values(array_diff($saved, ['retention.dry_run', 'ai.off', 'elevenlabs.hears_customers', 'gemini.hears_customers', ...array_keys(ChangeSwitch::CHANGES)]));
     sort($saved);
     $portable = SettingsTransfer::PORTABLE;
     sort($portable);

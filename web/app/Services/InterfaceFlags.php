@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\InterfaceFlag;
 use App\Models\User;
+use App\Support\CallSoundOnSite;
 use App\Support\FlagScope;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Pennant\Feature;
@@ -189,11 +190,23 @@ final class InterfaceFlags
     /** Madad's care for numbers on the whole server (App\Services\NumberChecks): only "everyone" turns it on. */
     public const GT_NUMBERS = 'gt_numbers';
 
+    /**
+     * The people of the trial: for them a check that is off by its number (App\Services\Madad\CheckSwitches) shows its cards,
+     * each with the word "test". Nobody but the admin's lists (LISTS_ONLY).
+     */
+    public const MADAD_TRIAL = 'madad_trial';
+
+    /**
+     * The flags that are on for the workspaces and the people of the admin's lists, and for nobody else: "everyone" and a share
+     * of the accounts are neither saved nor read.
+     */
+    public const LISTS_ONLY = [self::MADAD_TRIAL];
+
     /** The flags only the server reads: the admin page lists them, `ui_flags` (for()) leaves them out. */
     public const SERVER_ONLY = [
         self::CARD_PAYMENTS, self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
         self::MD_WINDOW, self::MD_EAR2, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED, self::MD_PAGE, self::MD_SIGN, self::GT_NUMBERS,
-        self::MD_EAR2_ME,
+        self::MD_EAR2_ME, self::MADAD_TRIAL,
     ];
 
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
@@ -272,13 +285,14 @@ final class InterfaceFlags
         'gt_read_only' => 'Madad: the choice "Read only, keep nothing" at the start of a call: no recording, text or session is kept after it',
         'md_window' => 'Madad: the new call window',
         'md_ear2' => 'Madad: a second engine also hears every finished line, to catch wrong amounts, dates and names',
-        'md_ear2_me' => 'Madad: the second engine also hears every line of the user\'s own side, not only the ones with a number or a name. Only once the privacy page says so',
+        'md_ear2_me' => 'Madad: the second engine also hears every line of the user\'s own side, not only the ones with a number or a name. The privacy page says so from the moment the second engine is on for anybody',
         'md_check' => 'Madad: Check (warnings with their proof) and What to say, in a strip in the call window',
         'md_people' => 'Madad: People & projects, a file for each person, company or project with its facts and their proof',
         'md_agreed' => 'Madad: an agreement read back for both sides to say yes, then a card and a page where the other side confirms it',
         'md_page' => 'Madad: a page after a call that the other person opens with a link, reads, and answers with yes, no or a change',
         'md_sign' => 'Madad: an agreement made from a confirmed page, which both sides sign. Keep it off until a lawyer has read its sentences. It also needs the page after a call',
         'gt_numbers' => 'Madad: numbers, dates and names in summaries, Ask and reports are checked against the recording and marked (verify) when nobody said them',
+        'madad_trial' => 'Madad: the people of the trial. They also get the warnings that are not good enough for customers yet, each with the word "test"',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -368,7 +382,8 @@ final class InterfaceFlags
             return self::defaultAvailability($flag) === 'everyone';
         }
         $availability = self::availabilityOf($rule);
-        if ($availability === 'everyone') {
+        $listsOnly = in_array($flag, self::LISTS_ONLY, true);
+        if ($availability === 'everyone' && ! $listsOnly) {
             return true;
         }
         if ($design && $availability === 'opt_in' && $scope->design === 'v2') {
@@ -377,7 +392,7 @@ final class InterfaceFlags
 
         return in_array($scope->userId, array_map('intval', $rule->user_ids ?? []), true)
             || ($scope->workspaceId !== null && in_array($scope->workspaceId, array_map('intval', $rule->workspace_ids ?? []), true))
-            || self::bucket($flag, $scope->userId) < max(0, min(100, $rule->percent));
+            || (! $listsOnly && self::bucket($flag, $scope->userId) < max(0, min(100, $rule->percent)));
     }
 
     /**
@@ -419,6 +434,10 @@ final class InterfaceFlags
         if ($availability === 'opt_in' && ! self::hasOptIn($flag)) {
             $availability = 'off';
         }
+        if (in_array($flag, self::LISTS_ONLY, true)) {
+            [$availability, $percent] = ['off', 0];
+        }
+        $said = CallSoundOnSite::shown();
         InterfaceFlag::query()->updateOrCreate(['flag' => $flag], [
             'everyone' => $availability === 'everyone',
             'availability' => $availability,
@@ -427,6 +446,8 @@ final class InterfaceFlags
             'user_ids' => array_values(array_unique(array_map('intval', $userIds))),
         ]);
         $this->forget();
+        // The privacy page follows three of these switches: the day it changed is kept with the change.
+        CallSoundOnSite::remember($said);
     }
 
     /** Sets [$user]'s "Switch back to classic" (2.0.0-a): true is the design "classic", false no choice. */
@@ -498,7 +519,7 @@ final class InterfaceFlags
     /** Whether [$flag] is on for everyone (the public website, whose visitors are not signed in, follows only this). */
     public function forEveryone(string $flag): bool
     {
-        $rule = $this->rules()[$flag] ?? null;
+        $rule = in_array($flag, self::LISTS_ONLY, true) ? null : $this->rules()[$flag] ?? null;
 
         return $rule !== null ? (bool) $rule->everyone : self::defaultAvailability($flag) === 'everyone';
     }
