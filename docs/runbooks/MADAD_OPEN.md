@@ -37,13 +37,16 @@ everybody at once, so only in this order:
 
 Taking back that day shuts it: the relay asks every 15 seconds, and when the website is silent it forgets the old answer after 60.
 
-**OpenAI as the third ear** (`gpt-transcribe`) is built in and shut: the relay asks it when AssemblyAI is late or not there, and in
-a doubt. It costs 0.27 US dollars an hour of sound, 10 in 100 more with a project in Europe, and what a call hears there is in the
-money of that call. It opens for everybody at once too, so only in this order:
+**OpenAI as the third ear** (`gpt-transcribe`) is built in and shut: the relay asks it when AssemblyAI is late, and in a
+doubt. **While Microsoft and AssemblyAI are shut it hears every line of the other side, and those of our user in which something can
+hurt.** So it opens behind AssemblyAI, or the privacy page says that it can hear every sentence. It costs 0.27 US dollars an hour of
+sound, and that is in the money of the call. It opens for everybody at once too, so only in this order:
 
-1. In OpenAI's console: sharing with OpenAI is off for our organisation, so nothing is used for training. Look which place our
-   project has. A project that nobody made for a place promises no country.
-2. One release: the privacy page names OpenAI for sound, with the countries. In the same release `on_our_page` of its row
+1. In OpenAI's console: sharing with OpenAI is off for our organisation, so nothing is used for training. **Our server cannot use a
+   project made for Europe yet:** Keys for calls has no place to choose for OpenAI (`EngineKeys::COMPANIES`), so every key goes to
+   the usual address, and that one promises no country. A project in Europe needs a release of its own first, with the place, and with
+   the 10 in 100 more that it costs, which the money of a call does not count today.
+2. One release: the privacy page names OpenAI for sound, with the countries, and says Europe only after that release. In the same release `on_our_page` of its row
    (`web/resources/madad/engines.jsonl` and `services/madad-engines`) becomes true, and its points in `to_do` and its name in
    `engines_not_allowed` go.
 3. The copy of the relay's settings again, as above: an older copy still has Groq in the third place and OpenAI behind it or not

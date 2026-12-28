@@ -58,7 +58,7 @@ return [
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
             'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say again that live captions can go there.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
             'openai' => [
-                'Our privacy page has to name it for sound: it writes a short piece of the call down again, for a line that is in doubt. The page has to say in which countries that can happen.',
+                'Our privacy page has to name it for sound: it hears a line again that is in doubt or that another company was too late for, and every line while no other company is open. The page has to say in which countries that can happen.',
                 'It has to say in our own account that our sound is not used for training, and that is looked up there before the first customer.',
                 'Its model that decides a doubt keeps what it gets for up to 30 days. What our privacy page says about OpenAI for text has to say so too, or that model stays off.',
             ],

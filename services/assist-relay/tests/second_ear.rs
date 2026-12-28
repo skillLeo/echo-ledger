@@ -420,10 +420,10 @@ async fn without_a_second_ear_no_line_is_ever_red() {
     }
 }
 
-/// Whisper is the only one with a key, and Groq is full or slow. Nothing waits for it: the line stands at its usual time, no
+/// OpenAI is the only one with a key, and it is full or slow. Nothing waits for it: the line stands at its usual time, no
 /// price turns red, and what nobody else heard is "not checked". An answer that comes after all still counts.
 #[tokio::test(start_paused = true)]
-async fn a_call_waits_for_no_whisper_that_is_full_or_slow() {
+async fn a_call_waits_for_no_second_ear_that_is_full_or_slow() {
     let full = |retry_after| fails(50, EngineError::RateLimited { retry_after });
     let (seven, late) = ("I can pay seven thousand riyals.", 5_000);
     for (does, ends_as) in [
