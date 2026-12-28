@@ -172,6 +172,9 @@ enum Said {
 /// Whether number `k` of line `at` is ten times away from another one that was said before it in this call. `older`: the lines before it by their
 /// place in the call, and `None` for one that does not count.
 pub fn is_ten_times_away<'a>(line: &SaidLine, k: usize, at: usize, older: &dyn Fn(usize) -> Option<SaidLine<'a>>) -> bool {
+    if NOFAR.with(std::cell::Cell::get) {
+        return false;
+    }
     matches!(before(line, k, at, older), Some(Said::Far))
 }
 
@@ -247,7 +250,7 @@ impl<'a> TenTimes<'a> {
             let times = number.times(&self.new);
             let has_same_digits = is_power_of_ten(times);
             let is_near_ten = !only_digits && TEN.contains(&times) && !self.is_for_another(old_line, old);
-            (has_same_digits || is_near_ten) && !self.is_count_beside_a_price(old_line, old, number)
+            ((has_same_digits && !(STRICT.with(std::cell::Cell::get) && self.is_for_another(old_line, old))) || is_near_ten) && !self.is_count_beside_a_price(old_line, old, number)
         })
     }
 
@@ -384,3 +387,5 @@ mod tests {
         }
     }
 }
+
+thread_local! { pub static NOFAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; pub static STRICT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
