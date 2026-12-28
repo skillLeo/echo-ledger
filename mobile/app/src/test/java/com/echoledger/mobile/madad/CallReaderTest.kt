@@ -145,7 +145,8 @@ class CallReaderTest {
         val steps = listOf("line.settled" to FactState.NOT_CHECKED, "fact.checking" to FactState.CHECKING, "fact.ask" to FactState.ASK)
         for ((i, step) in steps.withIndex()) {
             val (type, state) = step
-            assertTrue(type, open.say(type, """{"line":${facts("them-1", i + 1, state.name.lowercase())},"fact_id":"them-1/f1","by":"ears"}"""))
+            val line = facts("them-1", i + 1, state.name.lowercase())
+            assertTrue(type, open.say(type, """{"line":$line,"fact_id":"them-1/f1","by":"ears"}"""))
             assertEquals(type, state, open.line("them-1").facts.single().look)
         }
         assertEquals("everything was read", 0, open.reader.skipped)

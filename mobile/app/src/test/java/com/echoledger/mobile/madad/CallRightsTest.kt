@@ -23,7 +23,16 @@ class CallRightsTest {
     )
 
     private fun stored(vararg facts: Fact, cut: Boolean = true, wasCut: Boolean = true, state: String = "not_checked") = StoredLine(
-        CallLine("them-1", "them", rev = 1, state = state, startMs = 10_000, cut = cut, shown = CallLine.Shown("15%"), facts = facts.toList()),
+        CallLine(
+            "them-1",
+            "them",
+            rev = 1,
+            state = state,
+            startMs = 10_000,
+            cut = cut,
+            shown = CallLine.Shown("15%"),
+            facts = facts.toList()
+        ),
         wasCut = wasCut
     )
 

@@ -312,7 +312,8 @@ class CallScreensTest {
             assertTrue(code, has(right(value)) && has(words("again.ask")))
             tap(right(value))
             val data = """{"line_id":"them-1","fact_id":"them-1/f1","reading":0}"""
-            assertEquals("""{"v":1,"command":"fact.pick","command_id":"k-1","call":"c_1","data":$data}""", sent.single().message("c_1", "k-1"))
+            val pick = """{"v":1,"command":"fact.pick","command_id":"k-1","call":"c_1","data":$data}"""
+            assertEquals(pick, sent.single().message("c_1", "k-1"))
             tap(words("again.ask"))
             val again = """{"v":1,"command":"line.listen_again","command_id":"k-2","call":"c_1","data":{"line_id":"them-1"}}"""
             assertEquals(again, sent.last().message("c_1", "k-2"))

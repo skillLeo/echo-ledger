@@ -239,7 +239,8 @@ class CallReader(
         // A moment goes on in the next record, but a place belongs to one exact text.
         val before = mine?.stored
         val still = before?.moments.orEmpty().filter { it !is Moment.Soft || line.shown.text == before?.line?.shown?.text }
-        val stored = StoredLine(line, wasCut = line.cut || before?.wasCut == true, marks = marked[line.id].orEmpty(), moments = still + moments)
+        val wasCut = line.cut || before?.wasCut == true
+        val stored = StoredLine(line, wasCut = wasCut, marks = marked[line.id].orEmpty(), moments = still + moments)
         if (mine != null) {
             mine.stored = stored
             return true
