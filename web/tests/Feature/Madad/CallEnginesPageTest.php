@@ -184,14 +184,17 @@ it('says why nothing is open when the list of closed companies cannot be trusted
     'no list' => [null, 'Every engine is shut: the list of closed companies is missing in config/madad.php.'],
 ]);
 
-it('says that ElevenLabs may not hear customers once nothing else keeps it closed', function () {
+it('says that a company with a switch of its own may not hear customers once nothing else keeps it closed', function (string $name, Closure $switchOn) {
     config(['madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => []]);
     $this->signInAsAdmin();
-    expect(($this->section)(($this->openPage)(), 'ElevenLabs'))->toContain('It may not hear customers now (Settings, ElevenLabs).')->not->toContain('closed companies');
+    expect(($this->section)(($this->openPage)(), $name))->toContain("It may not hear customers now (Settings, {$name}).")->not->toContain('closed companies');
 
-    elevenLabsHearsCustomers(lists: false);
-    expect(($this->section)(($this->openPage)(), 'ElevenLabs'))->not->toContain('may not hear customers');
-});
+    $switchOn();
+    expect(($this->section)(($this->openPage)(), $name))->not->toContain('may not hear customers');
+})->with([
+    'ElevenLabs' => ['ElevenLabs', fn () => elevenLabsHearsCustomers(lists: false)],
+    'Google Gemini' => ['Google Gemini', fn () => geminiHearsCustomers()],
+]);
 
 it('says of a row that is on and not complete that nothing goes there', function () {
     openEngines();

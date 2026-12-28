@@ -121,7 +121,10 @@ every paid plan and the free trial have ElevenLabs while `routing.open_premium_f
 **ElevenLabs hears no customer until it is switched on** (Settings → ElevenLabs → **ElevenLabs may hear customers**,
 `elevenlabs.hears_customers`, off by default and never in a settings file): while it is off, no recording and no clip goes
 to it, also with its key saved and its name on a stored list, and the next engine takes its place. What it already holds is
-still read and deleted. A plan speaks of premium engines only while one of them is on; the
+still read and deleted. **Google Gemini hears no customer until it is switched on** either (Settings → Google Gemini →
+**Google Gemini may hear customers**, `gemini.hears_customers`, off by default and never in a settings file): no recording,
+no clip and no line of a call goes to Google, the relay gets no key of it, and an upload that could not be deleted before
+is still deleted. A plan speaks of premium engines only while one of them is on; the
 transcript records which engine was used and which one was wanted (`meta.route`). A recording made in one room puts
 the engines that tell speakers apart (AssemblyAI, ElevenLabs, Soniox) first, each in the list's order, unless the
 console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (cheapest first; ElevenLabs is in
@@ -138,7 +141,7 @@ Settings wins over its default, language by language, so the server's own order 
 
 Auto has its own list: Whisper finds each side's language over the whole side (`App\Stt\ChannelLanguage`), and a
 language whose own list starts with another engine is then run there. Azure MAI and Parakeet are offered for English
-only; Gemini is in no default list until the Accuracy Lab picks it.
+only; Gemini is in no default list.
 
 | Choice | AssemblyAI | ElevenLabs Scribe | Soniox | Groq Whisper |
 |---|---|---|---|---|

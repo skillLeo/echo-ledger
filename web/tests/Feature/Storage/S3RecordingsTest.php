@@ -478,6 +478,7 @@ describe('engines', function () {
         Queue::fake();
         s3NoEnginePrep();
         app(CredentialVault::class)->put('gemini', 'api_key', 'AIzaGeminiTestKey_1234567890abcdef');
+        geminiHearsCustomers();
         $audio = Fixtures::audio(4000, S3_MARKER);
         $session = $this->makeReadySession($this->device, $audio, ['language' => 'en', 'final_provider' => 'gemini']);
         $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'gemini', 'status' => TranscriptStatus::Pending, 'language' => 'en']);

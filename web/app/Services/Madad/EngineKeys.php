@@ -87,15 +87,17 @@ final class EngineKeys
 
     /**
      * Whether [$company] may get anything of a call. While nobody has said which may, none does; nor while the list names
-     * a company nobody knows: it may be a slip for one that must stay closed. ElevenLabs, moreover, only while it may hear
-     * customers at all (SettingsRepository::mayHear).
+     * a company nobody knows: it may be a slip for one that must stay closed. Nor a company that may not hear customers at
+     * all (SettingsRepository::mayHear).
      */
     public function mayBeUsed(string $company): bool
     {
         $closed = config('madad.MA-04d.engines_not_allowed');
 
+        $engine = SttProviderKey::tryFrom($company);
+
         return is_array($closed) && $this->unknownNames() === [] && ! in_array($company, $closed, true)
-            && ($company !== SttProviderKey::ElevenLabs->value || app(SettingsRepository::class)->mayHear(SttProviderKey::ElevenLabs));
+            && ($engine === null || app(SettingsRepository::class)->mayHear($engine));
     }
 
     /** @return list<string> names in the list of closed companies that are none of COMPANIES */

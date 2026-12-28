@@ -23,6 +23,7 @@ beforeEach(function () {
     config(['madad.open' => true, 'madad.MA-04d.engines_not_allowed' => ['munsit']]);
     elevenLabsHearsCustomers(lists: false);
     $this->provesOnSignIn = true;
+    geminiHearsCustomers();
     Http::preventStrayRequests();
 });
 
