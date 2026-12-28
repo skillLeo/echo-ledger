@@ -21,6 +21,7 @@ const theLine = () => (line ??= Channel.instances[0]);
 const refuse = (code: string, status?: number) => () => { throw Object.assign(new Error(code), { code, status }); };
 const JAMES = { id: "p_james", name: "James", kind: "client" };
 const read = (change: object = {}) => ({ kept: true, state: "ready", file: JAMES, steps: [], open: [], learned: [], ...change });
+const STEP = { what: "promise", id: "s1", topic: { names: { en: "Contract", ar: "x", ur: "x" } }, by: "me", due: "2027-01-10", times: 1, proof: [] };
 let stands = "transcribe";
 
 beforeEach(() => {
@@ -36,7 +37,9 @@ afterAll(() => theCall().stop());
 const TITLE = say("title", "en");
 const question = () => screen.queryByRole("heading", { name: TITLE });
 const heard = () => screen.queryByRole("complementary", { name: say("heard", "en") });
-const way = (name: string) => screen.getByRole("button", { name });
+const button = (name: string) => screen.getByRole("button", { name });
+/** By the title, which is read first; the rest of what stands on it follows. */
+const way = (name: string) => screen.getByRole("button", { name: (all) => all.startsWith(`${name} `) });
 const wait = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 
 let calls = 0;
@@ -88,7 +91,7 @@ describe("the moment a call ends", () => {
   });
 
   it("opens the page of this call when the person presses, also only a copy, and says where it waits", async () => {
-    respondAll({ madad_after: read({ steps: [{ what: "promise", id: "s1", topic: { names: { en: "Contract", ar: "x", ur: "x" } }, by: "me", due: "2027-01-10", times: 1, proof: [] }] }) });
+    respondAll({ madad_after: read({ steps: [STEP] }) });
     const { call } = await ended();
     await screen.findByText(say("who", "en"));
     fireEvent.click(way(say("confirm", "en")));
@@ -110,12 +113,15 @@ describe("the moment a call ends", () => {
   });
 
   it("keeps it for the person: today's page comes, and the question not again, also after the window was closed", async () => {
-    respondAll({ madad_after: read() });
+    respondAll({ madad_after: read({ steps: [STEP] }) });
     const { page } = await ended();
     await screen.findByRole("heading", { name: TITLE });
+    expect(within(heard()!).getByRole("heading", { name: say("who", "en") })).toBeTruthy();
     fireEvent.click(way(say("keep", "en")));
     expect(question()).toBeNull();
     expect(screen.getByRole("heading", { name: word("L.next", "en") })).toBeTruthy();
+    // Today's page has the steps itself, so they are not there twice; the prices stay.
+    expect(within(heard()!).getAllByRole("heading").map((one) => one.textContent)).toEqual([say("heard", "en"), say("prices", "en")]);
     page.unmount();
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
     await wait(50);
@@ -181,11 +187,11 @@ describe("never two questions, and never a wrong one", () => {
   it("asks as often as the person wants, and Never can be undone in Adjust", async () => {
     await ended();
     await screen.findByRole("heading", { name: TITLE });
-    fireEvent.click(way(say("change", "en")));
+    fireEvent.click(button(say("change", "en")));
     fireEvent.click(screen.getByRole("radio", { name: say("ask.never", "en") }));
     expect(question()).toBeNull();
     expect(JSON.parse(localStorage.getItem(KEPT_KEY)!).ask).toBe("never");
-    fireEvent.click(way("Adjust"));
+    fireEvent.click(button("Adjust"));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("radio", { name: say("ask.always", "en") }));
     expect(question()).not.toBeNull();
   });
@@ -198,7 +204,7 @@ describe("the call window without What now?", () => {
     await wait(50);
     expect([question(), heard(), document.querySelector(".mdn")]).toEqual([null, null, null]);
     expect(callsOf("madad_what_now")).toEqual([]);
-    fireEvent.click(way("Adjust"));
+    fireEvent.click(button("Adjust"));
     expect(within(screen.getByRole("dialog")).queryByRole("radiogroup", { name: say("ask", "en") })).toBeNull();
   });
 
@@ -209,14 +215,14 @@ describe("the call window without What now?", () => {
     await ended();
     await wait(50);
     expect(question()).toBeNull();
-    expect(way("Close this window")).toBeTruthy();
+    expect(button("Close this window")).toBeTruthy();
     cleanup();
     broken.mockReturnValue({ best: "confirm", why: "no such reason" as never });
     await ended();
     await wait(50);
     expect(document.querySelector(".mdn")).toBeNull();
     expect(document.querySelectorAll(".mdw-line").length).toBeGreaterThan(0);
-    expect(way("Close this window")).toBeTruthy();
+    expect(button("Close this window")).toBeTruthy();
 
     // The next call is recorded and written along, whatever became of the page of the last one.
     broken.mockRestore();

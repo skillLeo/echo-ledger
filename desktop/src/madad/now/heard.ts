@@ -1,30 +1,33 @@
 // "What Madad heard", right when a call ends: only what was heard clearly in its finished lines. What two ears heard differently, what is
 // still being listened to and what was cut off stays out: it stands with its red line in the captions. Values and words come from the
 // record; nothing is counted, joined or guessed.
+import { pointOf } from "../agreed/points";
 import { valueText } from "../cards";
-import type { CardValue, Fact, FinishedLine } from "../store/events";
-import type { StoredLine } from "../store/lineStore";
+import type { CardValue, Fact, FinishedLine, Proof } from "../store/events";
+import type { CallView, StoredLine } from "../store/lineStore";
 import type { WindowLang } from "../words";
 import type { CallSaid, Spoken } from "./best";
 import { say } from "./words";
 
-export interface HeardValue {
+/** One place of the call: the values that were heard there, and the words they stood in. */
+export interface HeardAt {
   id: string;
-  line_id: string;
-  fact_id: string;
-  /** "5,000 SAR", "about 5,000 SAR". */
-  text: string;
+  /** "5,000 SAR", "about 5,000 SAR", in the order they were said. */
+  values: string[];
   side: FinishedLine["side"];
-  /** The words of the line it was said in. */
-  quote: string;
-  quote_lang: string;
-  start_ms: number;
+  /** What the call calls it: "Website · You said". Only for a point of the deal; else the words of the line stand there. */
+  about?: string;
+  quote?: { text: string; lang: string };
+  /** A price of the deal. */
+  isPrice?: true;
+  /** Where it can be heard; left out when it was not said in this call. */
+  proof?: Extract<Proof, { kind: "this_call" }>;
 }
 
 const PRICE = new Set<Fact["kind"]>(["amount", "percent"]);
 const DAY = new Set<Fact["kind"]>(["date", "weekday", "day"]);
 /** More of them would not be read at a glance; the newest count. */
-export const SHOWN = 6;
+export const SHOWN = 4;
 
 const isSure = (fact: Fact) => fact.state === "clear" && fact.value !== undefined && fact.value !== null && !fact.two_meanings?.length;
 
@@ -38,20 +41,49 @@ export function finished(lines: Iterable<StoredLine | undefined>): FinishedLine[
   return out;
 }
 
-/** The newest values, in the order they were said. The same value stands there once, where it was said last. */
-export function heardIn(lines: readonly FinishedLine[], lang: WindowLang): HeardValue[] {
-  const by = new Map<string, HeardValue>();
-  for (const line of lines) {
-    for (const fact of line.facts) {
-      if (!isSure(fact) || !(PRICE.has(fact.kind) || DAY.has(fact.kind))) continue;
-      const value = valueText(fact as CardValue, lang);
-      if (!value) continue;
-      const text = fact.soft ? say("about.value", lang, { value }) : value;
-      by.delete(text);
-      by.set(text, { id: `${line.id} ${fact.id}`, line_id: line.id, fact_id: fact.id, text, side: line.side, quote: line.shown.text, quote_lang: line.lang ?? line.side_lang ?? "", start_ms: fact.sound[0] });
-    }
+const textOf = (fact: Fact, lang: WindowLang) => {
+  const value = isSure(fact) && (PRICE.has(fact.kind) || DAY.has(fact.kind)) ? valueText(fact as CardValue, lang) : undefined;
+  return value && fact.soft ? say("about.value", lang, { value }) : value;
+};
+
+/** The newest lines with a value, in the order they were said. The same value stands there once, where it was said last. */
+export function heardIn(lines: readonly FinishedLine[], lang: WindowLang): HeardAt[] {
+  const seen = new Set<string>();
+  const out: HeardAt[] = [];
+  for (let n = lines.length - 1; n >= 0 && out.length < SHOWN; n--) {
+    const line = lines[n];
+    const values = [...new Set(line.facts.flatMap((fact) => textOf(fact, lang) ?? []))].filter((text) => !seen.has(text));
+    if (!values.length) continue;
+    values.forEach((text) => seen.add(text));
+    const { id, side, start_ms, end_ms, shown } = line;
+    const said = line.lang ?? line.side_lang ?? "";
+    out.unshift({ id, values, side, quote: { text: shown.text, lang: said }, proof: { kind: "this_call", line_id: id, start_ms, end_ms, said_by: side, quote: shown.text, quote_lang: said } });
   }
-  return [...by.values()].slice(-SHOWN);
+  return out;
+}
+
+/** The points of the deal by their names, when the call has any: what both sides said yes to, and what one of them said. */
+export function pointsIn(call: CallView, lang: WindowLang, name?: string): HeardAt[] {
+  const { agreed, state } = call;
+  // The deal of one person is never on the page of another.
+  if (!agreed || agreed.state === "none" || (agreed.file_id !== undefined && agreed.file_id !== state?.file_id)) return [];
+  return agreed.items.flatMap((item) => {
+    const { topic, parts } = pointOf(item, lang, name);
+    return [item.deal, item.offer].filter((one) => one !== undefined).flatMap((given, n): HeardAt[] => {
+      const part = parts[n];
+      if (!part?.value) return [];
+      const proof = given.proof.find((one) => one.kind === "this_call");
+      return [{ id: `${item.id} ${n}`, values: [part.value], side: proof?.said_by ?? "both", about: `${topic} · ${part.state}`, proof, ...(given.value.kind === "amount" && { isPrice: true as const }) }];
+    });
+  });
+}
+
+/** The price for the small picture of the page: of the deal, else the newest clear one. */
+export function priceIn(call: CallView, lines: readonly FinishedLine[], lang: WindowLang): string | undefined {
+  const deal = pointsIn(call, lang).find(({ isPrice }) => isPrice);
+  if (deal) return deal.values[0];
+  for (let n = lines.length - 1; n >= 0; n--) for (const fact of lines[n].facts) if (fact.kind === "amount") { const text = textOf(fact, lang); if (text) return text; }
+  return undefined;
 }
 
 /** The same call for the rules of the best way (best.ts). */

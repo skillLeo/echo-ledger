@@ -5,12 +5,13 @@ import type { CallChoices } from "../adjust";
 import { Pick } from "../adjust/Pick";
 import { langProps, localDigits } from "../bidi";
 import { timeText } from "../frame/clock";
-import { AssistantMark, Drawn, FrameIcon, type FrameIconName } from "../frame/icons";
+import { AssistantMark, Drawn, FrameIcon } from "../frame/icons";
 import type { AfterData, Known } from "../pages";
+import type { Proof } from "../store/events";
 import { Looked } from "../pages/NotChecked";
 import { Words } from "../pages/Words";
 import { word, type WindowLang } from "../words";
-import type { HeardValue } from "./heard";
+import type { HeardAt } from "./heard";
 import type { Best, Why } from "./best";
 import { say } from "./words";
 import "./now.css";
@@ -46,12 +47,12 @@ export interface QuestionProps {
 
 /** One of the ways. Grey, it says why where it stands, so nobody has to find a tip. */
 function Way({ kind, icon, title, about, isBest, reason, reasonId, busy, onPress, children }: { kind: "big" | "small"; icon: ReactNode; title: string; about: ReactNode; isBest?: string | false; reason?: string | null; reasonId?: string; busy?: boolean; onPress?: () => void; children?: ReactNode }) {
-  const id = useId();
   return (
-    <button type="button" className={`mdn-way mdn-way--${kind}`} data-best={isBest ? true : undefined} aria-labelledby={`${id}-name`} aria-describedby={[`${id}-about`, reason && reasonId].filter(Boolean).join(" ")} aria-disabled={reason ? true : undefined} aria-busy={busy || undefined}
+    <button type="button" className={`mdn-way mdn-way--${kind}`} data-best={isBest ? true : undefined} aria-describedby={reason ? reasonId : undefined} aria-disabled={reason ? true : undefined} aria-busy={busy || undefined}
       onClick={() => { if (!reason && !busy) onPress?.(); }}>
-      <span className="mdn-way-top"><span className="mdn-tile">{icon}</span>{isBest && kind === "big" && <span className="mdn-best">{isBest}</span>}</span>
-      <span className="mdn-way-words"><strong id={`${id}-name`}>{title}</strong><span id={`${id}-about`} className="mdn-quiet">{isBest && <span className={kind === "big" ? "mdf-only-heard" : "mdn-best"}>{isBest} </span>}{about}</span></span>
+      {/* The title is read first, though the sign and the mark stand above it (now.css). */}
+      <span className="mdn-way-words"><strong>{title}</strong>{" "}<span className="mdn-quiet">{isBest && kind === "small" && <><span className="mdn-best">{isBest}</span>{" "}</>}{about}</span></span>{" "}
+      <span className="mdn-way-top"><span className="mdn-tile">{icon}</span>{isBest && kind === "big" && <span className="mdn-best">{isBest}</span>}</span>{" "}
       {children}
     </button>
   );
@@ -79,9 +80,9 @@ export function Question({ lang, name, best, why, sample, isRead, reason, said, 
           <span className="mdn-paper" aria-hidden="true"><b>{sample && <Words lang={lang} whole>{sample}</Words>}</b><span className="mdn-paper-yes"><FrameIcon name="readBack" />{w("sampleYes")}</span></span>
           {because && best === "confirm" && <Because icon={<Sign d={EAR} />}>{because}</Because>}
         </Way>
-        <Way kind="big" icon={<Sign d={SIGN} />} title={w("sign")} about={w("signAbout")} reason={w("soon")} reasonId={`${id}-soon`}>
+        <Way kind="big" icon={<Sign d={SIGN} />} title={w("sign")} about={w("signAbout")} reason={w("soon")}>
           <span className="mdn-paper" dir="ltr" aria-hidden="true"><svg className="mdn-pen" viewBox="0 0 150 40" focusable="false"><path d={PEN} /></svg></span>
-          <span id={`${id}-soon`}><Because icon={<FrameIcon name="clock" />}>{w("soon")}</Because></span>
+          <Because icon={<FrameIcon name="clock" />}>{w("soon")}</Because>
         </Way>
         <Way kind="small" icon={<Sign d={PLANE} />} title={w("copy")} about={w("copyAbout")} reason={reason} reasonId={`${id}-why`} busy={busy} onPress={() => onOpen(true)} />
         <Way kind="small" icon={<FrameIcon name="folder" />} title={w("keep")} about={w("keepAbout")} isBest={best === "keep" && w("best")} onPress={onKeep} />
@@ -100,28 +101,30 @@ export interface HeardProps {
   lang: WindowLang;
   digits: CallChoices["digits"];
   name: string;
-  values: readonly HeardValue[];
+  values: readonly HeardAt[];
   /** What the server found once it has read the call; null before. */
   data: Pick<AfterData, "steps" | "heard" | "open" | "reading"> | null;
+  /** Today's page stands beside it and has the steps and what is open itself: nothing is there twice. */
+  isTwice?: boolean;
   /** The server gets this call, so more can still come. */
   comes: boolean;
-  onHear: (value: HeardValue) => void;
+  onHear: (proof: Proof) => void;
 }
 
-const List = ({ lang, all, icon }: { lang: WindowLang; all: readonly Known[]; icon: FrameIconName }) => (
+const List = ({ lang, all }: { lang: WindowLang; all: readonly Known[] }) => (
   <ul>{all.map((one) => (
     // It is only marked here; the question to it stands on the page of the call.
-    <li key={one.id}><Looked lang={lang} known={one} onAnswer={null}>{(mark) => <span className="mdn-point"><FrameIcon name={icon} /><span><Words lang={lang}>{one.text}</Words>{mark}<span className="mdn-quiet"><Words lang={lang}>{one.from}</Words></span></span></span>}</Looked></li>
+    <li key={one.id}><Looked lang={lang} known={one} onAnswer={null}>{(mark) => <span className="mdn-point"><FrameIcon name="clock" /><span><span><Words lang={lang}>{one.text}</Words></span>{mark}<span className="mdn-quiet"><Words lang={lang}>{one.from}</Words></span></span></span>}</Looked></li>
   ))}</ul>
 );
 
 /** Beside the question, or beside the lines while there is none. */
-export function Heard({ lang, digits, name, values, data, comes, onHear }: HeardProps) {
+export function Heard({ lang, digits, name, values, data, isTwice, comes, onHear }: HeardProps) {
   const id = useId();
   const w = (key: Parameters<typeof say>[0], fill?: Record<string, string>) => say(key, lang, fill);
   const own = (text: string) => (digits === "local" ? localDigits(text, langProps(lang)["data-face"]) : text);
-  const steps = [...(data?.steps ?? []), ...(data?.heard ?? [])];
-  const open = data?.open ?? [];
+  const steps = isTwice ? [] : [...(data?.steps ?? []), ...(data?.heard ?? [])];
+  const open = isTwice ? [] : data?.open ?? [];
   const more = comes && (!data || data.reading);
   return (
     <aside className="mdn-heard" aria-labelledby={`${id}-title`} tabIndex={0}>
@@ -129,22 +132,23 @@ export function Heard({ lang, digits, name, values, data, comes, onHear }: Heard
       {values.length > 0 && (
         <section className="mdn-box" aria-labelledby={`${id}-prices`}>
           <h3 id={`${id}-prices`}>{w("prices")}</h3>
-          <ul>{values.map((value) => {
-            const at = timeText(value.start_ms);
+          <ul>{values.map(({ id: of, values: said, side, about, quote, proof }) => {
+            const at = proof && timeText(proof.start_ms);
+            const from = quote?.lang || lang;
             return (
-              <li key={value.id}>
+              <li key={of}>
                 <span className="mdn-value">
-                  <span className="mdn-quiet"><bdi>{value.side === "me" ? word("L.you", lang) : name}</bdi>: <q {...langProps(value.quote_lang || lang)}><Words lang={value.quote_lang || lang}>{value.quote}</Words></q></span>
-                  <strong><Words lang={lang} whole>{own(value.text)}</Words></strong>
+                  <span className="mdn-quiet">{about && <Words lang={lang}>{about}</Words>}{quote && <><bdi>{side === "me" ? word("L.you", lang) : name}</bdi>: <q {...langProps(from)}><Words lang={from}>{quote.text}</Words></q></>}</span>
+                  <strong><Words lang={lang} whole>{own(said.join(" · "))}</Words></strong>
                 </span>
-                <button type="button" className="mdn-hear" aria-label={w("hear", { time: at })} onClick={() => onHear(value)}><FrameIcon name="play" /><bdi dir="ltr">{at}</bdi></button>
+                {proof && at && <button type="button" className="mdn-hear" aria-label={w("hear", { time: at })} onClick={() => onHear(proof)}><FrameIcon name="play" /><bdi dir="ltr">{at}</bdi></button>}
               </li>
             );
           })}</ul>
         </section>
       )}
-      {steps.length > 0 && <section aria-labelledby={`${id}-who`}><h3 id={`${id}-who`}>{w("who")}</h3><List lang={lang} all={steps} icon="check" /></section>}
-      {open.length > 0 && <section className="mdn-open" aria-labelledby={`${id}-open`}><h3 id={`${id}-open`}><FrameIcon name="clock" />{w("open")}</h3><List lang={lang} all={open} icon="clock" /></section>}
+      {steps.length > 0 && <section aria-labelledby={`${id}-who`}><h3 id={`${id}-who`}>{w("who")}</h3><List lang={lang} all={steps} /></section>}
+      {open.length > 0 && <section className="mdn-open" aria-labelledby={`${id}-open`}><h3 id={`${id}-open`}><FrameIcon name="clock" />{w("open")}</h3><List lang={lang} all={open} /></section>}
       {(more || (values.length === 0 && steps.length === 0 && open.length === 0)) && <p className="mdn-quiet" role="status">{w(more ? "reading" : "noneYet")}</p>}
     </aside>
   );

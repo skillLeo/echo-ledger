@@ -112,7 +112,7 @@ mod tests {
         for (key, value) in upload.as_object().unwrap().iter().chain(change.as_object().unwrap()) {
             item[key] = value.clone();
         }
-        serde_json::from_value(serde_json::json!({ "items": [item] })).unwrap()
+        PendingStore { items: vec![serde_json::from_value(item).unwrap()] }
     }
 
     fn goes(transcribe: bool) -> UploadQueue {

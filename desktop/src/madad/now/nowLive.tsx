@@ -11,12 +11,11 @@ import { api, listenTo, type UiFlagsAnswer } from "../../lib/ipc";
 import type { AdjustPanelProps, CallChoices, ChangeChoices } from "../adjust";
 import { Guard } from "../live";
 import type { AfterNow } from "../pages";
-import { proofOfLine } from "../side/hear";
 import type { FinishedLine, Proof } from "../store/events";
 import { useLineStore } from "../store/hooks";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { finished, heardIn, saidIn } from "./heard";
+import { finished, heardIn, pointsIn, priceIn, saidIn } from "./heard";
 import { ASK, Heard, Question, type HeardProps } from "./WhatNow";
 import { whatNow, type Best, type Why } from "./best";
 import { say } from "./words";
@@ -148,24 +147,21 @@ export function NowOf({ lang, call, them, over, keepsNothing, after, choices, on
         <div className="mdn" data-asks={asks || undefined}>
           <div className="mdn-main">
             {asks && now ? (
-              <Question lang={lang} name={name} best={now.best} why={now.why} sample={sampleOf(lines, lang)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
+              <Question lang={lang} name={name} best={now.best} why={now.why} sample={priceIn(call, lines, lang)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
                 said={is === "open" ? { text: say("opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
                 onOpen={open} onKeep={() => { keptFor = of; setKept(of); }} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
             ) : today}
           </div>
-          <HeardNow lang={lang} digits={choices.digits} name={name} lines={lines} data={data} comes={stands === null || stands === "closing" || stands === "asked" || stands === "transcribe"} onHear={onHear} />
+          <HeardNow call={call} lang={lang} digits={choices.digits} name={name} lines={lines} data={data} isTwice={!asks && data !== null} comes={stands === null || stands === "closing" || stands === "asked" || stands === "transcribe"} onHear={onHear} />
         </div>
       </Guard>
     ),
   });
 }
 
-/** The newest clear price. */
-const sampleOf = (lines: readonly FinishedLine[], lang: WindowLang) => heardIn(lines.map((line) => ({ ...line, facts: line.facts.filter(({ kind }) => kind === "amount") })), lang).pop()?.text;
-
-function HeardNow({ lines, onHear, ...of }: Omit<HeardProps, "values" | "onHear"> & { lines: readonly FinishedLine[]; onHear: (proof: Proof) => void }) {
-  const store = useLineStore();
-  const values = useMemo(() => heardIn(lines, of.lang), [lines, of.lang]);
-  return <Heard {...of} values={values} onHear={({ line_id, fact_id }) => { const proof = proofOfLine(store.line(line_id), fact_id); if (proof) onHear(proof); }} />;
+/** The named points of the deal say more than single lines, so the lines stand there only while there are none. */
+function HeardNow({ call, lines, ...of }: Omit<HeardProps, "values"> & { call: CallView; lines: readonly FinishedLine[] }) {
+  const { lang, name } = of;
+  const values = useMemo(() => { const points = pointsIn(call, lang, name); return points.length ? points : heardIn(lines, lang); }, [call, lines, lang, name]);
+  return <Heard {...of} values={values} />;
 }
-

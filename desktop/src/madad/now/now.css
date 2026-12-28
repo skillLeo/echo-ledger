@@ -22,7 +22,7 @@
 .mdn .mdn-way--big[data-best] { border-color: var(--el-role-accent-default); background: color-mix(in srgb, var(--el-role-accent-default) 16%, var(--el-role-bg-call-raised)); }
 .mdn .mdn-way--small { align-items: center; gap: var(--el-space-12); min-block-size: var(--el-space-64); padding: var(--el-space-8) var(--el-space-16); }
 .mdn .mdn-way--small[data-best] { border-color: var(--el-role-accent-default); }
-.mdn-way-top { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
+.mdn-way-top { display: flex; order: -1; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
 .mdn-way-words { display: flex; flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; }
 .mdn-way strong { font-weight: 600; }
 .mdn-way--big strong { font-size: var(--el-text-title-m-size); line-height: var(--el-text-title-m-line); }
@@ -32,9 +32,9 @@
 .mdn-way--big[data-best] .mdn-tile, .mdn-best { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .mdn-best { padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-full); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 600; white-space: nowrap; }
 /* A piece of the page that the other side gets: paper, also in the dark window, so its two colours are ones that no theme turns. */
-.mdn-paper { --mdn-sheet: var(--el-role-avatar-text); --mdn-ink: var(--el-role-hud-on-accent); display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-8)); margin-block-start: auto; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--mdn-sheet); color: var(--mdn-ink); }
+.mdn-paper { --mdn-sheet: var(--el-role-avatar-text); --mdn-ink: var(--el-role-hud-on-accent); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-8)); margin-block-start: auto; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--mdn-sheet); color: var(--mdn-ink); }
 .mdn-paper b { min-inline-size: 0; font-weight: 600; }
-.mdn-paper-yes { display: flex; flex: none; align-items: center; gap: var(--el-space-8); margin-inline-start: auto; padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 600; }
+.mdn-paper-yes { display: flex; flex: none; align-items: center; gap: var(--el-space-8); margin-inline-start: auto; padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: color-mix(in srgb, var(--el-role-accent-default) 60%, var(--mdn-ink)); color: var(--mdn-sheet); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 600; }
 .mdn-pen { inline-size: calc(2 * var(--el-space-64)); block-size: var(--el-space-32); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
 .mdn-because { display: flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-weight: 500; }
 .mdn-way[data-best] .mdn-because { color: var(--el-role-accent-text); }
