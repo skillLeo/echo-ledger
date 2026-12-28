@@ -11,6 +11,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use tauri::{AppHandle, Runtime};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, MSG, PM_QS_POSTMESSAGE, PM_REMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, SetTimer, WM_QUIT};
@@ -30,6 +31,25 @@ thread_local! {
 pub fn ends_within<T>(within: Duration, build: impl FnOnce() -> T) -> T {
     let _until = Until::begin(within);
     build()
+}
+
+/// Runs `build` on the app's main thread with that end, and waits for it: never called on that thread. None: it was not begun,
+/// because one before it had no answer and the computer is to be calm first; it may be asked for again after that
+/// (`page_life::until_calm`). So the app never stands still for two of them, one right after the other.
+pub fn on_main<R: Runtime, T: Send + 'static>(app: &AppHandle<R>, build: impl FnOnce(&AppHandle<R>) -> tauri::Result<T> + Send + 'static) -> Option<tauri::Result<T>> {
+    let (tell, told) = std::sync::mpsc::channel();
+    let on_main = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        let built = (!crate::page_life::builds_wait()).then(|| ends_within(WITHIN, || build(&on_main)));
+        if matches!(built, Some(Err(_))) {
+            crate::page_life::wait_for_calm(&on_main);
+        }
+        let _ = tell.send(built);
+    });
+    if let Err(e) = asked {
+        return Some(Err(e));
+    }
+    told.recv().unwrap_or(Some(Err(tauri::Error::FailedToReceiveMessage)))
 }
 
 /// Lets go of the timer and takes the word back, however the build ended.

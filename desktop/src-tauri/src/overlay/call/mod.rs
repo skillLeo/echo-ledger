@@ -17,7 +17,7 @@
 pub mod crash;
 pub mod goal;
 #[cfg(windows)]
-mod limit;
+pub mod limit;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod place;
@@ -123,13 +123,14 @@ pub enum Stand {
 
 /// Which of the two windows are built (pure), the second one the small bar: both while a call records, so either is there at
 /// once; else only a window that shows. An idle app runs no page. `stays`: a closed window may stay, empty and unseen
-/// ([`closed_stays`]). `kept`: so may one whose page was given up ([`GIVEN_UP_STAYS`]).
-pub fn built_for(call: Call, stays: bool, kept: bool) -> (Stand, bool) {
+/// ([`closed_stays`]). `kept`: so may one whose page was given up ([`GIVEN_UP_STAYS`]). `given_up`: its page was, or it could
+/// not be built, while it was closed: then it waits for the person too, who does not look at it.
+pub fn built_for(call: Call, stays: bool, kept: bool, given_up: bool) -> (Stand, bool) {
     let recording = call.recording != Recording::Off;
     let window = match call.shows {
         Shows::Window => Stand::Built,
         Shows::Bar(Why::Failed) if recording && kept => Stand::Kept,
-        Shows::Bar(why) if recording && stays && why != Why::Failed => Stand::Built,
+        Shows::Bar(why) if recording && stays && why != Why::Failed => if given_up { Stand::Kept } else { Stand::Built },
         Shows::Bar(_) | Shows::Nothing => Stand::Gone,
     };
     (window, recording)
@@ -450,13 +451,13 @@ async fn follow(app: AppHandle) {
 
 /// Makes the windows what [`Call`] says: built or gone, on the screen or not, the bar with its words.
 fn carry_out<R: Runtime>(app: &AppHandle<R>) {
-    let (call, news, ended) = {
+    let (call, news, ended, given_up) = {
         let mut inner = inner();
         let news = inner.call.bar_now(inner.drawn.0, inner.stood, inner.watch.as_ref().map_or(Duration::ZERO, Watch::away));
         inner.stood = news.is_some();
-        (inner.call, news, inner.ended)
+        (inner.call, news, inner.ended, inner.watch.as_ref().is_some_and(Watch::given_up))
     };
-    let (window, bar) = built_for(call, closed_stays(), GIVEN_UP_STAYS);
+    let (window, bar) = built_for(call, closed_stays(), GIVEN_UP_STAYS, given_up);
     // The one that shows first: the bar comes before a window that nobody sees or that is away, and stands in for it.
     let first = [(CALL, window), (BAR, if bar { Stand::Built } else { Stand::Gone })];
     let order = if news.is_some() || ended { [first[1], first[0]] } else { first };
@@ -466,12 +467,11 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>) {
                 let waits = crate::page_life::builds_wait() || (label == BAR && !inner().bar.may_build(Instant::now()));
                 if !waits && let Err(e) = build(app, label) {
                     eprintln!("[echoledger] the {} could not be opened: {e}", crate::privacy::window_name(label));
-                    not_built(app, label);
+                    not_built(label);
                 }
             }
             (Some(built), Stand::Gone) => take_down(&built),
-            // Kept, but it went with the browser process: built when the person opens it.
-            (None, Stand::Kept) => inner().watch = None,
+            // Kept and not there: it went with the browser process, or could not be built. The person's press builds it.
             _ => {}
         }
     }
@@ -526,7 +526,7 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>) {
 
 /// A window could not be built, or not in time ([`limit`]). That counts as a page that was lost: tried again when the
 /// computer is calm, and three times in a minute leave the small bar, which itself is tried for the whole call.
-fn not_built<R: Runtime>(app: &AppHandle<R>, label: &str) {
+fn not_built(label: &str) {
     let now = Instant::now();
     {
         let mut inner = inner();
@@ -535,9 +535,6 @@ fn not_built<R: Runtime>(app: &AppHandle<R>, label: &str) {
         } else if inner.watch.as_mut().is_some_and(|watch| watch.died(now, false) == Step::GiveUp) {
             inner.call = inner.call.after(Event::Failed);
         }
-    }
-    if cfg!(windows) {
-        crate::page_life::wait_for_calm(app);
     }
 }
 
@@ -704,10 +701,8 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
     // On the main thread itself: only there it can be told to end.
     #[cfg(windows)]
     let window = {
-        let (tell, told) = std::sync::mpsc::channel();
-        let (on_main, label) = (app.clone(), label.to_string());
-        app.run_on_main_thread(move || drop(tell.send(limit::ends_within(limit::WITHIN, || build_window(&on_main, &label)))))?;
-        told.recv().unwrap_or(Err(tauri::Error::FailedToReceiveMessage))?
+        let label = label.to_string();
+        limit::on_main(app, move |app| build_window(app, &label)).unwrap_or(Err(tauri::Error::FailedToReceiveMessage))?
     };
     #[cfg(not(any(target_os = "macos", windows)))]
     let window = build_window(app, label)?;
@@ -1509,7 +1504,7 @@ mod tests {
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
         assert!(!inner().on && !stands());
-        assert_eq!(built_for(inner().call, true, true), (Stand::Gone, false));
+        assert_eq!(built_for(inner().call, true, true, false), (Stand::Gone, false));
         assert!(!hear(&call(3_601_000), || true));
         assert_eq!(inner().call, Call::default());
         inner().fresh = true;
@@ -1570,11 +1565,55 @@ mod tests {
         assert!(ended.find("crate::page_life::wait_for_calm(app);").unwrap() < ended.find("take_down(&window)").unwrap(), "{ended}");
         let look = body("fn look_at_page<");
         assert!(look.find("crate::page_life::wait_for_calm(app);").unwrap() < look.find("take_down(&window);").unwrap(), "{look}");
-        assert!(body("fn not_built<").contains("crate::page_life::wait_for_calm(app);"));
         let build = body("fn build<");
-        assert!(build.contains("limit::ends_within(limit::WITHIN, || build_window(&on_main, &label))"), "{build}");
+        assert!(build.contains("limit::on_main(app, move |app| build_window(app, &label))"), "{build}");
+        // One that was not built in time: the next one waits for the calm too.
+        let limit = include_str!("limit.rs");
+        let on_main = &limit[limit.find("pub fn on_main<").unwrap()..limit.find("/// Lets go of the timer").unwrap()];
+        assert!(on_main.contains("(!crate::page_life::builds_wait()).then(|| ends_within(WITHIN, || build(&on_main)))"), "{on_main}");
+        assert!(on_main.contains("if matches!(built, Some(Err(_))) {\n            crate::page_life::wait_for_calm(&on_main);"), "{on_main}");
         // What the pages say goes on where the wait ends, and nobody has to press anything for it.
         assert!(body("pub fn may_build(").contains("NEWS.notify_one();"));
+    }
+
+    /// Every try to build it fails after 20 s, and 3 s later the computer is calm again: how often it is tried in half an hour.
+    fn tries_that_fail(shows: Shows, press_after: Option<Duration>) -> usize {
+        let (t, mut at, mut watch, mut tries, mut press) = (Instant::now(), Duration::ZERO, None::<Watch>, 0, press_after);
+        let mut call = Call { recording: Recording::On, shows, ..Default::default() };
+        while at < Duration::from_secs(30 * 60) {
+            if press.is_some_and(|press| at >= press) {
+                (call, press) = (call.after(Event::Open), None);
+            }
+            // As `look_at_page` and `carry_out` do.
+            let seen = call.shows == Shows::Window;
+            let step = watch.as_mut().map_or(Step::Wait, |watch| if seen && watch.given_up() { watch.opened(t + at, false) } else { watch.tick(t + at, seen) });
+            if step == Step::GiveUp {
+                call = call.after(Event::Failed);
+            }
+            if super::built_for(call, true, true, watch.as_ref().is_some_and(Watch::given_up)).0 != Stand::Built {
+                at += crash::ASK_EVERY;
+                continue;
+            }
+            watch.get_or_insert_with(|| Watch::new(t + at)).built_again(t + at);
+            tries += 1;
+            at += Duration::from_secs(20);
+            if watch.as_mut().is_some_and(|watch| watch.died(t + at, false) == Step::GiveUp) {
+                call = call.after(Event::Failed);
+            }
+            at += Duration::from_secs(3);
+        }
+        tries
+    }
+
+    /// Each try holds the whole app until it is ended: a window that nobody looks at is not worth one after the other.
+    #[test]
+    fn a_window_that_cannot_be_built_waits_for_the_person_whether_it_was_open_or_closed() {
+        for shows in [Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::NotWanted)] {
+            let alone = tries_that_fail(shows, None);
+            assert!((1..=crash::FAILURES).contains(&alone), "{shows:?}: {alone} tries");
+            let pressed = tries_that_fail(shows, Some(Duration::from_secs(600)));
+            assert!(pressed > alone && pressed <= alone + crash::FAILURES, "{shows:?}: opened, it is tried again: {alone}, then {pressed}");
+        }
     }
 
     /// Windows: what WebView2 puts into a window whose page is gone, or what hung in it, is never seen.
@@ -1645,9 +1684,9 @@ mod tests {
         let on = |shows| Call { recording: Recording::On, shows, ..Default::default() };
         // Windows before 2004: a closed window would be a black box over the shared screen for the rest of the call.
         let shows = [Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::Failed)];
-        assert_eq!(shows.map(|shows| super::built_for(on(shows), false, false)), [(Stand::Built, true), (Stand::Gone, true), (Stand::Gone, true)]);
-        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }, false, false), (Stand::Built, false));
-        let built_for = |call| super::built_for(call, true, false);
+        assert_eq!(shows.map(|shows| super::built_for(on(shows), false, false, false)), [(Stand::Built, true), (Stand::Gone, true), (Stand::Gone, true)]);
+        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }, false, false, false), (Stand::Built, false));
+        let built_for = |call| super::built_for(call, true, false, false);
         assert_eq!(built_for(Call::default()), (Stand::Gone, false));
         assert_eq!(built_for(on(Shows::Window)), (Stand::Built, true));
         assert_eq!(built_for(on(Shows::Bar(Why::Closed))), (Stand::Built, true), "closed: kept, so it is back at once");
@@ -1656,10 +1695,14 @@ mod tests {
         assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }), (Stand::Built, false), "after the call, until it is closed");
         // Windows: given up it stays, off the screen, so nothing has to be built when the person opens it; every one of them.
         for stays in [true, false] {
-            let built_for = |call| super::built_for(call, stays, true);
+            let built_for = |call| super::built_for(call, stays, true, false);
             assert_eq!(built_for(on(Shows::Bar(Why::Failed))), (Stand::Kept, true));
             assert_eq!(built_for(on(Shows::Window)), (Stand::Built, true));
             assert_eq!(built_for(on(Shows::Bar(Why::Closed))).0, if stays { Stand::Built } else { Stand::Gone });
+            // Given up while it was closed: it waits as well, and one that is open is always built.
+            let given_up = |shows| super::built_for(on(shows), stays, true, true).0;
+            assert_eq!(given_up(Shows::Bar(Why::Closed)), if stays { Stand::Kept } else { Stand::Gone });
+            assert_eq!(given_up(Shows::Window), Stand::Built);
             // No page runs without a call, whatever it was before.
             assert_eq!(built_for(on(Shows::Bar(Why::Failed)).after(Event::Recording(Recording::Off))), (Stand::Gone, false));
             assert_eq!(built_for(on(Shows::Bar(Why::Failed)).after(Event::TurnedOff)), (Stand::Gone, false));

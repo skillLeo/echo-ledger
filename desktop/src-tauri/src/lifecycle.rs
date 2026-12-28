@@ -194,6 +194,11 @@ impl Slots {
         true
     }
 
+    /// Its window is still to be built, and something still asks for it: a try that failed may be made again.
+    pub fn still_building(&self, label: &str) -> bool {
+        self.phase(label) == Phase::Creating && self.in_use(label)
+    }
+
     /// The user closes the window (the main window): nothing needs it any more.
     pub fn closing(&mut self, label: &str) {
         let slot = self.slot(label);
@@ -606,19 +611,44 @@ fn spawn_build(app: &AppHandle, label: &'static str) {
     // a cold WebView2), and builds on the workers (6 at start in the smoke test, on 4 workers) left the async runtime
     // nothing to run anything else with until the main thread was done (the Server 2022 stall, run 44059717761).
     tauri::async_runtime::spawn_blocking(move || {
-        // After the browser process under every window ended.
-        crate::page_life::until_calm();
-        let built = if label == MAIN {
-            build_main(&app)
-        } else {
-            let setup = overlay::OverlaySetup::from_settings(&app.state::<crate::AppState>().settings());
-            overlay::create_overlay(&app, label, setup)
+        let mut left = BUILD_TRIES;
+        let built = loop {
+            // After the browser process under every window ended.
+            crate::page_life::until_calm();
+            // None: another window had no answer just before, and this one waits with it.
+            let Some(built) = build_now(&app, label) else { continue };
+            left -= 1;
+            let again = built.is_err() && left > 0 && crate::page_life::has_waited() && slots(&app).still_building(label);
+            if !again {
+                break built;
+            }
+            eprintln!("[echoledger] the {label} window was not built: once more when the computer is calm");
         };
         if let Err(e) = built {
             eprintln!("[echoledger] could not open the {label} window: {e}");
             slots(&app).destroyed(label, Instant::now()); // absent again: the next show tries again (no retry loop)
         }
     });
+}
+
+/// How often a window is tried that the web view gave no answer for after its browser process had ended.
+const BUILD_TRIES: u32 = 3;
+
+/// Builds the window under `label`, on Windows with an end once the web view was lost or gave no answer. None: not now
+/// (`overlay::call::limit::on_main`).
+fn build_now(app: &AppHandle, label: &'static str) -> Option<tauri::Result<()>> {
+    let build = move |app: &AppHandle| {
+        if label == MAIN {
+            return build_main(app);
+        }
+        let setup = overlay::OverlaySetup::from_settings(&app.state::<crate::AppState>().settings());
+        overlay::create_overlay(app, label, setup)
+    };
+    #[cfg(windows)]
+    if crate::page_life::has_waited() {
+        return crate::overlay::call::limit::on_main(app, build);
+    }
+    Some(build(app))
 }
 
 /// Run in the main window on a Mac before its page (D-214): `<html data-platform="macos" data-titlebar="strip">` from the
@@ -1086,6 +1116,24 @@ mod tests {
         assert!(!s.show(MAIN, "open", now), "opened again while it closes: never a second one beside it");
         assert!(s.destroyed(MAIN, now), "built again once the old one is gone");
         assert_eq!(s.phase(MAIN), Phase::Creating);
+    }
+
+    #[test]
+    fn a_build_that_failed_is_made_again_only_while_something_asks_for_its_window() {
+        let mut s = Slots::default();
+        let now = t0();
+        assert!(!s.still_building(PILL));
+        s.show(PILL, "pill", now);
+        assert!(s.still_building(PILL));
+        // The recording ended meanwhile: no controls of a recording that is over.
+        s.hide(PILL, "pill");
+        assert!(!s.still_building(PILL));
+        s.show(PILL, "pill", now);
+        s.ready(PILL, now);
+        assert!(!s.still_building(PILL), "it stands");
+        s.show(MAIN, MAIN, now);
+        s.closing(MAIN);
+        assert!(!s.still_building(MAIN), "closed by the person");
     }
 
     #[test]

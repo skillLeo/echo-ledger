@@ -138,11 +138,20 @@ impl Calm {
 
 /// Windows wait to be built.
 static WAITS: Mutex<bool> = Mutex::new(false);
+/// They had to, at some time since the app started.
+static WAITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static CALM: Condvar = Condvar::new();
 
 /// Whether a window that has to be built waits for a calm main thread.
 pub fn builds_wait() -> bool {
     *WAITS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Whether the browser process ended, or a window had no answer, since the app started: from then on the building of every
+/// window has an end (`overlay::call::limit`). Not before: a first web view on a cold computer may take longer, and without the
+/// main window there is no app.
+pub fn has_waited() -> bool {
+    WAITED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Returns once windows may be built. Never on the main thread or a thread of the runtime.
@@ -157,6 +166,7 @@ pub fn wait_for_calm<R: Runtime>(app: &AppHandle<R>) {
     if std::mem::replace(&mut *WAITS.lock().unwrap_or_else(|p| p.into_inner()), true) {
         return;
     }
+    WAITED.store(true, std::sync::atomic::Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
         let from = Instant::now();
@@ -176,8 +186,10 @@ pub fn wait_for_calm<R: Runtime>(app: &AppHandle<R>) {
         }
         eprintln!("[echoledger] windows are built again after {:.1} s; the main thread's slowest answer took {} ms", from.elapsed().as_secs_f32(), slowest.as_millis());
         *WAITS.lock().unwrap_or_else(|p| p.into_inner()) = false;
-        CALM.notify_all();
+        // A call's small bar and window first: the bar alone says that the recording goes on.
         crate::overlay::call::may_build();
+        std::thread::sleep(QUICK * 3);
+        CALM.notify_all();
     });
 }
 
@@ -460,7 +472,16 @@ mod tests {
         let build = &lifecycle[lifecycle.find("fn spawn_build(").unwrap()..];
         let build = &build[..build.find("\n}\n").unwrap()];
         let waits = build.find("crate::page_life::until_calm();").unwrap();
-        assert!(build.find("spawn_blocking(").unwrap() < waits && waits < build.find("build_main(&app)").unwrap(), "{build}");
+        assert!(build.find("spawn_blocking(").unwrap() < waits && waits < build.find("build_now(&app, label)").unwrap(), "{build}");
+        // After it had to wait once each of them has an end, and one that was ended is tried again; at a start none has.
+        assert!(!has_waited());
+        let now = &lifecycle[lifecycle.find("fn build_now(").unwrap()..];
+        let now = &now[..now.find("\n}\n").unwrap()];
+        assert!(now.contains("#[cfg(windows)]\n    if crate::page_life::has_waited() {\n        return crate::overlay::call::limit::on_main(app, build);"), "{now}");
+        assert!(build.contains("let again = built.is_err() && left > 0 && crate::page_life::has_waited() && slots(&app).still_building(label);"), "{build}");
+        // The call's own first.
+        let calm = &own[own.find("pub fn wait_for_calm<").unwrap()..own.find("pub fn watch<").unwrap()];
+        assert!(calm.find("crate::overlay::call::may_build();").unwrap() < calm.find("CALM.notify_all();").unwrap(), "{calm}");
     }
 
     #[test]

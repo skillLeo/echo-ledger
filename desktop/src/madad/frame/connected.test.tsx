@@ -90,6 +90,8 @@ describe("the parts that the call window's pages load", () => {
     expect(says(true, "failed")).toBe("Window closed. Recording is paused.");
     // The window is on its way: nothing has to be pressed for it.
     expect(says(false, "away")).toBe("Recording continues. Captions are back in a moment.");
+    // Nobody closed it.
+    expect(says(true, "away")).toBe("Recording is paused. Nothing is written.");
   });
 });
 

@@ -47,8 +47,9 @@ function switches(lang: WindowLang, { moment, them, captionsOn }: Pick<LiveView,
   return moment === "live" && !keepsNothing ? [...voices, { label: word("adjust.captions", lang), on: captionsOn, turn: () => press("captions") }] : voices;
 }
 
-/** What the small bar says of a call that is recorded, by why it stands there. */
+/** What the small bar says by why it stands there: of a call that is recorded, and of one that is paused. */
 const BAR_SAYS = { closed: "recording", failed: "crashed", away: "coming" } as const;
+const PAUSED_BAR_SAYS = { closed: "paused", failed: "paused", away: "comingPaused" } as const;
 
 /** A Mac has the system's own three buttons above the page. */
 const drawsButtons = () => document.documentElement.dataset.platform !== "macos";
@@ -129,5 +130,5 @@ export function SmallBar({ news, onOpen }: SmallBarProps) {
   const [{ theme }] = useChoices();
   useCallTheme(theme);
   // Paused goes first: "Recording continues" would not be true.
-  return <SmallBarView lang={lang} state={news.paused ? "paused" : BAR_SAYS[news.why]} privacy={facts?.line ?? "not_checked"} onlyYou={onlyYou} onOpen={onOpen} />;
+  return <SmallBarView lang={lang} state={(news.paused ? PAUSED_BAR_SAYS : BAR_SAYS)[news.why]} privacy={facts?.line ?? "not_checked"} onlyYou={onlyYou} onOpen={onOpen} />;
 }
