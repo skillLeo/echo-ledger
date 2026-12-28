@@ -244,7 +244,7 @@ fn the_end_of_a_session_leaves_the_captions_of_the_recording_that_began_since_al
     let files = app.lets_go();
     let second = app.begins();
     let ended = taken_by_next(&app.state, &second).unwrap();
-    assert!(!ended.captions_were_on, "they were off before Call Assistant turned them on for the first one");
+    assert!(!ended.captions_were_on, "they were off before the session turned them on for the first one");
     let nothing = AtEnd { stop_recording: false, captions_off: false };
     assert_eq!(at_end_of(&ended, Some(&second)), nothing);
     assert_eq!(at_end_of(&ended, Some(&first)), AtEnd { stop_recording: false, captions_off: true }, "as ever while its own runs");
