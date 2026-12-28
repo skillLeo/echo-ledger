@@ -10,7 +10,6 @@ use App\Models\ClientTopic;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Madad\AfterCall;
-use App\Services\Madad\Agreed\OnlyThisChange;
 use App\Services\Madad\Pack\BeforeCall;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\Pack\Known;
@@ -87,7 +86,6 @@ it('gives each project only what was agreed in it, through every door', function
         Filament::setCurrentPanel('app');
         $doors = [
             'pack' => CallPack::of($file->fresh()), 'before' => BeforeCall::of($file->fresh()), 'after' => AfterCall::of($call->fresh(), $file->fresh()), 'person' => People::one($file->fresh()),
-            'offers' => [OnlyThisChange::offers($file->fresh(), $call->id), "MARKLINE{$name}"],
             'tab' => Livewire::test(Person::class, ['project' => $file->id])->set('tab', 'agreed')->html(), 'facts' => Livewire::test(Person::class, ['project' => $file->id])->html(),
             'relay' => (string) packAsk($live->id, $file->id)->assertOk()->getContent(),
         ];
@@ -97,10 +95,10 @@ it('gives each project only what was agreed in it, through every door', function
             expect($seen)->toBe([], "{$door} of {$name}")
                 ->and(str_contains(is_string($answer) ? $answer : (string) json_encode($answer), $name))->toBeTrue("{$door} of {$name} says nothing of its own");
         }
-        // There is something to give away: a price on the page, and an offer since.
+        // There is something to give away: a price on the page, and its words are in the quote.
         $known = Known::of($file->fresh());
         expect(array_map(fn ($page): string => $page->id, $known->pages))->toBe([$files[$name]['page']])
-            ->and($known->deals[$files[$name]['topic']->id]['agreed_page']['id'])->toBe($files[$name]['page'])->and($doors['offers'][0])->not->toBe([]);
+            ->and(json_encode([$doors['pack']['page'], $doors['before']['agreed_page']]))->toContain("MARKLINE{$name}: ")->toContain("MARKDOES{$name}");
     }
 });
 
@@ -125,14 +123,9 @@ it('opens nothing of somebody else, whoever asks', function () {
                 expect($answer->getStatusCode())->toBe(404, "{$who} asks for {$address} of {$name}")->and(privateMarks((string) $answer->getContent(), $who, $files))->toBe([]);
                 $asked++;
             }
-            // Neither their page with my change, nor my page with theirs.
-            foreach ([[$theirs['page'], $theirs['offer']], [$theirs['page'], $files[$who]['offer']], [$files[$who]['page'], $theirs['offer']]] as [$page, $fact]) {
-                expect($this->post("/madad/pages/{$page}/only-change", ['fact' => $fact])->getStatusCode())->toBe(404);
-                $asked++;
-            }
         }
     }
-    expect($asked)->toBeGreaterThan(80);
+    expect($asked)->toBe(54);
     // The relay names the call of one person that is on now, and a file of another person or of their own other workspace.
     app('auth')->forgetGuards();
     foreach ([['A1X', 'B1X'], ['A1X', 'C1X'], ['C1X', 'A1X'], ['A1X', 'A2X']] as [$call, $file]) {

@@ -128,8 +128,6 @@
                                 @if (isset($row['opens']['recording']))
                                     @php($hear = $row['opens']['hear'])
                                     <a class="pp-small pp-soft" href="{{ $recording($row['opens']['recording'], $row['opens']['ms']) }}" aria-label="{{ $words->w($hear ? 'hearOf' : 'openOf', ['what' => $row['topic']['text']]) }}">@svg($hear ? 'heroicon-o-play' : 'heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w($hear ? 'hear' : 'open') }}</a>
-                                @elseif (isset($row['opens']['agreed']))
-                                    <a class="pp-small pp-soft" href="{{ $row['opens']['agreed'] }}" aria-label="{{ $words->w('openOf', ['what' => $row['topic']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
                                 @elseif (isset($row['opens']['page']))
                                     <button type="button" class="pp-small pp-soft" wire:click="mountAction('paper', { file: '{{ $row['opens']['file'] }}', page: {{ $row['opens']['page'] }} })" aria-label="{{ $words->w('openOf', ['what' => $row['topic']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</button>
                                 @elseif (isset($row['opens']['file']))

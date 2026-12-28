@@ -28,7 +28,10 @@ final class BeforeCall
         $known = Known::of($file);
         $page = self::page($file, $known);
 
-        return [...$page, 'sentences' => app(Sentences::class)->onPage($file, $known, $page)];
+        // The newest page both said yes to, as a quote: no sentence is made of it, and nothing above is another because of it.
+        $agreed = AgreedQuote::of($known, (string) $known->person?->preferredLocale());
+
+        return [...$page, 'sentences' => app(Sentences::class)->onPage($file, $known, $page), ...($agreed === null ? [] : ['agreed_page' => $agreed])];
     }
 
     /** @return array<string, mixed> the page without its sentences: they are made from it */

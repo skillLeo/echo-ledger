@@ -13,7 +13,6 @@ use App\Models\ClientFile;
 use App\Models\User;
 use App\Services\Madad\FactProof;
 use App\Services\Madad\Pack\BeforeCall;
-use App\Services\Madad\PageSwitch;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
@@ -152,7 +151,6 @@ it('says the same as the page of each file, whatever happened in it', function (
 it('asks the database at most eight times, for one file and for many', function () {
     $asked = function (Client $file): int {
         app(SettingsRepository::class)->displayTimezone(); // Loaded once for every request, whatever it asks.
-        app(PageSwitch::class)->isOn(User::query()->findOrFail($file->user_id), (int) $file->workspace_id); // As are the switches.
         DB::flushQueryLog();
         DB::enableQueryLog();
         ProjectFacts::countsFor((int) $file->workspace_id, (int) $file->user_id);

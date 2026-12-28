@@ -50,7 +50,7 @@ final readonly class OpenPoints
      * side. So does calling it off; when the side that does it promised nothing, it lets the other side go. Until the person
      * has looked at the words that call it off the promise stays open, and so does the day they looked at beside a new one that
      * they did not. `shaken` is how many of its lines, the oldest ones, were said before such words: the person sees them, and
-     * nobody speaks of them. A promise on a page that both sides said yes to stays open until the person has looked at the "done" too. Words of nobody we know, as those of a paper, shake nothing: they have no button to answer them.
+     * nobody speaks of them. Words of nobody we know, as those of a paper, shake nothing: they have no button to answer them.
      *
      * @return list<array{due: string|null, said: non-empty-list<TFact>, shaken: int}>
      */
@@ -64,8 +64,7 @@ final readonly class OpenPoints
                 $fact['said_by'] === null && ! (self::isCalledOff($fact) && $fact['confirmed_at'] !== null) => null,
                 self::isCalledOff($fact) => self::isChecked($fact) ? 'off' : 'shaken',
                 $fact['kind'] !== 'promise' => null,
-                $fact['outcome'] === 'kept' => self::isChecked($fact) ? 'settled' : 'heard as kept',
-                default => 'promise',
+                default => $fact['outcome'] === 'kept' ? 'settled' : 'promise',
             };
             if ($step !== null) {
                 $steps[] = [self::moment($fact), $step, $fact];
@@ -78,16 +77,13 @@ final readonly class OpenPoints
             if ($topic === null) {
                 continue;
             }
-            if ($step === 'heard as kept' && array_any($open[$topic][$by] ?? [], static fn (mixed $said): bool => ($said['agreed_page'] ?? null) !== null)) {
-                continue; // Both confirmed it on a page: a "done" that only a program heard does not end it.
-            }
             if ($step === 'promise') {
                 $open[$topic][$by][] = $fact;
             } elseif ($step === 'shaken') {
                 foreach (isset($open[$topic][$by]) ? [$by] : array_keys($open[$topic] ?? []) as $side) {
                     $shaken[$topic][$side] = count($open[$topic][$side]);
                 }
-            } elseif (in_array($step, ['settled', 'heard as kept'], true) || isset($open[$topic][$by])) {
+            } elseif ($step === 'settled' || isset($open[$topic][$by])) {
                 unset($open[$topic][$by], $shaken[$topic][$by]);
             } else {
                 unset($open[$topic], $shaken[$topic]);

@@ -105,14 +105,13 @@ The tests of the server make this pack, and the tests of the checks read it from
 | `topics[].names` | in English, Arabic and Urdu. A language that is not known is missing; a card, which needs all three, takes the English name for it, or the only one there is |
 | `topics[].words?` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared as whole words after the shared folding, on both sides also without the Arabic letters that grow onto a word ("للموقع" is "الموقع") |
 | `topics[].holds?` | ids of the topics inside it ("everything" holds the website and the app) |
-| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back`, `user` or `page`; with `page` also `strength` and `page` (section 6); `tax?`: `plus` or `included`, only when it was said. Never a value that means something else on another day ("tomorrow", "Thursday") or that was said as "about" |
+| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back` or `user`; `tax?`: `plus` or `included`, only when it was said. Never a value that means something else on another day ("tomorrow", "Thursday") or that was said as "about" |
 | `topics[].last?` | the newest word about its value, when that is not the deal: `value?` (missing when it was called off, and when nobody has looked at it or it is another price that waits for the person: then `proof`, `tax` and `soft` are missing too), `at`, `proof?`; `by?`: missing for a document; `status`: `said`, `offered`, `accepted` (the other side said yes, and nobody confirmed it), `agreed` (it was closed, but it is not sure enough to be the deal now) or `cancelled` (called off, also when nobody confirmed that yet); `soft?`: `true` when it was said as "about"; `tax?` as in `deal`. For the first look, and for the answer to a question about the file, which also says how it stood. No check compares with it. It is never one of the person's own rules. Missing when the newest word is none that lasts ("on Thursday", "tomorrow", "it is included"): an older value never stands here as the last word |
-| `topics[].change?` | only beside a `deal` from a page: what was asked for since, and nobody said yes to on a page (section 6). It is never the deal |
 | `topics[].apart?` | it is not part of another price: `how` is `own_price` (it has a price of its own, or "separate price") or `not_included`; `proof`. Found by code from the words of the quote; the newest source about the topic counts. May come from a document, because it only says what was offered; never from what nobody has looked at |
 | `promises[]` | open promises only, one for each `topic` and side, however often it was made. One is here when the person has looked at it, and nobody has said another day since, or called it off, in words that wait for a look. A paper, and a speaker nobody knows, call nothing off: `last` says that there are such words; `proof` has only what they looked at. One that was kept or is "Not important" to the person settles every older one of its side; so does calling it off, and the side that calls off what it never promised lets the other one go. `by` is `me` or `them`; `times`: how often it was promised; `proof`: the newest three. `due?` is a real date, worked out on the day the newest one was said, and always the last day that fits the words: "next week" lasts to the end of the last day of that week where the one who promised lives (Saudi Arabia: Saturday; every other country and an unknown one: Sunday), so "next week" said on Tuesday 1 December 2026 is 2026-12-13. Without `due` nobody can say that it is late |
-| `confirmed[]?`, `open[]?`, `due[]?` | what the pages say that both sides said yes to (section 6). Missing without such a page |
 | `names[]` | people, companies and products for the ears: `person`, `company`, `product`. Never a name with a number in it, also not as a word. The likeliest to be said stand first, as an engine takes only so many: the contacts of the file, who spoke in its last three calls, whom an open promise names, the people it remembers, its vocabulary. The title of the file is never among them, nor a part of it: people note there what they think. A name has the other two alphabets when a small model wrote them before the call and code found the same name in them. `contact: true` (since 1.2) stands on a contact of the file and on nobody else: a colleague or somebody who was only mentioned has no such mark, so when a file has exactly one contact, that name is the other side |
 | `private.rules[]` | the person's own rules. `op`: `at_least`, `at_most`, `never`. Without `topic` it is about the whole file. `at_least` and `at_most` always have a `value` with a number. `never` has a `value` (what it forbids: a kind, with its unit or value when it has one, `{"kind": "duration", "unit": "installment"}`), a `topic` (all of it), or both. A rule with neither could never speak: it is not here, and the person was told when they wrote it. `text` is for the person's own private card only |
+| `page?` | the newest page that both sides said yes to, as a quote (section 6). Missing without one |
 | `cut?` | `true` when something was left out because of a limit |
 | `silent_rule?` | `true` when the person has a rule that is not in `private.rules`, or one without a `value`: no code can compare it with what they type, so nothing they type in the call goes to a model. Nothing else is told about it: no words, no kind, no topic, no number of them. No card and no text on a screen says that it is there. Missing: there is none, or the pack is from before this field |
 
@@ -178,53 +177,35 @@ Two values are compared only when all of this holds. Otherwise the check stays q
 
 Two values are **the same** when the shared comparison (`services/madad-core`) says so.
 
-## 6. What was agreed on a page
+## 6. An agreed page is a quote
 
-After a call its owner can send a page, and the other side says yes to it. That is the strongest thing a file knows, so it has its own place here.
+After a call its owner can send a page, and the other side says yes to it. `page` holds the newest one of the file, the one that was sent last:
 
-| Strength | What it is | What may be said about it |
-|---|---|---|
-| `said` | somebody said it in a call, or a yes was only heard and nobody looked at it | "James said", never "you agreed" |
-| `both said yes in the call` | both sides said yes to it while they talked, or the person called it right after | "You both said yes to it in the call" |
-| `confirmed` | the other side said yes on the page | "You both confirmed this on 5 January" |
-| `signed` | both signed the page | "You both signed this on 5 January" |
+```json
+"page": {
+  "id": "01…", "version": 2, "at": "2027-01-05T15:40:00+03:00", "about": "On the page of 5 Jan",
+  "lines": [
+    {"group": "price_dates", "text": "Website: 5,000 SAR · without VAT", "lang": "en"},
+    {"group": "tasks", "by": "them", "text": "Sends the photos · Sunday 3 January 2027", "lang": "en"}
+  ],
+  "asked": [{"by": "James", "text": "Website: 4,500 SAR", "lang": "en", "page": "01…"}]
+}
+```
 
-1. **Nothing of it is saved with a fact.** The server works it out from the presses on the page each time it makes a pack. A page that was only sent, has open changes, got a no, was taken back or closed gives nothing: no
-   deal, no change, no point. The same is true while the pages after a call are switched off (`md_page`), and for a page whose call was moved to another file,
-   also when that call is deleted later. When the call comes back, its page counts again.
-2. **One thing, one fact.** A line of the page raises the fact of its own call that says the same: `fact_id` stays, the page is the first `proof` and the words of the call come after it. A line without such a fact has an id of
-   its own, `<page>.<line>`.
-3. **Only as strong replaces.** The `deal` is what the newest page says that is not weaker than the one before. The newest one is the one that was sent last: a late yes to an older page is a `change`, because one side
-   alone never turns a deal back. So is what both sides said yes to in a call while the page still waited for its yes. A yes in a later call, and an offer, never take its place: they stand in `change`, with their own `strength`. A later call
-   that is unread does not make a deal from a page unsure, because nothing in it can change the page.
-4. **`change`** has `status`, `strength`, `at`, and `by?`; `value` and `proof` only once the person has looked at it (else `checked` is `false`), or `page` when it stands on another page, weaker or older. Of several other pages the last yes counts; when it says the same as the deal, nothing is open.
-5. **When a page gives a deal.** Only a line of prices and days that nobody touched gives one: code wrote it from words of a call, and its topic, name, words, value and note are still the same, letter by letter. The line has the mark
-   of all that (`made`, a sha256 hash that only code sets, when the page is made), and it is compared each time. Its topic is the one it was made from, whatever its name says. It gives a deal when it has a value that code can compare, no
-   words beside the price, and is the only line about its topic on the page. When it has not, `open` has it with `look`: `true`, and its topic has no `deal`, also not the older one, no `change` and no proof.
-   A line that a person typed, called something else or changed, also when the other side asked for the change, is only quoted, word for word, in `open` with `look`: `true`. No code guesses what it is about, so **beside it nothing older
-   is sure, whatever it is about**: no deal of an older page, and none of a call, also a later one, because a yes in a call never changes a page. The other lines of its own page stay as they are; when it was typed into a later version of the
-   page, they do not. Lines of other sections (who does what, what is not included, terms, questions) take nothing away. A page from before there was a mark has only quotes. So a price can be missing, and a wrong one is never sure.
-   A page counts as it is written: nothing is added from its call, so 5,000 on a page whose call said "5,000 a month" is not clear. What code itself wrote beside a price ("each month", "without VAT") belongs to the value. Nobody
-   is asked about what was said before a line that is not clear. A line under "not included" gives `apart`, never a price, and a question that is still open is in `open`. A topic that a page names stays when the call it came from is deleted for good.
-6. **The proof** is a `document`: `file_id` is the page, `name` says which version and who said yes in the person's language, `quote` is the line as the page shows it, with every number written by code. `page_id`, `version` and `strength` stand
-   beside it; a reader that does not know them leaves them out.
-7. **`confirmed`** has every line that stands, **`open`** what was still a question on the page, what somebody has to look at (`look`), and what was called off in a call since the page was sent (`called_off`), these two without a `strength`; **`due`** what has its day today or in the next seven days, the first day first. A day
-   that a person wrote is there with `look`, and only while no page that was agreed later has prices or days. Each has `text` and `lang` as the page shows it, `about` (its name by
-   language), `strength`, `at`, `page` (`id`, `version`), and `topic?`, `by?`, `due?`. At most 60 in each, and 32 KiB in all three together: `due` has its room first, then `open`. The topics
-   of the person's own rules have theirs before them. When something did not fit, `cut` says so.
-8. **Names.** Who said yes and what the lines are called go into `names`, for the word lists of the engines. A name with a number, a price or a day in it never does.
-9. **One promise is one promise.** The same task on a summary and on the agreement made from it counts once; the newest page that is as strong says until when. It counts from the moment at which the page went out: what the person said is
-   done while the page waited for its yes stays done.
+1. **It is only quoted.** `lines` are its prices, its days and who does what, word for word as the page shows them, in the language of the person. No line is under a topic, none has a value that code can compare, and none is called agreed or signed.
+   People type, rename and copy lines, so no code can be sure what a line is about.
+2. **Nothing else in the pack changes because of it.** Topics, deals, promises and rules are what the calls and papers say, byte for byte as without the page. No check compares anything with it, and no card opens it. The one other thing it gives
+   are names for the word lists of the engines (`names[]`): who said yes and what its lines are called, never one with a number, a price or a day in it.
+3. **`asked`** is what the other side asks for on a page that waits for our user's answer, when that page is not older than the quoted one: the line as it would be, or with `out`: `true` the line that they want out.
+4. **Which page.** Only one that everybody said yes to. A page that was only sent, has open changes, got a no, was taken back or closed is none, nor is one whose call was moved to another file, also when that call is deleted later; when the
+   call comes back, its page counts again. The same while the pages after a call are switched off (`md_page`). A call that runs reads its pack again after the last yes, and when somebody asks for changes.
+5. It has 32 KiB at most, 60 lines and 60 changes, and only the room that everything else leaves; its own `cut` says when something did not fit. A page that cannot be quoted is left out and reported, and the pack is made without it.
 
-What the server does with it outside of a call, all behind `md_page`:
+Outside of a call, also behind `md_page`: the page before a call has the same quote (`agreed_page`), and so has the tab Agreed of the person. On a day that stands on an agreed page, between 8 and 20 o'clock where its owner lives, their bell says once
+"A page has a day today" and leads to it, without a name, a price or a word of the page. Whether that day still counts is for them to see there. An agreement is silent while signing is switched off (`md_sign`): it has no address then.
+A project that is deleted takes its pages, presses, links, files, PDFs and their items in the bell with it.
 
-- **`POST /madad/pages/{page}/only-change`** with `fact`, the id of the change: "Send a page with only this change". It makes a draft with this one line, or finds the one it made before, and answers with the address of Send:
-  `303`, or `{"open"}` with it for JSON. Nothing goes out. `404` for a page or a fact that is not this person's, `403` where the console only shows, `409` when something else was said or agreed on since.
-- **The bell of a day.** On the day that stands on a page, between 8 and 20 o'clock where its owner lives, one item: "A day that you both agreed on is today". It has no name, no price and no word of the page. A task that was kept or called off, a page
-  that does not count any more, or a newer page with another day is silent. So is an agreement while signing is switched off (`md_sign`): it has no address then, and no page with only a change is made of it.
-- **A project that is deleted** takes its pages, presses, links, files, PDFs and their items in the bell with it. The person is told before it that a link opens nothing any more; a PDF that somebody saved stays with them.
-
-The calls of `services/madad-checks/data/page_calls.json` have packs as the server makes them, with the card and the proof that is right for each. A change of this section starts there.
+The calls of `services/madad-checks/data/page_calls.json` have packs as the server makes them. Each is played with the page and without it, and gets the same cards.
 
 ## Changes
 
@@ -235,4 +216,4 @@ The calls of `services/madad-checks/data/page_calls.json` have packs as the serv
 | 1.2 | 2026-12-26 | `names[].contact`: which names are contacts of the file, so that "what did James say" can be answered when James is its only contact. Nothing else changed; a reader that does not know it leaves it out |
 | 1.2 | 2026-12-26 | What was read in a finished call or a paper and nobody has looked at has no value in the pack (rule 4). No new field: `last` had no `value` before when something was called off, and a reader says "not sure" for both |
 | 1.3 | 2026-12-27 | The answer of the first look has three more things: `facts[].is` can be `limit`, `facts[].better`, and `open`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
-| 1.4 | 2026-12-28 | What both sides said yes to on a page after a call (section 6): `strength`, `page` and `change` beside a deal, `closed_by`: `page`, and the lists `confirmed`, `open` and `due`. Without such a page the pack is as before |
+| 1.4 | 2026-12-28 | `page`: the newest page that both sides said yes to, as a quote (section 6), and its names in `names[]`. Nothing else changed; a reader that does not know it leaves it out |

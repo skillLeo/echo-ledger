@@ -31,10 +31,10 @@ final readonly class CallPack
 
     private const MAX_BYTES = 256 * 1024;
 
-    private const MAX = ['topics' => 200, 'words' => 20, 'names' => 400, 'promises' => 100, 'rules' => 50, 'agreed' => 60];
+    private const MAX = ['topics' => 200, 'words' => 20, 'names' => 400, 'promises' => 100, 'rules' => 50, 'lines' => 60];
 
-    /** The room for what the pages say, all lists together: the topics of the person's rules have theirs before it. */
-    private const AGREED_BYTES = 32 * 1024;
+    /** The room for what the newest agreed page says; everything else has its room before it. */
+    private const PAGE_BYTES = 32 * 1024;
 
     /** The values a later call can be compared with. "Tomorrow" and "Thursday" mean another day by then. */
     private const LASTING = ['amount', 'percent', 'number', 'duration', 'date', 'month', 'time'];
@@ -107,15 +107,11 @@ final readonly class CallPack
         ];
         // The topics of the rules have their room first, or a rule would be silent. The order stays one for all.
         $ruled = array_flip(array_column($pack['private']['rules'], 'topic'));
-        $first = array_filter($topics, static fn (array $topic): bool => isset($ruled[$topic['id']]));
-        $room = self::MAX_BYTES - self::size([...$pack, 'cut' => true]);
-        $agreed = AgreedInPack::of($this->known, $known);
-        $points = self::inTheirRoom($agreed, min(self::AGREED_BYTES, $room - self::size(self::fit($first, $room, self::MAX['topics']))));
-        $pack += $points;
-        $kept = self::fit($first + $topics, self::MAX_BYTES - self::size([...$pack, 'cut' => true]), self::MAX['topics']);
+        $kept = self::fit(array_filter($topics, static fn (array $topic): bool => isset($ruled[$topic['id']])) + $topics,
+            self::MAX_BYTES - self::size([...$pack, 'cut' => true]), self::MAX['topics']);
         ksort($kept);
         $pack['topics'] = array_values($kept);
-        $cut = count($open) < count($promises) || count($names) > self::MAX['names'] || count($rules) > self::MAX['rules'] || count($kept) < count($topics) || $points !== $agreed
+        $cut = count($open) < count($promises) || count($names) > self::MAX['names'] || count($rules) > self::MAX['rules'] || count($kept) < count($topics)
             || array_filter($known, static fn (array $topic): bool => max([0, ...array_map(count(...), $topic['words'])]) > self::MAX['words']) !== [];
         $there = array_column($pack['topics'], 'id');
         $heard = array_values(array_filter($pack['private']['rules'], static fn (array $rule): bool => ! isset($rule['topic']) || in_array($rule['topic'], $there, true)));
@@ -128,23 +124,23 @@ final readonly class CallPack
             // Of what it holds only what is in this pack too.
             $pack['topics'][$n] = array_filter([...$topic, 'holds' => array_values(array_intersect($topic['holds'] ?? [], $there))], static fn (mixed $part): bool => $part !== []);
         }
-        foreach ($points as $list => $lines) {
-            $pack[$list] = array_map(static fn (array $line): array => isset($line['topic']) && ! in_array($line['topic'], $there, true) ? array_diff_key($line, ['topic' => 0]) : $line, $lines);
-        }
 
-        return array_filter([...$pack, 'cut' => $cut ?: null], static fn (mixed $part): bool => $part !== null);
+        $pack = array_filter([...$pack, 'cut' => $cut ?: null], static fn (mixed $part): bool => $part !== null);
+        $page = $this->page(min(self::PAGE_BYTES, self::MAX_BYTES - self::size($pack)));
+
+        return $page === null ? $pack : [...$pack, 'page' => $page];
     }
 
     /**
      * The topics that are this file's own: one the person made or confirmed, one with a fact that stands, one a rule is
-     * about, one about which somebody has to look at a page. Any other was made while a call or a paper was read that is not here any more: it can be about somebody else.
+     * about. Any other was made while a call or a paper was read that is not here any more: it can be about somebody else.
      *
      * @param  array<array-key, string|null>  $ruled  the topics of the rules
      * @return array<string, TopicRow> by id
      */
     private function ofThisFile(array $ruled): array
     {
-        $needed = array_flip(array_filter([...array_column($this->known->facts, 'topic_id'), ...array_keys($this->known->look), ...$ruled]));
+        $needed = array_flip(array_filter([...array_column($this->known->facts, 'topic_id'), ...$ruled]));
 
         return array_filter($this->known->topics, static fn (array $topic): bool => $topic['made_by'] === 'user' || $topic['confirmed_at'] !== null || isset($needed[$topic['id']]));
     }
@@ -189,7 +185,6 @@ final readonly class CallPack
             'holds' => array_values(array_filter(array_map(fn (string $id): ?string => $this->known->topics[$id]['slug'] ?? null, $topic['holds']))),
             'deal' => $deal,
             'last' => $this->last($words, $deal),
-            'change' => AgreedInPack::change($this->known, $topic['id']),
             'apart' => $scope === null || ! $scope['checked'] || ! in_array($scope['value']['value'] ?? null, self::APART, true) ? null : ['how' => $scope['value']['value'], 'proof' => $scope['proof']],
         ], static fn (mixed $part): bool => $part !== null && $part !== []);
     }
@@ -244,7 +239,7 @@ final readonly class CallPack
 
         return array_filter([
             'fact_id' => $fact['id'], 'value' => Known::value($value), 'tax' => $value['tax'] ?? null, 'closed_by' => $fact['closed_by'],
-            'at' => $this->known->at($fact['happened_at']), 'proof' => $fact['proof'], ...AgreedInPack::strength($fact),
+            'at' => $this->known->at($fact['happened_at']), 'proof' => $fact['proof'],
         ], static fn (mixed $part): bool => $part !== null);
     }
 
@@ -329,24 +324,22 @@ final readonly class CallPack
     }
 
     /**
-     * Of each of these lists what fits into so many bytes, all together; the first list has its room first.
+     * The newest page that both sides said yes to, as a quote: it is under no topic, and nothing else in the pack is another because of it.
      *
-     * @param  array<string, list<array<string, mixed>>>  $lists
-     * @return array<string, list<array<string, mixed>>>
+     * @return array<string, mixed>|null
      */
-    private static function inTheirRoom(array $lists, int $bytes): array
+    private function page(int $bytes): ?array
     {
-        $fits = [];
-        foreach ($lists as $name => $list) {
-            // Its name and its brackets need room as well.
-            $some = array_values(self::fit($list, $bytes - self::size([$name => []]) - 1, self::MAX['agreed']));
-            if ($some !== []) {
-                $fits[$name] = $some;
-                $bytes -= self::size([$name => $some]) + 1;
-            }
+        $page = AgreedQuote::of($this->known, (string) $this->known->person?->preferredLocale());
+        if ($page === null) {
+            return null;
         }
+        $head = [...$page, 'lines' => [], 'asked' => [], 'cut' => true];
+        $asked = array_values(self::fit($page['asked'] ?? [], $bytes - self::size(['page' => $head]), self::MAX['lines']));
+        $lines = array_values(self::fit($page['lines'], $bytes - self::size(['page' => [...$head, 'asked' => $asked]]), self::MAX['lines']));
+        $isCut = $lines !== $page['lines'] || $asked !== ($page['asked'] ?? []);
 
-        return $fits;
+        return $lines === [] ? null : [...$page, 'lines' => $lines, ...($asked === [] ? [] : ['asked' => $asked]), ...($isCut ? ['cut' => true] : [])];
     }
 
     /**

@@ -6,7 +6,6 @@ namespace App\Services\Madad\Pack;
 
 use App\Models\Client;
 use App\Models\User;
-use App\Services\Madad\Agreed\AgreedMemory;
 use App\Services\Madad\Agreed\AgreedPage;
 use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
@@ -20,8 +19,6 @@ use Illuminate\Support\Carbon;
  *
  * @phpstan-import-type FactRow from ProjectFacts
  * @phpstan-import-type TopicRow from ProjectFacts
- * @phpstan-import-type Change from AgreedMemory
- * @phpstan-import-type Line from AgreedMemory as AgreedLine
  *
  * @phpstan-type Promise array{id: string, topic: TopicRow, by: string, due: ?string, checked: bool, times: int, proof: list<array<string, int|string|bool>>}
  */
@@ -38,9 +35,8 @@ final readonly class Known
      * @param  array<string, FactRow>  $deals  by topic id
      * @param  array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}  $reading
      * @param  list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>  $dismissed  promises that only settle older ones
-     * @param  list<AgreedPage>  $pages  those both sides said yes to, the newest first
-     * @param  list<Change>  $changes  what was asked for since both sides said yes on a page: it waits beside that page
-     * @param  array<string, AgreedLine>  $look  by topic id: the line of a page that code cannot compare, so nothing about its topic is a deal
+     * @param  list<AgreedPage>  $pages  those both sides said yes to, the newest first: documents, which change nothing above
+     * @param  list<AgreedPage>  $asked  those on which somebody asks for changes
      */
     private function __construct(
         public ProjectFacts $door,
@@ -52,10 +48,9 @@ final readonly class Known
         public array $deals,
         public array $reading,
         private array $dismissed,
-        public AgreedMemory $agreed,
-        public array $changes,
         public array $pages,
-        public array $look,
+        public array $asked,
+        public ?User $person,
     ) {}
 
     public static function of(Client $file): self
@@ -66,30 +61,23 @@ final readonly class Known
         $facts = array_filter($door->facts(), static fn (array $fact): bool => $fact['proof'] !== []);
         $stands = static fn (array $fact): bool => $fact['replaced_at'] === null;
         $doubts = array_filter($door->doubts(), static fn (array $fact): bool => $fact['proof'] !== []);
-        $deals = array_filter($door->deal($reading), static fn (array $deal): bool => $deal['proof'] !== []);
-        $dismissed = $door->dismissedPromises();
-        $topics = array_column($door->topics(), null, 'id');
+
+        $pages = $door->pagesWithYes();
         $person = User::query()->find($file->user_id);
-        $zone = app(SettingsRepository::class)->timezoneFor($person);
-        // A page both sides said yes to is the strongest thing that is known, also over a yes in a later call.
-        $pages = $door->agreedPages();
-        $agreed = AgreedMemory::of($pages, $topics, now($zone), (string) $person?->preferredLocale());
-        $known = $agreed->over(array_values($facts), array_values($doubts), $deals, $dismissed);
 
         return new self(
             door: $door,
-            zone: $zone,
-            topics: $topics,
-            facts: array_values(array_filter($known['facts'], $stands)),
-            doubts: $known['doubts'],
-            replaced: array_values(array_filter($known['facts'], static fn (array $fact): bool => ! $stands($fact))),
-            deals: $known['deals'],
+            zone: app(SettingsRepository::class)->timezoneFor($person),
+            topics: array_column($door->topics(), null, 'id'),
+            facts: array_values(array_filter($facts, $stands)),
+            doubts: array_values($doubts),
+            replaced: array_values(array_filter($facts, static fn (array $fact): bool => ! $stands($fact))),
+            deals: array_filter($door->deal($reading), static fn (array $deal): bool => $deal['proof'] !== []),
             reading: $reading,
-            dismissed: $dismissed,
-            agreed: $agreed,
-            changes: $known['changes'],
-            pages: $pages,
-            look: $known['look'],
+            dismissed: $door->dismissedPromises(),
+            pages: array_values(array_filter($pages, static fn (AgreedPage $page): bool => $page->page->state()->isAgreed())),
+            asked: array_values(array_filter($pages, static fn (AgreedPage $page): bool => ! $page->page->state()->isAgreed())),
+            person: $person,
         );
     }
 
@@ -211,22 +199,7 @@ final readonly class Known
             // Nobody has looked at it yet: a page says so beside it.
             'checked' => $fact['checked'] ? null : false,
             'proof' => $fact['proof'],
-            // Worth more than what was heard in a call: both said yes to it on a page.
-            ...AgreedInPack::strength($fact),
         ], static fn (mixed $part): bool => $part !== null);
-    }
-
-    /**
-     * What was heard in a call as it stands with the pages: one that its page raised has the page as its proof, and waits for nobody.
-     *
-     * @param  list<FactRow>  $heard
-     * @return list<FactRow>
-     */
-    public function raised(array $heard): array
-    {
-        $raised = array_column(array_filter([...$this->facts, ...$this->replaced], static fn (array $fact): bool => $fact['agreed_page'] !== null), null, 'id');
-
-        return array_map(static fn (array $fact): array => $raised[$fact['id']] ?? $fact, $heard);
     }
 
     /**

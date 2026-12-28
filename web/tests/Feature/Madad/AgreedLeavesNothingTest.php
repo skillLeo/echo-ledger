@@ -67,9 +67,9 @@ function agreedFull(): array
 
 it('deletes everything that was agreed with the person, from the store and the bell too, and nothing of anybody else', function () {
     [$gone, $stays] = [agreedFull(), agreedFull()];
-    $due = Known::of(Client::acrossPeople()->findOrFail($gone['client']->id))->agreed->lines;
-    expect($gone['paper'])->not->toBeNull()->and($due)->not->toBe([]);
-    $day = collect($due)->pluck('due')->filter()->min();
+    $pages = Known::of(Client::acrossPeople()->findOrFail($gone['client']->id))->pages;
+    expect($gone['paper'])->not->toBeNull()->and(count($pages))->toBe(1);
+    $day = collect($pages[0]->days())->min();
     expect($day)->not->toBeNull();
     test()->travelTo(packTime("{$day} 11:00"));
     app(AgreedDays::class)->ring();
@@ -105,13 +105,13 @@ it('says before it that the people with a link cannot open their page any more, 
 it('forgets in the next call what a deleted person agreed to', function () {
     ['file' => $file, 'calls' => $calls, 'person' => $person] = agreedStory();
     $third = $calls['third'];
-    expect(CallPack::of($file))->toHaveKeys(['due', 'confirmed']);
+    expect(CallPack::of($file)['page']['lines'])->not->toBe([]);
     app(ProjectTree::class)->delete($file->fresh(), $person);
 
     $new = Client::factory()->create(['user_id' => $person->id, 'workspace_id' => $file->workspace_id]);
     $third->fresh()->update(['client_id' => $new->id]);
     $pack = CallPack::of($new->fresh());
     // The recording is filed again; nothing that stood on a page comes back with it.
-    expect(json_encode($pack))->not->toContain('"page_id"')->not->toContain('"closed_by":"page"')
+    expect($pack)->not->toHaveKey('page')->and(json_encode($pack['names']))->not->toMatch('/"n-(yes|page)/')
         ->and(Known::of($new->fresh())->pages)->toBe([]);
 });

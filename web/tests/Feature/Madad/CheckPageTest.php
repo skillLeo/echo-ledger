@@ -8,7 +8,6 @@ use App\Models\ClientAgreement;
 use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
-use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Draft\OtherWords;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
@@ -453,11 +452,8 @@ it('gives the page no quote, no minute, no private number and no question of our
     }
     // Every field that leaves is one we know.
     $fields = array_unique(array_merge(...array_map(array_keys(...), $page->body()['points'])));
-    expect(array_diff($fields, ['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'asks', 'tag', 'made']))->toBe([])
+    expect(array_diff($fields, ['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'asks', 'tag']))->toBe([])
         ->and(array_keys($page->body()))->toEqualCanonicalizing(['call', 'people', 'points']);
-    // The mark of a line is made of what stands on that line itself, so it tells nothing that is not there.
-    $made = array_filter($page->body()['points'], fn (array $line): bool => isset($line['made']));
-    expect($made)->not->toBe([])->and(array_filter($made, fn (array $line): bool => $line['made'] !== Body::mark(array_intersect_key($line, array_flip(['group', 'topic', 'label', 'text', 'value', 'note'])))))->toBe([]);
 });
 
 it('changes nothing when it is only opened', function () {

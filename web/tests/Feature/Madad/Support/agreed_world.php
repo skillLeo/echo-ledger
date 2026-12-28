@@ -7,10 +7,15 @@ use App\Models\Client;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
 use App\Models\User;
-use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\OpenPoints;
+use App\Services\Madad\Pack\BeforeCall;
+use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\Pack\Known;
+use App\Services\Madad\People;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\TwoValues;
 use Illuminate\Support\Str;
 
 require_once __DIR__.'/pack_world.php';
@@ -22,8 +27,7 @@ require_once __DIR__.'/page_world.php';
 */
 
 /**
- * A line of a page: agreedLine('price', $topic, ['money' => 500000, 'unit' => 'SAR'], 'Website'). With a topic it is as code wrote it from
- * words of a call; agreedTyped is the same line after a person changed it.
+ * A line of a page: agreedLine('price', $topic, ['money' => 500000, 'unit' => 'SAR'], 'Website').
  *
  * @param  array<string, mixed>  $value
  * @param  array<string, mixed>  $more
@@ -31,22 +35,8 @@ require_once __DIR__.'/page_world.php';
  */
 function agreedLine(string $id, ClientTopic|string|null $topic, array $value = [], string $label = 'Website', array $more = []): array
 {
-    $line = array_filter(['id' => $id, 'group' => 'price_dates', 'topic' => $topic instanceof ClientTopic ? $topic->id : $topic, 'label' => ['en' => $label], 'value' => $value, ...$more],
+    return array_filter(['id' => $id, 'group' => 'price_dates', 'topic' => $topic instanceof ClientTopic ? $topic->id : $topic, 'label' => ['en' => $label], 'value' => $value, ...$more],
         static fn (mixed $part): bool => $part !== null && $part !== []);
-
-    return [...$line, ...($topic === null ? [] : ['made' => Body::mark($line)])];
-}
-
-/**
- * [$line] as it is after a person typed something else into it: its mark is that of the words before.
- *
- * @param  array<string, mixed>  $line
- * @param  array<string, mixed>  $now
- * @return array<string, mixed>
- */
-function agreedTyped(array $line, array $now): array
-{
-    return array_filter([...$line, ...$now], static fn (mixed $part): bool => $part !== null && $part !== []);
 }
 
 /** @return array<string, mixed> 5,000 SAR as a page keeps it */
@@ -147,4 +137,66 @@ function agreedStory(?User $person = null, array $more = []): array
     $later = packSaid($calls['third'], $topics['website'], 60_000, 'Can we say four thousand five hundred?', ['status' => 'offered', 'said_by' => 'them', 'verdict' => 'right', 'confirmed_at' => now(), 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'riyal']]);
 
     return compact('person', 'file', 'topics', 'calls', 'summary', 'agreement', 'later');
+}
+
+/**
+ * Ten pages that both sides said yes to, one an agreement that both signed, and on one more James asks for another price. Each says
+ * something else than the calls did: other prices, days and tasks of the same things, lines that a person typed, a line under a wrong
+ * name, a price only in words. [$call] is the call that some of them are from.
+ *
+ * @param  array<string, ClientTopic>  $topics  the things of the calls
+ */
+function agreedTenPages(Client $file, array $topics, CaptureSession $call): void
+{
+    $website = $topics['website'];
+    $other = $topics['logo'];
+    $pages = [
+        [agreedLine('a', $website, agreedMoney(7100))],
+        [agreedLine('a', $website, agreedMoney(7200)), agreedLine('b', $other, agreedMoney(700), 'Logo')],
+        [agreedLine('a', $website, ['date' => '2027-01-29'], 'Launch')],
+        [agreedLine('a', $website, agreedMoney(7300), more: ['note' => ['en' => 'without VAT']])],
+        [agreedLine('a', null, agreedMoney(7400), 'New price')],
+        [agreedLine('a', $other, agreedMoney(7500), 'Website')],
+        [agreedLine('a', $website, [], more: ['text' => ['en' => '7600 for everything']])],
+        [agreedLine('a', $other, ['date' => '2026-12-23'], more: ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => 'Pays for the logo'], 'label' => ['en' => 'Logo']])],
+        [agreedLine('a', $website, agreedMoney(7700)), agreedLine('b', null, [], more: ['group' => 'not_included', 'label' => [], 'text' => ['en' => 'The website, 7,800']])],
+    ];
+    foreach ($pages as $n => $lines) {
+        agreedYesPage($file, $n % 3 === 0 ? $call : null, $lines, '2026-12-'.(10 + $n).' 09:00');
+    }
+    agreedYesPage($file, $call, [agreedLine('a', $website, agreedMoney(7900))], '2026-12-19 09:00', kind: Kind::Agreement);
+    agreedYesPage($file, null, [agreedLine('a', $website, agreedMoney(8000))], '2026-12-20 09:00', 'changes');
+}
+
+/**
+ * Everything that the calls of [$file] say, through each door that gives it to somebody: the pack of the next call, the page before it,
+ * the facts, the deals, the questions and People & projects. The quote of a page and its names are left out, and every id that is new in
+ * a run is counted, so two runs can be compared letter by letter.
+ *
+ * @return array<string, string> each as JSON
+ */
+function agreedKnowledge(Client $file): array
+{
+    $file = $file->fresh();
+    $known = Known::of($file);
+    $pack = CallPack::of($file);
+    $names = array_values(array_filter($pack['names'] ?? [], static fn (array $name): bool => preg_match('/^n-(yes|page)\d+$/', $name['id']) === 0));
+    $all = [
+        // The number of a pack is the moment of the last change; its format is asked for elsewhere.
+        'pack' => [...array_diff_key($pack, ['page' => 0]), 'names' => $names, 'version' => 1, 'pack' => ''],
+        'before' => array_diff_key(BeforeCall::of($file), ['agreed_page' => 0]),
+        'topics' => array_values($known->topics), 'facts' => $known->facts, 'doubts' => $known->doubts, 'replaced' => $known->replaced, 'deals' => array_values($known->deals),
+        'promises' => $known->promises(), 'open' => (new OpenPoints($known->facts))->all(now()->toDateString()), 'question' => TwoValues::ask($known),
+        'counts' => ProjectFacts::countsFor((int) $file->workspace_id, (int) $file->user_id), 'person' => People::one($file), 'people' => People::all((int) $file->workspace_id, (int) $file->user_id),
+    ];
+    $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION;
+    $ids = [];
+
+    return array_map(static function (mixed $one) use (&$ids, $flags): string {
+        $says = (string) preg_replace('/"(workspace_id|user_id)":\d+/', '"$1":1', (string) json_encode($one, $flags));
+
+        return (string) preg_replace_callback('/\b[0-9a-hjkmnp-tv-z]{26}\b/', static function (array $id) use (&$ids): string {
+            return $ids[$id[0]] ??= 'id-'.(count($ids) + 1);
+        }, $says);
+    }, $all);
 }

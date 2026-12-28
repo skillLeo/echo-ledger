@@ -88,24 +88,25 @@ final class PageRows
     }
 
     /**
-     * Every page of these queries that everybody said yes to, with its first version as its row: four questions to the database,
-     * however many pages there are. It only reads. One that is not whole is reported and left out.
+     * Every page of these queries that everybody said yes to, and those on which somebody asks for changes, with its first version as its
+     * row: four questions to the database, however many pages there are. It only reads. One that is not whole is reported and left out.
      *
      * @param  Builder<ClientAgreement>  $versions
      * @param  Builder<ClientAgreementEvent>  $events
      * @return list<array{0: ClientAgreement, 1: Page}>
      */
-    public static function agreed(Builder $versions, Builder $events): array
+    public static function withYes(Builder $versions, Builder $events): array
     {
-        $first = $versions->clone()->whereNotNull('kind')->whereNull('root_id')->whereNull('withdrawn_at')->whereIn('page_state', [State::Agreed->value, State::Signed->value])->orderBy('id')->get();
+        $wanted = [State::Agreed, State::Signed, State::Changes];
+        $first = $versions->clone()->whereNotNull('kind')->whereNull('root_id')->whereNull('withdrawn_at')->whereIn('page_state', $wanted)->orderBy('id')->get();
         if ($first->isEmpty()) {
             return [];
         }
         $ids = $first->modelKeys();
         $later = $versions->clone()->whereIn('root_id', $ids)->orderBy('version')->get()->groupBy('root_id');
         $heads = $events->clone()->whereIn('agreement_id', $ids)->orderBy('n')->get(self::HEADS)->groupBy('agreement_id');
-        // What says that a page is agreed: these are opened, of all the others only that they are there.
-        $yes = $events->clone()->whereIn('agreement_id', $ids)->whereIn('what', ['sent', 'yes', 'signed'])->get()->groupBy('agreement_id');
+        // What says how it stands: these are opened, of all the others only that they are there.
+        $yes = $events->clone()->whereIn('agreement_id', $ids)->whereIn('what', ['sent', 'yes', 'signed', 'changes'])->get()->groupBy('agreement_id');
         $pages = [];
         foreach ($first as $row) {
             $rows = [$row, ...$later->get($row->id, [])];
@@ -113,13 +114,13 @@ final class PageRows
             try {
                 $page = self::whole($rows, $heads->get($row->id, collect())->map(static fn (ClientAgreementEvent $one): ?array => $one->head())->values()->all(),
                     static fn (int $n): ?array => ($said->get($n) ?? $events->clone()->where('agreement_id', $row->id)->where('n', $n)->first())?->press());
-                $isAgreed = $page->state()->isAgreed();
+                $isWanted = in_array($page->state(), $wanted, true);
             } catch (Refused) {
                 // Somebody presses just now, or it is not the one that was saved: `of` looks once more, and says which.
                 $again = rescue(static fn (): ?self => self::of($versions, $events, $row->id), report: false);
-                [$rows, $page, $isAgreed] = [$again->versions ?? [], $again?->page, $again?->page->state()->isAgreed() ?? false];
+                [$rows, $page, $isWanted] = [$again->versions ?? [], $again?->page, in_array($again?->page->state(), $wanted, true)];
             }
-            if ($page !== null && $isAgreed && ! array_any($rows, static fn (ClientAgreement $one): bool => $one->withdrawn_at !== null)) {
+            if ($page !== null && $isWanted && ! array_any($rows, static fn (ClientAgreement $one): bool => $one->withdrawn_at !== null)) {
                 $pages[] = [$row, $page];
             }
         }

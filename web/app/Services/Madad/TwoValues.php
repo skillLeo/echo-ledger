@@ -40,8 +40,7 @@ final class TwoValues
         }
         foreach ($claims as $topicId => $facts) {
             $topic = $known->topics[$topicId] ?? null;
-            // Of what both sides said yes to on a page nobody has to ask which one is right.
-            if ($topic === null || self::isPutOff($known, $topicId) || ($known->deals[$topicId]['agreed_page'] ?? null) !== null) {
+            if ($topic === null || self::isPutOff($known, $topicId)) {
                 continue;
             }
             $two = self::inDoubt($prices[$topicId], $doubts[$topicId] ?? [], $known->replaced) ?? ($facts === [] ? null : self::two($facts));

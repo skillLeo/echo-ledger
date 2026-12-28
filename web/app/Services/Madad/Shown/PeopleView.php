@@ -7,7 +7,6 @@ namespace App\Services\Madad\Shown;
 use App\Enums\SourceApp;
 use App\Models\Client;
 use App\Models\User;
-use App\Services\Madad\Agreed\Strength;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\People;
 use App\Services\Madad\Signing\SignSwitch;
@@ -24,7 +23,7 @@ use App\Services\TranscriptExporter;
  * and with it the way to answer it. A line without one is never made of such a fact.
  *
  * @phpstan-type Words array{text: string, lang: string, dir: 'ltr'|'rtl'}
- * @phpstan-type Opens array{recording: string, ms: int, hear: bool}|array{agreed: string}|array{file: string, page: int|null}
+ * @phpstan-type Opens array{recording: string, ms: int, hear: bool}|array{file: string, page: int|null}
  * @phpstan-type Look array{id: string, about: string, opens: Opens|null}
  */
 final readonly class PeopleView
@@ -138,7 +137,7 @@ final readonly class PeopleView
      */
     public function agreed(Client $file): array
     {
-        return (new AgreedView($this->words, $this->clock, Known::of($file), self::called($file->name, $file->kind), $this->signs))->all();
+        return (new AgreedView($this->words, $this->clock, Known::of($file), $this->signs))->all();
     }
 
     /**
@@ -223,7 +222,7 @@ final readonly class PeopleView
             'id' => $row['id'], 'topic' => self::said($topic), 'value' => self::said($value), 'look' => $look, 'notes' => $notes,
             'before' => $before === null ? null : $words->w('before', ['value' => $before, 'day' => $this->clock->short($row['before']['at'])]),
             'quote' => $quote === null || $quote['text'] === $value ? null : $quote, 'proof' => $this->proofs($proofs),
-            'state' => $row['state'], 'says' => $this->state($row, $name), 'opens' => $this->opens($proofs),
+            'state' => $row['state'], 'says' => $this->state($row, $name), 'opens' => self::opens($proofs),
         ];
     }
 
@@ -247,7 +246,7 @@ final readonly class PeopleView
      */
     private function look(array $entry): ?array
     {
-        return self::isUnchecked($entry) ? ['id' => $entry['id'], 'about' => $this->topic($entry), 'opens' => $this->opens($entry['proof'] ?? [])] : null;
+        return self::isUnchecked($entry) ? ['id' => $entry['id'], 'about' => $this->topic($entry), 'opens' => self::opens($entry['proof'] ?? [])] : null;
     }
 
     /** @param  array<string, mixed>  $row */
@@ -260,12 +259,7 @@ final readonly class PeopleView
                 default => $this->words->w('state.said'),
             },
             'unsure' => $this->words->w('state.unsure', ['day' => isset($row['at']) ? $this->clock->short($row['at']) : '']),
-            // The words follow the strength: a page both sides said yes to is more than a yes in a call.
-            default => $this->words->w(match ($row['strength'] ?? null) {
-                Strength::Confirmed->value => 'agreed.confirmed',
-                Strength::Signed->value => 'agreed.signed',
-                default => 'state.'.$row['state'],
-            }),
+            default => $this->words->w('state.'.$row['state']),
         };
     }
 
@@ -350,8 +344,7 @@ final readonly class PeopleView
     private function proofs(array $proofs): string
     {
         $proofs = array_slice($proofs, 0, self::SEVERAL_PROOFS);
-        // The page both sides said yes to is the proof; the words of its call are behind it, on that page.
-        if (count($proofs) === 1 || isset($proofs[0]['page_id'])) {
+        if (count($proofs) === 1) {
             return $this->proof($proofs[0], alone: true);
         }
         // An offer and the yes to it, both in one call, are one place to a reader: the first of them opens.
@@ -373,7 +366,7 @@ final readonly class PeopleView
         $words = $this->words;
 
         return match ($proof['kind']) {
-            'document' => isset($proof['page_id']) ? $words->dots($proof['name'], $this->clock->moment($proof['at'])) : $words->dots($proof['name'], isset($proof['page']) ? $words->w('page', ['n' => $proof['page']]) : null),
+            'document' => $words->dots($proof['name'], isset($proof['page']) ? $words->w('page', ['n' => $proof['page']]) : null),
             'call' => $words->dots($words->w('source.call'), $alone ? $this->clock->moment($proof['at']) : $this->clock->full($proof['at'], weekday: false), $words->w('minute', ['time' => Clock::at($proof['start_ms'])])),
             'voice_note' => $words->dots($words->w('source.voice_note'), $this->clock->full($proof['at'], weekday: $alone), Clock::at($proof['start_ms'])),
             default => $words->dots($words->w('source.user'), isset($proof['at']) ? $this->clock->full($proof['at'], weekday: $alone) : null),
@@ -387,19 +380,11 @@ final readonly class PeopleView
      * @param  list<array<string, mixed>>  $proofs
      * @return Opens|null
      */
-    private function opens(array $proofs): ?array
+    private static function opens(array $proofs): ?array
     {
         foreach ($proofs as $proof) {
             if (isset($proof['recording_id'])) {
                 return ['recording' => $proof['recording_id'], 'ms' => $proof['start_ms'], 'hear' => $proof['playable'] !== false];
-            }
-            if (isset($proof['page_id'])) {
-                $address = AgreedView::address($proof['page_id'], $proof['strength'] === Strength::Signed->value, $this->signs);
-                if ($address !== null) {
-                    return ['agreed' => $address];
-                }
-
-                continue; // the words of its call, where there are some
             }
             if (isset($proof['file_id'])) {
                 return ['file' => $proof['file_id'], 'page' => $proof['page'] ?? null];

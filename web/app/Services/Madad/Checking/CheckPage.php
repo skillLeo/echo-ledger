@@ -50,7 +50,7 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
  * @phpstan-import-type Month from PagesAMonth
  *
- * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, made: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>}
+ * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>}
  * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
  */
 final class CheckPage
@@ -183,15 +183,14 @@ final class CheckPage
             // Another amount under the same id is another line: what was tapped for the old one says nothing about it.
             $did = ($did['mark'] ?? '') === $mark ? $did : array_intersect_key($did, ['out' => 0]);
             $asked = array_values(array_unique([...$line['asks'], ...(in_array($line['id'], $body['changed'], true) ? [self::CHANGED] : []), ...$extra]));
-            $says = [...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : [])];
             $lines[] = [...array_intersect_key($line, array_flip(['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'options', 'start_ms', 'end_ms'])),
-                ...$says,
+                ...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : []),
                 'asked' => $asked, 'open' => array_values(array_diff($asked, $did['done'] ?? [])), 'quote' => $line['proof'][0][1], 'mark' => $mark,
-                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'made' => $line['fact'] !== null && Body::same($says, array_intersect_key($line, $says)), 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? []];
+                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? []];
         }
         foreach ($this->work['added'] ?? [] as $line) {
             $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
-                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'made' => false, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => []];
+                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => []];
         }
         // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
         foreach ($lines as &$line) {
@@ -555,7 +554,7 @@ final class CheckPage
         $points = array_map(static function (array $line) use ($own): array {
             $is = $own[$line['id']];
 
-            return [...$line, ...($is['made'] ? ['made' => Body::mark($line)] : []), ...($is['tag'] ? ['tag' => self::ADDED] : []), ...($is['asks'] === null ? [] : ['asks' => $is['asks']])];
+            return [...$line, ...($is['tag'] ? ['tag' => self::ADDED] : []), ...($is['asks'] === null ? [] : ['asks' => $is['asks']])];
         }, PageLines::body(array_map(self::forPage(...), $lines), array_column($lines, 'id'))['points']);
         $zone = app(SettingsRepository::class)->timezoneFor($this->owner);
         $at = $this->call->started_at->copy()->setTimezone($zone);

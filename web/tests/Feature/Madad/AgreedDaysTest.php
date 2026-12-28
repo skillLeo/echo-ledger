@@ -9,7 +9,6 @@ use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\AgreedDays;
 use App\Services\Madad\Agreed\Kind;
-use App\Services\Madad\Pack\CallPack;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Notifications\DatabaseNotification;
@@ -57,7 +56,7 @@ it('rings once on the day, in the daytime, and leads to the page', function () {
     expect([($this->ring)('2027-01-10 10:25'), ($this->ring)('2027-01-11 10:25')])->toBe([0, 0]);
 
     $bell = ($this->bells)();
-    expect($bell)->toHaveCount(1)->and(json_encode($bell[0]->data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))->toContain("/madad/pages/{$page}/answer")->toContain('A day that you both agreed on is today')
+    expect($bell)->toHaveCount(1)->and(json_encode($bell[0]->data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))->toContain("/madad/pages/{$page}/answer")->toContain('A page has a day today')
         ->not->toContain('James')->not->toContain('Harbor')->not->toContain('design')->not->toContain('5,000')->not->toContain('5000');
     Mail::assertNothingOutgoing();
 });
@@ -74,7 +73,7 @@ it('says nothing of a page that is not agreed, of an open question, or while the
     expect(($this->ring)('2027-01-10 09:25'))->toBe(0)->and(($this->bells)())->toHaveCount(0);
 })->with(['draft', 'sent', 'changes', 'no', 'back']);
 
-it('says nothing when the switch is off, when its owner leaves, when the task is done, or when a newer page has another day', function (Closure $then) {
+it('says nothing when the switch is off, when its owner leaves, and when the call of the page or the project is gone', function (Closure $then) {
     agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00');
     $then->call($this);
     expect(($this->ring)('2027-01-10 09:25'))->toBe(0)->and(($this->bells)())->toHaveCount(0);
@@ -82,8 +81,6 @@ it('says nothing when the switch is off, when its owner leaves, when the task is
     'switch off' => [fn () => pageSwitch(false)],
     'owner leaves' => [fn () => $this->person->forceFill(['deletes_at' => now()->addDays(7)])->save()],
     'suspended' => [fn () => $this->person->forceFill(['suspended_at' => now()])->save()],
-    'done' => [fn () => packSaid(packCall($this->file, '2027-01-07 10:00'), $this->design, 60_000, 'I showed you the first design.', ['said_by' => 'me', 'outcome' => 'kept', 'verdict' => 'right', 'confirmed_at' => now()])],
-    'another day' => [fn () => agreedYesPage($this->file, null, ($this->task)('2027-01-20'), '2027-01-07 15:00')],
     'call moved' => [function () {
         $call = packCall($this->file, '2027-01-06 10:00');
         DB::table('client_agreements')->update(['capture_session_id' => $call->id]);
@@ -92,15 +89,16 @@ it('says nothing when the switch is off, when its owner leaves, when the task is
     'project deleted' => [fn () => $this->file->delete()],
 ]);
 
-it('still rings when a program heard that it was done or called off, and nobody has looked at that', function (array $heard) {
-    agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00');
-    $fact = packSaid(packCall($this->file, '2027-01-07 10:00'), $this->design, 60_000, 'I showed you the first design.', ['said_by' => 'me', ...$heard]);
-    expect(array_column(CallPack::of($this->file->fresh())['due'] ?? [], 'due'))->toBe(['2027-01-10'])->and(($this->ring)('2027-01-10 09:25'))->toBe(1);
-
-    // The person said Right: then it is over.
-    $fact->update(['verdict' => 'right', 'confirmed_at' => now()]);
-    expect(CallPack::of($this->file->fresh())['due'] ?? [])->toBe([]);
-})->with(['done' => [['outcome' => 'kept']], 'called off' => [['value' => ['kind' => 'scope', 'value' => 'cancelled']]]]);
+it('does not know whether the day still counts: it only says that it stands on a page, and leads there', function (Closure $then) {
+    $page = agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00');
+    $then->call($this);
+    expect(($this->ring)('2027-01-10 09:25'))->toBe(1);
+    $says = (string) json_encode(($this->bells)()[0]->data, JSON_UNESCAPED_SLASHES);
+    expect($says)->toContain("/madad/pages/{$page}/answer")->toContain('Open the page and look at it.')->not->toMatch('/agreed on|design|done/i');
+})->with([
+    'done, as they said in a call' => [fn () => packSaid(packCall($this->file, '2027-01-07 10:00'), $this->design, 60_000, 'I showed you the first design.', ['said_by' => 'me', 'outcome' => 'kept', 'verdict' => 'right', 'confirmed_at' => now()])],
+    'a newer page has another day' => [fn () => agreedYesPage($this->file, null, ($this->task)('2027-01-20'), '2027-01-07 15:00')],
+]);
 
 it('rings once for a day that stands on the summary and on the agreement, and goes on when one page cannot be read', function () {
     agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00');

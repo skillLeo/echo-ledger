@@ -7,8 +7,6 @@ namespace App\Services\Madad\Agreed;
 use App\Models\Client;
 use App\Models\User;
 use App\Services\ActivityFeed;
-use App\Services\Madad\Pack\AgreedInPack;
-use App\Services\Madad\Pack\Known;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Signing\SignSwitch;
 use App\Services\SettingsRepository;
@@ -17,8 +15,9 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Once an hour: a day that stands on a page both sides said yes to is today, where the owner is. Their bell says so, once for each
- * page and day, and leads to the page. It has no name, no price and no word of the page: a bell is saved as plain text and is read on
- * lock screens. Nobody else is told, and nothing is sent.
+ * project and day, and leads to the newest page that has it. Whether the day still counts is for them to see there: no code knows it. It
+ * has no name, no price and no word of the page: a bell is saved as plain text and is read on lock screens. Nobody else is told, and
+ * nothing is sent.
  */
 final class AgreedDays
 {
@@ -54,18 +53,13 @@ final class AgreedDays
         if ($file === null) {
             return 0;
         }
-        $known = Known::of($file);
-        $pages = array_unique(array_column(AgreedInPack::due($known, $now->toDateString(), $now->toDateString()), 'page'));
-        $rang = 0;
-        foreach ($pages as $page) {
-            $isToSign = array_find($known->pages, static fn (AgreedPage $one): bool => $one->id === $page)?->page->kind === Kind::Agreement;
-            if ($isToSign && ! $this->signs->isOn($owner, (int) $file->workspace_id)) {
-                continue; // It has no address then, and a bell always leads somewhere.
-            }
-            $rang += (int) $this->feed->once($owner, ActivityFeed::PAGE_WAITS, implode(':', [ActivityFeed::PAGE_WAITS, 'day', $page, $now->toDateString()]),
-                ActivityFeed::line('A day that you both agreed on is today'), ActivityFeed::line('Open the page to see what it is.'), 'heroicon-o-calendar-days',
-                ServerNames::onMain(static fn (): string => route($isToSign ? 'madad.pages.send' : 'madad.pages.answer', ['page' => $page])), extra: ['agreement_id' => $page, 'client_id' => $projectId]);
-        }
+        $workspaceId = (int) $file->workspace_id;
+        $signs = $this->signs->isOn($owner, $workspaceId);
+        // An agreement has no address while signing is switched off, and a bell always leads somewhere.
+        $page = array_find(ProjectFacts::of($projectId, $workspaceId, $userId)->agreedPages(), static fn (AgreedPage $page): bool => ($signs || $page->page->kind !== Kind::Agreement) && in_array($now->toDateString(), $page->days(), true));
+        $rang = $page === null ? 0 : (int) $this->feed->once($owner, ActivityFeed::PAGE_WAITS, implode(':', [ActivityFeed::PAGE_WAITS, 'day', $projectId, $now->toDateString()]),
+            ActivityFeed::line('A page has a day today'), ActivityFeed::line('Open the page and look at it.'), 'heroicon-o-calendar-days',
+            ServerNames::onMain(static fn (): string => route($page->page->kind === Kind::Agreement ? 'madad.pages.send' : 'madad.pages.answer', ['page' => $page->id])), extra: ['agreement_id' => $page->id, 'client_id' => $projectId]);
         Cache::put($looked, true, 86_400);
 
         return $rang;

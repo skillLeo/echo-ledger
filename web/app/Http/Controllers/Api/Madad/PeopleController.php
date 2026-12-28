@@ -26,7 +26,7 @@ final class PeopleController extends Controller
 
     public function show(Request $request, string $project): JsonResponse
     {
-        return self::answer(self::withoutPageFiles(People::one(self::own($request, $project))));
+        return self::answer(People::one(self::own($request, $project)));
     }
 
     /** The label only. A new name goes through today's address of a project. */
@@ -36,18 +36,6 @@ final class PeopleController extends Controller
         $own->update(FieldErrors::validate($request->all(), ['kind' => ['present', 'nullable', 'string', Rule::in(Client::KINDS)]]));
 
         return self::answer(['project' => People::label($own)]);
-    }
-
-    /**
-     * A page both sides said yes to is a proof with a name, and no file of the project: the apps open a file by its `file_id`, and there
-     * this one would lead nowhere.
-     *
-     * @param  array<array-key, mixed>  $part
-     * @return array<array-key, mixed>
-     */
-    private static function withoutPageFiles(array $part): array
-    {
-        return array_map(static fn (mixed $one): mixed => is_array($one) ? self::withoutPageFiles($one) : $one, isset($part['page_id']) ? array_diff_key($part, ['file_id' => 0]) : $part);
     }
 
     private static function own(Request $request, string $project): Client

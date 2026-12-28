@@ -147,43 +147,17 @@
     .el-pp .pp-point .pp-mark { position: relative; display: flex; width: fit-content; }
 
     /* The tab Agreed (picture 63). */
-    .el-pp .pp-deal { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; align-items: start; gap: var(--space-6); }
-    .el-pp .pp-deal-main { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+    .el-pp .pp-deal { display: flex; flex-direction: column; gap: var(--space-6); max-width: 48rem; }
     .el-pp .pp-deal h2 { margin-bottom: var(--space-3); font-size: 1rem; font-weight: 600; }
-    .el-pp .pp-deal-main h2 + p { margin-bottom: var(--space-3); }
+    .el-pp .pp-deal h2 + p { margin-bottom: var(--space-3); }
+    .el-pp .pp-deal-quote { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+    .el-pp .pp-deal-quote ul { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+    .el-pp .pp-deal-quote li, .el-pp .pp-deal-quote b { overflow-wrap: anywhere; }
+    .el-pp .pp-deal-quote b { display: block; font-weight: 600; }
+    .el-pp .pp-deal-quote .pp-small { flex: none; }
+    .el-pp .pp-deal-quote[data-asked] { margin-top: var(--space-2); border-style: dashed; border-color: var(--border-strong); }
     .el-pp .pp-deal-icon svg { width: 1.25rem; height: 1.25rem; }
     .el-pp .pp-row[data-signed] { border-color: var(--success); }
-    .el-pp .pp-deal-things { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-    .el-pp .pp-deal-things > li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); }
-    .el-pp .pp-deal-things > li + li { border-top: 1px solid var(--border); }
-    .el-pp .pp-deal-things b { font-weight: 600; overflow-wrap: anywhere; }
-    .el-pp .pp-deal-things ol { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-    /* The arrow belongs to its step, so on a new line it stands in front of it there. */
-    .el-pp .pp-deal-things ol > li { display: flex; align-items: center; gap: var(--space-2); max-width: 100%; }
-    .el-pp .pp-deal-things [data-step] { display: flex; flex-direction: column; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
-    .el-pp .pp-deal-things ol > li + li::before { content: "→"; flex: none; color: var(--text-muted); font-family: var(--font-sans-stack); line-height: 1; }
-    .el-pp[dir="rtl"] .pp-deal-things ol > li + li::before { content: "←"; }
-    .el-pp .pp-deal-things small { color: var(--text-muted); font-size: .8125rem; }
-    .el-pp .pp-deal-things [data-step="was"] { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); }
-    .el-pp .pp-deal-things [data-step="was"] s { color: var(--danger); text-decoration-thickness: 1px; }
-    .el-pp .pp-deal-things [data-step="stands"] { border-color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
-    .el-pp .pp-deal-things [data-step="stands"] span { color: var(--success); font-weight: 600; }
-    .el-pp .pp-deal-things [data-step="asked"] { border-style: dashed; border-color: var(--border-strong); color: var(--text-muted); }
-    .el-pp .pp-deal-side { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-    .el-pp .pp-deal-side h2 { margin: 0; }
-    .el-pp .pp-deal-side ol { display: flex; flex-direction: column; gap: var(--space-2); }
-    .el-pp .pp-deal-side li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
-    .el-pp .pp-deal-side li b { display: block; font-weight: 600; }
-    .el-pp .pp-deal-side [data-best] { border-color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
-    .el-pp .pp-deal-side [data-best] b { color: var(--success); }
-    .el-pp .pp-deal-bars { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; height: 1.125rem; }
-    .el-pp .pp-deal-bars i { width: 4px; height: 40%; border-radius: 1px; background: var(--border); }
-    .el-pp .pp-deal-bars i:nth-child(2) { height: 60%; }
-    .el-pp .pp-deal-bars i:nth-child(3) { height: 80%; }
-    .el-pp .pp-deal-bars i:nth-child(4) { height: 100%; }
-    .el-pp .pp-deal-bars i[data-on] { background: var(--success); }
-    .el-pp .pp-deal-side [data-best] i[data-on] { background: var(--success); }
-    .el-pp .pp-deal-note { padding-top: var(--space-3); border-top: 1px solid var(--border); font-size: .8125rem; }
 
     .el-pp .pp-rules { display: flex; flex-direction: column; gap: var(--space-4); max-width: 60rem; }
     .el-pp .pp-add { display: flex; gap: var(--space-3); }
@@ -201,7 +175,6 @@
         .el-pp .pp-order > p { width: auto; }
         .el-pp .pp-order > ol { grid-template-columns: 1fr 1fr; }
         .el-pp .pp-order li { border-inline-start: 0; border-top: 1px solid var(--border); }
-        .el-pp .pp-deal { grid-template-columns: minmax(0, 1fr); }
         .el-pp .pp-facts { display: flex; }
         .el-pp .pp-fact { display: flex; flex-wrap: wrap; }
         .el-pp .pp-fact :is(.pp-what, .pp-proof) { flex: 1 1 100%; }
@@ -218,7 +191,6 @@
         .el-pp .pp-where { gap: 0 var(--space-2); }
         .el-pp .pp-where .pp-plain { padding: 0 var(--space-1); }
         .el-pp .pp-row { flex-wrap: wrap; padding: var(--space-4); }
-        .el-pp .pp-deal-things > li { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
         .el-pp .pp-deal .pp-row > .pp-what { flex-basis: 60%; }
         .el-pp .pp-row .pp-end { width: 100%; }
         .el-pp .pp-add { flex-direction: column; }

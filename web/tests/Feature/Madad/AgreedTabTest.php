@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Filament\Pages\Madad\Person;
 use App\Models\Client;
-use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\User;
 use App\Services\InterfaceFlags;
@@ -16,8 +15,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 require_once __DIR__.'/Support/agreed_world.php';
 
 /*
-| The tab Agreed of People & projects (AG-12, design picture 63): the pages both sides said yes to, what changed step by step, and how
-| strong each of it is. The words follow the strength: "James said" is not "you agreed".
+| The tab Agreed of People & projects (AG-12, design picture 63): the pages both sides said yes to, what both said yes to in a call, and
+| the newest page word for word. It never says which price counts.
 */
 
 beforeEach(function (): void {
@@ -37,27 +36,26 @@ function agreedTabWords(Client $file, string $tab = 'agreed'): string
     return trim((string) preg_replace(['/[\x{2066}-\x{2069}]/u', '/[\s\x{a0}]+/u'], ['', ' '], html_entity_decode(strip_tags((string) preg_replace(['#<(style|script)\b.*?</\1>#s', '#<#'], ['', ' <'], $html)), ENT_QUOTES)));
 }
 
-it('shows the pages, what changed and how strong it is, as picture 63', function (): void {
+it('shows the pages, and the newest one word for word', function (): void {
     expect(agreedTabWords($this->file))
-        ->toContain('Agreed 2 Calls and voice notes 3')
+        ->toContain('Agreed 4 Calls and voice notes 3')
         ->toContain('Pages you both said yes to New website for Harbor Foods Agreement · Tue 5 Jan 2027, 4:22 PM Signed by both Open')
         ->toContain('New website for Harbor Foods, version 2 Summary · Tue 5 Jan 2027, 3:40 PM Both confirmed Open')
-        // James wrote this day, so it is quoted. What was older than it is not sure: the number of pages that both said in December.
-        ->toContain('Look at the page Madad only quotes these lines. Beside them it is not sure of prices and days from calls or older pages. Go live: Monday 18 January 2027 on the page of 5 Jan Open')
-        ->not->toContain('Number of pages')
-        ->toContain('What changed, step by step')
-        ->toContain('How strong is it?')->toContain('James said it only heard')->toContain('Both signed with name and code')
-        ->toContain('A new “yes” in a call does not change a page you both said yes to.');
+        // What both said in a call stays what it was, beside the page.
+        ->toContain('Website price: 5,000 riyals Call · Tue 1 Dec 2026, 3:14 PM · minute 14:32 Both said yes Hear it')
+        ->toContain('Number of pages: 20 Call · Tue 1 Dec 2026, 3:09 PM · minute 9:10 Both said yes Hear it')
+        ->toContain('On the page of 5 Jan Madad only quotes this page. Open it to be sure. Website price: 5,000 SAR Go live: Monday 18 January 2027 Logo payment: ')
+        ->not->toContain('How strong')->not->toContain('step by step')->not->toContain('Thursday 14 January');
 });
 
-it('writes each step with what it was: asked is never agreed', function (): void {
-    $words = agreedTabWords($this->file);
-    expect($words)->toContain('Website price 5,000 SAR both signed, 5 Jan 4,500 riyals James asked, 10 Jan · not on the page')
-        ->not->toContain('Go live Thu 14 Jan')->not->toContain('James agreed')->not->toContain('You agreed');
+it('shows a price that was only asked for in a call nowhere on it', function (): void {
+    expect(agreedTabWords($this->file))->not->toContain('4,500')->not->toContain('James asked');
+});
 
-    // Nobody has looked at it: there is such a word, and no number that looks sure.
-    $this->later->update(['verdict' => null, 'confirmed_at' => null]);
-    expect(agreedTabWords($this->file))->toContain('not looked at yet James asked, 10 Jan')->not->toContain('4,500');
+it('shows what the other side asks for on a newer page beside the quote, with the page to answer', function (): void {
+    $asked = agreedYesPage($this->file, null, [agreedLine('n', $this->topics['website'], agreedMoney(5000), 'Website')], '2027-01-11 10:00', 'changes');
+    expect(agreedTabWords($this->file))->toContain('Website price: 5,000 SAR')->toContain('James asks for Website: 4,500 SAR Open')
+        ->and(Livewire::test(Person::class, ['project' => $this->file->id])->set('tab', 'agreed')->html())->toContain("/madad/pages/{$asked}/answer");
 });
 
 it('leads to the right page', function (): void {
@@ -68,54 +66,18 @@ it('leads to the right page', function (): void {
         ->and($this->get("/madad/pages/{$this->summary}/answer")->getStatusCode())->toBe(200);
 });
 
-it('gives a signed page no address while signing is switched off, and it counts as before', function (): void {
+it('gives a signed page no address while signing is switched off, and still quotes it', function (): void {
     madadFlag(InterfaceFlags::MD_SIGN, false);
     $html = Livewire::test(Person::class, ['project' => $this->file->id])->set('tab', 'agreed')->html();
     expect($html)->not->toContain("/madad/pages/{$this->agreement}")->toContain("/madad/pages/{$this->summary}/answer")
-        ->and(agreedTabWords($this->file))->toContain('Agreement · Tue 5 Jan 2027, 4:22 PM Signed by both')
-        ->and(Livewire::test(Person::class, ['project' => $this->file->id])->set('tab', 'facts')->html())->not->toContain("/madad/pages/{$this->agreement}");
+        ->and(agreedTabWords($this->file))->toContain('Agreement · Tue 5 Jan 2027, 4:22 PM Signed by both')->toContain('Website price: 5,000 SAR');
 });
 
-it('gives the apps a page as a proof with its name, and never as a file of the project', function (): void {
+it('says in the first tab only what the calls say, and gives the apps no page as a proof', function (): void {
+    expect(agreedTabWords($this->file, 'facts'))->not->toContain('Agreement, version')->not->toContain('Signed by both')->not->toContain('18 Jan')->not->toContain('5,000 SAR signed');
     app('auth')->forgetGuards();
-    $proofs = [];
-    $walk = function (array $part) use (&$walk, &$proofs): void {
-        isset($part['page_id']) ? $proofs[] = $part : array_map(fn (mixed $one): mixed => is_array($one) ? $walk($one) : null, $part);
-    };
-    $walk($this->withToken(Fx::token(Fx::device($this->person)))->getJson("/api/madad/projects/{$this->file->id}")->assertOk()->json());
-    expect($proofs)->not->toBe([])->and(array_filter($proofs, fn (array $proof): bool => isset($proof['file_id']) || $proof['kind'] !== 'document' || $proof['name'] === ''))->toBe([]);
-});
-
-it('shows what both said in a call, and a day that changed from one page to the next', function (): void {
-    ClientAgreement::query()->delete();
-    $day = fn (string $day, string $at): string => agreedYesPage($this->file, null, [agreedLine('live', $this->topics['live'], ['date' => $day], 'Go live')], $at);
-    $day('2027-01-14', '2027-01-05 15:40');
-    $day('2027-01-18', '2027-01-06 10:00');
-    expect(agreedTabWords($this->file))->toContain('Agreed 4 Calls and voice notes 3')->toContain('Number of pages: 20 Call · Tue 1 Dec 2026, 3:09 PM · minute 9:10 Both said yes Hear it')
-        ->toContain('Go live Thu 14 Jan version 1, 5 Jan Mon 18 Jan version 1, 6 Jan')->not->toContain('Look at the page');
-});
-
-it('says of a late yes to an older page that it was on another page', function (): void {
-    $price = fn (int $riyals, string $at, string $until = 'yes'): string => agreedYesPage($this->file, null, [agreedLine('n', $this->topics['website'], agreedMoney($riyals), 'Website')], $at, until: $until);
-    ClientAgreement::query()->delete();
-    $old = $price(4000, '2027-01-06 10:00', 'sent');
-    $price(4500, '2027-01-08 10:00');
-    test()->travelTo(packTime('2027-01-11 10:00'));
-    agreedAnswer($this->file, $old, 'yes');
-    test()->travelTo(packTime('2027-01-12 11:00'));
-    expect(agreedTabWords($this->file))->toContain('4,000 SAR yes on another page, 11 Jan');
-});
-
-it('quotes a line that a person changed, with its page to open, and has it nowhere as sure', function (): void {
-    $typed = agreedYesPage($this->file, null, [agreedTyped(agreedLine('n', $this->topics['website'], agreedMoney(5000), 'Website'), ['label' => ['en' => 'New price'], 'value' => agreedMoney(4500)])], '2027-01-11 10:00');
-    $words = agreedTabWords($this->file);
-    expect($words)->toContain('New price: 4,500 SAR on the page of 11 Jan Open')->not->toContain('What changed, step by step')->not->toContain('Website price 5,000 SAR')
-        ->and(Livewire::test(Person::class, ['project' => $this->file->id])->set('tab', 'agreed')->html())->toContain("/madad/pages/{$typed}/answer")
-        ->and(agreedTabWords($this->file, 'facts'))->not->toContain('4,500 SAR');
-});
-
-it('says in the first tab what a page is worth, with the page as its proof', function (): void {
-    expect(agreedTabWords($this->file, 'facts'))->toContain('Agreement, version 1. James signed. · Tue 5 Jan 2027, 4:22 PM')->toContain('Signed by both');
+    $json = (string) $this->withToken(Fx::token(Fx::device($this->person)))->getJson("/api/madad/projects/{$this->file->id}")->assertOk()->getContent();
+    expect($json)->not->toContain('page_id')->not->toContain('strength')->not->toContain($this->agreement)->not->toContain($this->summary);
 });
 
 it('has no such tab while the pages are switched off, and says nothing of a page', function (): void {
@@ -144,15 +106,15 @@ it('shows nothing of another person, not of the same user and not of a colleague
 
     expect(agreedTabWords($this->file))->not->toContain('MARKER')->not->toContain('9,111')->not->toContain('8,222')
         ->and(agreedTabWords($mine))->toContain('Agreed 1')->not->toContain('5,000')->not->toContain('Harbor')
-        ->and(agreedTabWords($mine, 'facts'))->toContain('MARKERGARDEN 8,222 SAR')->not->toContain('5,000');
+        ->and(agreedTabWords($mine))->toContain('MARKERGARDEN: 8,222 SAR');
     $this->get("/app/people/{$theirs->id}?tab=agreed")->assertNotFound();
 });
 
-it('reads in Arabic and Urdu, from the right', function (string $lang, string $title, string $strong): void {
+it('reads in Arabic and Urdu, from the right', function (string $lang, string $title, string $quoted): void {
     $this->person->update(['locale' => $lang]);
     app()->setLocale($lang);
-    expect(agreedTabWords($this->file))->toContain($title)->toContain($strong)->not->toContain('Both ')->not->toContain('version ');
-})->with(['ar' => ['ar', 'صفحات وافق عليها الطرفان', 'ما قوة هذا الاتفاق؟'], 'ur' => ['ur', 'صفحے جن پر دونوں نے ہاں کہی', 'یہ بات کتنی پکی ہے؟']]);
+    expect(agreedTabWords($this->file))->toContain($title)->toContain($quoted)->not->toContain('Both ')->not->toContain('version ');
+})->with(['ar' => ['ar', 'صفحات وافق عليها الطرفان', 'افتحها لتتأكد.'], 'ur' => ['ur', 'صفحے جن پر دونوں نے ہاں کہی', 'یقین کے لیے اسے کھولیں۔']]);
 
 it('changes nothing when it is opened', function (): void {
     $rows = fn (): array => [ClientFact::query()->withoutGlobalScopes()->get()->toArray(), DB::table('client_agreements')->get()->all(), DB::table('client_agreement_events')->count(), $this->file->refresh()->facts_saved_ms];
