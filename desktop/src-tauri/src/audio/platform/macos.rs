@@ -410,12 +410,12 @@ impl Combined {
         }
     }
 
-    /// `subs` as [`sub_devices`] gives them, `all` as [`put_together_from`] does. One that is not connected, and a list that macOS does
-    /// not give, may be a real microphone's.
+    /// `subs` as [`sub_devices`] gives them, `all` as [`put_together_from`] does. One that is not connected is no program's for
+    /// `is_a_program_s`: it, and a list that macOS does not give, may be a real microphone's. A cable that is connected and does not run
+    /// in this device yet is still a cable.
     fn of(id: &str, subs: &[(String, usize)], all: Option<&[String]>, is_a_program_s: impl Fn(&str) -> bool) -> Self {
-        let is_cable = |uid: &String| subs.iter().any(|(sub, _)| sub == uid) && is_a_program_s(uid);
-        let only_cables = subs.iter().all(|(uid, _)| is_cable(uid)) && all.is_some_and(|all| all.iter().all(is_cable));
-        let parts = subs.iter().filter(|(uid, streams)| *streams > 0 && (only_cables || !is_cable(uid))).map(|(uid, _)| uid.clone()).collect();
+        let only_cables = subs.iter().all(|(uid, _)| is_a_program_s(uid)) && all.is_some_and(|all| all.iter().all(|uid| is_a_program_s(uid)));
+        let parts = subs.iter().filter(|(uid, streams)| *streams > 0 && (only_cables || !is_a_program_s(uid))).map(|(uid, _)| uid.clone()).collect();
         Self { id: id.to_owned(), parts }
     }
 }
@@ -2164,6 +2164,11 @@ mod tests {
         }
         // It is there again: as before.
         assert_eq!(combined_of("all", &[("cable", 1), ("usb", 1)]), whole);
+        // Two cables, and the second one does not run in it yet: the first one goes on. Taken from the computer altogether, nobody
+        // knows any more that it was one.
+        let two = uids(&["cable", "cable 16"]);
+        let first_of = |connected: &[&str]| Combined::of("all", &subs(&[("cable", 1)]), Some(&two), |uid| connected.contains(&uid)).parts;
+        assert_eq!((first_of(&["cable", "cable 16"]), first_of(&["cable"])), (uids(&["cable"]), uids(&[])));
         // Of two real ones the other one stays.
         assert_eq!(combined_without("all", &[("cable", 1), ("built-in", 1)], &["usb"]).parts, ["built-in"]);
     }
