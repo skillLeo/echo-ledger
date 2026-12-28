@@ -85,7 +85,7 @@
     <string name="md_pe_you">آپ</string>
 
     <!-- Whether the person is a man or a woman, for Arabic and Urdu -->
-    <string name="md_pe_form_ask">%1$s مرد ہیں یا خاتون؟</string>
+    <string name="md_pe_form_ask">%1$s: مرد یا خاتون؟</string>
     <string name="md_pe_form_him">مرد</string>
     <string name="md_pe_form_her">خاتون</string>
     <string name="md_pe_form_none">نہیں بتایا</string>

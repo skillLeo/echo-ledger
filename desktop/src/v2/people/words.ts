@@ -121,7 +121,7 @@ const LINES = {
   takeAway: ["Take away", "إزالة", "ہٹائیں"],
   placeGone: ["The place is taken away", "تمت إزالة المكان", "جگہ ہٹا دی گئی"],
   // Whether the person is a man or a woman, for Arabic and Urdu.
-  formAsk: ["Is {name} a man or a woman?", "هل {name} رجل أم امرأة؟", "{name} مرد ہیں یا خاتون؟"],
+  formAsk: ["Is {name} a man or a woman?", "هل {name} رجل أم امرأة؟", "{name}: مرد یا خاتون؟"],
   formOfThem: ["Man or woman?", "رجل أم امرأة؟", "مرد یا خاتون؟"],
   "form.him": ["Man", "رجل", "مرد"],
   "form.her": ["Woman", "امرأة", "خاتون"],
