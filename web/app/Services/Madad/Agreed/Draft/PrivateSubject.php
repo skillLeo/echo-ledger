@@ -14,14 +14,17 @@ use App\Services\Madad\KeyFacts\Token;
 
 /**
  * Whether a call is about something that nobody sends on: health, a court case, or bank codes and passwords. Counted by code from the
- * words of the call and a table (page_words.json, `private_subjects`); in doubt it is private. "What now?" then marks "Keep it for me"
- * and no summary. The call window has the same rules for its live lines (desktop/src/madad/now/private.ts), and both read
+ * words of the call and a table (page_words.json, `private_subjects`); in doubt it is private, and somebody of the family or a word of
+ * comfort is a doubt. "What now?" then marks "Keep it for me" and no summary. The call window has the same rules for its live lines (desktop/src/madad/now/private.ts), and both read
  * private_calls.json as their test.
  *
  * @phpstan-type SpokenLine array{text: string, lang: string|null}
  */
 final class PrivateSubject
 {
+    /** No subject by itself, only a sign that code cannot be sure: a line that has a subject is named by that. */
+    private const FAMILY = 'a family matter';
+
     /** Its words are in a language that the table cannot read, so nobody knows. */
     public const UNREAD = 'not readable';
 
@@ -38,6 +41,12 @@ final class PrivateSubject
 
     private const NEAR = 3;
 
+    /** So many lines apart, a code and digits that can hardly be anything else still belong together. */
+    private const LINES = 3;
+
+    /** The digits that a one-time code mostly has: they need no word of a code, only none like "order" or "invoice" close in front of them. */
+    private const ALONE = 6;
+
     /** The letters that Urdu has and Arabic does not. */
     private const URDU = '/[ٹڈڑںےہگچپژکیھۂۓ]/u';
 
@@ -46,6 +55,9 @@ final class PrivateSubject
 
     /** @var array<string, Phrases> */
     private static array $phrases = [];
+
+    /** @var array<string, string> */
+    private static array $beginnings = [];
 
     /** What this call says of itself; null: nobody knows yet, because its words are not written down. */
     public static function isIn(CaptureSession $call): ?bool
@@ -64,22 +76,35 @@ final class PrivateSubject
      */
     public static function of(array $lines): ?string
     {
-        [$all, $unread, $asked] = [0, 0, false];
+        [$all, $unread, $asked, $at] = [0, 0, false, 0];
+        $last = ['code' => null, 'digits' => null]; // in which line a code was spoken of, and digits said that can hardly be anything else
         foreach ($lines as $line) {
             $words = preg_split('/[^\p{L}\p{M}\p{N}]+/u', $line['text'], -1, PREG_SPLIT_NO_EMPTY) ?: [];
             $count = count($words);
-            $isCode = false;
+            [$isCode, $isOdd, $family] = [false, false, null];
             foreach (self::lists($line['text'], $line['lang']) as $lang) {
                 $tokens = Text::tokens($line['text'], $lang);
-                $subject = self::inLine($tokens, $lang, $asked, $isCode);
-                if ($subject !== null) {
+                $subject = self::inLine($tokens, $lang, $asked, $isCode, $isOdd);
+                if ($subject !== null && $subject !== self::FAMILY) {
                     return $subject;
                 }
+                $family ??= $subject;
+            }
+            if ($family !== null) {
+                return $family;
             }
             $all += $count;
             // Word by word: a digit or an "ok" in a line of Hindi does not make the rest of it readable.
             $unread += self::isRead($line['lang']) ? count(preg_grep(self::OTHER_LETTERS, $words) ?: []) : $count;
-            $asked = $count === 0 ? $asked : $isCode;
+            if ($count === 0) {
+                continue;
+            }
+            $asked = $isCode;
+            $at++;
+            $last = ['code' => $isCode ? $at : $last['code'], 'digits' => $isOdd ? $at : $last['digits']];
+            if ($last['code'] !== null && $last['digits'] !== null && abs($last['code'] - $last['digits']) <= self::LINES) {
+                return 'bank codes';
+            }
         }
 
         return $unread * self::UNREAD_ONE_IN > $all ? self::UNREAD : null;
@@ -89,9 +114,11 @@ final class PrivateSubject
      * @param  list<Token>  $tokens
      * @param  bool  $asked  the line before spoke of a code, so digits at the beginning of this one can be it
      * @param  bool  $isCode  set when this one does
+     * @param  bool  $isOdd  set when it has digits that are hardly anything but a code
      */
-    private static function inLine(array $tokens, string $lang, bool $asked, bool &$isCode): ?string
+    private static function inLine(array $tokens, string $lang, bool $asked, bool &$isCode, bool &$isOdd): ?string
     {
+        $family = null;
         $codes = [];
         $digits = [];
         for ($at = 0, $end = count($tokens); $at < $end; $at++) {
@@ -102,8 +129,11 @@ final class PrivateSubject
                 continue;
             }
             foreach (WhatNow::PRIVATE_SUBJECTS as $subject) {
-                if (self::at($subject, $tokens, $at, $lang) !== null) {
-                    return $subject;
+                if (self::at($subject, $tokens, $at, $lang) !== null || self::begins($subject, $tokens[$at]->word, $lang)) {
+                    if ($subject !== self::FAMILY) {
+                        return $subject;
+                    }
+                    $family = $subject;
                 }
             }
             if (self::at('codes', $tokens, $at, $lang) !== null) {
@@ -115,13 +145,41 @@ final class PrivateSubject
         }
         $isCode = $isCode || $codes !== [];
         foreach ($digits as [$from, $to, $number]) {
-            $isShort = strlen($number) >= self::CODE[0] && strlen($number) <= self::CODE[1];
+            // "Fix the code for 5000 riyals": an amount is no code, wherever it stands.
+            $isShort = strlen($number) >= self::CODE[0] && strlen($number) <= self::CODE[1] && ! self::isUnit($tokens, $from - 1, $lang) && ! self::isUnit($tokens, $to + 1, $lang);
             if (self::isLong($number) || ($isShort && (($asked && $from < self::NEAR && ! self::isPrice($tokens[$from]->word)) || array_any($codes, static fn (int $code): bool => ($from > $code && $from - $code <= self::NEAR) || ($to < $code && $code - $to < self::NEAR))))) {
+                return 'bank codes';
+            }
+            $odd = $isShort && self::isOdd($tokens, $from, $to, $number);
+            $isOdd = $isOdd || $odd;
+            if ($odd && strlen($number) === self::ALONE && ! array_any(range($from - self::NEAR, $from - 1), static fn (int $before): bool => self::isUnit($tokens, $before, $lang))) {
                 return 'bank codes';
             }
         }
 
-        return null;
+        return $family;
+    }
+
+    /**
+     * Whether these digits, which are no amount, can hardly be anything but a code: no round number, no year, nothing written with commas; and
+     * said one by one, at least as many words as a code has digits.
+     *
+     * @param  list<Token>  $tokens
+     */
+    private static function isOdd(array $tokens, int $from, int $to, string $number): bool
+    {
+        return str_contains($number, '#') ? $to - $from + 1 >= self::CODE[0]
+            : array_all(array_slice($tokens, $from, $to - $from + 1), static fn (Token $one): bool => Text::allDigits($one->word)) && preg_match('/00$|^(?:19|20)\d\d$/D', $number) !== 1;
+    }
+
+    /**
+     * "Riyals", "pieces", "invoice": what makes the number beside it an amount or a name.
+     *
+     * @param  list<Token>  $tokens
+     */
+    private static function isUnit(array $tokens, int $at, string $lang): bool
+    {
+        return isset($tokens[$at]) && self::at('with_a_number', $tokens, $at, $lang) !== null;
     }
 
     /** "5,000": as an answer to a line about a code that is a price, not a code. */
@@ -148,10 +206,16 @@ final class PrivateSubject
         $number = '';
         for ($n = 0; isset($tokens[$at + $n]); $n++) {
             $word = $tokens[$at + $n]->word;
+            $is = static fn (string $list, int $where): bool => isset($tokens[$where]) && self::at($list, $tokens, $where, $lang, strip: false) !== null;
             if (Text::allDigits($word)) {
                 $number .= $word;
-            } elseif (self::at('digits', $tokens, $at + $n, $lang, strip: false) !== null) {
+            } elseif ($is('digits', $at + $n)) {
                 $number .= '#'; // a digit all the same: which one it is does not count
+            } elseif ($is('two_digits', $at + $n)) {
+                $number .= '##';
+            } elseif ($is('tens', $at + $n)) {
+                // "forty five", and in Arabic "five and forty": two digits together.
+                $number .= $is('digits', $at + $n + 1) || ($n > 0 && str_starts_with($word, 'و') && $is('digits', $at + $n - 1)) ? '#' : '##';
             } else {
                 break;
             }
@@ -214,9 +278,39 @@ final class PrivateSubject
      */
     private static function at(string $list, array $tokens, int $at, string $lang, bool $strip = true): ?int
     {
-        $phrases = self::$phrases[$list.'|'.$lang] ??= new Phrases(array_fill_keys(self::table()[$list][$lang] ?? [], true), $lang, Book::data()['not_in']);
+        $phrases = self::$phrases[$list.'|'.$lang] ??= new Phrases(array_fill_keys(self::words($list, $lang), true), $lang, Book::data()['not_in']);
 
         return ($phrases->at($tokens, $at) ?? ($strip && $lang === 'ar' ? $phrases->at($tokens, $at, strip: true) : null))[1] ?? null;
+    }
+
+    /**
+     * "1250 SAR" can stand in a line of any language, so every list has all amounts; and English words stand in lines of Roman Urdu, so their
+     * other meanings ("hours of operation") count there too.
+     *
+     * @return list<string>
+     */
+    private static function words(string $list, string $lang): array
+    {
+        $table = self::table()[$list];
+
+        return match (true) {
+            $list === 'with_a_number' => array_merge($table['en'], $table['ar'], $table['ur']),
+            $list === 'other_things' && $lang === 'ur-Latn' => array_merge($table['en'], $table[$lang]),
+            default => $table[$lang] ?? [],
+        };
+    }
+
+    /** Whether the word begins like one of [$subject], in Arabic also behind "and", "the", "for", "with". */
+    private static function begins(string $subject, string $word, string $lang): bool
+    {
+        /** @var array<string, array<string, list<string>>> $table */
+        $table = PageWords::table()['private_subjects']['beginnings'];
+        if (! isset($table[$subject])) {
+            return false;
+        }
+        $of = self::$beginnings[$subject.'|'.$lang] ??= '/^(?:'.implode('|', array_map(static fn (string $one): string => preg_quote(Text::fold($one, $lang), '/'), $table[$subject][$lang])).')/u';
+
+        return array_any([$word, ...($lang === 'ar' ? array_column(Text::arabicPrefixes($word), 1) : [])], static fn (string $form): bool => preg_match($of, $form) === 1);
     }
 
     /** @return array<string, array<string, list<string>>> */

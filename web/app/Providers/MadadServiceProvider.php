@@ -34,13 +34,16 @@ use App\Services\Madad\Sending\WaitingPages;
 use App\Services\Madad\Voice\ClaudeVoiceModel;
 use App\Services\Madad\Voice\VoiceModel;
 use Filament\Http\Middleware\AuthenticateSession;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
@@ -68,7 +71,7 @@ final class MadadServiceProvider extends ServiceProvider
         // web's door, where InWindow stands in place of its sign-in. Before 'web', as their names begin like its own.
         'door' => ['prefix' => 'madad/window', 'as' => 'madad.door.', 'middleware' => [EnsureMadadOpen::class, OwnWindow::class, 'web', 'throttle:console-media']],
         'window' => ['prefix' => 'madad/window', 'as' => 'madad.window.', 'middleware' => [EnsureMadadOpen::class, OwnWindow::class, 'web', InWindow::class,
-            'verified:filament.app.auth.email-verification.prompt', EnsureWorkspaceMember::class, EnsureConsoleAccess::class, AccountGate::class, 'throttle:console-media']],
+            'verified:filament.app.auth.email-verification.prompt', EnsureWorkspaceMember::class, EnsureConsoleAccess::class, AccountGate::class, 'throttle:madad-window']],
         'web' => ['prefix' => 'madad', 'as' => 'madad.', 'middleware' => [EnsureMadadOpen::class, 'web', 'auth:web', AuthenticateSession::class,
             'verified:filament.app.auth.email-verification.prompt', EnsureWorkspaceMember::class, EnsureConsoleAccess::class, AccountGate::class, 'throttle:console-media']],
         // The limit first: a flood of bad signatures is turned away before any of them is worked out.
@@ -87,6 +90,7 @@ final class MadadServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        RateLimiter::for('madad-window', static fn (Request $request): Limit => Limit::perMinute(600)->by(InWindow::counts($request))); // as many as on the web
         Event::listen(ResponseReceived::class, [CompanyRoom::class, 'heard']); // the companies' "too many" also counts for calls
         // Calls and papers are read for facts once their words are there, or are other ones; each looks first whether Madad is open.
         Transcript::saved(ReadForFacts::wordsSaved(...));

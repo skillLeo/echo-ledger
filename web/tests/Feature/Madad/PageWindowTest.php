@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -96,6 +97,22 @@ it('gives an address only to the person of the call, in its workspace', function
     windowAsks($w, Fx::device())['answer']->assertNotFound();
     windowAsks($w, windowApp($w, ['workspace_id' => $workspaces->createFor($w['user'], 'Second')->id]))['answer']->assertNotFound();
     windowAsks($w, with: ['proof' => 'short'])['answer']->assertUnprocessable();
+});
+
+it('gives no address to somebody who has something to read on the web first', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $w['user']->forceFill(['consent_seen_at' => null])->save();
+    windowAsks($w)['answer']->assertNotFound();
+});
+
+it('counts its limit by person: a busy window closes no other one in the same office', function () {
+    [$one, $two] = [checkWorld([checkLine('l1')]), checkWorld([checkLine('l1')])];
+    [$jar, $other] = [windowOpens($one), windowOpens($two)];
+    for ($n = 0; $n < 600; $n++) {
+        RateLimiter::hit(md5('madad-window'.'madad-window:'.$one['user']->id));
+    }
+    windowIsOver(windowSends($jar, 'GET', windowAt($one['session'], '/check')));
+    windowSends($other, 'GET', windowAt($two['session'], '/check'))->assertOk();
 });
 
 it('shows only this one call: another one of the same person, in the same window, is not there', function () {

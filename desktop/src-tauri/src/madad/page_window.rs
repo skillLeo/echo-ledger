@@ -16,12 +16,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::after::refused;
 use crate::AppState;
 use crate::error::{AppError, AppResult};
-use crate::overlay::call::CALL;
+use crate::overlay::call::{self, CALL};
 
 /// The window's label.
 pub const PAGE: &str = "call-page";
@@ -203,9 +203,15 @@ async fn asks(app: &AppHandle, session: &str, lang: &str) -> AppResult<(Url, Str
     let server = state.settings().server_url.ok_or(AppError::NotPaired)?;
     let (proof, hash) = proof()?;
     let (api, path, body) = (state.api()?, format!("calls/{session}/page-address"), json!({ "proof": hash }));
-    let answer = tokio::time::timeout(ASKS_FOR, api.people(reqwest::Method::POST, &path, Some(&body))).await.map_err(|_| failed())??;
-    let at = address(&server, answer.get("page").and_then(Value::as_str).unwrap_or_default(), lang).ok_or_else(failed)?;
+    let at = address_from(api.people(reqwest::Method::POST, &path, Some(&body)), ASKS_FOR, &server, lang).await?;
     Ok((at, proof))
+}
+
+/// What the server answers in time. Without internet, with a slow server or an answer that is no address there is none.
+async fn address_from(asked: impl Future<Output = AppResult<Value>>, within: Duration, server: &str, lang: &str) -> AppResult<Url> {
+    let failed = || refused("failed", "The page could not be opened.");
+    let answer = tokio::time::timeout(within, asked).await.map_err(|_| failed())??;
+    address(server, answer.get("page").and_then(Value::as_str).unwrap_or_default(), lang).ok_or_else(failed)
 }
 
 async fn in_window(app: &AppHandle, number: u64, at: Url, script: String) -> bool {
@@ -218,6 +224,10 @@ async fn in_window(app: &AppHandle, number: u64, at: Url, script: String) -> boo
         ends(number, false);
         destroy(app);
         return false;
+    }
+    // A call that began while the page was on its way found no window to put back.
+    if call::runs() {
+        call_starts(app);
     }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -236,13 +246,14 @@ fn build(app: &AppHandle, at: Url, script: &str, number: u64) -> bool {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    let is_call = call::runs();
     let (handle, own, saves) = (app.clone(), at.clone(), at.clone());
     let (loads, saved) = (at.clone(), Mutex::new(None));
     let builder = crate::smoke::isolate(WebviewWindowBuilder::new(app, PAGE, WebviewUrl::External(at)))
         .title("EchoLedger")
         .inner_size(LEAST.0, LEAST.1)
         .min_inner_size(LEAST.0, LEAST.1)
-        .always_on_top(true)
+        .always_on_top(!is_call)
         .visible(false)
         .incognito(true)
         .initialization_script(script)
@@ -256,7 +267,17 @@ fn build(app: &AppHandle, at: Url, script: &str, number: u64) -> bool {
         .on_download(move |webview, event| may_save(webview.app_handle(), &saves, &saved, event));
     let Ok(window) = crate::privacy::window(app, builder, PAGE, crate::privacy::kind_for(PAGE), |b| b) else { return false };
     crate::native_feel::quiet_browser(&window);
-    // Where the call window is, as large as it is.
+    // Closed with the system's own button: no browser opens for it later.
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            ends(number, false);
+        }
+    });
+    // Where the call window is, as large as it is. While a call runs that place is the captions', and what is typed stays where it goes.
+    if is_call {
+        let _ = window.center();
+        return true;
+    }
     if let Some(call) = app.get_webview_window(CALL)
         && let (Ok(place), Ok(size), Ok(scale)) = (call.outer_position(), call.inner_size(), call.scale_factor())
     {
@@ -342,10 +363,11 @@ pub fn close<R: Runtime>(app: &AppHandle<R>) {
     destroy(app);
 }
 
-/// A call starts: the captions come in front. The page stays, with what is written in it.
+/// A call starts: the captions come in front. The page stays, with what is written in it (not by the window library, which would hide it
+/// on Windows).
 pub fn call_starts<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(PAGE) {
-        let _ = window.set_always_on_top(false);
+        let _ = call::keep_on_top(&window, false);
     }
 }
 
@@ -417,6 +439,20 @@ mod tests {
     }
 
     /// One after the other: they share the one note.
+    #[tokio::test]
+    async fn without_internet_or_with_a_slow_server_there_is_no_address_and_nobody_waits_for_it() {
+        let ask = async |answer: AppResult<Value>| address_from(async { answer }, Duration::from_secs(5), "https://echo.example/", "ur").await;
+        assert_eq!(ask(Ok(json!({ "page": format!("{DOOR}#{SECRET}"), "seconds": 60 }))).await.unwrap(), own());
+        assert!(ask(Err(AppError::msg("no connection"))).await.is_err());
+        for wrong in [json!({}), json!({ "page": null }), json!({ "page": "https://evil.example/" }), json!([])] {
+            assert!(ask(Ok(wrong)).await.is_err());
+        }
+        let began = std::time::Instant::now();
+        assert!(address_from(std::future::pending(), Duration::from_millis(50), "https://echo.example/", "ur").await.is_err());
+        assert!(began.elapsed() < Duration::from_secs(2));
+        assert!(ASKS_FOR <= Duration::from_secs(5) && OPENS_WITHIN <= Duration::from_secs(10), "then it is the browser's turn");
+    }
+
     #[test]
     fn it_ends_once_and_the_browser_takes_over_only_for_a_window_that_shows_nothing() {
         let at = |path: &str| is_inside(&own(), &Url::parse(&format!("https://echo.example{path}")).unwrap());
@@ -477,5 +513,10 @@ mod tests {
         }
         let call = include_str!("../overlay/call/mod.rs");
         assert!(call.contains("crate::privacy::call_window_private_again(&starts);\n                crate::madad::page_window::call_starts(&starts);"));
+        // One that began before the window was there: it is not built in front, and looked at once more when it stands.
+        let own = include_str!("page_window.rs").split("#[cfg(test)]").next().unwrap();
+        let (built, looks, watch) = (own.find("!built ||").unwrap(), own.find("if call::runs() {\n        call_starts(app);").unwrap(), own.find("sleep(OPENS_WITHIN)").unwrap());
+        assert!(built < looks && looks < watch && own.contains(".always_on_top(!is_call)"));
+        assert!(own.contains("matches!(event, WindowEvent::Destroyed) {\n            ends(number, false);"), "closed by hand, it does not come back in the browser");
     }
 }

@@ -363,6 +363,11 @@ fn hear(payload: &str, wanted: impl FnOnce() -> bool) -> bool {
     before == Recording::Off && inner().call.recording != Recording::Off
 }
 
+/// Whether a call is recorded now, also a paused one.
+pub fn runs() -> bool {
+    inner().call.recording != Recording::Off
+}
+
 fn tell_changed<R: Runtime>(app: &AppHandle<R>) {
     for label in WINDOWS {
         let _ = app.emit_to(label, CHANGED_EVENT, ());
@@ -902,7 +907,7 @@ pub async fn call_goal_set(window: WebviewWindow, call: Option<String>, text: St
 }
 
 /// Above ordinary windows, or only where the last click leaves it.
-fn keep_on_top<R: Runtime>(window: &WebviewWindow<R>, on_top: bool) -> tauri::Result<()> {
+pub fn keep_on_top<R: Runtime>(window: &WebviewWindow<R>, on_top: bool) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     {
         mac::keep_on_top(window, on_top);

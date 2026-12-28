@@ -25,7 +25,7 @@ export interface CallSaid {
 }
 
 /** As privateIn (private.ts) names them. A call that nobody can read counts as one. */
-const PRIVATE = ["health", "a court case", "bank codes", "not readable"];
+const PRIVATE = ["health", "a court case", "bank codes", "a family matter", "not readable"];
 type ByLang = Record<string, readonly string[]>;
 const SIGN: ByLang = table.wants_to_sign;
 const OFFICE = Object.values(table.official_office).filter((one): one is Exclude<typeof one, string> => typeof one !== "string") as readonly ByLang[];

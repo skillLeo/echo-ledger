@@ -28,12 +28,15 @@ final readonly class PagePass
 
     /**
      * @param  string  $proof  the hash of what the app keeps to itself until its window is there
-     * @return string the secret
+     * @return string|null the secret; null: they have something to do on the web first, so no window can open
      */
-    public static function give(Device $device, int $token, string $call, string $proof): string
+    public static function give(Device $device, int $token, string $call, string $proof): ?string
     {
         $secret = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $pass = new self($device->user_id, (int) $device->workspace_id, $call, $token, now()->addSeconds(self::SECONDS)->getTimestamp());
+        if ($pass->person() === null) {
+            return null;
+        }
         Cache::put(self::key($secret), ['proof' => $proof] + $pass->kept(), self::SECONDS);
 
         return $secret;

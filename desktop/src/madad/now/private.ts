@@ -1,5 +1,6 @@
 // Whether a call is about something that nobody sends on: health, a court case, or bank codes and passwords. Counted from what was said and a
-// table of words (page_words.json, `private_subjects`), never by a model; in doubt it is private. The same rules as the server's
+// table of words (page_words.json, `private_subjects`), never by a model; in doubt it is private, and somebody of the family or a word of
+// comfort is a doubt. The same rules as the server's
 // (web/app/Services/Madad/Agreed/Draft/PrivateSubject.php), which says it again once it has the finished words. private_calls.json is the test of
 // both.
 import table from "../../../../services/madad-core/data/page_words.json";
@@ -7,8 +8,10 @@ import { fold, formsOf } from "./best";
 
 const WORDS = table.private_subjects;
 const SUBJECTS = ["health", "a court case", "bank codes"] as const;
-export type PrivateSubject = (typeof SUBJECTS)[number] | "not readable";
-type Name = (typeof SUBJECTS)[number] | "codes" | "digits" | "other_things";
+/** No subject by itself, only a sign that code cannot be sure: a line that has a subject is named by that. */
+const FAMILY = "a family matter";
+export type PrivateSubject = (typeof SUBJECTS)[number] | typeof FAMILY | "not readable";
+type Name = (typeof SUBJECTS)[number] | typeof FAMILY | "codes" | "digits" | "two_digits" | "tens" | "with_a_number" | "other_things";
 
 /** More than one word in so many that cannot be read: nobody knows what the call is about. */
 const UNREAD_ONE_IN = 5;
@@ -18,6 +21,10 @@ const CARD_FROM = 13;
 /** A code has so many digits, and they stand so close behind their word, or in front of it. */
 const CODE = [4, 8] as const;
 const NEAR = 3;
+/** So many lines apart, a code and digits that can hardly be anything else still belong together. */
+const LINES = 3;
+/** The digits that a one-time code mostly has: they need no word of a code, only none like "order" or "invoice" close in front of them. */
+const ALONE = 6;
 /** The letters that Urdu has and Arabic does not. */
 const URDU = /[ٹڈڑںےہگچپژکیھۂۓ]/u;
 /** A letter that is neither Latin nor Arabic: no list has its words. */
@@ -26,7 +33,7 @@ const OTHER_LETTERS = /(?![\p{Script=Latin}\p{Script=Arabic}\u0640])\p{L}/u;
 const PARTED = /^\d+(?:\D\d+)+$/u;
 /** "5,000": as an answer to a line about a code that is a price, not a code. */
 const isPrice = (word: string) => /\d\D000$/.test(word);
-const TOKEN = /\p{Nd}+(?:[.,:/٬٫،]\p{Nd}+)*|[\p{L}\p{Nl}\p{No}]+(?:'[\p{L}\p{Nl}\p{No}]+)*/gu;
+const TOKEN = /[د]\. ?[إا]\.?|ر\. ?س\.?|us\$|[%٪$€£₹]|\p{Nd}+(?:[.,:/٬٫،]\p{Nd}+)*|[\p{L}\p{Nl}\p{No}]+(?:'[\p{L}\p{Nl}\p{No}]+)*/gu;
 
 /** Digits as 0 to 9, whichever way they are written. */
 const plain = (text: string) => text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 15));
@@ -40,7 +47,10 @@ function phrasesOf(name: Name, lang: string): Phrases {
   let phrases = made.get(key);
   if (!phrases) {
     made.set(key, (phrases = new Map()));
-    for (const phrase of (WORDS[name] as unknown as Record<string, readonly string[]>)[lang] ?? []) {
+    // "1250 SAR" can stand in a line of any language, so every list has all amounts; and English words stand in lines of Roman Urdu, so their
+    // other meanings ("hours of operation") count there too.
+    const lists = WORDS[name] as unknown as Record<string, readonly string[]>;
+    for (const phrase of name === "with_a_number" ? [...lists.en, ...lists.ar, ...lists.ur] : name === "other_things" && lang === "ur-Latn" ? [...lists.en, ...lists[lang]] : (lists[lang] ?? [])) {
       const words = tokensOf(phrase, lang);
       phrases.set(words[0], [...(phrases.get(words[0]) ?? []), words].sort((a, b) => b.length - a.length));
     }
@@ -57,6 +67,15 @@ function at(name: Name, words: readonly string[], n: number, lang: string, strip
   return 0;
 }
 
+/** Whether the word begins like one of this subject, in Arabic also behind "and", "the", "for", "with". */
+const starts = new Map<string, RegExp>();
+function begins(subject: (typeof SUBJECTS)[number], word: string, lang: string): boolean {
+  const key = `${subject}|${lang}`;
+  let of = starts.get(key);
+  if (!of) starts.set(key, (of = new RegExp(`^(?:${(WORDS.beginnings[subject] as Record<string, readonly string[]>)[lang].map((one) => fold(one, lang)).join("|")})`, "u")));
+  return formsOf(word, lang).some((form) => of.test(form));
+}
+
 /** The check digit that every card has. A digit that was said as a word counts as right. */
 const isCard = (number: string) =>
   number.includes("#") || [...number].reverse().reduce((sum, digit, n) => sum + (n % 2 === 0 ? Number(digit) : Number(digit) * 2 - (Number(digit) > 4 ? 9 : 0)), 0) % 10 === 0;
@@ -71,14 +90,26 @@ function runAt(words: readonly string[], n: number, lang: string): [number, stri
     // A time or a day with strokes is no code, but nothing else is as long as a card.
     return /[:/]/.test(words[n]) && number.length < CARD_FROM ? [0, ""] : [1, number];
   }
+  const is = (name: Name, where: number) => where < words.length && at(name, words, where, lang, false) > 0;
   let [count, number] = [0, ""];
   for (; n + count < words.length; count++) {
     const word = words[n + count];
     if (/^\d+$/.test(word)) number += word;
-    else if (at("digits", words, n + count, lang, false)) number += "#";
+    else if (is("digits", n + count)) number += "#";
+    else if (is("two_digits", n + count)) number += "##";
+    // "forty five", and in Arabic "five and forty": two digits together.
+    else if (is("tens", n + count)) number += is("digits", n + count + 1) || (count > 0 && word.startsWith("و") && is("digits", n + count - 1)) ? "#" : "##";
     else break;
   }
   return [count, number];
+}
+
+/** "Riyals", "pieces", "invoice": what makes the number beside it an amount or a name. */
+const isUnit = (words: readonly string[], n: number, lang: string) => n >= 0 && n < words.length && at("with_a_number", words, n, lang) > 0;
+/** Whether these digits, which are no amount, can hardly be anything but a code: no round number, no year, nothing written with commas; and said one
+ *  by one, at least as many words as a code has digits. */
+function isOdd(words: readonly string[], from: number, to: number, number: string): boolean {
+  return number.includes("#") ? to - from + 1 >= CODE[0] : words.slice(from, to + 1).every((word) => /^\d+$/.test(word)) && !/00$|^(?:19|20)\d\d$/.test(number);
 }
 
 /** The lists for these letters: an engine can call a line by another language, so its letters count first. */
@@ -106,13 +137,16 @@ interface Read {
   isCode: boolean;
   /** It begins with digits that would be the answer to that. */
   begins: boolean;
+  /** It has digits that are hardly anything but a code. */
+  isOdd: boolean;
 }
 function read({ text, lang }: Line): Read {
   const tag = (lang ?? "").trim().toLowerCase().split(/[-_]/)[0];
   const lists = listsOf(text, tag);
   const all = text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   const isRead = tag === "" || WORDS.reads.tags.includes(tag);
-  const out: Read = { subject: null, words: all.length, unread: isRead ? all.filter((word) => OTHER_LETTERS.test(word)).length : all.length, isCode: false, begins: false };
+  const out: Read = { subject: null, words: all.length, unread: isRead ? all.filter((word) => OTHER_LETTERS.test(word)).length : all.length, isCode: false, begins: false, isOdd: false };
+  let isFamily = false;
   for (const list of lists) {
     const words = tokensOf(text, list);
     const codes: number[] = [];
@@ -123,7 +157,8 @@ function read({ text, lang }: Line): Read {
         n += other - 1;
         continue;
       }
-      out.subject ??= SUBJECTS.find((subject) => at(subject, words, n, list)) ?? null;
+      out.subject ??= SUBJECTS.find((subject) => at(subject, words, n, list) || begins(subject, words[n], list)) ?? null;
+      isFamily ||= at(FAMILY, words, n, list) > 0;
       if (at("codes", words, n, list)) codes.push(n);
       else {
         const [count, number] = runAt(words, n, list);
@@ -133,11 +168,16 @@ function read({ text, lang }: Line): Read {
     }
     out.isCode ||= codes.length > 0;
     for (const [from, to, number] of digits) {
-      const isShort = number.length >= CODE[0] && number.length <= CODE[1];
+      // "Fix the code for 5000 riyals": an amount is no code, wherever it stands.
+      const isShort = number.length >= CODE[0] && number.length <= CODE[1] && !isUnit(words, from - 1, list) && !isUnit(words, to + 1, list);
       out.begins ||= isShort && from < NEAR && !isPrice(words[from]);
       if (isLong(number) || (isShort && codes.some((code) => (from > code && from - code <= NEAR) || (to < code && code - to < NEAR)))) out.subject ??= "bank codes";
+      const odd = isShort && isOdd(words, from, to, number);
+      out.isOdd ||= odd;
+      if (odd && number.length === ALONE && !Array.from({ length: NEAR }, (_, n) => from - 1 - n).some((before) => isUnit(words, before, list))) out.subject ??= "bank codes";
     }
   }
+  if (isFamily) out.subject ??= FAMILY;
   return out;
 }
 
@@ -156,14 +196,21 @@ function readOnce(line: Line): Read {
 
 /** What the call is about, when that is private; null: nothing private in it. */
 export function privateIn(lines: readonly Line[]): PrivateSubject | null {
-  let [all, unread, asked] = [0, 0, false];
+  let [all, unread, asked, at] = [0, 0, false, 0];
+  // In which line a code was spoken of, and digits said that can hardly be anything else.
+  let [code, digits] = [-Infinity, Infinity];
   for (const line of lines) {
     const is = readOnce(line);
     if (is.subject) return is.subject;
     if (asked && is.begins) return "bank codes";
     all += is.words;
     unread += is.unread;
-    if (is.words) asked = is.isCode;
+    if (!is.words) continue;
+    asked = is.isCode;
+    at++;
+    if (is.isCode) code = at;
+    if (is.isOdd) digits = at;
+    if (Math.abs(code - digits) <= LINES) return "bank codes";
   }
   return unread * UNREAD_ONE_IN > all ? "not readable" : null;
 }

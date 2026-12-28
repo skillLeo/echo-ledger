@@ -25,8 +25,9 @@ final class PageAddressController extends Controller
         $device = $request->user();
         $proof = $request->validate(['proof' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/D']])['proof'];
         CheckPage::of($session, $device->user, (int) $device->workspace_id) ?? throw new NotFoundHttpException;
+        $secret = PagePass::give($device, (int) $device->currentAccessToken()->getKey(), $session, $proof) ?? throw new NotFoundHttpException;
 
-        return response()->json(['page' => OwnWindow::PATH.'#'.PagePass::give($device, (int) $device->currentAccessToken()->getKey(), $session, $proof), 'seconds' => PagePass::SECONDS])
+        return response()->json(['page' => OwnWindow::PATH.'#'.$secret, 'seconds' => PagePass::SECONDS])
             ->header('Cache-Control', 'no-store, private');
     }
 }

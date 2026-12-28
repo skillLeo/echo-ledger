@@ -1213,6 +1213,8 @@ fn no_switch_of_the_new_parts_is_left_out() {
         ("gt_doubt", "an older line heard again"),
         // Nothing beside a recording: files of people and their names, asked for over the web alone.
         ("md_people", ""),
+        // The question after a recording that is closed, and a page of the server in a window of its own: neither has a sound in its hands.
+        ("md_page", ""),
         // No code of its own in the app yet.
         ("gt_voice", ""),
         // It reads what others share, and records nothing.

@@ -19,7 +19,7 @@ use App\Services\Madad\Agreed\PageWords;
 final class WhatNow
 {
     /** Subjects that nobody sends on: the page stays with its owner. */
-    public const PRIVATE_SUBJECTS = ['health', 'a court case', 'bank codes'];
+    public const PRIVATE_SUBJECTS = ['health', 'a court case', 'bank codes', 'a family matter'];
 
     /** The answer for a call about one of them (PrivateSubject), or that nobody can read. */
     public const PRIVATE_SUBJECT = ['keep', 'private subject'];

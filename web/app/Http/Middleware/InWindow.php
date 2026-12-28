@@ -34,6 +34,14 @@ final class InWindow
         return $next($request);
     }
 
+    /** Whose requests are counted together: the limit is looked at before this lock, so the pass says whose window it is. */
+    public static function counts(Request $request): string
+    {
+        $pass = $request->hasSession() ? PagePass::read($request->session()->get(self::PASS)) : null;
+
+        return 'madad-window:'.($pass === null ? 'at:'.$request->ip() : $pass->user);
+    }
+
     /** The call whose window this is; null: this is a page of the web. */
     public static function call(Request $request): ?string
     {
