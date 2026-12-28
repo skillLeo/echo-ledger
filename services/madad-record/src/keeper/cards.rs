@@ -237,12 +237,16 @@ impl<'a> Step<'a> {
 }
 
 /// Whether a card shows what the fact of its line says now. What a number without a unit is, money or a part, is for the checks
-/// to say; "a month" beside it is a fact of its own.
+/// to say; "a month" beside it is a fact of its own. And of "the 28th" the check has worked out the month and the year: that is the same day.
 fn is_worth_of(now: &Worth, fact: &Fact, line: &Line) -> bool {
+    let is_day = || {
+        let said = Worth { kind: fact.kind.clone(), value: fact.value.clone(), unit: fact.unit.clone(), per: None, names: None };
+        fact.kind == "date" && facts::same_worth(now, &said)
+    };
     let is_value = if fact.kind == "number" && now.kind != "number" {
         now.value == fact.value
     } else {
-        now.kind == fact.kind && facts::same(&Fact { value: now.value.clone(), unit: now.unit.clone(), ..fact.clone() }, fact)
+        now.kind == fact.kind && (is_day() || facts::same(&Fact { value: now.value.clone(), unit: now.unit.clone(), ..fact.clone() }, fact))
     };
     let is_said_so = |per: &String| fact.per.as_ref() == Some(per) || line.facts.iter().any(|fact| fact.kind == "per" && fact.state == State::Clear && fact.value.as_ref().and_then(Value::as_str) == Some(per));
     is_value && now.per.as_ref().is_none_or(is_said_so)
