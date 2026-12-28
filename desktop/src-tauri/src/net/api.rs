@@ -2870,9 +2870,6 @@ pub fn call_ear_body(sides: &[(&str, EarSide)], file_id: Option<&str>) -> serde_
             body["sides"][*name]["chosen"] = json!(true);
         }
         // Only when there is one: a server from before it refuses a name it does not know.
-        if let Some(speaks) = &side.speaks {
-            body["sides"][*name]["speaks"] = json!(speaks);
-        }
     }
     if let Some(id) = file_id {
         body["file_id"] = json!(id);

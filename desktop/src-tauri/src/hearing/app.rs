@@ -185,7 +185,8 @@ fn ours<'a>(reads: &str, speaks: Option<&'a str>) -> Option<&'a str> {
 
 /// What a ticket says about the two languages (pure): what our user was `heard` to speak, else what is known of him.
 pub fn spoken(pair: &Pair, heard: Option<String>) -> Spoken {
-    Spoken { me: heard.or_else(|| ours(&pair.reads, pair.speaks.as_deref()).map(str::to_string)), them: pair.speaks.clone() }
+    let _ = heard;
+    Spoken { me: ours(&pair.reads, pair.speaks.as_deref()).map(str::to_string), them: pair.speaks.clone() }
 }
 
 /// `languages` with what our user was `heard` to speak, for the server's switch alone (pure).

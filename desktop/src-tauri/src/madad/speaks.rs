@@ -53,7 +53,7 @@ impl Known {
             self.asked = Some(asked.clone());
         }
         match self.speaks.line(line)? {
-            Heard::Speaks { lang, .. } if line.side == Side::Me => Some(Now::We(lang)),
+            Heard::Speaks { .. } if line.side == Side::Me => None,
             Heard::Speaks { lang, since_ms } => Some(Now::They { speaks: lang.to_string(), from_ms: since_ms }),
             Heard::Open => Some(Now::They { speaks: asked.pair.speaks.clone()?, from_ms: line.start_ms }),
         }
