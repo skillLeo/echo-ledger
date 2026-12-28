@@ -857,7 +857,7 @@ private fun ShellBody(
                                     onOpenSettings = { page -> route = V2Route.SettingsPage(page) },
                                     // Only for the person's own recordings: a teammate's is theirs to send.
                                     onSummary = { route = V2Route.AfterCall(AfterTarget.Call(item.id), from = r) }
-                                        .takeIf { flags.isOn(UiFlags.CALL_PAGE) && r.item == null && item.clientId != null }
+                                        .takeIf { flags.isOn(UiFlags.CALL_PAGE) && r.item == null && item.client != null }
                                 )
                             }
                         }

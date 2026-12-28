@@ -71,7 +71,7 @@ internal class FakeAfter(
 
     fun count(name: String): Int = pressed.count { it.first == name }
 
-    override suspend fun call(session: String) = read { call }
+    override suspend fun call(session: String): CallPage = read { call }
 
     override suspend fun want(session: String, voice: String?): CallPage {
         press("want", JsonObject(mapOf("voice" to JsonPrimitive(voice))))
@@ -89,7 +89,7 @@ internal class FakeAfter(
         return send
     }
 
-    override suspend fun toSend(page: String) = read { send }
+    override suspend fun toSend(page: String): SendPage = read { send }
 
     override suspend fun send(page: String, order: JsonObject): Sent {
         press("send", order)
@@ -101,7 +101,7 @@ internal class FakeAfter(
         return send
     }
 
-    override suspend fun answer(page: String) = read { answer }
+    override suspend fun answer(page: String): AnswerPage = read { answer }
 
     override suspend fun look(page: String, reply: JsonObject): Fair {
         press("look", reply)

@@ -106,7 +106,7 @@ class AfterShotsTest : ScreenTest() {
     private fun now(sample: String, looks: List<Look> = all) =
         take(sample, looks, until = { words(sample, it).say("now") }) { Call(sample, it) }
 
-    private fun check(name: String, sample: String, looks: List<Look> = all) = take(
+    private fun checked(name: String, sample: String, looks: List<Look> = all) = take(
         name,
         looks,
         taps = { listOf(words(sample, it).say("check_and_send")) },
@@ -143,15 +143,15 @@ class AfterShotsTest : ScreenTest() {
 
     @Test
     @Config(qualifiers = "w360dp-h1700dp-xhdpi")
-    fun check() = check("check", "ready", all + large)
+    fun check() = checked("check", "ready", all + large)
 
     @Test
     @Config(qualifiers = "w360dp-h1700dp-xhdpi")
-    fun question() = check("check-question", "question")
+    fun question() = checked("check-question", "question")
 
     @Test
     @Config(qualifiers = "w360dp-h1700dp-xhdpi")
-    fun checkOneSide() = check("check-one-side", "one-side")
+    fun checkOneSide() = checked("check-one-side", "one-side")
 
     private fun sending(name: String, sample: String) = take(name, until = { AfterSample.send(sample, it).title }) { language ->
         val server = FakeAfter(send = AfterSample.send(sample, language))
