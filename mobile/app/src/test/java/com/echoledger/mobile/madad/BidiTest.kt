@@ -53,6 +53,8 @@ class BidiTest {
         assertEquals("<James · First payment، 50%> اب <2,250> ریال، منگل <5> جنوری", marks(two))
         val twice = marks(drawnRow(two, rtl = true).text)
         assertEquals("a second time adds no part", marks(two).count { it == '<' }, twice.count { it == '<' })
+        val mixed = "<Sends the price>، منگل <5> جنوری <2027>"
+        assertEquals("a day in Urdu behind English", mixed, marks(own("Sends the price، منگل 5 جنوری 2027")))
         assertEquals("nothing ends it", "<Ahmed>", marks("\u2068Ahmed"))
         assertEquals("<3,200> ریال", marks("\u2067\u20663,200\u2069 ریال\u2069"))
         assertEquals("two numbers stay two", "<2><3>", marks("\u20682\u2069\u20683\u2069"))

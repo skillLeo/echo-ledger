@@ -106,12 +106,12 @@ private fun endOfPart(text: String, start: Int): Int {
     return text.length
 }
 
-/** By its first letter, where its mark does not say it. A part with numbers alone goes from left to right. */
-private fun isFromRight(text: String, start: Int, inside: IntRange): Boolean = when (text[start]) {
-    ISOLATE_LTR -> false
-    ISOLATE_RTL -> true
-    else -> inside.map { Character.getDirectionality(text[it]) }.firstOrNull { it in LETTERS } in LETTERS_FROM_RIGHT
-}
+/**
+ * One letter from the right is enough: "Sends the price, Tuesday 5 January 2027" with its day in Urdu, held together from
+ * left to right, came out as "Tuesday 2027 January 5". A part with numbers alone goes from left to right.
+ */
+private fun isFromRight(text: String, start: Int, inside: IntRange): Boolean =
+    text[start] == ISOLATE_RTL || inside.any { Character.getDirectionality(text[it]) in LETTERS_FROM_RIGHT }
 
 /** What a person said or wrote, in its own direction: as it came, but for parts that Android would put in a wrong order. */
 internal fun saidRow(text: String): String =

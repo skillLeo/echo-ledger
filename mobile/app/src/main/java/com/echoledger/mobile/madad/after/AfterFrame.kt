@@ -87,7 +87,7 @@ internal fun AfterFrame(
         ) {
             EchoIconButton(EchoIcons.Back, EchoV2.strings.back, onBack)
             Column(Modifier.weight(1f)) {
-                if (head.name.isNotBlank()) Line(head.name, EchoV2.type.bodyStrong, maxLines = HEAD_LINES)
+                if (head.name.isNotBlank()) Line(own(head.name), EchoV2.type.bodyStrong, maxLines = HEAD_LINES)
                 if (head.under.isNotBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
