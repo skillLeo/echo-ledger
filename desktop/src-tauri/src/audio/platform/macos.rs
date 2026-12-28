@@ -422,13 +422,17 @@ struct Input {
 fn another_microphone(inputs: &[Input], parts: &[String]) -> Option<String> {
     let rank = |input: &Input| {
         let part = parts.iter().position(|part| *part == input.id);
-        match input.transport.unwrap_or(kAudioDeviceTransportTypeUnknown) {
-            kind if is_put_together(kind) || kind == kAudioDeviceTransportTypeVirtual => None,
-            _ if part.is_some() => Some((0, part)),
-            kAudioDeviceTransportTypeContinuityCaptureWired | kAudioDeviceTransportTypeContinuityCaptureWireless => None,
-            _ if input.is_default => Some((1, None)),
-            kAudioDeviceTransportTypeBuiltIn => Some((2, None)),
-            _ => Some((3, None)),
+        let is = |kinds: &[u32]| input.transport.is_some_and(|kind| kinds.contains(&kind));
+        if input.transport.is_some_and(is_put_together) || is(&[kAudioDeviceTransportTypeVirtual]) {
+            None
+        } else if part.is_some() {
+            Some((0, part))
+        } else if is(&[kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless]) {
+            None
+        } else if input.is_default {
+            Some((1, None))
+        } else {
+            Some((if is(&[kAudioDeviceTransportTypeBuiltIn]) { 2 } else { 3 }, None))
         }
     };
     inputs.iter().filter_map(|input| Some((rank(input)?, input))).min_by_key(|(rank, _)| *rank).map(|(_, input)| input.id.clone())
@@ -1122,7 +1126,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty
     // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
     let starts = wanted();
     let status = if starts { unsafe { AudioDeviceStart(aggregate, proc_id) } } else { 0 };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, recording: Some(recording), packets, counts, device_rate, opened_at, _hears_us: hears_us, taken_apart };
+    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, recording: Some(recording), packets, counts, device_rate, opened_at, taken_apart, _hears_us: hears_us };
     if status != 0 || !starts {
         close_stream(stream);
         return Err(if starts { CaptureError::Permission(format!("start capture (OSStatus {status})")) } else { nobody() });
