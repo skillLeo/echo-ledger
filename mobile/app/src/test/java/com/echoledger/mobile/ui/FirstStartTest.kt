@@ -189,6 +189,5 @@ class FirstStartTest : ScreenTest() {
         pumpUntil("signed in") { runBlocking { app.graph.settings.current().paired } }
     }
 
-    private fun field(label: String) =
-        compose.onAllNodes((hasText(label) or hasContentDescription(label)) and hasSetTextAction()).onFirst()
+    private fun field(label: String) = compose.onAllNodes((hasText(label) or hasContentDescription(label)) and hasSetTextAction()).onFirst()
 }
