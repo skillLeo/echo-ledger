@@ -40,6 +40,9 @@ internal data class Sheet(val fact: Fact, val step: Step = Step.Proof, val troub
 /** Our user's answer to a fact. */
 internal typealias Answer = (Fact, Verdict, String?) -> Unit
 
+/** Which of two readings is right, or that neither is. */
+internal typealias Heard = (TwoWays, Verdict) -> Unit
+
 /** One fact with everything it rests on, and the three answers. */
 @Composable
 internal fun FactSheet(sheet: Sheet, name: String, busy: Boolean, around: PeopleAround, answer: Answer?, onSheet: (Sheet?) -> Unit) =
@@ -137,7 +140,7 @@ internal fun ProofWords(proof: Proof, short: Boolean = false) {
 
 /** The way to the second where it was said, or why there is none. A paper and our user's own words have no sound. */
 @Composable
-private fun Hear(proof: Proof, around: PeopleAround, onHear: (String, Long) -> Unit) {
+internal fun Hear(proof: Proof, around: PeopleAround, onHear: (String, Long) -> Unit) {
     if (proof.kind != "call" && proof.kind != "voice_note") return
     val recording = proof.recordingId ?: return
     val at = proof.startMs ?: return

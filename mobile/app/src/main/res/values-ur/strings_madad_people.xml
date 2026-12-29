@@ -37,6 +37,13 @@
     <string name="md_pe_waits">آپ کی ہاں کا انتظار</string>
     <string name="md_pe_nothing_open">کچھ باقی نہیں</string>
 
+    <!-- What two engines heard differently -->
+    <string name="md_pe_two_prices">دو قیمتیں۔ کون سی درست ہے؟</string>
+    <string name="md_pe_two_dates">دو تاریخیں۔ کون سی درست ہے؟</string>
+    <string name="md_pe_two_answers">دو جواب۔ کون سا درست ہے؟</string>
+    <string name="md_pe_not_heard">یہ لفظ صاف سنائی نہیں دیا</string>
+    <string name="md_pe_neither">دونوں نہیں</string>
+
     <!-- No answer -->
     <string name="md_pe_failed">یہ صفحہ نہیں کھل سکا</string>
     <string name="md_pe_failed_about">کچھ ضائع نہیں ہوا۔ تھوڑی دیر میں دوبارہ کوشش کریں۔</string>

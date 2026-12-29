@@ -32,7 +32,7 @@ final readonly class TwoWays
     }
 
     /**
-     * The columns of client_facts: those of the first reading, and the second one beside it.
+     * What is saved: the columns of the first reading, and the second one beside it.
      *
      * @param  Closure(Found): array<string, mixed>  $source  the columns only the caller knows
      * @return array<string, mixed>

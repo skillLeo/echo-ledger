@@ -1,13 +1,14 @@
 // The server's answers about people and projects (docs/MADAD_API.md: MM-04b the list and a page, MM-05 the place, MM-15a the
 // rules), turned into what the pages show. It adds nothing: what cannot be read or has no proof is left out, what is not sure
 // is never called agreed, and no name, value or quote goes anywhere but onto the page.
-import { valueText } from "../../madad/cards";
+import { dayText, valueText } from "../../madad/cards";
 import type { Choices, WhereAnswer } from "../../madad/pages/beforeAnswer";
 import { calledName, COMMA, entriesIn, isUnchecked, type Entry, type OpenEntry } from "../../madad/pages/entries";
 import type { CardValue, Names, Proof as Given } from "../../madad/store/events";
+import { word } from "../../madad/words";
 import { recordingSourceLabel } from "../../lib/format";
 import type {
-  CallRow, DocumentRow, FactToCheck, Form, Look, LooseCall, PeopleList, Person, PersonLabel, PersonRow, Proof, Rule, RuleKind, RuleMeaning, RuleOp, Said, SourceRow, Spoken, Teaching, Topic, TopicState, Where,
+  CallRow, DocumentRow, FactToCheck, Form, Look, LooseCall, PeopleList, Person, PersonLabel, PersonRow, Proof, Rule, RuleKind, RuleMeaning, RuleOp, Said, SourceRow, Spoken, Teaching, Topic, TopicState, TwoWays, Where,
 } from "./data";
 import { ALL_LINES, type Words } from "./words";
 
@@ -28,7 +29,7 @@ export interface ListAnswer {
 export interface TopicRow {
   state: TopicState;
   id: string;
-  topic?: { names: Names };
+  topic?: { id?: string; names: Names };
   by?: Side;
   value?: CardValue;
   tax?: Entry["tax"];
@@ -39,6 +40,14 @@ export interface TopicRow {
   outcome?: "kept" | "broken";
   open?: Point[];
 }
+/** What two engines heard differently: both readings, the one that the transcript shows first. */
+export interface TwoWaysRow {
+  id: string;
+  topic?: TopicRow["topic"] | null;
+  asks?: string;
+  readings: { quote: string; value?: CardValue; tax?: Entry["tax"]; due?: string }[];
+  proof?: Given[];
+}
 export interface PageAnswer {
   project: { id: string; name: string; kind: PersonLabel | null };
   next_call_at: string | null;
@@ -46,6 +55,7 @@ export interface PageAnswer {
   read: { done: number; of: number };
   counts: { calls: number; voice_notes: number; documents: number; agreed: number; open: number };
   topics: TopicRow[];
+  two_ways?: TwoWaysRow[];
   calls: CallAnswer[];
   documents: { id: string; name: string; pages: number | null; status: "ready" | "extracting" | "failed"; added_at: string | null; facts: number }[];
 }
@@ -115,6 +125,26 @@ export function topicOf(row: TopicRow, words: Words, name: string): Topic | null
   };
 }
 
+/** The question with both readings. The values stand above the words only where both have one and the two are not the same. */
+export function twoWaysOf(row: TwoWaysRow, words: Words, name: string, rows: ReadonlyMap<string | undefined, string>): TwoWays | null {
+  const { lang } = words;
+  const { valueOf } = entriesIn(lang, name);
+  const proofs = (row.proof ?? []).flatMap((one) => proofOf(one) ?? []);
+  if (row.readings.length !== 2 || !row.readings.every((one) => one.quote) || proofs.length === 0) return null;
+  const topic = row.topic ?? { names: A_YES };
+  const values = row.readings.map(({ due, value, tax }) => {
+    const day = due && dayText(due, lang);
+    return day ? word("before.due", lang, { day }) : valueOf({ id: row.id, topic, value, tax, proof: [] });
+  });
+  const differ = values.every(Boolean) && values[0] !== values[1];
+  const spoken = row.proof?.[0];
+  const reading = (n: 0 | 1) => ({ value: differ ? values[n]! : null, quote: { text: quoted(row.readings[n].quote), lang: spoken && "quote_lang" in spoken ? spoken.quote_lang : "" } });
+  return {
+    id: row.id, name: topic.names[lang], at: (row.topic && rows.get(row.topic.id)) ?? null, asks: row.asks === "prices" || row.asks === "dates" ? row.asks : "answers",
+    first: reading(0), second: reading(1), yes: row.proof?.[1] ? quoteOf(row.proof[1]) : null, proofs,
+  };
+}
+
 function callOf(call: CallAnswer, words: Words): LooseCall {
   const app = call.source_app;
   return {
@@ -166,6 +196,10 @@ const READ = { ready: "read", extracting: "reading", failed: "unread" } as const
 export function personFrom(answer: PageAnswer, where: PlaceAnswer | null, rules: RuleAnswer[] | null, words: Words, speak: SpeakAnswer | null = null): Person {
   const { project, counts } = answer;
   const name = calledName(project);
+  const topics = answer.topics.flatMap((row) => topicOf(row, words, name) ?? []);
+  const shown = new Set(topics.map(({ id }) => id));
+  const rows = new Map(answer.topics.filter((row) => row.topic?.id && shown.has(row.id)).map((row) => [row.topic!.id, row.id]));
+  const twoWays = (answer.two_ways ?? []).flatMap((row) => twoWaysOf(row, words, name, rows) ?? []);
   return {
     row: {
       id: project.id, name: project.name, label: project.kind, calls: counts.calls, voiceNotes: counts.voice_notes, documents: counts.documents, next: answer.next_call_at, last: answer.last_call_at,
@@ -177,7 +211,8 @@ export function personFrom(answer: PageAnswer, where: PlaceAnswer | null, rules:
       where_guess: where.where_ask ? placeOf(where.where_guess, words) : undefined,
     }),
     ...(speak && { forms: speak.people.map((one): Spoken => ({ name: one.name, form: formOf(one.spoken_to_as) })) }),
-    topics: answer.topics.flatMap((row) => topicOf(row, words, name) ?? []),
+    topics,
+    ...(twoWays.length > 0 && { twoWays }),
     calls: answer.calls.map((call): CallRow => ({ ...callOf(call, words), facts: call.facts ?? 0 })),
     documents: answer.documents.map((d): DocumentRow => ({ id: d.id, name: d.name, pages: d.pages, rows: null, addedAt: d.added_at, usedIn: 0, facts: d.facts, state: READ[d.status] ?? "read" })),
     rules: rules?.map((rule) => ruleOf(rule, words)) ?? null,

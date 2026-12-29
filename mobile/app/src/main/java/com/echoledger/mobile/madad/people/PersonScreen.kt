@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
@@ -85,6 +87,7 @@ internal fun PersonScreen(
                     if (onTeach != null && !page.isEmpty) {
                         item("teach") { EchoButton(words.of(R.string.md_pe_teach), onTeach, kind = EchoButtonKind.Secondary) }
                     }
+                    items(page.twoWays, key = { "two ${it.id}" }) { TwoWaysCard(it, desk.busy, around, actions.heard) }
                     facts(page, words.short(name), desk.busy, actions)
                     if (page.isEmpty) {
                         item("empty") {
@@ -182,6 +185,44 @@ internal fun WaitingFact(fact: Fact, name: String, busy: Boolean, actions: FactA
         ) { FactBody(fact, name) }
         actions.answer?.let { answer ->
             Answers(fact, busy, onRight = { answer(fact, Verdict.Right, null) }, onStep = { actions.open(fact, it) })
+        }
+    }
+}
+
+/** Two engines heard it differently: the question, both readings with their words, and "Neither". One tap answers it. */
+@Composable
+internal fun TwoWaysCard(two: TwoWays, busy: Boolean, around: PeopleAround, heard: Heard?) {
+    val words = LocalPeopleWords.current
+    val type = EchoV2.type
+    val c = EchoV2.colors
+    CardBox(onOpen = null, strong = true) {
+        Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
+            two.topic?.names?.of(words.language)?.let { Line(it, type.meta, color = c.textSecondary) }
+            Line(words.asks(two), type.bodyStrong)
+        }
+        Marked(Icons.AutoMirrored.Outlined.HelpOutline, words.of(R.string.md_pe_not_heard), c.warning)
+        val values = words.values(two)
+        val said = two.proof.first()
+        two.readings.forEachIndexed { at, reading ->
+            val which = if (at == 0) Verdict.First else Verdict.Second
+            CardBox(
+                onOpen = heard?.takeIf { !busy }?.let { { it(two, which) } },
+                Modifier.heightIn(min = EchoTokens.Layout.controlTouchMin),
+                openLabel = words.of(R.string.md_pe_right)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
+                    values[at]?.let { Line(it, type.bodyStrong) }
+                    val language = said.quoteLang?.ifBlank { null } ?: shownLanguage(reading.quote)
+                    Line("“${reading.quote}”", type.body, Modifier.fillMaxWidth(), saidIn = language)
+                }
+            }
+        }
+        // The yes to it: it is the deal as soon as our user says which one is right.
+        two.proof.getOrNull(1)?.let { ProofWords(it) }
+        words.proof(said)?.let { Line(it, type.meta, color = c.textSecondary) }
+        Buttons {
+            heard?.let { EchoButton(words.of(R.string.md_pe_neither), { it(two, Verdict.Neither) }, kind = EchoButtonKind.Quiet, enabled = !busy) }
+            Hear(said, around, around.onHear)
         }
     }
 }

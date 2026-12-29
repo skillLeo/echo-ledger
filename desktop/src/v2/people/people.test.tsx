@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { People, type PeopleProps } from "./People";
-import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer } from "./data";
+import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer, type TwoWays } from "./data";
 import { WriteRule } from "./dialogs";
 import { SAMPLE_NOW, sampleSource, type SampleOptions } from "./sample";
 import { inOrder, proofsWords } from "./parts";
@@ -255,6 +255,25 @@ describe("one person", () => {
     expect(field.value).toBe("Not below 4,000 SAR.");
     fireEvent.change(field, { target: { value: "Not below 4,100 SAR." } });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([["en", "Two dates. Which one is right?", "Neither"], ["ar", "تاريخان. أيهما الصحيح؟", "لا هذا ولا ذاك"], ["ur", "دو تاریخیں۔ کون سی درست ہے؟", "دونوں نہیں"]] as const)("asks in %s which of two readings is right, and one press answers", async (lang, asks, neither) => {
+    for (const [say, button] of [["first", /21 December/], ["second", /25 December/], ["neither", neither]] as const) {
+      const source = sampleSource(lang);
+      const read = source.person;
+      const [topic] = (await read("james")).topics;
+      const reading = (day: number) => ({ value: null, quote: { text: `“I will send it by ${day} December.”`, lang: "en" } });
+      let twoWays: TwoWays[] = [{ id: "w1", name: topic.name, at: topic.id, asks: "dates", first: reading(21), second: reading(25), yes: null, proofs: topic.proofs }];
+      source.person = async (id) => ({ ...(await read(id)), twoWays });
+      const verdict = vi.spyOn(source, "verdict").mockImplementation(async () => { twoWays = []; });
+      open({ start: james, lang, source });
+      const row = (await screen.findByText(asks)).closest("li")!;
+      expect(plain(row.previousElementSibling!.textContent)).toContain(plain(topic.value));
+      fireEvent.click(within(row).getByRole("button", { name: button }));
+      await waitFor(() => expect(screen.queryByText(asks)).toBeNull());
+      expect(verdict.mock.calls).toEqual([["james", "w1", { say }]]);
+      cleanup();
+    }
   });
 
   it("corrects a fact, or takes it off the list, from its own menu", async () => {

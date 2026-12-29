@@ -341,6 +341,7 @@ const LINES = {
   twoPrices: ["Two prices. Which one is right?", "سعران. أيهما الصحيح؟", "دو قیمتیں۔ کون سی درست ہے؟"],
   twoDates: ["Two dates. Which one is right?", "تاريخان. أيهما الصحيح؟", "دو تاریخیں۔ کون سی درست ہے؟"],
   twoAnswers: ["Two answers. Which one is right?", "إجابتان. أيهما الصحيحة؟", "دو جواب۔ کون سا درست ہے؟"],
+  neither: ["Neither", "لا هذا ولا ذاك", "دونوں نہیں"],
   right: ["Right", "صحيح", "درست"],
   rightOf: ["Right: {what}", "صحيح: {what}", "درست: {what}"],
   notImportant: ["Not important", "غير مهم", "ضروری نہیں"],

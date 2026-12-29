@@ -49,6 +49,21 @@ describe("what the server says", () => {
     expect(topicOf(price({ proof: [told] }), words, "James")?.quote?.text).toBe("“James said yes on the stairs”");
   });
 
+  it("puts what two engines heard differently at its thing, with both readings, and among nothing that is known", () => {
+    const thing = { id: "website", names: names("Website price") };
+    const two = { id: "w1", topic: thing, asks: "prices", readings: [{ quote: "It is 5,000.", value: sar(5000), tax: "plus" as const }, { quote: "It is 9,000.", value: sar(9000) }], proof: [call("It is 5,000."), call("Okay, agreed.", 875_000)] };
+    const person = personFrom(page({ topics: [price({ topic: thing })], two_ways: [two, { ...two, id: "w2", topic: null, asks: "news" }, { ...two, id: "w3", readings: [two.readings[0]] }, { ...two, id: "w4", proof: [] }] }), null, null, words);
+    expect(person.topics).toEqual(personFrom(page({ topics: [price({ topic: thing })] }), null, null, words).topics);
+    expect(person.twoWays).toMatchObject([
+      { id: "w1", at: "t1", name: "Website price", asks: "prices", first: { value: "5,000 SAR plus VAT", quote: { text: "“It is 5,000.”", lang: "en" } }, second: { value: "9,000 SAR" }, yes: { text: "“Okay, agreed.”" } },
+      { id: "w2", at: null, asks: "answers" },
+    ]);
+    // The same value twice, or none in one of them: only the words tell them apart.
+    const said = (first: object, second: object) => { const [one] = personFrom(page({ two_ways: [{ ...two, readings: [{ quote: "a", ...first }, { quote: "b", ...second }] }] }), null, null, words).twoWays!; return [one.first.value, one.second.value]; };
+    expect([said({ value: sar(5) }, { value: sar(5) }), said({ value: sar(5) }, {}), said({ due: "2026-12-21" }, { due: "2026-12-25" })]).toEqual([[null, null], [null, null], ["by Monday 21 December", "by Friday 25 December"]]);
+    expect(personFrom(page(), null, null, words)).not.toHaveProperty("twoWays");
+  });
+
   it("keeps the old value beside the new one, and what of it is still open", () => {
     const topic = topicOf(price({ state: "changed", before: { value: sar(4800), at: "2026-11-20T09:00:00Z" }, open: [{ ...waits, topic: { names: names("Website price") } }] }), words, "James")!;
     expect([topic.value, topic.before]).toEqual(["5,000 SAR", { value: "4,800 SAR", at: "2026-11-20T09:00:00Z" }]);

@@ -245,17 +245,12 @@ final readonly class PeopleView
     {
         $labels = array_map(fn (array $one): ?string => isset($one['due']) ? $this->words->w('before.due', ['day' => (string) ValueWords::day($one['due'], $this->words->lang)]) : $this->value($one), $row['readings']);
         $labels = in_array(null, $labels, true) || $labels[0] === $labels[1] ? [null, null] : $labels;
-        $are = static fn (string ...$kinds): bool => array_all($row['readings'], static fn (array $one): bool => in_array($one['value']['kind'] ?? null, $kinds, true));
         $lang = $row['proof'][0]['quote_lang'] ?? null;
         $choice = static fn (int $n): array => ['label' => $labels[$n], 'words' => self::said('“'.$row['readings'][$n]['quote'].'”', $lang)];
 
         return [
             'id' => $row['id'], 'at' => $topics[$row['topic']['id'] ?? ''] ?? null, 'topic' => self::said($this->topic($row)),
-            'asks' => $this->words->w(match (true) {
-                in_array($row['kind'], ['price', 'payment'], true) && $are('amount', 'number') => 'before.twoPrices',
-                $are('date', 'day', 'weekday', 'month') => 'before.twoDates',
-                default => 'before.twoAnswers',
-            }),
+            'asks' => $this->words->w(['prices' => 'twoPrices', 'dates' => 'twoDates'][$row['asks']] ?? 'twoAnswers'),
             'choices' => ['first' => $choice(0), 'second' => $choice(1)],
             'yes' => isset($row['proof'][1]) ? $this->quote($row['proof'][1]) : null,
             'proof' => $row['proof'] === [] ? '' : $this->proofs($row['proof']), 'opens' => self::opens($row['proof']),

@@ -204,8 +204,9 @@ final readonly class Known
     }
 
     /**
-     * What two engines heard differently, for the page of the file alone: what it is about, who said it and when, and both readings,
-     * the one that the transcript shows first. It is no fact, so it is never among the topics.
+     * What two engines heard differently, for the page of the file alone: what it is about, who said it and when, which question it is
+     * (prices, dates or answers), and both readings, the one that the transcript shows first. It is no fact, so it is never among the
+     * topics.
      *
      * @param  FactRow  $fact  of ProjectFacts::heardTwoWays
      * @return array<string, mixed>
@@ -216,7 +217,14 @@ final readonly class Known
             'quote' => $one['quote'], 'value' => isset($one['value']['kind']) ? self::value($one['value']) : null, 'tax' => $one['value']['tax'] ?? null, 'due' => $one['value']['due'] ?? null,
         ], static fn (mixed $part): bool => $part !== null);
 
-        return [...Arr::only($this->fact($fact), ['id', 'topic', 'by', 'at', 'proof']), 'kind' => $fact['kind'], 'readings' => [$reading($fact), $reading($fact['second'] ?? ['quote' => ''])]];
+        $are = static fn (string ...$kinds): bool => array_all([$fact, $fact['second'] ?? []], static fn (array $one): bool => in_array($one['value']['kind'] ?? null, $kinds, true));
+        $asks = match (true) {
+            in_array($fact['kind'], ['price', 'payment'], true) && $are('amount', 'number') => 'prices',
+            $are('date', 'day', 'weekday', 'month') => 'dates',
+            default => 'answers',
+        };
+
+        return [...Arr::only($this->fact($fact), ['id', 'topic', 'by', 'at', 'proof']), 'kind' => $fact['kind'], 'asks' => $asks, 'readings' => [$reading($fact), $reading($fact['second'] ?? ['quote' => ''])]];
     }
 
     /**

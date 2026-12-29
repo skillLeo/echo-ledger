@@ -65,7 +65,7 @@ it('shows both readings at their thing, with the words, the question and the min
 })->with([
     'en' => ['en', 'Two dates. Which one is right?', 'by Monday 21 December', 'by Friday 25 December', 'Not heard clearly', 'Neither'],
     'ar' => ['ar', 'تاريخان. أيهما الصحيح؟', 'الموعد: الإثنين 21 ديسمبر', 'الموعد: الجمعة 25 ديسمبر', 'لم أسمع هذه الكلمة بوضوح', 'لا هذا ولا ذاك'],
-    'ur' => ['ur', 'دو تاریخیں۔ کون سی ٹھیک ہے؟', '21 دسمبر', '25 دسمبر', 'یہ لفظ صاف سنائی نہیں دیا', 'دونوں نہیں'],
+    'ur' => ['ur', 'دو تاریخیں۔ کون سی درست ہے؟', '21 دسمبر', '25 دسمبر', 'یہ لفظ صاف سنائی نہیں دیا', 'دونوں نہیں'],
 ]);
 
 it('takes one press, says what it did, and the row is gone', function (string $which, string $says, ?string $quote): void {
@@ -104,7 +104,7 @@ it('gives the apps both readings apart from what is known, and takes their answe
     [$one, $two] = TWO_WAYS_SAID['en'];
 
     expect($before)->not->toHaveKey('two_ways')->and(array_diff_key($answer, ['two_ways' => 0]))->toBe($before)->and($answer['two_ways'])->toHaveCount(1)
-        ->and($answer['two_ways'][0])->toMatchArray(['id' => $fact->id, 'kind' => 'promise', 'by' => 'them'])->topic->toMatchArray(['id' => 'logo-payment'])
+        ->and($answer['two_ways'][0])->toMatchArray(['id' => $fact->id, 'kind' => 'promise', 'by' => 'them', 'asks' => 'dates'])->topic->toMatchArray(['id' => 'logo-payment'])
         ->readings->toBe([['quote' => $one, 'value' => ['kind' => 'date', 'value' => ['day' => 21, 'month' => 12]], 'due' => '2026-12-21'], ['quote' => $two, 'value' => ['kind' => 'date', 'value' => ['day' => 25, 'month' => 12]], 'due' => '2026-12-25']])
         ->and($answer['two_ways'][0]['proof'][0])->toMatchArray(['kind' => 'call', 'start_ms' => 310_000]);
 

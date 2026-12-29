@@ -54,7 +54,8 @@ class PersonAnswer(
     @SerialName("last_call_at") val lastCallAt: String? = null,
     val read: ReadSoFar = ReadSoFar(),
     val counts: Counts = Counts(),
-    val topics: List<Fact> = emptyList()
+    val topics: List<Fact> = emptyList(),
+    @SerialName("two_ways") val twoWays: List<TwoWays> = emptyList()
 ) {
     @Serializable
     class Label(val id: String, val name: String, val kind: String? = null)
@@ -119,6 +120,27 @@ class Fact(
     }
 }
 
+/**
+ * What two engines heard differently: "by 21 August", "by 25 August". It is no fact, and stands apart from all that is known
+ * until our user says which of the [readings] is right.
+ */
+@Serializable
+class TwoWays(
+    val id: String,
+    val topic: Topic? = null,
+    /** Which question it is: prices, dates or answers. */
+    val asks: String? = null,
+    val readings: List<Reading> = emptyList(),
+    /** Where it was said, and then the yes to it, when there was one. */
+    val proof: List<Proof> = emptyList()
+) {
+    @Serializable
+    class Reading(val quote: String, val value: CallValue? = null, val tax: String? = null, val due: String? = null)
+
+    /** Two readings to choose from, and the place where they were said. */
+    val whole: Boolean get() = readings.size == 2 && readings.all { it.quote.isNotBlank() } && proof.isNotEmpty()
+}
+
 /** `/speak` of a file: how Arabic and Urdu speak of our user ([me]) and of each of its people. Null: not said. */
 @Serializable
 class SpeakAnswer(val me: String? = null, val people: List<Person> = emptyList()) {
@@ -131,14 +153,24 @@ class SpeakAnswer(val me: String? = null, val people: List<Person> = emptyList()
     }
 }
 
-/** What our user says about a fact. */
-enum class Verdict(val wire: String) { Right("right"), Fix("fix"), NotImportant("not_important") }
+/** What our user says about a fact; the last three about what two engines heard differently. */
+enum class Verdict(val wire: String) {
+    Right("right"),
+    Fix("fix"),
+    NotImportant("not_important"),
+    First("first"),
+    Second("second"),
+    Neither("neither")
+}
 
 /** One person's page in the order it is read: first what waits for a tap, then what counts, then what is still to come. */
 class PersonPage(answer: PersonAnswer) {
     private val points = answer.topics.flatMap { it.open }.filter { it.proved }
 
     val waits: List<Fact> = points.filter { it.what == Fact.YES_WAITS }
+
+    /** Heard in two ways: no fact, so in no other part. */
+    val twoWays: List<TwoWays> = answer.twoWays.filter { it.whole }
 
     val counts: List<Fact> = answer.topics.filter { it.state in Fact.DEALS && it.proved }
 
@@ -154,7 +186,8 @@ class PersonPage(answer: PersonAnswer) {
         row.state !in Fact.DEALS && row.proved && !(row.state == Fact.OPEN && row.open.any { it.proved })
     }
 
-    val isEmpty: Boolean get() = waits.isEmpty() && counts.isEmpty() && promises.isEmpty() && asked.isEmpty() && also.isEmpty()
+    val isEmpty: Boolean
+        get() = twoWays.isEmpty() && waits.isEmpty() && counts.isEmpty() && promises.isEmpty() && asked.isEmpty() && also.isEmpty()
 
     private companion object {
         const val LAST = "9999"
