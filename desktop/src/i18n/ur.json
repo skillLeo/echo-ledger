@@ -93,7 +93,7 @@
   ":workspace is on :plan. Its owner manages the plan.": ":workspace، :plan پر ہے۔ پلان اس کا مالک سنبھالتا ہے۔",
   ":workspace is on Your. Its owner manages the plan.": ":workspace کا پلان اس کا مالک سنبھالتا ہے۔",
   ":workspace's plan is managed by its owner.": ":workspace کا پلان اس کا مالک سنبھالتا ہے۔",
-  ":workspace, :role": ":workspace، :role",
+  ":workspace, :role": "‏:workspace، :role",
   "A device": "ایک ڈیوائس",
   "A link": "ایک لنک",
   "A new device signed in to your account.": "آپ کے اکاؤنٹ میں کسی نئی ڈیوائس نے سائن اِن کیا۔",

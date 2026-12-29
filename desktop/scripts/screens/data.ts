@@ -393,6 +393,23 @@ export const ACCOUNT = {
   workspaces: [{ id: 1, name: "Acme team", role: "owner", current: true }, { id: 2, name: "Personal", role: "owner" }],
 };
 
+/** An ordinary customer, alone in their own workspace, as the newest server says it: name, e-mail, password and two-step are changed in the app. */
+export const PLAIN_ACCOUNT = {
+  ...ACCOUNT, two_factor: false, google: false, super_admin: false,
+  workspace: { id: 1, name: "Personal", role: "owner" }, workspaces: [{ id: 1, name: "Personal", role: "owner", current: true }],
+  avatar_url: null, avatar_version: null, avatar_color: 1, has_password: true, pending_email: null, pending_email_expires_at: null, passkeys_available: false, spoken_to_as: null,
+};
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+/** What that account's Sign-in & security says (GET /api/account/security). */
+export const PLAIN_SECURITY = {
+  password: true, google: { linked: false, email: null }, passkeys: [], two_factor: { enabled: false, recovery_codes_left: 0 }, browsers: [],
+  devices: [
+    { id: "d1", name: "Work laptop", platform: "macos", app_version: "2.4.0", last_seen_at: daysAgo(0), paired_at: daysAgo(12), current: true, status: "active", signed_out_at: null, workspace: { id: 1, name: "Personal" } },
+    { id: "d2", name: "Office PC", platform: "windows", app_version: "2.4.0", last_seen_at: daysAgo(3), paired_at: daysAgo(30), current: false, status: "active", signed_out_at: null, workspace: { id: 1, name: "Personal" } },
+  ],
+  events: [{ id: 1, event: "device_signed_in", label: "Device signed in", summary: "Signed in on Work laptop (macOS) with a password", actor: "system", device: null, at: daysAgo(12) }],
+};
+
 /** The Northwind call's screens (meeting assets, v1.8 P4): the first two with the server's name and what was said. */
 export const SCREENS_R1: ScreenMoment[] = [
   makeScreen(1, 12_000, { id: "r1-s1", description: "Roadmap slide, Q1 priorities", ocr_text: "Q1 ROADMAP\n1. Billing page\n2. Team invites\n3. Mobile sign-in",

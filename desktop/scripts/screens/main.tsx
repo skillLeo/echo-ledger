@@ -16,7 +16,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
-import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
+import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, PLAIN_ACCOUNT, PLAIN_SECURITY, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
 import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
@@ -39,6 +39,7 @@ let sidebar: SidebarLayout | null = params.get("sidebar") ? {
   default: { order: SIDEBAR_ORDER, hidden: [], names: true, phone_tabs: ["library", "projects", "live", "ask"] },
 } : null;
 const screen = params.get("screen") ?? "library";
+const newServer = params.get("server") === "new";
 const grouped = params.get("grouped") === "1";
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 localStorage.setItem("echoledger-theme", theme);
@@ -522,8 +523,9 @@ const commands: Record<string, (args: Args) => unknown> = {
   // read (the initials stand in, UX-18).
   // `&keep=1`: the account says how long recordings are kept (STO-A), as the server's sample above; a shorter choice would
   // move 17 of the 42 recordings' audio (318 MB of the 774 MB storage_info says) to Trash.
+  // `&server=new`: the account as a server of 2.0.0-l and later says it to an ordinary customer (PLAIN_ACCOUNT, data.ts).
   account_get: () => ({
-    ...(params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : ACCOUNT),
+    ...(params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : newServer ? PLAIN_ACCOUNT : ACCOUNT),
     ...(retention ? { retention } : {}),
     ...(params.get("email") ? { email: params.get("email") } : {}),
     ...(params.get("photo") === "1" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1763700000?signature=fixture", avatar_version: 1763700000 }
@@ -543,6 +545,7 @@ const commands: Record<string, (args: Args) => unknown> = {
       retention = { ...retention, days, scope: change.scope ?? retention.scope, effective_days: days === 0 ? null : days ?? retention.default_days };
       return { ok: true, status: 200, data: retention, code: null, message: null, accepts: [], errorCodes: null, errors: null };
     }
+    if (action === "security" && newServer) return { ok: true, status: 200, data: PLAIN_SECURITY, code: null, message: null, accepts: [], errorCodes: null, errors: null };
     if (action !== "language") return null;
     accountLanguage = String((body as { language?: string } | null)?.language ?? "en");
     return { ok: true, status: 200, data: { ...ACCOUNT, language: accountLanguage }, code: null, message: null, accepts: [], errorCodes: null, errors: null };
@@ -922,21 +925,23 @@ if (storageScene) {
   // With the plans below Business (`&plandown=1`), the storage is the Business plan's as its entitlements say it: 30 GB
   // of its 100 GB, more than Pro's 20 (the move's "what changes" over Pro's storage first).
   const onBusiness = planDown && !unlimitedHere;
+  const onPro = newServer && !onBusiness && planParam !== "free";
   const used = onBusiness ? 30 : { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
   const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
   const addonsHere = params.get("addons") === "1";
   const day = (months: number) => { const d = new Date(); d.setMonth(d.getMonth() + months, 1); return d.toISOString(); };
   const running = { id: 1, name: "+1 GB", bytes: GiB, period: "month", starts_at: day(0), ends_at: day(1) };
   const upcoming = { id: 2, name: "+5 GB", bytes: 5 * GiB, period: "month", starts_at: day(1), ends_at: day(2) };
-  // The plan's 2 GB (Business's 100), and the running add-on's 1 GB on top.
-  const total = (onBusiness ? 100 : 2) + (addonsHere ? 1 : 0);
+  // The plan's 2 GB (Business's 100, Pro's 20 with `&server=new`), and the running add-on's 1 GB on top.
+  const total = (onBusiness ? 100 : onPro ? 20 : 2) + (addonsHere ? 1 : 0);
   const space = {
     used_bytes: Math.round(used * GiB), total_bytes: unlimitedHere ? null : total * GiB, free_bytes: unlimitedHere ? null : Math.max(0, Math.round((total - used) * GiB)),
     percent: unlimitedHere ? null : Math.round((used / total) * 100), level, hours_left: unlimitedHere ? null : Math.max(0, ((total - used) * 1024) / 14),
     bytes_per_hour: 14 * MiB,
     breakdown: { audio: Math.round(used * 0.78 * GiB), screens: Math.round(used * 0.12 * GiB), files: Math.round(used * 0.06 * GiB), trash: Math.round(used * 0.04 * GiB) },
     plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null }
-      : onBusiness ? { key: "business", name: "Business", storage_bytes: 100 * GiB } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
+      : onBusiness ? { key: "business", name: "Business", storage_bytes: 100 * GiB }
+        : onPro ? { key: "pro", name: "Pro", storage_bytes: 20 * GiB } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
     bonus_bytes: 0, addon_bytes: addonsHere ? GiB : 0, addons_allowed: addonsHere, addons: addonsHere ? [running] : [], full_device_days: Number(params.get("storagedays") ?? 7), levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
   };
   const held = storageScene === "full" ? { count: 2, bytes: 140 * MiB } : { count: 0, bytes: 0 };

@@ -186,7 +186,7 @@ async function shot(browser, name, screen, act, lookName, look, lang) {
   });
   try {
     const at = screen.replace(/^onboarding/, mac ? "onboarding-mac" : "onboarding-windows");
-    await page.goto(`${base}${PAGE}?screen=${at}&theme=${look.theme}&uiflags=${ON}&platform=${look.platform}${mac ? "&lights=1&computer=macos" : "&wintitle=1"}${lang === "ur" ? "&lang=ur&applang=ur" : ""}`);
+    await page.goto(`${base}${PAGE}?screen=${at}&theme=${look.theme}&uiflags=${ON}&platform=${look.platform}&server=new&keep=1&storage=normal${mac ? "&lights=1&computer=macos" : "&wintitle=1"}${lang === "ur" ? "&lang=ur&applang=ur" : ""}`);
     await page.waitForSelector("#root > *", { timeout: 60_000 });
     await page.waitForTimeout(900);
     if (act) await act(page, words(lang), look);
