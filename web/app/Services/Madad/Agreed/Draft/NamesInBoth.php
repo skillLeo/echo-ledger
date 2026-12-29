@@ -12,9 +12,9 @@ use RuntimeException;
 
 /**
  * Whether two languages of a line name somebody or something else. Whether two names in two alphabets are one says SameName,
- * and in doubt they are not. In Latin letters a name is told from its capital, in Arabic and Urdu from the list of names
- * (names.json) without those that are ordinary words too: "نور" is light, and "كامل" is full. A person of the page is known
- * whatever their name looks like. What has another name in each language (Egypt, WhatsApp) stands in two_languages.json.
+ * and in doubt they are not; a small word that only sounds like one is none (SmallWords). In Latin letters a name is told from
+ * its capital, in Arabic and Urdu from the list of names (names.json) without those that are ordinary words too: "نور" is light,
+ * and "كامل" is full. A person of the page is known whatever their name looks like. What has another name in each language (Egypt, WhatsApp) stands in two_languages.json.
  */
 final class NamesInBoth
 {
@@ -48,7 +48,9 @@ final class NamesInBoth
         foreach ($people as $person) {
             $of = static fn (string $text, string $lang): string => self::without($text, $lang, array_values($person), inAnyLetters: true);
             [$firstLeft, $secondLeft] = [$of($first, $firstLang), $of($second, $secondLang)];
-            if (($firstLeft === $first) !== ($secondLeft === $second)) {
+            $isNamed = [$firstLeft !== $first, $secondLeft !== $second];
+            // "Lina sends us the photos": who surely stands in both is not looked for in "لنا" as well.
+            if ($isNamed[0] !== $isNamed[1] || (! $isNamed[0] && (self::isInDoubt($first, $firstLang, $person) || self::isInDoubt($second, $secondLang, $person)))) {
                 return true;
             }
             [$first, $second] = [$firstLeft, $secondLeft];
@@ -81,18 +83,61 @@ final class NamesInBoth
     /** Whether a name of [$text] stands in [$other] in no way of writing it. */
     private static function isMissing(string $text, string $lang, string $other, string $otherLang): bool
     {
-        $there = self::words($other, $otherLang);
+        $there = Text::tokens($other, $otherLang);
 
-        return array_any(self::names($text, $lang, $other), static fn (string $name): bool => ! array_any($there, static fn (string $word): bool => self::isSame($name, $word)));
+        return array_any(self::names($text, $lang, $other), static fn (string $name): bool => ! array_any(array_keys($there), static fn (int $at): bool => self::isHere($name, $there, $at, $otherLang) === true));
     }
 
-    private static function isSame(string $name, string $word): bool
+    /**
+     * Whether the word at [$at] is [$name], in any letters and in every way that it can be a name. null: it is, or it is a small word.
+     *
+     * @param  list<Token>  $words
+     */
+    private static function isHere(string $name, array $words, int $at, string $lang, bool $asWritten = false, bool $hasRest = false): ?bool
     {
-        if (self::isLatin($name) !== self::isLatin($word)) {
-            return self::isLatin($name) ? SameName::is($name, $word) : SameName::is($word, $name);
-        }
+        $word = $words[$at];
+        $is = array_map(static function (string $form) use ($name, $words, $at, $lang, $hasRest): ?bool {
+            $isSameLetters = self::isLatin($name) === self::isLatin($form);
+            $sounds = match (true) {
+                $isSameLetters => Text::fold($name) === Text::fold($form),
+                self::isLatin($name) => SameName::is($name, $form),
+                default => SameName::is($form, $name),
+            };
 
-        return Text::fold($name) === Text::fold($word);
+            return $sounds && ! ($isSameLetters && self::isLatin($name)) ? SmallWords::isName($words, $at, $form, $lang, $isSameLetters, $hasRest) : $sounds;
+        }, $word->latin || $asWritten ? [$word->text] : self::forms($word));
+
+        return in_array(true, $is, true) ? true : (in_array(null, $is, true) ? null : false);
+    }
+
+    /**
+     * Whether a name of one or more words begins at [$at], in any letters. null: nobody can tell it from small words.
+     *
+     * @param  list<string>  $name
+     * @param  list<Token>  $words
+     */
+    private static function isAllHere(array $name, array $words, int $at, string $lang): ?bool
+    {
+        if ($name === [] || $at + count($name) > count($words)) {
+            return false;
+        }
+        $alone = array_map(static fn (string $one, int $n): ?bool => self::isHere($one, $words, $at + $n, $lang, $n > 0), $name, array_keys($name));
+        $sure = count(array_keys($alone, true, true));
+        $is = array_map(static fn (string $one, int $n): ?bool => self::isHere($one, $words, $at + $n, $lang, $n > 0, hasRest: $sure > ($alone[$n] === true ? 1 : 0)), $name, array_keys($name));
+
+        return in_array(false, $is, true) ? false : (in_array(null, $is, true) ? null : true);
+    }
+
+    /**
+     * Whether something stands there that is one of these names or a small word, and nobody can tell which.
+     *
+     * @param  array<string, string>  $names
+     */
+    private static function isInDoubt(string $text, string $lang, array $names): bool
+    {
+        $words = Text::tokens($text, $lang);
+
+        return array_any($names, static fn (string $name): bool => array_any(array_keys($words), static fn (int $at): bool => self::isAllHere(array_column(Text::tokens($name, $lang), 'text'), $words, $at, $lang) === null));
     }
 
     /** @return list<string> the words that are surely a name */
@@ -163,13 +208,7 @@ final class NamesInBoth
         return count($long) > 2 && array_all($long, static fn (Token $word): bool => preg_match('/^\p{Lu}/u', $word->text) === 1);
     }
 
-    /** @return list<string> every word as it can be a name: "لخالد" is also "خالد" */
-    private static function words(string $text, string $lang): array
-    {
-        return array_values(array_unique(array_merge([], ...array_map(static fn (Token $word): array => $word->latin ? [$word->text] : self::forms($word), Text::tokens($text, $lang)))));
-    }
-
-    /** @return list<string> */
+    /** @return list<string> the word as it can be a name: "لخالد" is also "خالد" */
     private static function forms(Token $word): array
     {
         $text = (string) preg_replace('/['.Text::MARKS.']/u', '', $word->text);
@@ -200,10 +239,10 @@ final class NamesInBoth
         $words = Text::tokens($text, $lang);
         foreach ($names as $name) {
             $of = array_column(Text::tokens($name, $lang), 'text');
-            $isOne = static fn (Token $word, int $n): bool => array_any($word->latin || $n > 0 ? [$word->text] : self::forms($word), static fn (string $form): bool => $inAnyLetters ? self::isSame($of[$n], $form) : Text::fold($form) === Text::fold($of[$n]));
+            $isAsWritten = static fn (Token $word, int $n): bool => array_any($word->latin || $n > 0 ? [$word->text] : self::forms($word), static fn (string $form): bool => Text::fold($form) === Text::fold($of[$n]));
             foreach (array_keys($words) as $at) {
                 $here = array_slice($words, $at, count($of));
-                $is = $of !== [] && count($here) === count($of) && array_all($here, $isOne);
+                $is = $inAnyLetters ? self::isAllHere($of, $words, $at, $lang) === true : $of !== [] && count($here) === count($of) && array_all($here, $isAsWritten);
                 if ($is) {
                     $end = end($here)->end;
 
