@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Anthropic\Client as Company;
 use Anthropic\Core\Exceptions\APITimeoutException;
 use App\Models\UsageLedgerEntry;
+use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\ClaudePageWriter;
@@ -36,6 +37,10 @@ beforeEach(function () {
     app()->instance(FactModel::class, new ReadCallJobModel);
     Queue::fake();
     $this->travelTo('2027-01-05 10:00:00');
+    // The page looks for its owner in each line: a name by chance could be any word.
+    User::creating(static function (User $user): void {
+        $user->name = 'Omar Aziz';
+    });
     $this->sent = [];
     // By its model: what the provider does with a question.
     $this->does = [
@@ -242,6 +247,23 @@ it('keeps both languages of a line that names the caller, however it is called t
 })->with([
     'the first name' => ['Noor Khan', 'I will send the photos to Noor.', 'Send them to Noor', 'إرسالها إلى نور'], 'the whole name in one' => ['Noor Khan', 'I will send the photos to Noor Khan.', 'Send them to Noor Khan', 'إرسالها إلى نور'],
     'not named' => ['Noor Khan', 'I will send the photos.', 'Send them', 'إرسالها'], 'a word that is a name too' => ['Will Smith', 'I will send the photos.', 'We will send them', 'سنرسلها'],
+]);
+
+it('takes no "to" for its owner Ella, and sees who stands there in her place', function (string $said, string $english, string $arabic, array $languages) {
+    $w = draftCall([['Me', $said], ['Client', 'Thank you.']], ['caller_name' => 'Karim Nasser', 'caller_source' => 'phone']);
+    $w['user']->update(['name' => 'Ella Miller']);
+    $this->does[ClaudePageWriter::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => [['id' => $ids[0], 'en' => ['label' => 'Photos', 'text' => $english], 'ar' => ['label' => 'الصور', 'text' => $arabic]]]]);
+    $this->does[ClaudeSecondReader::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => array_map(static fn (string $id): array => ['id' => $id, 'is' => 'same', 'both' => 'yes'], $ids), 'missing' => [], 'work' => null, 'talked' => []]);
+    draftWanted($w, ['en', 'ar']);
+    draftRun();
+
+    expect(array_map(static fn (array $line): array => array_keys($line['label']), draftSeen($w)['page']['lines']))->toBe([$languages]);
+})->with([
+    'she is not in the line' => ['I will send the photos to the shop.', 'Send them to the shop', 'إرسالها إلى المتجر', ['en', 'ar']],
+    'she is in both' => ['I will send the photos to Ella.', 'Send them to Ella', 'إرسالها إلى إيلا', ['en', 'ar']],
+    'somebody else in Arabic' => ['I will send the photos to Ella.', 'Send them to Ella', 'إرسالها إلى نور', ['en']],
+    'the shop in Arabic' => ['I will send the photos to Ella.', 'Send them to Ella', 'إرسالها إلى المتجر', ['en']],
+    'only in Arabic' => ['I will send the photos to the shop.', 'Send them to the shop', 'إرسالها إلى إيلا', ['en']],
 ]);
 
 it('lets no line out that the answer forgot, named twice, or gave in another form', function () {

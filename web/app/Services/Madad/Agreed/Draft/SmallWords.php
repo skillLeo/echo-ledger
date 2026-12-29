@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Agreed\Draft;
+
+use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
+use RuntimeException;
+
+/**
+ * Small words that sound like a name in other letters: "إلى" (to) like Ella, "کے" (of) like Kay, "the" like "طه". They are no
+ * name. A few are also how the name is written, "جو" is Joe and "who": there the place in the line decides, and when it
+ * does not, nobody can tell (small_words.json).
+ */
+final class SmallWords
+{
+    /** @var array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>}|null */
+    private static ?array $file = null;
+
+    /**
+     * Whether the word at [$at] of a line, which sounds like [$name] in other letters, is that name. null: nobody can tell.
+     *
+     * @param  list<Token>  $words  the line
+     * @param  string  $form  the word, or what is left of it without "and", "to" or "the" in front
+     */
+    public static function isName(string $name, array $words, int $at, string $form, string $lang): ?bool
+    {
+        $word = $words[$at];
+        $lang = $word->latin ? 'en' : ($lang === 'ur' ? 'ur' : 'ar');
+        foreach (self::file()['names_too'][$lang] as $too) {
+            if (in_array(mb_strtolower($name), $too['names'], true) && in_array(self::bare($form), $too['names'], true)) {
+                return self::byPlace($too, $words, $at, $form);
+            }
+        }
+        $small = self::file()['words'][$lang];
+
+        return ! isset($small[self::key($form, $lang)]) && ! isset($small[self::key($word->text, $lang)]);
+    }
+
+    /**
+     * @param  array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}  $too
+     * @param  list<Token>  $words
+     */
+    private static function byPlace(array $too, array $words, int $at, string $form): ?bool
+    {
+        $word = $words[$at];
+        if ($word->latin) {
+            // "Send it to May" and "We may send it"; at the beginning of a sentence each word has a capital.
+            $isFirst = $at === 0 || preg_match('/[.!?:;،۔؟؛\n]/u', $word->gap) === 1;
+
+            return preg_match('/^\p{Lu}/u', $word->text) === 1 ? ($isFirst ? null : true) : false;
+        }
+        $next = isset($words[$at + 1]) && trim($words[$at + 1]->gap) === '' ? self::bare($words[$at + 1]->text) : '';
+        if (isset($too['word_before'])) {
+            return str_starts_with($next, $too['word_before']) ? null : true;
+        }
+        $isAlone = self::bare($form) === self::bare($word->text);
+        $last = match (true) {
+            ! $isAlone => mb_substr(self::bare($word->text), 0, -mb_strlen(self::bare($form))),
+            $at > 0 && trim($word->gap) === '' => self::bare($words[$at - 1]->text),
+            default => '',
+        };
+        // "وإلى" is "إلى" with an "and".
+        $isThere = in_array($last, $too['behind'] ?? [], true) || in_array((string) preg_replace('/^و/u', '', $last), $too['behind'] ?? [], true) || in_array($next, $too['before'] ?? [], true);
+
+        return $isThere ? true : (($too['is_mostly_the_word'] ?? false) ? false : null);
+    }
+
+    private static function bare(string $word): string
+    {
+        return mb_strtolower((string) preg_replace('/['.Text::MARKS.']/u', '', $word));
+    }
+
+    /** One way to write a small word: "الى" is "إلى". But "على" is never "علي", and "آنا" (Anna) never "أنا". */
+    private static function key(string $word, string $lang): string
+    {
+        return strtr(self::bare($word), $lang === 'ur'
+            ? ['ي' => 'ی', 'ى' => 'ی', 'ك' => 'ک', 'ه' => 'ہ', 'أ' => 'ا']
+            : ['ی' => 'ي', 'ک' => 'ك', 'ہ' => 'ه', 'أ' => 'ا', 'إ' => 'ا', 'ٱ' => 'ا']);
+    }
+
+    /** @return array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>} */
+    private static function file(): array
+    {
+        if (self::$file === null) {
+            $file = json_decode((string) @file_get_contents(dirname(__DIR__, 5).'/resources/madad/words/small_words.json'), true);
+            if (! isset($file['words']['ar'], $file['words']['ur'], $file['words']['en'], $file['names_too']['ar'], $file['names_too']['ur'], $file['names_too']['en'])) {
+                throw new RuntimeException('The small words for the page after a call are missing or broken.');
+            }
+            $words = [];
+            foreach ($file['words'] as $lang => $all) {
+                $words[$lang] = array_fill_keys(array_map(static fn (string $word): string => self::key($word, $lang), explode(' ', $all)), true);
+            }
+            $too = array_map(static fn (array $rows): array => array_map(static fn (array $row): array => [...$row, 'names' => array_map(self::bare(...), explode(' ', $row['names']))], $rows), $file['names_too']);
+            self::$file = ['words' => $words, 'names_too' => $too];
+        }
+
+        return self::$file;
+    }
+}
