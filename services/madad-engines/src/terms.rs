@@ -7,11 +7,14 @@
 //! second lock, and both are held to the same terms, `hint_terms.json` of madad-core.
 //!
 //! A line of help ([`line`]: what the call is about, the open project) is a sentence and no name, so nothing stays in it
-//! that a name may keep: no number at all, no month, no weekday, no "tomorrow", no percent. Such a line is not sent.
+//! that a name may keep: no number at all, no place in a row, no month, no weekday, no "tomorrow", no percent. Such a line
+//! is not sent. Digits and what the key-facts reader finds are caught as such; every other word of that kind stands in a
+//! list here, so the lock is as good as that list.
 
 use std::fmt;
+use std::sync::LazyLock;
 
-use madad_core::key_facts::{self, Fact, LANGS};
+use madad_core::key_facts::{self, Fact, LANGS, arabic_prefixes};
 use madad_core::text::{digit_value, is_alpha, is_decimal, is_word_letter, tokens};
 use madad_core::value::is_int;
 
@@ -32,24 +35,65 @@ const MAX_LINE_READ: usize = 10 * MAX_LINE_CHARS;
 /// Everything the reader finds that says how much, how long or when. A line of help holds none of it.
 const NEVER_IN_A_LINE: [&str; 13] =
     ["amount", "percent", "number", "duration", "time", "date", "code", "per", "month", "weekday", "day", "prayer", "event"];
-/// Words the reader only knows beside a number, or not as one: a share, a part, a place in a row, a length of time, a day.
-/// Whole words, folded to small letters.
+/// Words the reader only knows beside a number, or not as one: a share, a part, a place in a row, a length of time, a month,
+/// a day. Whole words in small letters, compared as [`forms`] reads a word. A list and no reader: it holds what we know people
+/// write in the three languages and in Roman Urdu, and a word that is not in it gets through. It errs to the careful side:
+/// "Sun Trading", "peer review" and "مدير عام" are not sent either.
 const NEVER_WORDS: &[&str] = &[
-    "percent", "percentage", "per cent", "half", "quarter", "double", "twice", "dozen", "first", "second", "third", "fourth", "fifth",
-    "week", "weeks", "weekly", "month", "months", "monthly", "year", "years", "yearly", "daily", "today", "tonight",
-    "tomorrow", "yesterday", "weekend", "fisad", "feesad", "fi sad", "aadha", "adha", "derh", "dedh", "dhai", "pehla", "pehli", "doosra",
-    "dusra", "teesra", "kal", "parson", "aaj", "hafta", "hafte", "mahina", "mahine", "saal", "juma", "jumma",
-    "بالمية", "بالمئة", "بالمائة", "نصف", "ربع", "الأول", "الأولى", "الاولى", "الثاني", "الثانية", "الثالث", "اليوم", "غدا", "غداً",
-    "بكرة", "بكره", "أمس", "امس", "أسبوع", "اسبوع", "شهر", "سنة",
-    "فیصد", "آدھا", "آدھی", "پہلا", "پہلی", "دوسرا", "دوسری", "تیسرا", "آج", "ہفتہ",
-    // Months and weekdays, also where the reader takes one for a name or a verb ("the March invoice").
+    // English: shares and parts
+    "percent", "percentage", "per cent", "pct", "hundred", "thousand", "million", "billion", "trillion", "lac", "half", "halves", "quarter", "quarterly", "double", "twice", "thrice", "triple", "dozen", "zero",
+    // places in a row
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth",
+    "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "thirtieth", "fortieth", "fiftieth",
+    "sixtieth", "seventieth", "eightieth", "ninetieth", "hundredth", "thousandth", "millionth",
+    // lengths of time and days
+    "week", "weekly", "weekday", "weekend", "fortnight", "fortnightly", "biweekly", "month", "monthly", "year", "yearly", "annual",
+    "annually", "decade", "century", "daily", "today", "tonight", "tomorrow", "yesterday",
+    // months and weekdays, also short, also where the reader takes one for a name or a verb ("the March invoice")
     "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
     "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-    "يناير", "فبراير", "مارس", "أبريل", "ابريل", "مايو", "يونيو", "يوليو", "أغسطس", "اغسطس", "سبتمبر", "أكتوبر", "اكتوبر", "نوفمبر", "ديسمبر",
-    "الأحد", "الاحد", "الاثنين", "الإثنين", "الثلاثاء", "الأربعاء", "الاربعاء", "الخميس", "الجمعة", "السبت",
+    "mon", "tue", "tues", "wed", "weds", "thu", "thur", "thurs", "fri", "sat", "sun",
+    "ramadan", "ramadhan", "ramzan", "eid", "christmas", "xmas", "easter", "diwali",
+    // Roman Urdu where it is an English word too: the rest stands in [`NEVER_ROMAN`]
+    "peer", "pir",
+    // Arabic, without what is written inside it from the word before ("ال", "وال", "بال", "لل"): [`forms`] takes that off
+    "مية", "مئة", "مائة", "مئات", "مئتين", "ألف", "ألفين", "آلاف", "ألوف", "عشرات", "مليون", "ملايين", "مليار", "نصف", "ربع", "ثلث", "خمس", "سدس", "عشر", "أضعاف", "مضاعف", "مرتين",
+    "أول", "أولى", "ثاني", "ثانية", "ثان", "ثالث", "ثالثة", "رابع", "رابعة", "خامس", "خامسة", "سادس", "سادسة", "سابع", "سابعة",
+    "ثامن", "ثامنة", "تاسع", "تاسعة", "عاشر", "عاشرة", "حادي", "حادية",
+    "اليوم", "الليلة", "غد", "غدا", "بكرة", "أمس", "البارحة",
+    "أسبوع", "أسبوعين", "أسبوعان", "أسابيع", "أسبوعي", "أسبوعيا", "شهر", "شهرين", "شهران", "أشهر", "شهور", "شهري", "شهريا",
+    "سنة", "سنتين", "سنتان", "سنوات", "سنين", "سنوي", "سنويا", "عام", "عامين", "أعوام", "يومين", "يومان", "يومي", "يوميا",
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+    "كانون", "شباط", "آذار", "اذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين",
+    "محرم", "صفر", "رجب", "شعبان", "رمضان", "شوال", "عيد", "بكرا", "امبارح", "مبارح", "النهاردة",
+    "أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت",
+    // Urdu
+    "فیصد", "فیصدی", "فی صد", "پرسنٹ", "آدھا", "آدھی", "آدھے", "ڈیڑھ", "ڈھائی", "پونے", "پونا", "ساڑھے", "چوتھائی", "تہائی", "دگنا",
+    "دگنی", "دوگنا", "تگنا", "درجن", "درجنوں", "گنا", "سہ ماہی", "شش ماہی", "ششماہی", "ہزار", "ہزاروں", "لاکھ", "لاکھوں", "کروڑ", "کروڑوں", "سینکڑوں", "سیکڑوں",
+    "پہلا", "پہلی", "پہلے", "دوسرا", "دوسری", "دوسرے", "تیسرا", "تیسری", "تیسرے", "چوتھا", "چوتھی", "چوتھے", "چھٹا", "چھٹی", "چھٹے",
+    "نواں", "نویں",
+    "آج", "\u{6a9}\u{644}", "پرسوں", "ترسوں", "ہفتہ", "ہفتے", "ہفتوں", "مہینہ", "مہینے", "مہینوں", "ماہ", "ماہانہ", "سال", "سالوں",
+    "سالانہ", "روزانہ",
     "جنوری", "فروری", "مارچ", "اپریل", "مئی", "جون", "جولائی", "اگست", "ستمبر", "اکتوبر", "نومبر", "دسمبر",
-    "پیر", "منگل", "بدھ", "جمعرات", "جمعہ", "اتوار", "سوموار", "jumerat", "jumeraat", "itwar", "somwar", "mangal", "budh",
+    "پیر", "منگل", "بدھ", "جمعرات", "اتوار", "سوموار", "سنیچر",
 ];
+/// Roman Urdu, which nobody spells in one way: compared as [`as_it_sounds`] hears a word, so "jumerat", "jumayraat" and "jumairat"
+/// are one word here, and "teesri" and "tisri". As careful as the list above: "seal" and "pony" sound like one of them.
+const NEVER_ROMAN: &[&str] = &[
+    "fisad", "fisadi", "fi sad", "aadha", "aadhi", "derh", "dedh", "dhai", "saarhe", "paune", "pauna", "chauthai", "tihai", "dugna", "duguna",
+    "tigna", "guna", "darjan", "hazar", "hazaron", "lakh", "lakhon", "karor", "karoron", "crore", "sainkron", "saikron",
+    "pehla", "pehli", "pahla", "pahli", "doosra", "doosri", "teesra", "teesri", "chautha", "chauthi", "panchwan", "panchwin", "panchwa",
+    "panchwi", "chhata", "chhati", "satwan", "satwin", "aathwan", "aathwin", "nawan", "nawin", "daswan", "daswin", "beeswan", "beeswin",
+    "kal", "parson", "parso", "tarson", "aaj", "hafta", "hafte", "hafton", "mahina", "mahine", "mahinon", "mahana", "maah", "saal", "salana",
+    "rozana", "juma", "jumah", "jumay", "jumerat", "jumarat", "itwar", "somwar", "mangal", "mungal", "budh", "sanichar",
+];
+/// [`NEVER_ROMAN`] as it is compared: word by word, as each sounds.
+static NEVER_AS_SOUNDS: LazyLock<Vec<Vec<String>>> =
+    LazyLock::new(|| NEVER_ROMAN.iter().map(|never| never.split(' ').map(as_it_sounds).collect()).collect());
+/// [`NEVER_WORDS`] as they are compared: word by word, each with the letters of [`same_letters`].
+static NEVER_AS_READ: LazyLock<Vec<Vec<String>>> =
+    LazyLock::new(|| NEVER_WORDS.iter().map(|never| never.split(' ').map(same_letters).collect()).collect());
 
 /// How much one engine takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,15 +200,87 @@ fn is_digit(c: char) -> bool {
 /// The strict look for a sentence: a digit or a percent sign, any fact of [`NEVER_IN_A_LINE`] in any language, also a soft or
 /// a small one, or one of [`NEVER_WORDS`].
 fn says_how_much_or_when(line: &str) -> bool {
-    let low = line.to_lowercase();
-    let words: Vec<&str> = low.split(|c: char| !(c.is_alphanumeric() || is_word_letter(c))).filter(|word| !word.is_empty()).collect();
-    let said = |never: &str| {
-        let never: Vec<&str> = never.split(' ').collect();
-        words.windows(never.len()).any(|here| here == never.as_slice())
-    };
+    let seen: String = line.chars().filter(|c| !is_unseen(*c)).collect();
+    let low = seen.to_lowercase();
+    // Each word as the list may hold it, and as it sounds when it is in Latin letters.
+    let words: Vec<(Vec<String>, String)> = low
+        .split(|c: char| !(c.is_alphanumeric() || is_word_letter(c)))
+        .filter(|word| !word.is_empty())
+        .map(|word| (forms(word), if word.is_ascii() { as_it_sounds(word) } else { String::new() }))
+        .collect();
+    let said = |never: &Vec<String>| words.windows(never.len()).any(|here| here.iter().zip(never).all(|((forms, _), never)| forms.contains(never)));
+    let sounded = |never: &Vec<String>| words.windows(never.len()).any(|here| here.iter().zip(never).all(|((_, sound), never)| sound == never));
     line.chars().any(|c| is_digit(c) || "%٪‰".contains(c))
-        || LANGS.iter().any(|lang| key_facts::read(line, Some(lang)).iter().any(|fact| NEVER_IN_A_LINE.contains(&fact.kind.as_str())))
-        || NEVER_WORDS.iter().any(|never| said(never))
+        || LANGS.iter().any(|lang| key_facts::read(&seen, Some(lang)).iter().any(|fact| NEVER_IN_A_LINE.contains(&fact.kind.as_str())))
+        || NEVER_AS_READ.iter().any(said)
+        || NEVER_AS_SOUNDS.iter().any(sounded)
+        || words.iter().flat_map(|(forms, _)| forms).any(|word| is_urdu_place_in_a_row(word))
+}
+
+/// The marks above and below a letter, the line that stretches a word, and the signs nobody sees. With them a word is the same
+/// word, so it is read without them.
+fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{610}'..='\u{61a}' | '\u{61c}' | '\u{640}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{6d6}'..='\u{6dc}' | '\u{6df}'..='\u{6e8}'
+            | '\u{6ea}'..='\u{6ed}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}'
+    )
+}
+
+/// The letters that are typed in more than one way, as one: an alef with a hamza is an alef, and the ya and the he of Urdu are
+/// those of Arabic. An alef with a madda stays as it is ("آب" is a month, "اب" is "now"), and so does the kaf of Urdu ("کل" is
+/// tomorrow, the Arabic "كل" is "every").
+fn same_letters(word: &str) -> String {
+    word.chars()
+        .map(|c| match c {
+            '\u{623}' | '\u{625}' | '\u{671}' => '\u{627}',
+            '\u{649}' | '\u{6cc}' => '\u{64a}',
+            '\u{629}' | '\u{6c1}' | '\u{6c2}' | '\u{6c3}' => '\u{647}',
+            c => c,
+        })
+        .collect()
+}
+
+/// A word as the list may hold it: itself, without the "s" of more than one, and without what Arabic writes inside it from the
+/// word before ("والخميس", "بالغد", "للأسبوع").
+fn forms(word: &str) -> Vec<String> {
+    let word = same_letters(word);
+    let mut forms: Vec<String> = if word.is_ascii() {
+        word.strip_suffix('s').filter(|one| one.len() > 2).map(str::to_owned).into_iter().collect()
+    } else {
+        arabic_prefixes(&word).into_iter().map(|(_, rest)| rest).collect()
+    };
+    forms.push(word);
+    forms
+}
+
+/// A word of Roman Urdu as it sounds: every run of vowels is one letter, the one of its last vowel ("aa" is "a"; "ee", "i", "ay" and
+/// "ai" are "e"; "oo", "u" and "au" are "o"), a letter written twice is written once, and "v" is "w".
+fn as_it_sounds(word: &str) -> String {
+    let mut sound = String::new();
+    let mut vowel = None;
+    for c in word.chars() {
+        match c {
+            'a' => vowel = Some('a'),
+            'e' | 'i' | 'y' => vowel = Some('e'),
+            'o' | 'u' => vowel = Some('o'),
+            c => {
+                sound.extend(vowel.take());
+                let c = if c == 'v' { 'w' } else { c };
+                if !sound.ends_with(c) {
+                    sound.push(c);
+                }
+            }
+        }
+    }
+    sound.extend(vowel);
+    sound
+}
+
+/// "پانچویں", "دسواں": Urdu makes a place in a row from any number with one of these two endings. Longer words only: "رواں" is
+/// none. The word comes with the letters of [`same_letters`].
+fn is_urdu_place_in_a_row(word: &str) -> bool {
+    word.chars().count() >= 5 && (word.ends_with("\u{648}\u{627}\u{6ba}") || word.ends_with("\u{648}\u{64a}\u{6ba}"))
 }
 
 /// A digit in any script (also ², ½, Ⅷ, ①), or a number, price, time or date in words.

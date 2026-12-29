@@ -34,7 +34,7 @@ use std::sync::Arc;
 use reqwest::multipart::Form;
 use serde::Deserialize;
 
-use crate::engine::{Answer, Call, Driver, Pending, lowest};
+use crate::engine::{About, Answer, Call, Driver, Pending, lowest};
 use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part};
 use crate::info::{Build, Info, Kind, Region, Setup};
@@ -180,6 +180,11 @@ fn has_hindi_letters(text: &str) -> bool {
 }
 
 impl Driver for GptTranscribe {
+    /// The topic alone, as measured.
+    fn told(&self, about: About) -> About {
+        About { domain: None, ..about }
+    }
+
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
             // `include[]` only works with `json`.
@@ -188,8 +193,8 @@ impl Driver for GptTranscribe {
                 form = form.text("languages[]", code.to_owned());
             }
             // "Unstructured context about the recording": what the call is about. The names stay in their own field.
-            if let Some(prompt) = call.about.sentences() {
-                form = form.text("prompt", prompt);
+            if let Some(topic) = &call.about.topic {
+                form = form.text("prompt", format!("{topic}."));
             }
             for term in call.terms.0 {
                 form = form.text("keywords[]", term);

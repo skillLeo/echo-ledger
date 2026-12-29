@@ -1,4 +1,4 @@
-//! More help for an ear than names: what the call is about and the open project, each in the vendor's own field. And the
+//! More help for an ear than names: the kind of talk and what it is about, as they were measured, in the vendor's own field. And the
 //! fixed rule for everything an ear is told: never a number, a price, a date, a day or a percent. Every sentence is invented.
 #![allow(clippy::unwrap_used)]
 
@@ -10,6 +10,9 @@ const SONIOX: &str = "soniox-async-v6";
 const ASSEMBLYAI: &str = "assemblyai-sync";
 const OPENAI: &str = "gpt-transcribe";
 const ENGINES: [&str; 3] = [SONIOX, ASSEMBLYAI, OPENAI];
+/// An engine with no field for a line.
+const GROQ: &str = "groq-whisper";
+const GROQ_FORM: &str = "POST /openai/v1/audio/transcriptions";
 
 const ORDER: &str = "POST /v1/transcriptions";
 const SYNC: &str = "POST /v1/transcribe";
@@ -83,7 +86,7 @@ fn field(told: &[(String, String)], name: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn without_a_topic_and_a_project_every_request_is_as_it_was() {
+async fn without_a_domain_and_a_topic_every_request_is_as_it_was() {
     let names = terms(&["Khalid", "Harbor Foods"]);
     for engine in ENGINES {
         let vendor = vendor().await;
@@ -99,60 +102,70 @@ async fn without_a_topic_and_a_project_every_request_is_as_it_was() {
         assert_eq!(told(&vendor, engine), want, "{engine}");
 
         // And with lines that are empty, blank or all dropped, nothing new stands in it either.
-        for (topic, project) in [("", ""), ("  ", "\n"), ("the rent is nine thousand", "Villa 12")] {
+        for (domain, topic) in [("", ""), ("  ", "\n"), ("Villa 12", "the rent is nine thousand")] {
             let vendor = self::vendor().await;
-            vendor.engine(engine).hear(&clip(1_200), &Ask::new("en", &names).about(topic, project)).await.unwrap();
+            vendor.engine(engine).hear(&clip(1_200), &Ask::new("en", &names).about(domain, topic)).await.unwrap();
             assert_eq!(told(&vendor, engine), want, "{engine}");
         }
     }
 }
 
 #[tokio::test]
-async fn each_engine_gets_the_topic_and_the_project_in_its_own_field() {
+async fn each_engine_gets_what_was_measured_with_it_in_its_own_field_and_assemblyai_gets_none() {
     let names = terms(&["Khalid", "Harbor Foods"]);
-    let ask = Ask::new("ar", &names).with_english(true).about("  The website and the\tmobile app ", "Harbor Foods shop");
+    let ask = Ask::new("ar", &names).with_english(true).about(" software\tproject ", "  The website and the\tmobile app ");
 
     let vendor = vendor().await;
     vendor.engine(SONIOX).hear(&clip(1_200), &ask).await.unwrap();
     assert_eq!(
         vendor.one(ORDER).json()["context"],
         json!({
-            "general": [{"key": "topic", "value": "The website and the mobile app"}, {"key": "project", "value": "Harbor Foods shop"}],
+            "general": [{"key": "domain", "value": "software project"}, {"key": "topic", "value": "The website and the mobile app"}],
             "terms": ["Khalid", "Harbor Foods"],
         })
     );
 
+    // AssemblyAI heard no better with it: its names, and nothing more.
     vendor.engine(ASSEMBLYAI).hear(&clip(1_200), &ask).await.unwrap();
     let config = vendor.one(SYNC).parts()[0].json();
-    assert_eq!(config["prompt"], "Conversation in Arabic and English. The website and the mobile app. Harbor Foods shop.");
+    assert_eq!(config.get("prompt"), None);
     assert_eq!(config["keyterms_prompt"], json!(["Khalid", "Harbor Foods"]));
+    assert_eq!(told(&vendor, ASSEMBLYAI).len(), 2, "the two names");
 
+    // gpt-transcribe was measured with the topic alone.
     vendor.engine(OPENAI).hear(&clip(1_200), &ask).await.unwrap();
     let told = told(&vendor, OPENAI);
-    assert_eq!(field(&told, "prompt"), ["The website and the mobile app. Harbor Foods shop."]);
+    assert_eq!(field(&told, "prompt"), ["The website and the mobile app."]);
+    assert_eq!(told.len(), 3, "the prompt and the two names");
     assert_eq!(field(&told, "keywords[]"), ["Khalid", "Harbor Foods"]);
 }
 
 #[tokio::test]
 async fn one_of_the_two_lines_alone_goes_alone() {
-    for (topic, project, soniox, assemblyai) in [
-        ("The website", "", json!([{"key": "topic", "value": "The website"}]), "Conversation in Urdu. The website."),
-        ("", "Harbor Foods", json!([{"key": "project", "value": "Harbor Foods"}]), "Conversation in Urdu. Harbor Foods."),
+    for (domain, topic, soniox) in [
+        ("", "The website", json!([{"key": "topic", "value": "The website"}])),
+        ("software project", "", json!([{"key": "domain", "value": "software project"}])),
         // The one with a number is dropped whole, and the other one stays.
-        ("ویب سائٹ", "Villa 12", json!([{"key": "topic", "value": "ویب سائٹ"}]), "Conversation in Urdu. ویب سائٹ."),
+        ("Villa 12", "ویب سائٹ", json!([{"key": "topic", "value": "ویب سائٹ"}])),
     ] {
-        let ask = Ask::new("ur", &[]).about(topic, project);
+        let ask = Ask::new("ur", &[]).about(domain, topic);
         let vendor = vendor_that_hears("ہم ویب سائٹ دیکھتے ہیں").await;
         vendor.engine(SONIOX).hear(&clip(1_200), &ask).await.unwrap();
         assert_eq!(vendor.one(ORDER).json()["context"], json!({"general": soniox}), "no empty list of names beside it");
         vendor.engine(ASSEMBLYAI).hear(&clip(1_200), &ask).await.unwrap();
-        assert_eq!(told(&vendor, ASSEMBLYAI), [("prompt".to_owned(), assemblyai.to_owned())]);
+        assert!(told(&vendor, ASSEMBLYAI).is_empty(), "AssemblyAI is told nothing");
     }
     // OpenAI calls Urdu by another answer here, so it is asked in English.
-    for (topic, project, openai) in [("The website", "", "The website."), ("", "Harbor Foods", "Harbor Foods."), ("The website", "Villa 12", "The website.")] {
+    for (domain, topic) in [("", "The website"), ("software project", "The website"), ("Villa 12", "The website")] {
         let vendor = vendor().await;
-        vendor.engine(OPENAI).hear(&clip(1_200), &Ask::new("en", &[]).about(topic, project)).await.unwrap();
-        assert_eq!(told(&vendor, OPENAI), [("prompt".to_owned(), openai.to_owned())]);
+        vendor.engine(OPENAI).hear(&clip(1_200), &Ask::new("en", &[]).about(domain, topic)).await.unwrap();
+        assert_eq!(told(&vendor, OPENAI), [("prompt".to_owned(), "The website.".to_owned())]);
+    }
+    // A domain without a topic is nothing gpt-transcribe was measured with.
+    for (domain, topic) in [("software project", ""), ("software project", "the rent is nine thousand")] {
+        let vendor = vendor().await;
+        vendor.engine(OPENAI).hear(&clip(1_200), &Ask::new("en", &[]).about(domain, topic)).await.unwrap();
+        assert!(told(&vendor, OPENAI).is_empty());
     }
 }
 
@@ -174,6 +187,30 @@ const NEVER: &[(&str, bool)] = &[
     ("الدفعة الأولى", false),
     ("پہلی ادائیگی", false),
     ("half of the work", false),
+    // places in a row
+    ("the tenth shipment", false),
+    ("sixth floor office", false),
+    ("الدفعة الثالثة", false),
+    ("الدفعة الرابعة", false),
+    ("المرحلة الخامسة", false),
+    ("تیسری قسط", false),
+    ("پانچویں قسط", false),
+    ("بیسواں آرڈر", false),
+    ("teesri qist", false),
+    ("tisri qist", false),
+    ("doosra phase", false),
+    ("the sixth payment", false),
+    ("thousands of units", false),
+    ("ہزاروں روپے", false),
+    ("آلاف القطع", false),
+    ("hazaron rupay", false),
+    // shares and parts
+    ("نصف المبلغ", false),
+    ("ربع الكمية", false),
+    ("آدھی قیمت", false),
+    ("aadhi qeemat", false),
+    ("double the order", false),
+    ("triple pack", false),
     ("ڈیڑھ لاکھ", true),
     ("dhai lakh", true),
     // prices
@@ -189,6 +226,15 @@ const NEVER: &[(&str, bool)] = &[
     ("التسليم في مارس", false),
     ("the March invoice", false),
     ("جنوری کا بل", false),
+    ("Jan invoice", false),
+    ("the Sept report", false),
+    ("فاتورة آذار", false),
+    ("تقرير شباط", false),
+    ("حملة رمضان", false),
+    ("Ramadan campaign", false),
+    ("march ka bill", false),
+    ("Jan invoice for Harbor Foods", false),
+    ("التسليم في شباط", false),
     // days
     ("the meeting on Friday", false),
     ("we deliver tomorrow", false),
@@ -199,6 +245,20 @@ const NEVER: &[(&str, bool)] = &[
     ("جمعرات کی میٹنگ", false),
     ("kal ki meeting", false),
     ("juma ko delivery", false),
+    ("Tues meeting", false),
+    ("Fridays only", false),
+    ("اجتماع الغد", false),
+    ("الأحد والخميس", false),
+    ("آج کی کال", false),
+    ("\u{6a9}\u{644} کی کال", false),
+    ("aaj ki call", false),
+    ("parson ka kaam", false),
+    ("Delivery of the logo on Mon", false),
+    ("Site visit Sat", false),
+    ("موعد التسليم خميس", false),
+    ("jumayraat ki meeting", false),
+    ("jumairat ko call", false),
+    ("peer ko meeting", false),
     // percents
     ("fifteen percent discount", true),
     ("15% off", true),
@@ -206,8 +266,20 @@ const NEVER: &[(&str, bool)] = &[
     ("خصم عشرين بالمية", true),
     ("دس فیصد رعایت", true),
     ("das fisad", true),
+    ("pct discount", false),
+    ("خصم بالمئه", false),
+    ("رعایت فی صد میں", false),
+    ("feesad ki riayat", false),
     // lengths of time and times
     ("a three month contract", false),
+    ("the annual plan", false),
+    ("quarterly review", false),
+    ("اشتراك شهري", false),
+    ("عقد سنوي", false),
+    ("خطة أسبوعين", false),
+    ("ماہانہ رپورٹ", false),
+    ("سالانہ معاہدہ", false),
+    ("mahana report", false),
     ("half past three", true),
     ("الساعة ثلاث", true),
     ("تین بجے", true),
@@ -220,7 +292,11 @@ fn says_a_number(text: &str) -> bool {
         "thousand", "nine", "fifteen", "fifty", "two", "three", "first", "half", "percent", "riyals", "dollars", "march", "january", "friday",
         "tomorrow", "week", "month", "hazar", "pandrah", "lakh", "dhai", "fisad", "kal", "juma", "آلاف", "خمسة", "تسعة", "الأولى", "مارس",
         "الخميس", "غدا", "بكرة", "بالمية", "عشرين", "ثلاث", "ہزار", "پانچ", "پندرہ", "پہلی", "ڈیڑھ", "لاکھ", "جنوری", "جمعرات", "فیصد", "دس",
-        "تین",
+        "تین", "tenth", "sixth", "الثالثة", "الرابعة", "الخامسة", "تیسری", "پانچویں", "بیسواں", "teesri", "doosra", "نصف", "ربع",
+        "آدھی", "aadhi", "double", "triple", "jan", "sept", "آذار", "شباط", "رمضان", "ramadan", "tues", "fridays", "الغد",
+        "الأحد", "والخميس", "آج", "\u{6a9}\u{644}", "aaj", "parson", "annual", "quarterly", "شهري", "سنوي", "أسبوعين", "ماہانہ",
+        "سالانہ", "mahana", "tisri", "thousands", "ہزاروں", "hazaron", "شباط", "mon", "sat", "خميس", "jumayraat", "jumairat", "peer", "pct",
+        "بالمئه", "صد", "feesad",
     ];
     let low = text.to_lowercase();
     let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).collect();
@@ -228,7 +304,7 @@ fn says_a_number(text: &str) -> bool {
 }
 
 #[tokio::test]
-async fn no_number_price_date_day_or_percent_goes_out_in_any_hint() {
+async fn no_line_that_says_a_number_a_price_a_date_a_day_or_a_percent_goes_out_and_no_name_that_the_names_rule_forbids() {
     let never = || NEVER.iter().map(|(bad, _)| *bad);
     let inside = |bad: &str| format!("The website and {bad} for Harbor Foods");
     let unseen: Vec<&str> = never().filter(|bad| !says_a_number(bad)).collect();
@@ -239,18 +315,20 @@ async fn no_number_price_date_day_or_percent_goes_out_in_any_hint() {
     assert!(names.len() > 20);
     for engine in ENGINES {
         for bad in never() {
-            // As the topic, as the project, and as a name, with a good one beside it each time.
-            for (topic, project) in [(bad, "Harbor Foods"), ("The website", bad), (bad, bad)] {
+            // As the domain, as the topic, and as a name, with a good one beside it each time.
+            for (domain, topic) in [(bad, "The website"), ("software project", bad), (bad, bad)] {
                 let vendor = vendor().await;
-                vendor.engine(engine).hear(&clip(1_200), &Ask::new("en", &names).about(topic, project)).await.unwrap();
+                vendor.engine(engine).hear(&clip(1_200), &Ask::new("en", &names).about(domain, topic)).await.unwrap();
                 let told = told(&vendor, engine);
                 for (field, text) in &told {
                     assert!(!says_a_number(text), "{engine}, {field}: {text}");
                 }
                 let all: String = told.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join(" | ");
                 assert!(all.contains("Khalid"), "{engine}: the good name stays");
-                assert_eq!(all.contains("Harbor Foods"), project == "Harbor Foods", "{engine}: the good line stays, {all}");
-                assert_eq!(all.contains("The website"), topic == "The website", "{engine}: the good line stays, {all}");
+                // Soniox is told both lines, gpt-transcribe the topic, AssemblyAI none.
+                let (takes_domain, takes_topic) = (engine == SONIOX, engine != ASSEMBLYAI);
+                assert_eq!(all.contains("software project"), takes_domain && domain == "software project", "{engine}: the good line stays, {all}");
+                assert_eq!(all.contains("The website"), takes_topic && topic == "The website", "{engine}: the good line stays, {all}");
             }
         }
     }
@@ -279,25 +357,159 @@ fn a_line_is_plain_words_and_stays_under_its_limit() {
     assert_eq!(lock::line(&format!("{long} nine thousand")), None);
 }
 
+#[test]
+fn a_word_of_the_list_is_found_however_it_is_typed() {
+    for typed in [
+        // more than one, and capitals
+        "Fridays", "TUESDAYS only", "Weeks", "Mondays", "Halves",
+        // what Arabic writes inside the word: and, with, for, the
+        "والخميس", "بالغد", "للأسبوع", "هالأسبوع", "وبالشهر", "فالثالث",
+        // with the marks above and below the letters, and with a stretched word
+        "غَدًا", "الأُسْبُوع", "شـهـر", "اليَوْم",
+        // an alef with and without its hamza
+        "اسبوع", "إسبوع", "الاحد", "اذار",
+        // a sign nobody sees in the middle of a word
+        "ہف\u{200c}تہ", "to\u{200b}morrow", "Fri\u{ad}day",
+        // Urdu typed with the ya and the he of Arabic
+        "\u{67e}\u{647}\u{644}\u{64a}", "\u{647}\u{641}\u{62a}\u{647}",
+        // every Urdu place in a row, by its ending
+        "ساتویں منزل", "پچیسواں", "سولہویں",
+    ] {
+        assert_eq!(lock::line(typed), None, "{typed}");
+        assert_eq!(lock::line(&format!("موقع {typed} website")), None, "inside a line: {typed}");
+    }
+}
+
+/// More lines that never go, of every kind and in every language: what two checkers and the builder tried against the lock.
+const MORE: &[&str] = &[
+    "next year's budget", "the seventh floor", "twelfth batch", "hundreds of orders", "mid March launch", "Wednesday standup", "weds sync",
+    "Thurs demo", "end of Dec", "Sept release", "fortnightly sync", "biweekly call", "ninety days", "a dozen boxes", "twice a week",
+    "once a month", "the 2nd phase", "second opinion", "tonight's call", "noon meeting", "midnight release", "five star hotel",
+    "one stop shop", "zero waste", "half day", "year end closing", "monthly retainer", "daily standup", "weekend support", "annual report",
+    "Eid offer", "Ramzan sale", "Christmas campaign", "New Year sale", "Black Friday", "seven units", "a hundred users", "couple of days",
+    "three months plan", "two day workshop", "next Tuesday", "last quarter", "forty percent", "ten thousand", "price list of fifty",
+    "Delivery of the logo on Mon", "Site visit Sat", "Jan invoice for Harbor Foods", "the sixth payment", "thousands of units", "pct discount",
+    "اجتماع يوم الاثنين", "الأسبوع القادم", "الشهر الماضي", "السنة الجديدة", "العام المقبل", "بعد غد", "مرتين في الأسبوع", "المرحلة الثانية",
+    "الطابق السابع", "العاشر من الشهر", "مئات الطلبات", "آلاف العملاء", "ثلث المبلغ", "عرض رمضان", "عيد الفطر", "تموز", "كانون الثاني",
+    "حزيران", "ربع ساعة", "الخميس الجاي", "بكرا", "امبارح", "النهاردة", "يومياً", "ثلاثة أيام", "خمسين قطعة", "سبعة", "عشرة أيام", "أربع مراحل",
+    "موعد التسليم خميس", "التسليم في شباط", "الدفعة الرابعة", "خصم بالمئه",
+    "اگلے ہفتے کی میٹنگ", "پچھلے مہینے", "اگلے سال", "دوسرا مرحلہ", "سینکڑوں آرڈر", "لاکھوں صارفین", "تہائی حصہ", "رمضان آفر", "عید کی سیل",
+    "بدھ کی میٹنگ", "ہر ماہ", "روزانہ رپورٹ", "آدھا کام", "دو گنا", "پرسوں", "سہ ماہی رپورٹ", "دسویں سالگرہ", "تین دن", "سات یونٹ", "دو ہفتے", "پانچ",
+    "ہزاروں روپے", "تیسری قسط", "رعایت فی صد میں",
+    "agle hafte meeting", "pichle mahine", "agle saal", "dusra marhala", "satwin manzil", "sainkron order", "lakhon users", "ramzan offer",
+    "eid ki sale", "budh ko meeting", "har maah", "rozana report", "aadha kaam", "do guna", "parso", "teen mahine", "pehli qist",
+    "daswin saalgirah", "itwaar", "aglay haftay", "saalana fees", "kal subah", "aj shaam", "jumma mubarak", "teen din", "saat unit",
+    "do hafte", "paanch", "ek hazar", "das din", "char mahine", "bees log", "jumayraat ki meeting", "teesri qist",
+];
+
+#[test]
+fn many_more_lines_with_a_number_a_date_a_day_or_a_share_never_go() {
+    let through: Vec<&str> = MORE.iter().copied().filter(|bad| lock::line(bad).is_some() || lock::line(&format!("website {bad} app")).is_some()).collect();
+    assert_eq!(through, [""; 0]);
+    assert!(MORE.len() > 140);
+}
+
+#[test]
+fn a_line_without_any_of_it_still_goes() {
+    // The lock errs to the careful side, but it does not take everything.
+    for good in [
+        "Support for the mobile app",
+        "New brand and packaging design",
+        "تصميم الشعار والهوية",
+        "تطبيق التوصيل للمطاعم",
+        "نئی ویب سائٹ کا ڈیزائن",
+        "موبائل ایپ اور ادائیگی کا نظام",
+        "naya website design",
+        "Karachi office ki website",
+        // The sentences the engines were measured with.
+        "software project",
+        "research group",
+        "Students plan a program that shows recorded meetings: the display, colours, segments, summaries and information density",
+        "A research group talks about an eye tracking experiment: data formats, post-processing of the files and the schedule",
+        // And words that only look or sound like one of the list.
+        "Contact person and address",
+        "Hair salon booking app",
+        "Website redesign for the shop",
+        "Delivery app for restaurants",
+        "Payment gateway integration",
+        "Online store with a cart",
+        "Customer support chat",
+        "Logo and brand colours",
+        "تصميم موقع الشركة",
+        "تطبيق حجز المواعيد",
+        "خدمة العملاء والدعم الفني",
+        "متجر إلكتروني للملابس",
+        "بوابة الدفع الإلكتروني",
+        "کمپنی کی ویب سائٹ",
+        "آن لائن اسٹور",
+        "کسٹمر سپورٹ",
+        "ڈیلیوری ایپ",
+        "ادائیگی کا طریقہ",
+        "company ki website",
+        "online store ka kaam",
+        "delivery app banana hai",
+        "naya logo design",
+    ] {
+        assert_eq!(lock::line(good).as_deref(), Some(good));
+    }
+}
+
 #[tokio::test]
 async fn an_answer_that_only_says_our_own_lines_back_is_no_answer() {
     // Where nobody speaks an engine may write what it was told. That is no word of the speaker.
-    for said in ["The website and the mobile app.", "Harbor Foods shop", "the website and the mobile app harbor foods shop"] {
-        for engine in ENGINES {
-            let vendor = vendor_that_hears(said).await;
-            let ask = Ask::new("en", &[]).about("The website and the mobile app", "Harbor Foods shop");
-            let heard = vendor.engine(engine).hear(&clip(1_200), &ask).await.unwrap();
-            assert_eq!((heard.text.as_str(), heard.words.len()), ("", 0), "{engine}: {said}");
-            // The same words from an ear that was told nothing are its own.
-            let vendor = vendor_that_hears(said).await;
-            let heard = vendor.engine(engine).hear(&clip(1_200), &Ask::new("en", &[])).await.unwrap();
-            assert!(!heard.text.is_empty(), "{engine}: {said}");
-        }
+    let ask = Ask::new("en", &[]).about("Harbor Foods shop", "The website and the mobile app");
+    for (engine, said, is_ours) in [
+        (SONIOX, "The website and the mobile app.", true),
+        (SONIOX, "Harbor Foods shop", true),
+        (SONIOX, "harbor foods shop the website and the mobile app", true),
+        (OPENAI, "The website and the mobile app.", true),
+        // gpt-transcribe is not told the domain: a person who says these words said them.
+        (OPENAI, "Harbor Foods shop", false),
+    ] {
+        let vendor = vendor_that_hears(said).await;
+        let heard = vendor.engine(engine).hear(&clip(1_200), &ask).await.unwrap();
+        assert_eq!(heard.text.is_empty() && heard.words.is_empty(), is_ours, "{engine}: {said}");
+        // The same words from an ear that was told nothing are its own.
+        let vendor = vendor_that_hears(said).await;
+        let heard = vendor.engine(engine).hear(&clip(1_200), &Ask::new("en", &[])).await.unwrap();
+        assert!(!heard.text.is_empty(), "{engine}: {said}");
     }
     // More than our lines is an answer.
     let vendor = vendor_that_hears("we open the website and the mobile app today").await;
     let ask = Ask::new("en", &[]).about("The website and the mobile app", "");
-    assert_eq!(vendor.engine(ASSEMBLYAI).hear(&clip(1_200), &ask).await.unwrap().text, "we open the website and the mobile app today");
+    assert_eq!(vendor.engine(SONIOX).hear(&clip(1_200), &ask).await.unwrap().text, "we open the website and the mobile app today");
+}
+
+#[tokio::test]
+async fn an_ear_that_is_not_told_the_lines_hears_such_a_sentence_as_said_and_pays_nothing_for_them() {
+    // AssemblyAI's driver sends no line, and Groq's Whisper stands for the engines with no field for one. A person who says
+    // these words said them: nobody told this ear.
+    let whisper = r#"{"task": "transcribe", "language": "English", "duration": 1.2, "text": " Harbor Foods shop", "words": [
+        {"word": "Harbor", "start": 0.12, "end": 0.48}, {"word": " Foods", "start": 0.5, "end": 0.79}, {"word": " shop", "start": 0.8, "end": 1.01}],
+        "segments": [{"id": 0, "seek": 0, "start": 0, "end": 1.2, "text": " Harbor Foods shop", "tokens": [50365, 2407], "temperature": 0,
+        "avg_logprob": -0.21, "compression_ratio": 0.93, "no_speech_prob": 0.012}], "x_groq": {"id": "req_01"}}"#;
+    let sync = r#"{"text": "Harbor Foods shop", "words": [
+        {"text": "Harbor", "start": 100, "end": 400, "confidence": 0.9}, {"text": "Foods", "start": 410, "end": 700, "confidence": 0.9},
+        {"text": "shop", "start": 710, "end": 1000, "confidence": 0.9}], "confidence": 0.9}"#;
+    let hear = async |engine: &'static str, ask: Ask<'static>| {
+        let vendor = PretendVendor::start().await;
+        vendor.always(SYNC, Reply::json(sync));
+        vendor.always(GROQ_FORM, Reply::json(whisper));
+        let heard = vendor.engine(engine).hear(&clip(1_200), &ask).await.unwrap();
+        (vendor, heard)
+    };
+    for engine in [ASSEMBLYAI, GROQ] {
+        let (_, plain) = hear(engine, Ask::new("en", &[])).await;
+        let (vendor, helped) = hear(engine, Ask::new("en", &[]).about("The website and the mobile app", "Harbor Foods shop")).await;
+        assert_eq!((helped.text.as_str(), helped.words.len()), ("Harbor Foods shop", 3), "{engine}");
+        assert_eq!((plain.text.as_str(), plain.words.len()), ("Harbor Foods shop", 3), "{engine}");
+        assert_eq!(helped.cost_micro_usd, plain.cost_micro_usd, "{engine}: nothing was sent, so nothing is paid for it");
+        let sent: Vec<String> = match engine {
+            ASSEMBLYAI => told(&vendor, ASSEMBLYAI).into_iter().map(|(_, text)| text).collect(),
+            _ => vendor.one(GROQ_FORM).parts().into_iter().filter(|part| part.name != "file").map(|part| part.text()).collect(),
+        };
+        assert!(!sent.iter().any(|text| text.contains("Harbor") || text.contains("website")), "{engine}: {sent:?}");
+    }
 }
 
 #[tokio::test]
@@ -305,7 +517,7 @@ async fn the_lines_cost_what_the_vendor_takes_for_them_and_stand_in_no_debug_tex
     let ask = Ask::new("en", &[]).about("The website and the mobile app", "Harbor Foods shop");
     let shown = format!("{ask:?}");
     assert!(!shown.contains("website") && !shown.contains("Harbor"), "{shown}");
-    assert!(shown.contains("topic") && shown.contains("project"), "it says that they are there: {shown}");
+    assert!(shown.contains("domain") && shown.contains("topic"), "it says that they are there: {shown}");
     assert!(!format!("{:?}", Ask::new("en", &[])).contains("topic"));
 
     let vendor = vendor().await;

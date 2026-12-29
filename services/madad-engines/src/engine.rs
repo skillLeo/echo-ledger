@@ -44,25 +44,27 @@ pub struct Ask<'a> {
     pub terms: &'a [String],
     /// Dropped by the engine when the call to the vendor is over.
     pub held: Option<&'a Held>,
-    /// What the call is about, one line in the speakers' own words; empty for none. A line that says how much, how long or
-    /// when is never sent ([`crate::terms::line`]).
+    /// The kind of talk in a few words ("software project"); empty for none. A line that says how much, how long or when is
+    /// never sent ([`crate::terms::line`]).
+    pub domain: &'a str,
+    /// What the call is about, one sentence; empty for none. Checked as the domain is.
     pub topic: &'a str,
-    /// The open project, one line; empty for none. Checked as the topic is.
-    pub project: &'a str,
 }
 
 impl<'a> Ask<'a> {
     pub fn new(language: &'a str, terms: &'a [String]) -> Self {
-        Ask { language, english_inside: false, terms, held: None, topic: "", project: "" }
+        Ask { language, english_inside: false, terms, held: None, domain: "", topic: "" }
     }
 
-    /// More help than names, for the engines that have a field for it: Soniox, AssemblyAI's Sync API and gpt-transcribe.
-    /// The others never see it. Nobody says it yet. Measured on English meetings (29 December 2026, 134 lines of the
-    /// learning half): gpt-transcribe wrote fewer wrong words with the topic beside the names (4.4 in 100 against 4.6),
-    /// Soniox with the topic (4.3 against 4.5), and AssemblyAI was no better in any way, so it should get none. What a
-    /// wrong topic does was not measured.
-    pub fn about(self, topic: &'a str, project: &'a str) -> Self {
-        Ask { topic, project, ..self }
+    /// More help than names: the kind of talk and what it is about. Each driver sends of it what was measured with its engine
+    /// ([`Driver::told`]), in the vendor's own field, and no other driver sees it, is charged for it, or takes a sentence
+    /// that says the same for our own words. Nobody says it yet. Measured on English meetings (29 December 2026, 134 lines of
+    /// the learning half, a domain like "software project" and one sentence as the topic): Soniox, with both as the pairs
+    /// `domain` and `topic` of its context, wrote 4.3 wrong words in 100 against 4.5 without; gpt-transcribe, with the topic
+    /// alone as its prompt beside the names, 4.4 against 4.6 with the names alone; AssemblyAI was no better in any way and gets
+    /// none. What a wrong topic does was not measured, and no other language was.
+    pub fn about(self, domain: &'a str, topic: &'a str) -> Self {
+        Ask { domain, topic, ..self }
     }
 
     pub fn with_english(self, english_inside: bool) -> Self {
@@ -80,8 +82,8 @@ impl fmt::Debug for Ask<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // That a line is there, never its words.
         let line = |name: &'static str, line: &str| if line.trim().is_empty() { "" } else { name };
-        let (topic, project) = (line(", a topic", self.topic), line(", a project", self.project));
-        write!(f, "Ask({}, english inside: {}, {} terms{topic}{project})", self.language, self.english_inside, self.terms.len())
+        let (domain, topic) = (line(", a domain", self.domain), line(", a topic", self.topic));
+        write!(f, "Ask({}, english inside: {}, {} terms{domain}{topic})", self.language, self.english_inside, self.terms.len())
     }
 }
 
@@ -198,38 +200,22 @@ pub struct Call {
     pub copies: Copies,
 }
 
-/// What the call is about and the open project, as they may be sent: plain lines that say no number, price, date, day or
-/// percent ([`crate::terms::line`]). A driver without a field for them leaves them alone.
+/// The kind of talk and what it is about, as they may be sent: plain lines that say no number, price, date, day or percent
+/// ([`crate::terms::line`]). A call holds of them only what its driver sends ([`Driver::told`]).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct About {
+    pub domain: Option<String>,
     pub topic: Option<String>,
-    pub project: Option<String>,
 }
 
 impl About {
     fn of(ask: &Ask<'_>) -> Self {
-        About { topic: terms::line(ask.topic), project: terms::line(ask.project) }
+        About { domain: terms::line(ask.domain), topic: terms::line(ask.topic) }
     }
 
-    /// The topic, then the project: those that are there.
+    /// The domain, then the topic: those that are there.
     pub fn lines(&self) -> impl Iterator<Item = &str> {
-        [&self.topic, &self.project].into_iter().flatten().map(String::as_str)
-    }
-
-    /// The lines as sentences, for a vendor with one free text: "The website. Harbor Foods shop." `None` without a line.
-    pub fn sentences(&self) -> Option<String> {
-        let sentences: Vec<String> = self.lines().map(|line| format!("{line}.")).collect();
-        (!sentences.is_empty()).then(|| sentences.join(" "))
-    }
-
-    /// The same behind the one sentence that names what is spoken, as AssemblyAI's page asks: "Conversation in Urdu and
-    /// English. The website." A language without a name in our list is not named.
-    pub fn described(&self, language: &Language) -> Option<String> {
-        let sentences = self.sentences()?;
-        Some(match in_words(language) {
-            Some(spoken) => format!("{spoken} {sentences}"),
-            None => sentences,
-        })
+        [&self.domain, &self.topic].into_iter().flatten().map(String::as_str)
     }
 
     /// What all lines count as, in names ([`terms::line_as_terms`]).
@@ -240,14 +226,8 @@ impl About {
 
 impl fmt::Debug for About {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "About(topic: {}, project: {})", self.topic.is_some(), self.project.is_some())
+        write!(f, "About(domain: {}, topic: {})", self.domain.is_some(), self.topic.is_some())
     }
-}
-
-/// "Conversation in Arabic and English."
-fn in_words(language: &Language) -> Option<String> {
-    let name = language.name()?;
-    Some(if language.english_inside { format!("Conversation in {name} and English.") } else { format!("Conversation in {name}.") })
 }
 
 /// The names that may be sent.
@@ -299,6 +279,12 @@ pub trait Driver: Send + Sync {
     /// customers' recordings may lie in the same account. `None` when the vendor has no such call.
     fn kept_copies(&self) -> Option<Pending<'_, Result<Vec<String>, EngineError>>> {
         None
+    }
+
+    /// What of the lines this driver sends, in the vendor's own field for it: what was measured with its engine, and nothing
+    /// else. Nothing for a vendor without such a field, and for one that heard no better with it.
+    fn told(&self, _about: About) -> About {
+        About::default()
     }
 
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>>;
@@ -423,17 +409,17 @@ impl FrontDoor {
             return Err(EngineError::TooLarge);
         }
         let checked = terms::check(ask.terms, &self.info.terms);
-        let about = About::of(ask);
+        // An ear that is not told a line pays nothing for it, and what it hears is never taken for our own words.
+        let about = driver.told(About::of(ask));
         let terms_sent = checked.terms.len() + about.as_terms();
         let pass = if self.waits { self.gate.wait().await } else { self.gate.enter()? };
 
         *sent = true;
         let started = Instant::now();
-        // What the engine is told, to know an answer that only says it back: the names, our lines, and the sentence a driver
-        // may put before them.
+        // What the engine is told, to know an answer that only says it back: the names and our lines.
         let mut names = checked.terms.clone();
         if about != About::default() {
-            names.extend(about.lines().map(str::to_owned).chain(in_words(&language)));
+            names.extend(about.lines().map(str::to_owned));
         }
         let code = language.code.clone();
         let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), about, copies: self.eraser.copies() };

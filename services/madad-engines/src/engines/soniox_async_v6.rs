@@ -18,7 +18,7 @@
 //!   the same account. A key is good for one region.
 //! - The strict language hint is "best-effort", and works best with one language.
 //! - The context may have 8,000 tokens, about 10,000 characters; more is refused. It has `general` (pairs of a key and a
-//!   short value: the topic, the project), `text` and `terms` (the names); it is given once, when a transcription or a
+//!   short value: the domain, the topic), `text` and `terms` (the names); it is given once, when a transcription or a
 //!   stream starts (read again on 29 Dec 2026). The page asks to leave numbers, dates and prices out of `terms`.
 //! - Times and a confidence come with every token. A token is a word or a part of one.
 //! - Not confirmed on the vendor's pages: that a token which starts with a space starts a word (the joined tokens of our
@@ -35,7 +35,7 @@ use serde::de::IgnoredAny;
 use serde_json::json;
 
 use crate::copies::{Copies, OURS};
-use crate::engine::{Answer, Call, Driver, Pending, Word, confidence, millis};
+use crate::engine::{About, Answer, Call, Driver, Pending, Word, confidence, millis};
 use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part, path_id};
 use crate::info::{Build, Info, Kind, Region, Setup};
@@ -242,6 +242,11 @@ fn words(tokens: Vec<Token>) -> Option<Vec<Word>> {
 }
 
 impl Driver for SonioxAsync {
+    /// Both lines, as measured: the pairs `domain` and `topic`.
+    fn told(&self, about: About) -> About {
+        about
+    }
+
     fn kept_copies(&self) -> Option<Pending<'_, Result<Vec<String>, EngineError>>> {
         // A transcription before the file it was made from.
         Some(Box::pin(async move { Ok([self.ours(JOBS).await?, self.ours(FILES).await?].concat()) }))
@@ -262,7 +267,7 @@ impl Driver for SonioxAsync {
                 "client_reference_id": OURS,
             });
             // The page wants what the talk is about in `general`, as short pairs, and the names in `terms`.
-            let about = [("topic", &call.about.topic), ("project", &call.about.project)];
+            let about = [("domain", &call.about.domain), ("topic", &call.about.topic)];
             let general: Vec<_> = about.into_iter().filter_map(|(key, line)| Some(json!({"key": key, "value": line.as_ref()?}))).collect();
             let mut context = serde_json::Map::new();
             if !general.is_empty() {
