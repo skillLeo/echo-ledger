@@ -65,16 +65,19 @@ it('keeps nothing that only one engine heard', function (string $lang, string $k
     'en: a condition that only the second one heard a sum in' => ['en', 'condition', 'If you pay first, we start.', 'If you pay 9,000 riyals first, we start.'],
 ]);
 
-it('keeps no name that only one engine heard', function (string $lang, string $kind, array $names, string $line, string $second) {
+it('keeps a person and a place as the first engine heard them', function (string $lang, string $kind, array $names, string $line, string $second) {
+    // An engine writes a right name in another way so often that a doubt for each of them would hide the real ones.
     expect(heardTwice($lang, $line, null, $kind, $names))->toBe('offered words')
-        ->and(heardTwice($lang, $line, $second, $kind, $names))->toBe('unclear');
+        ->and(heardTwice($lang, $line, $second, $kind, $names))->toBe('offered words');
 })->with([
-    'en: a person' => ['en', 'person', ['my brother', 'Khalid'], 'My brother Khalid decides.', 'My brother Walid decides.'],
+    'en: a person' => ['en', 'person', ['my brother', 'Khalid'], 'My brother Khalid decides.', 'My brother Khaled decides.'],
     'ar: a person' => ['ar', 'person', ['أخوي', 'خالد'], 'أخوي خالد يقرر.', 'أخوي وليد يقرر.'],
     'ur: a person' => ['ur', 'person', ['بھائی', 'خالد'], 'میرا بھائی خالد فیصلہ کرے گا۔', 'میرا بھائی ولید فیصلہ کرے گا۔'],
-    'en: a place' => ['en', 'place', ['Jeddah'], 'The shop is in Jeddah.', 'The shop is in Jubail.'],
+    'en: a place' => ['en', 'place', ['Jeddah'], 'The shop is in Jeddah.', 'The shop is in Jidda.'],
     'ar: a place' => ['ar', 'place', ['جدة'], 'المحل في جدة.', 'المحل في الجبيل.'],
     'ur: a place' => ['ur', 'place', ['جدہ'], 'دکان جدہ میں ہے۔', 'دکان جبیل میں ہے۔'],
+    'en: a person, and another day in the sentence' => ['en', 'person', ['Khalid'], 'Khalid decides it on 21 August.', 'Khalid decides it on 25 August.'],
+    'en: a place, and another number in the sentence' => ['en', 'place', ['Jeddah'], 'The 5 shops are in Jeddah.', 'The 9 shops are in Jeddah.'],
 ]);
 
 it('asks the second engine at the place of the fact, not anywhere in the line', function (string $lang, string $kind, string $line, string $second, string $quote) {

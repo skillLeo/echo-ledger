@@ -682,19 +682,6 @@ final class ValueGate
     }
 
     /**
-     * "My brother Khalid decides", and the second engine heard "Walid": a name has no value to compare, so each word for this person or
-     * place that stands in the quote has to stand in the other reading too. Another spelling counts as another name.
-     *
-     * @param  list<string>  $names
-     */
-    public static function isNamedTwice(Span $quote, array $names): bool
-    {
-        [$line, $lang] = [$quote->line, $quote->line->lang()];
-
-        return $line->second === null || array_all($names, static fn (string $name): bool => Words::places([$name], $quote->text(), $lang) === [] || Words::places([$name], $line->second, $lang) !== []);
-    }
-
-    /**
      * A number without its money that may be something else: small, a year, a part of a phone number, or how many of
      * something ("5,000 customers"): only words of our list may follow a price. In Arabic what is counted never has "the"
      * on it, so "خمسة آلاف والاستضافة" is a price too.
