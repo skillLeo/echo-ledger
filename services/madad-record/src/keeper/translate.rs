@@ -756,7 +756,8 @@ impl Keeper {
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
         let every_line = self.every_line && !translating.is_last && translating.every == Every::Not;
-        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line, said_by, said_to };
+        // No line says yet which of its words an ear is not sure of.
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line, said_by, said_to, unsure: Vec::new(), missing: Vec::new() };
         let until = match every_line {
             true if translating.is_extra => translating.until.unwrap_or(until),
             true => self.now.steady_ms + self.every_line_ms + ON_THE_WAY_MS,

@@ -40,7 +40,7 @@ use madad_core::names::NameIn;
 use madad_record::input::SpokenAs;
 use madad_record::output::Translate;
 use madad_sound::Side;
-use madad_translate::{Request, ready_for, tidy};
+use madad_translate::{Request, Unsure, read_marks, ready_for, tidy};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde::Deserialize;
 use serde_json::json;
@@ -104,6 +104,10 @@ pub struct TranslateConfig {
     pub again: Choice,
     /// The longest wait for the whole answer, at most [`IN_TIME`].
     pub in_time_ms: u64,
+    /// A model is shown which words of a line an ear is not sure of and where one was not heard, when the app says so with the line
+    /// (`unsure`, `missing`). `false`: it is asked as for any other line, and all of the translation of such a line is unsure.
+    #[serde(default)]
+    pub unsure: bool,
 }
 
 /// A model and how it is asked.
@@ -132,6 +136,7 @@ impl Default for TranslateConfig {
             first: choice.clone(),
             again: choice,
             in_time_ms: 3_000,
+            unsure: false,
         }
     }
 }
@@ -720,7 +725,13 @@ impl Drop for Sent {
 /// How a job ended.
 pub struct Done {
     pub job: Translate,
+    /// Never with a mark of ours in it.
     pub answer: Result<String, WhyNot>,
+    /// What of the translation stands for the unsure words of the line and for a word nobody heard, as places in `answer`. Only a
+    /// job that names such words has any.
+    pub unsure: Unsure,
+    /// The line had such words and nobody knows where they stand in the translation: all of it is unsure.
+    pub all_unsure: bool,
     /// Which model wrote it. `None`: none did, a line that is only a "yes" has its translation here.
     pub by: Option<&'static str>,
     /// It is the one of the model that stands in for the other.
@@ -753,6 +764,11 @@ type Started = (&'static str, usize, BoxFuture<'static, End>);
 /// The most tokens of an answer. Urdu and Arabic often take one for each letter, and the line may be in either.
 fn room_for(text: &str) -> u32 {
     upper_tokens(text).saturating_mul(2).saturating_add(SPARE_TOKENS)
+}
+
+/// The same for a line that is shown with its marks: the answer has to say them again.
+fn room_with(marks: &Unsure, text: &str) -> u32 {
+    marks.mark(text).map_or_else(|| room_for(text), |marked| room_for(&marked))
 }
 
 /// The job, its translation, who wrote it, and as which of the two.
@@ -813,7 +829,29 @@ fn is_same(a: &Translate, b: &Translate) -> bool {
             job.every_line,
         )
     }
-    parts(a) == parts(b)
+    parts(a) == parts(b) && (&a.unsure, &a.missing) == (&b.unsure, &b.missing)
+}
+
+/// The words of its line that an ear is not sure of, and where one was not heard.
+fn marks_of(job: &Translate) -> Unsure {
+    Unsure { words: job.unsure.clone(), holes: job.missing.clone() }
+}
+
+/// What a person reads of a model's answer, and what of it is unsure because the line was. Code reads that from the marks, a model
+/// never says that a word is sure: when the marks are not the ones of the line, or none were sent, all of it is unsure. The answer to
+/// a line without such words is given as it came.
+fn shown(job: &Translate, answer: Result<String, WhyNot>) -> (Result<String, WhyNot>, Unsure, bool) {
+    let sent = marks_of(job);
+    match answer {
+        Ok(text) if !sent.is_empty() => {
+            let read = read_marks(&text, &sent);
+            if read.text.is_empty() {
+                return (Err(WhyNot::Unreadable), Unsure::default(), false);
+            }
+            (Ok(read.text), Unsure { words: read.words, holes: read.holes }, read.all)
+        }
+        answer => (answer, Unsure::default(), false),
+    }
 }
 
 impl Translations {
@@ -926,12 +964,14 @@ impl Translations {
         let model = choice.known().ok_or(WhyNot::Off)?;
         let row = self.translator.row(To::Doubtful, model).ok_or(WhyNot::Off)?;
         let keep: Vec<&str> = job.keep.iter().map(String::as_str).collect();
+        let marks = self.marks_to_show(job);
         let request = Request::new(&job.text, from, &job.to)
             .before(before)
             .names(names)
             .keep(&keep)
-            .spoken(job.said_by.map(is), job.said_to.map(is));
-        let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
+            .spoken(job.said_by.map(is), job.said_to.map(is))
+            .unsure(&marks);
+        let output_tokens = room_with(&marks, &job.text).saturating_add(THINKING_TOKENS);
         let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
         let payer = self.payer(model);
@@ -952,18 +992,24 @@ impl Translations {
             return vec![(To::EveryLine, Err(WhyNot::Off))];
         }
         let has_second = named.len() > 1;
-        named.iter().map(|named| (named.to(), self.start_named(named, has_second, job, named.asks(job, from, side, before, names), from))).collect()
+        let marks = self.marks_to_show(job);
+        named.iter().map(|named| (named.to(), self.start_named(named, has_second, (job, &marks), named.asks(job, &marks, from, side, before, names), from))).collect()
     }
 
-    fn start_named(&mut self, named: &Named, has_second: bool, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
+    /// The marks that a model is shown for this line: none without the switch, and then all of its translation is unsure.
+    fn marks_to_show(&self, job: &Translate) -> Unsure {
+        if self.translator.config.get().translate.unsure { marks_of(job) } else { Unsure::default() }
+    }
+
+    fn start_named(&mut self, named: &Named, has_second: bool, (job, marks): (&Translate, &Unsure), question: (String, String), from: &str) -> Result<Started, WhyNot> {
         let Named { way, model, .. } = *named;
         let (body, output_tokens) = match way {
             Way::Anthropic => {
-                let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
+                let output_tokens = room_with(marks, &job.text).saturating_add(THINKING_TOKENS);
                 (body(model, EFFORTS[0], &question, output_tokens, true), output_tokens)
             }
             Way::Openai => {
-                let output_tokens = room_for(&job.text);
+                let output_tokens = room_with(marks, &job.text);
                 (every_line::body(model, &question, output_tokens), output_tokens)
             }
         };
@@ -1102,7 +1148,10 @@ impl Translations {
                 self.kept.pop_front();
             }
         }
-        self.ended.push_back(Done { job, answer, by, stands_in: to == To::StandIn, more: false });
+        // Here for an answer that just came and for one that was kept: what is kept is what the model wrote.
+        let (answer, unsure, all_unsure) = shown(&job, answer);
+        let by = answer.is_ok().then_some(by).flatten();
+        self.ended.push_back(Done { job, answer, unsure, all_unsure, by, stands_in: to == To::StandIn, more: false });
     }
 
     /// The line is gone, or says something else: nothing of it is wanted any more.
@@ -1117,10 +1166,13 @@ impl Translations {
         self.kept.clear();
         for done in &mut self.ended {
             (done.answer, done.by) = (Err(WhyNot::Off), None);
+            (done.unsure, done.all_unsure) = (Unsure::default(), false);
         }
         let stopped = self.open.drain(..).map(|open| Done {
             job: open.job,
             answer: Err(WhyNot::Off),
+            unsure: Unsure::default(),
+            all_unsure: false,
             by: None,
             stands_in: open.to == To::StandIn,
             more: false,

@@ -210,6 +210,10 @@ first = { model = "claude-sonnet-5-6", effort = "low" }
 again = { model = "claude-sonnet-5-6", effort = "low" }
 # The longest wait for the whole answer, at most 3000. The server may name less. Later the live translation stays.
 in_time_ms = 3000
+# A line may come with the places of the words that an ear is not sure of, and of a word that nobody heard. true: the
+# model is shown them, and code reads from its answer where they stand in the translation. false: the model is asked as
+# for any other line, and all of the translation of such a line is unsure. A line without such places is as before.
+unsure = false
 
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or

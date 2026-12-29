@@ -22,8 +22,8 @@ use madad_core::names::NameIn;
 use madad_record::input::SpokenAs;
 use madad_record::output::Translate;
 use madad_sound::Side;
-use madad_translate::every_line::{Question, Said, text};
-use madad_translate::{Who, tidy};
+use madad_translate::every_line::{Question, Said, text_with};
+use madad_translate::{Unsure, Who, tidy};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -143,7 +143,8 @@ impl Named {
     }
 
     /// What the model is told, and the line with what stands around it. `side`: who said the line, when this relay knows it.
-    pub(super) fn asks(&self, job: &Translate, from: &str, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) -> (String, String) {
+    /// `marks`: the words of the line that an ear is not sure of, when the model is to be shown them.
+    pub(super) fn asks(&self, job: &Translate, marks: &Unsure, from: &str, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) -> (String, String) {
         let before: Vec<Said<'_>> = before.iter().map(|(side, text)| Said { by: by(Some(*side)), text }).collect();
         let is_known = job.said_by.is_some() || job.said_to.is_some();
         let to_whom = self.question.asks_who_they_are(&job.to, is_known).then(|| {
@@ -155,7 +156,7 @@ impl Named {
             Who { by: other, is: job.said_to.map(is) }
         });
         let speaker = Who { by: by(side), is: job.said_by.map(is) };
-        (self.question.instruction(from, &job.to, is_known), text(speaker, &job.text, to_whom, &before, names))
+        (self.question.instruction(from, &job.to, is_known), text_with(marks, speaker, &job.text, to_whom, &before, names))
     }
 }
 

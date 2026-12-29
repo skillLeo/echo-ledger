@@ -11,6 +11,7 @@ use madad_record::input::{By, Name};
 use madad_record::output::{ListenAgain, Translate};
 use madad_record::record;
 use madad_sound::Side;
+use madad_translate::MOST_MARKS;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -525,10 +526,13 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
 }
 
 /// The line may be one of a microphone that hears everybody: a translation needs no side.
-fn translate(sent: Translate) -> Result<Heard, Unread> {
+fn translate(mut sent: Translate) -> Result<Heard, Unread> {
     if sent.text.len() > MAX_LINE_BYTES || sent.keep.len() > MAX_FACTS {
         return Err(Unread::BadJob);
     }
+    // More marks than a line can carry say that all of it is unsure. One more than that says the same, and no more are kept.
+    sent.unsure.truncate(MOST_MARKS + 1);
+    sent.missing.truncate(MOST_MARKS + 1);
     if sent.line_id.len() > MAX_ID_BYTES || sent.to.is_empty() || !is_name(&sent.to) {
         return Err(Unread::Broken);
     }
@@ -1511,6 +1515,33 @@ mod tests {
     }
 
     #[test]
+    fn a_line_to_translate_says_which_of_its_words_are_unsure_and_never_more_than_a_line_can_carry() {
+        let with = |unsure: Value, missing: Value| {
+            let mut data = translation();
+            (data["unsure"], data["missing"]) = (unsure, missing);
+            job(json!("translate"), data)
+        };
+        let Ok(Heard::Translate(asked)) = with(json!([[0, 4], [6, 10]]), json!([5])) else {
+            panic!("a job")
+        };
+        assert_eq!((asked.unsure.as_slice(), asked.missing.as_slice()), ([[0, 4], [6, 10]].as_slice(), [5].as_slice()));
+        // More than a line can carry: one more than that is kept, and that says that all of it is unsure.
+        let many: Vec<[usize; 2]> = (0..300).map(|n| [n, n + 1]).collect();
+        let Ok(Heard::Translate(asked)) = with(json!(many), json!((0..300).collect::<Vec<usize>>())) else {
+            panic!("a job")
+        };
+        assert_eq!((asked.unsure.len(), asked.missing.len()), (MOST_MARKS + 1, MOST_MARKS + 1));
+        // Thousands of them make a job that is too long, as anything else does.
+        let far_too_many: Vec<[usize; 2]> = (0..5_000).map(|n| [n, n + 1]).collect();
+        assert!(matches!(with(json!(far_too_many), json!([])), Err(Unread::BadJob)));
+        // A place is two numbers, and nothing else: such a job is never one to translate. Nobody here does it, and the live translation stays.
+        for broken in [json!([[0]]), json!([[0, 1, 2]]), json!([["a", "b"]]), json!([[-1, 2]]), json!("all")] {
+            let read = with(broken.clone(), json!([]));
+            assert!(matches!(read, Ok(Heard::NotHere(_)) | Err(_)), "{broken}");
+        }
+    }
+
+    #[test]
     fn a_line_to_translate_comes_with_its_words_and_both_languages() {
         let Ok(Heard::Translate(asked)) = job(json!("translate"), translation()) else {
             panic!("a job")
@@ -1524,6 +1555,7 @@ mod tests {
             (Some("ar"), "en")
         );
         assert_eq!(asked.keep, ["سبعة"]);
+        assert!(asked.unsure.is_empty() && asked.missing.is_empty(), "no word of it is unsure when the app does not say so");
         // A job says what it is, and never what is in it.
         assert_eq!(format!("{:?}", Heard::Translate(asked)), "Translate");
         // A language that is none is as if the app had not said it, and into nothing nobody can translate.

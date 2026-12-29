@@ -1762,7 +1762,7 @@ impl Call {
     /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
     /// after a break the first job can be answered twice, and that is one opinion and not two. So are two answers `by` one model.
     async fn on_translated(&mut self, done: Done) {
-        let Done { job, answer, by, stands_in, more } = done;
+        let Done { job, answer, unsure, all_unsure, by, stands_in, more } = done;
         let text = match answer {
             Ok(text) => text,
             // The other model may still answer: the app hears of it when nothing more comes.
@@ -1782,10 +1782,17 @@ impl Call {
         if job.every_line {
             data[EVERY_LINE] = json!(true);
         }
-        for (name, is_so) in [("stands_in", stands_in), ("more", more)] {
+        for (name, is_so) in [("stands_in", stands_in), ("more", more), ("unsure_all", all_unsure)] {
             if is_so {
                 data[name] = json!(true);
             }
+        }
+        // Where the unsure words of the line stand in this translation, and where a word that nobody heard is missing in it.
+        if !unsure.words.is_empty() {
+            data["unsure"] = json!(unsure.words);
+        }
+        if !unsure.holes.is_empty() {
+            data["missing"] = json!(unsure.holes);
         }
         let result = Reply::Result {
             call: self.record.as_deref(),

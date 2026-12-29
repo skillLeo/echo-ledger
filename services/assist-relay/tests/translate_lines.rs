@@ -31,6 +31,7 @@ use axum::response::{IntoResponse, Response};
 use hearing::{App, Engine, Relay, Says, Server, number, signed, signer, ticket, until, with_file, with_rights};
 use madad_core::names::NameIn;
 use madad_record::output::Translate;
+use madad_translate::{MOST_MARKS, UNSURE_RULE};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep, timeout};
@@ -62,6 +63,8 @@ enum Mood {
     Broken,
     /// An answer without a word on what it used.
     Uncounted,
+    /// It makes the sentence smooth: no mark of the line is in its answer.
+    Smooth,
     Fails(u16),
 }
 
@@ -143,6 +146,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
             (json!([thinks, unknown, part(first), part(rest)]), "end_turn")
         }
         Mood::Well | Mood::Broken | Mood::Uncounted => (json!([part(&format!("\"{text}\""))]), "end_turn"),
+        Mood::Smooth => (json!([part(&text.replace(['⟦', '⟧', '…'], ""))]), "end_turn"),
     };
     sleep(Duration::from_millis(inside.takes_ms.load(Ordering::SeqCst))).await;
     let mut answer = json!({
@@ -221,7 +225,7 @@ fn switches() -> Value {
 
 fn job(n: u32, text: &str) -> Translate {
     let line_id = format!("them-{n}");
-    Translate { line_id, text: text.to_owned(), from: Some("ur".to_owned()), to: "en".to_owned(), keep: Vec::new(), again: false, every_line: false, said_by: None, said_to: None }
+    Translate { line_id, text: text.to_owned(), from: Some("ur".to_owned()), to: "en".to_owned(), keep: Vec::new(), again: false, every_line: false, said_by: None, said_to: None, unsure: Vec::new(), missing: Vec::new() }
 }
 
 fn person(forms: &[&str]) -> NameIn {
@@ -1114,4 +1118,157 @@ async fn the_server_gives_the_key_and_the_switch_and_hears_what_the_lines_cost()
     let row = &told[0]["rows"][0];
     assert_eq!((&row["language"], &row["engine"], &row["job"]), (&json!("ur"), &json!(FIRST), &json!("translation")), "{told:?}");
     assert_eq!((&row["tries"], &row["cost_micro_usd"]), (&json!(1), &json!(cost(FIRST))), "{told:?}");
+}
+
+// ---- words that an ear is not sure of, and a word that nobody heard
+
+/// A line in each language, two words of it that an ear is not sure of, and the word before which one was not heard. All invented.
+const UNSURE: [(&str, &str, [&str; 2], &str); 3] = [
+    ("en", "we can't deliver fifteen units before Friday", ["can't", "fifteen"], "before"),
+    ("ur", "ہم جمعہ سے پہلے پندرہ یونٹ نہیں بھیج سکتے", ["پندرہ", "نہیں"], "بھیج"),
+    ("ar", "ما نقدر نسلم خمسطعش قطعة قبل الجمعة", ["ما", "خمسطعش"], "قبل"),
+];
+
+/// Where a word stands in a text, as the app says it: in UTF-16 units.
+fn place(text: &str, word: &str) -> [usize; 2] {
+    let byte = text.find(word).expect("the word is in the line");
+    let from = text[..byte].encode_utf16().count();
+    [from, from + word.encode_utf16().count()]
+}
+
+fn words_at(text: &str, places: &[[usize; 2]]) -> Vec<String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    places.iter().map(|[from, to]| String::from_utf16(&units[*from..*to]).expect("whole characters")).collect()
+}
+
+fn unsure_job(n: u32, (from, line, words, hole): (&str, &str, [&str; 2], &str)) -> Translate {
+    let to = if from == "en" { "ur" } else { "en" };
+    let unsure = words.iter().map(|word| place(line, word)).collect();
+    Translate { from: Some(from.to_owned()), to: to.to_owned(), unsure, missing: vec![place(line, hole)[0]], ..job(n, line) }
+}
+
+/// A relay whose relay.toml says that a model is shown these words.
+fn shows_marks() -> RelayConfig {
+    let mut config = RelayConfig::built_in();
+    config.translate.unsure = true;
+    config
+}
+
+fn question(body: &Value) -> &str {
+    body["messages"][0]["content"][0]["text"].as_str().expect("a text")
+}
+
+#[tokio::test]
+async fn the_model_is_shown_the_unsure_words_and_they_stay_unsure_in_the_translation() {
+    let claude = Claude::start().await;
+    let mut call = Call::with(&claude, Money::of(1_000), shows_marks());
+    for (n, row) in (1..).zip(UNSURE) {
+        let (from, line, words, hole) = row;
+        call.ask(unsure_job(n, row));
+        let done = call.next().await;
+        let text = done.answer.clone().expect("a translation");
+
+        let body = claude.asked().pop().expect("a question");
+        assert!(question(&body).contains(UNSURE_RULE), "{from}: the model is told what the marks are");
+        let asked = line_of(&body).to_owned();
+        for word in words {
+            assert!(asked.contains(&format!("⟦{word}⟧")), "{from}: {asked}");
+        }
+        assert!(asked.contains(&format!("⟦…⟧ {hole}")), "{from}: {asked}");
+        assert_eq!(asked.replace(['⟦', '⟧', '…'], "").split_whitespace().collect::<Vec<_>>(), line.split_whitespace().collect::<Vec<_>>(), "{from}: nothing else changed");
+
+        // This model says every mark again. Code reads where they stand, and no person ever reads a sign.
+        assert!(!text.contains(['⟦', '⟧']), "{from}: {text}");
+        assert!(!done.all_unsure, "{from}");
+        assert_eq!(words_at(&text, &done.unsure.words), words, "{from}: the unsure words are still the unsure ones");
+        let holes: Vec<[usize; 2]> = done.unsure.holes.iter().map(|at| [*at, at + 1]).collect();
+        assert_eq!(words_at(&text, &holes), ["…"], "{from}: the hole is shown and nothing stands in it");
+        assert_eq!(text.replace('…', "").split_whitespace().skip(2).collect::<Vec<_>>(), line.split_whitespace().collect::<Vec<_>>(), "{from}: {text}");
+    }
+    assert_eq!(claude.times(), UNSURE.len());
+}
+
+#[tokio::test]
+async fn a_model_that_loses_the_marks_makes_no_word_sure() {
+    let claude = Claude::start().await;
+    claude.mood(Mood::Smooth);
+    let mut call = Call::with(&claude, Money::of(1_000), shows_marks());
+    for (n, row) in (1..).zip(UNSURE) {
+        let (from, line, ..) = row;
+        call.ask(unsure_job(n, row));
+        let done = call.next().await;
+        let text = done.answer.clone().expect("a translation");
+        assert!(done.all_unsure, "{from}: nobody knows where the unsure words are, so all of it is unsure");
+        assert!(done.unsure.is_empty(), "{from}: and no place says anything else");
+        assert!(!text.contains(['⟦', '⟧']) && line.split_whitespace().all(|word| text.contains(word)), "{from}: {text}");
+    }
+}
+
+#[tokio::test]
+async fn without_the_switch_no_mark_leaves_and_all_of_such_a_translation_is_unsure() {
+    let claude = Claude::start().await;
+    let mut call = Call::new(&claude);
+    let marked = unsure_job(1, UNSURE[1]);
+    let plain = Translate { line_id: "them-2".to_owned(), unsure: Vec::new(), missing: Vec::new(), ..marked.clone() };
+    call.ask(marked);
+    let with = call.next().await;
+    call.ask(plain.clone());
+    let without = call.next().await;
+    let asked = claude.asked();
+    assert_eq!(asked[0], asked[1], "the line with unsure words is asked as any other, to the letter");
+    assert!(!asked[0].to_string().contains('⟦') && !question(&asked[0]).contains(UNSURE_RULE));
+    assert_eq!(with.answer, without.answer);
+    assert!(with.all_unsure && with.unsure.is_empty(), "nobody was shown the words: all of it is unsure");
+    assert!(!without.all_unsure && without.unsure.is_empty(), "a line without such words is as before");
+
+    // And with the switch a line without such words is asked and answered as before, to the letter.
+    let mut shows = Call::with(&claude, Money::of(1_000), shows_marks());
+    shows.ask(plain);
+    let same = shows.next().await;
+    assert_eq!(claude.asked()[2], asked[1]);
+    assert_eq!((same.answer, same.all_unsure, same.unsure.is_empty()), (without.answer, false, true));
+}
+
+#[tokio::test]
+async fn a_kept_translation_says_its_unsure_words_again_and_other_words_are_another_question() {
+    let claude = Claude::start().await;
+    let mut call = Call::with(&claude, Money::of(1_000), shows_marks());
+    let job = unsure_job(1, UNSURE[0]);
+    call.ask(job.clone());
+    let first = call.next().await;
+    // The app lost its connection and asks again: nobody is asked, and the same words are unsure.
+    call.ask(job.clone());
+    let second = call.next().await;
+    assert_eq!(claude.times(), 1);
+    assert_eq!((&second.answer, &second.unsure, second.all_unsure), (&first.answer, &first.unsure, false));
+    assert_eq!(first.unsure.words.len(), 2);
+
+    // The same line with one unsure word less is another question.
+    let other = Translate { unsure: vec![job.unsure[0]], missing: Vec::new(), ..job.clone() };
+    call.ask(other);
+    let third = call.next().await;
+    assert_eq!(claude.times(), 2);
+    assert_eq!(words_at(third.answer.as_deref().unwrap(), &third.unsure.words), ["can't"]);
+    assert!(third.unsure.holes.is_empty() && !third.all_unsure);
+}
+
+#[tokio::test]
+async fn places_that_do_not_fit_the_line_and_a_ready_answer_leave_all_of_it_unsure() {
+    let claude = Claude::start().await;
+    let mut call = Call::with(&claude, Money::of(1_000), shows_marks());
+    let (_, line, ..) = UNSURE[0];
+    let far = Translate { unsure: vec![[3, 4_000]], ..unsure_job(1, UNSURE[0]) };
+    let many = Translate { unsure: Vec::new(), missing: (0..=MOST_MARKS).collect(), ..unsure_job(2, UNSURE[0]) };
+    for job in [far, many] {
+        call.ask(job);
+        let done = call.next().await;
+        assert!(done.all_unsure && done.unsure.is_empty());
+        assert_eq!(line_of(&claude.asked().pop().unwrap()), line, "no mark is set by a place that nobody understands");
+    }
+    // A line that is only a "yes" has its translation here. Nobody was shown that the word is unsure, so it stays unsure.
+    let yes = Translate { from: Some("en".to_owned()), to: "ur".to_owned(), unsure: vec![[0, 4]], ..job(3, "Okay.") };
+    call.ask(yes);
+    let done = call.next().await;
+    assert!(done.answer.is_ok() && done.by.is_none() && done.all_unsure);
+    assert_eq!(claude.times(), 2);
 }

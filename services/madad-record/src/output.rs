@@ -120,6 +120,15 @@ pub struct Translate {
     pub said_by: Option<SpokenAs>,
     #[serde(default, deserialize_with = "form", skip_serializing_if = "Option::is_none")]
     pub said_to: Option<SpokenAs>,
+    /// The words of `text` that an ear is not sure of, as places in it: `[from, to)` in UTF-16 units. The translator is shown them and
+    /// never makes them sure: the answer says where they stand in the translation, or that all of it is unsure. Only written when
+    /// there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsure: Vec<[usize; 2]>,
+    /// Where a word of `text` was not heard: the unit before which it is missing. The translation shows the hole and never a word for
+    /// it. Only written when there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<usize>,
 }
 
 #[cfg(test)]

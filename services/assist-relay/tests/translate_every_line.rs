@@ -27,6 +27,7 @@ use hearing::{App, Engine, Relay, signed, signer, ticket, until, with_rights};
 use madad_core::names::NameIn;
 use madad_record::output::Translate;
 use madad_sound::Side;
+use madad_translate::UNSURE_RULE;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::io::DuplexStream;
@@ -1737,4 +1738,86 @@ async fn an_answer_that_is_not_polite_is_counted_without_its_words() {
     let ended: Value = serde_json::from_str(log.lines().find(|line| line.contains("\"call_ended\"")).unwrap()).unwrap();
     assert_eq!((&ended["every_line"], &ended["off_style"], &ended["no_every_line"]), (&json!(3), &json!(1), &json!(0)));
     assert!(!log.contains("وايد") && !log.contains("زين") && !log.contains("مرتفع") && !log.contains(KEY));
+}
+
+// ---- words that an ear is not sure of, and a word that nobody heard
+
+/// An invented line, two words of it that an ear is not sure of, and the word before which one was not heard.
+const UNSURE_LINE: &str = "ہم جمعہ سے پہلے پندرہ یونٹ نہیں بھیج سکتے";
+
+fn place(word: &str) -> [usize; 2] {
+    let from = UNSURE_LINE[..UNSURE_LINE.find(word).expect("a word of the line")].encode_utf16().count();
+    [from, from + word.encode_utf16().count()]
+}
+
+fn with_unsure_words(line_id: &str) -> Value {
+    let mut job = asked_for(line_id, UNSURE_LINE);
+    job["unsure"] = json!([place("پندرہ"), place("نہیں")]);
+    job["missing"] = json!([place("بھیج")[0]]);
+    job
+}
+
+async fn world_that_shows_marks() -> World {
+    let world = World::new().await;
+    let mut config = (*world.relay.config.get()).clone();
+    config.translate.unsure = true;
+    world.relay.config.set(config);
+    world
+}
+
+#[tokio::test]
+async fn the_app_says_which_words_are_unsure_and_hears_where_they_stand_in_the_translation() {
+    let world = world_that_shows_marks().await;
+    let (mut app, _) = world.call(&with_rights(Some(RIGHTS))).await;
+
+    // A model that says the marks again: the two words are still the unsure ones, and the hole is shown.
+    app.say("line.final", finished("them", 1, UNSURE_LINE)).await;
+    *world.companies.inside.says.lock().unwrap() = Some("We ⟦can't⟧ ⟦…⟧ send ⟦fifteen⟧ units before Friday.".to_owned());
+    app.job("translate", with_unsure_words("them-1")).await;
+    let told = app.next().await;
+    let text = "We can't … send fifteen units before Friday.";
+    assert_eq!(told["data"], json!({"text": text, "again": false, "by": MODEL, "every_line": true, "unsure": [[3, 8], [16, 23]], "missing": [9]}));
+    let input = world.companies.asked()[0]["input"].as_str().unwrap().to_owned();
+    assert!(input.contains(&format!("{UNSURE_RULE}\n<line>\n")), "the model is told what the marks are, right before the line");
+    assert_eq!(line_of(&input), "ہم جمعہ سے پہلے ⟦پندرہ⟧ یونٹ ⟦نہیں⟧ ⟦…⟧ بھیج سکتے");
+
+    // A model that makes the sentence smooth: nobody knows where the unsure words are, and no word of it is sure.
+    app.say("line.final", finished("them", 2, UNSURE_LINE)).await;
+    let smooth = "We can't send fifteen units before Friday.";
+    *world.companies.inside.says.lock().unwrap() = Some(smooth.to_owned());
+    app.job("translate", with_unsure_words("them-2")).await;
+    let told = app.next().await;
+    assert_eq!(told["data"], json!({"text": smooth, "again": false, "by": MODEL, "every_line": true, "unsure_all": true}));
+}
+
+#[tokio::test]
+async fn without_the_switch_the_model_that_translates_every_line_sees_no_mark() {
+    let world = World::new().await;
+    let (mut app, _) = world.call(&with_rights(Some(RIGHTS))).await;
+    for (n, job) in [(1, with_unsure_words("them-1")), (2, asked_for("them-2", UNSURE_LINE))] {
+        app.say("line.final", finished("them", n, UNSURE_LINE)).await;
+        app.job("translate", job).await;
+        let told = app.next().await;
+        // Only the line whose words are unsure says so, and of all of its translation.
+        let mut data = json!({"text": format!("In English: {UNSURE_LINE}"), "again": false, "by": MODEL, "every_line": true});
+        if n == 1 {
+            data["unsure_all"] = json!(true);
+        }
+        assert_eq!(told["data"], data);
+    }
+    let asked = world.companies.asked();
+    assert!(!asked[0].to_string().contains('⟦') && !asked[0].to_string().contains(UNSURE_RULE));
+    let line = |body: &Value| line_of(body["input"].as_str().unwrap()).to_owned();
+    assert_eq!((line(&asked[0]), line(&asked[1])), (UNSURE_LINE.to_owned(), UNSURE_LINE.to_owned()));
+}
+
+#[tokio::test]
+async fn an_answer_of_marks_alone_is_no_translation() {
+    let companies = Companies::start().await;
+    *companies.inside.says.lock().unwrap() = Some("⟧ ⟧".to_owned());
+    let mut call = Call::new(&companies);
+    call.ask(serde_json::from_value(with_unsure_words("them-1")).expect("a job"));
+    let done = call.next().await;
+    assert_eq!(done.answer, Err(WhyNot::Unreadable), "nothing is left to read, and no sign is ever shown");
+    assert!(done.by.is_none() && done.unsure.is_empty() && !done.all_unsure);
 }

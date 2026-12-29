@@ -1270,6 +1270,14 @@ Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinki
   it" is another word for a man and for a woman in Arabic and Urdu. The app sends them only when our user has said it on their own page or on
   the page of the person this call is with, and never for a translation into English. Left out, or another word: not said, and then the
   question is the one from before, letter by letter. They stand in the question as "a man" or "a woman" and nowhere else, in no log either.
+- `unsure` and `missing` of the job: the words of `text` that an ear is not sure of, as places `[from, to)` in UTF-16 units, and the
+  units before which a word was not heard. No app sends them yet. With `unsure = true` under `[translate]` in relay.toml the model gets
+  the line with marks around these words and one sentence that says what the marks are, and code reads from its answer where they stand
+  in the translation: `data` of the `result` then has `unsure` (places in its `text`) and `missing` (where a `…` in it stands for the
+  word that nobody heard). When the marks of the answer are not exactly the ones that were sent, or none were sent (the switch is off,
+  a place does not fit the line, there are more than 40, the line has its translation here), `data` has `unsure_all: true` and no place:
+  all of the translation is unsure. A model never makes a word sure, and no mark is ever in a `text`. A job without them is asked and
+  answered as before, letter by letter.
 - The same job again, after a break for example, is not a second question. A job with other words for the same line takes the
   place of the one before, `line.gone` ends it, and nothing more is said of either.
 

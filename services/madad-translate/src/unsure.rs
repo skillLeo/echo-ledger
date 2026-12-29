@@ -134,6 +134,10 @@ pub fn read(answer: &str, sent: &Unsure) -> Marked {
             (CLOSE, Some(words)) => {
                 let words = std::mem::take(words);
                 inside = None;
+                // A space that the model put inside the mark stays a space: two words never run together.
+                if words.starts_with(char::is_whitespace) {
+                    push(&mut out.text, " ");
+                }
                 let from = units(&out.text);
                 if is_hole(&words) {
                     out.holes.push(from);
@@ -141,6 +145,9 @@ pub fn read(answer: &str, sent: &Unsure) -> Marked {
                 } else {
                     push(&mut out.text, words.trim());
                     out.words.push([from, units(&out.text)]);
+                }
+                if words.ends_with(char::is_whitespace) {
+                    push(&mut out.text, " ");
                 }
             }
             (c, Some(words)) => words.push(c),
@@ -199,6 +206,17 @@ mod tests {
     fn a_sign_that_stood_in_the_line_is_no_mark() {
         let marks = Unsure { words: vec![[9, 14]], holes: vec![] };
         assert_eq!(marks.mark("⟦sure⟧ : price fine").as_deref(), Some(" sure  : ⟦price⟧ fine"));
+    }
+
+    #[test]
+    fn a_space_that_the_model_put_inside_a_mark_is_not_lost() {
+        let sent = Unsure { words: vec![[3, 8]], holes: vec![9] };
+        let read = read("We⟦ can't ⟧send⟦ … ⟧it", &sent);
+        assert_eq!((read.text.as_str(), read.all), ("We can't send … it", false));
+        assert_eq!((read.words, read.holes), (vec![[3, 8]], vec![14]));
+        // And one that it did not put anywhere is not invented.
+        let read = super::read("We⟦can't⟧send", &Unsure { words: vec![[3, 8]], holes: vec![] });
+        assert_eq!((read.text.as_str(), read.words), ("Wecan'tsend", vec![[2, 7]]));
     }
 
     #[test]
