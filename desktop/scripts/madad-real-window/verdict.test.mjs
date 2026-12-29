@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, afterYes, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, DONE, FIRST, full, grown, healthy, heldSound, heldStill, holes, itself, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, soundAfter, standing, stoodAfter, throughTap, tooLittle, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, afterYes, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, DONE, FIRST, full, grown, healthy, heldSound, heldStill, holes, itself, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, SOUND, soundAfter, standing, stoodAfter, throughTap, tooLittle, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -413,6 +413,76 @@ test("witness: whether the sound had stood still before a hole, and whether a se
   assert.match(said({ jumps: [[5, 90]], heard: heard("m") }), /\(WITHOUT a stop of the sound; a second tap had the voice 0 of \d+ times\)/);
   assert.match(said({ jumps: [], heard: [[1, "a"]] }), /nobody listened beside it then/);
   assert.deepEqual([[0, 0], [12_000, 0], [0, 12_000], [12_000, 12_000], [6_000, 0], [6_000, 6_000]].map(([silent, micSilent]) => besideSays({ frames: 12_000, silent, micSilent })), ["a", "m", "s", ".", "m", "a"]);
+});
+
+test("a long recording: each hole of over two seconds is told by the app, and nothing is told where nothing is missing", () => {
+  // The other side is gone from 20.0 to 33.6 s and from 45.0 to 46.3 s.
+  const letters = bothSides(voice(60), voice(60, [[20, 14], [45, 1.5]]));
+  const judged = (lines, some = letters) => oneSided(some, { minutes: 1, lines });
+  const was = (at, ms, maybe) => [at, `the other side ${maybe ? "may have been" : "was"} missing for ${ms} ms, nothing of it came`];
+  assert.match(judged([was(34.1, 13_600), was(46.6, 1_300)]).words, /; the app told all of the 1 holes of over 2 s; it told 0 where nothing was missing/);
+  assert.match(judged([was(34.1, 14_500, true)]).words, /told all of the 1 holes/, "that it may be missing is told too, and a short one need not be");
+  const silent = judged([was(46.6, 1_300)]);
+  assert.equal(silent.result, "FAILED");
+  assert.match(silent.words, /; the app NEVER TOLD 1 of the 1 holes of over 2 s: 0\.3 min/);
+  assert.match(judged([was(24, 3_000)]).words, /NEVER TOLD 1 of the 1/, "a line in the middle of it does not tell the rest");
+  const good = bothSides(voice(60), voice(60));
+  assert.equal(judged([], good).result, "passed");
+  const wrong = judged([was(30, 1_200, true)], good);
+  assert.equal(wrong.result, "FAILED", "a warning for a pause");
+  assert.match(wrong.words, /it told 1 where nothing was missing: 0\.5 min \(1\.2 s\)/);
+  assert.equal(judged(undefined, good).words, oneSided(good, { minutes: 1 }).words, "without the app's lines nothing is said of them");
+  // As the soak's log has them: what the call test takes from it has to have both.
+  for (const line of [was(1, 2_000), was(1, 2_000, true)]) assert.match(line[1], SOUND);
+});
+
+test("a long recording: a side of which only a part comes is counted too, with what a person loses", () => {
+  // Tenths of a second as macOS 26 gave them for 45 s (real-62, 60.2 min): no hole of a second in it, and nearly a third of the words gone.
+  const part = "aa.aamsam.aamsam.aamsammsmm.ammsam.smmsmm.smm.amms" + "samsam.amm.ammsam.ammsammsam.smmsam.smmsmmamm.smm.";
+  // And as the same minute sounded before and after it: the two sides are a little out of step, and nothing is missing.
+  const whole = "aaa.aaa.maas.aaa.aaa.aaa.aasmaasaaa.aaa.aaa.aaasm.";
+  const judged = (letters, lines) => oneSided(letters, { minutes: letters.length / 600, lines });
+  const good = judged(whole.repeat(72), []);
+  assert.equal(good.result, "passed", good.words);
+  assert.doesNotMatch(good.words, /only a part/);
+
+  const thin = whole.repeat(12) + part.repeat(4) + whole.repeat(12);
+  const silent = judged(thin, []);
+  assert.equal(silent.result, "FAILED");
+  assert.match(silent.words, /; of the other side only a part came 1 times, at 1\.0 min: 9\.\d s of 2[67]\.\d s missing within 4[01]\.\d s/, "9.6 of 26.8 s within 40, by hand");
+  assert.match(silent.words, /; the app NEVER TOLD 1 of the 1 holes of over 2 s: 1\.0 min \(4[01]\.\d s\)/);
+  assert.equal(judged(thin).result, "FAILED", "also when nobody looks at the app's lines");
+  const told = judged(thin, [[101, "the other side may have been missing for 40000 ms, some of it came"]]);
+  assert.match(told.words, /told all of the 1 holes of over 2 s; it told 0 where nothing was missing/);
+  assert.equal(told.result, "FAILED", "to tell it does not bring it back");
+  assert.match(judged(thin.replace(/[ms]/g, (one) => ({ m: "s", s: "m" })[one])).words, /; of the microphone only a part came 1 times/);
+
+  // Opened anew after four seconds: what is lost then is less than two seconds.
+  const quick = judged(whole.repeat(12) + part.slice(0, 40) + whole.repeat(12), []);
+  assert.equal(quick.result, "passed", quick.words);
+  // A hole is counted once, as a hole.
+  const hole = whole.repeat(12) + "mmm.mmm.mmm.mmm.mmm.mmm.mmm.mmm." + whole.repeat(12);
+  assert.match(judged(hole, []).words, /the other side was missing 1 times, together 3\.3 s/, "with the last letter before it");
+  assert.doesNotMatch(judged(hole, []).words, /only a part/);
+});
+
+test("the long recording's call can be one file of many minutes, each like the first one", () => {
+  // A player that begins anew brings a broken tap back (real-60 to real-62): with a new one each minute the test never saw a long loss.
+  const folder = mkdtempSync(join(tmpdir(), "el-call-"));
+  try {
+    const made = (...more) => {
+      const file = join(folder, `${more.length}.wav`);
+      execFileSync(process.execPath, [join(import.meta.dirname, "..", "soak-audio.mjs"), file, ...more]);
+      return readFileSync(file);
+    };
+    const [one, three] = [made(), made("3")];
+    assert.equal(one.length, 44 + 60 * 96_000);
+    assert.equal(three.length, 44 + 3 * 60 * 96_000);
+    assert.deepEqual([4, 40].map((at) => three.readUInt32LE(at)), [three.length - 8, three.length - 44], "its header knows its length");
+    for (const minute of [0, 1, 2]) assert.ok(three.subarray(44 + minute * 60 * 96_000, 44 + (minute + 1) * 60 * 96_000).equals(one.subarray(44)));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("the app that people have today has no call window, and is judged by its recording", () => {
