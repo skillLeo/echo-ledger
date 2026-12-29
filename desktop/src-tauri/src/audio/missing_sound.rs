@@ -36,6 +36,8 @@ const RIGHT_BEFORE_NS: u64 = 500 * MS;
 const SURE_NS: u64 = SURE_FOR.as_millis() as u64 * MS;
 /// A listener whose last block is so much older than the recording's hears nothing any more.
 const DEAD_NS: u64 = 1_000 * MS;
+/// The torn end of a word is no longer than this.
+const WORDS_END_NS: u64 = 500 * MS;
 /// The end of one block and the beginning of a stop right after it are not known more exactly.
 const SAME_NS: u64 = 5 * MS;
 
@@ -74,6 +76,10 @@ pub struct MissingSound {
     clear_ns: u64,
     whole_ns: u64,
     stop_ns: u64,
+    /// How much of the recording's sound was torn, and since they were last heard whole: from when to when that came, and whether it was
+    /// more than the end of a word. Until then a longer pause begins it anew.
+    torn_ms: u64,
+    torn: Option<(u64, u64, bool)>,
     /// Up to where the two signs were seen.
     broken_ns: u64,
     beside_ns: u64,
@@ -117,8 +123,13 @@ impl MissingSound {
                 self.ends();
             }
         }
-        let is_good = |theirs: &Counted| theirs.stops == 0 && theirs.broken_to_ns == 0 && theirs.first_ns > ours.stop_ns && theirs.last_ns + DEAD_NS > ours.last_ns;
+        let is_good = |theirs: &Counted| theirs.jumps() == 0 && theirs.broken_to_ns == 0 && theirs.first_ns > ours.stop_ns && theirs.last_ns + DEAD_NS > ours.last_ns;
         let ear = beside.filter(is_good).map(|theirs| theirs.first_ns);
+        if ours.torn_ms() != std::mem::replace(&mut self.torn_ms, ours.torn_ms()) {
+            // It came since the last look.
+            let (from_ns, _, is_more) = self.torn.filter(|(_, to_ns, is_more)| *is_more || self.looked.0 <= to_ns + PAUSE_NS).unwrap_or((self.looked.0, 0, false));
+            self.torn = Some((from_ns, ours.last_ns, is_more || ours.last_ns > from_ns + WORDS_END_NS));
+        }
         self.looked = (ours.last_ns, ear);
         let (heard_ms, listened) = beside.map_or((0, 0), |theirs| (theirs.clear_ms, theirs.last_ns));
         if heard_ms != self.heard.0 {
@@ -145,7 +156,7 @@ impl MissingSound {
     }
 
     fn has_sign(&mut self, ours: &Counted) {
-        for (from_ns, to_ns) in [(ours.first_ns, ours.first_ns), (ours.stop_ns, ours.stop_ns), (ours.broken_from_ns, ours.broken_to_ns)] {
+        for (from_ns, to_ns) in [(ours.first_ns, ours.first_ns), (ours.stop_ns, ours.stop_ns), (ours.small_ns, ours.small_ns), (ours.broken_from_ns, ours.broken_to_ns)] {
             if to_ns > 0 && to_ns + SAME_NS > self.whole_ns {
                 let sign = self.sign.get_or_insert(Sign { from_ns, known_ns: to_ns, is_told: false });
                 // Between two that stand further apart than a pause nobody knows it. And a stop alone says nothing.
@@ -170,9 +181,11 @@ impl MissingSound {
         self.sign = Some(Sign { from_ns: now, known_ns: now, ..sign });
     }
 
-    /// Since when something may be missing. Without a sign: since the recording's last sound.
+    /// Since when something may be missing. Without a sign: since the recording's last sound, or since single blocks of theirs came
+    /// after a longer pause.
     fn is_wrong(&self) -> Sign {
-        self.sign.unwrap_or(Sign { from_ns: self.clear_ns, known_ns: self.clear_ns, is_told: false })
+        let from_ns = self.torn.map_or(self.clear_ns, |(from_ns, ..)| if from_ns > self.clear_ns + PAUSE_NS { from_ns } else { self.clear_ns });
+        self.sign.unwrap_or(Sign { from_ns, known_ns: from_ns, is_told: false })
     }
 
     /// The hole that goes on was just found. When they spoke already as the listener came, or when there was none, nobody knows since
@@ -219,7 +232,7 @@ impl MissingSound {
             self.is_over(self.anew_ns.unwrap_or(ours.clear_from_ns), false);
         }
         if has_more {
-            self.clear_ns = ours.clear_to_ns;
+            (self.clear_ns, self.torn) = (ours.clear_to_ns, None);
             if !ours.is_in_pieces() {
                 self.was_dark(ours.clear_from_ns);
                 (self.whole_ns, self.stop_ns) = (ours.clear_to_ns, 0);
@@ -322,7 +335,7 @@ impl MissingSound {
 
     /// Another stream is open, whatever for.
     pub fn new_stream(&mut self) {
-        (self.opened, self.anew_ns, self.broken_ns, self.back_ns) = (true, None, 0, None);
+        (self.opened, self.anew_ns, self.broken_ns, self.back_ns, self.torn_ms, self.torn) = (true, None, 0, None, 0, None);
         // It counts from the beginning again, and so does the next listener.
         self.seen = self.seen.map(|_| Default::default());
     }
@@ -438,6 +451,11 @@ mod tests {
         Zeros,
         /// These frames of each block, the rest is zeros.
         Piece(usize, usize),
+        /// One block of so many, nearly whole, and nothing of the others.
+        OneOf(u64),
+        /// Four of ten blocks have only a piece, each another one, and the others are whole (real-62, 60.2 min).
+        /// So many of ten blocks have a gap.
+        Torn(u64),
     }
     use Tap::*;
 
@@ -497,6 +515,15 @@ mod tests {
                 Whole => 0..self.frames as usize,
                 Zeros => 0..0,
                 Piece(from, to) => from..to,
+                OneOf(blocks) if (from_frame / self.frames).is_multiple_of(blocks) => 20..470,
+                OneOf(_) => 0..0,
+                Torn(of_ten) => match (from_frame / self.frames).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40 {
+                    dice if dice % 10 < of_ten => {
+                        let (from, long) = ([0, 21, 40, 300][(dice / 10 % 4) as usize], 90 + dice / 40 % 110);
+                        (from * self.frames / 512) as usize..((from + long) * self.frames / 512) as usize
+                    }
+                    _ => 0..self.frames as usize,
+                },
             };
             let (mut block, mut n) = (vec![0.0; self.frames as usize], there.start);
             // What has one level is copied in one piece from the wave of that level: these tests are hours of sound.
@@ -596,6 +623,207 @@ mod tests {
             let [(from, to, in_pieces)] = came.holes[..] else { panic!("{tap:?}: {came:?}") };
             assert!((19_980..=20_050).contains(&from) && (21_000..=21_900).contains(&to), "{tap:?}: {came:?}");
             assert_eq!((in_pieces, came.opened), (tap != Zeros, 1), "{tap:?}");
+        }
+    }
+
+    /// real-60, 28 December 2026: 18.2 s in the middle of their words, and no line. The jumps under 23 ms were not looked at.
+    #[test]
+    fn a_side_that_turns_to_nothing_after_a_small_jump_is_opened_anew_and_told() {
+        for stands in [4, 11, 16, 22] {
+            let ours = |ms, stream| if ms >= 20_000 && stream == 0 { Zeros } else { Whole };
+            let came = Mac { speaks: &talks, ours: &ours, stops: &[20_000], stands, ..HEALTHY }.records(60);
+            one_hole(&came, 20_000, 21_200, 500);
+            assert_eq!(came.opened, 1, "{stands} ms: {came:?}");
+            // In a pause of theirs only the first moment of their next words is lost. That is too little to be told, and the pause is
+            // never told.
+            let speaks = |ms| if (19_000..24_000).contains(&ms) { 0.0 } else { talks(ms) };
+            let came = Mac { speaks: &speaks, ours: &ours, stops: &[20_000], stands, ..HEALTHY }.records(60);
+            assert!(matches!(came.anew[..], [at] if (24_100..=24_900).contains(&at)), "{stands} ms: {came:?}");
+            assert_eq!(came.holes, [], "{stands} ms: {came:?}");
+        }
+    }
+
+    /// real-61, 29 December 2026, 143.1 min: a jump of 21 ms, and for 36 s one block of 24 came, 450 frames of it. Three such blocks
+    /// are as much clear sound as a short word has.
+    #[test]
+    fn a_side_of_which_one_block_comes_now_and_then_is_opened_anew_and_told() {
+        for blocks in [6, 12, 24, 40] {
+            for stands in [12, 21, 40] {
+                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { OneOf(blocks) } else { Whole }, stops: &[20_000], stands, ..HEALTHY }.records(60);
+                assert_eq!(came.opened, 1, "one of {blocks}, {stands} ms: {came:?}");
+                one_hole(&came, 20_000, 21_300, 500);
+            }
+        }
+    }
+
+    #[test]
+    fn a_side_of_which_one_block_comes_now_and_then_without_any_jump_is_opened_anew_and_told() {
+        // real-62, 0.1 min: the recorder beside the app had a jump, the app had none.
+        for blocks in [12, 24, 40] {
+            for at in [20_000, 20_130, 20_290] {
+                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= at && stream == 0 { OneOf(blocks) } else { Whole }, ..HEALTHY }.records(60);
+                assert!(came.opened == 1 && came.anew[0] < at + 4_500, "one of {blocks} at {at}: {came:?}");
+                one_hole(&came, at, came.anew[0] + 100, 500);
+            }
+            // It breaks in a long pause. Nothing is missing in that.
+            let pauses = |ms| if (20_000..80_000).contains(&ms) { 0.0 } else { talks(ms) };
+            let came = Mac { speaks: &pauses, ours: &|ms, stream| if ms >= 50_000 && stream == 0 { OneOf(blocks) } else { Whole }, ..HEALTHY }.records(120);
+            assert!(came.opened == 1 && came.anew[0] < 84_500, "one of {blocks} in a pause: {came:?}");
+            one_hole(&came, 80_000, came.anew[0] + 100, 500);
+        }
+    }
+
+    #[test]
+    fn a_side_of_which_four_of_ten_blocks_are_torn_is_opened_anew() {
+        for stops in [&[][..], &[20_000][..]] {
+            for answers in [100, 300, 800] {
+                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Torn(4) } else { Whole }, stops, stands: 21, answers: Some(answers), ..HEALTHY }.records(60);
+                assert!(came.opened == 1 && came.anew[0] < 25_000, "{stops:?}, {answers} ms: {came:?}");
+                assert!(came.holes.iter().all(|(from, to, _)| *from >= 19_500 && *to <= came.anew[0] + 200), "{came:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_side_that_is_torn_a_little_less_or_in_shorter_blocks_is_opened_anew_as_well() {
+        // Four of ten blocks of 512 is what one Mac gave once. Another one may have it milder, and other blocks.
+        for (of_ten, frames, within) in [(3, 512, 7_000), (2, 256, 7_000), (3, 256, 5_000), (4, 256, 5_000), (5, 256, 5_000), (5, 512, 5_000), (4, 1_024, 7_000)] {
+            for later in [-200, 0, 200] {
+                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Torn(of_ten) } else { Whole }, later, frames, ..HEALTHY }.records(60);
+                assert!(came.opened == 1 && came.anew[0] < 20_000 + within, "{of_ten} of ten blocks of {frames}, {later} ms: {came:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_voice_so_soft_that_it_is_hardly_heard_is_not_torn() {
+        // It goes below what counts as somebody every 20 ms, and there is no zero in it: no listener comes but that of the new stream.
+        for frames in [256, 512, 1_024] {
+            for later in [-200, 0, 200] {
+                let soft = |ms: u64| if ms % 700 < 500 && ms % 37 < 20 { 0.006 } else { 0.001 };
+                let came = Mac { speaks: &soft, later, frames, ..HEALTHY }.records(900);
+                assert!(came.opened == 0 && came.holes.is_empty() && came.listeners <= 1, "blocks of {frames}, {later} ms: {came:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_voice_that_looks_torn_for_half_an_hour_makes_no_other_break_wait() {
+        // It has a gap every few milliseconds, and each listener comes for nothing. Then next to nothing of it comes.
+        let gaps = |ms: u64| if ms % 400 < 300 && (!(ms / 300).is_multiple_of(3) || ms % 13 > 2) { 0.3 } else { 0.0 };
+        for breaks in [1_500_000, 1_620_000, 1_740_000] {
+            let came = Mac { speaks: &gaps, ours: &|ms, stream| if ms >= breaks && stream == 0 { OneOf(24) } else { Whole }, ..HEALTHY }.records(breaks / 1_000 + 30);
+            assert!(came.opened == 1 && came.anew[0] < breaks + 6_000, "{breaks}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_quiet_of_theirs_does_not_send_the_listener_of_a_torn_side_away() {
+        // They say a short sentence into the broken tap, listen to our user for a while, and speak again.
+        for tap in [OneOf(24), Torn(4)] {
+            for turn in [2_100, 2_400, 3_000] {
+                for quiet in [10_000, 29_000, 31_000, 60_000, 600_000] {
+                    let speaks = |ms: u64| if ms < 20_000 + turn || ms >= 20_000 + turn + quiet { talks(ms) } else { 0.0 };
+                    let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records((20_000 + turn + quiet) / 1_000 + 30);
+                    // The opening may still fall into the first sentence.
+                    let spoken = came.anew.first().map(|at| at.saturating_sub(20_000).min(turn) + at.saturating_sub(20_000 + turn + quiet));
+                    assert!(came.opened == 1 && spoken.is_some_and(|ms| ms < 5_000), "{tap:?}, {turn} ms and a quiet of {quiet}: {spoken:?}, {came:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_sentences_with_long_quiets_between_them_do_not_keep_a_broken_side() {
+        for tap in [OneOf(24), Torn(4)] {
+            let speaks = |ms: u64| if ms < 20_000 || ms % 47_000 < 2_400 { talks(ms) } else { 0.0 };
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 47_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records(300);
+            assert!(came.opened == 1 && came.anew[0] < 98_000, "{tap:?}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_torn_side_that_heals_by_itself_is_not_opened_any_more() {
+        for heals in (21_000..24_000).step_by(130) {
+            let came = Mac { speaks: &talks, ours: &|ms, _| if (20_000..heals).contains(&ms) { Torn(4) } else { Whole }, ..HEALTHY }.records(40);
+            assert!(came.anew.iter().all(|at| *at <= heals + 400), "whole again at {heals}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_pause_of_theirs_inside_scraps_does_not_make_the_mark_shorter() {
+        // No jump tells of it, and the listener answers late.
+        for pause in [21_000..24_000, 21_500..25_500, 22_500..26_300] {
+            let speaks = |ms: u64| if pause.contains(&ms) { 0.0 } else { talks(ms) };
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { OneOf(24) } else { Whole }, answers: Some(6_000), ..HEALTHY }.records(60);
+            assert!(came.opened == 1 && came.holes.len() == 1 && came.holes[0].0.abs_diff(20_000) <= 300, "{pause:?}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_listener_that_is_there_for_earlier_pieces_proves_a_torn_side_too() {
+        for tap in [Torn(4), OneOf(24)] {
+            let ours = |ms: u64, stream: usize| if stream > 0 { Whole } else if (20_000..20_250).contains(&ms) { MEASURED } else if ms >= 30_000 { tap } else { Whole };
+            let came = Mac { speaks: &talks, ours: &ours, ..HEALTHY }.records(60);
+            assert!(came.opened == 1 && came.anew[0] < 34_500 && came.listeners <= 3, "{tap:?}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_side_that_only_looked_torn_for_long_is_opened_anew_all_the_same_when_it_breaks() {
+        // Clicks in the pauses for ten minutes, each time for nothing. Then they only speak, and the tap breaks.
+        let speaks = |ms: u64| if ms < 600_000 && ms % 9_000 >= 5_000 { if ms % 701 < 20 { 0.3 } else { 0.0 } } else { talks(ms) };
+        for tap in [OneOf(24), Torn(4)] {
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 1_100_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records(1_140);
+            assert!(came.opened == 1 && came.anew[0] < 1_105_000, "{tap:?}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_healthy_side_with_hard_edges_asks_for_few_listeners_and_is_never_opened_or_told() {
+        // Words that are cut out of nothing but zeros, as the test's voice and some calls have them: each has two torn blocks. The same
+        // with clicks of 5 to 25 ms in the pauses, clicks alone, and a voice that has a gap every few milliseconds. The first listener is
+        // that of the new stream.
+        let word = |ms: u64, long: u64, every: u64| ms % every < long;
+        type Kind<'a> = (&'a str, &'a dyn Fn(u64) -> bool, u64);
+        let kinds: [Kind; 9] = [
+            ("somebody who is cut off after 20 ms of a word", &|ms| ms % 9_000 < 4_800 && word(ms, 300, 400) || (5_000..5_022).contains(&(ms % 9_000)), 1),
+            ("the end of a word, four quiet seconds and the next word", &|ms| ms % 9_000 < 5_000 && word(ms, 300, 400), 1),
+            ("the same with words that end anywhere", &|ms| ms % 9_013 < 5_007 && word(ms, 293, 397), 1),
+            ("a voice full of gaps", &|ms| word(ms, 300, 400) && (ms / 300 % 3 > 0 || ms % 13 > 2), 7),
+            ("words of 300 ms", &|ms| word(ms, 300, 400), 1),
+            ("words of 110 ms", &|ms| word(ms, 110, 237), 1),
+            ("words and pauses with clicks", &|ms| if ms % 9_000 < 5_000 { word(ms, 260, 353) } else { word(ms, 5 + ms / 9_000 % 20, 701) }, 7),
+            ("clicks alone", &|ms| word(ms, 5 + ms / 7_000 % 20, 331), 7),
+            ("beats of 40 ms", &|ms| word(ms, 40, 500), 7),
+        ];
+        for (kind, is, most) in kinds {
+            for later in [-200, 0, 200] {
+                let came = Mac { speaks: &|ms| if is(ms) { 0.3 } else { 0.0 }, later, ..HEALTHY }.records(900);
+                assert!(came.opened == 0 && came.holes.is_empty() && came.listeners <= most, "{kind}, {later} ms: {came:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_jump_that_breaks_the_recording_and_the_listener_asks_for_another_listener() {
+        // They pause from 9 s to 24 s. The first jump brings the listener, the second one breaks both.
+        let speaks = |ms| if (9_000..24_000).contains(&ms) { 0.0 } else { talks(ms) };
+        for stands in [4, 12, 22] {
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Zeros } else { Whole }, theirs: &|ms, number| if ms >= 20_000 && number == 1 { Zeros } else { Whole }, stops: &[10_000, 20_000], stands, ..HEALTHY }.records(60);
+            assert!(matches!(came.anew[..], [at] if (24_100..=25_000).contains(&at)), "{stands} ms: {came:?}");
+            // So little is not told, and nothing is missing in the pause before the second jump.
+            assert_eq!(came.holes, [], "{stands} ms: {came:?}");
+        }
+    }
+
+    #[test]
+    fn small_jumps_that_break_nothing_are_never_told_and_open_nothing() {
+        let jumps: Vec<u64> = (1..170).map(|n| n * 21_137).collect();
+        for speaks in [&talks as &dyn Fn(u64) -> f32, &|_| 0.0, &|ms| if ms % 9_000 < 4_000 { talks(ms) } else { 0.0 }] {
+            let came = Mac { speaks, stops: &jumps, stands: 12, ..HEALTHY }.records(3_600);
+            assert_eq!((&came.holes[..], came.opened), (&[][..], 0));
+            assert!(came.listeners <= 1 + jumps.len() as u64, "{came:?}");
         }
     }
 
