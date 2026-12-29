@@ -1313,6 +1313,27 @@ mod tests {
     }
 
     #[test]
+    fn where_both_meet_a_broken_side_beside_a_combined_microphone_is_opened_anew_once_and_the_microphone_stays() {
+        for pulled in [None, Some(8), Some(11)] {
+            let (t0, mut host) = (Instant::now(), FakeHost::new(Some("all"), Some("speakers")));
+            (host.parts, host.opened_with) = (2, 2);
+            let mut s = start(&host, t0);
+            let mut told = looks(&mut s, &mut host, t0, 0..50, Tap::Whole);
+            stop(&mut host);
+            for tenth in 50..90 {
+                if pulled.is_some_and(|after| tenth == 50 + after) { host.parts = 1; }
+                let tap = if host.opened.is_empty() { Tap::Zeros } else { Tap::Whole };
+                told.extend(looks(&mut s, &mut host, t0, tenth..tenth + 1, tap));
+            }
+            let first = host.opened.len();
+            told.extend(looks(&mut s, &mut host, t0, 90..3_000, Tap::Whole));
+            assert_eq!(told, [], "{pulled:?}: nobody is told of another microphone");
+            assert!((1..=2).contains(&first) && host.opened.len() == first && s.is_open(), "{pulled:?}: {first} and then {}", host.opened.len());
+            assert!(host.opened.iter().all(|route| route.mic.as_deref() == Some("all")) && (pulled.is_some() || (first == 1 && host.quick == [true])), "{pulled:?}: {:?}", host.quick);
+        }
+    }
+
+    #[test]
     fn a_part_that_is_pulled_out_opens_the_stream_once_on_what_is_left_and_nobody_is_told_of_another_microphone() {
         let (t0, mut host) = (Instant::now(), FakeHost::new(Some("all"), Some("speakers")));
         (host.parts, host.opened_with) = (2, 2);
