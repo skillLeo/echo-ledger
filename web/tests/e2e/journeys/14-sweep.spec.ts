@@ -669,7 +669,7 @@ async function ownPersonPage(page: Page): Promise<string> {
     await page.goto('/app/clients', { waitUntil: 'load' });
     await settle(page);
     const paths = await page.locator('a[href]').evaluateAll((links) => links.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
-    const project = paths.map((at) => /^\/app\/clients\/(\d+)$/.exec(at)?.[1]).find((id) => id !== undefined);
+    const project = paths.map((at) => /^\/app\/clients\/([0-9a-z]{26})$/i.exec(at)?.[1]).find((id) => id !== undefined);
     expect(project, 'this account has a project of its own').toBeDefined();
 
     return `/app/people/${project}`;
