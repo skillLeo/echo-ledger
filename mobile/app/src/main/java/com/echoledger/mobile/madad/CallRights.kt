@@ -73,7 +73,15 @@ private fun CallLanguage.range(low: Fact, high: Fact): String {
 
 /** Under the line, after a tap on it: each grey value with one tap for it, and beside them that the line is heard again. */
 @Composable
-internal fun SayRight(stored: StoredLine, rights: List<Right>, call: CallState?, says: LineSays, close: () -> Unit) {
+internal fun SayRight(
+    stored: StoredLine,
+    rights: List<Right>,
+    call: CallState?,
+    says: LineSays,
+    /** "Ask again", where the line has a sentence for it. */
+    ask: (() -> Unit)? = null,
+    close: () -> Unit
+) {
     val words = CallLook.words
     val line = stored.line.id
     val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
@@ -90,5 +98,6 @@ internal fun SayRight(stored: StoredLine, rights: List<Right>, call: CallState?,
                 close()
             }
         }
+        if (ask != null) CallButton(words.word("again.askThem"), SayThis, ButtonLook.QUIET, onClick = ask)
     }
 }

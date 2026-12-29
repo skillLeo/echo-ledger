@@ -91,7 +91,15 @@ class RecordingPlayerState(context: Context, private val scope: kotlinx.coroutin
             override fun onPlaybackStateChanged(state: Int) {
                 ready = state == Player.STATE_READY || state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY && duration > 0) durationMs = duration
-                if (state == Player.STATE_ENDED) playing = false
+                if (state == Player.STATE_ENDED) {
+                    playing = false
+                    endSlow()
+                }
+            }
+
+            // Not when the sound only stops to load more.
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) endSlow()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -163,9 +171,32 @@ class RecordingPlayerState(context: Context, private val scope: kotlinx.coroutin
 
     /** Playback speed 0.5-2x (B6). */
     fun changeSpeed(value: Float) {
+        slowEndMs = null
         speed = value.coerceIn(0.5f, 2f)
         player.setPlaybackSpeed(speed)
     }
+
+    /** Where a line that is heard again, slower, ends; null: nothing is. */
+    private var slowEndMs: Long? = null
+
+    /** "Listen again": this line once more, slower and with the same voice. It stops at its end, and the chosen speed is back. */
+    fun listenAgain(startMs: Long, endMs: Long) {
+        seekTo(startMs)
+        // A line without a length still gets a moment to be heard.
+        slowEndMs = maxOf(endMs, startMs + 1_000)
+        player.setPlaybackSpeed(SLOWER)
+    }
+
+    private fun endSlow() {
+        if (slowEndMs == null) return
+        slowEndMs = null
+        player.setPlaybackSpeed(speed)
+    }
+
+    /** How fast it plays now, and whether it is to play (tests). */
+    internal val pace: Float get() = player.playbackParameters.speed
+    internal val voice: Float get() = player.playbackParameters.pitch
+    internal val goesOn: Boolean get() = player.playWhenReady
 
     /** The player's own silence skipping (B6); Media3 marks the switch as unstable API. */
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
@@ -176,12 +207,14 @@ class RecordingPlayerState(context: Context, private val scope: kotlinx.coroutin
 
     /** Jumps by [deltaMs] without starting playback. */
     fun jump(deltaMs: Long) {
+        endSlow()
         val target = (player.currentPosition + deltaMs).coerceAtLeast(0)
         player.seekTo(target)
         positionMs = target
     }
 
     fun load(url: String) {
+        endSlow()
         error = null
         ready = false
         positionMs = 0
@@ -196,19 +229,27 @@ class RecordingPlayerState(context: Context, private val scope: kotlinx.coroutin
     }
 
     fun seekTo(ms: Long) {
+        endSlow()
         player.seekTo(ms.coerceAtLeast(0))
         positionMs = ms.coerceAtLeast(0)
         player.play()
     }
 
-    fun refreshPosition() {
-        positionMs = player.currentPosition.coerceAtLeast(0)
+    fun refreshPosition() = heardTo(player.currentPosition.coerceAtLeast(0))
+
+    /** The sound is at [ms]. A line that is heard again stops at its end, and the pause gives the speed back. */
+    internal fun heardTo(ms: Long) {
+        positionMs = ms
+        slowEndMs?.let { if (ms >= it) player.pause() }
     }
 
     fun release() = player.release()
 
     companion object {
         const val CANT_PLAY = "This recording could not be played. Go back and open it again."
+
+        /** How fast "Listen again" plays a line. */
+        const val SLOWER = 0.8f
     }
 }
 

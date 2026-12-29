@@ -74,6 +74,11 @@ internal fun CaptionLines(
     val seen = remember { Newest() }
     // The word whose name is written now. Its field has its own place under the lines: they go on, and nothing pushes it away.
     var said by remember { mutableStateOf<String?>(null) }
+    // The sentence for the other side has the same place, one at a time. It keeps its words: whoever reads it out sees no change.
+    var asked by remember { mutableStateOf<AskThem?>(null) }
+    val goesOn = call?.state == "live" || call?.state == "paused"
+    LaunchedEffect(goesOn) { if (!goesOn) asked = null }
+    val theirNewest = remember(lines) { lines.lastOrNull { it.line.side == "them" && !it.gone }?.line?.id }
     val adds = names?.takeIf { call?.state == "live" || call?.state == "paused" }
     LaunchedEffect(adds == null) { if (adds == null) said = null }
     SideEffect {
@@ -96,9 +101,24 @@ internal fun CaptionLines(
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap, Alignment.Bottom)
         ) {
             items(shown, key = { it.line.id }) {
-                CaptionLine(it, call, newest = it.line.id == newest, says = says, names = names, write = { word -> said = word })
+                CaptionLine(
+                    it,
+                    call,
+                    newest = it.line.id == newest,
+                    says = says,
+                    names = names,
+                    theirNewest = it.line.id == theirNewest,
+                    ask = { sentence ->
+                        said = null
+                        asked = sentence
+                    }
+                ) { word ->
+                    asked = null
+                    said = word
+                }
             }
         }
+        asked?.takeIf { goesOn }?.let { AskSentence(it, Modifier.padding(horizontal = EchoTokens.Space.s16)) { asked = null } }
         val word = said
         if (adds != null && word != null) {
             key(word) {
@@ -116,6 +136,9 @@ private class Newest {
  * One sentence. Theirs: their words small, yours below them big. Yours the other way round, moved in from the side. A tap on one
  * that was cut off and has a grey value opens what our user can say about it ([SayRight]); the whole line takes it, a number alone
  * is smaller than a finger. A tap on a word that is no value offers to add it as a name ([AddName]).
+ *
+ * A line that stays unclear can be heard again, and one of theirs has a ready sentence to ask for it ([AskThem]): quiet, beside the
+ * note of the newest line, and after a tap on an older one.
  */
 @Composable
 internal fun CaptionLine(
@@ -125,6 +148,10 @@ internal fun CaptionLine(
     modifier: Modifier = Modifier,
     says: LineSays? = null,
     names: NameAdds? = null,
+    /** It is the last thing the other side said, whatever our user said after it. */
+    theirNewest: Boolean = false,
+    /** Shows the sentence for the other side. */
+    ask: ((AskThem) -> Unit)? = null,
     /** Our user wants to write this word as a name; empty when they reached it without a finger. */
     write: (String) -> Unit = {}
 ) {
@@ -132,6 +159,27 @@ internal fun CaptionLine(
     val line = remember(stored, words, call?.checks, call?.sides, newest) { paintLine(stored, words.code, call, old = !newest) }
     val rights = remember(stored, call, words) { rightsOf(stored, call, words) }
     var open by remember(line.id) { mutableStateOf(false) }
+    val sentence = remember(stored, call, theirNewest, words) { askThem(stored, call, theirNewest, words) }
+    val hears = hearsUnclear(stored, call, says)
+    val acts = UnclearActs(
+        hear = if (hears && says != null) {
+            {
+                // Asked at the moment of the tap: the sound may have gone since the line was drawn.
+                if (canHearUnclear(stored, call, says.nowMs())) says.send(CallCommand.hearAgain(line.id))
+                open = false
+            }
+        } else {
+            null
+        },
+        ask = if (sentence != null && ask != null) {
+            {
+                open = false
+                ask(sentence)
+            }
+        } else {
+            null
+        }
+    )
     val adds = names?.takeIf { canAddName(stored, call) }
     var named by remember(line.id) { mutableStateOf<String?>(null) }
     val seen = if (line.gone) {
@@ -149,8 +197,15 @@ internal fun CaptionLine(
             }
         }
     }
-    val offers = says != null && rights.isNotEmpty()
-    val opens = if (offers) Modifier.clickable(onClickLabel = words.word("after.whatIsRight")) { open = !open } else Modifier
+    // Where a tap opens what is right, the two stand there with it. Else the newest line has them beside its note.
+    val opensActs = !newest && rights.isEmpty() && acts.any
+    val offers = (says != null && rights.isNotEmpty()) || opensActs
+    val opensWhat = when {
+        !opensActs -> "after.whatIsRight"
+        acts.hear != null -> "again.ask"
+        else -> "again.askThem"
+    }
+    val opens = if (offers) Modifier.clickable(onClickLabel = words.word(opensWhat)) { open = !open } else Modifier
     val press: ((Boolean, Int?) -> Unit)? = if (adds == null) {
         null
     } else {
@@ -161,9 +216,15 @@ internal fun CaptionLine(
         }
     }
     Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0)) {
-        LineWords(line, stored, call, newest, seen.then(opens), press)
         val name = named.takeIf { adds != null }
-        if (says != null && open && (offers || name != null)) SayRight(stored, rights, call, says) { open = false }
+        // After a tap on a word they stand under the line with it, and never twice.
+        val beside = acts.takeIf { it.any && rights.isEmpty() && !line.gone && !(open && name != null) }
+        LineWords(line, stored, call, newest, seen.then(opens), press, beside)
+        if (open && opensActs) {
+            OpenActs(acts)
+        } else if (says != null && open && (offers || name != null)) {
+            SayRight(stored, rights, call, says, acts.ask) { open = false }
+        }
         if (open && name != null) {
             OfferName(name) {
                 open = false
@@ -181,7 +242,9 @@ private fun LineWords(
     newest: Boolean,
     modifier: Modifier,
     /** A tap on the words: in the translation or in what was said, and the letter. */
-    press: ((Boolean, Int?) -> Unit)?
+    press: ((Boolean, Int?) -> Unit)?,
+    /** Beside the note of the newest line. */
+    acts: UnclearActs?
 ) {
     val colors = CallLook.colors
     val words = CallLook.words
@@ -206,7 +269,7 @@ private fun LineWords(
             }
             BigRow(line, onBig)
         }
-        if (newest) NoteRow(line.note)
+        if (newest) NoteRow(line.note, acts)
     }
 }
 
@@ -236,15 +299,16 @@ private fun SmallRow(line: PaintedLine, onPress: ((Int?) -> Unit)?) {
  * largest letters a question may need a second row: it is read whole, never cut.
  */
 @Composable
-private fun NoteRow(note: LineNote?) {
+private fun NoteRow(note: LineNote?, acts: UnclearActs?) {
     Box(Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callNoteRoom), contentAlignment = Alignment.CenterStart) {
         Word("", EchoTokens.Phone.callNote, Color.Transparent)
-        if (note != null) {
+        if (note != null || acts != null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                NoteWords(note)
+                note?.let { NoteWords(it) }
+                acts?.let { QuietActs(it) }
             }
         }
     }

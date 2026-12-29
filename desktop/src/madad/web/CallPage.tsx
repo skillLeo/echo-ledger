@@ -27,6 +27,7 @@ import { follow, type FollowStatus, type Follower } from "./follow";
 import { Lines } from "./Lines";
 import type { CallSource } from "./source";
 import { withoutRules } from "./withoutRules";
+import { AgainProvider, type Again } from "../again";
 import "./web.css";
 
 export const TITLE = "Call · EchoLedger";
@@ -69,6 +70,8 @@ export function CallPage(props: CallPageProps) {
 }
 
 const nothing = () => () => undefined;
+/** Nothing can be asked of the call from here. A line that stays unclear still has its ready sentence: that one is only read or copied. */
+const ONLY_READS: Again = { now: () => 0 };
 
 function Page(props: CallPageProps) {
   const follower = useFollower(props.source);
@@ -77,7 +80,9 @@ function Page(props: CallPageProps) {
   if (following.status === "refused") return <OnlyWords lang={props.lang} says="web.refused" home={props.links.home} />;
   return (
     <LineStoreProvider value={follower.store()}>
-      <Call {...props} status={following.status} time={following.time} />
+      <AgainProvider value={ONLY_READS}>
+        <Call {...props} status={following.status} time={following.time} />
+      </AgainProvider>
     </LineStoreProvider>
   );
 }

@@ -16,6 +16,9 @@ export const isListening = ({ facts }: LineRecord) => facts.some(({ state }) => 
  *  value is right (`hasRight`, right.ts): nothing else ever takes that note away. */
 export const standsBeside = (note: Note | undefined, hasRight = false) => note?.kind === "notHeard" || (hasRight && note?.kind === "notChecked");
 
+/** "Ask again" also stands beside an open question: the note has the two values, the button the whole sentence to say. */
+export const askStandsBeside = (note: Note | undefined) => note?.kind === "ask" || note?.kind === "notChecked" || standsBeside(note);
+
 /** `now_ms`: the time of the call. `note`: what stands under the line now; the button has its place, so with any other note
  *  than those there is none. `older`: this app can hand an older line over once more, so its age does not matter. */
 export function canAskAgain({ record, gone }: StoredLine, note: Note | undefined, call: CallState | undefined, now_ms: number, older = false, hasRight = false): boolean {

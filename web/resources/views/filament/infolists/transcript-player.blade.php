@@ -53,7 +53,7 @@
         x-on:el-seek.window="seekTo($event.detail.ms)"
         x-on:el-copy-for-ai.window="copy(false, true)"
         x-data="{
-            d: @js($data), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, skipSilence: false, follow: true,
+            d: @js($data), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, slowEnd: null, skipSilence: false, follow: true,
             editing: false, saving: null, error: null, copied: null, view: 'original', find: '', hitAt: 0, peaks: null,
             learn: [],{!! $offers ? ' vocab: [], vocabProject: null, forAi: false,' : '' !!} deciding: null, panel: 'transcript', shot: null, picked: false,
             init() {{!! $offers ? $checkCopies : '' !!}
@@ -64,7 +64,7 @@
                 const a = this.$refs.audio;
                 if (!a) return;
                 a.addEventListener('play', () => { this.playing = true; this.tick(); });
-                ['pause', 'ended'].forEach(e => a.addEventListener(e, () => { this.playing = false; cancelAnimationFrame(this.raf); this.sync(); }));
+                ['pause', 'ended'].forEach(e => a.addEventListener(e, () => { this.playing = false; cancelAnimationFrame(this.raf); this.endSlow(); this.sync(); }));
                 a.addEventListener('seeked', () => this.sync());
                 a.addEventListener('loadedmetadata', () => {
                     const t = Number(new URLSearchParams(window.location.search).get('t'));
@@ -133,6 +133,7 @@
             tick() {
                 this.sync();
                 const a = this.$refs.audio;
+                if (a && this.slowEnd !== null && a.currentTime >= this.slowEnd) { this.endSlow(); a.pause(); }
                 if (this.skipSilence && a && !a.paused) {
                     const t = a.currentTime * 1000, next = this.d.segments.find(s => s.start_ms > t);
                     const inSpeech = this.d.segments.some(s => s.start_ms <= t && s.end_ms >= t);
@@ -155,10 +156,21 @@
                     if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                 }
             },
-            seekTo(ms) { const a = this.$refs.audio; if (!a) return; a.currentTime = ms / 1000; a.play(); },
-            jump(seconds) { const a = this.$refs.audio; if (!a) return; a.currentTime = Math.max(0, a.currentTime + seconds); this.sync(); },
+            seekTo(ms) { const a = this.$refs.audio; if (!a) return; this.endSlow(); a.currentTime = ms / 1000; a.play(); },
+            jump(seconds) { const a = this.$refs.audio; if (!a) return; this.endSlow(); a.currentTime = Math.max(0, a.currentTime + seconds); this.sync(); },
             toggle() { const a = this.$refs.audio; if (!a) return; if (a.paused) { a.play(); } else { a.pause(); } },
-            setRate(r) { this.rate = Number(r); if (this.$refs.audio) this.$refs.audio.playbackRate = this.rate; },
+            // Listen again: one line once more, slower and with the same voice, until its end (slowEnd, in seconds). Then the speed
+            // that was chosen is back.
+            listenAgain(i) {
+                const a = this.$refs.audio, s = this.d.segments[i]; if (!a || !s) return;
+                this.endSlow();
+                a.currentTime = s.start_ms / 1000;
+                this.slowEnd = Math.max(s.end_ms, s.start_ms + 1000) / 1000;
+                a.preservesPitch = true; a.playbackRate = 0.8;
+                Promise.resolve(a.play()).catch(() => this.endSlow());
+            },
+            endSlow() { if (this.slowEnd === null) return; this.slowEnd = null; if (this.$refs.audio) this.$refs.audio.playbackRate = this.rate; },
+            setRate(r) { this.rate = Number(r); this.slowEnd = null; if (this.$refs.audio) this.$refs.audio.playbackRate = this.rate; },
             onTimeline(e) {
                 const box = e.currentTarget.getBoundingClientRect();
                 this.seekTo(Math.max(0, (e.clientX - box.left) / box.width) * this.d.duration_ms);
@@ -300,6 +312,11 @@
             // A line whose view failed the checks twice shows the original words, with a note (plan A3).
             keptLine(i) { return this.view !== 'original' && this.viewReady(this.view) && ((this.d.views.kept || {})[this.view] || []).includes(i); },{!! $offers ? $checkMethods : '' !!}
             useWords(i) { return this.d.segments[i].words.length && this.view === 'original' && !this.suggFor(i).length && !this.find.trim(); },
+            // Something on this line stays unclear, as it is shown now.
+            unclear(i) {
+                const s = this.d.segments[i];
+                return this.lineText(i) === s.text ? !!s.uncertain || s.words.some(w => w.u) : /\[\?[^\]]+\]/.test(this.lineText(i));
+            },
             // Screen moments (v1.5): each shows under the line it falls in (from that line's start to the next one's).
             screensAt(i) {
                 const from = i < 0 ? -Infinity : this.d.segments[i].start_ms;
@@ -381,8 +398,11 @@
             .el-player .el-line[data-hit] { box-shadow: inset 3px 0 0 var(--el-unsure); }
             .el-player .el-w[data-on] { background: var(--el-word); border-radius: 3px; }
             .el-player [data-hit] > .el-w[data-hit], .el-player span[data-f] { background: var(--el-hit); border-radius: 3px; }
-            /* Words and lines the engine was not sure of: kept as heard, underlined, a click plays them. */
-            .el-player .el-w[data-u], .el-player .el-line[data-u] > span { text-decoration: underline dotted var(--el-unsure); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+            /* Words the engine was not sure of: kept as heard, with the wave of the call window; a click plays them. A line that is
+               unclear as a whole says it in small words below. */
+            .el-player .el-w[data-u] { text-decoration: underline wavy var(--el-danger); text-decoration-thickness: 1.5px; text-decoration-skip-ink: none; text-underline-offset: 5px; }
+            .el-player .el-again { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+            .el-player .el-again:hover { color: var(--el-text); }
             .el-player .el-w[data-u] { cursor: help; }
             /* A suggested fix: a quiet dashed mark on the words, with Accept and Dismiss under the line. */
             .el-player .el-w[data-sugg] { text-decoration: underline dashed var(--el-sugg); text-decoration-thickness: 2px; text-underline-offset: 5px; }
@@ -581,6 +601,12 @@
                                         <span>{{ __('Suggested:') }} {!! app()->getLocale() === 'ur' ? '<bdi>' : '' !!}“<strong x-text="s.from"></strong>”{!! app()->getLocale() === 'ur' ? '</bdi>' : '' !!} {{ app()->getLocale() === 'ur' ? '←' : '→' }} {!! app()->getLocale() === 'ur' ? '<bdi>' : '' !!}“<strong x-text="s.to"></strong>”{!! app()->getLocale() === 'ur' ? '</bdi>' : '' !!}{!! app()->getLocale() === 'ur' ? '<span x-show="s.reason"> · </span><bdi x-show="s.reason" x-text="s.reason"></bdi>' : '<span x-show="s.reason" x-text="\' · \' + s.reason"></span>' !!}</span>
                                         <button type="button" class="el-btn el-btn-text" :disabled="deciding === s.id" x-on:click="decide(s.id, true)">{{ __('Accept') }}</button>
                                         <button type="button" class="el-btn el-btn-text" :disabled="deciding === s.id" x-on:click="decide(s.id, false)">{{ __('Dismiss') }}</button>
+                                    </p>
+                                </template>
+                                <template x-if="unclear(i) && (d.segments[i].uncertain || d.audio_url)">
+                                    <p class="el-check el-unclear">
+                                        <span x-show="d.segments[i].uncertain">{{ __('Not heard clearly') }}</span>
+                                        <button type="button" class="el-again" x-show="d.audio_url" x-on:click="listenAgain(i)">{{ __('Listen again') }}</button>
                                     </p>
                                 </template>
                                 <template x-if="d.segments[i].check && !editing">

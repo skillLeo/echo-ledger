@@ -1,0 +1,263 @@
+package com.echoledger.mobile.madad
+
+import android.app.Application
+import android.content.ClipboardManager
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import java.io.File
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** "Listen again" and "Ask again" on a line that stays unclear: the cases of tokens/words/ask_again.json, and those of the computer. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-xhdpi", application = Application::class)
+class AskThemTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val live = CallState("live", sides = CallState.Sides(CallState.Side("ur"), CallState.Side("en")), checks = "on")
+    private val shared = CallJson.parseToJsonElement(File("../../tokens/words/ask_again.json").readText()).jsonObject
+    private val cases = shared.getValue("cases").jsonArray.map { it.jsonObject }
+    private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun reading(of: JsonElement) = of.jsonObject.run {
+        Fact.Reading(get("value") ?: UNREADABLE, text("unit"), text("kind"), text("text").orEmpty(), text("ears")!!.toInt())
+    }
+
+    private fun fact(kind: String, state: String, readings: List<Fact.Reading>) = Fact(
+        "f",
+        kind,
+        readings.firstOrNull { it.value !is JsonNull }?.value ?: JsonPrimitive("ship"),
+        state = state,
+        inShown = listOf(10, 13),
+        readings = readings,
+        question = if (state == "ask") Fact.Question("en", "15% or 50%?") else null
+    )
+
+    private fun line(
+        id: String,
+        state: String,
+        vararg facts: Fact,
+        side: String = "them",
+        lang: String? = "en",
+        cut: Boolean = false,
+        startMs: Long = 100_000
+    ) = StoredLine(
+        CallLine(
+            id,
+            side,
+            rev = 1,
+            state = state,
+            startMs = startMs,
+            lang = lang,
+            cut = cut,
+            shown = CallLine.Shown("I can pay 15% or 50%? first."),
+            translation = CallLine.Translation("ur", "میں پہلے کچھ دے سکتا ہوں۔", "settled"),
+            facts = facts.toList()
+        ),
+        wasCut = cut
+    )
+
+    private fun of(case: JsonObject) = case.text("state")!!.let { state ->
+        val readings = case.getValue("readings").jsonArray.map(::reading)
+        line("them-1", state, fact(case.text("kind")!!, state, readings), lang = case.text("lang"))
+    }
+
+    private val pair = listOf(15, 50).map { Fact.Reading(JsonPrimitive(it), text = "$it%", ears = 1) }
+    private val open = line("them-1", "ask", fact("percent", "ask", pair))
+    private val unclear = line("them-1", "unsure", fact("word", "unsure", emptyList()))
+    private val said = line("me-2", "clear", side = "me", startMs = 101_000)
+    private val theirs = line("them-3", "clear", startMs = 102_000)
+
+    @Test
+    fun `the sentence is right in every case of the shared table`() {
+        assertTrue(cases.size > 20)
+        for (case in cases) {
+            val newest = case.getValue("newest").jsonPrimitive.booleanOrNull!!
+            assertEquals(case.text("name"), case.text("says"), askThem(of(case), live, newest, SavedCall.words("en"))?.text)
+        }
+    }
+
+    @Test
+    fun `it says what it means in our user's language, and nothing when that is theirs too`() {
+        val urdu = askThem(open, live, true, SavedCall.words("ur"))!!
+        assertEquals("Sorry, did you say 15% or 50%? One-five or five-zero?", urdu.text)
+        assertEquals(AskThem.Said("ur", "معذرت، آپ نے 15% کہا یا 50%؟"), urdu.meaning)
+        assertNull(askThem(open, live, true, SavedCall.words("en"))!!.meaning)
+    }
+
+    @Test
+    fun `only what the other side said, while the call goes on`() {
+        val words = SavedCall.words("en")
+        for (side in listOf("me", "both")) assertNull(side, askThem(open.copy(line = open.line.copy(side = side)), live, true, words))
+        for (state in listOf("before", "after", "ended")) assertNull(state, askThem(open, live.copy(state = state), true, words))
+        assertNull(askThem(open, null, true, words))
+        assertNotNull(askThem(open, live.copy(state = "paused"), true, words))
+        assertNull(askThem(open.copy(gone = true), live, true, words))
+        assertNull(askThem(open.copy(line = open.line.copy(state = "moving")), live, true, words))
+        // A line that does not say its language: that of the side.
+        val arab = live.copy(sides = CallState.Sides(CallState.Side("en"), CallState.Side("ar")))
+        assertEquals("ar", askThem(unclear.copy(line = unclear.line.copy(lang = null)), arab, true, words)?.lang)
+    }
+
+    @Test
+    fun `half a sentence is asked for, and a grey value only while it is grey`() {
+        val words = SavedCall.words("en")
+        val grey = fact("percent", "not_checked", pair.take(1))
+        assertNotNull(askThem(line("them-1", "not_checked", cut = true), live.copy(checks = "off"), true, words))
+        assertNull(askThem(line("them-1", "clear"), live, true, words))
+        assertNotNull(askThem(line("them-1", "not_checked", grey), live, true, words))
+        assertNull(askThem(line("them-1", "not_checked", grey), live.copy(checks = "off"), true, words))
+    }
+
+    @Test
+    fun `an unclear line is heard again only while its sound is there, and an open question never`() {
+        assertTrue(canHearUnclear(unclear, live, 100_000 + STILL_HEARD_MS))
+        for (late in listOf(100_001 + STILL_HEARD_MS, null)) assertEquals(false, canHearUnclear(unclear, live, late))
+        for (one in listOf(open, theirs, unclear.copy(gone = true))) assertEquals(false, canHearUnclear(one, live, 101_000))
+        assertEquals(false, canHearUnclear(unclear, live.copy(state = "paused"), 101_000))
+    }
+
+    // On the screen
+
+    private var language by mutableStateOf("en")
+    private var dark by mutableStateOf(true)
+    private var lines by mutableStateOf(listOf(open))
+    private var call by mutableStateOf(live)
+    private var nowMs = 101_000L
+    private val sent = mutableListOf<CallCommand>()
+    private val says = LineSays({ sent += it }, { nowMs })
+
+    private fun show(vararg now: StoredLine, code: String = "en") {
+        lines = now.toList()
+        language = code
+        compose.setContent { key(language, dark) { CallTheme(language, dark) { CaptionLines(lines, call, Modifier.fillMaxSize(), says) } } }
+    }
+
+    private fun word(key: String) = SavedCall.words(language).word(key)
+    private fun button(key: String) = compose.onNode(hasText(word(key)) and hasClickAction())
+    private val copied get() = compose.activity.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+
+    @Test
+    fun `the newest line has both, and each does one thing`() {
+        show(unclear)
+        button("again.ask").performClick()
+        assertEquals(listOf(CallCommand.hearAgain("them-1")), sent)
+        button("again.askThem").performClick()
+        compose.onNode(hasText("Sorry, could you say the last part again?")).assertExists()
+        assertEquals("asking them sends nothing", 1, sent.size)
+        button("strip.copy").performClick()
+        assertEquals("Sorry, could you say the last part again?", copied)
+        button("again.close").performClick()
+        compose.onNode(hasText("Sorry, could you say the last part again?")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an open question has only the sentence, and copies it without its meaning`() {
+        show(open, code = "ur")
+        button("again.ask").assertDoesNotExist()
+        button("again.askThem").performClick()
+        compose.onNode(hasText("معذرت، آپ نے", substring = true)).assertExists()
+        button("strip.copy").performClick()
+        assertEquals("Sorry, did you say 15% or 50%? One-five or five-zero?", copied)
+        assertEquals(emptyList<CallCommand>(), sent)
+    }
+
+    @Test
+    fun `an older line shows them after a tap, and our own words take nothing away`() {
+        show(unclear, said)
+        button("again.askThem").assertDoesNotExist()
+        compose.onNode(hasText("I can pay", substring = true) and hasClickAction()).performClick()
+        button("again.askThem").assertExists()
+        button("again.ask").performClick()
+        assertEquals(listOf(CallCommand.hearAgain("them-1")), sent)
+        // The other side has gone on: "the last part" is another one now.
+        lines = listOf(unclear, said, theirs)
+        nowMs = 100_000L + STILL_HEARD_MS + 1
+        compose.waitForIdle()
+        button("again.askThem").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a clear line has neither, and the sound that is gone is not asked for`() {
+        show(theirs)
+        button("again.ask").assertDoesNotExist()
+        button("again.askThem").assertDoesNotExist()
+        nowMs = 100_000L + STILL_HEARD_MS + 1
+        lines = listOf(unclear)
+        compose.waitForIdle()
+        button("again.ask").assertDoesNotExist()
+        button("again.askThem").assertExists()
+    }
+
+    @Test
+    fun `the sentence keeps its words while the lines go on, and goes with the call`() {
+        show(open)
+        button("again.askThem").performClick()
+        val sentence = hasText("Sorry, did you say 15% or 50%? One-five or five-zero?")
+        lines = listOf(open.copy(line = open.line.copy(rev = 2, state = "clear", facts = emptyList())), said, theirs)
+        compose.waitForIdle()
+        compose.onNode(sentence).assertExists()
+        call = live.copy(state = "after")
+        compose.waitForIdle()
+        compose.onNode(sentence).assertDoesNotExist()
+    }
+
+    @Test
+    fun `without a way to the call there is no button that does nothing`() {
+        compose.setContent { CallTheme("en", true) { CaptionLines(listOf(unclear), live, Modifier.fillMaxSize()) } }
+        compose.onNode(hasText(SavedCall.words("en").word("again.ask")) and hasClickAction()).assertDoesNotExist()
+        compose.onNode(hasText(SavedCall.words("en").word("again.askThem")) and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun `in pictures`() {
+        val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/unclear")
+        val record = System.getProperty("roborazzi.test.record") == "true"
+        show(unclear)
+        for (code in listOf("en", "ur", "ar")) {
+            for (isDark in listOf(true, false)) {
+                language = code
+                dark = isDark
+                for ((name, one) in listOf("word" to unclear, "either" to open)) {
+                    lines = listOf(theirs.copy(line = theirs.line.copy(id = "them-0", startMs = 90_000)), one)
+                    compose.waitForIdle()
+                    val look = "$name-$code-${if (isDark) "dark" else "light"}"
+                    if (record) captureScreenRoboImage(File(out, "$look.png"))
+                    button("again.askThem").performClick()
+                    compose.waitForIdle()
+                    if (record) captureScreenRoboImage(File(out, "$look-asked.png"))
+                    button("again.close").performClick()
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,55 @@
+{
+  "$description": "\"Ask again\": the ready sentence for a line of the other side that stays unclear, one file for the computer, the phone and the web. Fixed texts with gaps, in the language that side speaks. No AI writes them, and {a} and {b} are only ever words that an ear heard. Our user reads the sentence out or copies it; nothing is sent. The cases are the test of every reader.",
+  "needs_native_check": true,
+  "sentences": {
+    "either": {
+      "en": "Sorry, did you say {a} or {b}?",
+      "ar": "عفوًا، هل قلت {a} أم {b}؟",
+      "ur": "معذرت، آپ نے {a} کہا یا {b}؟",
+      "note": "Exactly two different words were heard"
+    },
+    "last": {
+      "en": "Sorry, could you say the last part again?",
+      "ar": "عفوًا، هل يمكنك إعادة الجزء الأخير؟",
+      "ur": "معذرت، ذرا آخری بات دوبارہ بتا دیجیے۔",
+      "note": "Everything else, and only for the newest line of the other side"
+    },
+    "digits": {
+      "en": "{a} or {b}?",
+      "ar": "{a} أم {b}؟",
+      "ur": "{a} یا {b}؟",
+      "note": "Behind either, for two numbers that sound alike when they are said: 15 and 50, 4:15 and 4:50. Said digit by digit nobody mixes them up"
+    }
+  },
+  "digit": {
+    "en": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"],
+    "ar": ["صفر", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة"],
+    "ur": ["صفر", "ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو"]
+  },
+  "between_digits": { "en": "-", "ar": " ", "ur": " " },
+  "cases": [
+    { "name": "fifteen or fifty, also digit by digit", "lang": "en", "newest": true, "kind": "percent", "state": "ask", "readings": [{ "value": 15, "text": "fifteen percent", "ears": 1 }, { "value": 50, "text": "fifty percent", "ears": 1 }], "says": "Sorry, did you say fifteen percent or fifty percent? One-five or five-zero?" },
+    { "name": "two prices that do not sound alike", "lang": "en", "newest": true, "kind": "amount", "state": "ask", "readings": [{ "value": 7000, "unit": "riyal", "text": "7,000 riyals", "ears": 1 }, { "value": 9000, "unit": "riyal", "text": "9,000 riyals", "ears": 2 }], "says": "Sorry, did you say 7,000 riyals or 9,000 riyals?" },
+    { "name": "thousands that sound alike", "lang": "en", "newest": true, "kind": "amount", "state": "ask", "readings": [{ "value": 15000, "text": "15,000", "ears": 1 }, { "value": 50000, "text": "50,000", "ears": 1 }], "says": "Sorry, did you say 15,000 or 50,000? One-five or five-zero?" },
+    { "name": "150 and 500 do not sound alike", "lang": "en", "newest": true, "kind": "number", "state": "ask", "readings": [{ "value": 150, "text": "150", "ears": 1 }, { "value": 500, "text": "500", "ears": 1 }], "says": "Sorry, did you say 150 or 500?" },
+    { "name": "Arabic: khamsta'ash or khamsin", "lang": "ar", "newest": true, "kind": "percent", "state": "ask", "readings": [{ "value": 15, "text": "15%", "ears": 1 }, { "value": 50, "text": "50%", "ears": 1 }], "says": "عفوًا، هل قلت 15% أم 50%؟ واحد خمسة أم خمسة صفر؟" },
+    { "name": "Urdu: satrah or sattar", "lang": "ur", "newest": true, "kind": "number", "state": "ask", "readings": [{ "value": 17, "text": "17", "ears": 1 }, { "value": 70, "text": "70", "ears": 1 }], "says": "معذرت، آپ نے 17 کہا یا 70؟ ایک سات یا سات صفر؟" },
+    { "name": "Arabic: seven or nine thousand", "lang": "ar-SA", "newest": true, "kind": "amount", "state": "ask", "readings": [{ "value": 7000, "text": "7,000 ريال", "ears": 1 }, { "value": 9000, "text": "9,000 ريال", "ears": 1 }], "says": "عفوًا، هل قلت 7,000 ريال أم 9,000 ريال؟" },
+    { "name": "Urdu in Latin letters is asked in Urdu", "lang": "ur-Latn", "newest": true, "kind": "word", "state": "unsure", "readings": [], "says": "معذرت، ذرا آخری بات دوبارہ بتا دیجیے۔" },
+    { "name": "a lost not: both are words that were heard", "lang": "en", "newest": true, "kind": "not", "state": "ask", "readings": [{ "value": null, "text": "can", "ears": 1 }, { "value": "not", "text": "can't", "ears": 1 }], "says": "Sorry, did you say can or can't?" },
+    { "name": "an older line with two readings can still be asked for", "lang": "en", "newest": false, "kind": "amount", "state": "ask", "readings": [{ "value": 7000, "text": "7,000", "ears": 1 }, { "value": 9000, "text": "9,000", "ears": 1 }], "says": "Sorry, did you say 7,000 or 9,000?" },
+    { "name": "one ear heard no value: that is no second word", "lang": "en", "newest": true, "kind": "percent", "state": "ask", "readings": [{ "value": 15, "text": "15%", "ears": 1 }, { "value": null, "text": "", "ears": 1 }], "says": "Sorry, could you say the last part again?" },
+    { "name": "words beside a value that was not heard are not offered as a value", "lang": "en", "newest": true, "kind": "percent", "state": "ask", "readings": [{ "value": 15, "text": "15%", "ears": 1 }, { "value": null, "text": "first", "ears": 1 }], "says": "Sorry, could you say the last part again?" },
+    { "name": "a reading that no ear heard is never said", "lang": "en", "newest": true, "kind": "percent", "state": "ask", "readings": [{ "value": 15, "text": "15%", "ears": 1 }, { "value": 50, "text": "50%", "ears": 0 }], "says": "Sorry, could you say the last part again?" },
+    { "name": "three different words are no either-or", "lang": "en", "newest": true, "kind": "amount", "state": "ask", "readings": [{ "value": 7000, "text": "7,000", "ears": 1 }, { "value": 9000, "text": "9,000", "ears": 1 }, { "value": 6000, "text": "6,000", "ears": 1 }], "says": "Sorry, could you say the last part again?" },
+    { "name": "a yes and a no in the same words", "lang": "ur", "newest": true, "kind": "yesno", "state": "ask", "readings": [{ "value": "no", "text": "ok نہیں", "ears": 2 }, { "value": "yes", "text": "ok نہیں", "ears": 2 }], "says": "معذرت، ذرا آخری بات دوبارہ بتا دیجیے۔" },
+    { "name": "an unclear word", "lang": "en", "newest": true, "kind": "word", "state": "unsure", "readings": [{ "value": "ship", "text": "ship", "ears": 1 }], "says": "Sorry, could you say the last part again?" },
+    { "name": "an unclear word with two readings that ears heard", "lang": "en", "newest": true, "kind": "word", "state": "unsure", "readings": [{ "value": "ship", "text": "ship", "ears": 1 }, { "value": "shop", "text": "shop", "ears": 1 }], "says": "Sorry, did you say ship or shop?" },
+    { "name": "a price that only one ear heard", "lang": "ar", "newest": true, "kind": "amount", "state": "not_checked", "readings": [{ "value": 9000, "text": "9,000 ريال", "ears": 1 }], "says": "عفوًا، هل يمكنك إعادة الجزء الأخير؟" },
+    { "name": "an older unclear word is no last part any more", "lang": "en", "newest": false, "kind": "word", "state": "unsure", "readings": [], "says": null },
+    { "name": "it listens again: wait", "lang": "en", "newest": true, "kind": "percent", "state": "checking", "readings": [{ "value": 15, "text": "15%", "ears": 1 }, { "value": 50, "text": "50%", "ears": 1 }], "says": null },
+    { "name": "a clear line is not asked for", "lang": "en", "newest": true, "kind": "percent", "state": "clear", "readings": [{ "value": 15, "text": "15%", "ears": 2 }], "says": null },
+    { "name": "a language without a sentence", "lang": "fr", "newest": true, "kind": "word", "state": "unsure", "readings": [], "says": null },
+    { "name": "nobody knows the language", "lang": "", "newest": true, "kind": "word", "state": "unsure", "readings": [], "says": null }
+  ]
+}

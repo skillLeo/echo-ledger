@@ -836,7 +836,8 @@ fun SessionScreen(
                                     enabled = player.ready,
                                     override = shown?.getOrNull(index),
                                     language = lineLanguage,
-                                    keptOriginal = shown != null && index in views?.kept?.get(showAs.key).orEmpty()
+                                    keptOriginal = shown != null && index in views?.kept?.get(showAs.key).orEmpty(),
+                                    onAgain = { player.listenAgain(s.startMs, s.endMs) }
                                 ) {
                                     player.seekTo(it)
                                 }

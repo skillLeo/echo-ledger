@@ -1,0 +1,13 @@
+/* What stays unclear in a saved recording. Only a word has the sign, the wave of the call window, and its letters keep their colour:
+   a wave is seen without colours too. A line that is unclear as a whole says it in small words and is never drawn under. */
+.el-segment__text .el-word--unsure { text-decoration: none; padding-block-end: var(--el-space-4); background: var(--el-call-mark-wave-picture) left bottom repeat-x; }
+/* Windows contrast themes: the browser's own wave, in the system's text colour. */
+@media (forced-colors: active) {
+  .el-segment__text .el-word--unsure { padding-block-end: 0; background: none; text-decoration: underline wavy; }
+}
+/* A suggested fix is not about hearing, so it has another shape: a straight line. */
+.el-segment__text .el-suggest { text-decoration-style: solid; }
+/* Plays the line once more, slower. As small as a note. */
+.el-segment__again { all: unset; cursor: pointer; margin-inline-start: var(--el-space-8); border-radius: var(--el-radius-sm); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); text-decoration: underline; text-underline-offset: var(--el-space-2); white-space: nowrap; }
+.el-segment__again:hover { color: var(--el-role-text-primary); }
+.el-segment__again:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }

@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use Filament\Facades\Filament;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Process;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 uses(AdminTestHelpers::class);
@@ -212,6 +213,21 @@ it('marks the words and lines the engine was not sure of, and a click on such a 
     expect(adminPlayerPage($this, $session))->toContain('Not sure of this word. Click to hear it.')->toContain('seekTo(w.s)')
         ->toContain('The engine was not sure of this line. Click to hear it.');
 });
+
+it('says a line was not heard clearly in small words, and offers to hear what is unclear once more', function () {
+    $admin = $this->signInAsAdmin();
+    $session = $this->sessionWithTranscript($admin, [['channel' => 2, 'speaker' => 'Client', 'start_ms' => 0, 'end_ms' => 2000, 'text' => 'We will pay forty', 'uncertain' => true]]);
+    $this->readyRecording($session);
+
+    expect(adminPlayerPage($this, $session))->toContain('Not heard clearly')->toContain('listenAgain(i)')->toContain('Listen again')
+        // Only a word has the sign, never a whole line.
+        ->not->toContain('.el-line[data-u] > span');
+});
+
+it('plays a line again slower, stops at its end and gives the speed back', function () {
+    $result = Process::path(base_path())->timeout(60)->run(['node', '--test', 'tests/js/listen-again.test.mjs']);
+    expect($result->exitCode())->toBe(0, $result->output().$result->errorOutput());
+})->skip(fn (): bool => trim((string) shell_exec('command -v node')) === '', 'Node is not installed here');
 
 it('prefers the final transcript, but falls back to live captions while the final one has no text', function () {
     $admin = $this->signInAsAdmin();
