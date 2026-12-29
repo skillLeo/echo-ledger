@@ -24,8 +24,8 @@ use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\KeyFacts\Book;
-use App\Services\Madad\KeyFacts\Fact;
-use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -209,7 +209,7 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasMoney($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasNumber($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
                 first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
@@ -361,18 +361,16 @@ final class PaperReader
     }
 
     /**
-     * Whether its words can hold a sum of money, whatever kind of fact the model calls it: a row of a table can come as a rule. A number that does not
-     * say itself what it is counts as one ("200 CHF" is a currency that nobody listed), and so does a word for money without a number that was read.
+     * Whether its words have a number in them, in digits or not, or a word for money, whatever kind of fact the model calls it. Each of them can be a
+     * sum: "PLN500", "Hosting | 120 | month", and "Rent | 5 January | 2,000" reads like a day of the year 2000. So there is no exception.
      */
-    private static function hasMoney(Found $found): bool
+    private static function hasNumber(Found $found): bool
     {
-        $line = $found->quote->line;
-        if (array_any($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $found->quote->touches($fact->start, $fact->end))) {
-            return true;
-        }
-        $words = Text::tokens($found->quote->text(), $line->lang());
+        $lang = $found->quote->line->lang();
+        $said = new Reader($found->quote->text(), $lang)->line();
 
-        return array_any(array_keys($words), static fn (int $at): bool => Book::for($line->lang())->at('currency', $words, $at, strip: true) !== null);
+        return preg_match('/\p{N}/u', $said->text) === 1 || $said->of(KeyFacts::COUNT) !== []
+            || array_any(array_keys($said->toks), static fn (int $at): bool => $said->loose[$at] !== null || Book::for($lang)->at('currency', $said->toks, $at, strip: true) !== null);
     }
 
     /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */

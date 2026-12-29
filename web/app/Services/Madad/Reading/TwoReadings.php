@@ -60,8 +60,8 @@ final class TwoReadings
                 $this->alike[$this->keys[$at]][] = $at;
             }
         }
-        if ($again === null || in_array(null, $again, true)) {
-            return; // What nobody could read a second time may have another name in it, so nothing of the page was read twice.
+        if ($again === null || array_any([$text, ...$again], static fn (?string $said): bool => $said === null || str_contains($said, self::UNREAD))) {
+            return; // What one of the two could not read can be another name or a "not", so nothing of the page was read twice.
         }
         foreach ($again as $part => $said) {
             $this->look($part, array_values(array_filter(explode("\n", (string) $said), static fn (string $line): bool => self::letters($line) !== '')));
@@ -91,7 +91,7 @@ final class TwoReadings
     /** Whether the second reading has this line in another way, in another place, or not at all. */
     private function isOther(int $at, ?int $head): bool
     {
-        if (isset($this->spoken[$at]) || str_contains($this->written[$at], self::UNREAD)) {
+        if (isset($this->spoken[$at])) {
             return true;
         }
         $isOneNumber = $head === null && count(array_filter(self::cells($this->written[$at]), static fn (string $cell): bool => preg_match('/\d/', $cell) === 1)) < 2;

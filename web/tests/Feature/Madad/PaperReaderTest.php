@@ -241,13 +241,13 @@ describe('a PDF', function (): void {
         expect(paperFacts($paper))->toBe(['P1:L2 website-price 5000 waiting', 'P2:L2 app-price 3000 waiting'])->and(paperState($paper)['reason'])->toBe('look');
     });
 
-    it('says nothing of looking when a day of the paper is sure', function () {
+    it('says to look also when two readers saw the same day, because its number waits like every other one', function () {
         $paper = paperOf($this->w, pagePdf([paperSheet('The website is 5,000 riyals.'), paperSheet('The work begins on 15 January 2027.')]));
         $this->model->says = static fn (): array => [new Claim('P1:L2', 'The website is 5,000 riyals', 'price', 'offered', topic: 'Website'), new Claim('P2:L2', 'The work begins on 15 January 2027', 'date', 'offered')];
 
         readPaper($this->w, $paper, paperReader($this->model, [[seenPage(1, ['5,000']), seenPage(2, ['15 January 2027'])]]));
 
-        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('id')->pluck('proof_state', 'kind')->all())->toBe(['price' => 'waiting', 'date' => 'ok'])->and(paperState($paper)['reason'])->toBeNull();
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('id')->pluck('proof_state', 'kind')->all())->toBe(['price' => 'waiting', 'date' => 'waiting'])->and(paperState($paper)['reason'])->toBe('look');
     });
 
     it('has a scanned page read from its picture; its number waits for the person', function () {
@@ -276,6 +276,10 @@ describe('a PDF', function (): void {
         'nobody read it again' => [null, ['person' => 'waiting', 'condition' => 'waiting']],
         'the upper half has all of it, and nobody read the lower one' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides about the website.\nNo work on the website without a deposit.")],
             ['person' => 'waiting', 'condition' => 'waiting']],
+        'nobody could read a word of the lower half' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides about the website.\nNo work on the website without a deposit."), wordsOfPage(2, '[?]')],
+            ['person' => 'waiting', 'condition' => 'waiting']],
+        'a word is hidden in the second one, and it can be a "not"' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides [?] about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
+            ['person' => 'waiting', 'condition' => 'waiting']],
     ]);
 
     it('is sure of nothing on a scan whose two readings differ anywhere, because a name can stand far over its price', function (string $first, string $second, string $quote, string $state) {
@@ -290,6 +294,8 @@ describe('a PDF', function (): void {
         'the name two lines up' => ["Website\nwith hosting\nNo work on the website without a deposit", "Webshop\nwith hosting\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
         'the heading of the page' => ["Offer for the shop\nWebsite\nwith hosting\nand mail\nNo work on the website without a deposit", "Offer for the shops\nWebsite\nwith hosting\nand mail\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
         'a line far below' => ["Website\nNo work on the website without a deposit\nwith hosting\nThe end", "Website\nNo work on the website without a deposit\nwith hosting\nThe and", 'No work on the website without a deposit', 'waiting'],
+        'a line that nobody can read, in both' => ["Website\n[?]\nNo work on the website without a deposit", "Website\n[?]\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
+        'in the first one only' => ["Website\n[?]\nNo work on the website without a deposit", "Website\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
         'in Arabic' => ["الموقع\nمع الاستضافة\nلا عمل بدون عربون", "المتجر\nمع الاستضافة\nلا عمل بدون عربون", 'لا عمل بدون عربون', 'waiting'],
         'the same everywhere' => ["Website\nwith hosting\nNo work on the website without a deposit", "Website\nwith hosting\nNo work on the website without a deposit", 'No work on the website without a deposit', 'ok'],
     ]);
@@ -383,7 +389,8 @@ describe('a PDF', function (): void {
 
         expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->get(['kind', 'value', 'proof_state'])->toArray())->toBe([['kind' => 'condition', 'value' => null, 'proof_state' => $state]]);
     })->with([
-        'both saw it' => ['The guarantee holds for 5 years.', '5 years', 'ok'],
+        // Strict since 29 December: it was sure. "120 month" in a table is a sum and reads like a length of time, so every number of a paper waits.
+        'both saw it' => ['The guarantee holds for 5 years.', '5 years', 'waiting'],
         'the picture says another one' => ['The guarantee holds for 5 years.', '15 years', 'waiting'],
         'a share' => ['Rush work costs 30 percent more.', '80 percent', 'waiting'],
     ]);
@@ -567,7 +574,7 @@ it('lets every price and payment of a paper wait, because a head or a line far o
     'a sentence in Urdu' => ["دکان کے لیے ہماری پیشکش\nLogo کی قیمت 5000 روپے ہے", 'L2', 'Logo کی قیمت 5000 روپے ہے', ['value' => 5000]],
 ]);
 
-it('lets everything of a paper wait that holds a sum of money, whatever kind of fact the model calls it', function (string $line, string $kind, ?string $quote = null) {
+it('lets everything of a paper wait that has a number or a word for money in it, whatever kind of fact the model calls it', function (string $line, string $kind, ?string $quote = null) {
     $paper = paperOf($this->w, "Our offer for the shop\n{$line}", 'text/plain');
     $this->model->says = static fn (): array => [new Claim('L2', $quote ?? rtrim($line, '.'), $kind, 'offered')];
 
@@ -586,9 +593,25 @@ it('lets everything of a paper wait that holds a sum of money, whatever kind of 
     'the new sign of the riyal' => ["Changes after the first week cost \u{20C1} 200.", 'condition'],
     'a day with a sum in its words' => ['The website for 900 SAR is ready on 15 January 2027.', 'date'],
     'a promise' => ['We will pay back 900 SAR by 15 January 2027.', 'promise'],
+    'a currency that nobody listed, in one word with its number' => ['Changes after the first week cost PLN500.', 'condition'],
+    'the same with a point' => ['Changes after the first week cost CHF12.50.', 'condition'],
+    'the same beside a day' => ['The work begins on 15 January 2027 after PLN500 is paid.', 'date'],
+    'the same in a table' => ["Logo\tLBP500", 'condition', 'Logo | LBP500'],
+    'a sum that reads like a length of time' => ["Hosting\t120\tmonth", 'condition', 'Hosting | 120 | month'],
+    'the same in Arabic' => ["استضافة\t120\tشهر", 'condition', 'استضافة | 120 | شهر'],
+    'the same in Urdu' => ["ہوسٹنگ\t120\tمہینہ", 'condition', 'ہوسٹنگ | 120 | مہینہ'],
+    'a sum that reads like the year of a day' => ["Rent of the shop\t5 January\t2,000", 'condition', 'Rent of the shop | 5 January | 2,000'],
+    'a sum that reads like an hour' => ['Changes after the first week cost 12:50.', 'condition'],
+    'a thousand in a word, without a currency' => ['رسوم التأخير ألف عن كل يوم', 'condition'],
+    'a hundred in a word, with a currency that nobody listed' => ['رسوم التأخير مئة فرنك عن كل يوم', 'condition'],
+    'a small number in a word' => ['Extra copies cost two each.', 'condition'],
+    // Nobody can tell for certain which number is none of money, so these wait too.
+    'a length of time' => ['The guarantee holds for 5 years.', 'condition'],
+    'a share' => ['Rush work costs 30 percent more.', 'condition'],
+    'a day' => ['The work begins on 15 January 2027.', 'date'],
 ]);
 
-it('is still sure of what has no sum of money in it, also beside a price that waits', function (string $line, string $kind, string $quote) {
+it('is still sure of what has no number and no money in it, also beside a price that waits', function (string $line, string $kind, string $quote) {
     $paper = paperOf($this->w, "Our offer for the shop\nThe website is 5,000 riyals.\n{$line}", 'text/plain');
     $this->model->says = static fn (): array => [new Claim('L2', 'The website is 5,000 riyals', 'price', 'offered', topic: 'Website'), new Claim('L3', $quote, $kind, 'offered')];
 
@@ -596,13 +619,13 @@ it('is still sure of what has no sum of money in it, also beside a price that wa
 
     expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('id')->pluck('proof_state', 'kind')->all())->toBe(['price' => 'waiting', $kind => 'ok']);
 })->with([
-    'a day' => ['The work begins on 15 January 2027.', 'date', 'The work begins on 15 January 2027'],
+    'a day without a number' => ['The work begins on Monday.', 'date', 'The work begins on Monday'],
     'a person' => ['Mr. Aldous decides about the website.', 'person', 'Mr. Aldous decides about the website'],
-    'a rule without a number' => ['No work on the website without a deposit.', 'condition', 'No work on the website without a deposit'],
-    'a length of time' => ['The guarantee holds for 5 years.', 'condition', 'The guarantee holds for 5 years'],
-    'a share' => ['Rush work costs 30 percent more.', 'condition', 'Rush work costs 30 percent more'],
+    'a place' => ['The shop is in Riyadh.', 'place', 'The shop is in Riyadh'],
+    'a rule' => ['No work on the website without a deposit.', 'condition', 'No work on the website without a deposit'],
+    'a rule in Arabic' => ['لا عمل بدون عربون.', 'condition', 'لا عمل بدون عربون'],
     // Its line has a sum, its words have none.
-    'a day in the line of a sum' => ['The website is 900 SAR. The work begins on 15 January 2027.', 'date', 'The work begins on 15 January 2027'],
+    'a day in the line of a sum' => ['The website is 900 SAR. The work begins on Monday.', 'date', 'The work begins on Monday'],
 ]);
 
 it('lets two prices for one thing both wait, so that none of them is shown in the next call before the person has looked', function () {
@@ -892,8 +915,8 @@ it('says to look only when no number of any part is sure', function (string $fir
 ]);
 
 it('says nothing of looking when a day in any part is sure', function (int $priceAt, int $dayAt) {
-    $paper = paperOf($this->w, paperText(400, [$priceAt => 'The website is 5,000 riyals.', $dayAt => 'The work begins on 15 January 2027.']), null);
-    $this->model->says = static fn (): array => [new Claim("L{$priceAt}", 'The website is 5,000 riyals', 'price', 'offered', topic: 'Website'), new Claim("L{$dayAt}", 'The work begins on 15 January 2027', 'date', 'offered')];
+    $paper = paperOf($this->w, paperText(400, [$priceAt => 'The website is 5,000 riyals.', $dayAt => 'The work begins on Monday.']), null);
+    $this->model->says = static fn (): array => [new Claim("L{$priceAt}", 'The website is 5,000 riyals', 'price', 'offered', topic: 'Website'), new Claim("L{$dayAt}", 'The work begins on Monday', 'date', 'offered')];
 
     readPaper($this->w, $paper, paperReader($this->model));
 
