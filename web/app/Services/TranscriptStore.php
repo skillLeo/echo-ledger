@@ -81,6 +81,10 @@ final class TranscriptStore
             // Still Hindi letters after the forced run: flag those lines instead of showing Hindi.
             [$segments, $flagged] = self::flagDevanagari($segments);
             $text = TranscriptEditor::plainText($segments);
+        } elseif ($transcript->kind !== TranscriptKind::Live && ($transcript->language === null || isset(($transcript->meta ?? [])['forced_language']))) {
+            // On Auto also a line or two in a long call, which are far below a fifth of its letters.
+            [$marked, $flagged] = self::flagDevanagari($segments);
+            [$segments, $text] = $flagged > 0 ? [$marked, TranscriptEditor::plainText($marked)] : [$segments, $text];
         }
         $asked = $transcript->submitted_at ?? $transcript->attempt_started_at;
         if ($asked !== null && ($engine = self::ourEngine($transcript)) !== null) {
@@ -205,7 +209,9 @@ final class TranscriptStore
         }
         $choice = LanguageChoice::normalize($transcript->language);
         $detected = LanguageChoice::fromDetected($result->language);
-        if (ScriptCheck::wrongScript($choice ?? $detected, $result->text) === 'devanagari') {
+        // On Auto line by line too. An Arabic call stays one: asked for Urdu, the engine would lose its Arabic.
+        $hindi = ScriptCheck::wrongScript($choice ?? $detected, $result->text) === 'devanagari' || ($choice === null && self::hasHindiLines($transcript, $result));
+        if ($hindi && ! ($choice === null && $detected === 'ar' && self::mostlyArabic($result->text))) {
             return ['ur', 'devanagari'];
         }
         // Only a language the engine named counts (an engine that reports none is not second-guessed).
@@ -399,9 +405,36 @@ final class TranscriptStore
         return $transcript;
     }
 
+    /** More Arabic than Hindi letters. */
+    private static function mostlyArabic(string $text): bool
+    {
+        $c = ScriptCheck::counts($text);
+
+        return $c['arabic'] > $c['devanagari'];
+    }
+
+    /**
+     * Whether lines of the call came in Hindi letters (a fifth of a line's letters, as ScriptCheck counts) and are worth a
+     * second run: from [ScriptCheck::MIN_LETTERS] on in a long call, from a fifth of all its letters in a short one. Groq
+     * has asked again for each part of a call itself, so a long call is not sent there once more.
+     */
+    private static function hasHindiLines(Transcript $transcript, NormalizedTranscript $result): bool
+    {
+        $all = $hindi = 0;
+        foreach ($result->segments as $line) {
+            $c = ScriptCheck::counts($line->text);
+            $letters = $c['arabic'] + $c['devanagari'] + $c['latin'];
+            $all += $letters;
+            $hindi += $c['devanagari'] >= 0.2 * $letters ? $c['devanagari'] : 0;
+        }
+        $fair = 0.2 * $all;
+
+        return $hindi > 0 && $hindi >= ($transcript->providerKey() === SttProviderKey::Groq ? $fair : min(ScriptCheck::MIN_LETTERS, $fair));
+    }
+
     /**
      * Lines that are still mostly Hindi letters after the forced Urdu run: their text is replaced by a flag (kept in
-     * `raw_text` for the record), never shown as Hindi.
+     * `raw_text` for the record), never shown as Hindi. A line with fewer of them keeps its other words and is marked unsure.
      *
      * @param  list<array<string, mixed>>  $segments
      * @return array{0: list<array<string, mixed>>, 1: int}
@@ -417,6 +450,9 @@ final class TranscriptStore
                 $segments[$i]['text'] = self::WRONG_SCRIPT_TEXT;
                 $segments[$i]['flag'] = 'wrong_script';
                 $segments[$i]['words'] = [];
+                $flagged++;
+            } elseif ($c['devanagari'] > 0) {
+                $segments[$i]['uncertain'] = true;
                 $flagged++;
             }
         }

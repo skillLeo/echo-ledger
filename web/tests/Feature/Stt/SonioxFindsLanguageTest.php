@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
@@ -141,4 +142,109 @@ it('leaves an Urdu call that begins in English with Soniox, and does not send it
         ->and($kept->language)->toBe('ur')
         ->and($kept->text)->toContain(FINDS_URDU)
         ->and($kept->meta)->not->toHaveKeys(['rerouted_from', 'forced_language']);
+});
+
+/*
+ * Hindi letters: Soniox answers for a whole call at once, so a few lines in Hindi letters are far below a fifth of its
+ * letters (App\Stt\ScriptCheck). They are looked for line by line on Auto, as Whisper's parts are.
+ */
+
+const FINDS_HINDI = 'मैं कल सुबह आपको कीमत बता दूंगा और फिर हम समझौते पर दस्तखत करेंगे';
+
+/** A recording on Auto at Soniox, or the second run of one, forced to Urdu. */
+function atSoniox(object $test, bool $second = false, ?string $picked = null): Transcript
+{
+    $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['language' => $picked, 'final_provider' => 'soniox', 'duration_ms' => 60_000], ['channels' => 1, 'duration_ms' => 60_000]);
+
+    return $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'soniox', 'status' => TranscriptStatus::Submitted, 'language' => $second ? 'ur' : $picked,
+        'meta' => $second ? ['forced_language' => 'ur', 'forced_reason' => 'devanagari'] : []]);
+}
+
+it('hears a long call again as Urdu when one sentence of it came in Hindi letters', function (array $lines) {
+    $transcript = atSoniox($this);
+
+    app(TranscriptStore::class)->complete($transcript, app(SonioxDriver::class)->normalize([sonioxSide($lines)]));
+
+    $again = Transcript::query()->findOrFail($transcript->id);
+    expect($again->status)->toBe(TranscriptStatus::Pending)
+        ->and($again->provider)->toBe('soniox')
+        ->and($again->language)->toBe('ur')
+        ->and($again->meta['forced_reason'])->toBe('devanagari');
+})->with([
+    'an Urdu call' => [[...array_fill(0, 60, ['ur', FINDS_URDU]), ['hi', FINDS_HINDI]]],
+    'an English call with an Urdu client' => [[...array_fill(0, 60, ['en', FINDS_ENGLISH]), ['hi', FINDS_HINDI]]],
+    'a short note of a few words' => [[['hi', 'जी बिल्कुल ठीक है']]],
+]);
+
+it('shows a mark instead of Hindi letters, and every other line as it was heard', function (bool $second, string $hindi) {
+    $transcript = atSoniox($this, $second);
+
+    app(TranscriptStore::class)->complete($transcript, app(SonioxDriver::class)->normalize([sonioxSide([...array_fill(0, 60, ['ur', FINDS_URDU]), ['hi', $hindi]])], $transcript->language));
+
+    $kept = Transcript::query()->findOrFail($transcript->id);
+    expect($kept->status)->toBe(TranscriptStatus::Completed)
+        ->and($kept->language)->toBe('ur')
+        ->and($kept->text)->not->toMatch('/\p{Devanagari}/u')
+        ->and(array_slice(array_column($kept->segments, 'text'), 0, 60))->toBe(array_fill(0, 60, FINDS_URDU))
+        ->and($kept->segments[60]['text'])->toBe(TranscriptStore::WRONG_SCRIPT_TEXT)
+        ->and($kept->segments[60]['raw_text'])->toBe($hindi)
+        ->and($kept->meta['script_warning'])->toBe('devanagari');
+})->with([
+    'the second run still wrote a sentence so' => [true, FINDS_HINDI],
+    'a word or two in a long call are not worth a second run' => [false, 'जी हां'],
+]);
+
+it('marks a line with some Hindi letters in it and keeps its words', function (bool $second, string $line) {
+    $transcript = atSoniox($this, $second);
+
+    app(TranscriptStore::class)->complete($transcript, app(SonioxDriver::class)->normalize([sonioxSide([...array_fill(0, 60, ['ur', FINDS_URDU]), ['ur', $line]])], $transcript->language));
+
+    $kept = Transcript::query()->findOrFail($transcript->id);
+    expect($kept->status)->toBe(TranscriptStatus::Completed)
+        ->and($kept->segments[60]['text'])->toBe($line)
+        ->and($kept->segments[60]['uncertain'])->toBeTrue()
+        ->and(array_filter(array_slice($kept->segments, 0, 60), fn (array $s): bool => isset($s['uncertain'])))->toBe([])
+        ->and($kept->meta['script_warning'])->toBe('devanagari');
+})->with([
+    'one word, first run' => [false, FINDS_URDU.' जी'],
+    'one word, second run' => [true, FINDS_URDU.' जी'],
+    'a third of the line, second run' => [true, FINDS_URDU.' आपको कीमत बता'],
+]);
+
+it('keeps an Arabic call Arabic when one line of it came in Hindi letters, and marks the line', function (int $lines) {
+    $transcript = atSoniox($this);
+
+    app(TranscriptStore::class)->complete($transcript, app(SonioxDriver::class)->normalize([sonioxSide([...array_fill(0, $lines, ['ar', FINDS_ARABIC]), ['hi', FINDS_HINDI]])]));
+
+    $kept = Transcript::query()->findOrFail($transcript->id);
+    expect($kept->status)->toBe(TranscriptStatus::Completed)
+        ->and($kept->language)->toBe('ar')
+        ->and($kept->meta)->not->toHaveKey('forced_language')
+        ->and(array_slice(array_column($kept->segments, 'text'), 0, $lines))->toBe(array_fill(0, $lines, FINDS_ARABIC))
+        ->and($kept->segments[$lines]['text'])->toBe(TranscriptStore::WRONG_SCRIPT_TEXT)
+        ->and($kept->meta['script_warning'])->toBe('devanagari');
+})->with(['a long call' => [60], 'a short one' => [4]]);
+
+it('does not send a long call to Groq again, which asks for each of its parts itself, and marks the line', function () {
+    app(SettingsRepository::class)->set('routing.final', ['ur' => ['groq', 'soniox'], 'auto' => ['groq', 'soniox']] + app(SettingsRepository::class)->get('routing.final'));
+    $transcript = atSoniox($this);
+    $transcript->update(['provider' => 'groq']);
+
+    app(TranscriptStore::class)->complete($transcript, app(SonioxDriver::class)->normalize([sonioxSide([...array_fill(0, 60, ['ur', FINDS_URDU]), ['hi', FINDS_HINDI]])]));
+
+    $kept = Transcript::query()->findOrFail($transcript->id);
+    expect($kept->status)->toBe(TranscriptStatus::Completed)
+        ->and($kept->segments[60]['text'])->toBe(TranscriptStore::WRONG_SCRIPT_TEXT);
+    Queue::assertNotPushed(TranscribeFinalJob::class);
+});
+
+it('leaves a call alone that has no Hindi letters', function () {
+    $transcript = atSoniox($this);
+
+    app(TranscriptStore::class)->complete($transcript, app(SonioxDriver::class)->normalize([sonioxSide(array_fill(0, 3, ['ur', FINDS_URDU]))]));
+
+    $kept = Transcript::query()->findOrFail($transcript->id);
+    expect($kept->status)->toBe(TranscriptStatus::Completed)
+        ->and(array_column($kept->segments, 'uncertain'))->toBe([])
+        ->and($kept->meta)->not->toHaveKeys(['wrong_script_segments', 'script_warning', 'forced_language']);
 });
