@@ -353,9 +353,9 @@ final class CallOnPhone
             'held' => $isReady ? '' : $this->say($line['waits'] ? 'waits_price' : 'has_question'),
             // Only one side was recorded: a tick for each line, and it stays off the page without one.
             'tick' => $isLook ? $this->press($this->say('yes'), 'yes', $line['id'], ['ask' => CheckPage::LOOK, 'is' => $this->check->seen($line)]) : null,
-            // What else was said about it, for our user alone: it is on no page and in no message.
+            // What was said about it, for our user alone: it is on no page and in no message.
             'only_you' => $isOpen ? $line['only_you'] : [],
-            // Something free stands there as it was said. Only this tap says that it is in the price, and the other one brings the words back.
+            // Something free stands there with its name alone. Only this tap says that it is in the price, and the other one takes that back.
             'gift' => match (true) {
                 $isOpen && CheckPage::canBeInPrice($line) => $this->press($this->say('in_price'), 'in_price', $line['id'], ['is' => $this->check->seen($line)]),
                 $isOpen && $line['gift'] === 'in_price' => $this->press($this->say('as_said'), 'as_said', $line['id'], ['is' => $this->check->seen($line)]),

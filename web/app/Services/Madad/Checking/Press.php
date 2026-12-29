@@ -144,7 +144,7 @@ final class Press
     }
 
     /**
-     * "It is in the price": what only a person can say of words like "the delivery is free". Another tap brings the words back.
+     * "It is in the price": what only a person can say of words like "the delivery is free". Another tap takes it away.
      *
      * @param  Work  $work
      * @param  Checked  $line
@@ -259,8 +259,8 @@ final class Press
     {
         $label = $line['label'] === [] ? [] : self::words($check, $typed['label'] ?? $line['label'], $line['label'], 'label', $both);
         $value = self::value($line['value'], $typed, $line['group'] === 'price_dates' && $line['text'] === []);
-        // Its name and an amount or a day say a price. Its place for words was empty, and it may stay so when one of them is typed.
-        $isEnough = $line['group'] === 'price_dates' && $value !== [] && ! self::hasWords($line['text']) && ! self::hasWords($typed['text'] ?? []);
+        // Its name and an amount or a day say a price, and the name alone something free. Its place for words was empty, and it may stay so.
+        $isEnough = (($line['group'] === 'price_dates' && $value !== []) || ($line['gift'] === 'said' && $label !== [])) && ! self::hasWords($line['text']) && ! self::hasWords($typed['text'] ?? []);
         $text = $line['text'] === [] || $isEnough ? $line['text'] : self::words($check, $typed['text'] ?? $line['text'], $line['text'], 'text', $both);
         $who = $line['who'] !== null || $line['group'] === 'tasks' ? self::who($typed['who'] ?? $line['who'], $line['group'] === 'tasks' && $line['who'] !== null) : null;
         // Which words are not the owner's own: how those speak to the person is still asked about.
@@ -367,7 +367,7 @@ final class Press
             } catch (Refused) {
                 throw new CannotCheck('no_words', $field);
             }
-            if (mb_strlen($text) > self::LETTERS && $text !== ($was[$language] ?? null)) {
+            if (mb_strlen($text) > self::LETTERS) {
                 throw new CannotCheck('long', $field);
             }
             if (PageWords::forbidden($text) !== []) {

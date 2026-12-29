@@ -148,15 +148,17 @@ class AfterPlaceTest : ScreenTest() {
     }
 
     @Test
-    fun `something free stands there as it was said until our user presses that it is in the price`() {
+    fun `something free stands there with its name alone until our user presses that it is in the price`() {
         after.call = AfterSample.call("gift")
-        val row = checkNotNull(after.call.check).groups.flatMap { it.rows }.first { "The fitting is free too" in it.says }
-        assertEquals("not a word of it in what goes out", listOf("“But I have to ask my boss.”"), row.onlyYou)
-        assertFalse("But I have to ask" in row.says || "But I have to ask" in checkNotNull(after.call.check?.send).message)
+        val row = checkNotNull(after.call.check).groups.flatMap { it.rows }.first { it.says == "Fitting" }
+        val said = listOf("“The fitting is free too.”", "“But I have to ask my boss.”")
+        assertEquals("what was said is for our user alone", said, row.onlyYou)
+        assertFalse("not a word of it in what goes out", said.any { it.trim('“', '”') in checkNotNull(after.call.check?.send).message })
         after.afterChange = { AfterSample.call("gift-in-price") }
         check()
         assertTrue("both sentences stand there for our user", sees("The fitting is free too.") && sees("But I have to ask my boss."))
-        assertEquals("beside the name and over what only our user sees", 2, compose.onAllNodes(hasContentDescription("Only you")).fetchSemanticsNodes().size)
+        val boxes = compose.onAllNodes(hasContentDescription("Only you")).fetchSemanticsNodes()
+        assertEquals("beside the name and over what was said about each of the three", 4, boxes.size)
         assertFalse("nobody but our user says it", there(says("in the price", whole = true)))
         assertTrue("it can go out as it is", there(button("Open WhatsApp")))
 
@@ -167,7 +169,7 @@ class AfterPlaceTest : ScreenTest() {
         assertEquals("in_price", after.last("change").text("do"))
         assertEquals(row.id, after.last("change").text("id"))
         assertEquals("the press is for what stood there", row.gift?.with?.text("is"), after.last("change").text("is"))
-        pumpUntil("the way back") { there(button("Back to what was said")) }
+        pumpUntil("the way back") { there(button("Undo")) }
         assertTrue("and it stands there in our user's words", there(says("in the price", whole = true)))
         assertTrue("our user still sees what was said", sees("But I have to ask my boss."))
     }

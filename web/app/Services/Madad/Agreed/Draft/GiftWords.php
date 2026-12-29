@@ -16,19 +16,15 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
- * "The delivery is free": such a line stands in the words that were said, in quotation marks. Nobody can tell from every "but" behind it
- * whether it still holds, so our reading never writes that something is in the price. Only a tap of the owner does ([inPrice]).
- *
- * The page has the sentence of the gift alone ([sentences]). What was said about it later ([later]) is for the owner's own eyes and
- * stands on no page, so a sentence that has nothing to do with it does no harm there.
+ * "The delivery is free": nobody can tell from every "but" behind it whether it still holds, and no rule can tell which words of a call may
+ * go to the other person. So a page has the name of such a thing alone, and only a tap of the owner says that it is in the price
+ * ([inPrice]). What was said, and what was said about it later ([later]), is for the owner's own eyes. There a sentence that has nothing to
+ * do with it does no harm.
  */
 final class GiftWords
 {
     /** So many later sentences stand beside the first one. */
     public const MOST_LATER = 2;
-
-    /** As long as a field of "Check" may be: the owner can still change the name beside it. */
-    public const LETTERS = 300;
 
     /** So many lines behind it a "but" without a name is still about it. */
     private const NEAR = 4;
@@ -42,13 +38,7 @@ final class GiftWords
     /** Of a longer sentence only the part with the "no" is shown. */
     private const LONG = 160;
 
-    /** What no page has in its words. */
-    private const NEVER = ['amount', 'percent', 'date', 'day'];
-
-    /** What it has not in its words when they stand beside a value. */
-    private const NOT_BESIDE = [...self::NEVER, 'number', 'weekday', 'month', 'time', 'code', 'duration'];
-
-    /** A number of any kind, in digits or in words. "Fifteen" can be the lowest price of the owner. */
+    /** What is left out of a line that was not heard for sure: two ears can have two numbers. */
     private const NUMBERS = ['amount', 'percent', 'number', 'code'];
 
     /** With one of these a yes is not a whole one: "yes, for now", "yes, if you take two". */
@@ -88,118 +78,12 @@ final class GiftWords
         }, $sentences));
     }
 
-    /** Whether a number stands in these words, however it was said. */
-    public static function haveNumber(string $text, ?string $lang): bool
+    /** Whether a name that a model wrote has more in it than a name: a number, health, a family matter, a court or a bank code. */
+    public static function isMoreThanAName(string $name, string $lang): bool
     {
-        return self::numbersIn(new Line(ref: '', text: $text, language: Said::language($text, $lang)), 0, PHP_INT_MAX) !== [];
-    }
+        $lang = Said::language($name, $lang);
 
-    /**
-     * How the gift can stand in its words on a page. The other person reads them, so what is about something else stays behind: a number or
-     * a private matter beside the gift goes with its part of the sentence ("the boxes are 3,200, and the delivery is free"). A number that
-     * can be about something else is a "…", and then the owner is asked. So is each amount and each day, which stand in no words of a page.
-     *
-     * @param  list<string>  $names  what the thing is called
-     * @param  bool  $hasSecrets  the owner has private numbers: nobody can tell that a number in a call is none of them
-     * @return list<array{0: string, 1: bool}> the best first; true: the owner is asked what goes with it
-     */
-    public static function sentences(Span $quote, array $names, bool $hasSecrets): array
-    {
-        [$whole, $line] = [$quote->sentence(self::LETTERS - 2), $quote->line];
-        $lang = $line->lang();
-        $gift = array_find(ScopeGate::given($line), static fn (array $words): bool => $quote->touches(...$words)) ?? [$quote->from, $quote->to];
-        $part = self::withoutAnd((new Span($line, ...$gift))->clause());
-        $around = mb_substr($line->text, $whole->from, max(0, $part->from - $whole->from), 'UTF-8').' … '.mb_substr($line->text, $part->to, max(0, $whole->to - $part->to), 'UTF-8');
-        $isIf = Said::isIf($whole->text(), $lang);
-        // "Free, but …", "free, if …", "free, not …": without that part it would say more than was said.
-        $isMore = $isIf || array_any(self::LIMITS, static fn (string $list): bool => Words::has($list, $around, $lang)) || array_any(self::notsIn($whole), static fn (array $not): bool => ! $part->holds(...$not));
-        $isPrivate = self::isPrivateSubject($around, $lang);
-        $isBeside = array_any(self::numbersIn($line, $whole->from, $whole->to), static fn (Fact $fact): bool => ! $part->holds($fact->start, $fact->end));
-        $here = $isPrivate || ($isBeside && ! $isMore) ? $part : $whole;
-
-        $isOpen = $hasSecrets || self::isJoined($part) || ($here === $whole && $isBeside && ! $isIf);
-        // "The medical test is free" is only called so; "free for my wife's operation" is more than that.
-        $called = array_reduce(Thing::places($names, $line), static fn (string $text, array $name): string => str_replace(mb_substr($line->text, $name[0], $name[1] - $name[0], 'UTF-8'), ' ', $text), $part->text());
-        $isAsked = ($isPrivate && $isMore) || self::isPrivateSubject($called, $lang);
-
-        return array_map(static fn (array $one): array => [$one[0], $isAsked || array_any($one[1], static fn (Fact $fact): bool => $isIf || $part->touches($fact->start, $fact->end) || in_array($fact->kind, self::NUMBERS, true))],
-            self::ways($here, $isOpen ? self::NUMBERS : []));
-    }
-
-    /**
-     * The same for a line that only its writer called free: the sentence that it was made of.
-     *
-     * @return list<array{0: string, 1: bool}>
-     */
-    public static function ofNoGift(string $sentence, string $lang, bool $hasSecrets): array
-    {
-        $line = new Line(ref: '', text: $sentence, language: $lang);
-        $isPrivate = self::isPrivateSubject($sentence, $line->lang());
-
-        return array_map(static fn (array $one): array => [$one[0], $isPrivate || $one[1] !== []], self::ways(new Span($line, 0, mb_strlen($sentence, 'UTF-8')), $hasSecrets ? self::NUMBERS : []));
-    }
-
-    /** @return list<Fact> */
-    private static function numbersIn(Line $line, int $from, int $to): array
-    {
-        return array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::NUMBERS, true) && $fact->start >= $from && $fact->end <= $to));
-    }
-
-    /** "and the delivery is free": the "and" goes with what is left behind. */
-    private static function withoutAnd(Span $part): Span
-    {
-        $and = array_find(Words::spans('just_and', $part->line->text, $part->line->lang()), static fn (array $and): bool => $and[0] === $part->from);
-
-        return $and === null ? $part : new Span($part->line, $and[1] + strspn(mb_substr($part->line->text, $and[1], null, 'UTF-8'), ' '), $part->to);
-    }
-
-    /** Whether something is joined on in the part with a number: "my lowest is fifteen and the delivery is free". */
-    private static function isJoined(Span $part): bool
-    {
-        $numbers = self::numbersIn($part->line, $part->from, $part->to);
-        if ($numbers === []) {
-            return false;
-        }
-        $text = $part->text();
-        foreach ($numbers as $fact) {
-            $text = str_replace(mb_substr($part->line->text, $fact->start, $fact->end - $fact->start, 'UTF-8'), ' ', $text);
-        }
-        preg_match_all('/(?<!\pL)و\pL+/u', $text, $words);
-
-        return Words::has('just_and', $text, $part->line->lang()) || array_any($words[0], static fn (string $word): bool => ! Words::has('no_and', $word, 'ar'));
-    }
-
-    /**
-     * Whether these words are about health, a family matter, a court or a bank code, or stand in a language in which nobody can look for it.
-     */
-    private static function isPrivateSubject(string $text, string $lang): bool
-    {
-        return preg_match('/\pL/u', $text) === 1 && PrivateSubject::of([['text' => $text, 'lang' => $lang]]) !== null;
-    }
-
-    /**
-     * @param  list<string>  $never  what may not stand in the first way either
-     * @return list<array{0: string, 1: list<Fact>}> the words, and what is left out of them
-     */
-    private static function ways(Span $here, array $never): array
-    {
-        $ways = [];
-        foreach ([$never, [...$never, ...self::NEVER], self::NOT_BESIDE] as $n => $kinds) {
-            $out = array_values(array_filter($here->line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && $here->holds($fact->start, $fact->end)));
-            [$text, $at] = ['', $here->from];
-            foreach ($out as $fact) {
-                if ($fact->start >= $at) {
-                    $text .= mb_substr($here->line->text, $at, $fact->start - $at, 'UTF-8').'…';
-                    $at = $fact->end;
-                }
-            }
-            $text .= mb_substr($here->line->text, $at, $here->to - $at, 'UTF-8');
-            if (($n === 0 || $out !== []) && preg_match('/\pL/u', $text) === 1) {
-                $ways[] = [$out === [] ? $text : (string) preg_replace('/…[\s….۔]*…|…[.۔]+/u', '…', $text), $out];
-            }
-        }
-
-        return $ways;
+        return array_any((new Line(ref: '', text: $name, language: $lang))->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::NUMBERS, true)) || PrivateSubject::of([['text' => $name, 'lang' => $lang]]) !== null;
     }
 
     /**
@@ -249,8 +133,21 @@ final class GiftWords
         return array_map(static function (int $n) use ($said): string {
             $here = self::shortened($said[$n][0]);
 
-            return self::ways($here, $here->line->clear ? [] : self::NUMBERS)[0][0] ?? '…';
+            return $here->line->clear ? $here->text() : self::withoutNumbers($here);
         }, array_slice($show, 0, self::MOST_LATER));
+    }
+
+    private static function withoutNumbers(Span $here): string
+    {
+        [$text, $at] = ['', $here->from];
+        foreach ($here->line->facts() as $fact) {
+            if (in_array($fact->kind, self::NUMBERS, true) && $here->holds($fact->start, $fact->end) && $fact->start >= $at) {
+                $text .= mb_substr($here->line->text, $at, $fact->start - $at, 'UTF-8').'…';
+                $at = $fact->end;
+            }
+        }
+
+        return $text.mb_substr($here->line->text, $at, $here->to - $at, 'UTF-8');
     }
 
     /** @return list<Span> */

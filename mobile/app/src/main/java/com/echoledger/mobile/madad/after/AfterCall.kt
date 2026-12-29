@@ -92,9 +92,9 @@ data class CallPage(
         val held: String = "",
         /** Its tick, where one is missing. */
         val tick: Press? = null,
-        /** What else was said about it, for our user alone: it is on no page and in no message. */
+        /** What was said about it, for our user alone: it is on no page and in no message. */
         @SerialName("only_you") val onlyYou: List<String> = emptyList(),
-        /** Something free stands there as it was said: the press that says it is in the price, or the one that brings the words back. */
+        /** Something free stands there with its name alone: the press that says it is in the price, or the one that takes that back. */
         val gift: Press? = null,
         val edit: Edit? = null
     )

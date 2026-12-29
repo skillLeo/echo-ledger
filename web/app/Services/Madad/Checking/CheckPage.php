@@ -51,7 +51,7 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
  * @phpstan-import-type Month from PagesAMonth
  *
- * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>, gift: 'said'|'in_price'|null, quoted: bool, only_you: list<string>}
+ * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>, gift: 'said'|'in_price'|null, only_you: list<string>}
  * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
  */
 final class CheckPage
@@ -188,11 +188,11 @@ final class CheckPage
                 ...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : []),
                 'asked' => $asked, 'open' => array_values(array_diff($asked, $did['done'] ?? [])), 'quote' => $line['proof'][0][1], 'mark' => $mark,
                 'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? [],
-                'gift' => $this->gift($line, $did), 'quoted' => isset($line['gift']) && ! isset($did['text']), 'only_you' => $line['only_you'] ?? []];
+                'gift' => $this->gift($line, $did), 'only_you' => $line['only_you'] ?? []];
         }
         foreach ($this->work['added'] ?? [] as $line) {
             $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
-                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => [], 'gift' => null, 'quoted' => false, 'only_you' => []];
+                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => [], 'gift' => null, 'only_you' => []];
         }
         // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
         foreach ($lines as &$line) {
@@ -218,7 +218,7 @@ final class CheckPage
     }
 
     /**
-     * Whether a line about something free stands in the words of the call (said), or its owner tapped that it is in the price (in_price).
+     * Whether a line about something free has its name alone (said), or its owner tapped that it is in the price (in_price).
      * Null: it is no such line, or its owner wrote other words.
      *
      * @param  Draft  $line
@@ -654,12 +654,11 @@ final class CheckPage
      */
     private function saysTwoThings(array $line): ?CannotCheck
     {
-        $field = $line['text'] === [] ? 'label' : 'text';
+        $field = array_filter($line['text']) === [] ? 'label' : 'text';
         if (TwoLanguages::inLine($line['label'], $line['text'], $this->names()) !== []) {
             return new CannotCheck('languages', $field);
         }
-        // What somebody said stands there as they said it: it speaks to the one who heard it.
-        foreach ($line['quoted'] ? ['label'] : ['label', 'text'] as $part) {
+        foreach (['label', 'text'] as $part) {
             $isOwn = $line['mine'] || isset($this->work['lines'][$line['id']][$part]);
             $written = array_intersect_key($line[$part], $isOwn ? [$line['written'][$part] ?? '' => 0] : $line[$part]);
             $right = [SpeakTo::of($this->file, $this->spokenTo()), ...self::spoken(array_diff_key($line[$part], $written))];
@@ -683,7 +682,7 @@ final class CheckPage
     /** Whether the owner is to be asked, once for this person, if a page speaks to them as to a woman or as to a man. [press] `speak` answers it. */
     public function asksHowToSpeak(): bool
     {
-        return ! SpeakTo::isAnswered($this->file, $this->spokenTo()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...($line['quoted'] ? [] : self::spoken($line['text']))] !== []);
+        return ! SpeakTo::isAnswered($this->file, $this->spokenTo()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
     }
 
     /** @return list<array<string, string>> the two people of the page, by language */
@@ -769,13 +768,10 @@ final class CheckPage
             return [$typed, []]; // Nothing was changed, or it was refused above.
         }
         // One question at a time for a page: what may be spent is counted from what is booked, and a second tap would pay for the same words.
-        // Nobody writes in another language what somebody said: such words stand there as they are, unless their owner changes them.
-        $isSaid = $line !== null && $line['quoted'] && array_filter((array) ($typed['text'] ?? []), is_string(...)) == $line['text'];
-        $fields = $isSaid ? array_diff_key($words, ['text' => 0]) : $words;
         $turn = Cache::lock('madad-page-words:'.$this->draft['id'], self::WRITING_SECONDS);
         $may = app(PageDrafts::class)->mayMake($this->file, $this->owner) && $turn->get();
         try {
-            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $fields), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->spokenTo()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
+            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->spokenTo()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
         } finally {
             $may ? $turn->release() : null;
         }
