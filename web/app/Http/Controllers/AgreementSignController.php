@@ -148,6 +148,7 @@ final class AgreementSignController extends Controller
             'code' => $this->links->code($signs->link),
             'note' => $note,
             'field' => $field,
+            'pressed' => self::text($request, 'do'),
             'isSent' => $isSent || ($request->isMethod('POST') && $note !== null && self::text($request, 'sent') === '1'),
             'way' => self::text($request, 'way') === 'type' ? 'type' : 'draw',
             'drawn' => Handwriting::drawn($drawn) === null ? '' : $drawn,
