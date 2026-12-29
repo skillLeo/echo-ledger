@@ -74,9 +74,13 @@ function forcedServerLimit(?float $usd): void
     app(SettingsRepository::class)->set('budget.monthly_usd', $usd);
 }
 
-/** Runs the queued second run, which a limit stops. */
+/**
+ * Runs the queued second run, which a limit stops. The recording is one from before its first text was kept beside that
+ * run (HeardAgainKeepsFirstTest): it has none to give back, so it failed and Retry is offered.
+ */
 function forcedRunStops(Transcript $transcript): Transcript
 {
+    $transcript->update(['meta' => array_diff_key($transcript->meta ?? [], ['first_result' => true])]);
     (new TranscribeFinalJob($transcript->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
 
     return $transcript->refresh();

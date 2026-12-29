@@ -170,7 +170,9 @@ final class FinalTranscriptCoordinator
             'error_code' => null,
             'attempts' => 0,
             'language' => $forced['forced_language'] ?? $language,
-            'meta' => ['route' => $route->toArray(), ...($ownKey ? ['own_key' => true] : []), ...$forced],
+            'meta' => ['route' => $route->toArray(), ...($ownKey ? ['own_key' => true] : []), ...$forced,
+                // A finished first text that is kept beside a second run stays until this run is there, whatever its language.
+                ...(is_array($existing->meta['first_result'] ?? null) ? ['first_result' => [...$existing->meta['first_result'], 'earlier' => true]] : [])],
             // Since 2.0.0-p: a (re)start starts the clock of Needs you's "stuck" again (an engine's own reroutes do not).
             'attempt_started_at' => now(),
         ];

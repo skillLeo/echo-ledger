@@ -326,7 +326,8 @@ final class EngineWait
      */
     private function leaves(Transcript $transcript, array $route, CarbonInterface $at): bool
     {
-        if (self::ownKey($transcript) || (! isset(($transcript->meta ?? [])['first_result']) && $this->next($transcript, $route) === null)) {
+        $forFirst = isset(($transcript->meta ?? [])['first_result']) && ! TranscriptStore::asksOthersFirst($transcript);
+        if (self::ownKey($transcript) || (! $forFirst && $this->next($transcript, $route) === null)) {
             return false;
         }
         $route['room'] = ['engine' => $transcript->provider, 'at' => $at->copy()->utc()->toAtomString(), 'left_at' => now()->utc()->toAtomString()];
