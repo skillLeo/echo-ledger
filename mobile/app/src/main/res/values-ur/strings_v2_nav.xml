@@ -4,7 +4,7 @@
     <string name="v2_nav_projects">پروجیکٹس</string>
     <string name="v2_nav_record">ریکارڈ</string>
     <string name="v2_nav_record_more">ریکارڈ کرنے کے مزید طریقے</string>
-    <string name="v2_nav_stop">ریکارڈنگ روکیں</string>
+    <string name="v2_nav_stop">ریکارڈنگ بند کریں</string>
     <string name="v2_nav_activity">سرگرمی</string>
     <plurals name="v2_nav_activity_n">
         <item quantity="one">سرگرمی، %1$d آپ کی منتظر</item>
@@ -26,7 +26,7 @@
     <string name="v2_tip_avatar">آپ کا اکاؤنٹ، تھیم اور ترتیبات یہاں ہیں</string>
     <string name="v2_tip_close">ٹپ بند کریں</string>
     <string name="v2_rs_record_now">ابھی ریکارڈ کریں</string>
-    <string name="v2_rs_record_now_help">جاری کال دونوں طرف سے ریکارڈ ہوتی ہے، باقی سب وائس نوٹ کے طور پر۔ روکنے کے لیے درمیانی بٹن دوبارہ دبائیں۔</string>
+    <string name="v2_rs_record_now_help">جاری کال دونوں طرف سے ریکارڈ ہوتی ہے، باقی سب وائس نوٹ کے طور پر۔ بند کرنے کے لیے درمیانی بٹن دوبارہ دبائیں۔</string>
     <string name="v2_rs_voice">آواز اور فائلیں</string>
     <string name="v2_rs_voice_help">ریکارڈ یا امپورٹ کریں</string>
     <string name="v2_rs_calls">کالز خود بخود ریکارڈ کریں</string>

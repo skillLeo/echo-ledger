@@ -26,7 +26,7 @@ placeholders; names, apps and numbers inside Urdu lines are isolated (FSI…PDI)
 | when_start | At the start of the call | کال کے شروع میں |
 | pill_transcribe | Transcribe this call | اس کال کو ٹرانسکرائب کریں |
 | pill_audio | Save audio only | صرف آڈیو محفوظ کریں |
-| pill_stop_delete | Stop and delete | روکیں اور حذف کریں |
+| pill_stop_delete | Stop and delete | بند کریں اور حذف کریں |
 | start_banner | Recording this call | یہ کال ریکارڈ ہو رہی ہے |
 | card_meta | %1$s · just now | %1$s · ابھی |
 | card_swipe | Swipe away to keep audio only | صرف آڈیو رکھنے کے لیے ہٹا دیں |

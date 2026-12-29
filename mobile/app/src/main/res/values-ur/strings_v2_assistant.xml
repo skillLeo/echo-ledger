@@ -264,7 +264,7 @@
     <string name="ca_pr_trouble_setup">اس سرور پر آواز سننے کی سہولت سیٹ اپ نہیں ہے، اس لیے مشق آپ کو نہیں سن سکتی۔</string>
     <string name="ca_pr_trouble_off">ابھی آپ کی آواز نہیں آ رہی۔ ذرا دیر بعد دوبارہ کوشش کریں۔</string>
     <string name="ca_pr_no_mic">مائیکروفون کی اجازت دیں تاکہ مشق آپ کو سن سکے۔</string>
-    <string name="ca_pr_during_recording">مشق تب شروع ہوتی ہے جب کچھ ریکارڈ نہ ہو رہا ہو۔ پہلے ریکارڈنگ روکیں۔</string>
+    <string name="ca_pr_during_recording">مشق تب شروع ہوتی ہے جب کچھ ریکارڈ نہ ہو رہا ہو۔ پہلے ریکارڈنگ بند کریں۔</string>
     <string name="ca_pr_ended_recording">ریکارڈنگ شروع ہونے کی وجہ سے مشق ختم ہو گئی۔</string>
     <string name="ca_pr_ended_lost">مشق رک گئی: رابطہ ٹوٹ گیا۔</string>
     <string name="ca_share_title">کال اسسٹنٹ میں شامل کریں</string>
