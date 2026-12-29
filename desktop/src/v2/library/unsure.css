@@ -11,3 +11,5 @@
 .el-segment__again { all: unset; cursor: pointer; margin-inline-start: var(--el-space-8); border-radius: var(--el-radius-sm); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); text-decoration: underline; text-underline-offset: var(--el-space-2); white-space: nowrap; }
 .el-segment__again:hover { color: var(--el-role-text-primary); }
 .el-segment__again:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+/* As v2.css says for every small word in Urdu: Nastaliq cannot be read smaller. */
+.el-segment__again:lang(ur) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }

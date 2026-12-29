@@ -758,9 +758,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (!raw || !(line || (view === null ? hasUncertainWords(raw) && wordsMatch(raw.words ?? [], raw.text) : UNSURE_MARK.test(view)))) return null;
     return (
       <>
-        {/* The line's tooltip says it to a screen reader. */}
-        {line && <span className="el-segment__note" aria-hidden="true">{t("Not heard clearly")}</span>}
-        {canPlay && <button type="button" className="el-segment__again" onClick={(e) => { e.stopPropagation(); listenAgainRef.current(i); }}>{t("Listen again")}</button>}
+        {/* The line's tooltip says it to a screen reader. In the window's own language, whatever the line is in. */}
+        {line && <span className="el-segment__note" lang={lang} aria-hidden="true">{t("Not heard clearly")}</span>}
+        {canPlay && <button type="button" className="el-segment__again" lang={lang} onClick={(e) => { e.stopPropagation(); listenAgainRef.current(i); }}>{t("Listen again")}</button>}
       </>
     );
   };
