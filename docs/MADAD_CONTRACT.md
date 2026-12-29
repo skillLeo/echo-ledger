@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.18.0
+# Madad contract · one line, one record · version 1.19.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.18.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.19.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -671,6 +671,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.19.0 | 2026-12-29 | `translator_used_up_ms` in `call.state` can go away again: when the two sides turn out to speak languages with a larger sum, the first translator is back in the same call, and the window went on saying that a simpler one translates |
 | 1.18.0 | 2026-12-29 | No new field in a message. What the recording app gives the relay beside them, the jobs to hear a line again, says whose engine wrote the line live (`ear1`, section 9): when Soniox was full, the captions came from AssemblyAI, AssemblyAI heard the same line again, and a price was `clear` although one company had heard it |
 | 1.17.0 | 2026-12-28 | `language` in `checks_why`: a call in a language that is not open for customers has no translation and no checks, and a window said that they are off right now · `language_unknown`: an English call on Auto was told that its language is not ready, before anybody had heard which one it is |
 | 1.16.0 | 2026-12-28 | `was` in a translation: two models translate every line, the quicker one stands there when the other one is late, and the other one's text takes its place. "Khalid" became "Omar", and nobody was told · `translator_used_up_ms` in `call.state`: when the money for the better translator was used up in the middle of a call, the lines after it came from a simpler one, and nobody knew |
