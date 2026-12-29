@@ -141,7 +141,12 @@ class APerfectEar(unittest.TestCase):
     def test_a_not_is_no_part_of_another_word(self):
         for said, heard in (("ما عاش هنا", "معاش هنا"), ("معاش هنا", "ما عاش هنا"), ("ما فتش البيت", "مفتش البيت")):
             self.assertIn("not", {g for g, _, _ in wrong(row("ar", said), heard)}, heard)
-        self.assertEqual(wrong(row("ar", "هي ملهاش حل"), "هي ما لهاش حل"), [])
+        for one, two in (("ملهاش", "ما لهاش"), ("مفيش", "ما فيش"), ("مكانش", "ما كانش"), ("معنديش", "ما عنديش"), ("مبعرفش", "ما بعرفش"), ("محصلكش", "ما حصلكش")):
+            for said, heard in ((one, two), (two, one)):
+                self.assertEqual(wrong(row("ar", f"هو {said} حل"), f"هو {heard} حل"), [], heard)
+        self.assertTrue(wrong(row("ar", "ما اعيش هنا"), "ما عيش هنا"))
+        for one, two in (("منعش", "ما نعش"), ("مدهش", "ما دهش"), ("مشمش", "ما شمش"), ("منقش", "ما نقش")):
+            self.assertTrue(wrong(row("ar", f"هو {two} هنا"), f"هو {one} هنا"), one)
 
     def test_a_day_is_no_english_word(self):
         for said, heard in (("آج", "age"), ("جمعہ", "gym"), ("کل", "call"), ("پیر", "per"), ("بدھ", "bad"), ("پرسوں", "person")):
@@ -149,6 +154,30 @@ class APerfectEar(unittest.TestCase):
         for said, heard in (("پچاس ڈالر دیے", "50 dollars دیے"), ("تیس جنوری کو", "30 January کو"), ("منگل کو آئے گا", "Tuesday کو آئے گا"), ("دس کلو دیں", "10 kilo دیں")):
             j = judge(row("ur", said), heard)
             self.assertEqual(([(m.group, m.what) for m in j.mistakes], j.all_right), ([], True), heard)
+
+    def test_an_english_day_in_urdu_letters_is_only_that_day(self):
+        for said, heard in (("سنڈے", "سینڈ"), ("سنڈے", "send"), ("سنڈے", "منڈے"), ("سنڈے", "Monday"), ("مارچ", "مرچ"), ("مئی", "مے")):
+            self.assertTrue(wrong(row("ur", f"آپ {said} کو آؤ", english=[said]), f"آپ {heard} کو آؤ"), heard)
+        for said, heard in (("سنڈے", "Sunday"), ("فرائیڈے", "فرائڈے"), ("فرائیڈے", "Friday"), ("مارچ", "March"), ("پیر", "Monday")):
+            self.assertEqual(wrong(row("ur", f"آپ {said} کو آؤ", english=[said]), f"آپ {heard} کو آؤ"), [], heard)
+
+    def test_other_english_words_in_urdu_letters_are_other_words(self):
+        for a, b in (("پرائس", "پروسیس"), ("پرائس", "پیپرز"), ("ایڈریس", "ڈریس"), ("بلاک", "بلک"), ("اسٹور", "ہسٹری"), ("اکاؤنٹ", "کوانٹیٹی"), ("پرائس", "پرائز")):
+            for said, heard in ((a, b), (b, a)):
+                self.assertTrue(wrong(row("ur", f"یہ {said} ہے", english=[said]), f"یہ {heard} ہے"), (said, heard))
+        for said, heard in (("چارجیز", "چارجز"), ("لیسٹ", "لسٹ"), ("گیمس", "گیمز"), ("ورکرس", "ورکرز"), ("ورائٹی", "ویرائٹی"), ("والیٹ", "والٹ"), ("سیلنڈر", "سلنڈر"), ("پیکیج", "پیکج"), ("ٹوئنٹی", "ٹونٹی"), ("انشورنس", "انشورانس"), ("اسٹارٹنگ", "سٹارٹنگ"), ("سپیکر", "اسپیکر"), ("کوانٹیٹی", "کوانٹٹی"), ("فائنانسنگ", "فائننسنگ")):
+            self.assertEqual(wrong(row("ur", f"یہ {said} ہے", english=[said]), f"یہ {heard} ہے"), [], (said, heard))
+
+    def test_a_number_written_at_a_place_that_does_not_count_costs_nobody_a_fact(self):
+        said = "it is five hundred five thousand of them"
+        a, b = 6, 32
+        for heard in ("It is 5,000 of them.", "It is 5000 of them.", "It is 5. 5,000 of them.", "It is 505,000 of them.", "It is a 5 or 5000 of them."):
+            r = row("en", said)
+            self.assertTrue(heard.startswith("It is 505") or wrong(r, heard), heard)
+            self.assertFalse({"number", "date"} & {g for g, _, _ in wrong({**r, "facts": [], "facts_out": [(a, b)]}, heard)}, heard)
+            self.assertFalse({"number", "date"} & {g for g, _, _ in wrong(r, heard, wrong_truth=[(a, b)])}, heard)
+        r = {**row("en", "it is five hundred five thousand of them and more"), "facts": [], "facts_out": [(a, b)]}
+        self.assertIn("number", {g for g, _, _ in wrong(r, "It is 5,000 of them and 12 more.")})          # another number at another place
 
     def test_a_place_that_does_not_count_does_not_make_a_line_wrong(self):
         r = row("en", "we ship nine boxes on Monday")

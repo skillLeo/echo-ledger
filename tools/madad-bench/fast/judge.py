@@ -34,7 +34,11 @@ SMALL = {w: n for line in ("one two three four five six seven eight nine", "ای
 SPELLED = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "اے بی سی ڈی ای ایف جی ایچ آئی جے کے ایل ایم این او پی کیو آر ایس ٹی یو وی ڈبلیو ایکس وائی زیڈ".split(), strict=True))
 
 
-DAYS = {letters(w) for w in "آج کل پرسوں پیر سوموار منگل بدھ جمعرات جمعہ ہفتہ اتوار امس غدا بكرة بكره اليوم الاحد الاثنين الثلاثاء الاربعاء الخميس الجمعة السبت".split()}
+DAYS = {**{letters(w): "" for w in "آج کل پرسوں امس غدا بكرة بكره اليوم الاحد الاثنين الثلاثاء الاربعاء الخميس الجمعة السبت".split()},
+        **{letters(w): day for day, line in (("monday", "پیر سوموار منڈے"), ("tuesday", "منگل ٹیوزڈے ٹیوسڈے"), ("wednesday", "بدھ وینزڈے وینسڈے ویڈنسڈے"), ("thursday", "جمعرات تھرسڈے تھرزڈے"), ("friday", "جمعہ فرائیڈے فرائڈے"),
+                                             ("saturday", "ہفتہ سنیچر سیٹرڈے سٹرڈے سیچرڈے"), ("sunday", "اتوار سنڈے"), ("january", "جنوری"), ("february", "فروری فیبروری"), ("march", "مارچ"), ("april", "اپریل"), ("may", "مئی"), ("june", "جون"),
+                                             ("july", "جولائی"), ("august", "اگست آگست"), ("september", "ستمبر سپتمبر سیپٹمبر"), ("october", "اکتوبر اکٹوبر"), ("november", "نومبر"), ("december", "دسمبر ڈسمبر")) for w in line.split()}}
+NO_NOT = {letters(w) for w in "معاش مفتش مفتوش منقش مناقش مدهش منعش مشمش مشوش محشش مطنش معشش مرعش متوحش موحش مهمش مرتعش منكمش مفرش منفوش مخدش مبرش مكرش مقشش".split()}          # words of their own, no "ما ... ش": salary, inspector, amazing
 KILO = {letters(w) for w in "کلو کیلو كيلو کلوگرام کیلوگرام كيلوغرام كيلوجرام kilo kilos kilogram kilograms kg".split()}
 SIGN_WORDS = {"$": r"\$|dollar|buck|grand|ڈالر|دولار|cent", "€": "€|euro|یورو|يورو", "£": "£|pound|quid|پاؤنڈ|پونڈ|جنيه|باوند", "₹": "₹|rupee|روپ|روبي", **dict.fromkeys("%٪", "[%٪]|per ?cent|فیصد|فی صد|پرسینٹ|پرسنٹ|بالمئ|بالمائ|بالمي|في المئ|في المي|في المائ|نسبه")}
 TOMORROW = {"باشر", "باچر", "باكر"}            # one Gulf word in three writings; the reader of facts knows one of them
@@ -185,8 +189,8 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             return same_name(a, b, lang) or len(b) == 1 and b.upper() in SPELLED and letters(a) == letters(SPELLED[b.upper()])          # ایکس: X
         if letters(a) in KILO and letters(b) in KILO:
             return True
-        if letters(a) in DAYS:                                     # only a day is a day: کل is not "call" (the reader knows Monday for پیر)
-            return False
+        if letters(a) in DAYS:                                     # only a day is a day: کل is not "call", سنڈے not "send"
+            return DAYS[letters(a)] == DAYS.get(letters(b), letters(b)) != ""
         if not foreign(a, b):                                      # an English word has no fixed spelling in Urdu letters
             return letters(a) in english and not re.search("[a-zA-Z]", b) and value_of(a, lang) == value_of(b, lang) and one_spelling(a, b)
         if value_of(a, lang) != value_of(b, "en"):                 # ایٹ is eight and not two
@@ -233,7 +237,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         a, b = joined(steps[k: k + 2], said_at), joined(steps[k: k + 2], shown_at)
         if a == b and a and not {k, k + 1} <= right:
             right |= {k, k + 1}
-        if lang == "ar" and not {k, k + 1} <= right and a and b and a[0] == b[0] == "م" and a != b and {a, b} == {min(a, b, key=len), "ما" + min(a, b, key=len)[1:]} and re.search("(ها|هو|هم|لو|ني|نا|كم|وا|لي|له)ش$", min(a, b, key=len)):          # not معاش (salary), مفتش (inspector)
+        if lang == "ar" and not {k, k + 1} <= right and a and b and a[0] == b[0] == "م" and a != b and {a, b} == {min(a, b, key=len), "ما" + min(a, b, key=len)[1:]} and min(a, b, key=len).endswith("ش") and not min(a, b, key=len).startswith("ما") and min(a, b, key=len) not in NO_NOT:
             right |= {k, k + 1}
     for a, b in name_places:                                       # a name that was written as two words, or with another word before it
         here = [k for k, s in enumerate(steps) if s.said and inside(k, a, b)]
@@ -286,6 +290,16 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
                 what = "other" if s.what == "right" else s.what
                 out.mistakes.append(Mistake(what, what, said_at(s), shown_at(s), s.shown and screen.back(*s.shown), at[k], mark(holes[k]), s.wrong or 1))
 
+    nobody = set()                                                 # where a number costs nobody anything: the reader reads the true text wrong there (FS-01), or three companies say another
+    for a, b, *_ in (*row.get("facts_out", ()), *wrong_truth):
+        if here := [k for k, s in enumerate(steps) if s.said and inside(k, a, b)]:
+            lo, hi = here[0], here[-1]
+            while lo > 0 and lo - 1 not in right and (steps[lo - 1].what == "more" or has_number[lo - 1]):
+                lo -= 1                                            # "5. 5,000" and "5,000": how the words are laid beside each other must not decide
+            while hi + 1 < len(steps) and hi + 1 not in right and (steps[hi + 1].what == "more" or has_number[hi + 1]):
+                hi += 1
+            nobody |= set(range(lo, hi + 1))
+
     def new_sign(k: int) -> bool:
         """Does a $ or % stand at this number on the screen, and nobody said it? "Fifty million" is not "$50 million"."""
         if not steps[k].shown or not re.search(r"\d", shown_at(steps[k])):
@@ -320,8 +334,8 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         as_words = lambda ks, at: " ".join(at(steps[k]) for k in ks)          # noqa: E731
         if here and not any(map(new_sign, here)) and (same_words(here) or set(here) <= right and same_numbers(as_words(here, said_at), as_words(here, shown_at), lang)) and {i for i in (here[0] - 1, here[-1] + 1) if 0 <= i < len(steps)} <= right:
             continue                                               # سو پیس, سوپیس: the same letters and nothing new beside them
-        if v.said is None and any(set(there) & {k for k, s in enumerate(steps) if s.said and inside(k, a, b)} for a, b, *_ in row.get("facts_out", ())):
-            continue                                               # FS-01 took this place out: the reader reads the true text wrong there
+        if v.said is None and group != "not" and set(there) & nobody:
+            continue
         if v.said is None and (same_words(there) or group == "not" and any(steps[i].said and is_not(said_at(steps[i])) and not any(f.kind == "not" and f.start < steps[i].said[1] and steps[i].said[0] < f.end for f in facts)
                                                                            for i in range(max(0, min(there, default=0) - 1), min(len(steps), max(there, default=-1) + 2)))):
             continue                                               # it was said: only the reader did not find it in the true text

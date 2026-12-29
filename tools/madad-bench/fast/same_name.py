@@ -122,6 +122,8 @@ def vowels_fit(latin: str, other: str, short: bool = False) -> bool:
     if not head_b or not head_a:
         return True
     heard, written = head_b[2], head_a[2]
+    if latin[-1:] not in tuple("aeiouywhr") and a[-1:] in tuple("اوي"):
+        return False                                               # send is not سنڈے
     if re.search("[aiou]$", latin) and a[-1:] not in tuple("اويهع"):
         return False                                               # Lana is not لائن
     if not written:
@@ -138,10 +140,25 @@ def one_spelling(a: str, b: str) -> bool:
         return True
     if a[:1] == b[:1] == "و":
         a, b = "ف" + a[1:], "ف" + b[1:]                            # والیٹ, والٹ: at the start it is a v or a w
-    bones = lambda w: re.sub(r"(.)\1+", r"\1", re.sub("[زس]$", "س", re.sub("[اويعه]", "", w)))          # noqa: E731
-    slots = lambda w: re.split("[^اويع]+", w)                       # noqa: E731
-    o = lambda x, y: len(bones(a)) > 3 and {x, y} == {"ا", "و"}      # noqa: E731  (پروجیکٹ, پراجیکٹ)
-    return len(bones(a)) > 2 and bones(a) == bones(b) and (len(slots(a)) != len(slots(b)) or all(not x or not y or set(x) & set(y) or o(x, y) for x, y in zip(slots(a), slots(b))) and bool(slots(a)[-1]) == bool(slots(b)[-1]))
+    if {a, b} in APART:
+        return False
+    a, b = (re.sub("[زس]$", "س", re.sub("^ا(?=س[^اويع])", "", x)) for x in (a, b))          # گیمس, گیمز; اسپیکر, سپیکر
+    once = lambda w: re.sub(r"(.)\1+", r"\1", w)                   # noqa: E731
+    return any(same_frame(f(a), f(b)) for f in (str, once))
+
+
+def same_frame(a: str, b: str) -> bool:
+    """The same consonants, and no vowel between them that says another word."""
+    bones = lambda w: re.sub("(?<!^)ه|[اويع]", "", w)               # noqa: E731
+    slots = lambda w: re.split("[^اويع]", re.sub("(?<!^)ه", "", w))          # noqa: E731
+    bare_a, bare_b, there, other = bones(a), bones(b), slots(a), slots(b)
+    if len(bare_a) < 3 or bare_a != bare_b or len(there) != len(other) or bool(there[0]) != bool(other[0]) or bool(there[-1]) != bool(other[-1]):
+        return False                                               # پرائس is not پروسیس, ایڈریس not ڈریس
+    alike = lambda x, y: set(x) & set(y) or {x, y} == {"ا", "و"} and len(bare_a) > 3 or (not x or not y) and ("ا" not in x + y or len(bare_a) > 3)          # noqa: E731  (بلاک is not بلک)
+    return all(x == y or alike(x, y) for x, y in zip(there, other, strict=True))
+
+
+APART = [{"پرايس", "پرايز"}]                                       # price and prize
 
 
 def plainest(word: str) -> str:
@@ -230,6 +247,8 @@ def same_name(said: str, shown: str, lang: str = "") -> bool:
     if known[0] and known[1]:
         return bool(known[0] & known[1])
     if ARABIC.search(a) and ARABIC.search(b):
+        if lang != "ur" and a != b and re.sub("^ال(?=....)", "", a) == re.sub("^ال(?=....)", "", b):
+            return True                                            # العراق, عراق
         if lang == "ar" and len(re.sub("[*aiu]", "", sounds(re.sub("^[وبفك]?ال(?=...)|^لل(?=...)", "", a)))) < 4:          # ثامر, سامر and تامر are three people: in Arabic each letter has its own sound
             return a == b or a.replace("غ", "ج") == b.replace("غ", "ج") and len(re.sub("[*aiu]", "", sounds(a))) == 3
         return sounds(a) == sounds(b) or free(a, lang) == free(b, lang)
