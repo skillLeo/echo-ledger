@@ -26,6 +26,7 @@ final readonly class Point
      * @param  list<Problem>  $asks  what the owner must be asked before it may stand on the page
      * @param  list<Value>  $options  the values to choose from
      * @param  bool  $accepted  the gate of the reading found that the yes in the proof is one to exactly this
+     * @param  bool  $isFree  its sentence says that something is free or in the price, whatever kind of point it was read as
      * @param  list<string>  $later  what was said about that later, for the owner alone (GiftWords::later)
      */
     public function __construct(
@@ -48,6 +49,7 @@ final readonly class Point
         public ?string $factId = null,
         public ?string $says = null,
         public bool $accepted = false,
+        public bool $isFree = false,
         public array $later = [],
     ) {}
 
@@ -59,7 +61,7 @@ final readonly class Point
     public function with(?array $value = null, ?array $asks = null, ?array $options = null): self
     {
         return new self($this->id, $this->group, $this->kind, $this->who, $this->topic, $this->topicId, $value ?? $this->value, $this->proof, $this->beside, $this->startMs, $this->endMs, $this->place, $this->needsYes,
-            $this->note, $asks === null ? $this->asks : array_values(array_unique([...$this->asks, ...$asks], SORT_REGULAR)), $options ?? $this->options, $this->factId, $this->says, $this->accepted, $this->later);
+            $this->note, $asks === null ? $this->asks : array_values(array_unique([...$this->asks, ...$asks], SORT_REGULAR)), $options ?? $this->options, $this->factId, $this->says, $this->accepted, $this->isFree, $this->later);
     }
 
     /**

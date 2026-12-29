@@ -290,7 +290,7 @@ final class Points
             [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
             note: self::joined([$code['per'][$value['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $asks, options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
             accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true),
-            later: $isGift ? GiftWords::later($quote, array_values($this->lines), array_values($names)) : []);
+            isFree: $isGift, later: $isGift ? GiftWords::later($quote, array_values($this->lines), array_values($names)) : []);
     }
 
     /**

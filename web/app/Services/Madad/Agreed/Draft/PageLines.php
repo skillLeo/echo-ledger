@@ -474,8 +474,8 @@ final class PageLines
 
     /**
      * The line of something that is free or in the price: its name, and no word of the call. No rule can tell from every "but" behind it
-     * whether it still holds, nor which words may go to the other person. So its owner says by a tap whether it is in the price. A price
-     * and a promise whose written words say so keep their value and are asked about.
+     * whether it still holds, nor which words may go to the other person. So its owner says by a tap whether it is in the price. A price,
+     * a promise and a rule keep their value and are asked about when their sentence or their written words say so.
      *
      * What was said stands in `only_you`, first the sentence itself, then what was said about it later. [publicLine] and
      * [CheckPage::body] do not know that field.
@@ -490,14 +490,17 @@ final class PageLines
     {
         $isGift = $point->says === 'included';
         $written = array_intersect_key($words, array_flip($languages));
-        if ($point->group === 'not_included' || (! $isGift && ! array_any($written, static fn (array $one, string $language): bool => GiftWords::areInName($one['label'], $language) || GiftWords::areIn($one['text'], $language)))) {
+        // "The delivery is free, my wife is ill", read as a rule: what the writer made of it can leave out the "free" and keep the rest.
+        $isBeside = $point->isFree && (($point->value === [] && $point->options === []) || array_any($written, static fn (array $one): bool => trim($one['text']) !== ''));
+        $saysSo = static fn (array $one, string $language): bool => GiftWords::areInName($one['label'], $language) || GiftWords::areIn($one['text'], $language);
+        if ($point->group === 'not_included' || (! $isGift && ! $isBeside && ! array_any($written, $saysSo))) {
             return null;
         }
         $why = array_find(PointGate::problems($point->asked(null, $languages[0]), $call), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt());
         if ($why !== null) {
             return $why;
         }
-        $names = self::namesOfGift($point, $written, $call, $languages);
+        [$names, $isKnown] = self::namesOfGift($point, $written, $call, $languages);
         $line = [...self::line($point, array_fill_keys($languages, ['label' => '', 'text' => '']), $languages), 'label' => $names, 'gift' => $isGift,
             'only_you' => array_map(static fn (string $said): string => GiftWords::quoted([$said]), [$point->beside[0], ...$point->later])];
         if ($names !== [] && ! self::isOnPage($line['value'] === [] && $line['options'] !== [] ? ['value' => $line['options'][0]] + $line : $line, $lines)) {
@@ -508,7 +511,8 @@ final class PageLines
             [$line['asks'], $line['options']] = [array_values(array_diff($line['asks'], [Problem::TwoDays->value, Problem::Time->value])), []];
         }
 
-        return $isGift && $names !== [] ? $line : [...$line, 'asks' => array_values(array_unique([...$line['asks'], Problem::MoreSaid->value]))];
+        // Only the name that the memory has goes out by itself: one that the writer made can have more of the call in it.
+        return $isGift && $isKnown ? $line : [...$line, 'asks' => array_values(array_unique([...$line['asks'], Problem::MoreSaid->value]))];
     }
 
     /**
@@ -518,7 +522,7 @@ final class PageLines
      * @param  array<string, array{label: string, text: string}>  $written  by language
      * @param  Call  $call
      * @param  non-empty-list<string>  $languages
-     * @return array<string, string> in all languages of the page, or in none
+     * @return array{0: array<string, string>, 1: bool} in all languages of the page, or in none; whether the memory has it
      */
     private static function namesOfGift(Point $point, array $written, array $call, array $languages): array
     {
@@ -530,11 +534,11 @@ final class PageLines
             }
             $names = array_map(static fn (string $language): string => Said::squeezed(mb_strtoupper(mb_substr($names[$language], 0, 1, 'UTF-8'), 'UTF-8').mb_substr($names[$language], 1, null, 'UTF-8')), array_combine($languages, $languages));
             if (count($names) < 2 || ! self::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1], $call)) {
-                return $names;
+                return [$names, $n === 0];
             }
         }
 
-        return [];
+        return [[], false];
     }
 
     /**

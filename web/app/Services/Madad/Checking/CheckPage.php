@@ -655,7 +655,8 @@ final class CheckPage
     private function saysTwoThings(array $line): ?CannotCheck
     {
         $field = array_filter($line['text']) === [] ? 'label' : 'text';
-        if (TwoLanguages::inLine($line['label'], $line['text'], $this->names()) !== []) {
+        // Our own "in the price" says the same in all languages, though ضمن can also be a limit: "within".
+        if (TwoLanguages::inLine($line['label'], $line['gift'] === 'in_price' ? [] : $line['text'], $this->names()) !== []) {
             return new CannotCheck('languages', $field);
         }
         foreach (['label', 'text'] as $part) {

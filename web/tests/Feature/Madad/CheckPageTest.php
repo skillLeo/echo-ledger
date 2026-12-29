@@ -179,6 +179,19 @@ it('has the name of a gift alone on the page until its owner taps that it is in 
     'Urdu' => ['ur', 'ڈلیوری', '“ڈلیوری مفت ہے۔”', '“لیکن مجھے باس سے پوچھنا ہے۔”', 'صرف آپ دیکھ سکتے ہیں', 'قیمت میں شامل', 'یہ قیمت میں شامل ہے', 'واپس کریں'],
 ]);
 
+it('takes the tap on a page in any language or two, and puts it in all of them', function (string $languages) {
+    $all = explode(',', $languages);
+    $in = static fn (array $words): array => array_intersect_key($words, array_flip($all));
+    $w = checkWorld([checkLine('l0', ['label' => $in(['en' => 'App', 'ar' => 'التطبيق', 'ur' => 'ایپ'])]), checkLine('l1', ['label' => $in(['en' => 'Delivery', 'ar' => 'التوصيل', 'ur' => 'ڈلیوری']), 'text' => array_fill_keys($all, ''), 'value' => [], 'gift' => true, 'only_you' => ['“The delivery is free.”']])], row: ['languages' => $languages]);
+    $is = static fn (string $do): string => Str::match('/value="'.$do.'">.*?name="is" value="([0-9a-f]+)"/s', (string) checkOpen($w)->assertOk()->getContent());
+    checkPress($w, 'in_price', 'l1', ['is' => $is('in_price')])->assertStatus(303)->assertSessionHasNoErrors();
+    $back = $is('as_said');
+    expect((string) checkOpen($w)->getContent())->not->toMatch('/<section[^>]* data-question/');
+    checkNext($w)->assertStatus(303);
+
+    expect($back)->not->toBe('')->and(array_column(checkMade($w)['points'], null, 'id')['l1']['text'])->toEqual($in(['en' => 'in the price', 'ar' => 'ضمن السعر', 'ur' => 'قیمت میں شامل']));
+})->with(['en', 'ar', 'ur', 'en,ar', 'ar,en', 'en,ur', 'ur,en', 'ar,ur', 'ur,ar']);
+
 it('takes no tap for "in the price" that its owner could not have seen', function (array $line, array $with) {
     $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['value' => [], 'text' => ['en' => ''], 'only_you' => ['“The delivery is free.”'], ...$line])]);
     $page = (string) checkOpen($w)->assertOk()->getContent();
