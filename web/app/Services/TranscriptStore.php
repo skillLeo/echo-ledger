@@ -174,6 +174,7 @@ final class TranscriptStore
         // them), so a disputed word reaches them marked unsure; a minute or less runs on the fast path.
         $shortCheck = app(ShortNoteCheck::class)->wanted($transcript->refresh());
         if ($shortCheck) {
+            rescue(fn () => app(ShortNoteCheck::class)->begin($transcript)); // the check itself marks the lines too: nothing here may stop what follows
             FastPath::dispatch(new ShortNoteCheckJob($transcript->id), FastPath::isShortTranscript($transcript));
         } elseif (app(DoubleCheck::class)->wanted($transcript)) {
             // Double-check (when it is on): a second engine hears the unsure lines again, on the queue.
