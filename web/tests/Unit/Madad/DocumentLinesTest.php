@@ -216,7 +216,7 @@ it('lets every line wait that nobody read a second time', function () {
     $text = "Offer\nThe door is white\nIt is made of oak";
 
     expect(linesInDoubt($text, null))->toBe(['P1:L1', 'P1:L2', 'P1:L3'])
-        ->and(linesInDoubt($text, ["Offer\nThe door is white", null]))->toBe(['P1:L3'])
+        ->and(linesInDoubt($text, ["Offer\nThe door is white", null]))->toBe(['P1:L1', 'P1:L2', 'P1:L3'])
         ->and(linesInDoubt($text, ["Offer\nThe door is", "The door is white\nIt is made of oak"]))->toBe(['P1:L2', 'P1:L3'])
         ->and(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [paperPage($text)]), []))->toBe([]);
 });

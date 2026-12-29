@@ -60,8 +60,11 @@ final class TwoReadings
                 $this->alike[$this->keys[$at]][] = $at;
             }
         }
-        foreach (array_values($again ?? []) as $part => $said) {
-            $this->look($part, array_values(array_filter(explode("\n", $said ?? ''), static fn (string $line): bool => self::letters($line) !== '')));
+        if ($again === null || in_array(null, $again, true)) {
+            return; // What nobody could read a second time may have another name in it, so nothing of the page was read twice.
+        }
+        foreach ($again as $part => $said) {
+            $this->look($part, array_values(array_filter(explode("\n", (string) $said), static fn (string $line): bool => self::letters($line) !== '')));
         }
     }
 

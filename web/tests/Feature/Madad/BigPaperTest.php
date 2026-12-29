@@ -147,15 +147,21 @@ it('is read to its last page after the yes, and an order in the middle of it mak
     bigRun();
 
     $places = array_merge(...array_map(static fn (int $page): array => ["P{$page}:L1", "P{$page}:L2"], range(1, BIG_PAGES)));
-    expect(paperState($this->paper))->toBe(['state' => 'read', 'reason' => null])
+    // Strict since 29 December: what holds a sum of money on a paper always waits for the person.
+    expect(paperState($this->paper))->toBe(['state' => 'read', 'reason' => 'look'])
         ->and($this->model->asked)->toHaveCount(BIG_PAGES / 5)
         ->and(array_diff($places, ...$this->model->asked))->toBe([], 'nobody was asked about these lines')
         // Its own ten lines and twenty before them: the last question is no longer than the fifth.
         ->and(max(array_map(count(...), $this->model->asked)))->toBe(30)
         ->and($this->numbers->sent)->toHaveCount(3)
         ->and(paperPaid())->toBe(['client_paper_facts' => BIG_PAGES / 5, 'client_paper_pages' => 3])
-        ->and(paperFacts($this->paper))->toBe(['P3:L1 website-price 5000 ok', 'P250:L1 logo-price 900 ok', 'P'.BIG_PAGES.':L1 app-price 7000 ok']);
+        ->and(paperFacts($this->paper))->toBe(['P3:L1 website-price 5000 waiting', 'P250:L1 logo-price 900 waiting', 'P'.BIG_PAGES.':L1 app-price 7000 waiting']);
     expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $this->paper->id)->pluck('status')->unique()->all())->toBe(['offered']);
+
+    // Strict since 29 December: while they wait, the next call does not even hear that there is something. No screen offers the look yet, so it is done here by hand.
+    expect(json_encode(bigPack($this->w), JSON_THROW_ON_ERROR))->not->toContain('5000')->not->toContain('7000')->not->toContain('900')
+        ->and(array_filter(array_column(bigPack($this->w)['topics'], 'last')))->toBe([]);
+    ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $this->paper->id)->update(['proof_state' => 'ok']);
 
     // The next call hears that there is something about the three things, and no number, before the person has looked at them.
     expect(array_map(static fn (array $topic): array => [$topic['id'], array_keys($topic['last']), $topic['last']['status']], bigPack($this->w)['topics']))

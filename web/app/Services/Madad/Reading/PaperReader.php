@@ -24,6 +24,8 @@ use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -67,10 +69,11 @@ final class PaperReader
     private const FOR_PAGES = 110;
 
     /**
-     * Kinds that are always for the person to look at. "4 visits" in one cell and "a month" in the next one, or in the head of the page: that a number
-     * was read right does not say of what it is. Nor does "not included" say of what: it stands over a list, or behind the last of three things.
+     * Kinds that are always for the person to look at: that their words were read right does not say what they belong to. "4 visits" in one cell and
+     * "a month" in the next one, "not included" over a list or behind the last of three things, "5 SAR" under "Price per word" or under a heading that
+     * says "without tax".
      */
-    private const TO_LOOK_AT = ['quantity', 'scope'];
+    private const TO_LOOK_AT = ['quantity', 'scope', 'price', 'payment'];
 
     /** Seconds after which nobody waits for a second reading of its pages any more: then their words are for the person to look at, and the paper is read all the same. */
     private const FOR_AGAIN = 100;
@@ -206,7 +209,7 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::isInColumns($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasMoney($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
                 first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
@@ -358,13 +361,18 @@ final class PaperReader
     }
 
     /**
-     * Whether a price or a payment stands in a row with columns. What it is for, and for how much of it, can stand in the head of its column:
-     * "Price per word", "Estimated price", "Price per m2". Nobody can know all such heads, or see for certain which one a row belongs to, so the
-     * person looks at each of them. Columns are cells (DocumentLines), a gap of two spaces, or a semicolon or a comma with nothing behind it.
+     * Whether its words can hold a sum of money, whatever kind of fact the model calls it: a row of a table can come as a rule. A number that does not
+     * say itself what it is counts as one ("200 CHF" is a currency that nobody listed), and so does a word for money without a number that was read.
      */
-    private static function isInColumns(Found $found): bool
+    private static function hasMoney(Found $found): bool
     {
-        return in_array($found->kind, ['price', 'payment'], true) && preg_match('/ \| |\t| {2,}|;|(?<!\p{Nd}),(?=\S)|,(?=\S)(?!\p{Nd}{3})/u', $found->quote->line->text) === 1;
+        $line = $found->quote->line;
+        if (array_any($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $found->quote->touches($fact->start, $fact->end))) {
+            return true;
+        }
+        $words = Text::tokens($found->quote->text(), $line->lang());
+
+        return array_any(array_keys($words), static fn (int $at): bool => Book::for($line->lang())->at('currency', $words, $at, strip: true) !== null);
     }
 
     /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */
