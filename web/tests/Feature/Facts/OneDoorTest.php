@@ -72,7 +72,7 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Pack/SentenceCheck.php', 'app/Services/Madad/Pack/SentencePoint.php', 'app/Services/Madad/Pack/Sentences.php',
     // The same draft: which of the call's people its owner is.
     'app/Services/Madad/PageDrafts.php',
-    // "What now?" on the phone: which way the asking person's own call is best for, and how far its reading is; no value of a fact.
+    // "What now?" on the phone: which way the asking person's own call is best for, and how far its reading is; shows no value of a fact.
     'app/Services/Madad/OnPhone/CallOnPhone.php',
     // The PDF of a page that everybody said yes to: the page of the ids it was asked with, and no other row.
     'app/Services/Madad/Papers/AgreedPapers.php',

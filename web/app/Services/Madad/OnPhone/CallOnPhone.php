@@ -209,15 +209,25 @@ final class CallOnPhone
     }
 
     /**
+     * Of the prices that are sure: of 600,000 and 60,000 for one thing nobody may hear "this is a big amount". What is in doubt, was
+     * replaced or waits for its second reading (HeardSoFar) is still a price, but says nothing of how big it is. Of two prices for one thing
+     * only the later one is marked as in doubt (ProjectFacts), so the other one of that thing waits with it.
+     *
      * @param  array<int, array<string, mixed>>  $facts
      * @return array{0: int, 1: string}|null
      */
     private static function highest(array $facts): ?array
     {
+        $facts = array_filter($facts, static fn (array $fact): bool => in_array($fact['kind'], self::PRICES, true) && $fact['replaced_at'] === null);
+        $isOpen = static fn (array $fact): bool => $fact['in_doubt'] || ($fact['second'] !== null && $fact['verdict'] === null);
+        $waiting = array_filter(array_column(array_filter($facts, $isOpen), 'topic_id'));
         $prices = [];
         foreach ($facts as $fact) {
+            if ($isOpen($fact) || in_array($fact['topic_id'], $waiting, true)) {
+                continue;
+            }
             [$value, $unit] = [$fact['value']['value'] ?? null, $fact['value']['unit'] ?? null];
-            if (in_array($fact['kind'], self::PRICES, true) && (is_int($value) || is_float($value)) && $value >= 0 && is_string($unit) && PageMoney::isUnit($unit)) {
+            if ((is_int($value) || is_float($value)) && $value >= 0 && is_string($unit) && PageMoney::isUnit($unit)) {
                 $prices[] = [(int) round($value * 10 ** PageMoney::places($unit)), $unit];
             }
         }
