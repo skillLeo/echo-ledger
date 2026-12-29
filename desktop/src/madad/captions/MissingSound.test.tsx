@@ -229,12 +229,13 @@ describe("the place from which a simpler translator goes on", () => {
     it.says("them-4");
     expect(it.seen()).toEqual(["them-1", "me-2", "simpler", "them-4"]);
     it.is();
-    expect([it.seen(), it.told()]).toEqual([["them-1", "me-2", "them-4"], [sentence]]);
+    // The same log reads out the lines, each where it came.
+    expect([it.seen(), it.told()]).toEqual([["them-1", "me-2", "them-4"], [sentence, "them-4"]]);
     it.is(9);
     it.says("them-6");
-    expect([it.seen(), it.told()]).toEqual([["them-1", "me-2", "them-4", "simpler", "them-6"], [sentence, sentence]]);
+    expect([it.seen(), it.told()]).toEqual([["them-1", "me-2", "them-4", "simpler", "them-6"], [sentence, "them-4", sentence, "them-6"]]);
     it.is(9);
-    expect(it.told(), "once for each place").toEqual([sentence, sentence]);
+    expect(it.told(), "once for each place").toEqual([sentence, "them-4", sentence, "them-6"]);
     const alone = talk(["them-1"], undefined, { layout: "focus" });
     alone.is(5);
     expect(alone.seen()).toEqual(["them-1", "simpler"]);

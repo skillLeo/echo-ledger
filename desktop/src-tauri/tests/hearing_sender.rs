@@ -74,8 +74,8 @@ struct Got {
     raw: usize,
     tickets: Vec<String>,
     closed: Option<u16>,
-    /// What its `ready` says of the call: whether it still knows it.
-    resumed: Option<bool>,
+    /// What its `ready` says of the call on each connection, the last one for all after it: whether it still knows it. Empty: nothing.
+    resumed: Vec<bool>,
     /// So many texts [`Does::Waits`] may leave behind it.
     go: usize,
 }
@@ -130,8 +130,11 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
         Ok(response)
     };
     let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(tcp, callback).await else { return };
-    let resumed = got.lock().unwrap().resumed;
-    let ready = resumed.map_or(r#"{"type":"ready"}"#.to_string(), |resumed| format!(r#"{{"type":"ready","resumed":{resumed}}}"#));
+    let ready = {
+        let got = got.lock().unwrap();
+        let resumed = got.resumed.get(got.tickets.len() - 1).or(got.resumed.last());
+        resumed.map_or(r#"{"type":"ready"}"#.to_string(), |resumed| format!(r#"{{"type":"ready","resumed":{resumed}}}"#))
+    };
     let _ = ws.send(Message::Text(ready.into())).await;
     if does == Does::Sleeps {
         tokio::time::sleep(Duration::from_secs(60)).await;
@@ -729,7 +732,7 @@ async fn a_relay_that_has_started_again_gets_a_new_ticket_at_once() {
     let (soon, never) = (Duration::from_millis(600), Duration::from_secs(60));
     for (resumed, anew_after, newer) in [(Some(false), soon, &["t2"] as &[&str]), (Some(false), never, &[]), (Some(true), soon, &[]), (None, soon, &[])] {
         let relay = Relay::start(vec![Does::Dies(1), Does::Listens]).await;
-        relay.got.lock().unwrap().resumed = resumed;
+        relay.got.lock().unwrap().resumed = resumed.into_iter().collect();
         let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
         server.may_go.add_permits(100);
         let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), Policy { anew_after, ..quick() });
@@ -744,6 +747,62 @@ async fn a_relay_that_has_started_again_gets_a_new_ticket_at_once() {
         tokio::time::sleep(A_MOMENT).await;
         assert_eq!((talk.all(), *server.asked.lock().unwrap()), (newer.iter().map(ToString::to_string).collect(), 1 + newer.len()), "{resumed:?} {anew_after:?}");
         assert_eq!(relay.got.lock().unwrap().tickets, ["Bearer t1", "Bearer t1"], "the call does not wait for it");
+    }
+}
+
+/// The question goes with the connection, and on the next one the relay knows the call again: it is asked for all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relay_that_has_started_again_gets_a_new_ticket_also_when_the_connection_breaks_before_it_comes() {
+    let soon = Duration::from_millis(600);
+    let relay = Relay::start(vec![Does::Dies(1), Does::Dies(1), Does::Listens]).await;
+    relay.got.lock().unwrap().resumed = vec![false, false, true];
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    server.may_go.add_permits(1);
+    let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), Policy { anew_after: soon, ..quick() });
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    tokio::time::sleep(soon + A_MOMENT).await;
+    let sound = |packets: std::ops::Range<u64>| packets.map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect();
+    play(&recording, sound(0..100)).await;
+    until("the relay that has started again", || relay.got.lock().unwrap().tickets.len() >= 2).await;
+    // The first connection may have taken all of the sound with it.
+    play(&recording, sound(100..300)).await;
+    until("the one after it", || relay.got.lock().unwrap().tickets.len() == 3).await;
+    assert!(talk.all().is_empty(), "no answer came until now");
+    server.may_go.add_permits(100);
+    until("the newest", || !talk.all().is_empty()).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!((talk.all().len(), relay.got.lock().unwrap().tickets.len()), (1, 3), "once, and on the same connection");
+}
+
+/// The relay takes what the old ticket names for unspent, and the server says that nothing is left. So that ticket does not count any more. A
+/// relay that did not start again has counted, and goes on with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relay_that_has_started_again_gets_nothing_from_the_old_ticket_when_nothing_is_left() {
+    let soon = Duration::from_millis(600);
+    for has_started_again in [true, false] {
+        let relay = Relay::start(vec![Does::Dies(1), Does::Listens]).await;
+        relay.got.lock().unwrap().resumed = vec![!has_started_again];
+        let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |n| (n > 1).then_some(NoTicket::Never)));
+        server.may_go.add_permits(100);
+        let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), Policy { anew_after: soon, ..quick() });
+        let recording = Recording::start();
+        recording.listen(Channel::Mic, Some(&sender));
+        until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+        tokio::time::sleep(soon + A_MOMENT).await;
+        play(&recording, (0..100).map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect()).await;
+        until("the next connection", || relay.got.lock().unwrap().tickets.len() == 2).await;
+        if !has_started_again {
+            sender.wants_another();
+        }
+        server.was_asked(2).await;
+        let is_over = || events.lock().unwrap().contains(&SoundEvent::Ended(EndReason::GaveUp("The server gives this call no checks.".into())));
+        if has_started_again {
+            until("the end", is_over).await;
+        }
+        tokio::time::sleep(A_MOMENT).await;
+        assert_eq!((is_over(), *server.asked.lock().unwrap(), talk.all().len()), (has_started_again, 2, 0));
     }
 }
 

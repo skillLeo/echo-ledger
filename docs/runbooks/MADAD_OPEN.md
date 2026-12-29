@@ -210,10 +210,20 @@ MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-lu
    is not set, for a whole call, and `MADAD_TRANSLATES_CENTS_AR_UR` is 120, for a call between Arabic and Urdu, where both sides go to Sonnet. An
    hour of talk that all goes to Sonnet takes about 110. The limit of the person's month stays, and both count in it. When the money is over, Luna goes
    on alone, and the window says it in one calm sentence. That can come up to about 4 cents too early, when the relay is not sure of the last minute.
-   After the website was away the sentence can come up to 10 minutes after Luna is alone. More than the sum is never spent. When both sides
-   speak Arabic and Urdu only after the 60 are over, Sonnet comes back for what is left of the 120: the window takes the sentence away and says
-   it again where the 120 end. Somebody who says only "yes" and "ok" counts as speaking the language they read. The relay goes live before the
+   After the website was away the sentence can come up to 10 minutes after Luna is alone. More than the sum is not spent as long as the relay
+   runs on. When it starts again in the middle of a call, it takes what the ticket names for unspent, so the app gets a new ticket at once. A few
+   cents can still be spent a second time, over the sum and over the person's month: up to about 4 each time, for the last minute or two, when
+   the relay ended by a fault or the ticket was younger than a minute. While the website does not answer it is all that was spent since the last
+   ticket, at most about 30 cents, and the same each time for an app from before this version, which asks for no new ticket. So do not start the
+   relay again while calls run. When both sides speak Arabic and Urdu only after the 60 are over, Sonnet comes back for what is left of the 120:
+   the window takes the sentence away and says it again where the 120 end. Somebody who says only "yes" and "ok" counts as speaking the language they read. The relay goes live before the
    website: an older relay pays every translation from the money of the call.
+   How long it lasts, counted from the prices and not measured in a real long call: Sonnet 25 to 60 minutes (25 when every line of a call with the
+   60 goes to it, 60 between Arabic and Urdu). Then Luna about 3 hours, with the last 12 cents of the same sum, which are kept for it, also when
+   the relay starts again (about 2 hours when it does so in the first 13 minutes of the call). Then no model is asked, and each line has
+   Soniox's own translation, as in a call without these models. So the sentence of the window stays true. One kind of call comes there sooner:
+   it was between Arabic and Urdu, has spent more than 60, and turns to English. When the relay then starts again, or when our user had said
+   only "yes" and "ok" until then, the 60 count, and Luna ends at once too.
 5. When Sonnet's line comes after Luna's and says anything else, the person sees that it changed: they may have said it already. Only more
    spaces, capital letters and the signs at the end of a line change quietly, and a question mark never does.
 6. The time is looked at. `MADAD_TRANSLATES_MS` is 2000 when it is not set, 3000 at the most: 55 of 100 answers of Sonnet came within

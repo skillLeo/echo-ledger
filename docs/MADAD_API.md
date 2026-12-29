@@ -1378,7 +1378,13 @@ has changed: until it does, no phone gets the right, whoever has the switch.
     the lines of the other side are translated into. A side that says nothing at all is not known, and the smaller sum counts. A relay that
     starts again in the middle of a call without any of this pays nothing with the larger sum, and says nothing of an end until it knows.
   - A relay that has started again (`ready` with `resumed: false`) takes the ticket's money for what is left, though some of it may be spent
-    since. So the computer's app asks for a new ticket at once when the one it has is older than a minute.
+    since. So the computer's app asks for a new ticket at once when the one it has is older than a minute, and again until it comes, also on
+    the next connection. When the server says that nothing is left (`402`), the old ticket does not count any more either: the app leaves the
+    relay, as it does when a ticket ends and there is no other. What can still be spent twice stands in
+    [the runbook](runbooks/MADAD_OPEN.md).
+  - The ticket after a restart names a rest, and not of how much. So in a call that begins at a relay with a later ticket than its first one the
+    first model leaves the whole 12 cents, or all when it is less, and the one that stands in goes on as long as without the restart. When its
+    part is used up too, no model is asked, and the line has the translation of the engine that hears.
   - **A ticket in the middle of a call**, as after a change of its languages, names what is left of both sums, whatever languages the money was
     spent in. The relay goes on counting from the beginning of the call, so no ticket brings money twice. A call that has once been between
     Arabic and Urdu keeps the larger sum. For a closed language there is no ticket at all, and what was spent before still counts with the

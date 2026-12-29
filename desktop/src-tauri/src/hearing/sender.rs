@@ -209,7 +209,7 @@ pub fn spawn(tickets: Tickets, talk: Arc<dyn Talk>, policy: Policy, on_event: On
     let counts = Arc::new(Mutex::new(Counts::default()));
     let lines = [Line::new(Side::Me, policy.format), Line::new(Side::Them, policy.format)];
     let last = [Instant::now(); 2];
-    let task = Task { grant: None, asked_at: last[0], wanted: wants, has: 0, tickets, talk, policy, pieces: waiting, stop: stopped, on_event, counts: counts.clone(), lines, last, paused: false, ready: false, text_went: false, pings: 0, part: None };
+    let task = Task { grant: None, asked_at: last[0], has_started_again: false, wanted: wants, has: 0, tickets, talk, policy, pieces: waiting, stop: stopped, on_event, counts: counts.clone(), lines, last, paused: false, ready: false, text_went: false, pings: 0, part: None };
     tokio::spawn(task.run());
     Sender { pieces, stop, wanted, counts }
 }
@@ -218,6 +218,8 @@ struct Task {
     /// The newest ticket, and when it was asked for.
     grant: Option<RelayGrant>,
     asked_at: Instant,
+    /// The relay has started again since then, and takes all that this ticket names for unspent. So a newer one is asked for until it comes.
+    has_started_again: bool,
     /// [`Sender::wants_another`], and how often it had been said when the newest ticket was asked for.
     wanted: watch::Receiver<u64>,
     has: u64,
@@ -324,6 +326,7 @@ impl Task {
                     None => return EndReason::Closed,
                     Some(Ok(next)) => {
                         (self.grant, self.has, self.asked_at, fresh) = (Some(next), wanted, asked_at, true);
+                        self.has_started_again = false;
                         if is_first {
                             continue;
                         }
@@ -528,8 +531,8 @@ impl Task {
                             {
                                 (self.ready, self.text_went) = (true, false);
                                 talk.ready(&text);
-                                let has_started_again = resumed == Some(false) && self.asked_at.elapsed() > self.policy.anew_after;
-                                if self.is_outdated() || has_started_again {
+                                self.has_started_again |= resumed == Some(false) && self.asked_at.elapsed() > self.policy.anew_after;
+                                if self.is_outdated() || self.has_started_again {
                                     ticket_at = Instant::now();
                                 }
                             }
@@ -567,14 +570,16 @@ impl Task {
                     ticket_at = match fetched {
                         Ok(next) => {
                             talk.ticket(&next.token);
-                            (self.grant, self.has, self.asked_at) = (Some(next), wanted, asked_at);
+                            (self.grant, self.has, self.asked_at, self.has_started_again) = (Some(next), wanted, asked_at, false);
                             renew_at = now + self.ticket_in();
                             // One that was asked for too early is no loss: the relay takes the newest.
                             if self.is_outdated() { now } else { renew_at }
                         }
-                        // The ticket that is there is still good. Before its end it is asked for once more, and at once when
-                        // something else again was wanted meanwhile.
-                        Err(NoTicket::Never) if now < renew_at => if wanted != *self.wanted.borrow() { now } else { renew_at },
+                        // Something else again was wanted meanwhile: that is a new question.
+                        Err(NoTicket::Never) if now < renew_at && wanted != *self.wanted.borrow() => now,
+                        // The ticket that is there is still good, and before its end it is asked for once more. After a relay has started
+                        // again it is not: it would bring money a second time that is spent.
+                        Err(NoTicket::Never) if now < renew_at && !self.has_started_again => renew_at,
                         Err(NoTicket::Never) => return Served::Refused,
                         // Not one word more of it goes to the relay.
                         Err(NoTicket::NotOpen | NoTicket::NotKnown) => {

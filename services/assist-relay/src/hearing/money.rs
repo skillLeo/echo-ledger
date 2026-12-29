@@ -20,7 +20,8 @@
 //! ([`Money::heard_a_word`]), it is the one that the lines of the others are translated into. A call that was heard in Arabic and Urdu
 //! keeps the larger sum. A part is left for the model that stands in for the first one: so that one goes on alone when the first one's
 //! money is gone, and our user is told ([`Money::translator_is_over`]). A relay that starts again in the middle of a call may not know the
-//! languages: until it does it pays nothing with the larger sum, and says nothing of an end.
+//! languages: until it does it pays nothing with the larger sum, and says nothing of an end. What is left for the second model stays whole
+//! there ([`Money::begins_in_the_middle`]).
 //!
 //! Every question is counted here too, in the row of its language, engine and job ([`super::numbers`]): so nothing is spent
 //! that the server does not hear of.
@@ -52,7 +53,7 @@ const LITTLE: u64 = 5;
 const INSTRUCTION: u64 = 1_000;
 
 /// So much of the translator's money is left for the model that goes on alone: it takes about 4 cents for an hour of talk, so this is enough
-/// for three hours. And never more than this part of what there is.
+/// for three hours. And never more than this part of what the call has. Of a rest nobody knows the whole ([`Money::begins_in_the_middle`]).
 const FOR_THE_SECOND: (u64, u64) = (12 * CENT, 5);
 /// The first model does not come back for less than this part more: a newer ticket brings back a few cents every time.
 const A_LOT: u64 = 4;
@@ -80,6 +81,8 @@ struct Purse {
     keeps: Option<u64>,
     /// One question alone is paid with it, and no call ([`Money::of_one_question`]).
     is_alone: bool,
+    /// The call went on before this relay knew it ([`Money::begins_in_the_middle`]).
+    is_a_rest: bool,
     /// Not even a clip fits any more: the price of the first one that did not.
     short_of: Option<u64>,
     /// The translator's own, when a ticket named some.
@@ -121,6 +124,8 @@ struct OfTranslator {
     was_between: bool,
     /// The limit at which there was nothing left for the first model.
     over_at: Option<u64>,
+    /// The first ticket here names the rest of a sum: the part of the second model stays as large as it was.
+    is_a_rest: bool,
     booked: Vec<(i64, u64)>,
     /// Booked so shortly before the newest ticket that nobody knows whether its cents count it.
     not_sure: u64,
@@ -228,6 +233,7 @@ impl OfTranslator {
             return false;
         }
         let (cents, part) = FOR_THE_SECOND;
+        let part = if self.is_a_rest { 1 } else { part };
         let of = |limit: u64| limit - if payer == Payer::First { cents.min(limit / part) } else { 0 };
         let fits = self.used.saturating_add(price) <= of(self.limit());
         if fits {
@@ -308,10 +314,21 @@ impl Money {
         self.purse().keeps = keeps;
     }
 
+    /// Said before the first ticket here, when that is not the first one of its call: this relay has started again. The ticket has what is
+    /// left, and nobody knows of how much. So the model that goes on alone keeps all that may have been left for it, and a restart takes
+    /// none of its hours.
+    pub(super) fn begins_in_the_middle(&self) {
+        self.purse().is_a_rest = true;
+    }
+
     /// The same ticket names money for the translator. One that names none any more takes nothing away.
     pub fn translator_ticket(&self, given: Option<TranslatorCents>, at: i64) {
         if let Some(given) = given {
-            self.purse().translator.get_or_insert_default().ticket(given, at);
+            let mut purse = self.purse();
+            let is_a_rest = purse.is_a_rest;
+            let own = purse.translator.get_or_insert_default();
+            own.is_a_rest = is_a_rest;
+            own.ticket(given, at);
         }
     }
 
@@ -1257,6 +1274,29 @@ mod tests {
             let money = with_translator(given.0, given.1);
             money.ticket_says(says("ur", them));
             assert_eq!((all_of_the_first(&money), money.translator_is_over()), had, "{them} {given:?}");
+        }
+    }
+
+    /// The first model has its end behind it, or soon: the rest is not split once more, and the one that goes on alone has as long as without
+    /// the restart. However often the relay starts again.
+    #[test]
+    fn after_a_restart_the_second_model_keeps_all_that_was_left_for_it() {
+        let all_of_the_second = |money: &Money| {
+            let mut cents = 0;
+            while let Some(held) = money.hold_translation(LINE, CENT, Payer::Second) {
+                held.answered(CENT);
+                cents += 1;
+            }
+            cents
+        };
+        for (left, first, second) in [(60, 48, 12), (30, 18, 12), (12, 0, 12), (5, 0, 5), (0, 0, 0)] {
+            for (them, given) in [("en", (left, left + 60)), ("ar", (0, left))] {
+                let money = Money::of(150);
+                money.begins_in_the_middle();
+                money.translator_ticket(Some(TranslatorCents { cents: given.0, ar_ur: given.1 }), 0);
+                money.ticket_says(says("ur", them));
+                assert_eq!((all_of_the_first(&money), money.translator_is_over(), all_of_the_second(&money)), (first, true, second), "{them} {left}");
+            }
         }
     }
 

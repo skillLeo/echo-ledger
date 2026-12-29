@@ -1274,7 +1274,8 @@ fn for_customers(rows: &mut Value) {
 }
 
 /// 70 of the 120 cents of a call between Arabic and Urdu are spent, and the relay starts again. It does not know the languages yet, and the
-/// 60 cents of a call with English are over: nothing is said, and the dear one goes on. At 120 the app hears it once.
+/// 60 cents of a call with English are over: nothing is said, and the dear one goes on. When only the 12 cents of the cheap one are left the
+/// app hears it once.
 #[tokio::test]
 async fn a_relay_that_starts_again_says_nothing_before_the_money_of_this_call_is_used_up() {
     let mut rows = switches();
@@ -1296,7 +1297,7 @@ async fn a_relay_that_starts_again_says_nothing_before_the_money_of_this_call_is
         told += now;
     }
     let paid: u64 = world.bills.all().iter().map(|bill| bill.micro_usd).sum();
-    assert!((360_000..=500_000).contains(&paid), "{paid}");
+    assert!((340_000..=380_000).contains(&paid), "{paid}");
     for n in n + 1..n + 9 {
         let (side, way) = ways[usize::try_from(n % 2).unwrap()];
         assert_eq!(line_between(&mut app, side, n, way).await, (0, vec![MODEL.to_owned()]), "line {n}");
@@ -1318,19 +1319,23 @@ fn in_languages(claims: CallClaims, me: &str, them: &str) -> CallClaims {
     CallClaims { langs: Some(json!({"me": me, "them": them})), ..claims }
 }
 
-/// The same restart, and the ticket names the languages: the dear one is there with the first line, or its end is told with it.
+/// The same restart, and the ticket names the languages: the dear one is there with the first line, or its end is told with it. Then the
+/// cheap one has the line, for as long as a cent is left: the 12 cents that were kept for it stay its own. With nothing left nobody is asked,
+/// also not out of the larger sum.
 #[tokio::test]
 async fn a_relay_that_starts_again_knows_the_languages_from_the_ticket() {
     let mut rows = switches();
     for_customers(&mut rows);
-    for (them, is_dear) in [("ar", true), ("en", false)] {
+    for (them, cents, told, who) in [("ar", 0, 0, &[DOUBTFUL, MODEL] as &[&str]), ("en", 12, 1, &[MODEL]), ("en", 1, 1, &[MODEL]), ("en", 0, 1, &[])] {
         let world = World::new().await;
         world.translator.take_rows(&serde_json::from_value(rows.clone()).expect("rows"));
-        let ticket = in_languages(with_purse(&with_rights(Some(RIGHTS)), 7, 0, 50), "ur", them);
+        // The cheap one is slower, so that the order of the answers is always the same.
+        world.companies.inside.takes_ms.store(60, Ordering::SeqCst);
+        let ticket = in_languages(with_purse(&with_rights(Some(RIGHTS)), 7, cents, 50), "ur", them);
         let (mut app, _) = world.call(&ticket).await;
-        let (told, by) = line_between(&mut app, "me", 1, ["ur", them]).await;
-        assert_eq!((told, by.iter().any(|by| by == DOUBTFUL)), (usize::from(!is_dear), is_dear), "{them}");
-        assert!(!by.is_empty(), "{them}: the line has a translation");
+        let (now, by) = line_between(&mut app, "me", 1, ["ur", them]).await;
+        assert_eq!((now, by.iter().map(String::as_str).collect::<Vec<_>>()), (told, who.to_vec()), "{them}, {cents} cents");
+        assert_eq!(world.companies.doubtful(), usize::from(them == "ar"), "{them}, {cents} cents");
     }
 }
 
