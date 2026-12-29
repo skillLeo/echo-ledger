@@ -95,6 +95,33 @@ it('asks once about a promise and its day, and one press answers for both', func
     expect(twoWaysDoor()->heardTwoWays())->toBe([])->and($promise->refresh()->verdict)->toBe($which === 'neither' ? 'not_important' : 'right')->and($day->refresh()->verdict)->toBe($promise->verdict)->and($day->quote)->toBe($promise->quote);
 })->with(['the day has the same topic' => ['same'], 'the day has a topic of its own' => ['own'], 'the day is about nothing' => [null]])->with(['first', 'second', 'neither']);
 
+it('shows the yes in the one question about two rows, whichever of them has it', function (bool $isFirst, ?string $topic): void {
+    $price = packTwoWays($this->calls['third'], $this->topics['app'], 'en', price: true);
+    $own = $topic === 'own' ? packTopic($this->file, 'mobile-app-payment', 'payment', ['en' => 'Mobile app'])->id : null;
+    $payment = $price->replicate()->fill(['kind' => 'payment', 'topic_id' => $own, 'status' => 'offered', 'answer' => null, 'second' => [...$price->second, 'status' => 'offered', 'answer' => null], 'fingerprint' => null]);
+    // Whichever was saved first, or was said a moment later.
+    $payment->fill(['happened_at' => $isFirst ? $price->happened_at->copy()->subSecond() : $price->happened_at->copy()->addSecond()])->save();
+
+    [$row] = twoWaysDoor()->heardTwoWays();
+    expect(twoWaysDoor()->heardTwoWays())->toHaveCount(1)->and($row['answer']['quote'] ?? null)->toBe('Okay, agreed.')->and($row['topic_id'])->not->toBeNull()
+        ->and(twoWaysRow(Livewire::test(Person::class, ['project' => $this->file->id])->html()))->toContain('“Okay, agreed.”');
+    twoWaysDoor()->heardRight($row['id'], 'second');
+    expect($price->refresh()->status)->toBe('agreed')->and($payment->refresh()->status)->toBe('offered')->and(twoWaysDoor()->heardTwoWays())->toBe([]);
+})->with(['the other one is older' => [true], 'the other one is newer' => [false]])->with(['a topic of its own' => ['own'], 'about nothing' => [null]]);
+
+it('answers an app with what stands now when they take the reading of older words', function (): void {
+    $fact = packTwoWays($this->calls['third'], $this->topics['logo'], 'en');
+    $fact->update(['second' => [...$fact->second, 'is_theirs' => true]]);
+
+    $ids = [];
+    foreach ([1, 2] as $press) {
+        $answer = twoWaysApi($this->person, 'POST', "facts/{$fact->id}/answer", ['answer' => 'second'])->assertOk()->json('fact');
+        expect($answer['value'])->toBe(['kind' => 'date', 'value' => ['day' => 25, 'month' => 12]], "press {$press}");
+        $ids[] = $answer['id'];
+    }
+    expect(array_unique($ids))->toHaveCount(1)->and($ids[0])->not->toBe($fact->id)->and(ClientFact::query()->withoutGlobalScopes()->findOrFail($ids[0]))->source_type->toBe('user')->proof_state->toBe('ok');
+});
+
 it('asks apart about two things that were said in one sentence', function (): void {
     $promise = packTwoWays($this->calls['third'], $this->topics['logo'], 'en');
     $promise->replicate()->fill(['kind' => 'date', 'topic_id' => packTopic($this->file, 'photos-date', 'date', ['en' => 'Photos'])->id, 'fingerprint' => null])->save();

@@ -145,10 +145,24 @@ final class Line
         return ! $this->isTooLong() ? $this : new self($this->ref, '', $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: false, written: $this->written);
     }
 
-    /** This line as one engine alone heard it: the first one, or with [$words] another one. */
+    /** This line to find out what is asked about in it. Which of two readings is right is the question, so it is not unsure for that. */
+    public function asAsked(): self
+    {
+        return $this->second === null ? $this : $this->sure($this->text, $this->second);
+    }
+
+    /**
+     * This line as one engine alone heard it: the first one, or with [$words] another one. How sure the first one was does not count here:
+     * a second one was only asked because it was not, and which of the two is right is for the person to say.
+     */
     public function heardAs(?string $words = null): self
     {
-        $line = new self($this->ref, $words ?? $this->text, $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, $this->clear, $words === null ? $this->unsure : [], $this->written);
+        return $this->sure($words ?? $this->text, null);
+    }
+
+    private function sure(string $text, ?string $second): self
+    {
+        $line = new self($this->ref, $text, $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: true, written: $this->written, second: $second);
         [$line->sells, $line->answers, $line->isNote] = [$this->sells, $this->answers, $this->isNote];
 
         return $line;

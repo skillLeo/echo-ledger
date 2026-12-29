@@ -101,7 +101,8 @@ final class CallReader
             $from = $part * (self::PART - self::COMMON);
             $isLast = $from + self::PART >= count($lines);
             $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(), $this->paying->of($file, 'call_facts', $session->id)));
-            $prices = LostPrice::find($claims, $claims->where($lines), $lines, $part === 0 ? [] : self::pricesOf($door, $session->id, $transcript->id));
+            $read = array_map(static fn (Line $line): Line => $line->asAsked(), $lines);
+            $prices = LostPrice::find($claims, $claims->where($read), $read, $part === 0 ? [] : self::pricesOf($door, $session->id, $transcript->id));
             $claims = $prices->claims;
             // The gates see all it said about these lines, also about those of the part before or after: a price that is put
             // right behind the cut falls as in the middle of a call.
@@ -152,9 +153,16 @@ final class CallReader
         $both = Lines::ofCall($segments, $me);
         // What the person has confirmed is not held against a second engine any more: they are the one who knows.
         $own = Lines::ofCall(array_map(static fn (array $segment): array => Arr::except($segment, 'check'), $segments), $me);
-        // Nor against what they said is right of two readings: that one stands in the words of the second engine.
-        $theirs = static fn (array $fact, ?Line $line): array => $line?->second === null || $fact['quote'] === '' || str_contains($line->text, $fact['quote']) || ! str_contains($line->second, $fact['quote'])
-            ? $own : array_replace($own, [$fact['source']['line'] => $own[$fact['source']['line']]->heardAs($line->second)]);
+        // Nor against what they said is right of two readings, however sure the engine was that wrote it. The second reading stands in the
+        // words of the second engine.
+        $theirs = static function (array $fact, ?Line $line) use ($own): array {
+            if ($line === null || ! isset($fact['second']['quote'])) {
+                return $own;
+            }
+            $isOther = $fact['quote'] !== '' && $line->second !== null && ! str_contains($line->text, $fact['quote']) && str_contains($line->second, $fact['quote']);
+
+            return array_replace($own, [$fact['source']['line'] => $own[$fact['source']['line']]->heardAs($isOther ? $line->second : null)]);
+        };
         $type = self::source($session, $transcript)['source_type'];
         $on = $this->day($session, $person);
         $topics = array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id'));
@@ -166,7 +174,7 @@ final class CallReader
             $line = $both[$fact['source']['line']] ?? null;
             $lines = $fact['checked'] || $fact['outcome'] !== null || $fact['confirmed_at'] !== null ? $theirs($fact, $line) : $both;
             $yes = $lines[$fact['answer']['segment_index'] ?? -1] ?? null;
-            $read = static fn (bool $inDoubt): ?array => $corrected->read($fact, $lines[$fact['source']['line']] ?? null, static function (Claim $claim) use ($type, $lines, $on, $columns, $fact, $yes, $inDoubt): ?array {
+            $read = static fn (bool $inDoubt): ?array => $corrected->read($fact, $inDoubt ? ($lines[$fact['source']['line']] ?? null)?->asAsked() : $lines[$fact['source']['line']] ?? null, static function (Claim $claim) use ($type, $lines, $on, $columns, $fact, $yes, $inDoubt): ?array {
                 $claim = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, topic: $claim->topic, topicWords: $claim->topicWords, yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);
                 $passed = Gates::run($type, $lines, [$claim], $on);
                 if ($inDoubt) {
@@ -185,7 +193,7 @@ final class CallReader
             // Only what no words prove for sure can be in doubt.
             $now[$fact['id']] === null && $lines === $both ? $doubts[$fact['id']] = $read(true) : null;
         }
-        $now = array_replace(LostPrice::again($facts, $now, $topics, $both), array_filter($doubts));
+        $now = array_replace(LostPrice::again($facts, $now, $topics, array_map(static fn (Line $line): Line => $line->asAsked(), $both)), array_filter($doubts));
 
         return $door->lookedAgain($session->id, $transcript->id, $now, ['text_hash' => self::hash($segments), 'reason' => $me === null && self::voices($segments) !== [] ? 'who' : null],
             static fn (): bool => self::now($transcript) === self::hash($segments));

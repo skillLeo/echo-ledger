@@ -130,13 +130,29 @@ it('keeps the yes of the other side with it', function () {
     expect($heard->facts)->toBe([])->and($heard->doubts)->toHaveCount(1)->and($heard->doubts[0]->first)->status->toBe('accepted')->and($heard->doubts[0]->first->yes->text())->toBe('Okay, agreed');
 });
 
+it('asks about it above all when the first engine was not sure itself, for only then a second one is asked', function (string $lang, string $line, string $second, array $unsure, bool $isUncertain, int|string $first, int|string $other, string $kind) {
+    $heard = twoWays($lang, [["them: {$line}", 'second' => $second, 'unsure' => $unsure, ...($isUncertain ? ['uncertain' => true] : [])], 'me: Hm.'], twoWaysClaim($line, $kind));
+
+    expect($heard->facts)->toBe([])->and($heard->doubts)->toHaveCount(1)
+        ->and($heard->doubts[0]->first->value->value)->toBe($first)->and($heard->doubts[0]->second->value->value)->toBe($other)->and(twoWaysWords($heard))->toBe([[$line, $second]]);
+})->with([
+    'en' => ['en', 'The website is 5,000 riyals.', 'The website is 9,000 riyals.', ['5,000'], false, 5000, 9000, 'price'],
+    'en, another word' => ['en', 'The website is 5,000 riyals.', 'The website is 9,000 riyals.', ['website'], false, 5000, 9000, 'price'],
+    'en, the whole line' => ['en', 'We will send it by 21 August.', 'We will send it by 25 August.', [], true, '21-8', '25-8', 'promise'],
+    'ar' => ['ar', 'الموقع بخمسة آلاف ريال.', 'الموقع بتسعة آلاف ريال.', ['بخمسة'], false, 5000, 9000, 'price'],
+    'ar, the whole line' => ['ar', 'الموقع بخمسة آلاف ريال.', 'الموقع بتسعة آلاف ريال.', [], true, 5000, 9000, 'price'],
+    'ur' => ['ur', 'ویب سائٹ پانچ ہزار ریال کی ہے۔', 'ویب سائٹ نو ہزار ریال کی ہے۔', ['پانچ'], false, 5000, 9000, 'price'],
+    'ur, the whole line' => ['ur', 'ویب سائٹ پانچ ہزار ریال کی ہے۔', 'ویب سائٹ نو ہزار ریال کی ہے۔', [], true, 5000, 9000, 'price'],
+]);
+
 it('gives nothing out that the first engine alone does not prove', function (array $line, string $quote, string $kind) {
     $heard = twoWays('en', [$line, 'me: Hm.'], twoWaysClaim($quote, $kind));
 
     expect($heard->facts)->toBe([])->and($heard->doubts)->toBe([]);
 })->with([
-    'the first engine was not sure of the line' => [['them: The website is 5,000 riyals.', 'second' => 'The website is 9,000 riyals.', 'uncertain' => true], 'The website is 5,000 riyals.', 'price'],
-    'nor of the word' => [['them: The website is 5,000 riyals.', 'second' => 'The website is 9,000 riyals.', 'unsure' => ['5,000']], 'The website is 5,000 riyals.', 'price'],
+    'the first engine was not sure of the word, and nobody heard it again' => [['them: The website is 5,000 riyals.', 'unsure' => ['5,000']], 'The website is 5,000 riyals.', 'price'],
+    'nor of the line' => [['them: The website is 5,000 riyals.', 'uncertain' => true], 'The website is 5,000 riyals.', 'price'],
+    'not sure of the word, and the second one heard the same' => [['them: The website is 5,000 riyals.', 'second' => 'So the website is 5,000 riyals.', 'unsure' => ['5,000']], 'The website is 5,000 riyals.', 'price'],
     'it was turned down' => [['them: We can not do it for 5,000 riyals.', 'second' => 'We can not do it for 9,000 riyals.'], 'We can not do it for 5,000 riyals.', 'price'],
     'a range' => [['them: It is 5,000 to 6,000 riyals.', 'second' => 'It is 5,000 to 9,000 riyals.'], 'It is 5,000 to 6,000 riyals.', 'price'],
     'the quote does not stand there' => [['them: The website is 5,000 riyals.', 'second' => 'The website is 9,000 riyals.'], 'The app is 7,000 riyals.', 'price'],

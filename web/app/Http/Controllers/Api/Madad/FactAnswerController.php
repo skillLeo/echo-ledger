@@ -41,8 +41,10 @@ final class FactAnswerController extends Controller
         ]);
         if (in_array($asked['answer'], self::READINGS, true)) {
             $said = $door->isAsked($fact) ? $door->heardRight($fact, $asked['answer']) : null;
+            // A reading of older words stands as their own entry, as after "Fix".
+            $now = $said === 'stands' ? $door->fact($fact) : null;
 
-            return $said === 'out' ? self::answer(null) : self::stands($request, $door, $said === null ? null : $fact);
+            return $said === 'out' ? self::answer(null) : self::stands($request, $door, ($now['verdict'] ?? null) === 'fixed' ? $now['replaced_by'] : ($now['id'] ?? null));
         }
         $now = match ($asked['answer']) {
             'right' => $door->confirm($fact) ? $fact : null,

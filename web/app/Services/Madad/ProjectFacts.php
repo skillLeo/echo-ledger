@@ -36,6 +36,7 @@ use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Facts\Change;
+use App\Services\Madad\Facts\Line;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\SentenceCheck;
@@ -108,6 +109,9 @@ final class ProjectFacts
 
     /** How far the start of one and the same line lies apart in two versions of a call's words, at most. */
     private const SAME_MOMENT_SECONDS = 30;
+
+    /** And when it is asked about word for word, so that the line beside it is another one. */
+    private const SAME_LINE_SECONDS = 2;
 
     /** What the list of all files shows of each: what was agreed last, and what is to settle, the most urgent first. */
     private const LAST_AGREED = 2;
@@ -369,13 +373,18 @@ final class ProjectFacts
             // Only what the page would show when it is right: about something, or with a yes to it.
             ->filter(static fn (ClientFact $fact): bool => FactProof::isWhole($fact) && ($fact->topic_id !== null || $fact->answer !== null));
         $things = $this->things();
-        $isAlone = static fn (ClientFact $fact): bool => $fact->topic_id !== null || ! $asked->contains(static fn (ClientFact $other): bool => $other->topic_id !== null && self::isOneQuestion($other, $fact, $things));
         $questions = [];
-        foreach ($asked->filter($isAlone) as $fact) {
-            $questions = array_any($questions, static fn (ClientFact $one): bool => self::isOneQuestion($one, $fact, $things)) ? $questions : [...$questions, $fact];
+        foreach ($asked->sortBy(static fn (ClientFact $fact): bool => $fact->topic_id === null) as $at => $fact) {
+            $same = array_find_key($questions, static fn (ClientFact $one): bool => self::isOneQuestion($one, $fact, $things));
+            if ($same === null) {
+                $questions[$at] = $fact;
+            } else {
+                $questions[$same]->answer ??= $fact->answer; // One tap answers for both, so they see the yes to either.
+            }
         }
+        ksort($questions);
 
-        return array_map($this->factRow(...), $questions);
+        return array_values(array_map($this->factRow(...), $questions));
     }
 
     /** Whether this id is of something in this project that two engines heard differently, also when it was answered since. */
@@ -428,7 +437,7 @@ final class ProjectFacts
                     $one->fingerprint = $this->rows(ClientFact::class)->where('fingerprint', $one->fingerprint)->whereKeyNot($one->id)->exists() ? null : $one->fingerprint;
                 }
                 $this->answered($one);
-                $one->update($this->asRight($one, now()));
+                $one->update($this->asRight($one));
                 $this->settle($one);
             }
             $this->letStand();
@@ -460,9 +469,9 @@ final class ProjectFacts
      *
      * @return array<string, mixed>
      */
-    private function asRight(ClientFact $fact, Carbon $since): array
+    private function asRight(ClientFact $fact): array
     {
-        return ['confirmed_at' => $since, ...(match (true) {
+        return ['confirmed_at' => now(), ...(match (true) {
             self::isPrice($fact) && $this->besides($fact, $fact->value) !== null => ['proof_state' => 'changed'],
             $fact->status === 'accepted' => ['verdict' => 'right', 'proof_state' => 'ok', 'status' => 'agreed', 'closed_by' => 'user'],
             default => ['verdict' => 'right', 'proof_state' => 'ok'],
@@ -987,11 +996,16 @@ final class ProjectFacts
             $new->proof_state = 'ok';
         } elseif ($tookThis && $new->proof_state === 'doubt') {
             $new->proof_state = 'ok'; // And here the first one.
+        } elseif ($right?->verdict === 'fixed' && $right->transcript_id !== $new->transcript_id && $new->proof_state === 'ok') {
+            $new->fill([...$right->only(['verdict', 'confirmed_at', 'replaced_by']), 'replaced_at' => now()]); // What they typed stands.
+
+            return null;
         } elseif ($right !== null && $right->transcript_id !== $new->transcript_id) {
             // New words have it for sure now, and the proof of the right one is gone with the old words: they are asked once more, and
-            // nothing goes without a word.
-            $hasYes = $this->saidYes($right);
-            $new->fill($new->proof_state === 'doubt' ? [] : ['proof_state' => 'doubt', 'second' => [...$right->only(self::READING), ...($hasYes ? $new : $right)->only(['status', 'answer']), 'is_theirs' => true]]);
+            // nothing goes without a word. A yes to the right one is shown with it while its words are there.
+            $yes = $this->yesAgain($right, $new);
+            $of = $this->saidYes($right) ? ['status' => $yes === null ? 'offered' : 'accepted', 'answer' => $yes] : $right->only(['status', 'answer']);
+            $new->fill($new->proof_state === 'doubt' ? [] : ['proof_state' => 'doubt', 'second' => [...$right->only(self::READING), ...$of, 'is_theirs' => true]]);
         } elseif ($right !== null && in_array($right->proof_state, self::SHOWN, true)) {
             $new->fill(['verdict' => 'not_important', 'proof_state' => 'doubt']); // The right one stands. Words they put right themselves hide it first.
 
@@ -1008,7 +1022,8 @@ final class ProjectFacts
             'not_important' => ['verdict' => 'not_important', ...($was->proof_state === 'doubt' ? ['proof_state' => 'doubt'] : [])],
             'fixed' => [...$was->only(['verdict', 'confirmed_at', 'replaced_by']), 'replaced_at' => now()],
             'right' => [...$was->only(['verdict', 'confirmed_at']), ...($new->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])],
-            default => $was !== null && self::isTaken($was) ? $this->asRight($new, $was->confirmed_at) : [],
+            // A price they took, which waits beside another one: that one may only come later in these words, so it waits first (letStand).
+            default => $was !== null && self::isTaken($was) ? ['confirmed_at' => $was->confirmed_at, 'proof_state' => 'changed'] : [],
         });
         if (($was?->replaced_at === null && $new->proof_state === 'changed') || $new->topic_id === null || ! $this->saidYes($new) || $new->verdict === 'not_important' || $new->replaced_at !== null) {
             return null;
@@ -1056,17 +1071,50 @@ final class ProjectFacts
         if ($new->transcript_id !== null && self::between($old, $new) > self::SAME_MOMENT_SECONDS) {
             return false;
         }
+        // Which of two readings is right is said about one line only: the same may be said for sure a moment later.
+        if ((isset($old->second['quote']) || isset($new->second['quote'])) && ($old->transcript_id === $new->transcript_id ? $old->segment_index !== $new->segment_index : self::between($old, $new) > self::SAME_LINE_SECONDS)) {
+            return false;
+        }
 
         return $old->value == $new->value && ($old->status === 'cancelled') === ($new->status === 'cancelled') && $this->saidYes($old) === $this->saidYes($new)
             && (($new->value !== null && $new->topic_id !== null) || $old->quote === $new->quote);
     }
 
-    /** [$new] says what the other one of the two readings of [$old] says. */
+    /**
+     * The yes to [$old] in the newer words of the call, which say [$new] now: the same words at the same moment, or the yes to [$new] when
+     * it is one to both. "Agreed, five thousand" is a yes to that one alone.
+     *
+     * @return array<string, mixed>|null null when nobody said yes to it, or these words are gone
+     */
+    private function yesAgain(ClientFact $old, ClientFact $new): ?array
+    {
+        $yes = $this->saidYes($old) ? $old->answer : null;
+        if ($yes === null || (string) $yes['quote'] === '') {
+            return null;
+        }
+        $lines = Transcript::query()->whereKey($new->transcript_id)->first()->segments ?? [];
+        if ($new->answer !== null) {
+            return (new Line(ref: '', text: (string) ($lines[$new->answer['segment_index']]['text'] ?? ''), language: $new->language))->facts() === [] ? $new->answer : null;
+        }
+        $apart = static fn (array $line): float => abs(($line['start_ms'] ?? 0) - ($yes['start_ms'] ?? 0)) / 1000;
+        $there = array_filter($lines, static fn (array $line): bool => str_contains((string) ($line['text'] ?? ''), $yes['quote']) && $apart($line) <= self::SAME_MOMENT_SECONDS);
+        uasort($there, static fn (array $one, array $other): int => $apart($one) <=> $apart($other));
+        $at = array_key_first($there);
+        if ($at === null) {
+            return null;
+        }
+        $from = (int) mb_strpos($there[$at]['text'], $yes['quote']);
+
+        return [...$yes, 'segment_index' => $at, 'quote_start' => Text::utf16($there[$at]['text'], $from), 'quote_end' => Text::utf16($there[$at]['text'], $from + mb_strlen($yes['quote'])),
+            'start_ms' => $there[$at]['start_ms'] ?? null, 'end_ms' => $there[$at]['end_ms'] ?? null];
+    }
+
+    /** [$new] says what the other one of the two readings of [$old] says, with a yes to it or without one: they were asked what was said. */
     private function isBeside(ClientFact $old, ClientFact $new): bool
     {
         $other = self::otherReading($old);
 
-        return $other !== null && $this->saysTheSame((clone $old)->fill($other), $new);
+        return $other !== null && $this->saysTheSame((clone $old)->fill([...$other, 'status' => $new->status]), $new);
     }
 
     /** Seconds of the call from the one line to the other; none while they overlap, because new words may cut the lines in other places. */
