@@ -576,9 +576,17 @@ def pairs_of(ears: dict[str, list[dict]]) -> list[str]:
     return [*out, ""]
 
 
-def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str = "", places: Path | None = None) -> None:
+def shown_in(file: Path, rows: list[dict]) -> dict[str, dict]:
+    """Madad's lines from a file and not from the player: what it would show with a new rule on the saved answers. Every piece must be there, made from the same sound."""
+    lines = {x["id"]: x for x in map(json.loads, file.read_text(encoding="utf-8").splitlines())}
+    if bad := [r["id"] for r in rows if lines.get(r["id"], {}).get("sha") != r["sha"]]:
+        raise SystemExit(f"{file}: {len(bad)} pieces are missing or were made from another sound, as {bad[0]}")
+    return {r["id"]: {"missing": [], **lines[r["id"]]} for r in rows}
+
+
+def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str = "", places: Path | None = None, shown: Path | None = None) -> None:
     """locked: why the locked half is opened, once, at the end of a card. Without it only the learning half is read, so nobody chooses with the other.
-    places: the folder of an earlier table, to count against the same true text as there."""
+    places: the folder of an earlier table, to count against the same true text as there. shown: a file with Madad's lines instead of the played ones."""
     began = time.monotonic()
     if locked:
         with open(WORK / "locked-opened.txt", "a", encoding="utf-8") as out:
@@ -590,7 +598,7 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str
     heard = {ear: {r["id"]: alone(a) for r in rows if (a := k.get(r))} for ear, k in kept.items()}
     if way:
         played = Played(way)
-        heard["Madad"] = {r["id"]: x for r in rows if (x := played.get(r))}
+        heard["Madad"] = shown_in(shown, rows) if shown else {r["id"]: x for r in rows if (x := played.get(r))}
     heard = {who: h for who, h in heard.items() if h}              # all of them say where the true text is wrong, also when only some are shown
     with ProcessPoolExecutor(6) as pool:
         J, wrong, bare = every_judgement(pool, rows, heard, json.loads((places / "counts.json").read_text(encoding="utf-8"))["places"] if places else None)
@@ -695,6 +703,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=WORK)
     ap.add_argument("--locked", default="", metavar="WHY", help="for table: open the locked half too, once at the end; it is written down")
     ap.add_argument("--places", type=Path, help="for table: the folder of an earlier table; a true text that was wrong there is wrong at the same places here")
+    ap.add_argument("--shown", type=Path, help="for table: a file with Madad's lines (id, sha, text, red, grey, state) instead of the played ones, for a rule that is not built in yet")
     ap.add_argument("--ears", default="", help="for table: only these, as soniox,Madad; for compare: whom (Madad)")
     a = ap.parse_args(argv)
     if a.do == "ask":
@@ -713,7 +722,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("MADAD_WAY is not set: ../real_way.py builds the program")
         play(rows, os.environ["MADAD_WAY"])
     elif a.do == "table":
-        table(rows, a.out, a.ears, os.environ.get("MADAD_WAY", ""), a.locked, a.places)
+        table(rows, a.out, a.ears, os.environ.get("MADAD_WAY", ""), a.locked, a.places, a.shown)
     else:
         {"keep": keep, "here": here}[a.do](rows)
     return 0

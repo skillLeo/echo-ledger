@@ -385,6 +385,22 @@ class TheTable(Case):
         with self.assertRaisesRegex(SystemExit, "counter"):
             measure.compare(self.at / "six-before", self.at / "six-after", "soniox")
 
+    def test_madad_as_it_would_be_is_read_from_a_file(self):
+        rows = self.rows(self.piece("p-1"), self.piece("p-2"))
+        for r in rows:
+            measure.Kept("soniox").put(self.answer(r, "we ship nine foxes"))
+            measure.Played(sys.executable).put(r, {"red": [], "grey": [], "missing": [], "state": "clear", "text": "we ship nine foxes"})
+        lines = [{"id": r["id"], "sha": r["sha"], "text": "we ship nine boxes", "red": [], "grey": [], "state": "clear"} for r in rows]
+        (self.at / "after.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+        for folder, more in (("before", {}), ("after", {"shown": self.at / "after.jsonl"})):
+            quiet(measure.table, rows, self.at / folder, way=sys.executable, **more)
+        wrong = [json.loads((self.at / f / "table.json").read_text(encoding="utf-8"))["en fast learn"]["Madad"]["word mistakes"] for f in ("before", "after")]
+        self.assertEqual(wrong, [2, 0])
+        for bad in ({"sha": "another"}, {"id": "p-9"}):                    # made from another sound; a piece is missing
+            (self.at / "after.jsonl").write_text("".join(json.dumps(x) + "\n" for x in ({**lines[0], **bad}, lines[1])), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                quiet(measure.table, rows, self.at / "bad", way=sys.executable, shown=self.at / "after.jsonl")
+
     def test_facts_of_lines_not_checked_stand_in_the_line_of_shared_pieces(self):
         nine = {"facts": [["number", 9, None, 8, 12, "nine"]]}
         rows = self.rows(self.piece("p-1", **nine), self.piece("p-2", **nine))

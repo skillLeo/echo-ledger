@@ -32,7 +32,8 @@ An answer is never paid twice. When the sound of a piece changes, its old answer
 
 - **Another ear or another way to ask it:** a new name in `FAMILY`, its answers in `answers/<name>.jsonl`, then `table`.
 - **A change in the relay or the record:** build it with `../real_way.py <commit>`, set `MADAD_WAY` to the program, then `play` and `table`. `play` knows which program made a line and plays it again for another one.
-- **Better or worse?** `python3 measure.py compare <folder before> <folder after>` puts two `--out` folders beside each other. Make the second table with `--places <folder before>`, so that both are counted against the same true text. Both tables must come from the same lists and the same version of the
+- **Better or worse?** `python3 measure.py compare <folder before> <folder after>` puts two `--out` folders beside each other. Make the second table with `--places <folder before>` (and with `--shown <lines>` for a rule that is
+  not built in yet: a file with id, sha, text, red, grey, state for each piece), so that both are counted against the same true text. Both tables must come from the same lists and the same version of the
   counter, else `compare` stops. With fewer than five speakers it says "cannot be said"; Gulf is compared as a whole, never by halves. It says "better" or "worse" only when 95 of 100
   draws say so. Look at the row of the lines that are not checked too: when more lines leave the count, fewer mistakes are no progress.
 - **A change of the sound before the ears:** a new set with new ids or shas, and all steps again.
