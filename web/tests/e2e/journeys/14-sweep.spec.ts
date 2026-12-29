@@ -83,6 +83,23 @@ const routes = pageRoutes();
  */
 const BEHIND_FLAG: Record<string, string> = { 'app/submissions': 'request_messages' };
 
+/**
+ * Madad's pages and the exact answer each gives while Madad is shut (MADAD_OPEN), as at customers. They are opened all the
+ * same, as someone who would have them if it were open: any other answer is a finding. To a customer they are addresses
+ * that do not exist; an admin is refused. E2E_MADAD=1 opens Madad, and then they are swept like every other page.
+ */
+const SHUT_WITH_MADAD: Record<string, 403 | 404> = {
+    'app/people': 404,
+    'app/people/{project}': 404,
+    'admin/ai-in-calls': 403,
+    'admin/call-checks': 403,
+    'admin/call-numbers': 403,
+    'admin/engines-for-calls': 403,
+    'admin/keys-for-calls': 403,
+    'admin/page-numbers': 403,
+};
+const madadOpen = serverEnv.MADAD_OPEN === 'true';
+
 /** The path pattern of a route: {x} is one segment, {x?} an optional one. */
 function pattern(uri: string): RegExp {
     const parts = uri.split('/').map((segment) => {
@@ -647,8 +664,38 @@ async function sweepPages(
     }
 }
 
+/** The address of one of this account's own projects on People & projects: shut, it must not open for its owner either. */
+async function ownPersonPage(page: Page): Promise<string> {
+    await page.goto('/app/clients', { waitUntil: 'load' });
+    await settle(page);
+    const paths = await page.locator('a[href]').evaluateAll((links) => links.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
+    const project = paths.map((at) => /^\/app\/clients\/([0-9a-z]{26})$/i.exec(at)?.[1]).find((id) => id !== undefined);
+    expect(project, 'this account has a project of its own').toBeDefined();
+
+    return `/app/people/${project}`;
+}
+
+/** Opens a page that is shut on purpose and checks that it gives exactly this answer, at its own address, and nothing else. */
+async function checkShut(page: Page, problems: Guard, url: string, status: 403 | 404): Promise<void> {
+    const mark = problems.count();
+    const response = await page.goto(url, { waitUntil: 'load' });
+    await settle(page);
+    expect(response?.status(), `${url} is shut`).toBe(status);
+    expect(new URL(page.url()).pathname, `${url} sends nobody elsewhere`).toBe(url);
+    // The answer itself, and Chrome's own line about it, once each.
+    const refused = `HTTP ${status} GET ${url}`;
+    const chrome = `console: Failed to load resource: the server responded with a status of ${status} (${status === 403 ? 'Forbidden' : 'Not Found'})`;
+    expect(problems.since(mark).sort(), `${url} has no other problem`).toEqual([refused, chrome].sort());
+    const exactly = (line: string) => new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+    problems.allow(exactly(refused), exactly(chrome));
+}
+
 const consoleRoutes = routes.filter((r) => r.uri === 'app' || r.uri.startsWith('app/'));
 const adminRoutes = routes.filter((r) => r.uri === 'admin' || r.uri.startsWith('admin/'));
+
+test('every page on the list of Madad\'s shut pages is a page of the app', () => {
+    expect(Object.keys(SHUT_WITH_MADAD).filter((uri) => !routes.some((route) => route.uri === uri))).toEqual([]);
+});
 
 for (const [panel, list] of [['console', consoleRoutes], ['admin', adminRoutes]] as const) {
     test.describe(`${panel} sweep`, () => {
@@ -665,6 +712,12 @@ for (const [panel, list] of [['console', consoleRoutes], ['admin', adminRoutes]]
                 const flag = BEHIND_FLAG[route.uri];
                 test.skip(flag !== undefined && !(accounts().flags ?? []).includes(flag), `/${route.uri} is behind ${flag}, which is off at launch`);
                 const host = new URL(baseURL!).host;
+                const shut = madadOpen ? undefined : SHUT_WITH_MADAD[route.uri];
+                if (shut !== undefined) {
+                    await checkShut(page, problems, hasRecord ? await ownPersonPage(page) : `/${route.uri}`, shut);
+
+                    return;
+                }
                 const urls = hasRecord ? await examples(page, route, host, route.uri.includes('?}')) : [`/${route.uri}`];
                 test.skip(urls.length === 0, `no record to open for /${route.uri} on this account`);
                 test.setTimeout(120_000 + urls.length * 240_000);

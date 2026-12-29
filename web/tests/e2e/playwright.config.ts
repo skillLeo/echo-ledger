@@ -43,6 +43,9 @@ export const serverEnv: Record<string, string> = {
     ADMIN_EMAIL: 'owner@echoledger.local',
     ADMIN_PASSWORD: 'e2e-owner-pass-123',
     DEMO_SEED: 'true',
+    // Madad is shut, as at customers, whatever a .env here says. E2E_MADAD=1 opens it, and support/seed.php then turns on
+    // its page for customers: the sweep walks Madad's pages instead of checking that they are shut.
+    MADAD_OPEN: process.env.E2E_MADAD === '1' ? 'true' : 'false',
     PHP_CLI_SERVER_WORKERS: '8',
 };
 

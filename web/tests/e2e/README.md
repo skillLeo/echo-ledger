@@ -39,7 +39,8 @@ the test. For each page it checks the guard, direction, sideways scrolling, thin
 axe-core; then it presses each button and menu once: a dialog or menu must fit the screen and close again (Escape,
 close or cancel), and a button where nothing happens at all (no dialog, menu, request, page change or download) is
 reported as dead. Pages behind a record are found by following links from their list page; a route with no record on
-the account is skipped.
+the account is skipped. Madad's pages are shut at launch: each is opened all the same and must give exactly its answer
+on the list `SHUT_WITH_MADAD` (404 to a customer, 403 to an admin). With `E2E_MADAD=1` they are swept like every other.
 
 It never presses what would change something for good or reach an outside service (delete, sign out, record, send,
 plan changes, AI features): the journeys cover those. In the admin panel, whose settings all tests share, it presses
@@ -60,6 +61,7 @@ npx playwright test --update-snapshots      # after an intended design change
 E2E_SPEED=1 E2E_WORKERS=1 npx playwright test   # also fail pages slower than 2 s
 E2E_SCREEN_HELP=1 npx playwright test       # also turn on Call Assistant's screen help (off at launch)
 E2E_ROW_MENU=1 npx playwright test journeys/known-bugs.spec.ts   # with the Library's row menu on (off at launch)
+E2E_MADAD=1 npx playwright test journeys/14-sweep.spec.ts -g "people|calls|call-|page-numbers"   # Madad's pages, open
 ```
 
 The suite needs `composer install` and `npm run build` in `web/`. It starts `php artisan serve` on port 8765 (or

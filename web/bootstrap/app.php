@@ -4,6 +4,7 @@ use App\Exceptions\ApiExceptionRenderer;
 use App\Http\Controllers\HealthzController;
 use App\Http\Middleware\CloudflareClientAddress;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\ToastKeepsNoSession;
 use App\Services\Health\ErrorAlerts;
 use App\Support\ServerNames;
 use App\Support\SitePricing;
@@ -47,6 +48,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*', 'mcp') ? null : route('filament.app.auth.login'));
         // nosniff, Referrer-Policy, framing, HSTS and the console CSP on every answer.
         $middleware->append(SecurityHeaders::class);
+        // The answer to a small message that closed sets no session cookie, so one that comes late cannot undo a sign-in.
+        // First in the group: outside the three that set the session's cookies.
+        $middleware->prependToGroup('web', ToastKeepsNoSession::class);
         // Pricing's currency pick (pkr or usd, nothing else is read): the page's own switch sets it in the browser.
         $middleware->encryptCookies(except: [SitePricing::COOKIE]);
     })
