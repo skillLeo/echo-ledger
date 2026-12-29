@@ -38,7 +38,7 @@ DAYS = {**{letters(w): "" for w in "آج کل پرسوں امس غدا بكرة 
         **{letters(w): day for day, line in (("monday", "پیر سوموار منڈے"), ("tuesday", "منگل ٹیوزڈے ٹیوسڈے"), ("wednesday", "بدھ وینزڈے وینسڈے ویڈنسڈے"), ("thursday", "جمعرات تھرسڈے تھرزڈے"), ("friday", "جمعہ فرائیڈے فرائڈے"),
                                              ("saturday", "ہفتہ سنیچر سیٹرڈے سٹرڈے سیچرڈے"), ("sunday", "اتوار سنڈے"), ("january", "جنوری"), ("february", "فروری فیبروری"), ("march", "مارچ"), ("april", "اپریل"), ("may", "مئی"), ("june", "جون"),
                                              ("july", "جولائی"), ("august", "اگست آگست"), ("september", "ستمبر سپتمبر سیپٹمبر"), ("october", "اکتوبر اکٹوبر"), ("november", "نومبر"), ("december", "دسمبر ڈسمبر")) for w in line.split()}}
-NO_NOT = {letters(w) for w in "معاش مفتش مفتوش منقش مناقش مدهش منعش مشمش مشوش محشش مطنش معشش مرعش متوحش موحش مهمش مرتعش منكمش مفرش منفوش مخدش مبرش مكرش مقشش".split()}          # words of their own, no "ما ... ش": salary, inspector, amazing
+NO_NOT = {letters(w) for w in "معاش مفتش مفتوش منقش مناقش مدهش منعش مشمش مشوش محشش مطنش معشش مرعش متوحش موحش مهمش مرتعش منكمش مفرش منفوش مخدش مبرش مكرش مقشش مغشوش منقوش مخربش معطش معايش منتعش معشوش مرشوش مفروش".split()}          # words of their own, no "ما ... ش": salary, inspector, amazing
 KILO = {letters(w) for w in "کلو کیلو كيلو کلوگرام کیلوگرام كيلوغرام كيلوجرام kilo kilos kilogram kilograms kg".split()}
 SIGN_WORDS = {"$": r"\$|dollar|buck|grand|ڈالر|دولار|cent", "€": "€|euro|یورو|يورو", "£": "£|pound|quid|پاؤنڈ|پونڈ|جنيه|باوند", "₹": "₹|rupee|روپ|روبي", **dict.fromkeys("%٪", "[%٪]|per ?cent|فیصد|فی صد|پرسینٹ|پرسنٹ|بالمئ|بالمائ|بالمي|في المئ|في المي|في المائ|نسبه")}
 TOMORROW = {"باشر", "باچر", "باكر"}            # one Gulf word in three writings; the reader of facts knows one of them
@@ -290,15 +290,16 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
                 what = "other" if s.what == "right" else s.what
                 out.mistakes.append(Mistake(what, what, said_at(s), shown_at(s), s.shown and screen.back(*s.shown), at[k], mark(holes[k]), s.wrong or 1))
 
-    nobody = set()                                                 # where a number costs nobody anything: the reader reads the true text wrong there (FS-01), or three companies say another
-    for a, b, *_ in (*row.get("facts_out", ()), *wrong_truth):
-        if here := [k for k, s in enumerate(steps) if s.said and inside(k, a, b)]:
-            lo, hi = here[0], here[-1]
-            while lo > 0 and lo - 1 not in right and (steps[lo - 1].what == "more" or has_number[lo - 1]):
-                lo -= 1                                            # "5. 5,000" and "5,000": how the words are laid beside each other must not decide
-            while hi + 1 < len(steps) and hi + 1 not in right and (steps[hi + 1].what == "more" or has_number[hi + 1]):
-                hi += 1
-            nobody |= set(range(lo, hi + 1))
+    nobody = set()                                                 # where a number costs nobody anything: FS-01 took the place out, for the reader reads the true text wrong there
+    for n, (a, b, *_) in enumerate((*row.get("facts_out", ()), *wrong_truth)):
+        here = [k for k, s in enumerate(steps) if s.said and inside(k, a, b)]
+        if n < len(row.get("facts_out", ())):
+            nobody |= set(here)
+        said_there = [k for k in here if numbers_in(said_at(steps[k]), lang, ordinals=True)[0]]          # only beside a number that was said: beside any other word an invented number is invented
+        for k, way in ((min(said_there) - 1, -1), (max(said_there) + 1, 1)) if said_there else ():
+            while 0 <= k < len(steps) and k not in right and has_number[k]:          # "5. 5,000" and "5,000": how the numbers are laid beside each other must not decide
+                nobody.add(k)
+                k += way
 
     def new_sign(k: int) -> bool:
         """Does a $ or % stand at this number on the screen, and nobody said it? "Fifty million" is not "$50 million"."""

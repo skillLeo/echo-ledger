@@ -135,13 +135,13 @@ def vowels_fit(latin: str, other: str, short: bool = False) -> bool:
 
 def one_spelling(a: str, b: str) -> bool:
     """An English word two times in Urdu letters: سیلنڈر, سلنڈر and گیمس, گیمز (games). Not ٹیسٹ, ٹوسٹ (test, toast) and not منتھ, منٹ (month, minute)."""
+    if {letters(a), letters(b)} in APART:
+        return False
     a, b = plainest(a), plainest(b)
     if a == b:
         return True
     if a[:1] == b[:1] == "و":
         a, b = "ف" + a[1:], "ف" + b[1:]                            # والیٹ, والٹ: at the start it is a v or a w
-    if {a, b} in APART:
-        return False
     a, b = (re.sub("[زس]$", "س", re.sub("^ا(?=س[^اويع])", "", x)) for x in (a, b))          # گیمس, گیمز; اسپیکر, سپیکر
     once = lambda w: re.sub(r"(.)\1+", r"\1", w)                   # noqa: E731
     return any(same_frame(f(a), f(b)) for f in (str, once))
@@ -158,7 +158,8 @@ def same_frame(a: str, b: str) -> bool:
     return all(x == y or alike(x, y) for x, y in zip(there, other, strict=True))
 
 
-APART = [{"پرايس", "پرايز"}]                                       # price and prize
+APART = [{letters(x) for x in pair.split("/")} for pair in "پرائس/پرائز بلیک/بلک کلر/کلیئر ٹرین/ٹرن ٹریک/ٹرک پریس/پرس ایکسپورٹ/ایکسپرٹ فلور/فلیور".split()]          # price and prize, black and bulk, train and turn
+OWN_AL = {letters(x) for x in "المانيا الماني المانية المان البانيا الباني البانية الاسكا الياس الهام".split()}          # here ال is a part of the word: Germany, Albania
 
 
 def plainest(word: str) -> str:
@@ -247,7 +248,7 @@ def same_name(said: str, shown: str, lang: str = "") -> bool:
     if known[0] and known[1]:
         return bool(known[0] & known[1])
     if ARABIC.search(a) and ARABIC.search(b):
-        if lang != "ur" and a != b and re.sub("^ال(?=....)", "", a) == re.sub("^ال(?=....)", "", b):
+        if lang != "ur" and a != b and not {a, b} & OWN_AL and re.sub("^ال(?=....)", "", a) == re.sub("^ال(?=....)", "", b):
             return True                                            # العراق, عراق
         if lang == "ar" and len(re.sub("[*aiu]", "", sounds(re.sub("^[وبفك]?ال(?=...)|^لل(?=...)", "", a)))) < 4:          # ثامر, سامر and تامر are three people: in Arabic each letter has its own sound
             return a == b or a.replace("غ", "ج") == b.replace("غ", "ج") and len(re.sub("[*aiu]", "", sounds(a))) == 3

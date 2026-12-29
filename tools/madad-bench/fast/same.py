@@ -161,6 +161,7 @@ def plain(text: str, lang: str, names: set[str] = frozenset(), book: dict[str, s
     for what, new in WAYS:
         t.change(what, (lambda m, new=new: m.expand(new)) if isinstance(new, str) else new)
     if lang == "ar":
+        t.change(re.compile(r"(?<=\d)\s?كم\s?[2²٢](?!\d)"), " كيلو متر مربع")          # the 2 is no number, it is the square
         for what, new in ARABIC:
             t.change(what, new)
     if lang == "ur":

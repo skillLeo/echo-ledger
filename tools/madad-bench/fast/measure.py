@@ -581,6 +581,8 @@ def shown_in(file: Path, rows: list[dict]) -> dict[str, dict]:
     lines = {x["id"]: x for x in map(json.loads, file.read_text(encoding="utf-8").splitlines())}
     if bad := [r["id"] for r in rows if lines.get(r["id"], {}).get("sha") != r["sha"]]:
         raise SystemExit(f"{file}: {len(bad)} pieces are missing or were made from another sound, as {bad[0]}")
+    if bad := [i for i in (r["id"] for r in rows) if not {"text", "red", "grey", "state"} <= lines[i].keys()]:
+        raise SystemExit(f"{file}: {len(bad)} pieces do not say text, red, grey and state, as {bad[0]}")
     return {r["id"]: {"missing": [], **lines[r["id"]]} for r in rows}
 
 
@@ -593,6 +595,8 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str
             out.write(f"{time.strftime('%F %T')} {len(rows)} pieces: {locked}\n")
     else:
         rows = [r for r in rows if r["half"] == "learn"]
+    if shown and not way:
+        raise SystemExit("--shown needs MADAD_WAY")
     kept = {ear: Kept(ear) for ear in FAMILY}
     alone = lambda a: {"text": a["text"], "red": [], "grey": []}              # noqa: E731
     heard = {ear: {r["id"]: alone(a) for r in rows if (a := k.get(r))} for ear, k in kept.items()}
@@ -604,7 +608,8 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str
         J, wrong, bare = every_judgement(pool, rows, heard, json.loads((places / "counts.json").read_text(encoding="utf-8"))["places"] if places else None)
     heard = {who: h for who, h in heard.items() if not only or who in only.split(",")}
     both = [r for r in rows if all(r["id"] in h for h in heard.values())]
-    lines = [f"Pieces: {len(rows)}, heard by every ear of this table: {len(both)}. Only these are counted. " + ", ".join(f"{who} {len(h)}" for who, h in heard.items()) + ".",
+    from_file = [f"Madad here is a calculation and not the product: its lines come from {shown.name} (sha256 {hashlib.sha256(shown.read_bytes()).hexdigest()[:12]})."] if shown else []
+    lines = [*from_file, f"Pieces: {len(rows)}, heard by every ear of this table: {len(both)}. Only these are counted. " + ", ".join(f"{who} {len(h)}" for who, h in heard.items()) + ".",
              f"Places where three companies wrote the same other word, so that the true text is probably wrong (taken out for all): {sum(map(len, wrong.values()))}.",
              f"Longer clips that Madad wanted and nobody has heard yet: {sum(len(x['missing']) for x in heard.get('Madad', {}).values())}.", ""]
     numbers = {}

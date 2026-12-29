@@ -396,8 +396,12 @@ class TheTable(Case):
             quiet(measure.table, rows, self.at / folder, way=sys.executable, **more)
         wrong = [json.loads((self.at / f / "table.json").read_text(encoding="utf-8"))["en fast learn"]["Madad"]["word mistakes"] for f in ("before", "after")]
         self.assertEqual(wrong, [2, 0])
-        for bad in ({"sha": "another"}, {"id": "p-9"}):                    # made from another sound; a piece is missing
-            (self.at / "after.jsonl").write_text("".join(json.dumps(x) + "\n" for x in ({**lines[0], **bad}, lines[1])), encoding="utf-8")
+        said = [(self.at / f / "table.md").read_text(encoding="utf-8").count("a calculation and not the product") for f in ("before", "after")]
+        self.assertEqual(said, [0, 1])
+        with self.assertRaisesRegex(SystemExit, "MADAD_WAY"):
+            quiet(measure.table, rows, self.at / "bad", shown=self.at / "after.jsonl")
+        for bad in ({"sha": "another"}, {"id": "p-9"}, {"state": None}):   # made from another sound; a piece is missing; nobody says if it was checked
+            (self.at / "after.jsonl").write_text("".join(json.dumps({k: v for k, v in x.items() if v is not None}) + "\n" for x in ({**lines[0], **bad}, lines[1])), encoding="utf-8")
             with self.assertRaises(SystemExit):
                 quiet(measure.table, rows, self.at / "bad", way=sys.executable, shown=self.at / "after.jsonl")
 
