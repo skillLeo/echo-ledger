@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { People, type PeopleProps } from "./People";
-import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer } from "./data";
+import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer, type TwoWays } from "./data";
 import { WriteRule } from "./dialogs";
 import { SAMPLE_NOW, sampleSource, type SampleOptions } from "./sample";
 import { inOrder, proofsWords } from "./parts";
@@ -255,6 +255,23 @@ describe("one person", () => {
     expect(field.value).toBe("Not below 4,000 SAR.");
     fireEvent.change(field, { target: { value: "Not below 4,100 SAR." } });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([["en", "Not heard clearly"], ["ar", "لم أسمع هذه الكلمة بوضوح"], ["ur", "یہ لفظ صاف سنائی نہیں دیا"]] as const)("shows in %s both readings of what two engines heard differently, with the way to the call and nothing to press on them", async (lang, mark) => {
+    const source = sampleSource(lang);
+    const read = source.person;
+    const [topic] = (await read("james")).topics;
+    const reading = (day: number) => ({ value: null, quote: { text: `“I will send it by ${day} December.”`, lang: "en" } });
+    const twoWays: TwoWays[] = [{ id: "w1", name: topic.name, at: topic.id, first: reading(21), second: reading(25), yes: null, proofs: topic.proofs }];
+    source.person = async (id) => ({ ...(await read(id)), twoWays });
+    const onOpenRecording = vi.fn();
+    open({ start: james, lang, source, onOpenRecording });
+    const row = (await screen.findByText(mark)).closest("li")!;
+    expect(plain(row.previousElementSibling!.textContent)).toContain(plain(topic.value));
+    expect(within(row).getAllByRole("listitem").map((one) => one.textContent)).toEqual([expect.stringContaining("21 December"), expect.stringContaining("25 December")]);
+    // The one button leads to the words of the call, where they are put right.
+    fireEvent.click(within(row).getByRole("button"));
+    expect(onOpenRecording.mock.calls).toEqual([[topic.proofs[0].recordingId, topic.proofs[0].ms]]);
   });
 
   it("corrects a fact, or takes it off the list, from its own menu", async () => {

@@ -145,6 +145,29 @@ final class Line
         return ! $this->isTooLong() ? $this : new self($this->ref, '', $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: false, written: $this->written);
     }
 
+    /** This line to find out what was heard differently in it. That is shown with both readings, so it is not unsure for that. */
+    public function asAsked(): self
+    {
+        return $this->second === null ? $this : $this->sure($this->text, $this->second);
+    }
+
+    /**
+     * This line as one engine alone heard it: the first one, or with [$words] another one. How sure the first one was does not count here:
+     * a second one was only asked because it was not, and both readings are shown.
+     */
+    public function heardAs(?string $words = null): self
+    {
+        return $this->sure($words ?? $this->text, null);
+    }
+
+    private function sure(string $text, ?string $second): self
+    {
+        $line = new self($this->ref, $text, $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: true, written: $this->written, second: $second);
+        [$line->sells, $line->answers, $line->isNote] = [$this->sells, $this->answers, $this->isNote];
+
+        return $line;
+    }
+
     /**
      * Found out once for this line: only what hangs on its words and its facts, not on who sells.
      *

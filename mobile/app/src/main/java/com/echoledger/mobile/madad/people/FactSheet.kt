@@ -137,7 +137,7 @@ internal fun ProofWords(proof: Proof, short: Boolean = false) {
 
 /** The way to the second where it was said, or why there is none. A paper and our user's own words have no sound. */
 @Composable
-private fun Hear(proof: Proof, around: PeopleAround, onHear: (String, Long) -> Unit) {
+internal fun Hear(proof: Proof, around: PeopleAround, onHear: (String, Long) -> Unit) {
     if (proof.kind != "call" && proof.kind != "voice_note") return
     val recording = proof.recordingId ?: return
     val at = proof.startMs ?: return

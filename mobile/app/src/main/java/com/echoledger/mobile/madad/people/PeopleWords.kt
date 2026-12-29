@@ -62,6 +62,12 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     /** "5,000 SAR plus tax"; null where nobody said a value, or one that this version cannot write. */
     fun value(fact: Fact): String? = value(fact.value, fact.tax)
 
+    /** What each reading says, "By Monday 21 December"; null for both where one says nothing or the two say the same. */
+    fun values(two: TwoWays): List<String?> {
+        val said = two.readings.map { one -> one.due?.let(::date)?.let { of(R.string.md_pe_by_day, it) } ?: value(one.value, one.tax) }
+        return if (null in said || said.toSet().size < said.size) said.map { null } else said
+    }
+
     fun before(fact: Fact): String? = fact.before?.let { old ->
         of(R.string.md_pe_before, value(old.value, old.tax) ?: return null, old.at?.let { values.dayOf(it, language) } ?: return null)
     }

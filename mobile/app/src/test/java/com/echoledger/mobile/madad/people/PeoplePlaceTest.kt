@@ -212,6 +212,27 @@ class PeoplePlaceTest : ScreenTest() {
     }
 
     @Test
+    fun `both readings of what two engines heard differently stand there with the way to the call, and no tap answers them`() {
+        people.persons = { PeopleSample.person(PeopleSample.TWO_WAYS) }
+        james()
+        assertTrue(sees("Not heard clearly") && sees("21 December") && sees("25 December") && sees("Okay, agreed."))
+        assertTrue(!there(row("21 December")) && !there(row("25 December")))
+        tap(row("Hear it: "))
+        assertEquals(listOf("r1" to 310_000L), heard)
+        assertTrue(people.told.isEmpty())
+    }
+
+    @Test
+    fun `a viewer reads both readings too`() {
+        people.persons = { PeopleSample.person(PeopleSample.TWO_WAYS) }
+        open(viewer = true)
+        wait("Waits for your yes")
+        tap(card("james"))
+        wait("Not heard clearly")
+        assertTrue(sees("21 December") && sees("25 December"))
+    }
+
+    @Test
     fun `Fix takes one value, and says in the field what is missing`() {
         james()
         people.refuses = ApiException(422, "words of the server with what was typed", "fix_needs_value")

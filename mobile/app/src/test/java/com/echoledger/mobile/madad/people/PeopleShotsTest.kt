@@ -106,6 +106,11 @@ class PeopleShotsTest : ScreenTest() {
     }
 
     @Test
+    fun twoWays() = take("two-ways", until = { it.of(R.string.md_pe_not_heard) }) {
+        PersonScreen("james", null, around(FakePeople { PeopleSample.person(PeopleSample.TWO_WAYS) }), onBack = {})
+    }
+
+    @Test
     fun manOrWoman() = take("man-or-woman", until = { it.of(R.string.md_pe_form_why) }) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             EchoSheetContent(null, onClose = {}) { FormChoice(SpeakAnswer.Person("James", SpeakAnswer.HIM)) {} }

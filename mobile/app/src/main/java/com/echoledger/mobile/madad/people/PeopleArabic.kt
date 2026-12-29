@@ -90,6 +90,7 @@ internal object PeopleArabic {
         R.string.md_pe_tax_included to "%1\$s شامل الضريبة",
         R.string.md_pe_them to "الطرف الآخر",
         R.string.md_pe_you to "أنت",
+        R.string.md_pe_not_heard to "لم أسمع هذه الكلمة بوضوح",
         R.string.md_pe_proof to "اعرض الدليل",
         R.string.md_pe_hear to "استمع",
         R.string.md_pe_hear_of to "استمع: %1\$s",

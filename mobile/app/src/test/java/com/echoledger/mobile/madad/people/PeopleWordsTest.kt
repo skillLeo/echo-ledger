@@ -69,6 +69,17 @@ class PeopleWordsTest {
     }
 
     @Test
+    fun `two readings stand with their values, and with none where one has none`() {
+        val (day, price) = PersonPage(PeopleSample.person(PeopleSample.TWO_WAYS)).twoWays
+        assertEquals(listOf("By Monday 21 December", "By Friday 25 December"), words("en").values(day).map { it?.replace('\u00A0', ' ') })
+        for (language in listOf("ar", "ur")) {
+            val (first, second) = words(language).values(day).map { it.orEmpty() }
+            assertTrue("$first | $second", "21" in first && "25" in second && first != second)
+        }
+        assertEquals(listOf(null, null), words("en").values(price))
+    }
+
+    @Test
     fun `a value has its unit and its tax`() {
         val (website, pages) = PeopleSample.person().topics
         assertEquals(whole("5,000 SAR") + " plus tax", words("en").value(website))

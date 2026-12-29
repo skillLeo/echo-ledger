@@ -103,8 +103,11 @@
         </div>
 
         <div id="pp-panel" role="tabpanel" aria-labelledby="pp-tab-{{ $at }}" wire:key="panel-{{ $at }}">
-            @if ($at === 'facts' && $one['topics'] !== [])
+            @if ($at === 'facts' && ($one['topics'] !== [] || $one['two_ways'] !== []))
                 <ul class="pp-rows pp-facts" aria-label="{{ $words->w('knows') }}">
+                    @foreach ($one['two_ways'] as $two)
+                        @includeWhen($two['at'] === null, 'filament.madad.two-ways', ['two' => $two])
+                    @endforeach
                     @foreach ($one['topics'] as $row)
                         <li class="pp-row pp-fact" wire:key="fact-{{ $row['id'] }}" @if ($row['look'] !== null) data-unchecked @endif>
                             <div class="pp-what">
@@ -135,6 +138,9 @@
                                 @endif
                             </div>
                         </li>
+                        @foreach ($one['two_ways'] as $two)
+                            @includeWhen($two['at'] === $row['id'], 'filament.madad.two-ways', ['two' => $two])
+                        @endforeach
                     @endforeach
                 </ul>
             @elseif ($at === 'facts')

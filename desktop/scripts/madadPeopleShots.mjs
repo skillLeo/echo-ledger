@@ -75,6 +75,10 @@ for (const lang of ["en", "ar", "ur"]) {
   SHOTS.push([`24-old-little-${lang}-dark`, at("little", "dark"), 1440, 900], [`24-old-held-${lang}-light`, at("held", "light"), 1440, 900]);
   SHOTS.push([`24-old-again-${lang}-dark`, at("again", "dark"), 1440, 900], [`24-old-again-${lang}-light-900`, at("again", "light"), 900, 700]);
 }
+// What two engines heard differently: both readings beside the row of their thing.
+for (const lang of ["en", "ar", "ur"]) {
+  SHOTS.push([`23-two-ways-${lang}-light`, `page=person&two=dates&lang=${lang}&theme=light`, 1440, 900], [`23-two-ways-${lang}-dark-900`, `page=person&two=prices&lang=${lang}`, 900, 700]);
+}
 // "Open" beside a paper: its page, and the way to the files when there is none.
 const OPEN = { en: "Open: Mobile app", ar: /^افتح: .*التطبيق/, ur: /^کھولیں: .*موبائل ایپ/ };
 for (const [lang, theme, paper] of [["en", "dark", "page"], ["ar", "light", "page"], ["ur", "dark", "failed"], ["en", "light", "offline"]]) {

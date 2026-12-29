@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
@@ -85,6 +86,7 @@ internal fun PersonScreen(
                     if (onTeach != null && !page.isEmpty) {
                         item("teach") { EchoButton(words.of(R.string.md_pe_teach), onTeach, kind = EchoButtonKind.Secondary) }
                     }
+                    items(page.twoWays, key = { "two ${it.id}" }) { TwoWaysCard(it, around) }
                     facts(page, words.short(name), desk.busy, actions)
                     if (page.isEmpty) {
                         item("empty") {
@@ -183,6 +185,31 @@ internal fun WaitingFact(fact: Fact, name: String, busy: Boolean, actions: FactA
         actions.answer?.let { answer ->
             Answers(fact, busy, onRight = { answer(fact, Verdict.Right, null) }, onStep = { actions.open(fact, it) })
         }
+    }
+}
+
+/** Two engines heard it differently: both readings with their words, and the place in the call, where the words are put right. */
+@Composable
+internal fun TwoWaysCard(two: TwoWays, around: PeopleAround) {
+    val words = LocalPeopleWords.current
+    val type = EchoV2.type
+    val c = EchoV2.colors
+    CardBox(onOpen = null) {
+        two.topic?.names?.of(words.language)?.let { Line(it, type.bodyStrong) }
+        Marked(Icons.AutoMirrored.Outlined.HelpOutline, words.of(R.string.md_pe_not_heard), c.warning)
+        val values = words.values(two)
+        val said = two.proof.first()
+        two.readings.forEachIndexed { at, reading ->
+            Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
+                values[at]?.let { Line(it, type.bodyStrong) }
+                val language = said.quoteLang?.ifBlank { null } ?: shownLanguage(reading.quote)
+                Line("“${reading.quote}”", type.body, Modifier.fillMaxWidth(), saidIn = language)
+            }
+        }
+        // The yes to it.
+        two.proof.getOrNull(1)?.let { ProofWords(it) }
+        words.proof(said)?.let { Line(it, type.meta, color = c.textSecondary) }
+        Buttons { Hear(said, around, around.onHear) }
     }
 }
 

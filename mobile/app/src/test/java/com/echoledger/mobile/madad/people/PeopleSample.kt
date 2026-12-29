@@ -74,6 +74,21 @@ internal object PeopleSample {
         {"state": "said", "id": "f7", "topic": $HOSTING, "by": "them", "value": {"kind": "amount", "value": 990, "unit": "SAR"}, "proof": [], "open": []}
       ], "calls": [], "documents": []}"""
 
+    private const val SAID = "I will send the logo files by 21 December."
+    private const val HEARD_TWICE = """{"kind": "call", "recording_id": "r1", "start_ms": 310000, "end_ms": 313000, "said_by": "them",
+      "quote": "$SAID", "quote_lang": "en", "at": "2026-12-01T15:05:10+03:00", "playable": true}"""
+    private const val OKAY = """{"kind": "call", "recording_id": "r1", "start_ms": 315000, "said_by": "me",
+      "quote": "Okay, agreed.", "quote_lang": "en", "at": "2026-12-01T15:05:15+03:00", "playable": true}"""
+
+    /** The same person, with a day and a price that two engines heard differently; the last one is of no use. */
+    val TWO_WAYS = PERSON.dropLast(1) + """, "two_ways": [
+      {"id": "w1", "topic": $LOGO, "kind": "promise", "by": "them", "at": "2026-12-01T15:05:10+03:00", "proof": [$HEARD_TWICE],
+       "readings": [{"quote": "$SAID", "value": {"kind": "date", "value": {"day": 21, "month": 12}}, "due": "2026-12-21"},
+         {"quote": "I will send the logo files by 25 December.", "value": {"kind": "date", "value": {"day": 25, "month": 12}}, "due": "2026-12-25"}]},
+      {"id": "w2", "topic": $HOSTING, "kind": "price", "by": "them", "at": "2026-12-01T15:05:10+03:00", "proof": [$HEARD_TWICE, $OKAY],
+       "readings": [{"quote": "Hosting is 1,300.", "value": {"kind": "amount", "value": 1300, "unit": "SAR"}, "tax": "plus"}, {"quote": "Hosting is not 1,300."}]},
+      {"id": "w3", "topic": $HOSTING, "kind": "price", "readings": [{"quote": "One."}], "proof": [$HEARD_TWICE]}]}"""
+
     fun list(json: String = LIST): PeopleAnswer = ApiJson.decodeFromString(PeopleAnswer.serializer(), json)
 
     fun person(json: String = PERSON): PersonAnswer = ApiJson.decodeFromString(PersonAnswer.serializer(), json)
