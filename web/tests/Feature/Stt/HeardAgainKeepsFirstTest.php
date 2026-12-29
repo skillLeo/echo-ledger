@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\RetranscribeStatus;
 use App\Enums\SessionStatus;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\EngineFallbackJob;
+use App\Jobs\MakeAutoTitleJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
@@ -15,6 +17,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
+use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
 use App\Services\Usage\AiOff;
 use App\Stt\Data\NormalizedTranscript;
@@ -257,3 +260,84 @@ it('gives the first text back when the engine of its language brings no words', 
         ->and($transcript->segments)->toHaveCount(20)
         ->and($transcript->meta['kept_first'])->toBe(['engine' => 'groq', 'reason' => TranscriptErrorCode::NoAudio->value]);
 });
+
+it('gives the first text back when the second run brings no line that can be read', function (?string $picked, NormalizedTranscript $first, array $lines) {
+    $transcript = heardAgain($this, $picked, $first);
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-2']);
+
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', $lines));
+
+    expectFirstKept($transcript, $picked, $first);
+})->with('first texts')->with([
+    'only Hindi letters' => [[['ur', HEARD_HINDI], ['ur', HEARD_HINDI]]],
+    'only a full stop' => [[['ur', '.']]],
+]);
+
+it('takes a second text of which one line can be read', function () {
+    $transcript = heardAgain($this, null, heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU])));
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-2']);
+
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', [['ur', HEARD_HINDI], ['ur', HEARD_URDU]]));
+
+    expect(array_column($transcript->refresh()->segments, 'text'))->toBe([TranscriptStore::WRONG_SCRIPT_TEXT, HEARD_URDU])
+        ->and($transcript->meta)->not->toHaveKeys(['first_result', 'kept_first']);
+});
+
+/** The second run waits because every engine is down (or has just failed), and the person asks for [$language] by Improve. */
+function improvedMeanwhile(object $test, Transcript $transcript, ?string $language, int $answer): array
+{
+    Http::fake(fn () => Http::response(['error' => 'no'], $answer));
+    (new TranscribeFinalJob($transcript->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+    expect($transcript->refresh()->status)->toBe($answer === 400 ? TranscriptStatus::Failed : TranscriptStatus::Pending);
+    [$job] = app(TranscriptImprover::class)->start($transcript->captureSession()->firstOrFail(), ['language' => $language]);
+    expect($job->transcript_id)->toBe($transcript->id)->and($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)
+        ->and($transcript->language)->toBe($language);
+
+    return [$transcript, $job];
+}
+
+it('keeps the first text when the person picks a language meanwhile and no engine writes that either', function (?string $language, int $answer) {
+    $first = heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU]));
+    [$transcript, $job] = improvedMeanwhile($this, heardAgain($this, null, $first), $language, $answer);
+
+    heardAgainRuns($this, $transcript);
+
+    expectFirstKept($transcript, null, $first);
+    // What the person asked for did not come: the text they see is the one from before.
+    expect($job->refresh()->status)->toBe(RetranscribeStatus::Failed)->and($job->error_code)->not->toBeNull();
+})->with(['Urdu' => 'ur', 'English' => 'en'])->with(['while it waits' => 503, 'just after it failed' => 400]);
+
+it('puts the text of the language the person picked meanwhile in its place', function () {
+    [$transcript, $job] = improvedMeanwhile($this, heardAgain($this, null, heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU]))), 'en', 503);
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-3']);
+
+    app(TranscriptStore::class)->complete($transcript, heardFirst('en', [['en', 'I will tell you the price tomorrow morning.']]));
+
+    expect(array_column($transcript->refresh()->segments, 'text'))->toBe(['I will tell you the price tomorrow morning.'])
+        ->and($transcript->language)->toBe('en')
+        ->and($transcript->meta)->not->toHaveKeys(['first_result', 'kept_first'])
+        ->and($job->refresh()->status)->toBe(RetranscribeStatus::Done);
+});
+
+it('makes nothing of a first text that comes back to a recording in the bin', function (string $why, bool $binned) {
+    Http::fake(fn () => Http::response(['error' => 'no'], 400));
+    $transcript = heardAgain($this, null, heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU])));
+    if ($why === 'refused') {
+        (new TranscribeFinalJob($transcript->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+    }
+    if ($binned) {
+        $transcript->captureSession()->firstOrFail()->delete();
+    }
+    $before = array_sum(array_map(count(...), Queue::pushedJobs()));
+
+    $why === 'refused'
+        ? heardAgainRuns($this, $transcript)
+        : app(TranscriptStore::class)->failWith($transcript->refresh(), TranscriptErrorCode::TurnedOff);
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)->and($transcript->segments)->toHaveCount(20);
+    if ($binned) {
+        expect(array_sum(array_map(count(...), Queue::pushedJobs())))->toBe($before);
+    } else {
+        Queue::assertPushed(MakeAutoTitleJob::class); // what a recording that is still there gets
+    }
+})->with(['refused', 'switched off'])->with(['in the bin' => true, 'still there' => false]);

@@ -297,6 +297,9 @@ final class TranscriptImprover
         $run = $job->transcript_id !== null ? Transcript::query()->find($job->transcript_id) : null;
         $attributes = match (true) {
             $run === null => ['status' => RetranscribeStatus::Failed->value, 'error_code' => TranscriptErrorCode::Interrupted->value, 'finished_at' => now()],
+            // The text from before the person asked came back, for no engine wrote the new one (TranscriptStore::restoreFirst).
+            $run->status === TranscriptStatus::Completed && ($run->meta['kept_first']['earlier'] ?? false) === true => ['status' => RetranscribeStatus::Failed->value,
+                'error_code' => ($run->meta['kept_first']['reason'] ?? null) ?: TranscriptErrorCode::Interrupted->value, 'finished_at' => now()],
             $run->status === TranscriptStatus::Completed => ['status' => RetranscribeStatus::Done->value, 'progress' => 100, 'error_code' => null,
                 'finished_at' => $run->completed_at ?? now()],
             $run->status === TranscriptStatus::Failed => ['status' => RetranscribeStatus::Failed->value,

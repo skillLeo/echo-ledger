@@ -41,7 +41,7 @@ final class TranscriptStore
     {
         // The engine answered for the whole recording: the parts kept for a run that had to wait are not needed.
         app(PartCache::class)->forget($transcript->id);
-        if (trim($result->text) === '' && $this->keepsFirst($transcript, $result)) {
+        if (isset(($transcript->meta ?? [])['first_result']) && ! self::readable($result) && $this->keepsFirst($transcript, $result)) {
             return $transcript->refresh();
         }
         // The right language every time: a result in a language the recording may not use, or in Hindi letters, is
@@ -155,7 +155,15 @@ final class TranscriptStore
         $this->applyVocabulary($transcript->refresh());
         // A short recording's checks and views may ask an engine at once: never while the caller holds the transcript's row
         // (a second run that stopped, TranscribeFinalJob), and never before the words are saved.
-        DB::afterCommit(fn () => $this->follow($transcript));
+        DB::afterCommit(function () use ($transcript, $bill): void {
+            // A first text given back to a recording in Trash is only kept: no title, notes or second engine for what was deleted.
+            if ($bill === null && $transcript->captureSession()->first()?->trashed() !== false) {
+                app(TranscriptImprover::class)->settle($transcript);
+
+                return;
+            }
+            $this->follow($transcript);
+        });
 
         return $transcript->refresh();
     }
@@ -309,7 +317,8 @@ final class TranscriptStore
         $kept = self::keptFirst($meta, $first['provider'], (string) ($first['sent_to'] ?? $second?->value), $code);
         if (($first['heard_again'] ?? false) === true) {
             // The same engine was asked again: how the recording came to it is as it was before that.
-            $kept = [...$meta, 'kept_first' => ['engine' => $first['provider'], 'reason' => $code?->value], 'route' => $first['route'] ?? null];
+            $kept = [...$meta, 'kept_first' => ['engine' => $first['provider'], 'reason' => $code?->value, ...(($first['earlier'] ?? false) === true ? ['earlier' => true] : [])],
+                'route' => $first['route'] ?? null];
         }
         $transcript->fill([
             'provider' => $first['provider'],
@@ -343,8 +352,8 @@ final class TranscriptStore
     }
 
     /**
-     * A second run that brought no words does not take the place of a first one that has some: its cost is booked, without
-     * minutes, and the first result is the transcript. False when there is none, or somebody else went on with it.
+     * A second run that brought no line a person can read does not take the place of a first one that has words: its cost is
+     * booked, without minutes, and the first result is the transcript. False when there is none, or somebody else went on.
      */
     private function keepsFirst(Transcript $transcript, NormalizedTranscript $result): bool
     {
@@ -357,6 +366,18 @@ final class TranscriptStore
 
             return $this->restoreFirst($transcript, TranscriptErrorCode::NoAudio);
         });
+    }
+
+    /** Whether [$result] has a line with words that is not one in Hindi letters, which only says "unclear" (flagDevanagari). */
+    private static function readable(NormalizedTranscript $result): bool
+    {
+        foreach (self::flagDevanagari($result->segmentsArray() ?: [['text' => $result->text]])[0] as $line) {
+            if (! isset($line['flag']) && preg_match('/[\p{L}\p{N}]/u', (string) ($line['text'] ?? '')) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
