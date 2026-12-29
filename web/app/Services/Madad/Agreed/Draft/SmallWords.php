@@ -15,7 +15,7 @@ use RuntimeException;
  */
 final class SmallWords
 {
-    /** @var array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>, only_a_name: array<string, array{behind?: list<string>, before?: list<string>, but_also: array<string, true>}>}|null */
+    /** @var array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, always_behind_a_word?: bool}>>, only_a_name: array<string, array{behind?: list<string>, before?: list<string>, but_also: array<string, true>}>}|null */
     private static ?array $file = null;
 
     /**
@@ -46,7 +46,7 @@ final class SmallWords
     }
 
     /**
-     * @param  array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}  $too
+     * @param  array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, always_behind_a_word?: bool}  $too
      * @param  list<Token>  $words
      */
     private static function byPlace(array $too, array $words, int $at, string $form): ?bool
@@ -62,7 +62,13 @@ final class SmallWords
             return str_starts_with(self::next($words, $at), $too['word_before']) ? null : true;
         }
 
-        return self::isThere($too, $words, $at, $form) ? true : (($too['is_mostly_the_word'] ?? false) ? false : null);
+        if (self::isThere($too, $words, $at, $form)) {
+            return true;
+        }
+        // "کے" (of) has a word in front, also when that was a name that is taken out already.
+        $isBehind = ($at > 0 || str_contains($word->gap, '…')) && preg_match('/[.!?:;،۔؟؛\n]/u', $word->gap) !== 1;
+
+        return ($too['always_behind_a_word'] ?? false) && $isBehind ? false : null;
     }
 
     /**
@@ -104,7 +110,7 @@ final class SmallWords
             : ['ی' => 'ي', 'ک' => 'ك', 'ہ' => 'ه']);
     }
 
-    /** @return array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>, only_a_name: array<string, array{behind?: list<string>, before?: list<string>, but_also: array<string, true>}>} */
+    /** @return array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, always_behind_a_word?: bool}>>, only_a_name: array<string, array{behind?: list<string>, before?: list<string>, but_also: array<string, true>}>} */
     private static function file(): array
     {
         if (self::$file === null) {
