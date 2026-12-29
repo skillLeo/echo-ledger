@@ -351,10 +351,15 @@ final class KeyFacts
      */
     public static function notHeardTwice(string $first, string $second, string $lang): array
     {
-        $lang = Book::language($lang);
-        $ears = new TwoEars((new Reader($first, $lang))->line(), (new Reader($second, $lang))->line(), Book::for($lang));
+        [$a, $b] = array_map(static fn (string $text): array => array_values(array_filter(self::read($text, $lang), static fn (Fact $fact): bool => $fact->kind === 'date')), [$first, $second]);
+        $parts = [];
+        foreach ((new Pairs($a, $b, static fn (): bool => false))->same as [$i, $j]) { // the days that are the same, in their order
+            if (self::isMonthInOne($a[$i], $b[$j]) || ($a[$i]->unit !== null && self::isYearInOne($a[$i], $b[$j]))) {
+                $parts[] = new Doubt('date', $a[$i], $b[$j], 'differs');
+            }
+        }
 
-        return [...$ears->doubts, ...$ears->parts];
+        return [...self::compare($first, $second, $lang), ...$parts];
     }
 
     /**
