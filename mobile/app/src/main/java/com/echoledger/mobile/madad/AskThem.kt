@@ -177,7 +177,9 @@ internal fun LineNote?.takesActs() = this == null || this is LineNote.Ask || thi
 internal fun QuietActs(acts: UnclearActs, inWords: Boolean = true) {
     val words = CallLook.words
     val note = Letters.plain(words.code).of(EchoTokens.Phone.callNote, words.code)
-    FlowRow(Modifier.asHighAsNote(note), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+    // A sign has room enough around it already.
+    val gap = if (inWords) EchoTokens.Space.s8 else EchoTokens.Space.s0
+    FlowRow(Modifier.asHighAsNote(note), horizontalArrangement = Arrangement.spacedBy(gap)) {
         acts.hear?.let { QuietAct(words.word("again.ask"), EchoIcons.Refresh, inWords, it) }
         acts.ask?.let { QuietAct(words.word("again.askThem"), SayThis, inWords, it) }
     }

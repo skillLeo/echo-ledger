@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -241,7 +240,15 @@ internal fun CaptionLine(
         if (open && opensActs) {
             OpenActs(acts)
         } else if (says != null && open && (offers || name != null)) {
-            SayRight(stored, rights, call, says, hearOnce, acts.ask) { open = false }
+            // What our user says about the line makes it another one: a wish to hear it after that is a new wish.
+            val tells = LineSays(
+                {
+                    wished = false
+                    says.send(it)
+                },
+                says.nowMs
+            )
+            SayRight(stored, rights, call, tells, hearOnce, acts.ask) { open = false }
         }
         if (open && name != null) {
             OfferName(name) {
@@ -316,8 +323,8 @@ private fun SmallRow(line: PaintedLine, onPress: ((Int?) -> Unit)?) {
 private class NoteFit(
     /** The buttons have their words. Else they are signs, as in a narrow window of the computer. */
     val inWords: Boolean,
-    /** The room for the word that was not heard clearly. It stands whole in the line above. Null: as much as it wants. */
-    val word: Dp?
+    /** The word that was not heard clearly is said again here. It is red in the line above, so it is left out before a row more comes. */
+    val named: Boolean
 )
 
 @Composable
@@ -327,7 +334,7 @@ private fun noteFit(note: LineNote?, acts: UnclearActs?, room: Dp): NoteFit {
     val density = LocalDensity.current
     val labels = listOfNotNull("again.ask".takeIf { acts?.hear != null }, "again.askThem".takeIf { acts?.ask != null })
     return remember(note, labels, room, words, density) {
-        if (note == null || labels.isEmpty()) return@remember NoteFit(inWords = true, word = null)
+        if (note == null || labels.isEmpty()) return@remember NoteFit(inWords = true, named = true)
         val letters = Letters.plain(words.code)
         val style = letters.of(EchoTokens.Phone.callNote, words.code)
         fun wide(text: String): Dp {
@@ -343,15 +350,19 @@ private fun noteFit(note: LineNote?, acts: UnclearActs?, room: Dp): NoteFit {
             else -> wide(words.word("line.notChecked")) + gap
         }
         val value = if (note is LineNote.NotHeard) wide(own(note.value)) + gap else EchoTokens.Space.s0
-        val between = gap * (labels.size - 1)
-        val inWords = labels.fold(between) { all, label -> all + maxOf(finger, sign + EchoTokens.Space.s4 + wide(words.word(label))) }
+        val inWords = labels.fold(gap * (labels.size - 1)) { all, label ->
+            all + maxOf(finger, sign + EchoTokens.Space.s4 + wide(words.word(label)))
+        }
+        val asSigns = finger * labels.size
         // Each width is rounded up to whole points when it is drawn.
         val free = room - EchoTokens.Space.s4 - said
-        if (value + inWords <= free) return@remember NoteFit(inWords = true, word = null)
-        val left = free - gap - between - finger * labels.size
-        // A number is never cut: "5,000..." would be another one.
-        val canEnd = note is LineNote.NotHeard && note.value.none(Char::isDigit)
-        NoteFit(inWords = false, word = left.takeIf { canEnd && it >= EchoTokens.Space.s32 })
+        when {
+            value + inWords <= free -> NoteFit(inWords = true, named = true)
+            note !is LineNote.NotHeard || value + asSigns <= free -> NoteFit(inWords = false, named = true)
+            inWords <= free -> NoteFit(inWords = true, named = false)
+            // With the largest letters it needs a second row in any case, and then it says all of it.
+            else -> NoteFit(inWords = false, named = asSigns > free)
+        }
     }
 }
 
@@ -369,7 +380,7 @@ private fun NoteRow(note: LineNote?, acts: UnclearActs?) {
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                note?.let { NoteWords(it, fit.word) }
+                note?.let { NoteWords(it, fit.named) }
                 acts?.let { QuietActs(it, fit.inWords) }
             }
         }
@@ -377,7 +388,7 @@ private fun NoteRow(note: LineNote?, acts: UnclearActs?) {
 }
 
 @Composable
-private fun NoteWords(note: LineNote, room: Dp?) {
+private fun NoteWords(note: LineNote, named: Boolean) {
     val words = CallLook.words
     val app = CallLook.colors.app
     when (note) {
@@ -399,11 +410,7 @@ private fun NoteWords(note: LineNote, room: Dp?) {
 
         is LineNote.NotHeard -> {
             NoteWord(words.word("line.notHeard"), app.danger)
-            if (room == null) {
-                NoteWord(own(note.value), app.textPrimary)
-            } else {
-                Word(own(note.value), EchoTokens.Phone.callNote, app.textPrimary, Modifier.widthIn(max = room), maxLines = 1)
-            }
+            if (named) NoteWord(own(note.value), app.textPrimary)
         }
 
         LineNote.NotChecked -> NoteWord(words.word("line.notChecked"), app.textSecondary)

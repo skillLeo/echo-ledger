@@ -298,38 +298,34 @@ class AskThemTest {
     }
 
     @Test
-    fun `beside the word that was not heard clearly they move no word, also a long name on a small phone`() {
+    fun `beside a word that was not heard clearly they move no word and cut none, on a small phone and with larger letters`() {
         show(unclear)
+        val text = "I can pay 15% first to Al Madina Trading, or 5,000,000 riyals."
+        val looks = listOf(390 to 1f, 360 to 1f, 390 to 1.3f, 360 to 1.3f)
         for (code in listOf("en", "ur", "ar")) {
             language = code
-            for ((wide, at) in listOf(390 to listOf(10, 13), 390 to listOf(23, 40), 360 to listOf(10, 13), 360 to listOf(23, 40))) {
+            for ((wide, size) in looks) {
                 place = Modifier.width(wide.dp).fillMaxHeight()
-                val top = listOf("checking", "unsure").map { state ->
-                    val one = line("them-1", state, fact("word", state, emptyList()).copy(inShown = at))
-                    lines = listOf(one.copy(line = one.line.copy(shown = CallLine.Shown("I can pay 15% first to Al Madina Trading."))))
-                    compose.waitForIdle()
-                    compose.onNode(hasText("میں", substring = true)).fetchSemanticsNode().boundsInRoot.top
+                letters = size
+                for (unsure in listOf("15%", "Al Madina Trading", "5,000,000 riyals")) {
+                    val at = "$code, $wide, $size, $unsure"
+                    val from = text.indexOf(unsure)
+                    val top = listOf("checking", "unsure").map { state ->
+                        val one = line("them-1", state, fact("word", state, emptyList()).copy(inShown = listOf(from, from + unsure.length)))
+                        lines = listOf(one.copy(line = one.line.copy(shown = CallLine.Shown(text))))
+                        compose.waitForIdle()
+                        compose.onNode(hasText("میں", substring = true)).fetchSemanticsNode().boundsInRoot.top
+                    }
+                    button("again.ask").assertExists()
+                    button("again.askThem").assertExists()
+                    assertEquals(at, top[0], top[1], 1f)
+                    val rows = compose.onAllNodes(hasText(unsure, substring = true), useUnmergedTree = true).fetchSemanticsNodes().map {
+                        mutableListOf<TextLayoutResult>().apply { it.config[SemanticsActions.GetTextLayoutResult].action!!(this) }.single()
+                    }
+                    assertTrue("$at: at least in the line itself", rows.isNotEmpty())
+                    for (row in rows) assertEquals("$at: whole", false, row.isLineEllipsized(row.lineCount - 1))
                 }
-                button("again.ask").assertExists()
-                button("again.askThem").assertExists()
-                assertEquals("$code, $wide, $at", top[0], top[1], 1f)
             }
-        }
-    }
-
-    @Test
-    fun `a number that was not heard clearly is never cut`() {
-        val price = line("them-1", "unsure", fact("amount", "unsure", emptyList()).copy(inShown = listOf(6, 22)))
-        place = Modifier.width(360.dp).fillMaxHeight()
-        show(price.copy(line = price.line.copy(shown = CallLine.Shown("It is 5,000,000 riyals in all."))))
-        for (code in listOf("en", "ur", "ar")) {
-            language = code
-            compose.waitForIdle()
-            val rows = compose.onAllNodes(hasText("5,000,000", substring = true), useUnmergedTree = true).fetchSemanticsNodes().map {
-                mutableListOf<TextLayoutResult>().apply { it.config[SemanticsActions.GetTextLayoutResult].action!!(this) }.single()
-            }
-            assertEquals("$code: in the line and in the note", 2, rows.size)
-            for (row in rows) assertEquals(code, false, row.isLineEllipsized(row.lineCount - 1))
         }
     }
 
