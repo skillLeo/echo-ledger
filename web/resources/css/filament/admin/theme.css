@@ -1706,6 +1706,11 @@ textarea.el-field-input {
     min-width: 0;
 }
 
+/* Nastaliq is taller than the banner's 20 px lines: they ran into each other. */
+html[lang='ur'] .el-banner-body {
+    line-height: var(--el-text-urdu-body-line);
+}
+
 .el-banner-danger {
     background-color: var(--danger-soft);
 }

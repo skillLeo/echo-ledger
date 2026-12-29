@@ -76,6 +76,16 @@ it('names no keys in the search field of a phone, and keeps them on a computer',
     expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 759.98px) { .v2-tb .fi-global-search-field .fi-input-wrp-suffix { display: none; } }');
 });
 
+it('puts the workspace line in reading order in Urdu, and leaves the English one as it was', function (): void {
+    $this->person->currentWorkspace->forceFill(['name' => 'Harbor Studio'])->save();
+    expect(($this->page)('/app/workspace', 'ur'))->toContain("\u{2068}Harbor Studio\u{2069} · ");
+    expect(($this->page)('/app/workspace'))->toContain('Harbor Studio · You are an owner')->not->toContain("\u{2068}Harbor Studio");
+});
+
+it('gives the lines of an Urdu warning their room', function (): void {
+    expect(phoneLookRules('css/filament/admin/theme.css'))->toContain("html[lang='ur'] .el-banner-body { line-height: var(--el-text-urdu-body-line); }");
+});
+
 it('leaves room for what was said above the player of a phone: one row of chips, one row of tools', function (): void {
     expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 640px) { .el-recording-chips > .el-chips, .fi-body .el-player .el-tools { flex-wrap: nowrap; overflow-x: auto;');
 });
@@ -91,4 +101,8 @@ it('keeps the parts of the player inside its card on the narrowest screens', fun
 it('gives the name of the Library view a line of its own where it has no room beside the way back', function (): void {
     expect(phoneLookRules('css/v2/console.css'))
         ->toContain("@media (max-width: 759.98px) { :root[data-lib-title='wraps'] .v2-lib-shell.is-right .v2-lib-crumbs { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 0; } }");
+});
+
+it('begins the hint of an empty question where the page begins to read', function (): void {
+    expect(phoneLookRules('css/v2/console.css'))->toContain('.v2-po-ask-input:placeholder-shown { direction: inherit; text-overflow: ellipsis; }');
 });

@@ -4072,6 +4072,13 @@ html[lang='ur'] .v2-po-at {
     outline: none;
 }
 
+/* While it is empty it reads as the page does: dir="auto" takes an empty field as left to right and cut the start of an
+   Urdu hint. A hint that is too long ends in dots. */
+.v2-po-ask-input:placeholder-shown {
+    direction: inherit;
+    text-overflow: ellipsis;
+}
+
 .v2-po-ask-btn,
 .v2-ps-btn {
     flex: none;
