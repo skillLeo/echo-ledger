@@ -133,7 +133,8 @@ pub enum Hard {
 /// One new red mark.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
-    /// The words of today's line under the mark, `from..to`.
+    /// The words of today's line under the mark, `from..to`. Today's line: ear 1's words with the changed ones put in,
+    /// split at white space; an empty word is none.
     pub on: (usize, usize),
     /// The columns of the line-up that it stands for, `from..behind`. Only for comparing with the table of cases.
     pub columns: (usize, usize),
@@ -151,8 +152,8 @@ pub struct Mark {
 /// The new marks of a line, sorted by their place. They never overlap, and none touches a word of `line.marked`.
 ///
 /// Ears that do not hear the same talk give no new mark in a long line: where an ear has more than about 500 words and
-/// stands further from the others than ears that differ in every second word, the line-up stops early. A shorter line
-/// is always lined up to the end.
+/// stands much further from the others than ears that differ in every third word, the line-up stops early. A shorter
+/// line is always lined up to the end.
 pub fn marks(line: &Line) -> Vec<Mark> {
     run(line, false).marks
 }
@@ -1291,12 +1292,14 @@ struct Within {
     band: Option<usize>,
 }
 
-/// Ears that do not hear the same talk are not lined up to the end (the lead's decision of 29 December, not a number of
-/// the measurement): where the table of ways has more than [`LONG`] cells (500 columns and 500 units, say), the cheapest
-/// way may cost at most [`FAR`] for each column and each unit. Ears that differ in 30 words of 100 cost about 0.13, ears
-/// that hear two different talks 0.4 and more. A line beyond that gets no new mark; a shorter line is always lined up.
+/// Ears that do not hear the same talk are not lined up to the end, so that a line of 4,000 words never takes much
+/// longer than a second (a decision of 29 December 2026, not a number of the measurement): where the table of ways has
+/// more than [`LONG`] cells (500 columns and 500 units, say), the cheapest way may cost at most [`FAR`] for each column
+/// and each unit. Ears that differ in 30 words of 100 cost about 0.13; a line in which no word comes twice and 15 of 100
+/// differ, or with one ear all in Latin letters, 0.2 to 0.29; ears that hear two different talks 0.45 and more. A line
+/// beyond that gets no new mark; a shorter line is always lined up.
 const LONG: usize = 250_000;
-const FAR: f64 = 0.2;
+const FAR: f64 = 0.3;
 
 /// The steps of a way: how many columns and how many units of the new ear each takes.
 const STEPS: [(usize, usize); 8] = [(0, 0), (1, 1), (2, 1), (1, 2), (3, 1), (1, 3), (1, 0), (0, 1)];
@@ -1330,8 +1333,11 @@ struct Vote<'a> {
     /// Every row of consonants that was worked out for a run ([`Glance::latin`], [`Glance::arabic`]), and its number;
     /// and these numbers for each run of up to three units ([`Unit::like`]) that was asked.
     consonants: RefCell<HashMap<String, u64>>,
-    crossed: RefCell<HashMap<[u32; 3], ([u64; 2], u64)>>,
+    crossed: RefCell<HashMap<[u32; 3], Crossed>>,
 }
+
+/// [`Glance::latin`] and [`Glance::arabic`] of a run.
+type Crossed = ([u64; 2], u64);
 
 impl<'a> Vote<'a> {
     fn new(lang: Lang, ears: [&'a [Word<'a>]; 3]) -> Vote<'a> {
@@ -1831,9 +1837,10 @@ impl<'a> Vote<'a> {
     /// the limit (within 0.000000014 for each step, because a cell is reached from at most seven others), and the way that
     /// is taken back from the end only passes cells that are cheaper than the end. A cell is also left out if its cost and
     /// what is still to pay from it at the least ([`Looks::still`]) are over the limit together: every way through it ends
-    /// over the limit, and the cells of the way that is taken back all lead to the end for the cost of the end. The first limit is small, for ears that
-    /// agree nearly everywhere. The next one is the cost of a way near the straight line through the table: the cheapest
-    /// way cannot cost more than any way.
+    /// over the limit, and the cells of the way that is taken back all lead to the end for the cost of the end.
+    ///
+    /// The first limit is small, for ears that agree nearly everywhere. The next one is the cost of a way near the straight
+    /// line through the table: the cheapest way cannot cost more than any way.
     ///
     /// None: a long line, and this ear is too far from the others ([`FAR`]). Then there is no line-up and no new mark.
     fn lay(&self, cols: &[Col], there: &[usize], ear: usize) -> Option<Vec<Col>> {
