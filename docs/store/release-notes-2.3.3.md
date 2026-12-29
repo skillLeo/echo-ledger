@@ -4,21 +4,21 @@ For the GitHub release and the downloads page. Computer only (Mac and Windows). 
 
 ## Please update if you record calls on a Mac with macOS 26
 
-This version repairs a mistake in recording: the other person could be missing. It works for new recordings. What is missing
-in an older recording cannot be brought back.
+This version is made to repair a mistake in recording: the other person could be missing. It works for new recordings. It
+cannot bring back what is missing in an older one.
 
-- **What was wrong:** on macOS 26 the Mac's sound can be interrupted for a very short moment. After that the other person's
-  sound could go missing, wholly or in small pieces, and stay away, while your own voice was still recorded. Versions 2.3.1
-  and 2.3.2 noticed only the longer interruptions.
-- **What is better now:** EchoLedger also notices the very short ones, and it notices when the other person's sound comes only
-  in pieces. It then opens the sound again, by itself, during the recording.
+- **What was wrong:** on macOS 26 the Mac's sound can be interrupted for a very short moment. You do not hear this yourself.
+  After that the other person's sound could go missing in the recording, wholly or in small pieces, and stay away, while your
+  own voice was still recorded. Versions 2.3.1 and 2.3.2 noticed only the longer interruptions.
+- **What is better now:** EchoLedger also looks out for the very short ones, and for sound of the other person that comes only
+  in pieces. When it finds that, it opens the sound again, by itself, during the recording.
 
-Nothing else changed. On Windows, and on Macs with another version of macOS, recording works as before.
+Nothing else changed in the app. On Windows, and on Macs with another version of macOS, recording works as before.
 
 ## What we do not promise
 
-- A few seconds of the other person can still be missing around such a moment. While the sound is opened again, a short moment
-  of your own voice can be missing too.
+- A few seconds of the other person can still be missing around such a moment, in a few cases longer. While the sound is opened
+  again, a moment of your own voice can be missing too, usually a short one.
 - In some cases EchoLedger may not notice that the sound is gone, or notice it late.
 - EchoLedger does not mark the place in the recording.
 
