@@ -57,7 +57,10 @@ impl<'a> Ask<'a> {
     }
 
     /// More help than names, for the engines that have a field for it: Soniox, AssemblyAI's Sync API and gpt-transcribe.
-    /// The others never see it.
+    /// The others never see it. Nobody says it yet. Measured on English meetings (29 December 2026, 134 lines of the
+    /// learning half): gpt-transcribe wrote fewer wrong words with the topic beside the names (4.4 in 100 against 4.6),
+    /// Soniox with the topic (4.3 against 4.5), and AssemblyAI was no better in any way, so it should get none. What a
+    /// wrong topic does was not measured.
     pub fn about(self, topic: &'a str, project: &'a str) -> Self {
         Ask { topic, project, ..self }
     }
