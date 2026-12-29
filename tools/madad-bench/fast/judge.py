@@ -363,6 +363,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         else:
             mine, its, there = values(word, lang), values(partner, lang), values(shown, lang)
             mine, its, there, whole = (set(numbers_in(t, lang)[0]) or v for t, v in ((word, mine), (partner, its), (shown, there), (" ".join(said_at(x) for x in part if x.said), mine)))
+            mine, its, there, whole = ({x for x in v if isinstance(x, (int, float))} for v in (mine, its, there, whole))          # the value of 18th is a text
             its = its or {EIGHTY[letters(partner)]} if letters(partner) in EIGHTY else its
             swapped = len(mine) == len(its) == 1 and any(h * m == w * p for h in there for w in whole or mine for m in mine for p in its)          # "fifteen thousand dollars" and "$50,000"
             how = "swapped" if swapped or letters(partner) in in_words(shown) | {letters(shown)} else "other"

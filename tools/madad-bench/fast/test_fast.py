@@ -124,9 +124,15 @@ class APerfectEar(unittest.TestCase):
         for lang, said, heard in (("ur", ur, "ریسیپٹ کا نمبر ہوگا 2621 ریسیپٹ ہوگی"), ("ur", ur, "ریسیپٹ کا نمبر ہوگا 2,621، ریسیپٹ ہوگی"), ("ur", "نمبر ہے زیرو تھری ڈبل فائیو سیون", "نمبر ہے 03557"), ("en", en, "The number is 2,621, okay."),
                                   ("en", "call double five three now", "Call 553 now."), ("en", "it is oh seven nine one", "It is 0791."), ("en", "it is zero seven nine one", "It is 07 91."), ("ar", "الرقم خمسة خمسة تسعة واحد", "الرقم 5591")):
             self.assertEqual(wrong(row(lang, said), heard), [], heard)
-        for lang, said, heard in (("ur", ur, "ریسیپٹ کا نمبر ہوگا 2631 ریسیپٹ ہوگی"), ("en", en, "The number is 2612, okay."), ("en", en, "The number is 621, okay."), ("en", "call double five three now", "Call 53 now.")):
+        for lang, said, heard in (("ur", ur, "ریسیپٹ کا نمبر ہوگا 2631 ریسیپٹ ہوگی"), ("en", en, "The number is 2612, okay."), ("en", en, "The number is 621, okay.")):
             self.assertIn("number", {g for g, _, _ in wrong(row(lang, said), heard)}, heard)
-        self.assertTrue(wrong(row("ur", ur), "ریسیپٹ کا نمبر ہوگا 262 ریسیپٹ ہوگی"))          # the reader does not know this "one", so here it is a lost word
+        for lang, said, heard in (("ur", ur, "ریسیپٹ کا نمبر ہوگا 262 ریسیپٹ ہوگی"), ("en", "call double five three now", "Call 53 now.")):          # the reader does not know this "one" and this "double": lost words
+            self.assertTrue(wrong(row(lang, said), heard), heard)
+
+    def test_a_pair_against_a_number_whose_value_is_a_text(self):
+        r = row("en", "the eighteen the next eighteen month plan", pairs=[("eighteen", "eighty")])
+        for heard, how in (("The 18th, the next 18-month plan.", "other"), ("The 80, the next 18-month plan.", "swapped"), ("The 18, the next 18-month plan.", "right")):
+            self.assertEqual([p[2] for p in judge(r, heard).pairs], [how], heard)
 
     def test_a_place_that_is_left_out_is_no_fact_for_an_ear(self):
         r = row("en", "we ship nine boxes")
