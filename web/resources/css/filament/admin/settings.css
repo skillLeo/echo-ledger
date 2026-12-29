@@ -1691,6 +1691,28 @@ html[lang='ur'] .el-feedback-text {
     }
 }
 
+/* Without room for the panel beside the page, Settings' home shows its list itself, not a button that opens nothing there. The
+   reset hides [hidden] with !important in the base layer, which only a closer rule of the same layer can undo. */
+@layer base {
+    @media not all and (min-width: 1024px) {
+        .el-settings.is-framed:not([data-mode='page']) .el-settings-nav[hidden] {
+            display: block !important;
+        }
+    }
+}
+
+/* The person's card comes first, then the list. While somebody searches there, the field stays and the groups make room for what
+   was found. */
+@media not all and (min-width: 1024px) {
+    .el-settings.is-framed[data-mode='overview'] .el-settings-main {
+        order: -1;
+    }
+
+    .el-settings.is-framed[data-mode='search'] .el-settings-nav > :not(.el-set-search) {
+        display: none;
+    }
+}
+
 /* A section's title is text only: 13 px semibold in the secondary colour, 24 px above it (the section's margin); no
    icon, chevron or hover, never a link. Urdu keeps its caption size and Nastaliq's taller line. */
 .el-settings.is-framed .el-set-head {
