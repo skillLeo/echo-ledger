@@ -573,10 +573,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun signInCreateAccount(name: String) = viewModelScope.launch {
         val state = _signInState.value
         val token = state.signUpToken ?: return@launch
+        val urdu = com.echoledger.mobile.notify.NoticeWords.isUrdu(
+            com.echoledger.mobile.notify.AppWords.resources(getApplication())
+        )
         val response = signInStep {
             it.authSignUp(token, name.trim(), deviceName(""), BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, installId())
         } ?: return@launch
         finishSignIn(signInUrl(), emptyList(), response, state.email)
+        // The server starts every account in English: a person who made theirs in Urdu goes on in Urdu.
+        if (urdu) setAccountLanguage("ur")
         _signInState.value = com.echoledger.mobile.core.SignInFlow.State()
         _message.value = "Welcome to EchoLedger"
     }
