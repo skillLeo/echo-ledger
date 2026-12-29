@@ -303,6 +303,45 @@ it('knows a price on the page also when it is best to sign', function (): void {
     expect(phoneNow($price)->json('has_price'))->toBeTrue();
 });
 
+it('says "big amount" only of a price that is sure, and never of one that is in doubt, replaced or waits for its second reading', function (array $with, string $why): void {
+    $w = draftCall([DRAFT_CALL[0], DRAFT_CALL[1]], ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    $w['user']->forceFill(['timezone' => 'Asia/Riyadh'])->save();
+    draftWanted($w);
+    draftRun();
+    ClientPageDraft::query()->withoutGlobalScopes()->delete();
+    $price = ClientFact::query()->withoutGlobalScopes()->where(['capture_session_id' => $w['session']->id, 'kind' => 'price'])->sole();
+    $price->update(['value' => [...$price->value, 'value' => 600000, 'unit' => 'SAR'], ...$with]);
+    app()->forgetScopedInstances();
+    $now = phoneNow($w)->assertOk();
+
+    expect($now->json('state'))->toBe('none')->and($now->json('because'))->toBe(CheckWords::say('en', $why))
+        ->and($now->json('has_price'))->toBeTrue('it is a price, only not a sure one');
+})->with([
+    'sure' => [[], 'why_big'],
+    'in doubt' => [['proof_state' => 'changed'], 'why_price'],
+    'replaced' => [['replaced_at' => '2027-01-05 09:00:00'], 'why_price'],
+    'an open second' => [['second' => [60000]], 'why_price'],
+]);
+
+it('says "big amount" of neither of two prices for one thing while nobody chose, whichever came first', function (int $first, int $second): void {
+    $w = draftCall([DRAFT_CALL[0], DRAFT_CALL[1]], ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    $w['user']->forceFill(['timezone' => 'Asia/Riyadh'])->save();
+    draftWanted($w);
+    draftRun();
+    ClientPageDraft::query()->withoutGlobalScopes()->delete();
+    $prices = static fn () => ClientFact::query()->withoutGlobalScopes()->where(['capture_session_id' => $w['session']->id, 'kind' => 'price']);
+    $price = $prices()->sole();
+    $price->update(['value' => [...$price->value, 'value' => $first, 'unit' => 'SAR']]);
+    // The second one comes through the door that the readers use: only that one is marked as in doubt.
+    $door = ProjectFacts::of($price->client_id, (int) $price->workspace_id, (int) $w['user']->id);
+    $door->addRead([...$price->only(['topic_id', 'kind', 'said_by', 'speaker', 'source_type', 'capture_session_id', 'transcript_id', 'start_ms', 'end_ms', 'language', 'happened_at', 'made_by']),
+        'status' => 'offered', 'segment_index' => $price->segment_index + 1, 'quote' => 'Another price for it.', 'value' => [...$price->value, 'value' => $second, 'unit' => 'SAR']]);
+    app()->forgetScopedInstances();
+
+    expect($prices()->orderBy('segment_index')->pluck('proof_state')->all())->toBe(['ok', 'changed'])
+        ->and(phoneNow($w)->assertOk()->json('because'))->toBe(CheckWords::say('en', 'why_price'))->and(phoneNow($w)->json('has_price'))->toBeTrue();
+})->with(['the big one first' => [600000, 60000], 'the big one second' => [60000, 600000]]);
+
 it('does not ask when no page is left this month, for the button would lead nowhere', function (): void {
     $w = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
     draftWanted($w);

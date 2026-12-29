@@ -283,13 +283,12 @@ describe("the workflows run the smoke test", () => {
     const names = smoke.split("\n      - ").map((step) => step.split("\n")[0]);
     const order = ["name: Install it as a person would", "name: Run the smoke test", "name: Uninstall it, and the app is gone"].map((n) => names.indexOf(n));
     expect(order.every((at, i) => at > -1 && (i === 0 || at > order[i - 1])), names.join(" | ")).toBe(true);
-    // Only the Arm runner's Share Check may fail without failing the run (its image's own window covers the test
-    // window): the step, never the job, so the smoke test and its second run fail the run on Arm too, and the Server
-    // 2022 and 2025 smoke tests and Share Checks must pass.
+    // The Share Check must measure on every runner, Arm too: no step of this file may fail without failing the run. Its
+    // script frees the place that another window covers and tries again, and is red when nothing was measured.
     const steps = windows.slice(windows.indexOf("\n  smoke:")).split("\n      - ");
     const shareCheck = steps.find((step) => step.startsWith("name: Share Check"));
-    expect(shareCheck).toContain("continue-on-error: ${{ matrix.allow_failure }}");
-    expect(windows.match(/continue-on-error/g)).toHaveLength(1);
+    expect(shareCheck).toContain("run: ./desktop/scripts/share-check-windows.ps1 -Exe $env:INSTALLED_EXE");
+    expect(windows).not.toMatch(/continue-on-error|allow_failure/);
     // Twice as it is, and in between, on the call window's own branches, twice more with that window: what it bears, and, in the
     // app that has a made-up call, how long a word needs (its Mac steps the same).
     const smokes = steps.filter((step) => step.includes("smoke-windows.ps1"));
@@ -307,11 +306,22 @@ describe("the workflows run the smoke test", () => {
       expect(step).toMatch(/lines in 1,? 3000/);
     }
     expect(smokes.filter((step) => step.includes("--call-window"))).toHaveLength(2);
-    for (const ref of ["refs/heads/fix-native/some-fix", "refs/heads/v1.1"]) {
-      for (const leg of macMatrix(windows, "smoke", { event_name: "push", ref })) {
-        expect(leg.allow_failure, `${ref}: ${leg.label}`).toBe(leg.runner === "windows-11-arm");
-      }
-    }
+  });
+
+  it("the Share Check is green only when something was measured, and a window seen in a capture is never tried again", () => {
+    const script = readFileSync(resolve(__dirname, "../scripts/share-check-windows.ps1"), "utf8");
+    const cases = script.slice(script.indexOf("switch ($code) {"));
+    const of = (code: string) => cases.slice(cases.indexOf(`\n    ${code} {`)).split(/\n    (?:\d+|default) \{/)[1];
+    expect(of("0")).toContain("'Share Check passed: no magenta pixel, the green control present.'");
+    expect(of("4")).toMatch(/^\s*throw 'Share Check failed: the protected test window was in a screen capture\.'/);
+    // No capture session and a covered window both measured nothing: tried again, then red. Nowhere a "skipped" that is green.
+    for (const code of ["5", "6"]) expect(of(code), code).toContain("$nothing = ");
+    expect(script).toMatch(/\nthrow "Share Check failed: nothing was measured in \$Tries tries\. \$nothing"\s*$/);
+    expect(script).not.toMatch(/Share Check skipped|'SKIPPED:/);
+    // It only takes other windows away on a machine of GitHub, never on a person's PC.
+    const free = script.slice(script.indexOf("function Free-Place"), script.indexOf("\n}\n", script.indexOf("function Free-Place")));
+    expect(free.indexOf("if ($env:GITHUB_ACTIONS -ne 'true') { return }")).toBeGreaterThan(-1);
+    expect(free.indexOf("if ($env:GITHUB_ACTIONS -ne 'true') { return }")).toBeLessThan(free.indexOf("Stop-Process"));
   });
 
   it("a branch push builds Windows x64 only; main, v1.1, v* tags and runs by hand build native Arm64 too, tested on Arm", () => {

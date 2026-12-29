@@ -464,12 +464,12 @@ jobs:
       fail-fast: false
       matrix:
         # The x64 app on every Windows runner; the native Arm64 app on the Arm runner where the build made it (main,
-        # v1.1 and runs by hand, never a tag, as above). Only the Arm runner's Share Check may fail (allow_failure, below).
+        # v1.1 and runs by hand, never a tag, as above).
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
-          '{"runner":"windows-2022","label":"Server 2022 (build 20348)","artifact":"EchoLedger-windows-x64","allow_failure":false},{"runner":"windows-2025","label":"Server 2025","artifact":"EchoLedger-windows-x64","allow_failure":false},{"runner":"windows-11-arm","label":"Windows 11 Arm (x64 app under emulation)","artifact":"EchoLedger-windows-x64","allow_failure":true}',
+          '{"runner":"windows-2022","label":"Server 2022 (build 20348)","artifact":"EchoLedger-windows-x64"},{"runner":"windows-2025","label":"Server 2025","artifact":"EchoLedger-windows-x64"},{"runner":"windows-11-arm","label":"Windows 11 Arm (x64 app under emulation)","artifact":"EchoLedger-windows-x64"}',
           (!startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1'))
-          && ',{"runner":"windows-11-arm","label":"Windows 11 Arm (native Arm64 app)","artifact":"EchoLedger-windows-arm64","allow_failure":true}' || '')) }}
+          && ',{"runner":"windows-11-arm","label":"Windows 11 Arm (native Arm64 app)","artifact":"EchoLedger-windows-arm64"}' || '')) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -549,13 +549,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # Only this check may fail on the Windows 11 Arm runner without failing the run: on that image another process's
-      # window (Windows.UI.Core.CoreWindow, the runner image's own; see the check's diagnostic output) covers the test
-      # window, so the check there measures that window, not EchoLedger's. Server 2022 and 2025 must pass it, and the
-      # smoke test and its second run must pass on every runner, Arm included.
+      # Red on every runner, Arm too, when the protected window is seen or when nothing was measured. Windows 11 on Arm's
+      # image shows a full-screen window of its own (Windows.UI.Core.CoreWindow) over the test window: the script frees
+      # the place and tries again.
       - name: Share Check (a protected magenta window and a green control, captured with WGC and DXGI)
         shell: pwsh
-        continue-on-error: ${{ matrix.allow_failure }}
         run: ./desktop/scripts/share-check-windows.ps1 -Exe $env:INSTALLED_EXE
 
       - name: Run it again as a person would on their own PC, without the runner's folder
