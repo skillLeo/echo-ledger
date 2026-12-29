@@ -12,12 +12,17 @@ use serde_json::Value as J;
 const CASES: &str = include_str!("word_marks_cases.jsonl");
 const EARS: [(&str, Ear); 3] = [("s", Ear::One), ("a", Ear::Two), ("o", Ear::Three)];
 
+/// One word as an ear gives it: its text, its start, its end and its sureness.
+pub type Said = (String, Option<i64>, Option<i64>, Option<f64>);
+/// What an ear gives.
+pub type Heard = Vec<Said>;
+
 /// One line of a table: what goes in, owned.
 #[derive(Clone, Debug, Default)]
 pub struct Case {
     pub id: String,
     pub lang: String,
-    pub ears: [Option<Vec<(String, Option<i64>, Option<i64>, Option<f64>)>>; 3],
+    pub ears: [Option<Heard>; 3],
     pub changed: Vec<(usize, usize, String)>,
     pub marked: Vec<(usize, usize)>,
 }
@@ -81,10 +86,6 @@ fn hard(of: &[Hard]) -> Vec<String> {
 fn reading(r: &Reading, line: &Line) -> J {
     let words: Vec<&str> = r.words(line).iter().map(|w| w.text).collect();
     serde_json::json!([ears(&r.ears), words.join(" ")])
-}
-
-fn strings(v: &J) -> Vec<String> {
-    v.as_array().into_iter().flatten().map(|x| x.as_str().unwrap().to_string()).collect()
 }
 
 /// What differs between this crate's answer and the table, for one case: the first step that is wrong stands first.
@@ -230,4 +231,502 @@ fn every_invented_case_gives_the_answer_of_the_reference() {
     let (bad, [cases, places, marks]) = differences(CASES);
     assert_eq!([cases, places, marks], [221, 197, 134], "the table itself has changed");
     assert!(bad.is_empty(), "{} differences in {cases} cases, the first ones:\n{}", bad.len(), bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// A small generator of numbers, the same on every run.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as usize) % n
+    }
+
+    /// A place below `n`: the first places often, the last ones seldom, as with the words of a language.
+    fn often(&mut self, n: usize) -> usize {
+        ((n as f64 + 1.0).powf(self.below(1_000_000) as f64 / 1e6) as usize).clamp(1, n) - 1
+    }
+}
+
+/// Invented talk, as words.
+const TALK: [&str; 3] = [
+    "we sold seven boxes to the blue shop in town on Monday and they paid 450 dollars for the lorry at the gate before nine but she can't \
+     come after the third of May so the invoice is not ready and only fifteen of the forty crates were counted by the man who signed it",
+    "ہم نے سات ڈبے شہر کی نیلی دکان کو پیر کے دن بیچے اور انہوں نے گاڑی کے چار سو پچاس روپے دیے مگر وہ مئی کی تین تاریخ کے بعد نہیں آ سکتی \
+     اس لیے بل تیار نہیں ہے اور صرف پندرہ ڈبے گنے گئے",
+    "بعنا سبعة صناديق للمحل الأزرق في المدينة يوم الاثنين ودفعوا أربعمائة وخمسين ريال للشاحنة عند البوابة قبل التاسعة لكنها لا تقدر تجي بعد \
+     ثلاثة مايو فالفاتورة مو جاهزة وبس خمسة عشر صندوق انعدت",
+];
+
+/// Letters to build invented words from: what begins a part of a word, and what ends it.
+const PARTS: [(&str, &str); 3] = [("bdfgklmnprstvz", "aeiou"), ("بتدرسکلمنہ", "اوی"), ("بتدرسكلمنه", "اوي")];
+
+/// The words of invented talk in one language: those of [`TALK`], and between them 420 invented words of one to three
+/// parts. A person who talks for some minutes uses a few hundred different words, and a few of them very often: so the
+/// first words of this list are taken often and the last ones seldom ([`Dice::often`]).
+fn talk(lang: &str) -> Vec<String> {
+    let at = ["en", "ur", "ar"].iter().position(|l| *l == lang).unwrap();
+    let (begin, end): (Vec<char>, Vec<char>) = (PARTS[at].0.chars().collect(), PARTS[at].1.chars().collect());
+    let (mut dice, mut all) = (Dice(77 + at as u64), Vec::new());
+    let mut said = TALK[at].split_whitespace();
+    for n in 0..420 {
+        let mut word = String::new();
+        for _ in 0..1 + n % 3 {
+            word.extend([begin[dice.below(begin.len())], end[dice.below(end.len())]]);
+        }
+        if n % 4 == 0 {
+            word.push(begin[dice.below(begin.len())]);
+        }
+        all.push(word);
+        all.extend(said.next().map(str::to_string));
+    }
+    all.dedup();
+    all
+}
+
+/// A long invented line as three ears hear it: `words` words of [`talk`] with times; ears 2 and 3 each change, drop or
+/// add `unlike` words in a hundred, and ear 3 has no times.
+fn long_line(lang: &str, words: usize, unlike: usize, seed: u64) -> Case {
+    let talk = talk(lang);
+    let mut dice = Dice(seed);
+    let first: Vec<&str> = (0..words).map(|_| talk[dice.often(talk.len())].as_str()).collect();
+    let mut ear = |n: usize| {
+        let mut out = Vec::new();
+        for (i, word) in first.iter().enumerate() {
+            let (start, any) = (i as i64 * 320, talk[dice.often(talk.len())].as_str());
+            let timed = |w: &str, at: i64| (w.to_string(), (n < 2).then_some(at), (n < 2).then_some(at + 240), (n < 2).then_some(0.5 + dice_free(i + n) * 0.49));
+            match dice.below(300) {
+                x if n > 0 && x < unlike => out.push(timed(any, start)),
+                x if n > 0 && x < 2 * unlike => {}
+                x if n > 0 && x < 3 * unlike => out.extend([timed(word, start), timed(any, start + 120)]),
+                _ => out.push(timed(word, start)),
+            }
+        }
+        Some(out)
+    };
+    Case { id: format!("{lang}-{words}"), lang: lang.to_string(), ears: [ear(0), ear(1), ear(2)], ..Case::default() }
+}
+
+/// Urdu letters as an ear writes them in Hindi letters: near enough for invented words.
+const IN_HINDI: [(char, &str); 40] = [
+    ('ب', "ब"), ('پ', "प"), ('ت', "त"), ('ٹ', "ट"), ('ث', "स"), ('ج', "ज"), ('چ', "च"), ('ح', "ह"), ('خ', "ख"), ('د', "द"),
+    ('ڈ', "ड"), ('ذ', "ज"), ('ر', "र"), ('ڑ', "ड"), ('ز', "ज"), ('س', "स"), ('ش', "श"), ('ص', "स"), ('ض', "ज"), ('ط', "त"),
+    ('ظ', "ज"), ('ع', "अ"), ('غ', "ग"), ('ف', "फ"), ('ق', "क"), ('ک', "क"), ('گ', "ग"), ('ل', "ल"), ('م', "म"), ('ن', "न"),
+    ('ں', "ं"), ('و', "ो"), ('ہ', "ह"), ('ھ', "ह"), ('ی', "ी"), ('ے', "े"), ('ا', "ा"), ('آ', "आ"), ('ئ', "ई"), ('ؤ', "ओ"),
+];
+
+/// The same line with ear 3 in Hindi letters, as it happens in Urdu talk.
+fn ear_3_in_hindi(mut case: Case) -> Case {
+    for word in case.ears[2].iter_mut().flatten() {
+        word.0 = word.0.chars().map(|c| IN_HINDI.iter().find(|(urdu, _)| *urdu == c).map_or(String::new(), |(_, hindi)| hindi.to_string())).collect();
+    }
+    case
+}
+
+/// A sureness that depends only on the place of the word.
+fn dice_free(i: usize) -> f64 {
+    ((i * 37) % 100) as f64 / 100.0
+}
+
+/// How long the marks of a line take: the best of `runs`, in milliseconds.
+fn best_ms(case: &Case, runs: usize) -> (f64, usize) {
+    let mut best = (f64::INFINITY, 0);
+    for _ in 0..runs {
+        let started = std::time::Instant::now();
+        let found = case.line(marks).len();
+        best = (best.0.min(started.elapsed().as_secs_f64() * 1000.0), found);
+    }
+    best
+}
+
+/// Ignored by default; run in a release build:
+///     cargo test --release --test word_marks -- --ignored --nocapture
+///
+/// Three ears of real talk differ in about 15 places in 100 words (the cases of the measurement). A line here has none
+/// with "0 of 100" and 18 with "10 of 100": these must keep the budget of 50 ms. With "20 of 100" and "30 of 100" the ears
+/// differ two and three times as often as in real talk: such a line may take longer, but never 100 ms.
+#[test]
+#[ignore = "a budget in a release build"]
+fn a_line_of_1000_words_in_three_ears_takes_less_than_50_ms() {
+    let mut slow: Vec<String> = Vec::new();
+    type Kind = (&'static str, &'static str, fn(Case) -> Case);
+    let kinds: [Kind; 4] = [("en", "en", |c| c), ("ur", "ur", |c| c), ("ar", "ar", |c| c), ("ur with ear 3 in Hindi letters", "ur", ear_3_in_hindi)];
+    for (name, lang, made) in kinds {
+        for unlike in [0, 10, 20, 30] {
+            let case = made(long_line(lang, 1000, unlike, 11));
+            let (ms, found) = best_ms(&case, 5);
+            let places = case.line(steps).places.len();
+            let different: std::collections::HashSet<&str> = case.ears.iter().flatten().flatten().map(|w| w.0.as_str()).collect();
+            println!("{name}, 1,000 words ({} different ones), {unlike} of 100 words differ in ears 2 and 3: {ms:.1} ms, {places} places, {found} marks", different.len());
+            assert_eq!(checked(&case).len(), found, "{name}, {unlike} of 100");
+            let budget = if unlike <= 10 { 50.0 } else { 100.0 };
+            slow.extend((ms >= budget).then(|| format!("{name}, {unlike} of 100: {ms:.1} ms, the budget is {budget} ms")));
+        }
+    }
+    // The longest line: 4,000 words, and ears that have nothing in common at all, which is the most work there is.
+    for (name, case, budget) in [
+        ("en, 4,000 words, 10 of 100 words differ", long_line("en", 4000, 10, 5), 1_000.0),
+        ("en, 1,000 words, each ear hears another talk", apart(long_line("en", 1000, 0, 5)), 1_000.0),
+        ("en, 4,000 words, each ear hears another talk", apart(long_line("en", 4000, 0, 5)), 20_000.0),
+    ] {
+        let (ms, found) = best_ms(&case, 1);
+        println!("{name}: {ms:.0} ms, {found} marks");
+        slow.extend((ms >= budget).then(|| format!("{name}: {ms:.0} ms, the budget is {budget} ms")));
+    }
+    assert!(slow.is_empty(), "too slow: {slow:?}");
+}
+
+/// The same line, but ear 2 hears it from the end and ear 3 from the middle: no two ears have a stretch in common.
+fn apart(mut case: Case) -> Case {
+    let turned = |ear: &mut Option<Heard>, by: usize| {
+        let Some(words) = ear else { return };
+        let (n, texts): (usize, Vec<String>) = (words.len(), words.iter().map(|w| w.0.clone()).collect());
+        words.iter_mut().enumerate().for_each(|(i, word)| word.0 = texts[(n - 1 - i + by) % n].clone());
+    };
+    turned(&mut case.ears[1], 0);
+    turned(&mut case.ears[2], 1777);
+    case
+}
+
+/// The longest line of the tests: 4,000 words in three ears. It ends, also in a build that is not made for speed.
+#[test]
+fn a_line_of_4000_words_ends() {
+    let case = long_line("en", 4000, 5, 3);
+    let started = std::time::Instant::now();
+    let found = checked(&case);
+    assert!(!found.is_empty(), "ears that differ in 5 of 100 words give marks");
+    assert!(started.elapsed().as_secs() < 120, "4,000 words took {:?}", started.elapsed());
+}
+
+const TRAPS: &str = include_str!("word_marks_traps.jsonl");
+
+/// My own invented lines, with the answers of the Python reference: at least 40, in English, Urdu, Arabic and mixed, and
+/// at least half of them traps (numbers in digits and in words, "not" inside a word, the same word in another writing,
+/// words of the neighbour line at both ends, an ear in Hindi letters, an ear that repeats itself).
+#[test]
+fn the_invented_trap_lines_give_the_answer_of_the_reference() {
+    let lines: Vec<J> = TRAPS.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
+    let count = |of: &dyn Fn(&J) -> bool| lines.iter().filter(|c| of(c)).count();
+    let plain = |lang: &'static str| move |c: &J| c["lang"] == lang && c["mixed"] == false;
+    assert_eq!([count(&plain("en")), count(&plain("ur")), count(&plain("ar")), count(&|c| c["mixed"] == true)], [22, 20, 17, 15]);
+    assert!(lines.len() >= 40 && 2 * count(&|c| c["trap"] == true) >= lines.len(), "{} lines, {} traps", lines.len(), count(&|c| c["trap"] == true));
+    let (bad, [cases, places, marks]) = differences(TRAPS);
+    assert_eq!([cases, places, marks], [74, 55, 17], "the table itself has changed");
+    assert!(bad.is_empty(), "{} differences in {cases} cases, the first ones:\n{}", bad.len(), bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// Every invented line of the two tables, as it goes in.
+fn all_cases() -> Vec<Case> {
+    [CASES, TRAPS].iter().flat_map(|table| table.lines()).filter(|l| !l.trim().is_empty()).map(|l| Case::read(&serde_json::from_str(l).unwrap())).collect()
+}
+
+/// What holds for the marks of every line, whatever went in. An error says what does not hold.
+fn sound(case: &Case, found: &[Mark]) -> Result<(), String> {
+    let gave = |e: Ear| case.ears[e as usize].as_ref().map_or(0, Vec::len);
+    // Today's line is ear 1's words with the changed ones put in: it is never longer than both together.
+    let most = gave(Ear::One) + case.changed.iter().map(|c| c.2.split_whitespace().count()).sum::<usize>();
+    let mut behind = 0;
+    for mark in found {
+        let (from, to) = mark.on;
+        if from >= to || to > most || from < behind {
+            return Err(format!("a mark on {from}..{to}: the line has at most {most} words, the mark before ends at {behind}"));
+        }
+        behind = to;
+        if case.marked.iter().any(|(a, b)| a < b && *a < to && from < *b) {
+            return Err(format!("the mark on {from}..{to} touches a word that wears a mark today"));
+        }
+        if mark.readings.first().and_then(|r| r.ears.first()) != Some(&Ear::One) {
+            return Err(format!("the first reading of the mark on {from}..{to} is not ear 1's"));
+        }
+        for r in &mark.readings {
+            let Some(first) = r.ears.first() else { return Err(format!("a reading of the mark on {from}..{to} has no ear")) };
+            if r.from > r.to || r.to > gave(*first) || r.ears.iter().any(|e| gave(*e) == 0) {
+                return Err(format!("a reading of the mark on {from}..{to} is {}..{} of {:?}, which gave {} words", r.from, r.to, r.ears, gave(*first)));
+            }
+        }
+        if mark.hidden.iter().any(|e| gave(*e) == 0 || *e == Ear::One || mark.readings.iter().any(|r| r.ears.contains(e))) {
+            return Err(format!("the mark on {from}..{to} hides {:?}", mark.hidden));
+        }
+        if mark.chance.is_some_and(|chance| !(0.0..=1.0).contains(&chance)) || !mark.hard.windows(2).all(|pair| pair[0] < pair[1]) {
+            return Err(format!("the mark on {from}..{to} has the chance {:?} and is hard for {:?}", mark.chance, mark.hard));
+        }
+    }
+    Ok(())
+}
+
+/// The marks of a line. On the way: nothing panics, [`sound`] holds, and what a tap shows is a piece of the very words
+/// that the ear gave, never a new word.
+fn checked(case: &Case) -> Vec<Mark> {
+    let found = case.line(|line| {
+        let found = marks(line);
+        for reading in found.iter().flat_map(|mark| &mark.readings) {
+            let (own, words) = (line.ear(*reading.ears.first().expect("an ear behind every reading")), reading.words(line));
+            assert_eq!(words.len(), reading.to - reading.from, "{}: a reading reaches beyond its ear", case.id);
+            assert!(words.is_empty() || own.as_ptr_range().contains(&words.as_ptr()), "{}: a reading is not a piece of the ear's own words", case.id);
+        }
+        found
+    });
+    if let Err(wrong) = sound(case, &found) {
+        panic!("{}: {wrong}", case.id);
+    }
+    found
+}
+
+fn bare(text: &str) -> Said {
+    (text.to_string(), None, None, None)
+}
+
+/// An ear that gives nothing to vote with, in every way that happens: no answer, an empty one, only a sound of thinking,
+/// and an answer in the wrong letters.
+fn silent(lang: &str) -> Vec<Option<Heard>> {
+    let (thinking, wrong_letters) = match lang {
+        // In Urdu talk an answer in Hindi letters is not left out, and Latin letters are not wrong there.
+        "ur" => ("ہمم", None),
+        "ar" => ("اممم", Some("this is quite another line")),
+        _ => ("um", Some("यह एक और पंक्ति है")),
+    };
+    let mut all = vec![None, Some(Vec::new()), Some(vec![bare(thinking)]), Some(vec![bare("um"), bare("uh")])];
+    all.extend(wrong_letters.map(|words| Some(words.split(' ').map(bare).collect())));
+    all
+}
+
+/// (a) An ear is missing, empty, only "um", in the wrong letters, or cut short anywhere: never a panic, never a mark
+/// outside the line or on a word of today's mark; a silent ear counts the same in each of its forms; with ear 1 alone, or
+/// without ear 1, there is no mark at all.
+#[test]
+fn an_ear_that_is_missing_empty_or_cut_short_does_no_harm() {
+    let (mut lines, mut with_marks) = (0, 0);
+    for case in all_cases() {
+        let with = |ear: usize, heard: &Option<Heard>| {
+            let mut other = case.clone();
+            other.ears[ear] = heard.clone();
+            other
+        };
+        for ear in [1, 2] {
+            let found: Vec<Vec<Mark>> = silent(&case.lang).iter().map(|heard| checked(&with(ear, heard))).collect();
+            assert!(found.iter().all(|marks| *marks == found[0]), "{}: a silent ear {} does not count the same in all its forms", case.id, ear + 1);
+            with_marks += usize::from(!found[0].is_empty());
+            lines += 1;
+        }
+        for heard in silent(&case.lang) {
+            let mut alone = with(1, &heard);
+            alone.ears[2] = heard.clone();
+            assert_eq!(checked(&alone), [], "{}: a mark with ear 1 alone", case.id);
+            assert_eq!(checked(&with(0, &heard)), [], "{}: a mark without ear 1", case.id);
+        }
+        // Ear 1 in Hindi letters: no vote, in every language.
+        assert_eq!(checked(&with(0, &Some("यह एक और पंक्ति है".split(' ').map(bare).collect()))), [], "{}: a mark with ear 1 in Hindi letters", case.id);
+        // Cut short: an ear stops after its first word, in its middle, or begins late.
+        for ear in [0, 1, 2] {
+            let Some(words) = &case.ears[ear] else { continue };
+            for (from, to) in [(0, 1), (0, words.len() / 2), (words.len() / 2, words.len()), (words.len().saturating_sub(1), words.len())] {
+                checked(&with(ear, &Some(words[from.min(to)..to.min(words.len())].to_vec())));
+            }
+        }
+    }
+    // The test bites: with one ear silent the two others still vote, and in many lines they give marks.
+    assert!(lines > 500 && with_marks > 50, "{lines} lines with one silent ear, {with_marks} of them with marks");
+}
+
+/// (a) Never a mark on a line because one ear is silent: when the two ears that are left wrote the same words, there is
+/// no mark at all.
+#[test]
+fn a_silent_ear_never_brings_a_mark_when_the_other_two_agree() {
+    for case in all_cases() {
+        let Some(first) = case.ears[0].clone().filter(|words| !words.is_empty()) else { continue };
+        for heard in silent(&case.lang) {
+            for (same, quiet) in [(1, 2), (2, 1)] {
+                let mut other = Case { changed: Vec::new(), marked: Vec::new(), ..case.clone() };
+                other.ears[same] = Some(first.clone());
+                other.ears[quiet] = heard.clone();
+                assert_eq!(checked(&other), [], "{}: ears 1 and {} wrote the same, ear {} is silent", case.id, same + 1, quiet + 1);
+            }
+        }
+    }
+}
+
+/// (b) Ear 3 comes late: the function keeps nothing between two calls. The same line gives the same marks and the same
+/// steps again, also after other lines went through.
+#[test]
+fn the_same_line_gives_the_same_marks_again() {
+    let cases = all_cases();
+    let first: Vec<(Vec<Mark>, Steps)> = cases.iter().map(|case| (checked(case), case.line(steps))).collect();
+    for (case, before) in cases.iter().zip(&first).rev() {
+        assert_eq!((checked(case), case.line(steps)), *before, "{}", case.id);
+        let two_ears = Case { ears: [case.ears[0].clone(), case.ears[1].clone(), None], ..case.clone() };
+        assert_eq!(checked(&two_ears), checked(&two_ears), "{}: ears 1 and 2 alone", case.id);
+        assert_eq!(steps_marks(case), before.0, "{}: the steps give other marks than the marks alone", case.id);
+    }
+}
+
+fn steps_marks(case: &Case) -> Vec<Mark> {
+    case.line(steps).marks
+}
+
+/// (c) `changed` and `marked` in the wrong order, twice, one inside the other, empty, or reaching far beyond the line:
+/// no panic, and the marks stay inside the line and off today's marks.
+#[test]
+fn changed_and_marked_in_any_order_and_beyond_the_line_do_no_harm() {
+    let mut dice = Dice(5);
+    for case in all_cases() {
+        let n = case.ears[0].as_ref().map_or(0, Vec::len);
+        let place = |dice: &mut Dice| match dice.below(6) {
+            0 => usize::MAX,
+            1 => n + 1 + dice.below(3),
+            2 => 0,
+            _ => dice.below(n + 1),
+        };
+        for round in 0..12 {
+            let mut wild = case.clone();
+            for _ in 0..dice.below(4) {
+                let words = ["", " ", "40", "not at all", "  two   words ", "नहीं", "\u{200c}", "x\u{0301}"][dice.below(8)];
+                wild.changed.push((place(&mut dice), place(&mut dice), words.to_string()));
+            }
+            for _ in 0..dice.below(4) {
+                wild.marked.push((place(&mut dice), place(&mut dice)));
+            }
+            if round % 2 == 0 {
+                wild.changed.reverse();
+                wild.marked.reverse();
+            }
+            let found = checked(&wild);
+            // The order of `marked` and of `changed` is not the caller's duty.
+            wild.marked.reverse();
+            wild.changed.sort();
+            assert_eq!(checked(&wild), found, "{}: the order of changed and marked counts", case.id);
+        }
+    }
+}
+
+/// (d) A call of three hours: the clock is only used for differences. All times three hours later, or below zero, give
+/// the very same marks.
+#[test]
+fn the_time_of_day_does_not_count() {
+    for case in all_cases() {
+        let found = checked(&case);
+        for moved in [3 * 3_600_000, -3_600_000, -1, 1 << 40] {
+            let mut later = case.clone();
+            for word in later.ears.iter_mut().flatten().flatten() {
+                (word.1, word.2) = (word.1.map(|at| at + moved), word.2.map(|at| at + moved));
+            }
+            assert_eq!(checked(&later), found, "{}: the times moved by {moved} ms", case.id);
+        }
+    }
+}
+
+/// (e) Two people in the same second, and clocks that are wrong: all words at one time, an end before its start, times at
+/// the ends of what a number can hold, times in one ear only. No panic, no division by zero, sound marks.
+#[test]
+fn wrong_clocks_do_no_harm() {
+    for case in all_cases() {
+        let timed = |of: &dyn Fn(usize, usize) -> (Option<i64>, Option<i64>)| {
+            let mut other = case.clone();
+            for (e, ear) in other.ears.iter_mut().enumerate() {
+                for (i, word) in ear.iter_mut().flatten().enumerate() {
+                    (word.1, word.2) = of(e, i);
+                }
+            }
+            checked(&other)
+        };
+        timed(&|_, _| (Some(0), Some(0)));
+        timed(&|_, i| (Some(i as i64 * 300 + 220), Some(i as i64 * 300)));
+        timed(&|e, i| if (e + i) % 2 == 0 { (Some(i64::MAX), Some(i64::MIN)) } else { (Some(i64::MIN), Some(i64::MAX)) });
+        timed(&|_, i| (Some(i64::MAX - i as i64), Some(i64::MAX)));
+        timed(&|e, i| if e == 1 { (Some(i as i64 * 300), None) } else { (None, Some(i as i64 * 300)) });
+        timed(&|_, i| if i % 3 == 0 { (None, None) } else { (Some(-(i as i64) * 1_000_000_000), Some(i as i64)) });
+    }
+}
+
+/// (f) A sureness that is no number counts as none; one outside of 0 to 1 does no harm.
+#[test]
+fn a_sureness_that_is_no_number_counts_as_none() {
+    let mut differ = 0;
+    for case in all_cases() {
+        let sure = |of: &dyn Fn(usize, Option<f64>) -> Option<f64>| {
+            let mut other = case.clone();
+            for ear in other.ears.iter_mut().flatten() {
+                for (i, word) in ear.iter_mut().enumerate() {
+                    word.3 = of(i, word.3);
+                }
+            }
+            checked(&other)
+        };
+        let none = sure(&|i, sure| if i % 2 == 0 { None } else { sure });
+        for no_number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(sure(&|i, sure| if i % 2 == 0 { Some(no_number) } else { sure }), none, "{}: a sureness of {no_number}", case.id);
+        }
+        for odd in [-1.0, 0.0, -0.0, 1.0, 2.0, 1e300, f64::MIN_POSITIVE] {
+            sure(&|_, _| Some(odd));
+        }
+        differ += usize::from(none != checked(&case));
+    }
+    // The test bites: the sureness is used, so leaving it out changes the marks of some lines.
+    assert!(differ > 0, "the sureness changes no mark at all");
+}
+
+/// Words that no ear should give, but may: empty, blanks inside, only signs, very long, letters that are not shown, signs
+/// of other writings. No panic, sound marks.
+#[test]
+fn odd_words_do_no_harm() {
+    let long = "ab".repeat(1_000);
+    let odd = ["", " ", "\t", "a b", "...", "-", "'", "’’’", "\u{200c}", "\u{200f}\u{202e}", "\u{0301}", "\0", "🙂", "١٢٣", "१२३", "1,000.50", "$", "٪", "ـ", "ﷺ", "ǅ", "İ", "ß", "नहीं", "नही़ं", "اللہ", "can't", "'t", "n't", "rd", "3rd", "-5", "1e9", "99999999999999999999999999", long.as_str()];
+    let mut dice = Dice(9);
+    for case in all_cases() {
+        for round in 0..6 {
+            let mut other = case.clone();
+            for ear in other.ears.iter_mut().flatten() {
+                for _ in 0..1 + round % 3 {
+                    let word = (odd[dice.below(if round == 0 { odd.len() } else { odd.len() - 1 })].to_string(), None, None, Some(0.5));
+                    match dice.below(3) {
+                        0 if !ear.is_empty() => {
+                            let at = dice.below(ear.len());
+                            ear[at].0 = word.0;
+                        }
+                        _ => ear.insert(dice.below(ear.len() + 1), word),
+                    }
+                }
+            }
+            checked(&other);
+        }
+    }
+    // Lines of nothing but such words, in every ear.
+    for lang in ["en", "ur", "ar"] {
+        for word in odd {
+            let heard: Heard = vec![bare(word), bare(word), bare("x"), bare(word)];
+            checked(&Case { id: format!("odd-{lang}"), lang: lang.to_string(), ears: [Some(heard.clone()), Some(heard[..2].to_vec()), Some(heard[1..].to_vec())], changed: vec![(0, 1, word.to_string())], marked: vec![(3, 4)] });
+        }
+    }
+}
+
+/// A language without a table has no vote: the caller gets no line to ask with. Urdu in Latin letters uses the Urdu table.
+#[test]
+fn a_language_without_a_table_has_no_vote() {
+    assert_eq!([Lang::of("en"), Lang::of("en-GB"), Lang::of("ur"), Lang::of("ur_PK"), Lang::of("ur-Latn"), Lang::of("ar"), Lang::of("ar-SA")].map(|l| l.map(|l| l as usize)), [Some(0), Some(0), Some(1), Some(1), Some(1), Some(2), Some(2)]);
+    for tag in ["", "hi", "fr", "zz", "pa", "fa", "xx-YY", "\0"] {
+        assert_eq!(Lang::of(tag), None, "{tag:?}");
+    }
+}
+
+/// Ear 3 is asked only where ears 1 and 2 differ; a silent ear 2 never panics there, and the answer does not depend on
+/// the clock.
+#[test]
+fn asking_for_ear_3_does_no_harm() {
+    for case in all_cases() {
+        let Some(lang) = Lang::of(&case.lang) else { continue };
+        let words = |ear: &Option<Heard>, moved: i64| -> Heard {
+            ear.iter().flatten().map(|w| (w.0.clone(), w.1.map(|at| at + moved), w.2.map(|at| at + moved), w.3)).collect()
+        };
+        let asked = |first: &Heard, second: &Heard| {
+            let (a, b): (Vec<Word>, Vec<Word>) = (first.iter().map(|w| Word { text: &w.0, start_ms: w.1, end_ms: w.2, sure: w.3 }).collect(), second.iter().map(|w| Word { text: &w.0, start_ms: w.1, end_ms: w.2, sure: w.3 }).collect());
+            needs_ear3(lang, &a, &b)
+        };
+        let (first, second) = (words(&case.ears[0], 0), words(&case.ears[1], 0));
+        assert_eq!(asked(&first, &second), asked(&words(&case.ears[0], 10_800_000), &words(&case.ears[1], 10_800_000)), "{}", case.id);
+        assert!(!asked(&first, &first), "{}: ear 3 is asked although ears 1 and 2 wrote the same", case.id);
+        for heard in silent(&case.lang) {
+            let quiet = words(&heard, 0);
+            assert!(!asked(&first, &quiet) && !asked(&quiet, &quiet), "{}: a silent ear 2 asks for ear 3", case.id);
+            asked(&quiet, &second);
+        }
+    }
 }
