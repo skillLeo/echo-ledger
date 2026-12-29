@@ -284,6 +284,41 @@ describe("the title row's search of everything (UX-20)", () => {
     const narrow = rowPlacement({ left: 90, width: 300, top: 8, height: 36 }, 600, 560, 80);
     expect(narrow.inlineSize).toBe(600 - 88 - 8);
     expect((narrow.left as number) - (narrow.inlineSize as number) / 2).toBe(88);
+    // Windows' own buttons, 138 px at the right: the box ends 8 px before them, and narrows where it has less room.
+    expect(rowPlacement({ left: 795, width: 250, top: 6, height: 36 }, 1280, 560, 0, 138).left).toBe(1280 - 146 - 280);
+    const small = rowPlacement({ left: 300, width: 180, top: 6, height: 36 }, 640, 560, 0, 138);
+    expect(small.inlineSize).toBe(640 - 8 - 146);
+    expect((small.left as number) + (small.inlineSize as number) / 2).toBe(640 - 146);
+  });
+
+  it("on Windows the box lies beside Minimize, Maximize and Close, never over them: at the right, in Urdu at the left", () => {
+    const width = window.innerWidth;
+    const row = document.createElement("div");
+    row.className = "el-titlerow";
+    row.innerHTML = '<div class="el-titlerow__middle"></div><div class="el-winbuttons"></div>';
+    document.body.append(row);
+    const at = (name: string, left: number, wide: number) => {
+      const cell = row.querySelector(name) as HTMLElement;
+      cell.getBoundingClientRect = () => ({ left, width: wide, right: left + wide, top: 6, height: 36, bottom: 42, x: left, y: 6, toJSON: () => ({}) }) as DOMRect;
+    };
+    const edges = () => {
+      const box = document.querySelector(".palette") as HTMLElement;
+      const half = Math.min(560, width - 154) / 2;
+      return [parseFloat(box.style.left) - half, parseFloat(box.style.left) + half];
+    };
+    try {
+      at(".el-titlerow__middle", width - 400, 200);
+      at(".el-winbuttons", width - 138, 138);
+      search();
+      expect(edges()[1]).toBeLessThanOrEqual(width - 146);
+      cleanup();
+      at(".el-titlerow__middle", 200, 200);
+      at(".el-winbuttons", 0, 138);
+      search();
+      expect(edges()[0]).toBeGreaterThanOrEqual(146);
+    } finally {
+      row.remove();
+    }
   });
 
   it("D-254: the window's own state decides: a Mac with its title bar keeps the buttons' room, full screen doesn't", () => {

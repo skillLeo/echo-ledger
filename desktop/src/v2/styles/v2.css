@@ -3762,20 +3762,24 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-3);
 }
 /* The panel's top cell of the title row (UX-20): as tall as the row, the place's name and ⊟. */
-.el-panel__head { flex: none; display: flex; align-items: center; gap: var(--el-space-4); block-size: var(--el-desktop-titlerow-height); box-sizing: border-box; padding: 0 var(--el-space-8) 0 var(--el-space-16); }
+/* Above the list, whose box begins under it: its buttons take their own clicks, also when the row is lower (zoomed). */
+.el-panel__head { position: relative; z-index: var(--el-layer-sticky); flex: none; display: flex; align-items: center; gap: var(--el-space-4); block-size: var(--el-desktop-titlerow-height); box-sizing: border-box; padding: 0 var(--el-space-8) 0 var(--el-space-16); }
 .el-panel__title { flex: 1; margin: 0; font-size: var(--el-text-title-m-size); font-weight: var(--el-text-body-strong-weight); }
 /* "People & projects": one line beside the panel's buttons in every language, however narrow the panel is dragged. */
 .el-panel__title--long { min-inline-size: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 :lang(ur) .el-panel__title--long { font-size: var(--el-text-urdu-body-size); }
-.el-panel__body { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding: 0 var(--el-space-8) var(--el-space-8); display: flex; flex-direction: column; gap: var(--el-space-8); }
+/* The list's own box begins 8 px higher without moving its rows: the ring around a search field that is its first row
+   is not cut off at the top (and in Urdu the first row's letters, which rise over it). */
+.el-panel__body { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding: var(--el-space-8); margin-block-start: calc(-1 * var(--el-space-8)); display: flex; flex-direction: column; gap: var(--el-space-8); }
 /* Urdu: the panel's name at the title-s size, as the panel's Latin name is smaller than a page's, so it fits the head's
-   48 px; and the first row's letters rise over it, so the list's own box begins 8 px higher without moving the rows. */
+   48 px. */
 :lang(ur) .el-panel__title { font-size: var(--el-text-urdu-title-s-size); line-height: var(--el-text-urdu-title-s-line); }
-:lang(ur) .el-panel__body { padding-block-start: var(--el-space-8); margin-block-start: calc(-1 * var(--el-space-8)); }
 .el-panel__foot { flex: none; display: flex; flex-direction: column; gap: var(--el-space-2); padding: var(--el-space-4) var(--el-space-8) var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 /* A long list below never squeezes the field. */
 .el-panel__search { flex: none; margin-inline: var(--el-space-4); }
 .el-panel__none { margin: var(--el-space-4) var(--el-space-8); }
+/* A group's small title starts where its rows' icons and the panel's name start. */
+.el-panel__group-title { padding-inline: var(--el-space-8); }
 .el-panel .el-nav-section__title, .el-panel .el-nav-section__link { text-transform: none; letter-spacing: normal; color: var(--el-role-text-secondary); }
 .el-panel .el-nav-item__count--quiet { background: transparent; color: var(--el-role-text-secondary); }
 /* UX-02 (v21_panel_flyout, .el-shell--flyouts): the panel 240 px wide; the flyout over a light scrim, sliding in from the
