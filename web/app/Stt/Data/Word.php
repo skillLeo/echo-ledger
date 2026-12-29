@@ -17,6 +17,8 @@ final readonly class Word
         public int $startMs,
         public int $endMs,
         public ?float $confidence = null,
+        /** What the engine named this word's language, when it names one for each (Soniox); not stored with the word. */
+        public ?string $language = null,
     ) {}
 
     /** Whether a stored confidence (a number 0-1, or nothing) marks the word uncertain. */

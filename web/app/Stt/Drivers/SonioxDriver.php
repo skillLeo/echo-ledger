@@ -12,6 +12,7 @@ use App\Services\Health\ErrorAlerts;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\Usage\SttGrants;
+use App\Stt\ChannelLanguage;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
@@ -360,21 +361,42 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         if ($perChannel) {
             $segments = TranscriptNormalizer::dedupeBleed($segments);
         }
-        $detected = null;
-        foreach ($transcripts as $data) {
-            foreach ((array) ($data['tokens'] ?? []) as $token) {
-                if (is_array($token) && isset($token['language']) && is_string($token['language'])) {
-                    $detected ??= $token['language'];
-                }
-            }
-        }
 
         return new NormalizedTranscript(
             TranscriptNormalizer::plainText($segments),
             $segments,
-            LanguageChoice::normalize($language) ?? $detected,
+            LanguageChoice::normalize($language) ?? $this->heardIn($segments),
             ['model' => $this->fileModel(), 'audio_channels' => $perChannel ? 2 : 1],
         );
+    }
+
+    /**
+     * The language of the whole recording, decided over all its lines ([ChannelLanguage::overLines]), never by the first
+     * word: a call in Urdu that begins with "Okay" is Urdu. A language that Auto may not pick comes back as Soniox named it
+     * ("fa"), so that TranscriptStore asks again; null when it named none.
+     *
+     * @param  list<Segment>  $segments
+     */
+    private function heardIn(array $segments): ?string
+    {
+        $lines = [];
+        foreach ($segments as $segment) {
+            $line = [];
+            foreach ($segment->words as $word) {
+                if ($word->language === null) {
+                    continue;
+                }
+                $name = LanguageChoice::fromDetected($word->language) ?? $word->language;
+                if (ChannelLanguage::isGreeting($word->text)) {
+                    $lines[] = [$name]; // a line of one word counts among all words and proves nothing
+                } else {
+                    $line[] = $name;
+                }
+            }
+            $lines[] = $line;
+        }
+
+        return ChannelLanguage::overLines($lines, LanguageChoice::autoLanguages($this->settings));
     }
 
     /**
@@ -466,9 +488,10 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             $startsWord = $current === null || preg_match('/^\s/u', $text) === 1;
             if ($startsWord) {
                 if ($current !== null) {
-                    $words[] = new Word($current['text'], $current['start'], $current['end'], $current['confidence']);
+                    $words[] = new Word($current['text'], $current['start'], $current['end'], $current['confidence'], $current['language']);
                 }
-                $current = ['text' => trim($text), 'start' => $start, 'end' => $end, 'confidence' => $confidence];
+                $name = $token['language'] ?? null;
+                $current = ['text' => trim($text), 'start' => $start, 'end' => $end, 'confidence' => $confidence, 'language' => is_string($name) && $name !== '' ? $name : null];
             } else {
                 $current['text'] .= $text;
                 $current['end'] = max($current['end'], $end);
@@ -476,7 +499,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             }
         }
         if ($current !== null && $current['text'] !== '') {
-            $words[] = new Word($current['text'], $current['start'], $current['end'], $current['confidence']);
+            $words[] = new Word($current['text'], $current['start'], $current['end'], $current['confidence'], $current['language']);
         }
 
         return array_values(array_filter($words, fn (Word $w): bool => $w->text !== ''));

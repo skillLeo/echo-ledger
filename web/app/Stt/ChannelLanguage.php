@@ -24,6 +24,16 @@ final class ChannelLanguage
     /** Fewer words than this in a chunk heard as Urdu or Arabic is not enough to call the side so (Whisper guesses). */
     private const MIN_WORDS = 3;
 
+    /** A language with this share of all words of a recording is no mistake of the engine (as UrduExpected, ScriptCheck). */
+    private const FAIR_SHARE = 0.2;
+
+    /**
+     * So many words of Urdu or Arabic that stand together are none either, however long the recording is. Measured on 29
+     * December 2026: in 175 minutes in one language Soniox named no word in a wrong one of these. Another language gets no
+     * such pass: in 90 of those minutes, all English, it took 15 words for French or Korean.
+     */
+    private const MANY_WORDS = 5;
+
     /**
      * Roman Urdu words that are not English words: how Whisper writes Urdu when it believes it hears English. Kept to
      * words with no English meaning ("to", "me", "main" and "par" are left out).
@@ -35,6 +45,9 @@ final class ChannelLanguage
         'bohat', 'bahut', 'kuch', 'matlab', 'lekin', 'phir', 'tha', 'thi', 'hoon', 'hun', 'mera', 'meri', 'tera', 'teri',
         'kab', 'kahan', 'yahan', 'wahan', 'bilkul', 'shukriya', 'inshallah', 'chalo', 'dekho', 'suno', 'batao', 'bata',
     ];
+
+    /** The Arabic greeting and its answer, without signs (see [isGreeting]). */
+    private const GREETING = ['السلام', 'والسلام', 'سلام', 'عليكم', 'وعليكم', 'رحمه', 'ورحمه', 'الله', 'بركاته', 'وبركاته'];
 
     /** Distinct Roman Urdu words a chunk needs to count as Urdu. */
     private const MIN_ROMAN_URDU = 2;
@@ -63,6 +76,73 @@ final class ChannelLanguage
         arsort($heard);
 
         return array_key_first($heard);
+    }
+
+    /**
+     * The language of a recording whose engine names one for every word (Soniox), from all its lines, both sides together.
+     * Urdu or Arabic beside English is Urdu or Arabic: English's own engine would lose those words, while English inside
+     * Urdu loses nothing. But a few words can be a mistake of the engine, so a language is there only when its words that
+     * stand together are [FAIR_SHARE] of all words, or for Urdu and Arabic [MANY_WORDS]. A short side never counts by its own
+     * share: three words of a client do not outweigh an hour of the other side.
+     *
+     * First a language Auto may not pick (the recording is asked again in the fallback) when it is there with more words than
+     * Urdu, unless Arabic is there too, which the fallback would lose; then Urdu or Arabic; then what most words are in.
+     *
+     * @param  list<list<string>>  $lines  per line the language of each word (ours, or the engine's own name)
+     * @param  list<string>  $allowed  what Auto may pick
+     */
+    public static function overLines(array $lines, array $allowed): ?string
+    {
+        $all = $together = [];
+        foreach ($lines as $words) {
+            foreach ($words as $language) {
+                $all[$language] = ($all[$language] ?? 0) + 1;
+            }
+            foreach (self::standTogether($words) as $language => $n) {
+                $together[$language] = ($together[$language] ?? 0) + $n;
+            }
+        }
+        $fair = array_sum($all) * self::FAIR_SHARE;
+        $ours = array_filter(array_intersect_key($together, ['ur' => 0, 'ar' => 0]), fn (int $n): bool => $n >= min(self::MANY_WORDS, $fair));
+        $other = array_filter(array_diff_key($together, array_flip($allowed), ['ur' => 0, 'ar' => 0]), fn (int $n): bool => $n >= $fair);
+        arsort($ours);
+        arsort($other);
+        if ($other !== [] && ! isset($ours['ar']) && max($other) > array_sum($ours)) {
+            return array_key_first($other);
+        }
+        if ($ours !== []) {
+            return array_key_first($ours);
+        }
+        arsort($all);
+
+        return array_key_first($all);
+    }
+
+    /**
+     * The words of one line that prove a language: all of the one most of the line is in, and of another one those that
+     * follow each other, both from [MIN_WORDS] on. A line ends only at a pause, so a whole sentence can stand inside one.
+     *
+     * @param  list<string>  $words  the language of each
+     * @return array<string, int>
+     */
+    private static function standTogether(array $words): array
+    {
+        if (count($words) < self::MIN_WORDS) {
+            return [];
+        }
+        $counts = array_count_values($words);
+        arsort($counts);
+        $most = array_key_first($counts);
+        $proof = [$most => $counts[$most]];
+        $row = 0;
+        foreach ($words as $i => $language) {
+            $row = $i > 0 && $language === $words[$i - 1] ? $row + 1 : 1;
+            if ($language !== $most && $row >= self::MIN_WORDS) {
+                $proof[$language] = ($proof[$language] ?? 0) + ($row === self::MIN_WORDS ? self::MIN_WORDS : 1);
+            }
+        }
+
+        return $proof;
     }
 
     /**
@@ -161,6 +241,15 @@ final class ChannelLanguage
         }
 
         return self::romanUrduWords($text) >= self::MIN_ROMAN_URDU ? 'ur' : null;
+    }
+
+    /** Whether [$word] belongs to the Arabic greeting: it is said in calls of every language, so it proves none. */
+    public static function isGreeting(string $word): bool
+    {
+        // Without vowel signs and commas, and with the Arabic letters where Urdu writes its own.
+        $bare = strtr((string) preg_replace('/[^\p{L}]/u', '', $word), ['ی' => 'ي', 'ک' => 'ك', 'ہ' => 'ه', 'ۃ' => 'ه', 'ة' => 'ه']);
+
+        return in_array($bare, self::GREETING, true);
     }
 
     /** Two or more letters Urdu writes and Arabic does not (ٹ ڈ ڑ ں ے ہ ھ). */
