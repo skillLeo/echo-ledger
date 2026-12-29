@@ -604,6 +604,34 @@ export const besideSays = ({ frames, silent, micSilent }) => letter(...[micSilen
 function alongside(letters, who) {
   return [...letters.matchAll(new RegExp(`${who}[${who}.]*${who}`, "g"))].filter(([one]) => one.replaceAll(".", "").length >= 3).map((one) => ({ at: one.index / 10, long: one[0].length / 10 }));
 }
+/** So much may be missing because the two sides are a little out of step, and what is left over then has to be a second. In six recordings
+ *  of three hours healthy sound never had more than 0.6 s left; a side of which a fifth to a third was missing for 25 and 45 s had 1.9 and 5.9. */
+const OUT_OF_STEP = 0.05;
+const LEFT_OVER = 1;
+/**
+ * The times in which `who` has the voice clearly more often than the other one, although both have it: `{ at, long, lost, of }` in seconds,
+ * what is lost and how much was spoken. The holes of `alongside` are no part of it.
+ */
+function onlyAPart(letters, who) {
+  const other = who === "m" ? "s" : "m";
+  const rest = alongside(letters, who).reduce((some, { at, long }) => some.fill(".", Math.round(at * 10), Math.round((at + long) * 10)), [...letters]);
+  const worth = { [who]: 1 - OUT_OF_STEP, a: -OUT_OF_STEP, [other]: -1, ".": 0 };
+  const found = [];
+  let now = { from: 0, sum: 0, to: 0, most: 0 };
+  const isOver = () => {
+    if (now.most < LEFT_OVER * 10) return;
+    const times = (one) => rest.slice(now.from, now.to).filter((letter) => letter === one).length;
+    found.push({ at: now.from / 10, long: (now.to - now.from) / 10, lost: (times(who) - times(other)) / 10, of: (times(who) + times("a")) / 10 });
+  };
+  rest.forEach((letter, i) => {
+    // All that was missing up to here is made up for.
+    if (now.sum <= 0) { isOver(); now = { from: i, sum: 0, to: i, most: 0 }; }
+    now.sum += worth[letter];
+    if (now.sum > now.most) Object.assign(now, { most: now.sum, to: i + 1 });
+  });
+  isOver();
+  return found;
+}
 /** The same of the program beside the app, which says a letter four times a second: half a second or more, for a word may end in one. It can
  *  have holes of its own, at other moments than the app: only so one sees whether it is the app or the Mac. */
 export function missedBeside(heard) {
@@ -617,15 +645,17 @@ export const SOUND = /stood still|last opening|opened anew|opening the stream ag
 /** It tells a hole when it is over, some seconds later at most, and a mark may be so much longer than the hole: they paused before it. */
 const TELLS_WITHIN = 10;
 const MARK_IS_LONGER = 3;
+/** Where a side of which only a part comes is whole again is not known more exactly, in seconds. */
+const ABOUT = 3;
 /**
  * Whether the person was told: each hole of over two seconds (`BACK_MS`) has a line of the app over nearly all of it, and each line has
- * a hole. `lines`: `[second, line]`.
+ * a hole. `lines`: `[second, line]`. `isPart`: only a part came there (`onlyAPart`).
  */
 function toldOf(holes, lines) {
   const marks = lines.flatMap(([second, line]) => { const [, ms] = /the other side (?:was|may have been) missing for (\d+) ms/.exec(line) ?? []; return ms ? [{ at: second, long: ms / 1000 }] : []; });
   // Of a line only its length is known, and that it comes after the end.
   const isOf = (mark) => (hole) => mark.at >= hole.at && mark.at <= hole.at + hole.long + TELLS_WITHIN;
-  const untold = holes.filter((hole) => hole.long * 1000 > BACK_MS && !marks.some((mark) => isOf(mark)(hole) && mark.at >= hole.at + hole.long - 0.5 && mark.long >= hole.long - 1));
+  const untold = holes.filter((hole) => hole.long * 1000 > BACK_MS && !marks.some((mark) => isOf(mark)(hole) && mark.at >= hole.at + hole.long - (hole.isPart ? ABOUT : 0.5) && mark.long >= hole.long - (hole.isPart ? ABOUT : 1)));
   const wrong = marks.filter((mark) => !holes.some((hole) => isOf(mark)(hole) && mark.long <= hole.long + MARK_IS_LONGER + 1));
   const place = ({ at, long }) => `${(at / 60).toFixed(1)} min (${long.toFixed(1)} s)`;
   const all = holes.filter(({ long }) => long * 1000 > BACK_MS).length;
@@ -637,7 +667,7 @@ function toldOf(holes, lines) {
 
 /**
  * A recording of `minutes` in which both sides hear the same voice (`letters`, from `bothSides`): what one of them has not. A side that
- * is away for longer than the app may need to bring it back is a failure. `beside`: what a second program with a tap of its own had, as
+ * is away for longer than the app may need to bring it back is a failure, and so is one that lost as much of its words bit by bit. `beside`: what a second program with a tap of its own had, as
  * `{ jumps: [[second, ms]], heard: [[second, letter]] }`: was there a stop of the sound, and would a second tap have heard the voice?
  * `load`: how busy the whole computer was, as [[second, percent]].
  */
@@ -655,12 +685,14 @@ export function oneSided(letters, { minutes, beside = null, load = [], lines = n
     const tap = heard.length ? `a second tap had the voice ${heard.filter(([, one]) => one === "a" || one === "s").length} of ${heard.length} times` : "nobody listened beside it then";
     return `${place} (${stop ? `the sound had jumped by ${stop[1]} ms` : "WITHOUT a stop of the sound"}; ${tap})`;
   };
-  const sides = [["the other side", "m"], ["the microphone", "s"]].map(([name, who]) => ({ name, holes: alongside(letters, who) }));
+  const sides = [["the other side", "m"], ["the microphone", "s"]].map(([name, who]) => ({ name, holes: alongside(letters, who), parts: onlyAPart(letters, who) }));
+  const parts = sides.filter(({ parts: some }) => some.length).map(({ name, parts: some }) => `; of ${name} only a part came ${some.length} times, at ${some.slice(0, 20).map(({ at, long, lost, of }) => `${(at / 60).toFixed(1)} min: ${lost.toFixed(1)} s of ${of.toFixed(1)} s missing within ${long.toFixed(1)} s`).join("; ")}`).join("");
   const words = `${Math.round(seconds)} s of both files compared: ${sides.map(({ name, holes: some }) => (some.length
     ? `${name} was missing ${some.length} times, together ${some.reduce((sum, one) => sum + one.long, 0).toFixed(1)} s, at ${some.slice(0, 20).map(how).join("; ")}${some.length > 20 ? " and later" : ""}`
-    : `${name} was never missing`)).join("; ")}${beside ? `; beside it the sound jumped ${beside.jumps.length} times` : ""}${load.length ? `; the computer was ${Math.round(load.reduce((sum, [, percent]) => sum + percent, 0) / load.length)}% busy, at most ${most(load)}%` : ""}`;
-  const told = lines ? toldOf(sides[0].holes, lines) : { bad: false, words: "" };
-  return told.bad || sides.some(({ holes: some }) => some.some((one) => one.long * 1000 > BACK_MS)) ? failed(words + told.words) : passed(words + told.words);
+    : `${name} was never missing`)).join("; ")}${parts}${beside ? `; beside it the sound jumped ${beside.jumps.length} times` : ""}${load.length ? `; the computer was ${Math.round(load.reduce((sum, [, percent]) => sum + percent, 0) / load.length)}% busy, at most ${most(load)}%` : ""}`;
+  const isLong = (seconds) => seconds * 1000 > BACK_MS;
+  const told = lines ? toldOf([...sides[0].holes, ...sides[0].parts.filter(({ lost }) => isLong(lost)).map((part) => ({ ...part, isPart: true }))].sort((a, b) => a.at - b.at), lines) : { bad: false, words: "" };
+  return told.bad || sides.some(({ holes: some, parts: more }) => some.some(({ long }) => isLong(long)) || more.some(({ lost }) => isLong(lost))) ? failed(words + told.words) : passed(words + told.words);
 }
 
 /** Two results of one run: the worse one counts, and both say theirs. */

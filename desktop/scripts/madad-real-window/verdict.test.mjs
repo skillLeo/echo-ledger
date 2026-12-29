@@ -396,6 +396,36 @@ test("a long recording: each hole of over two seconds is told by the app, and no
   for (const line of [was(1, 2_000), was(1, 2_000, true)]) assert.match(line[1], SOUND);
 });
 
+test("a long recording: a side of which only a part comes is counted too, with what a person loses", () => {
+  // Tenths of a second as macOS 26 gave them for 45 s (real-62, 60.2 min): no hole of a second in it, and nearly a third of the words gone.
+  const part = "aa.aamsam.aamsam.aamsammsmm.ammsam.smmsmm.smm.amms" + "samsam.amm.ammsam.ammsammsam.smmsam.smmsmmamm.smm.";
+  // And as the same minute sounded before and after it: the two sides are a little out of step, and nothing is missing.
+  const whole = "aaa.aaa.maas.aaa.aaa.aaa.aasmaasaaa.aaa.aaa.aaasm.";
+  const judged = (letters, lines) => oneSided(letters, { minutes: letters.length / 600, lines });
+  const good = judged(whole.repeat(72), []);
+  assert.equal(good.result, "passed", good.words);
+  assert.doesNotMatch(good.words, /only a part/);
+
+  const thin = whole.repeat(12) + part.repeat(4) + whole.repeat(12);
+  const silent = judged(thin, []);
+  assert.equal(silent.result, "FAILED");
+  assert.match(silent.words, /; of the other side only a part came 1 times, at 1\.0 min: 9\.\d s of 2[67]\.\d s missing within 4[01]\.\d s/, "9.6 of 26.8 s within 40, by hand");
+  assert.match(silent.words, /; the app NEVER TOLD 1 of the 1 holes of over 2 s: 1\.0 min \(4[01]\.\d s\)/);
+  assert.equal(judged(thin).result, "FAILED", "also when nobody looks at the app's lines");
+  const told = judged(thin, [[101, "the other side may have been missing for 40000 ms, some of it came"]]);
+  assert.match(told.words, /told all of the 1 holes of over 2 s; it told 0 where nothing was missing/);
+  assert.equal(told.result, "FAILED", "to tell it does not bring it back");
+  assert.match(judged(thin.replace(/[ms]/g, (one) => ({ m: "s", s: "m" })[one])).words, /; of the microphone only a part came 1 times/);
+
+  // Opened anew after four seconds: what is lost then is less than two seconds.
+  const quick = judged(whole.repeat(12) + part.slice(0, 40) + whole.repeat(12), []);
+  assert.equal(quick.result, "passed", quick.words);
+  // A hole is counted once, as a hole.
+  const hole = whole.repeat(12) + "mmm.mmm.mmm.mmm.mmm.mmm.mmm.mmm." + whole.repeat(12);
+  assert.match(judged(hole, []).words, /the other side was missing 1 times, together 3\.3 s/, "with the last letter before it");
+  assert.doesNotMatch(judged(hole, []).words, /only a part/);
+});
+
 test("the app that people have today has no call window, and is judged by its recording", () => {
   const seen = [{ at: 30_000, windows: [] }];
   const judged = (more) => call({ summary: { failures: [] }, seen, done: [], startedAt: 0, endedAt: 60_000 }, { words: "it went on", ...more });
