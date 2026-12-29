@@ -9,7 +9,10 @@
 //! A line of help ([`line`]: what the call is about, the open project) is a sentence and no name, so nothing stays in it
 //! that a name may keep: no number at all, no place in a row, no month, no weekday, no "tomorrow", no percent. Such a line
 //! is not sent. Digits and what the key-facts reader finds are caught as such; every other word of that kind stands in a
-//! list here, so the lock is as good as that list.
+//! list here, so the lock is as good as that list, and a list cannot hold "never": Arabic writes "two" into any noun
+//! (موقعين), English says "both" and "tenfold", and each language writes the words of the others in its own letters (فرسٹ,
+//! ویک). Nothing sends a line yet. Before anything does, the owner decides whether a list is rule enough, or whether a
+//! line may only be a sentence that a person has checked.
 
 use std::fmt;
 use std::sync::LazyLock;

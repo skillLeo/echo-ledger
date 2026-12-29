@@ -213,8 +213,8 @@ in_time_ms = 3000
 # A line may come with the places of the words that an ear is not sure of, and of a word that nobody heard. true: the
 # model is shown them, and code reads from its answer where they stand in the translation. false: the model is asked as
 # for any other line, and all of the translation of such a line is unsure. A line without such places is as before.
-# It stays false until a real model was measured with it: code cannot see a mark that a model moves from one plain word to
-# another.
+# It stays false until a real model was measured with it and the owner has decided: code sees only whether a "not" or a
+# number in digits or from three upward still has a mark, not where a model puts its marks otherwise.
 unsure = false
 
 [practice]

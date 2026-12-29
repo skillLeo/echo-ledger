@@ -6,9 +6,13 @@
 //! one is broken), nobody knows which words of the translation stand for the unsure ones, and all of it is unsure.
 //!
 //! Which word of an answer stands for which word of the line, no code here can read: where the marks stand is the model's own
-//! work. Code holds two things about it: there are as many marks as were sent, and the doubt about a "not" or a number did not
-//! go to another word ([`read`]). A model that moves a mark from one plain word to another is not caught: the word it left then
-//! reads as sure. So the switch for this stays off until a real model was measured with it.
+//! work. Code holds only this ([`read`]): there are as many marks as were sent; when an unsure word of the line says a "not" that
+//! the tables know, some mark of the answer holds one too; and when one is a number that the key-facts reader knows by itself
+//! (digits, and words from three upward), some mark holds a number too. It does NOT see a mark that went from one number to
+//! another number, from "one", "two", a half, a first, a day, a date or a name to any other word, or from one plain word to
+//! another: the word it left then reads as sure. So nothing here may be switched on for a customer before a real model was
+//! measured with it, and before the owner has decided whether a translation of a line with unsure words is not better shown as
+//! unsure as a whole, with the marks only as a hint.
 //!
 //! Places are as in the call record: `[from, to)` in UTF-16 units of the exact text, whole words. A hole is the unit before which a
 //! word is missing.
@@ -213,9 +217,9 @@ fn in_place(read: &Marked) -> bool {
 }
 
 /// Which word of the answer stands for which word of the line, no code here can read. What it holds: when an unsure word of the line
-/// surely says "not", or is a number, a mark of the answer holds one too; and no mark holds a sure "not" when none of the unsure words
-/// could be one. Else the model moved a mark to another word: the doubt about the "not" or the number would be gone, or a "not" that
-/// was heard well would look unsure.
+/// surely says "not", or is a number the reader knows by itself, SOME mark of the answer holds one too; and no mark holds a sure "not"
+/// when none of the unsure words could be one. That catches a mark that went from a "not" or such a number to a plain word, and one
+/// that went to a "not" that was heard well. It catches nothing else: see the top of this file.
 fn holds_the_same(sent: &Unsure, line: &str, from: Option<&str>, read: &Marked, to: &str) -> bool {
     let (Some(said), Some(shown)) = (Weight::of(line, &sent.words, from), Weight::of(&read.text, &read.words, Some(to))) else {
         return false;

@@ -754,6 +754,8 @@ struct Open {
     job: Translate,
     to: To,
     by: &'static str,
+    /// Marks were set in the line of this question.
+    marked: bool,
     bytes: usize,
     asking: BoxFuture<'static, End>,
 }
@@ -771,8 +773,8 @@ fn room_with(marks: &Unsure, text: &str) -> u32 {
     marks.mark(text).map_or_else(|| room_for(text), |marked| room_for(&marked))
 }
 
-/// The job, its translation, who wrote it, and as which of the two.
-type Kept = (Translate, String, Option<&'static str>, To);
+/// The job, its translation, who wrote it, as which of the two, and whether marks were set in the line it was asked with.
+type Kept = (Translate, String, Option<&'static str>, To, bool);
 
 /// The translations of one call. They live in its task, which waits for [`Translations::next`] beside its messages.
 pub struct Translations {
@@ -838,9 +840,10 @@ fn marks_of(job: &Translate) -> Unsure {
 }
 
 /// What a person reads of a model's answer, and what of it is unsure because the line was. Code reads that from the marks, a model
-/// never says that a word is sure: when the marks are not the ones of the line, or none were sent, all of it is unsure. The answer to
-/// a line without such words is given as it came.
-fn shown(job: &Translate, answer: Result<String, WhyNot>) -> (Result<String, WhyNot>, Unsure, bool) {
+/// never says that a word is sure: when the marks are not the ones of the line, or none were set in the question (`marked` is false:
+/// the switch is off, a place does not fit, the translation was here), all of it is unsure, whatever signs the answer has. The answer
+/// to a line without such words is given as it came.
+fn shown(job: &Translate, marked: bool, answer: Result<String, WhyNot>) -> (Result<String, WhyNot>, Unsure, bool) {
     let sent = marks_of(job);
     match answer {
         Ok(text) if !sent.is_empty() => {
@@ -848,7 +851,11 @@ fn shown(job: &Translate, answer: Result<String, WhyNot>) -> (Result<String, Why
             if read.text.is_empty() {
                 return (Err(WhyNot::Unreadable), Unsure::default(), false);
             }
-            (Ok(read.text), Unsure { words: read.words, holes: read.holes }, read.all)
+            if marked && !read.all {
+                (Ok(read.text), Unsure { words: read.words, holes: read.holes }, false)
+            } else {
+                (Ok(read.text), Unsure::default(), true)
+            }
         }
         answer => (answer, Unsure::default(), false),
     }
@@ -910,8 +917,8 @@ impl Translations {
         if is_open || !kept.is_empty() {
             // One of the two may have answered while the app was away.
             self.ended.retain(|done| !is_same(&done.job, &job));
-            for (job, text, by, to) in kept {
-                self.end((job, to), Ok(text), by);
+            for (job, text, by, to, marked) in kept {
+                self.end((job, to), Ok(text), by, marked);
             }
             return;
         }
@@ -931,18 +938,20 @@ impl Translations {
         let is_her = [job.said_by, job.said_to].map(|form| form == Some(SpokenAs::Her));
         if let Some(text) = ready_for(&job.text, &from, &job.to, is_her) {
             let to = if job.every_line { To::EveryLine } else { To::Doubtful };
-            return self.end((job, to), Ok(text.to_owned()), None);
+            return self.end((job, to), Ok(text.to_owned()), None, false);
         }
+        let marked = self.marks_to_show(&job).mark(&job.text).is_some();
         for (to, started) in start(self, &job, &from) {
             match started {
                 Ok((by, bytes, asking)) => self.open.push(Open {
                     job: job.clone(),
                     to,
                     by,
+                    marked,
                     bytes,
                     asking,
                 }),
-                Err(why) => self.end((job.clone(), to), Err(why), None),
+                Err(why) => self.end((job.clone(), to), Err(why), None, false),
             }
         }
     }
@@ -1100,10 +1109,10 @@ impl Translations {
         let mut at = 0;
         while self.ended.is_empty() && at < self.open.len() {
             if let Poll::Ready(end) = self.open[at].asking.as_mut().poll(cx) {
-                let Open { job, to, by, .. } = self.open.remove(at);
+                let Open { job, to, by, marked, .. } = self.open.remove(at);
                 let answer = self.learn(to, by, end);
                 let by = answer.is_ok().then_some(by);
-                self.end((job, to), answer, by);
+                self.end((job, to), answer, by, marked);
             } else {
                 at += 1;
             }
@@ -1135,10 +1144,10 @@ impl Translations {
         answer
     }
 
-    fn end(&mut self, (job, to): (Translate, To), answer: Result<String, WhyNot>, by: Option<&'static str>) {
+    fn end(&mut self, (job, to): (Translate, To), answer: Result<String, WhyNot>, by: Option<&'static str>, marked: bool) {
         if let Ok(text) = &answer {
-            self.kept.retain(|(kept, _, _, of)| *of != to || !is_same(kept, &job));
-            self.kept.push_back((job.clone(), text.clone(), by, to));
+            self.kept.retain(|(kept, _, _, of, _)| *of != to || !is_same(kept, &job));
+            self.kept.push_back((job.clone(), text.clone(), by, to, marked));
             let bytes = |kept: &VecDeque<Kept>| -> usize {
                 kept.iter()
                     .map(|(job, text, ..)| job.text.len() + text.len())
@@ -1149,7 +1158,7 @@ impl Translations {
             }
         }
         // Here for an answer that just came and for one that was kept: what is kept is what the model wrote.
-        let (answer, unsure, all_unsure) = shown(&job, answer);
+        let (answer, unsure, all_unsure) = shown(&job, marked, answer);
         let by = answer.is_ok().then_some(by).flatten();
         self.ended.push_back(Done { job, answer, unsure, all_unsure, by, stands_in: to == To::StandIn, more: false });
     }

@@ -1279,6 +1279,32 @@ async fn without_the_switch_no_mark_leaves_and_all_of_such_a_translation_is_unsu
 }
 
 #[tokio::test]
+async fn signs_in_an_answer_say_nothing_when_no_mark_was_set_in_the_question() {
+    // A line that holds our signs itself, which no ear writes. The switch is off, so no mark was set in the question: a mark in the
+    // answer is no place then, though there are as many as the line has unsure words.
+    let claude = Claude::start().await;
+    let mut call = Call::new(&claude);
+    let line = "⟦fifteen⟧ units";
+    let asked = Translate { from: Some("en".to_owned()), to: "ur".to_owned(), unsure: vec![place(line, "units")], missing: Vec::new(), ..job(1, line) };
+    call.ask(asked.clone());
+    let done = call.next().await;
+    assert!(done.all_unsure && done.unsure.is_empty(), "nobody was shown a mark");
+    assert!(!done.answer.clone().expect("a translation").contains(['⟦', '⟧']), "and no sign is shown to a person");
+    // The app asks again after a break: the kept answer is read in the same way.
+    call.ask(asked.clone());
+    let again = call.next().await;
+    assert_eq!(claude.times(), 1);
+    assert!(again.all_unsure && again.unsure.is_empty());
+
+    // With the switch, places that set no mark are the same: here the hole lies inside the word.
+    let mut shows = Call::with(&claude, Money::of(1_000), shows_marks());
+    let inside = place(line, "units")[0] + 2;
+    shows.ask(Translate { line_id: "them-9".to_owned(), missing: vec![inside], ..asked });
+    let done = shows.next().await;
+    assert!(done.all_unsure && done.unsure.is_empty());
+}
+
+#[tokio::test]
 async fn a_kept_translation_says_its_unsure_words_again_and_other_words_are_another_question() {
     let claude = Claude::start().await;
     let mut call = Call::with(&claude, Money::of(1_000), shows_marks());
