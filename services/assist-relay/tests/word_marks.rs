@@ -14,13 +14,14 @@ use std::collections::BTreeMap;
 
 use assist_relay::config::RelayConfig;
 use assist_relay::hearing::marks::{Rule, WordMarks};
+use assist_relay::hearing::ticket::CallClaims;
 use madad_core::difflib::SequenceMatcher;
 use madad_core::word_marks::{Ear, Lang, Line, Mark, Reading, Word};
 use madad_engines::EngineError;
 use madad_sound::Side;
 use serde_json::{Value, json};
 
-use stage::{App, Does, Relay, fails, relay_of, says};
+use stage::{App, CALL as THE_CALL, Does, Relay, claims, fails, relay_of, says};
 
 /// Longer than anybody waits for an answer.
 const NEVER: u64 = 600_000;
@@ -871,7 +872,15 @@ fn letters(text: &str) -> String {
 }
 
 fn counted(line: &Line<'_>) -> Vec<Mark> {
-    let marks = stand_in(line);
+    count(line, stand_in(line))
+}
+
+/// The rule of the product itself, as this version of the code has it.
+fn own_counted(line: &Line<'_>) -> Vec<Mark> {
+    count(line, madad_core::word_marks::marks(line))
+}
+
+fn count(line: &Line<'_>, marks: Vec<Mark>) -> Vec<Mark> {
     let ear1: String = line.ear(Ear::One).iter().map(|word| letters(word.text)).collect();
     RETURNED.lock().expect("the list").push((ear1, marks.len()));
     marks
@@ -903,6 +912,63 @@ fn sent_for(app: &App, id: &str) -> (Vec<Value>, Vec<String>) {
     (words, facts)
 }
 
+/// The marks of each line: as many as the rule gave back for it, each one in the line that the windows show. And what ear 1 heard is
+/// what it wrote, in every message. Gives back how many marks there are.
+fn marks_are_those_of_the_rule(app: &App, lines: &[Said], ids: &[String], returned: &[(String, usize)], what: &str) -> usize {
+    let mut all = 0;
+    for (said, id) in lines.iter().zip(ids) {
+        heard_as_ever(app, said.ear1, id);
+        let found: usize = returned.iter().filter(|(ear1, _)| *ear1 == letters(said.ear1)).map(|(_, marks)| marks).sum();
+        let (words, facts) = sent_for(app, id);
+        assert_eq!(words.len() + facts.len(), found, "{what}, {id}");
+        let line = app.seen.iter().rev().find_map(|(_, message)| message.pointer("/data/line").filter(|line| line["id"] == id.as_str())).expect("the line");
+        let shown = line["facts"].as_array().expect("facts");
+        for place in &words {
+            assert!(shown.iter().any(|fact| fact["kind"] == "word" && fact["state"] == "unsure" && fact["in_heard"] == *place), "{what}, {id}: {place}");
+        }
+        for fact in &facts {
+            assert!(shown.iter().any(|shown| shown["id"] == fact.as_str() && shown["state"] == "ask"), "{what}, {id}: {fact}");
+        }
+        all += found;
+    }
+    all
+}
+
+/// Lines on which the two other ears stand together against the first one, in English, Urdu, Arabic and mixed. There the rule of
+/// the product has something to say, whatever it thinks of one ear against one.
+const TWO_AGAINST_ONE: &[Said] = &[
+    them(
+        "en",
+        "The green door at the end of the long hall stays closed all week.",
+        Timed(1_300, "The grey door at the end of the long hall stays closed all week."),
+        Plain(200, "The grey door at the end of the long hall stays closed all week."),
+    ),
+    them(
+        "en",
+        "We can deliver the blue chairs on Monday morning.",
+        Timed(400, "We can deliver the new chairs on Monday morning."),
+        Plain(300, "We can deliver the new chairs on Monday morning."),
+    ),
+    them(
+        "ur",
+        "ہم کل صبح سامان بھیج دیں گے اور رسید بھی",
+        Timed(400, "ہم کل صبح سامان بھیج دیں گے اور رسیدیں بھی"),
+        Plain(300, "ہم کل صبح سامان بھیج دیں گے اور رسیدیں بھی"),
+    ),
+    them(
+        "ar",
+        "نرسل البضاعة يوم الخميس القادم مع الفاتورة",
+        Timed(1_300, "نرسل البضاعة يوم الخميس القادم مع الفواتير"),
+        Plain(200, "نرسل البضاعة يوم الخميس القادم مع الفواتير"),
+    ),
+    them(
+        "ur",
+        "invoice کل بھیج دیں گے اور payment اگلے ہفتے",
+        Timed(400, "invoice کل بھیج دیں گے اور shipment اگلے ہفتے"),
+        Plain(300, "invoice کل بھیج دیں گے اور shipment اگلے ہفتے"),
+    ),
+];
+
 /// The last point of the proof. One whole pretend call with the switch on, in both positions, with and without early clips: English,
 /// Urdu, Arabic and mixed lines, our user's lines, an ear that is late, one that fails, both silent, and the end of the call in the
 /// middle of a line. Everything of the call of before is there, at its time. No word that ear 1 heard is another one in any message.
@@ -910,13 +976,16 @@ fn sent_for(app: &App, id: &str) -> (Vec<Value>, Vec<String>) {
 /// there is the third ear's clip for the other side's lines on which the first two differ, and nothing else.
 #[tokio::test(start_paused = true)]
 async fn a_whole_call_with_the_switch_on_has_all_of_before_and_the_marks_that_the_rule_found() {
-    for (position, early) in [(WordMarks::AsToday, false), (WordMarks::AsToday, true), (WordMarks::EveryLine, false), (WordMarks::EveryLine, true)] {
-        let what = format!("{position:?}, early clips: {early}");
+    let stand_in = Rule { marks: counted, needs_ear3: two_differ };
+    let own = Rule { marks: own_counted, needs_ear3: madad_core::word_marks::needs_ear3 };
+    let positions = [(WordMarks::AsToday, false), (WordMarks::AsToday, true), (WordMarks::EveryLine, false), (WordMarks::EveryLine, true)];
+    for ((position, early), (rule, is_own)) in positions.into_iter().flat_map(|position| [(position, (stand_in, false)), (position, (own, true))]) {
+        let what = format!("{position:?}, early clips: {early}, the rule of the product: {is_own}");
         let off = relay(early, |_| {});
         let before = call(&off).await;
         RETURNED.lock().expect("the list").clear();
         let on = relay(early, |config| config.ears.word_marks = position);
-        on.ears.vote_by(Rule { marks: counted, needs_ear3: two_differ });
+        on.ears.vote_by(rule);
         let after = call(&on).await;
         let returned = RETURNED.lock().expect("the list").clone();
 
@@ -933,26 +1002,10 @@ async fn a_whole_call_with_the_switch_on_has_all_of_before_and_the_marks_that_th
             assert_eq!(data(&after), data(&before), "{what}: {kind}");
         }
 
-        let mut all = 0;
-        for (said, id) in CALL.iter().zip(ids()) {
-            heard_as_ever(&after, said.ear1, &id);
-            // The marks of this line: as many as the rule gave back for it, each one in the line that the windows show.
-            let found: usize = returned.iter().filter(|(ear1, _)| *ear1 == letters(said.ear1)).map(|(_, marks)| marks).sum();
-            let (words, facts) = sent_for(&after, &id);
-            assert_eq!(words.len() + facts.len(), found, "{what}, {id}");
-            let line = after.seen.iter().rev().find_map(|(_, message)| message.pointer("/data/line").filter(|line| line["id"] == id.as_str())).expect("the line");
-            let shown = line["facts"].as_array().expect("facts");
-            for place in &words {
-                assert!(shown.iter().any(|fact| fact["kind"] == "word" && fact["state"] == "unsure" && fact["in_heard"] == *place), "{what}, {id}: {place}");
-            }
-            for fact in &facts {
-                assert!(shown.iter().any(|shown| shown["id"] == fact.as_str() && shown["state"] == "ask"), "{what}, {id}: {fact}");
-            }
-            all += found;
+        let all = marks_are_those_of_the_rule(&after, CALL, &ids(), &returned, &what);
+        if !is_own {
+            assert_eq!(all, 6, "{what}");
         }
-        // The blue chairs, our user's parts, two words of the Urdu line, the Arabic invoice, and the green door (its second ear rests
-        // by then, after two faults, as in the call of before).
-        assert_eq!(all, 6, "{what}");
 
         // The money.
         let (was, mut is) = (clips(&off), clips(&on));
@@ -963,11 +1016,27 @@ async fn a_whole_call_with_the_switch_on_has_all_of_before_and_the_marks_that_th
                 let at = is.iter().position(|now| now == clip).unwrap_or_else(|| panic!("{what}: a clip of before is missing"));
                 is.remove(at);
             }
-            assert!(!is.is_empty() && is.iter().all(|(engine, _)| *engine == EAR3), "{what}: {is:?}");
+            assert!(is.iter().all(|(engine, _)| *engine == EAR3), "{what}: {is:?}");
+            assert!(is_own || is.len() == 2, "{what}: the blue chairs and the mixed line, {is:?}");
         }
         // The keeper ends each mark as a doubt that nobody solved, and says so: the jobs of before, and that one.
         let others = |app: &App| app.jobs.iter().copied().filter(|job| *job != "stop_listening").collect::<Vec<_>>();
         assert_eq!(others(&after), others(&before), "{what}");
+    }
+
+    // The rule of the product on lines where two ears stand against one: whatever it gives back is what the windows show, mark for
+    // mark, and no word of a line is another one.
+    for position in [WordMarks::AsToday, WordMarks::EveryLine] {
+        RETURNED.lock().expect("the list").clear();
+        let on = relay(false, |config| config.ears.word_marks = position);
+        on.ears.vote_by(own);
+        let after = several(&on, TWO_AGAINST_ONE).await;
+        let returned = RETURNED.lock().expect("the list").clone();
+        let ids: Vec<String> = (1..=TWO_AGAINST_ONE.len()).map(|n| format!("them-{n}")).collect();
+        marks_are_those_of_the_rule(&after, TWO_AGAINST_ONE, &ids, &returned, &format!("{position:?}, two against one"));
+        for (said, id) in TWO_AGAINST_ONE.iter().zip(&ids) {
+            no_word_changed(&after, said.ear1, id);
+        }
     }
 }
 
@@ -1004,5 +1073,54 @@ async fn a_word_that_today_holds_for_a_quiet_check_is_marked_and_stays_marked() 
             let at = paid.iter().position(|was| *was == clip).expect("a clip that the call of before did not have");
             paid.remove(at);
         }
+    }
+}
+
+/// Point 7 of the card, the second position of the switch. The third ear hears a line of the other side too when the second one has
+/// answered and the rule says that the two differ: one clip more, the same clip, and then the vote of three. Not when the two agree,
+/// not for a line of our user, and a line is settled when it is settled today.
+#[tokio::test(start_paused = true)]
+async fn in_the_position_every_line_the_third_ear_hears_what_two_do_not_agree_on() {
+    let ear1 = "We can deliver the blue chairs on Monday morning.";
+    let (ear2, ear3) = ("We can deliver the new chairs on Monday morning.", "We can deliver the blue shares on Monday morning.");
+    let engines = |relay: &Relay| clips(relay).iter().map(|clip| clip.0).collect::<Vec<_>>();
+
+    let differ = them("en", ear1, Timed(400, ear2), Plain(300, ear3));
+    let (today, all) = (relay_on(WordMarks::AsToday, false), relay_on(WordMarks::EveryLine, false));
+    let (before, after) = (one(&today, &differ).await, one(&all, &differ).await);
+    assert_eq!((engines(&today), engines(&all)), (vec![EAR2], vec![EAR2, EAR3]));
+    assert_eq!(clips(&all)[1].1, clips(&all)[0].1, "the same clip");
+    assert_eq!(marks_of(before.now_shown()), [mark("blue", &["blue", "new"])]);
+    assert_eq!(marks_of(after.now_shown()), [mark("blue", &["blue", "new"]), mark("chairs", &["chairs", "shares"])]);
+    let settled = |app: &App| seen(app, "line.settled").into_iter().map(|(after_ms, message)| (after_ms, message["data"].clone())).collect::<Vec<_>>();
+    assert_eq!(settled(&after), settled(&before));
+    no_word_changed(&after, ear1, "them-1");
+
+    // The two agree, or it is a line of our user: the call of the first position, to the last clip.
+    for said in [them("en", ear1, Timed(400, ear1), Plain(300, ear3)), me("en", ear1, Timed(400, ear2), Plain(300, ear3))] {
+        let (today, all) = (relay_on(WordMarks::AsToday, false), relay_on(WordMarks::EveryLine, false));
+        let (before, after) = (one(&today, &said).await, one(&all, &said).await);
+        assert_eq!((&after.results, &after.seen, clips(&all)), (&before.results, &before.seen, clips(&today)));
+    }
+}
+
+/// The app is away for a moment while the second ear still listens, and comes back on a new connection; later it comes back once
+/// more. It gets the answer and the mark, the line has one mark, and no engine was asked a second time.
+#[tokio::test(start_paused = true)]
+async fn an_app_that_comes_back_has_the_mark_once() {
+    let ear1 = "We can deliver the blue chairs on Monday morning.";
+    let on = relay_on(WordMarks::AsToday, false);
+    let mut app = App::new(&on, RIGHTS).await;
+    on.stage.does(EAR2, does(Timed(400, "We can deliver the new chairs on Monday morning.")));
+    on.stage.does(EAR3, does(Silent));
+    app.said = word_times(ear1);
+    app.line_of(Side::Them, ear1, "en", "").await;
+    app.pass(200).await;
+    for n in [2, 3] {
+        app.moves_without_a_deal(&on, &CallClaims { n, ..claims(RIGHTS, THE_CALL, "user-1") }).await;
+        app.pass(7_000).await;
+        assert_eq!(marks_of(app.now_shown()), [mark("blue", &["blue", "new"])], "ticket {n}");
+        assert_eq!(clips(&on).len(), 1, "ticket {n}");
+        no_word_changed(&app, ear1, "them-1");
     }
 }

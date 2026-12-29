@@ -94,6 +94,12 @@ stands in the same place stays. For `ask` it stays out: the keeper writes "A or 
    "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 3}]}}}
 ```
 
+`"vote": true` beside `round` says that this is a mark of the ears' vote: the engines that heard the line do not agree on a word there
+(the relay's switch `word_marks`, which is off). Then only a person settles the fact: it is never clear again by itself, also when its
+doubt ends with as many readings as it began with, and while such a mark stands on an ordinary word, the finished translation of its
+line is unsure as a whole (one `doubt` over all of it, with the `fact_id` of the mark). Its text stays as it was made, and nobody is
+asked for another one. Without the word, as in all news of before, nothing of this happens.
+
 A translation is only its text. The keeper compares every fact and every "not" with it, finds the places, asks once more when something
 is missing, and marks what still does not fit. Ear 1's own translation goes through the same checks: when it fits, nobody is asked.
 

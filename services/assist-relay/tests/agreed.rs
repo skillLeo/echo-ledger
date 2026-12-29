@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use assist_relay::checks::look::{CostLine, Costs, MODEL};
 use assist_relay::checks::run::Kit;
-use assist_relay::config::Secret;
+use assist_relay::config::{RelayConfig, Secret};
+use assist_relay::hearing::marks::{Rule, WordMarks};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::internal::InternalApi;
@@ -20,6 +21,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use common::SECRET;
+use madad_core::word_marks::{Ear, Lang, Line, Mark, Reading, Word};
 use madad_sound::Side;
 use serde_json::{Value, json};
 use stage::{App, CALL, Relay, claims, relay_made, says};
@@ -108,6 +110,11 @@ impl Costs for NoBills {
 
 /// The relay between them.
 async fn world() -> (Relay, Arc<Server>) {
+    world_of(|_| {}).await
+}
+
+/// The same, with other settings of the relay.
+async fn world_of(change: impl FnOnce(&mut RelayConfig)) -> (Relay, Arc<Server>) {
     let server = Arc::new(Server::default());
     let router = axum::Router::new()
         .route("/v1/messages", post(model))
@@ -119,7 +126,7 @@ async fn world() -> (Relay, Arc<Server>) {
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
     let relay = relay_made(
-        |_| {},
+        change,
         |config, ears| {
             let kit = Arc::new(Kit::at(&base, config.clone(), Arc::new(NoBills)));
             kit.take_key(Some(Secret::new("made-up-key")));
@@ -805,4 +812,70 @@ async fn a_ticket_without_the_right_has_no_deal() {
     assert_eq!(state(&app), "none");
     later(&mut app, 60_000).await;
     assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+}
+
+// ---- A price with a mark of the ears' vote ----
+
+/// A stand-in for the rule of the marks: the second ear wrote the price in letters that may not be shown.
+fn on_the_price(line: &Line<'_>) -> Vec<Mark> {
+    let has_digit = |word: &Word<'_>| word.text.chars().any(|c| c.is_ascii_digit());
+    let Some(k) = line.ear(Ear::One).iter().position(has_digit).filter(|_| !line.ear(Ear::Two).is_empty()) else { return Vec::new() };
+    if line.marked.iter().any(|(from, to)| *from <= k && k < *to) {
+        return Vec::new();
+    }
+    let own = Reading { ears: vec![Ear::One], from: k, to: k + 1 };
+    vec![Mark { on: (k, k + 1), columns: (k, k + 1), readings: vec![own], hidden: vec![Ear::Two], hard: Vec::new(), chance: None }]
+}
+
+fn finds_nothing(_: &Line<'_>) -> Vec<Mark> {
+    Vec::new()
+}
+
+/// What a price in a call comes to: whether the deal on the screen has an offer made of it, Madad's card about the line, the state of
+/// the fact, and after our user read it back and the other side said yes, the state of the deal and what the server has.
+async fn price(position: WordMarks, marks: fn(&Line<'_>) -> Vec<Mark>, ear2: &'static str) -> (bool, Option<Value>, Value, String, usize) {
+    let (relay, server) = world_of(|config| {
+        config.ears.word_marks = position;
+        config.ears.engines.get_mut("assemblyai-sync").expect("its settings").opted_out = true;
+    })
+    .await;
+    relay.keys(&["assemblyai", "openai"]);
+    relay.ears.vote_by(Rule { marks, needs_ear3: |_: Lang, _: &[Word<'_>], _: &[Word<'_>]| false });
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1", 1)).await;
+    app.pass(300).await;
+    relay.stage.does("assemblyai-sync", says(300, ear2));
+    app.line_of(Side::Them, OFFER, "en", "").await;
+    app.pass(A_MOMENT).await;
+    later(&mut app, 8_000).await;
+    let has_offer = rows(&app).iter().any(|item| item.get("offer").is_some());
+    let card = newest(&app, "check.card").map(|card| card["card"]["check"].clone());
+    let fact = app.now_shown()["facts"][0]["state"].clone();
+
+    app.command("agreed.read_back", json!({})).await;
+    app.pass(100).await;
+    for (side, text) in [(Side::Me, OFFER), (Side::Them, YES)] {
+        relay.stage.does("assemblyai-sync", says(300, text));
+        app.line_of(side, text, "en", "").await;
+        app.pass(A_MOMENT).await;
+    }
+    later(&mut app, 10_000).await;
+    (has_offer, card, fact, state(&app), server.saved().len())
+}
+
+/// The lead's decision for the marks of the ears' vote (the switch `word_marks`, off until the owner says yes): a number under a new mark
+/// is treated exactly like one under the red line of before, also for Madad's cards and for what is saved. The price that both ears wrote
+/// in the same way and that the vote marked comes to what a price comes to that two ears heard in two ways: Madad's card asks for it,
+/// the deal has no offer made of it, a yes agrees on nothing, and the server gets nothing. Without the mark the same price is agreed
+/// and saved.
+#[tokio::test]
+async fn a_price_with_a_mark_of_the_ears_vote_is_a_price_in_doubt() {
+    let in_doubt = price(WordMarks::Off, finds_nothing, LESS).await;
+    assert_eq!((in_doubt.0, &in_doubt.2, in_doubt.4), (false, &json!("ask"), 0), "a doubt of before: {in_doubt:?}");
+    assert!(in_doubt.1.is_some() && in_doubt.3 != "agreed", "a doubt of before: {in_doubt:?}");
+
+    let marked = price(WordMarks::AsToday, on_the_price, OFFER).await;
+    assert_eq!(marked, in_doubt);
+
+    let sure = price(WordMarks::AsToday, finds_nothing, OFFER).await;
+    assert_eq!(sure, (true, None, json!("clear"), "agreed".to_owned(), 1), "the same price without a mark");
 }
