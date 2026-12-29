@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2.setup
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,14 +46,31 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.CheckState
+import com.echoledger.mobile.core.DeviceCheck
 import com.echoledger.mobile.core.OnboardingStep
+import com.echoledger.mobile.core.PhoneBrand
+import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.recording.CaptureHealth
 import com.echoledger.mobile.recording.MicTestResult
+import com.echoledger.mobile.recording.PermissionItem
+import com.echoledger.mobile.ui.AppMark
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.WizardAsks
+import com.echoledger.mobile.ui.openBrandSettings
+import com.echoledger.mobile.ui.rememberWizardAsks
+import com.echoledger.mobile.ui.v2.account.V2SignInScreen
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCheckbox
+import com.echoledger.mobile.ui.v2.components.EchoStatus
+import com.echoledger.mobile.ui.v2.components.EchoStatusKind
+import com.echoledger.mobile.ui.v2.settings.PhoneCheckWords
+import com.echoledger.mobile.ui.v2.settings.permissionWords
+import com.echoledger.mobile.ui.v2.shell.AppLook
+import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.systemEchoLanguage
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,9 +83,21 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Which design the first-run wizard's steps after sign-in use (a product decision, the same as the desktop's): before
  * sign-in the flags cannot be read, so the wizard is classic's; once signed in, the server's flags are read, and when
  * they say the new design the remaining steps use it. The answer is waited for at most [WAIT_MS]; no answer is classic.
+ * Only where the app speaks Urdu, and on a phone that reads right to left, all the steps are the new design's
+ * ([fromTheStart]).
  */
 object WizardDesign {
     const val WAIT_MS = 3_000L
+
+    /**
+     * Whether the first start and the sign-in use the new design from their first step. Classic's have only English words:
+     * a person who reads Urdu could not follow them, and on a phone in Arabic the English stood mirrored, its full stops
+     * in front. The new design's speak Urdu, and keep English left to right.
+     */
+    @Composable
+    fun fromTheStart(settings: AppSettings): Boolean =
+        AppLook.language(AppLook.choice(settings), systemEchoLanguage()) == EchoLanguage.Urdu ||
+            LocalConfiguration.current.layoutDirection == View.LAYOUT_DIRECTION_RTL
 
     /** Whether the steps after sign-in use the new design: the server's flags, read now, at most [waitMs]. */
     suspend fun afterSignIn(vm: MainViewModel, waitMs: Long = WAIT_MS): Boolean {
@@ -74,6 +105,138 @@ object WizardDesign {
         // its answer is still kept for the screens after. The wait is on the wall clock, whatever clock the screen runs on.
         val read = CoroutineScope(Dispatchers.IO).async { vm.interfaceFlags() }
         return withContext(Dispatchers.Default) { withTimeoutOrNull(waitMs) { read.await() }?.shell == true }
+    }
+}
+
+/** The whole wizard on the new components ([WizardDesign.fromTheStart]): the same steps, order and Skip as classic's. */
+@Composable
+fun V2Wizard(vm: MainViewModel, step: OnboardingStep, onStep: (OnboardingStep) -> Unit, onFinish: (consent: Boolean) -> Unit) {
+    val next = { onStep(step.next) }
+    val skip = { onFinish(false) }
+    when (step) {
+        OnboardingStep.Welcome -> StepPage(
+            step,
+            stringResource(R.string.v2_wiz_welcome_title),
+            stringResource(R.string.v2_wiz_welcome_body),
+            stringResource(R.string.v2_wiz_get_started),
+            next,
+            skip
+        ) { AppMark(EchoTokens.Space.s64) }
+
+        OnboardingStep.Permissions -> V2WizardPermissions(rememberWizardAsks(vm), next, skip)
+
+        OnboardingStep.Pair -> Column(Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas).navigationBarsPadding().imePadding()) {
+            StepHead(step, Modifier.padding(horizontal = EchoTokens.Space.s24).padding(top = EchoTokens.Space.s16))
+            Box(Modifier.weight(1f)) { V2SignInScreen(vm) }
+            EchoButton(
+                stringResource(R.string.v2_wiz_skip_for_now),
+                next,
+                Modifier.padding(horizontal = EchoTokens.Space.s24, vertical = EchoTokens.Space.s8),
+                kind = EchoButtonKind.Quiet
+            )
+        }
+
+        OnboardingStep.Test -> V2WizardTest(next, skip)
+
+        OnboardingStep.Done -> V2WizardDone(onFinish)
+    }
+}
+
+/** The permissions step: what each one is for with its Allow, then what works on this phone and its maker's own steps. */
+@Composable
+private fun V2WizardPermissions(asks: WizardAsks, onNext: () -> Unit, onSkip: () -> Unit) {
+    val context = LocalContext.current
+    val res = context.resources
+    val c = EchoV2.colors
+    val brand = PhoneBrand.of(asks.facts.manufacturer, asks.facts.brand)
+    StepPage(
+        OnboardingStep.Permissions,
+        stringResource(R.string.v2_wiz_allow_title),
+        stringResource(R.string.v2_wiz_allow_body),
+        stringResource(R.string.v2_wiz_continue),
+        onNext,
+        onSkip
+    ) {
+        asks.items.forEach { item -> AskRow(item, asks.blocked(item.key)) { asks.ask(item.key) } }
+        PartTitle(stringResource(R.string.v2_wiz_works_here))
+        DeviceCheck.rows(asks.facts).filter { it.key != "memory" }.forEach { row ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+                Text(PhoneCheckWords.title(res, row), style = EchoV2.type.body, color = c.textPrimary)
+                EchoStatus(
+                    PhoneCheckWords.state(res, row.state),
+                    when (row.state) {
+                        CheckState.OK -> EchoStatusKind.Success
+                        CheckState.LIMITED -> EchoStatusKind.Warning
+                        CheckState.OFF -> EchoStatusKind.Neutral
+                    }
+                )
+                Text(PhoneCheckWords.detail(res, row, brand, asks.facts.memoryGb), style = EchoV2.type.meta, color = c.textSecondary)
+            }
+        }
+        PartTitle(stringResource(R.string.v2_pc_keep_running, PhoneCheckWords.brand(res, brand)))
+        PhoneCheckWords.steps(res, brand).forEach { Text(it, style = EchoV2.type.meta, color = c.textSecondary) }
+        EchoButton(stringResource(R.string.v2_pc_open_settings), { openBrandSettings(context, brand) }, kind = EchoButtonKind.Quiet)
+    }
+}
+
+/** A part's heading inside a step. */
+@Composable
+private fun PartTitle(words: String) {
+    Text(
+        words,
+        style = EchoV2.type.titleS,
+        color = EchoV2.colors.textPrimary,
+        modifier = Modifier.padding(top = EchoTokens.Space.s12).semantics { heading() }
+    )
+}
+
+/** One permission: what it is and why, or that it is allowed; Allow asks, or opens the phone's settings when Android no longer does. */
+@Composable
+private fun AskRow(item: PermissionItem, blocked: Boolean, onAllow: () -> Unit) {
+    val c = EchoV2.colors
+    val words = permissionWords(item.key)
+    val title = words?.let { stringResource(it.first) } ?: item.title
+    val later = item.key == "helper"
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+            Text(title, style = EchoV2.type.body, color = c.textPrimary)
+            if (item.granted) {
+                EchoStatus(stringResource(R.string.v2_mic_allowed), EchoStatusKind.Success)
+            } else {
+                val why = if (later) stringResource(R.string.v2_wiz_helper_later) else words?.let { stringResource(it.second) } ?: item.why
+                Text(why, style = EchoV2.type.meta, color = c.textSecondary)
+            }
+        }
+        if (!item.granted && !later) {
+            val label = stringResource(if (blocked) R.string.v2_pc_open_settings else R.string.v2_pc_fix_allow)
+            val named = stringResource(R.string.v2_pc_fix_named, label, title)
+            EchoButton(label, onAllow, Modifier.semantics { contentDescription = named }, kind = EchoButtonKind.Secondary)
+        }
+    }
+}
+
+/** "Step 4 of 5" and how far that is, as a bar. */
+@Composable
+private fun StepHead(step: OnboardingStep, modifier: Modifier = Modifier) {
+    val c = EchoV2.colors
+    val label = stringResource(R.string.v2_wiz_step, step.ordinal + 1, OnboardingStep.entries.size)
+    val fraction = (step.ordinal + 1f) / OnboardingStep.entries.size
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
+        Text(label, style = EchoV2.type.caption, color = c.textSecondary)
+        val progress = stringResource(R.string.v2_wiz_progress, label)
+        Box(
+            Modifier.fillMaxWidth().height(EchoTokens.Space.s4).clip(RoundedCornerShape(EchoTokens.Space.s4)).background(c.bgSubtle)
+                .semantics {
+                    contentDescription = progress
+                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                }
+        ) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(c.accent))
+        }
     }
 }
 
@@ -93,24 +256,12 @@ private fun StepPage(
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
     val c = EchoV2.colors
-    val label = stringResource(R.string.v2_wiz_step, step.ordinal + 1, OnboardingStep.entries.size)
-    val fraction = (step.ordinal + 1f) / OnboardingStep.entries.size
     Column(
         Modifier.fillMaxSize().background(c.bgCanvas).navigationBarsPadding().imePadding()
             .padding(horizontal = EchoTokens.Space.s24, vertical = EchoTokens.Space.s16),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
     ) {
-        Text(label, style = EchoV2.type.caption, color = c.textSecondary)
-        val progress = stringResource(R.string.v2_wiz_progress, label)
-        Box(
-            Modifier.fillMaxWidth().height(EchoTokens.Space.s4).clip(RoundedCornerShape(EchoTokens.Space.s4)).background(c.bgSubtle)
-                .semantics {
-                    contentDescription = progress
-                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                }
-        ) {
-            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(c.accent))
-        }
+        StepHead(step)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)

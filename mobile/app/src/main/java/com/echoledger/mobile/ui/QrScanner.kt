@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.echoledger.mobile.R
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -68,6 +70,9 @@ fun QrScanner(accept: (String) -> Boolean, onResult: (String) -> Unit, onCancel:
     val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
     var hint by remember { mutableStateOf<String?>(null) }
     var inUseElsewhere by remember { mutableStateOf(false) }
+    // The words of the screen that opened the scanner: classic's in English, the new design's in its own language.
+    val notStarted by rememberUpdatedState(stringResource(R.string.v2_in_scan_failed))
+    val otherCode by rememberUpdatedState(stringResource(R.string.v2_in_scan_other))
 
     LaunchedEffect(hint) {
         if (hint != null) {
@@ -90,7 +95,7 @@ fun QrScanner(accept: (String) -> Boolean, onResult: (String) -> Unit, onCancel:
                 CameraState.ERROR_CAMERA_IN_USE, CameraState.ERROR_MAX_CAMERAS_IN_USE -> inUseElsewhere = true
 
                 else -> if (error.type == CameraState.ErrorType.CRITICAL) {
-                    latestOnError("The camera could not be started. Enter the server address and code by hand instead.")
+                    latestOnError(notStarted)
                 }
             }
         }
@@ -122,7 +127,7 @@ fun QrScanner(accept: (String) -> Boolean, onResult: (String) -> Unit, onCancel:
                             val now = System.currentTimeMillis()
                             if (now - lastHintAt.get() > 2_000) {
                                 lastHintAt.set(now)
-                                mainExecutor.execute { if (!disposed) hint = "That isn't an EchoLedger sign-in code" }
+                                mainExecutor.execute { if (!disposed) hint = otherCode }
                             }
                         } else if (delivered.compareAndSet(false, true)) {
                             mainExecutor.execute { if (!disposed) latestOnResult(text) }
@@ -134,7 +139,7 @@ fun QrScanner(accept: (String) -> Boolean, onResult: (String) -> Unit, onCancel:
                     it.cameraInfo.cameraState.observe(lifecycleOwner, stateObserver)
                 }
             } catch (e: Exception) {
-                latestOnError("The camera could not be started. Enter the server address and code by hand instead.")
+                latestOnError(notStarted)
             }
         }, mainExecutor)
         onDispose {
@@ -153,15 +158,15 @@ fun QrScanner(accept: (String) -> Boolean, onResult: (String) -> Unit, onCancel:
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Scan the sign-in QR code", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(stringResource(R.string.v2_in_scan_title), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             Text(
-                "In the EchoLedger console open Account → Devices → Sign in a device and point the camera at the code.",
+                stringResource(R.string.v2_in_scan_help),
                 color = Color.White.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
             )
             when {
                 inUseElsewhere -> Text(
-                    "The camera is in use by another app. Close it and try again.",
+                    stringResource(R.string.v2_in_scan_busy),
                     color = Brand.Danger,
                     textAlign = TextAlign.Center
                 )
@@ -173,7 +178,7 @@ fun QrScanner(accept: (String) -> Boolean, onResult: (String) -> Unit, onCancel:
             onClick = onCancel,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)
-        ) { Text("Cancel", color = Color.White) }
+        ) { Text(stringResource(R.string.v2_cancel), color = Color.White) }
     }
 }
 

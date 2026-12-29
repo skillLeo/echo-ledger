@@ -873,9 +873,11 @@ class MainActivity : FragmentActivity() {
                         !settings.onboardingDone -> OnboardingScreen(vm)
 
                         // Signed out with the new design chosen on this phone: its sign-in (parity.csv PH-OTH-039).
-                        !settings.paired && shellOn -> com.echoledger.mobile.ui.v2.shell.EchoV2Frame(vm, isDarkTheme(settings.themeMode)) {
-                            com.echoledger.mobile.ui.v2.account.V2SignInScreen(vm)
-                        }
+                        // A phone in Urdu or Arabic gets it too: classic's sign-in has only English words.
+                        !settings.paired && (shellOn || com.echoledger.mobile.ui.v2.setup.WizardDesign.fromTheStart(settings)) ->
+                            com.echoledger.mobile.ui.v2.shell.EchoV2Frame(vm, isDarkTheme(settings.themeMode)) {
+                                com.echoledger.mobile.ui.v2.account.V2SignInScreen(vm)
+                            }
 
                         !settings.paired -> PairingScreen(vm)
 

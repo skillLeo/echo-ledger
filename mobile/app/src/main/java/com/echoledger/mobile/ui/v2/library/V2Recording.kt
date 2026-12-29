@@ -81,6 +81,7 @@ import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.EchoTranscriptLine
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.components.liftsToasts
+import com.echoledger.mobile.ui.v2.components.startAlign
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -1066,6 +1067,8 @@ fun V2RecordingContent(
                         row.title,
                         style = EchoV2.type.content(row.title, EchoV2.type.titleL),
                         color = c.textPrimary,
+                        // On the page's side, over its details and its buttons, as a row's title in the Library.
+                        textAlign = startAlign(),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = onRename?.let { rename ->

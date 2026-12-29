@@ -307,12 +307,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** What a pairing and every sign-in end with: the token (Keystore-encrypted), the server and its config. */
+    /**
+     * What a pairing and every sign-in end with: the token (Keystore-encrypted), the server and its config. [language] is
+     * the one a new account was made in: the phone keeps speaking it, and the account is told.
+     */
     private suspend fun finishSignIn(
         serverUrl: String,
         pins: List<String>,
         response: com.echoledger.mobile.data.RegisterResponse,
-        email: String? = null
+        email: String? = null,
+        language: String? = null
     ) {
         val previous = graph.settings.current().let { it.account ?: it.serverUrl?.let { url -> Owner.of(url, null) } }
         // A new sign-in shows no one's views until its own account read says whose they are (confirmViews), and is
@@ -334,8 +338,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 serverApiVersion = response.config.apiVersion,
                 // The last account's language, colour, private-calls switch and bottom bar go: this one's are read below
                 // (no flash of the old one), and a switch or bar choice the last account didn't send yet is never sent for
-                // this one.
-                accountLanguage = null,
+                // this one. A new account speaks the language it was made in from its first screen.
+                accountLanguage = language,
                 avatarColor = null,
                 accountPrivateCalls = null,
                 privateCallsPending = null,
@@ -355,13 +359,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Counted again once its token is the one in use: a read begun between the two counts (with the token before
         // it, the client not renewed yet) confirms nothing either (confirmViews).
         graph.settings.update { it.copy(signIns = it.signIns + 1) }
+        // The server starts every account in English. Told beside the read below, never before it: until that read is over
+        // the phone does not know whose account this is, and recordings of another one must not wait longer for it.
+        if (language != null) setAccountLanguage(language)
         // Since v1.5: whose account this is (the typed email, else the server's answer; an older server has none), and
         // recordings made under another account wait for it instead of uploading into this one.
         val turn = languageTurn.get()
         val epoch = graph.accountEpoch.get()
         val read = withContext(Dispatchers.IO) { runCatching { graph.api()?.account() }.getOrNull() }
-        // Its language and colour at once (BE-06): the first screens speak the account's language.
-        read?.let { keepAccount(it, turn, epoch) }
+        // Its language and colour at once (BE-06): the first screens speak the account's language. Beside a language just
+        // told (above) the answer may still say English: no turn is that old, so it keeps no language.
+        read?.let { keepAccount(it, if (language == null) turn else NO_TURN, epoch) }
         val known = email ?: read?.email
         val next = Owner.of(serverUrl, known)
         withContext(Dispatchers.IO) {
@@ -573,10 +581,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun signInCreateAccount(name: String) = viewModelScope.launch {
         val state = _signInState.value
         val token = state.signUpToken ?: return@launch
+        val urdu = com.echoledger.mobile.notify.NoticeWords.isUrdu(
+            com.echoledger.mobile.notify.AppWords.resources(getApplication())
+        )
         val response = signInStep {
             it.authSignUp(token, name.trim(), deviceName(""), BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, installId())
         } ?: return@launch
-        finishSignIn(signInUrl(), emptyList(), response, state.email)
+        // A person who made their account in Urdu goes on in Urdu, on this phone and on the others.
+        finishSignIn(signInUrl(), emptyList(), response, state.email, language = if (urdu) "ur" else null)
         _signInState.value = com.echoledger.mobile.core.SignInFlow.State()
         _message.value = "Welcome to EchoLedger"
     }
@@ -662,6 +674,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The languages the app speaks. */
     private val SPOKEN = setOf("en", "ur")
+
+    /** A turn no language change ever has: an account read with it keeps no language. */
+    private val NO_TURN = -1L
 
     /** The account's language as the server last said it (put back when a change is refused). */
     @Volatile private var confirmedLanguage: String? = null

@@ -75,7 +75,7 @@ private fun inputWords(key: String): Int? = when (key) {
 }
 
 /** A permission row's title and why, in the screen's language (classic's [PermissionItem] words are English). */
-private fun permissionWords(key: String): Pair<Int, Int>? = when (key) {
+internal fun permissionWords(key: String): Pair<Int, Int>? = when (key) {
     "microphone" -> R.string.v2_mic_p_microphone to R.string.v2_mic_p_microphone_why
     "helper" -> R.string.v2_mic_p_helper to R.string.v2_mic_p_helper_why
     "notifications" -> R.string.v2_mic_p_notifications to R.string.v2_mic_p_notifications_why
