@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientFact;
 use App\Models\ClientFile;
 use App\Models\ClientTopic;
 use App\Models\RequestSubmission;
@@ -95,7 +96,10 @@ function partsRead(object $test, ClientFile $file): ProjectFacts
     @unlink($plain);
     $w = ['client' => $test->project->refresh(), 'user' => $test->device->user];
     readPaper($w, $file, paperReader(new PaperModel));
-    expect(paperFacts($file))->toBe(['L1 website-price 5000 ok']);
+    // Strict since 29 December: it was `ok`, now every price of a paper waits for the person's look. No screen offers that yet, so it is done here
+    // by hand: what waits is shown nowhere, and then nobody could see here whether it was forgotten.
+    expect(paperFacts($file))->toBe(['L1 website-price 5000 waiting']);
+    ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $file->id)->update(['proof_state' => 'ok']);
 
     return ProjectFacts::of($test->project->id, (int) $test->project->workspace_id, (int) $test->device->user_id);
 }
@@ -104,6 +108,7 @@ it('takes along at once what a document said when it leaves the project', functi
     $submission = ownerSend($this);
     $file = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->where('name', $name)->sole();
     $door = partsRead($this, $file);
+    expect($door->facts())->toHaveCount(1);
     config(['madad.open' => $isOpen]);
 
     $leave($this, $submission->fresh(), $file);
