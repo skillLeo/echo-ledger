@@ -136,16 +136,23 @@ class FirstStartTest : ScreenTest() {
         assertEquals("after the account is read", "ur", AppLook.choice(vm.settings.value))
     }
 
-    /** When the server does not take the language, the sign-up is over all the same and the page does not jump. */
+    /**
+     * When the server does not take the language, the sign-up is over all the same, and from the next read on the phone
+     * speaks what the account holds, English, as after every language change that was refused.
+     */
     @Test
     @Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
-    fun aRefusedLanguageDoesNotStopTheSignUp() {
+    fun aRefusedLanguageDoesNotStopTheSignUpAndTheAccountsOwnComesBack() {
         server.on("GET", "/api/account", FakeServer.json(200, account("en")))
         server.on("PATCH", "/api/account", FakeServer.json(500, """{"message":"x"}"""))
         createAccount(email = "ای میل", next = "جاری رکھیں", code = "6 ہندسوں کا کوڈ", name = "آپ کا نام", create = "اکاؤنٹ بنائیں")
         pumpUntil("whose account it is") { vm.settings.value.account != null }
-        pumpUntil("the account is told") { server.requestsTo("PATCH", "/api/account").isNotEmpty() }
-        assertEquals("ur", AppLook.choice(vm.settings.value))
+        pumpUntil("the account refused it") {
+            server.requestsTo("PATCH", "/api/account").isNotEmpty() && vm.languageChangesInFlight() == 0
+        }
+        vm.refresh()
+        pumpUntil("the account's own language") { AppLook.choice(vm.settings.value) == "en" }
+        assertTrue(vm.settings.value.paired)
     }
 
     private fun account(language: String) = """{"email":"new@example.com","language":"$language"}"""
