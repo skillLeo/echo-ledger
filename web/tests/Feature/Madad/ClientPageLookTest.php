@@ -103,7 +103,9 @@ it('does not say that a code was sent when the new one was not', function (): vo
     $page = pageDocument($answer);
     expect($page->querySelector('#digits'))->toBeNull()->and($page->querySelector('input[name="sent"]')->getAttribute('value'))->toBe('0')
         ->and($page->querySelector('#by-code')->textContent)->toContain('Send me the code')->toContain('The email did not go out.')
-        ->and($page->querySelector('.act button[value="sign"]')->hasAttribute('disabled'))->toBeTrue();
+        ->and($page->querySelector('.act button[value="sign"]')->hasAttribute('disabled'))->toBeTrue()
+        // The sentence below does not touch the note.
+        ->and($page->querySelector('#note + p')?->textContent)->toContain('We send a code to')->and((string) $answer->getContent())->toContain('.sheet .note + p { margin-top: 14px; }');
 });
 
 it('still says where the code went when it is only typed wrong, or when no more go out today', function (): void {

@@ -844,6 +844,13 @@ body.el-resizing {
     border: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 
+/* A small screen has no such keys. */
+@media (max-width: 720px) {
+    .v2-tb .fi-global-search-field .fi-input-wrp-suffix {
+        display: none;
+    }
+}
+
 .v2-tb .el-tb-workspace-btn {
     border-radius: var(--el-radius-sm);
 }
@@ -4065,6 +4072,13 @@ html[lang='ur'] .v2-po-at {
     outline: none;
 }
 
+/* While it is empty it reads as the page does: dir="auto" takes an empty field as left to right and cut the start of an
+   Urdu hint. A hint that is too long ends in dots. */
+.v2-po-ask-input:placeholder-shown {
+    direction: inherit;
+    text-overflow: ellipsis;
+}
+
 .v2-po-ask-btn,
 .v2-ps-btn {
     flex: none;
@@ -6712,6 +6726,13 @@ button.v2-row-tile:focus-visible,
     display: none;
 }
 
+/* Without room for the panel the page shows the list itself (settings.css). */
+@media not all and (min-width: 1024px) {
+    .el-set-show-groups {
+        display: none;
+    }
+}
+
 /* The Projects overview: a card per project (its counts, its last activity, pinned), the tree being the panel's. */
 .v2-projects-overview .v2-project-card {
     display: flex;
@@ -7020,6 +7041,16 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     white-space: normal;
 }
 
+/* On a small screen "Library /" then stands over the name, which gets the whole width: beside it "All recordings" broke
+   inside its word. */
+@media (max-width: 720px) {
+    :root[data-lib-title='wraps'] .v2-lib-shell.is-right .v2-lib-crumbs {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 0;
+    }
+}
+
 /* UX-22 (PLAN_V2_1_POLISH 3b): a Library row's right-click menu (filament.v2.context-menu-script), the desktop's on
    Windows: Windows 11's menu with 8 px corners, 32 px rows and 16 px glyphs, a hairline between groups, a greyed title
    for several, light and dark from the tokens. In its own layer above the page, never wider or taller than the window. */
@@ -7218,4 +7249,56 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     display: flex;
     flex-wrap: wrap;
     gap: var(--el-space-8);
+}
+
+/* The words of a line stand beside the person who said them, whichever way their letters run. The row keeps its whole width: a
+   press anywhere in it plays the line. */
+.fi-body .el-player .el-line {
+    text-align: match-parent;
+    text-align: -webkit-match-parent;
+}
+
+.fi-body .el-player .el-line > span {
+    display: inline-block;
+    max-width: 100%;
+    text-align: start;
+    unicode-bidi: plaintext;
+}
+
+/* A call on a small screen: its chips and its tools are one row each that slides sideways, and the parts stand closer. In
+   two rows, with the gaps of a wide screen, everything that was said stood under the player. */
+@media (max-width: 720px) {
+    .el-recording-chips > .el-chips,
+    .fi-body .el-player .el-tools {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin: calc(-1 * var(--el-space-4)) calc(-1 * var(--el-space-16));
+        padding: var(--el-space-4) var(--el-space-16);
+    }
+
+    .el-recording-chips > .el-chips > *,
+    .fi-body .el-player .el-tools > * {
+        flex: none;
+    }
+
+    .fi-sc:has(> * > .fi-sc-component > .el-recording-chips) {
+        row-gap: var(--el-space-8);
+    }
+}
+
+/* The player's parts share the room that its card has left (they are as wide as six times 40 px together) and stand closer
+   on the narrowest screens, or its last button and the length stand outside the card. */
+@media (max-width: 720px) {
+    .fi-body .el-player .el-dock {
+        column-gap: clamp(var(--el-space-4), calc((100% - var(--el-space-40) * 6) / 5), var(--el-space-12));
+    }
+}
+
+/* The first step on an empty Home. */
+.v2-home-first {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+    margin-block-start: var(--el-space-12);
 }
