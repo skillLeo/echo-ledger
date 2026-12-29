@@ -144,3 +144,13 @@ it('names the results of the search of Settings only once they are there', funct
     $this->actingAs($this->person->fresh(), 'web');
     expect(Livewire::test(EditProfile::class)->set('settingsQuery', 'password')->html())->toContain('aria-controls="el-set-results"')->toContain('id="el-set-results"');
 });
+
+it('says why a call failed in the reader\'s language beside the list of the Library', function (): void {
+    $call = phoneLookFailed($this, null, true);
+    $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    $this->actingAs($this->person->fresh(), 'web');
+    app()->setLocale('ur');
+    $banner = Str::betweenFirst((string) Livewire::test(ListCaptureSessions::class)->set('selected', $call->id)->html(), 'el-banner-body">', '</span>');
+    // Livewire's own marks stand between the word and the colon.
+    expect(preg_replace('/<!--.*?-->/s', '', $banner))->toContain('ناکام:')->not->toContain('Failed');
+});

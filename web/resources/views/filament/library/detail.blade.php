@@ -62,7 +62,7 @@
                         @svg($row['status']['icon'], ['aria-hidden' => 'true'])
                         <span class="el-banner-body">
                             {{-- Why it failed in plain words; the engine's own words for the server's operator only (D-131). --}}
-                            {{ $row['status']['label'] }}@if ($row['status']['tone'] === 'danger' && $failedBecause !== null): {{ __($failedBecause) }}@endif
+                            {{ __($row['status']['label']) }}@if ($row['status']['tone'] === 'danger' && $failedBecause !== null): {{ __($failedBecause) }}@endif
                             @if ($row['status']['tone'] === 'danger' && \App\Services\Workspaces\ConsoleAccess::operator() && filled($final?->error))
                                 <span class="el-muted" style="display: block; font-size: 12px" data-engine-error>{{ $final->error }}</span>
                             @endif
