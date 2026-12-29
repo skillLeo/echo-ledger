@@ -23,7 +23,10 @@ use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Passed;
+use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -67,16 +70,20 @@ final class PaperReader
     private const FOR_PAGES = 110;
 
     /**
-     * Kinds that are always for the person to look at. "4 visits" in one cell and "a month" in the next one, or in the head of the page: that a number
-     * was read right does not say of what it is. Nor does "not included" say of what: it stands over a list, or behind the last of three things.
+     * Kinds that are always for the person to look at: that their words were read right does not say what they belong to. "4 visits" in one cell and
+     * "a month" in the next one, "not included" over a list or behind the last of three things, "5 SAR" under "Price per word" or under a heading that
+     * says "without tax".
      */
-    private const TO_LOOK_AT = ['quantity', 'scope'];
+    private const TO_LOOK_AT = ['quantity', 'scope', 'price', 'payment'];
 
     /** Seconds after which nobody waits for a second reading of its pages any more: then their words are for the person to look at, and the paper is read all the same. */
     private const FOR_AGAIN = 100;
 
     /** Counted with what the gates drop: a part of the paper with a page or a line that could not be read. */
     private const NOT_SEEN = 'not_seen';
+
+    /** Said to the parts behind it: a line of this part was not read the same two times. */
+    private const IN_DOUBT = 'in_doubt';
 
     private const PDF = 'application/pdf';
 
@@ -206,10 +213,13 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::isInColumns($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            // What was not read for certain can be the heading of what stands behind it, also on the first page of the next part.
+            $before = $part === 0 ? null : $door->soFar($paper->id);
+            $isBehind = array_intersect_key($before['dropped'] ?? [], [self::NOT_SEEN => true, self::IN_DOUBT => true]) !== [];
+            $passed = new Passed(array_map(static fn (Found $found): Found => $missed || $isBehind || isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasNumber($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : []), ...($doubt === [] ? [] : [self::IN_DOUBT => 1])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
-                first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
+                first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $before) : null);
 
             return null;
         } catch (NotRead $e) {
@@ -338,7 +348,9 @@ final class PaperReader
         if (self::letters(array_slice($lines, $from)) > self::ON_PAGES) {
             return self::not('large');
         }
-        $doubt = self::doubt($lines, DocumentLines::inDoubt($upTo, $this->words->again($pdf, array_column($byModel, 'number'), $pay, $until)));
+        // A picture page without a letter is not read a second time, so nobody knows whether there is none.
+        $once = array_filter($upTo->pages, static fn (PdfPage $page): bool => $page->by === PdfPage::MODEL && in_array($page->number, $own, true) && ! in_array($page, $byModel, true));
+        $doubt = self::doubt($lines, [...array_values(array_map(static fn (PdfPage $page): string => "P{$page->number}", $once)), ...DocumentLines::inDoubt($upTo, $this->words->again($pdf, array_column($byModel, 'number'), $pay, $until))]);
 
         return ['why' => null, 'lines' => $lines, 'doubt' => $doubt, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => max($own) === max($filled),
             'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && ($page->state === PdfPage::BROKEN || self::hasGaps($page)))];
@@ -349,28 +361,35 @@ final class PaperReader
      * heading of the page or on the page before: when it was misread, the price is one of something else.
      *
      * @param  list<Line>  $lines
-     * @param  list<string>  $places  of the lines in doubt
+     * @param  list<string>  $places  of the lines in doubt, and of the pages that were read only once
      * @return list<string>
      */
     private static function doubt(array $lines, array $places): array
     {
-        return $places === [] ? [] : array_column($lines, 'ref');
+        return $places === [] ? [] : [...$places, ...array_column($lines, 'ref')];
     }
 
     /**
-     * Whether a price or a payment stands in a row with columns. What it is for, and for how much of it, can stand in the head of its column:
-     * "Price per word", "Estimated price", "Price per m2". Nobody can know all such heads, or see for certain which one a row belongs to, so the
-     * person looks at each of them. Columns are cells (DocumentLines), a gap of two spaces, or a semicolon or a comma with nothing behind it.
+     * Whether its words have a number in them, in digits or not, or a word for money, whatever kind of fact the model calls it. Each of them can be a
+     * sum: "PLN500", "Hosting | 120 | month", and "Rent | 5 January | 2,000" reads like a day of the year 2000. So there is no exception. One line
+     * often mixes languages, and nobody can tell for certain which one a short line is in, so its words are read in all of them.
      */
-    private static function isInColumns(Found $found): bool
+    private static function hasNumber(Found $found): bool
     {
-        return in_array($found->kind, ['price', 'payment'], true) && preg_match('/ \| |\t| {2,}|;|(?<!\p{Nd}),(?=\S)|,(?=\S)(?!\p{Nd}{3})/u', $found->quote->line->text) === 1;
+        $words = $found->quote->text();
+
+        return preg_match('/\p{N}/u', $words) === 1 || array_any(Words::READINGS, static function (string $lang) use ($words): bool {
+            $said = new Reader($words, $lang)->line();
+
+            return $said->of(KeyFacts::COUNT) !== []
+                || array_any(array_keys($said->toks), static fn (int $at): bool => $said->loose[$at] !== null || Book::for($lang)->at('currency', $said->toks, $at, strip: true) !== null);
+        });
     }
 
     /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */
     private static function hasGaps(PdfPage $page): bool
     {
-        return $page->by === PdfPage::MODEL && str_contains($page->text, TwoReadings::UNREAD);
+        return $page->by === PdfPage::MODEL && TwoReadings::hasGap($page->text);
     }
 
     /**
