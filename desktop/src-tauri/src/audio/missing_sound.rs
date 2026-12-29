@@ -86,6 +86,13 @@ pub struct MissingSound {
     /// Since the recording was last heard whole, or they were heard to be quiet. And where nobody listened before such a quiet.
     sign: Option<Sign>,
     before: Vec<Hole>,
+    /// The same where the listener came without any sign, because nothing but zeros came for long (`sound_stops`): from the
+    /// recording's last sound to the listener. Kept until a stop or another sign comes before anything is proven: that is then the
+    /// moment of what breaks.
+    unsigned: Option<Hole>,
+    /// How much the recording had brought that was not nothing but zeros, and the look in which that last became more: a tap that
+    /// brings a noise nobody hears is not broken.
+    sounded: (u64, u64),
     /// The last look: the recording's last block, and since when there is a listener that nothing has happened to.
     looked: (u64, Option<u64>),
     /// How much the listener has heard, and up to when that became more.
@@ -131,6 +138,11 @@ impl MissingSound {
             self.torn = Some((from_ns, ours.last_ns, is_more || ours.last_ns > from_ns + WORDS_END_NS));
         }
         self.looked = (ours.last_ns, ear);
+        // The lengths are rounded: less than this is no sound.
+        let not_zeros_ms = ours.brought_ms.saturating_sub(ours.nothing_ms);
+        if not_zeros_ms >= self.sounded.0 + HEARD_MS {
+            self.sounded = (not_zeros_ms, ours.last_ns);
+        }
         let (heard_ms, listened) = beside.map_or((0, 0), |theirs| (theirs.clear_ms, theirs.last_ns));
         if heard_ms != self.heard.0 {
             self.heard = (heard_ms, listened);
@@ -158,6 +170,8 @@ impl MissingSound {
     fn has_sign(&mut self, ours: &Counted) {
         for (from_ns, to_ns) in [(ours.first_ns, ours.first_ns), (ours.stop_ns, ours.stop_ns), (ours.small_ns, ours.small_ns), (ours.broken_from_ns, ours.broken_to_ns)] {
             if to_ns > 0 && to_ns + SAME_NS > self.whole_ns {
+                // Not the stream that opens because the break is proven already.
+                self.unsigned = self.unsigned.filter(|dark| self.hole.is_some() || to_ns <= dark.to_ns);
                 let sign = self.sign.get_or_insert(Sign { from_ns, known_ns: to_ns, is_told: false });
                 // Between two that stand further apart than a pause nobody knows it. And a stop alone says nothing.
                 if to_ns > from_ns && from_ns <= sign.known_ns + PAUSE_NS {
@@ -170,13 +184,23 @@ impl MissingSound {
     /// A good listener is there since `ear`, and up to `now` it heard nothing for longer than between two words: what may be missing was
     /// before it came.
     fn was_quiet(&mut self, ear: u64, now: u64) {
+        // A listener that came because nothing but zeros came for long (`sound_stops`) has no sign before it. If the tap broke at all,
+        // nobody knows when: the zeros may have begun with it, in the middle of their words. That is told only when what is proven
+        // later in this quiet has no moment of its own. The torn end of their last word is no sign.
+        let has_sign = self.sign.is_some() || self.torn.is_some_and(|(.., is_more)| is_more);
         let sign = self.is_wrong();
         let dark = |from_ns: u64| Hole { from_ns, to_ns: ear, in_pieces: false, maybe: true };
         if sign.is_told && ear > sign.known_ns + PAUSE_NS {
             self.found.push(dark(sign.from_ns));
         } else {
             let from_ns = if sign.is_told { sign.known_ns } else { sign.from_ns };
-            self.before.extend((ear > from_ns).then_some(dark(from_ns)));
+            if has_sign {
+                self.before.extend((ear > from_ns).then_some(dark(from_ns)));
+            } else {
+                // Not before the zeros began.
+                let from_ns = from_ns.max(self.sounded.1);
+                self.unsigned = (ear > from_ns).then_some(dark(from_ns));
+            }
         }
         self.sign = Some(Sign { from_ns: now, known_ns: now, ..sign });
     }
@@ -208,6 +232,7 @@ impl MissingSound {
             return;
         }
         self.before.clear();
+        self.unsigned = None;
         if let Some(sign) = sign.filter(|sign| sign.is_told) {
             let to = self.looked.1.map_or(to, |ear| ear.max(sign.known_ns).min(to));
             // They may have paused.
@@ -312,6 +337,9 @@ impl MissingSound {
         if let Some(hole) = self.hole.take() {
             let before = if is_sure { std::mem::take(&mut self.before) } else { Vec::new() };
             let mut hole = Hole { from_ns: if is_sure { hole.from_ns } else { self.sure_ns }, to_ns: at_ns, ..hole };
+            // The time before a listener that came without a sign is told with a break that is proven: the stream was opened anew, or
+            // the hole is long enough to be told itself. A moment that the recording's own sound ends says nothing about that time.
+            let unsigned = self.unsigned.take_if(|_| is_sure && (is_anew || hole.ms() >= TOLD_FROM_MS));
             if is_sure {
                 // Of a new stream nothing is known yet.
                 let sign = self.sign.filter(|_| !is_anew).unwrap_or(Sign { from_ns: at_ns, known_ns: at_ns, is_told: false });
@@ -321,7 +349,7 @@ impl MissingSound {
                 // Each of them is too short to be told, both together are not.
                 (hole.from_ns, hole.maybe) = (last.from_ns, true);
             }
-            self.found.extend(before.into_iter().chain([hole]).filter(|hole| hole.ms() >= TOLD_FROM_MS));
+            self.found.extend(unsigned.into_iter().chain(before).chain([hole]).filter(|hole| hole.ms() >= TOLD_FROM_MS));
         }
     }
 
@@ -336,6 +364,7 @@ impl MissingSound {
     /// Another stream is open, whatever for.
     pub fn new_stream(&mut self) {
         (self.opened, self.anew_ns, self.broken_ns, self.back_ns, self.torn_ms, self.torn) = (true, None, 0, None, 0, None);
+        self.sounded.0 = 0;
         // It counts from the beginning again, and so does the next listener.
         self.seen = self.seen.map(|_| Default::default());
     }
@@ -671,11 +700,18 @@ mod tests {
                 assert!(came.opened == 1 && came.anew[0] < at + 4_500, "one of {blocks} at {at}: {came:?}");
                 one_hole(&came, at, came.anew[0] + 100, 500);
             }
-            // It breaks in a long pause. Nothing is missing in that.
+            // It breaks in a pause. Nothing is missing in that.
+            let pauses = |ms| if (20_000..32_000).contains(&ms) { 0.0 } else { talks(ms) };
+            let came = Mac { speaks: &pauses, ours: &|ms, stream| if ms >= 26_000 && stream == 0 { OneOf(blocks) } else { Whole }, ..HEALTHY }.records(72);
+            assert!(came.opened == 1 && came.anew[0] < 36_500, "one of {blocks} in a pause: {came:?}");
+            one_hole(&came, 32_000, came.anew[0] + 100, 500);
+            // In a pause of a minute a listener waits from the 15th second of nothing but zeros on (`sound_stops`). Their first word
+            // opens it anew, and less than a second of them is missing: that is not told. But no stop tells when the tap broke, and
+            // nobody listened in the first 15 s of the pause: those may be missing.
             let pauses = |ms| if (20_000..80_000).contains(&ms) { 0.0 } else { talks(ms) };
             let came = Mac { speaks: &pauses, ours: &|ms, stream| if ms >= 50_000 && stream == 0 { OneOf(blocks) } else { Whole }, ..HEALTHY }.records(120);
-            assert!(came.opened == 1 && came.anew[0] < 84_500, "one of {blocks} in a pause: {came:?}");
-            one_hole(&came, 80_000, came.anew[0] + 100, 500);
+            assert!(came.opened == 1 && came.anew[0] < 81_000 && came.maybe == [true], "one of {blocks} in a long pause: {came:?}");
+            one_hole(&came, 20_000, 35_300, 500);
         }
     }
 
@@ -1462,6 +1498,43 @@ mod tests {
             assert!(came.opened == 1 && came.anew[0] <= 25_500, "{came:?}");
             one_hole(&came, 20_000, came.anew[0] + 100, 60);
         }
+    }
+
+    #[test]
+    fn words_that_may_be_lost_before_a_listener_for_zeros_came_are_told_only_when_the_tap_is_proven_broken() {
+        // The tap breaks without any jump while they speak. They speak for 13 s more and are silent when the listener comes, 15 s
+        // after the zeros began. Their next word proves the break: what they said before the listener came may be missing.
+        for (from, to) in [(61_000, 74_000), (65_000, 68_000)] {
+            let speaks = |ms| if ms < 60_000 || (from..to).contains(&ms) || ms >= 130_000 { talks(ms) } else { 0.0 };
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 60_000 && stream == 0 { Zeros } else { Whole }, ..HEALTHY }.records(190);
+            assert!(came.opened == 1 && came.anew[0] < 131_000 && came.maybe == [true], "{from} to {to}: {came:?}");
+            one_hole(&came, 60_000, 75_300, 500);
+        }
+        // They only pause. The listener hears them come back, and the recording has them too: nothing is told, however long it goes on.
+        let speaks = |ms| if (60_000..130_000).contains(&ms) || (200_000..290_000).contains(&ms) { 0.0 } else { talks(ms) };
+        let came = Mac { speaks: &speaks, ..HEALTHY }.records(400);
+        assert_eq!((came.opened, &came.holes[..]), (0, &[][..]), "{came:?}");
+        assert!(came.listeners >= 2, "each pause had its listener: {came:?}");
+        // A stop in the same quiet is the moment of what breaks then: the time before the listener came is not told with it.
+        let speaks = |ms| if (60_000..130_000).contains(&ms) { 0.0 } else { talks(ms) };
+        let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 100_000 && stream == 0 { Zeros } else { Whole }, stops: &[100_000], ..HEALTHY }.records(190);
+        assert!(came.opened == 1 && came.anew[0] < 131_500 && came.holes.iter().all(|(from, ..)| *from >= 129_700), "{came:?}");
+        // The same wherever their last word ends, also in the middle of a block: the torn end of a word is no sign. And so for the
+        // quiet with two stops of `a_quiet_that_a_listener_heard_is_never_told_as_missing`.
+        for longer in [1_u64, 3, 5, 8, 10, 12, 20, 50, 99, 101, 105, 108] {
+            let speaks = move |ms: u64| if (60_000 + longer..130_000).contains(&ms) { 0.0 } else { 0.3 };
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 100_000 && stream == 0 { Zeros } else { Whole }, stops: &[100_000], ..HEALTHY }.records(190);
+            assert!(came.opened == 1 && came.holes.iter().all(|(from, ..)| *from >= 129_700), "{longer} ms longer: {came:?}");
+            let quiet = move |ms: u64| if (20_000 + longer..320_000).contains(&ms) { 0.0 } else { 0.3 };
+            let came = Mac { speaks: &quiet, ours: &|ms, stream| if ms >= 230_000 && stream == 0 { Zeros } else { Whole }, stops: &[200_000, 230_000], ..HEALTHY }.records(340);
+            assert!(came.opened == 1 && came.holes.iter().all(|(from, to, _)| *from >= 319_700 && *to < 321_700), "{longer} ms longer: {came:?}");
+        }
+        // A noise that nobody hears goes on for five minutes after their last word, as a call app makes it, and only then nothing
+        // but zeros come. The tap brought that noise: only the time since it ended may be missing.
+        let speaks = |ms| if ms < 60_000 || ms >= 500_000 { talks(ms) } else if ms < 360_000 { 0.001 } else { 0.0 };
+        let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 400_000 && stream == 0 { Zeros } else { Whole }, ..HEALTHY }.records(560);
+        assert!(came.opened == 1 && came.anew[0] < 501_000 && came.maybe == [true], "{came:?}");
+        one_hole(&came, 360_000, 375_300, 500);
     }
 
     #[test]
