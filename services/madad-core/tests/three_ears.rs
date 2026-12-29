@@ -199,16 +199,41 @@ fn the_words_that_come_in_are_ear_2s_own_and_keep_the_rest_of_the_line() {
     assert_eq!(after_three(first, &out), "Yes, the driver left the keys in the Garage, I think.");
 }
 
+/// A word that comes in stands free, wherever its place is: also behind the last word of a line and before a full stop.
 #[test]
-fn a_word_at_the_end_of_the_line_is_added_with_a_space_before_it() {
-    let first = "send the papers to the office";
-    let both = "send the papers to the office please";
-    let out = voted(first, both, both, "en");
-    let end = first.chars().count();
-    assert_eq!(out, [Word3 { at: (end, end), what: Of3::Added, words: Some("please".to_string()), others: 2 }]);
-    assert_eq!(after_three(first, &out), both);
-    let first = "send the papers to the office.";
-    assert_eq!(after_three(first, &voted(first, both, both, "en")), "send the papers to the office please.");
+fn a_word_that_comes_in_has_its_spaces() {
+    let comes_in = |first: &str, before: usize| {
+        after_three(first, &[Word3 { at: (before, before), what: Of3::Added, words: Some("please".to_string()), others: 2 }])
+    };
+    assert_eq!(comes_in("send the papers", 15), "send the papers please");
+    assert_eq!(comes_in("send the papers.", 15), "send the papers please.");
+    assert_eq!(comes_in("send the papers", 0), "please send the papers");
+    assert_eq!(comes_in("send the papers", 5), "send please the papers");
+}
+
+/// Before the first and behind the last word of a line the words of the lines beside it may stand, when a cut was not exact: both other
+/// ears then carry them, and they are not this line's.
+#[test]
+fn no_word_comes_in_before_the_first_or_behind_the_last_word() {
+    stays("send the papers to the office", "send the papers to the office please", "en");
+    stays("send the papers to the office", "please send the papers to the office", "en");
+    stays("send the papers to the office.", "and then send the papers to the office today", "en");
+}
+
+/// One or two small words are what an ear loses. More at one place is a piece of another line, or something ear 1 did not hear at all.
+#[test]
+fn more_than_two_words_never_come_in_at_one_place() {
+    let first = "we send the papers tomorrow";
+    stays(first, "we send the papers of the new shop in town tomorrow", "en");
+    let both = "we send all the papers tomorrow";
+    assert_eq!(voted(first, both, both, "en"), [added(first, "the", "all")]);
+}
+
+/// A word that is never changed stays out, and then the word beside it does not come in alone: "fine tax" for "fine before tax".
+#[test]
+fn a_word_never_comes_in_without_the_word_that_stays_out() {
+    stays("the price is fine for us", "the price before tax is fine for us", "en");
+    stays("the price is fine", "the price is fine before tax", "en");
 }
 
 /// What two ears wrote beside a number or a date is often their way to write that number ("in the year", "of"): it never comes in.
@@ -249,4 +274,124 @@ fn in_arabic_no_word_is_added() {
     let first = "وصلت الشحنة إلى المخزن";
     let both = "وصلت الشحنة كلها إلى المخزن";
     assert_eq!(voted(first, both, both, "ar"), []);
+}
+
+/// The line stays ear 1's own: nothing is changed and nothing comes in, whatever both other ears wrote.
+fn stays(first: &str, both: &str, lang: &str) {
+    let out = voted(first, both, both, lang);
+    assert!(out.iter().all(|word| word.what == Of3::Unsure), "{first} / {both}: {out:?}");
+    assert_eq!(after_three(first, &out), first);
+}
+
+/// Whether today's rule for two ears holds a doubt, or one more listen, between the two readings.
+fn is_a_doubt_today(first: &str, second: &str, lang: &str) -> bool {
+    let two = two_ears(first, second, lang);
+    !(two.doubts.is_empty() && two.checks.is_empty())
+}
+
+#[test]
+fn a_not_inside_a_word_is_never_written_or_taken_out() {
+    for (lang, first, both) in [
+        ("en", "the invoice is paid now", "the invoice is unpaid now"),
+        ("en", "the invoice is unpaid now", "the invoice is paid now"),
+        ("en", "we agree with the plan", "we disagree with the plan"),
+        ("en", "we disagree with the plan", "we agree with the plan"),
+        ("en", "it is possible this week", "it is impossible this week"),
+        ("en", "that is legal here", "that is illegal here"),
+        ("en", "the room is available then", "the room is unavailable then"),
+        ("en", "the room is unavailable then", "the room is available then"),
+        ("ur", "یہ کام مکمل ہے", "یہ کام نامکمل ہے"),
+        ("ur", "یہ قانونی ہے", "یہ غیرقانونی ہے"),
+        ("ur", "یہ ممکن ہے", "یہ ناممکن ہے"),
+        ("ur", "یہ ناممکن ہے", "یہ ممکن ہے"),
+        ("ar", "نرسل الفاتورة أو العقد", "نرسل الفاتورة ولا العقد"),
+    ] {
+        stays(first, both, lang);
+        assert!(is_a_doubt_today(first, both, lang), "{first}: the rules for two ears hold the doubt");
+    }
+}
+
+#[test]
+fn a_word_that_turns_a_price_or_who_gives_is_never_changed() {
+    for (lang, first, both) in [
+        ("en", "the price is under 500", "the price is over 500"),
+        ("en", "we need at least 500", "we need at most 500"),
+        ("en", "we need more than you sent", "we need less than you sent"),
+        ("en", "the price went up 5 percent", "the price went down 5 percent"),
+        ("en", "we buy the cars", "we sell the cars"),
+        ("en", "you take the papers", "you give the papers"),
+        ("ur", "ہم کل پیسے لیں گے", "ہم کل پیسے دیں گے"),
+        ("ar", "السعر أقل من المتوقع", "السعر أكثر من المتوقع"),
+    ] {
+        stays(first, both, lang);
+        assert!(is_a_doubt_today(first, both, lang), "{first}: the rules for two ears ask once more");
+    }
+}
+
+#[test]
+fn a_word_beside_a_number_or_a_date_is_never_changed() {
+    for (first, both) in [
+        ("we met last Monday", "we met next Monday"),
+        ("we are closed until Friday", "we are closed from Friday"),
+        ("it takes five to ten days", "it takes five or ten days"),
+        ("we sent 5 kilos of rice", "we sent 5 tons of rice"),
+        ("we will deliver on Monday", "we do not deliver on Monday"),
+        ("you pay a fifth of it", "you pay the fifth of it"),
+        ("the road is ten meters long", "the road is ten miles long"),
+        ("we need more than ten", "we need less than ten"),
+        ("we need more than about ten", "we need less than about ten"),
+    ] {
+        stays(first, both, "en");
+    }
+    stays("نحتاج أكثر من عشرة", "نحتاج أقل من عشرة", "ar");
+    // away from the number the word of two ears still wins
+    let first = "we sent 5 kilos of rise";
+    let both = "we sent 5 kilos of rice";
+    assert_eq!(voted(first, both, both, "en"), [changed(first, "rise", "rice")]);
+}
+
+#[test]
+fn no_word_comes_in_out_of_words_that_hold_a_not_or_a_number() {
+    stays("we deliver on Monday", "we still do not deliver on Monday", "en");
+    stays("we deliver boxes", "we deliver all 40 boxes", "en");
+    assert!(is_a_doubt_today("we deliver on Monday", "we still do not deliver on Monday", "en"));
+}
+
+#[test]
+fn the_same_words_in_another_order_add_nothing() {
+    stays("Ali paid Omar yesterday", "Omar paid Ali yesterday", "en");
+    stays("only we deliver here", "we only deliver here", "en");
+    stays("tell me is it ready now", "tell me it is ready now", "en");
+    stays("we can then pay you", "we then can pay you", "en");
+}
+
+/// An engine may write a line, or a part of it, in the letters of another language than the call's. Its numbers and its "not" are facts
+/// all the same.
+#[test]
+fn numbers_and_nots_in_the_letters_of_another_language_are_never_changed() {
+    for (lang, first, both) in [
+        ("en", "الإيجار خمسة عشر ألف", "الإيجار خمسين ألف"),
+        ("en", "کرایہ سترہ ہزار ہے", "کرایہ ستر ہزار ہے"),
+        ("ur", "kiraya pandrah hazaar hai", "kiraya pachaas hazaar hai"),
+        ("en", "kiraya pandrah hazaar hai", "kiraya pachaas hazaar hai"),
+        ("en", "نقدر نسلم يوم الأحد", "ما نقدر نسلم يوم الأحد"),
+        ("ar", "کرایہ سترہ ہزار ہے", "کرایہ ستر ہزار ہے"),
+    ] {
+        stays(first, both, lang);
+    }
+}
+
+#[test]
+fn a_word_longer_than_any_word_is_no_line() {
+    let long = "a".repeat(20_000);
+    let first = format!("please send the {long} today");
+    let both = format!("please sent the {long} today");
+    assert_eq!(voted(&first, &both, &both, "en"), []);
+}
+
+/// An engine may write an accent as a character of its own, and the word falls into pieces. A whole word in the place of one piece
+/// would double the rest.
+#[test]
+fn a_piece_of_a_word_is_never_changed() {
+    stays("we met at the e\u{301}cole today", "we met at the école today", "en");
 }

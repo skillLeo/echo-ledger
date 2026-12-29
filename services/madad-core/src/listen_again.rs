@@ -44,11 +44,11 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
-use crate::compare::nearly;
+use crate::compare::{nearly, two_ears};
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, language, line, read, wrong_script};
-use crate::text::{Token, fold, slice, tokens};
+use crate::key_facts::{Fact, Line, Mark, book, guess_lang, language, line, read, wrong_script};
+use crate::text::{Token, fold, is_mark, slice, tokens};
 use crate::value::{Value, num_str, py_mod};
 
 /// At most this many more listens.
@@ -663,6 +663,13 @@ pub const SAME_LINE: f64 = 0.5;
 /// their order.
 const WEIGHED: usize = 2_500;
 
+/// More letters than any word has. A text with such a word is no line, and nothing is lined up.
+const NO_WORD: usize = 64;
+
+/// More words than ear 1 loses at one place. What both others have there is a piece of another line, or something ear 1 did not hear at
+/// all: none of it comes in.
+const MOST_ADDED: usize = 2;
+
 /// What three ears together say of one place of a line ([`word_by_word`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Of3 {
@@ -699,11 +706,30 @@ struct Unit {
     kept: bool,
 }
 
+/// The characters of a fact in its text.
+fn chars_of(fact: &Fact) -> (usize, usize) {
+    (usize::try_from(fact.start).unwrap_or(0), usize::try_from(fact.end).unwrap_or(0))
+}
+
+/// The numbers, dates and "not" that the reader of another language finds in `text`. An engine may write a line, or some words of it, in
+/// other letters than the call's, and a line of an Urdu call may stand in Latin letters: what is a fact there is a fact here too.
+fn read_otherwise(text: &str, lang: &str) -> Vec<(usize, usize)> {
+    let mut others = vec![guess_lang(text)];
+    match lang {
+        "ur" => others.push("ur-Latn"),
+        "ur-Latn" => others.push("ur"),
+        _ => {}
+    }
+    others.retain(|other| *other != lang);
+    others.dedup();
+    others.iter().flat_map(|other| line(text, other).every.iter().map(chars_of).collect::<Vec<_>>()).collect()
+}
+
 fn units(l: &Line, keep: &[(usize, usize)]) -> Vec<Unit> {
     let mut out: Vec<Unit> = Vec::new();
     for (i, t) in l.toks.iter().enumerate() {
         let over = |(from, to): (usize, usize)| from < t.end && t.start < to;
-        let place = |f: &Fact| (usize::try_from(f.start).unwrap_or(0), usize::try_from(f.end).unwrap_or(0));
+        let place = chars_of;
         if let Some(f) = l.every.iter().find(|f| over(place(f))) {
             if !out.last().is_some_and(|u| u.fact && u.at == place(f)) {
                 out.push(Unit { key: format!("#{}", f.value.py_str()), at: place(f), fact: true, kept: true });
@@ -759,15 +785,41 @@ fn pairs_in(a: &[&str], b: &[&str]) -> Vec<(Option<usize>, Option<usize>)> {
     out
 }
 
-/// Whether the place before or behind `units[k]` is a number, a date, a "not" or another fact. `k` may lie outside.
-fn beside_a_fact(units: &[Unit], k: usize) -> bool {
-    let is_fact = |k: Option<usize>| k.and_then(|k| units.get(k)).is_some_and(|unit| unit.fact);
-    is_fact(k.checked_sub(1)) || is_fact(k.checked_add(1))
+/// Whether the place before or behind `units[k]` is a number, a date, a "not", another fact, or a word that is never changed. The word
+/// beside it often says what the number means ("under 500", "5 tons", "last Monday"). `k` may lie outside.
+fn beside_a_kept(units: &[Unit], k: usize) -> bool {
+    let is_kept = |k: Option<usize>| k.and_then(|k| units.get(k)).is_some_and(|unit| unit.kept);
+    is_kept(k.checked_sub(1)) || is_kept(k.checked_add(1))
+}
+
+/// Whether a letter, a digit or a loose accent touches this place of the text: then it is a piece of a word, as an engine leaves it that
+/// writes an accent as a character of its own, and a whole word in its place would double the rest.
+fn is_a_piece(chars: &[char], at: (usize, usize)) -> bool {
+    let joins = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || is_loose(*c));
+    joins(at.0.checked_sub(1).and_then(|k| chars.get(k))) || joins(chars.get(at.1))
+}
+
+/// An accent or a vowel mark that stands as a character of its own.
+fn is_loose(c: char) -> bool {
+    is_mark(c) || matches!(c as u32, 0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
+}
+
+/// Whether the rules for two ears see a doubt, or want one more listen, between the line and the line after these words changed or came
+/// in: a "not" inside a word ("paid", "unpaid"), a word that turns a price or who gives ("over" for "under", "sell" for "buy"), a number
+/// or a date that the reader finds only in one of the two. Such a difference is theirs, and two ears that agree do not decide it here.
+fn is_theirs(first: &str, words: &[Word3], lang: &str) -> bool {
+    let two = two_ears(first, &after_three(first, words), lang);
+    !(two.doubts.is_empty() && two.checks.is_empty())
+}
+
+/// Two words that say the opposite in one of our languages ("more" and "less", لیں and دیں).
+fn are_opposites(x: &str, y: &str) -> bool {
+    LANGS.iter().any(|lang| book(lang).opposite(x, y))
 }
 
 /// In Arabic the second and the third ear are of one kind, and both tidy up fast talk in the same way: they leave out an article, an
 /// ending or a "wa", and put in small words. There the same word with another ending is no second voice, and no word comes in. Counted on
-/// natural fast talk (learning half): with their word such a line was wrong more often than with ear 1's.
+/// natural fast talk: with their word such a line was wrong more often than with ear 1's.
 fn of_one_kind(lang: &str) -> bool {
     lang == "ar"
 }
@@ -809,33 +861,47 @@ fn beside3(a: &[&str], b: &[&str]) -> Beside3 {
 /// `first` is the line as it stands (ear 1). `second` and `third` are what two engines of two other companies heard in its sound, each
 /// without the words of the lines beside it. The answer names only the places that change or are unsure, in the order of the line:
 /// - ear 1's word stays and is sure when another ear heard the same word, or the same word in another spelling ([`nearly`]);
-/// - where ears 2 and 3 heard the same other word, that one stands (`Changed`), and a word that both heard and ear 1 lost is `Added`,
-///   but never beside a number, a date or a "not", and in Arabic not at all ([`of_one_kind`]);
+/// - where ears 2 and 3 heard the same other word, that one stands (`Changed`), and a word that both heard and ear 1 lost is `Added`;
 /// - where no two ears heard the same, ear 1's word stays and is `Unsure`.
 ///
 /// Nothing is ever written that no ear heard, and one call gives a place one answer, so no word changes twice.
 ///
-/// Counted on natural talk (lean/work/FAST/again/TABLE.md): the changed words make fewer wrong words. A mark on every `Unsure` place does
-/// not pay: people who speak freely say small words twice, the other ears leave them out, and three marks of four then stand on words that
-/// were right. So the unsure places are told for whoever counts them, and nobody should show a mark for them alone.
+/// Counted on natural talk: the changed words make fewer wrong words. A mark on every `Unsure` place does not pay: people who speak
+/// freely say small words twice, the other ears leave them out, and three marks of four then stand on words that were right. So the
+/// unsure places are told for whoever counts them, and nobody should show a mark for them alone.
 ///
 /// What it never touches, because other rules own it and a difference there is always a doubt: every number, date, time, price and "not"
-/// that the reader finds in one of the three texts (also a weak one, "one thing"), a yes or no, and every place of `keep` (the names of
-/// our user's list in each of the three texts, and whatever else the caller holds as a fact). So two ears that are wrong in the same way
-/// ("fifty" for "fifteen") change no number here. A word that can turn the meaning without being a fact (a unit, "before" and "after", a
-/// number that is no fact) is never changed either: unless all three ears heard it, it is `Unsure`, and so is the word beside a place
-/// where only some ears heard such a word.
+/// that the reader finds in one of the three texts (also a weak one, "one thing", and also in the letters of another language than the
+/// call's, [`read_otherwise`]), a yes or no, and every place of `keep` (the names of our user's list in each of the three texts, and
+/// whatever else the caller holds as a fact). So two ears that are wrong in the same way ("fifty" for "fifteen") change no number here.
+///
+/// What it never changes and only calls `Unsure`:
+/// - a word that can turn the meaning without being a fact (a unit, "before" and "after", a number that is no fact), unless all three
+///   ears heard it, and the word beside a place where only some ears heard such a word;
+/// - the word beside a number, a date or a "not", in any of the three texts ("under 500", "5 tons", "last Monday");
+/// - a word against its opposite ("more" and "less"), and a word where the rules for two ears see a doubt between the two readings
+///   ([`is_theirs`]: "unpaid" for "paid", "sell" for "buy");
+/// - a piece of a word ([`is_a_piece`]).
+///
+/// No word comes in before the first or behind the last word of the line (there the words of the lines beside it may stand), beside a
+/// number, a date or a "not", out of words that hold one or a word that is never changed, more than [`MOST_ADDED`] at one place, or when
+/// ear 1 has the word itself at a place where the others have it not (they may only have another order). In Arabic no word comes in at
+/// all ([`of_one_kind`]). And when the line after all changes would say another number, date or "not" than before, nothing changes.
 ///
 /// No vote at all, an empty answer, when there are not three ears for this line: one of them wrote nothing, or in the wrong letters, or
-/// has less than half of ear 1's words ([`SAME_LINE`]), or one of the texts is longer than any line.
+/// has less than half of ear 1's words ([`SAME_LINE`]), or one of the texts is longer than any line or has a word longer than any word.
 pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&[(usize, usize)]; 3]) -> Vec<Word3> {
     let lang = language(lang);
     if wrong_script(second, lang) || wrong_script(third, lang) {
         return Vec::new();
     }
     let (la, lb, lc) = (line(first, lang), line(second, lang), line(third, lang));
-    let (a, b, c) = (units(&la, keep[0]), units(&lb, keep[1]), units(&lc, keep[2]));
-    if a.is_empty() || b.is_empty() || c.is_empty() || a.len().max(b.len()).max(c.len()) > NO_LINE {
+    if [&la, &lb, &lc].iter().any(|l| l.toks.len() > NO_LINE || l.toks.iter().any(|t| t.end.saturating_sub(t.start) > NO_WORD)) {
+        return Vec::new();
+    }
+    let held = |text: &str, keep: &[(usize, usize)]| [keep, read_otherwise(text, lang).as_slice()].concat();
+    let (a, b, c) = (units(&la, &held(first, keep[0])), units(&lb, &held(second, keep[1])), units(&lc, &held(third, keep[2])));
+    if a.is_empty() || b.is_empty() || c.is_empty() {
         return Vec::new();
     }
     fn keys(units: &[Unit]) -> Vec<&str> {
@@ -857,6 +923,8 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
         Some((a[near].at, others))
     };
     let one_kind = of_one_kind(lang);
+    // Ear 1 has this word itself, at a place where ear 2 has not the same word opposite it: for ear 2 it only stands somewhere else.
+    let has_moved = |key: &str| a.iter().zip(&with_b.opposite).any(|(unit, there)| unit.key == key && !there.is_some_and(|j| b[j].key == key));
     let mut unsure: Vec<((usize, usize), u8)> = Vec::new();
     let mut found: Vec<Word3> = Vec::new();
     for g in 0..=a.len() {
@@ -866,8 +934,12 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
         let gap = a.get(g).map_or_else(|| a[a.len() - 1].at.1, |unit| unit.at.0);
         let mut added: Vec<String> = Vec::new();
         let mut in_both = vec![false; xc.len()];
-        // What stands beside a number, a date or a "not" is often an ear's way to write it ("of the year"): no word comes in there.
-        let at_a_fact = [g.checked_sub(1), Some(g)].into_iter().flatten().any(|k| a.get(k).is_some_and(|unit| unit.fact));
+        // What stands beside a number, a date or a "not" is often an ear's way to write it ("of the year"): no word comes in there. And
+        // words that the others have here together with a number or a "not" are one thing: none of them comes in alone.
+        let at_a_kept = [g.checked_sub(1), Some(g)].into_iter().flatten().any(|k| a.get(k).is_some_and(|unit| unit.kept));
+        let with_a_kept = only_b.iter().any(|j| b[*j].kept) || only_c.iter().any(|j| c[*j].kept);
+        // Before the first and behind the last word stand the words of the lines beside this one, when a cut was not exact.
+        let at_an_edge = g == 0 || g == a.len();
         for (p, q) in two.opposite.iter().enumerate() {
             let heard = &b[only_b[p]];
             let also = q.filter(|q| xc[*q] == xb[p]).map(|q| {
@@ -877,7 +949,10 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
             match also.map(|k| &c[k]) {
                 Some(also) if heard.fact || also.fact => {} // the doubts of the other rules say it
                 Some(also) if heard.kept || also.kept => unsure.extend(beside_gap(g)),
-                Some(_) if one_kind || at_a_fact || beside_a_fact(&b, only_b[p]) || also.is_some_and(|k| beside_a_fact(&c, k)) => {}
+                Some(_) if one_kind || at_an_edge || at_a_kept || with_a_kept => {}
+                Some(_) if beside_a_kept(&b, only_b[p]) || also.is_some_and(|k| beside_a_kept(&c, k)) => {}
+                // The others may have ear 1's own words in another order: then nothing is missing here.
+                Some(_) if has_moved(&heard.key) => unsure.extend(beside_gap(g)),
                 Some(_) => added.push(slice(&lb.chars, heard.at.0, heard.at.1)),
                 None if !heard.fact && heard.kept => unsure.extend(beside_gap(g)),
                 None => {}
@@ -890,10 +965,16 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
             }
         }
         if !added.is_empty() {
-            found.push(Word3 { at: (gap, gap), what: Of3::Added, words: Some(added.join(" ")), others: 2 });
+            let word = Word3 { at: (gap, gap), what: Of3::Added, words: Some(added.join(" ")), others: 2 };
+            if added.len() > MOST_ADDED || is_theirs(first, std::slice::from_ref(&word), lang) {
+                unsure.extend(beside_gap(g));
+            } else {
+                found.push(word);
+            }
         }
         let Some(own) = a.get(g) else { break };
-        let (in_b, in_c) = (with_b.opposite[g].map(|j| &b[j]), with_c.opposite[g].map(|j| &c[j]));
+        let (at_b, at_c) = (with_b.opposite[g], with_c.opposite[g]);
+        let (in_b, in_c) = (at_b.map(|j| &b[j]), at_c.map(|j| &c[j]));
         if own.fact || in_b.is_some_and(|unit| unit.fact) || in_c.is_some_and(|unit| unit.fact) {
             continue;
         }
@@ -908,7 +989,14 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
             // no other ear heard this very word
             let theirs = in_b.zip(in_c).filter(|(x, y)| x.key == y.key && !(one_kind && nearly(&x.key, &own.key)));
             if let Some((theirs, _)) = theirs {
-                found.push(Word3 { at: own.at, what: Of3::Changed, words: Some(slice(&lb.chars, theirs.at.0, theirs.at.1)), others: 2 });
+                let word = Word3 { at: own.at, what: Of3::Changed, words: Some(slice(&lb.chars, theirs.at.0, theirs.at.1)), others: 2 };
+                let at_a_kept = beside_a_kept(&a, g) || at_b.is_some_and(|j| beside_a_kept(&b, j)) || at_c.is_some_and(|j| beside_a_kept(&c, j));
+                let turned = are_opposites(&own.key, &theirs.key) || is_theirs(first, std::slice::from_ref(&word), lang);
+                if at_a_kept || turned || is_a_piece(&la.chars, own.at) {
+                    unsure.push((own.at, others));
+                } else {
+                    found.push(word);
+                }
             } else if !(spelled(in_b) || spelled(in_c)) {
                 unsure.push((own.at, others));
             }
@@ -916,6 +1004,12 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
     }
     // A place that is unsure does not change as well: in doubt the word of ear 1 stays.
     found.retain(|word| word.what == Of3::Added || !unsure.iter().any(|(at, _)| *at == word.at));
+    // Each change alone left the numbers, the dates and every "not" of the line as they were. All of them together must do so too, or
+    // nothing changes.
+    found.sort_by_key(|word| (word.at.0, word.what != Of3::Added, word.at.1));
+    if found.len() > 1 && is_theirs(first, &found, lang) {
+        unsure.extend(found.drain(..).filter(|word| word.what == Of3::Changed).map(|word| (word.at, word.others)));
+    }
     unsure.sort_unstable();
     unsure.dedup_by_key(|(at, _)| *at);
     found.extend(unsure.into_iter().map(|(at, others)| Word3 { at, what: Of3::Unsure, words: None, others }));
