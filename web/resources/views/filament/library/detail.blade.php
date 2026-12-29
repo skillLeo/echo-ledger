@@ -30,6 +30,11 @@
         $fullText = $completed ? \App\Services\Sharing\WhatsAppMessage::transcriptText($detail, $view) : null;
         $url = \App\Filament\Resources\CaptureSessions\CaptureSessionResource::getUrl('view', ['record' => $detail]);
         $time = \App\Filament\Support\Shell::timeFormat();
+        // As on the page of the recording (recording.chips): "Your audio is safe" only while it is there.
+        $failedBecause = $final?->failureText();
+        if (str_contains((string) $failedBecause, 'Your audio is safe') && $detail->primaryRecording?->isReady() !== true) {
+            $failedBecause = \App\Enums\TranscriptErrorCode::plainWords(\App\Enums\TranscriptErrorCode::RecordingMissing);
+        }
     @endphp
     <div class="el-drawer-slot" wire:key="library-detail-{{ $detail->id }}"
         x-data x-on:keydown.escape.window="if (! document.querySelector('.fi-modal-open')) $wire.closeRecording()">
@@ -57,7 +62,7 @@
                         @svg($row['status']['icon'], ['aria-hidden' => 'true'])
                         <span class="el-banner-body">
                             {{-- Why it failed in plain words; the engine's own words for the server's operator only (D-131). --}}
-                            {{ $row['status']['label'] }}@if ($row['status']['tone'] === 'danger' && $final?->failureText() !== null): {{ __($final->failureText()) }}@endif
+                            {{ __($row['status']['label']) }}@if ($row['status']['tone'] === 'danger' && $failedBecause !== null): {{ __($failedBecause) }}@endif
                             @if ($row['status']['tone'] === 'danger' && \App\Services\Workspaces\ConsoleAccess::operator() && filled($final?->error))
                                 <span class="el-muted" style="display: block; font-size: 12px" data-engine-error>{{ $final->error }}</span>
                             @endif
