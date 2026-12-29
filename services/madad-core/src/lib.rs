@@ -9,6 +9,7 @@ pub mod compare;
 pub mod data;
 pub mod difflib;
 pub mod glued;
+pub mod hard_to_hear;
 pub mod key_facts;
 pub mod listen_again;
 pub mod names;
