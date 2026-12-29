@@ -454,7 +454,8 @@ mod tests {
         /// One block of so many, nearly whole, and nothing of the others.
         OneOf(u64),
         /// Four of ten blocks have only a piece, each another one, and the others are whole (real-62, 60.2 min).
-        Torn,
+        /// So many of ten blocks have a gap.
+        Torn(u64),
     }
     use Tap::*;
 
@@ -516,10 +517,10 @@ mod tests {
                 Piece(from, to) => from..to,
                 OneOf(blocks) if (from_frame / self.frames).is_multiple_of(blocks) => 20..470,
                 OneOf(_) => 0..0,
-                Torn => match (from_frame / self.frames).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40 {
-                    dice if dice % 10 < 4 => {
-                        let from = [0, 21, 40, 300][(dice / 10 % 4) as usize];
-                        from..from + 90 + (dice / 40 % 110) as usize
+                Torn(of_ten) => match (from_frame / self.frames).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40 {
+                    dice if dice % 10 < of_ten => {
+                        let (from, long) = ([0, 21, 40, 300][(dice / 10 % 4) as usize], 90 + dice / 40 % 110);
+                        (from * self.frames / 512) as usize..((from + long) * self.frames / 512) as usize
                     }
                     _ => 0..self.frames as usize,
                 },
@@ -676,7 +677,7 @@ mod tests {
     fn a_side_of_which_four_of_ten_blocks_are_torn_is_opened_anew() {
         for stops in [&[][..], &[20_000][..]] {
             for answers in [100, 300, 800] {
-                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Torn } else { Whole }, stops, stands: 21, answers: Some(answers), ..HEALTHY }.records(60);
+                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Torn(4) } else { Whole }, stops, stands: 21, answers: Some(answers), ..HEALTHY }.records(60);
                 assert!(came.opened == 1 && came.anew[0] < 25_000, "{stops:?}, {answers} ms: {came:?}");
                 assert!(came.holes.iter().all(|(from, to, _)| *from >= 19_500 && *to <= came.anew[0] + 200), "{came:?}");
             }
@@ -684,9 +685,42 @@ mod tests {
     }
 
     #[test]
+    fn a_side_that_is_torn_a_little_less_or_in_shorter_blocks_is_opened_anew_as_well() {
+        // Four of ten blocks of 512 is what one Mac gave once. Another one may have it milder, and other blocks.
+        for (of_ten, frames, within) in [(3, 512, 7_000), (2, 256, 7_000), (3, 256, 5_000), (4, 256, 5_000), (5, 256, 5_000), (5, 512, 5_000), (4, 1_024, 7_000)] {
+            for later in [-200, 0, 200] {
+                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Torn(of_ten) } else { Whole }, later, frames, ..HEALTHY }.records(60);
+                assert!(came.opened == 1 && came.anew[0] < 20_000 + within, "{of_ten} of ten blocks of {frames}, {later} ms: {came:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_voice_so_soft_that_it_is_hardly_heard_is_not_torn() {
+        // It goes below what counts as somebody every 20 ms, and there is no zero in it: no listener comes but that of the new stream.
+        for frames in [256, 512, 1_024] {
+            for later in [-200, 0, 200] {
+                let soft = |ms: u64| if ms % 700 < 500 && ms % 37 < 20 { 0.006 } else { 0.001 };
+                let came = Mac { speaks: &soft, later, frames, ..HEALTHY }.records(900);
+                assert!(came.opened == 0 && came.holes.is_empty() && came.listeners <= 1, "blocks of {frames}, {later} ms: {came:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_voice_that_looks_torn_for_half_an_hour_makes_no_other_break_wait() {
+        // It has a gap every few milliseconds, and each listener comes for nothing. Then next to nothing of it comes.
+        let gaps = |ms: u64| if ms % 400 < 300 && (!(ms / 300).is_multiple_of(3) || ms % 13 > 2) { 0.3 } else { 0.0 };
+        for breaks in [1_500_000, 1_620_000, 1_740_000] {
+            let came = Mac { speaks: &gaps, ours: &|ms, stream| if ms >= breaks && stream == 0 { OneOf(24) } else { Whole }, ..HEALTHY }.records(breaks / 1_000 + 30);
+            assert!(came.opened == 1 && came.anew[0] < breaks + 6_000, "{breaks}: {came:?}");
+        }
+    }
+
+    #[test]
     fn a_torn_side_that_heals_by_itself_is_not_opened_any_more() {
         for heals in (21_000..24_000).step_by(130) {
-            let came = Mac { speaks: &talks, ours: &|ms, _| if (20_000..heals).contains(&ms) { Torn } else { Whole }, ..HEALTHY }.records(40);
+            let came = Mac { speaks: &talks, ours: &|ms, _| if (20_000..heals).contains(&ms) { Torn(4) } else { Whole }, ..HEALTHY }.records(40);
             assert!(came.anew.iter().all(|at| *at <= heals + 400), "whole again at {heals}: {came:?}");
         }
     }
@@ -703,7 +737,7 @@ mod tests {
 
     #[test]
     fn a_listener_that_is_there_for_earlier_pieces_proves_a_torn_side_too() {
-        for tap in [Torn, OneOf(24)] {
+        for tap in [Torn(4), OneOf(24)] {
             let ours = |ms: u64, stream: usize| if stream > 0 { Whole } else if (20_000..20_250).contains(&ms) { MEASURED } else if ms >= 30_000 { tap } else { Whole };
             let came = Mac { speaks: &talks, ours: &ours, ..HEALTHY }.records(60);
             assert!(came.opened == 1 && came.anew[0] < 34_500 && came.listeners <= 3, "{tap:?}: {came:?}");
@@ -714,7 +748,7 @@ mod tests {
     fn a_side_that_only_looked_torn_for_long_is_opened_anew_all_the_same_when_it_breaks() {
         // Clicks in the pauses for ten minutes, each time for nothing. Then they only speak, and the tap breaks.
         let speaks = |ms: u64| if ms < 600_000 && ms % 9_000 >= 5_000 { if ms % 701 < 20 { 0.3 } else { 0.0 } } else { talks(ms) };
-        for tap in [OneOf(24), Torn] {
+        for tap in [OneOf(24), Torn(4)] {
             let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 1_100_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records(1_140);
             assert!(came.opened == 1 && came.anew[0] < 1_105_000, "{tap:?}: {came:?}");
         }
