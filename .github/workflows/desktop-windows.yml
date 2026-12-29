@@ -254,7 +254,8 @@ jobs:
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)
-        timeout-minutes: 45
+        # Only against a run that hangs. A slow machine at GitHub needs more than 45 minutes for the tests and clippy.
+        timeout-minutes: 75
         working-directory: desktop/src-tauri
         shell: pwsh
         run: |
