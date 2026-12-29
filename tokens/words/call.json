@@ -2505,7 +2505,7 @@
     "yes.stop.recording": {
       "en": "Stop and delete this recording?",
       "ar": "إيقاف هذا التسجيل وحذفه؟",
-      "ur": "یہ ریکارڈنگ روک کر حذف کریں؟",
+      "ur": "یہ ریکارڈنگ بند کر کے حذف کریں؟",
       "note": "Draft for Hassam and the lawyer"
     },
     "yes.stop.recording.more": {
@@ -2517,7 +2517,7 @@
     "yes.stop.recording.do": {
       "en": "Stop and delete",
       "ar": "إيقاف وحذف",
-      "ur": "روکیں اور حذف کریں",
+      "ur": "بند کریں اور حذف کریں",
       "note": "Draft for Hassam and the lawyer"
     },
     "yes.stop.read_only": {

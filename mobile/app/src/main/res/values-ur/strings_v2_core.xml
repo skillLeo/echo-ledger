@@ -129,7 +129,7 @@
     <string name="v2_vm_shizuku_not_running">شیزوکو نہیں چل رہا۔ اسے (وائرلیس ڈیبگنگ سے) شروع کریں اور دوبارہ کوشش کریں۔</string>
     <string name="v2_vm_signed_in">سائن اِن ہو گیا</string>
     <string name="v2_vm_signing_in_failed">سائن اِن ناکام رہا</string>
-    <string name="v2_vm_stop_recording_first">پہلے ریکارڈنگ روکیں، پھر ٹیسٹ چلائیں۔</string>
+    <string name="v2_vm_stop_recording_first">پہلے ریکارڈنگ بند کریں، پھر ٹیسٹ چلائیں۔</string>
     <string name="v2_vm_stopped_sharing">شیئرنگ بند ہو گئی</string>
     <string name="v2_vm_wrong_sign_in_link">یہ سائن اِن لنک اس سائن اِن کے لیے نہیں۔ دوبارہ شروع کریں۔</string>
     <string name="v2_vm_audio_download_failed">آواز ڈاؤن لوڈ نہیں ہو سکی۔ کنکشن چیک کریں اور دوبارہ کوشش کریں۔</string>
