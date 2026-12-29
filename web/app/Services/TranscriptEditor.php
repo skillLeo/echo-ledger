@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\SttProviderKey;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
@@ -29,6 +30,9 @@ final class TranscriptEditor
     public const MAX_SEGMENT_CHARS = 5000;
 
     public const MAX_SPEAKER_CHARS = 60;
+
+    /** What a line knows about its words: how sure the engine was of each, and what a second one heard or could not hear there. An edit takes all of it away. */
+    private const MARKS = ['words' => true, 'uncertain' => true, 'check' => true, DoubleCheck::SECOND_READING => true, DoubleCheck::NOT_HEARD => true];
 
     /**
      * Replaces the text of the given segments (index => text) and saves a revision.
@@ -148,22 +152,129 @@ final class TranscriptEditor
         return array_slice(array_values($out), 0, 3);
     }
 
-    /** Puts the provider's original text back (a revision records it); a transcript never edited is unchanged. */
+    /**
+     * Puts the provider's original text back (a revision records it); a transcript never edited is unchanged. What a second engine heard
+     * or could not hear stays with each line ([withKnown]): the button makes no line surer than it was.
+     */
     public function restoreOriginal(Transcript $transcript, ?string $author = null): Transcript
     {
-        $original = $transcript->revisions()->where('source', TranscriptRevision::ORIGINAL)->first();
-        if (! $original instanceof TranscriptRevision) {
-            return $transcript;
-        }
-        DB::transaction(function () use ($transcript, $original, $author): void {
-            $transcript->newQueryWithoutScopes()->whereKey($transcript->getKey())->lockForUpdate()->firstOrFail();
-            $transcript->update(['segments' => $original->segments, 'text' => $original->text, 'edited_at' => null]);
-            $transcript->revisions()->create([
-                'source' => TranscriptRevision::RESTORE, 'segments' => $original->segments, 'text' => $original->text, 'author' => $author,
-            ]);
+        $isRestored = DB::transaction(function () use ($transcript, $author): bool {
+            $now = $transcript->newQueryWithoutScopes()->whereKey($transcript->getKey())->lockForUpdate()->firstOrFail();
+            $original = self::originalOf($now);
+            if ($original === null) {
+                return false;
+            }
+            $transcript->setRawAttributes($now->getAttributes(), true);
+            [$lines, $meta] = [$now->segments ?? [], $now->meta ?? []];
+            $isOlder = self::isOlder($original, $meta);
+            $segments = [];
+            foreach ($original->segments as $i => $first) {
+                $line = self::withKnown($first, $lines[$i] ?? [], $meta, $isOlder);
+                // That a line was heard again is only noted in the original ([keepOriginal]).
+                $segments[$i] = ($line[DoubleCheck::NOT_HEARD] ?? null) === false ? array_diff_key($line, [DoubleCheck::NOT_HEARD => true]) : $line;
+            }
+            $transcript->update(['segments' => $segments, 'text' => $original->text, 'edited_at' => null]);
+            $transcript->revisions()->create(['source' => TranscriptRevision::RESTORE, 'segments' => $segments, 'text' => $original->text, 'author' => $author]);
+
+            return true;
         });
 
-        return $transcript->refresh();
+        return $isRestored ? $transcript->refresh() : $transcript;
+    }
+
+    /**
+     * The words as their engine wrote them, or null when nothing has changed them. A device can send its captions once more into the same
+     * transcript (SessionController::storeTranscript): what was kept before that belongs to other words. No engine of the server does that.
+     */
+    private static function originalOf(Transcript $transcript): ?TranscriptRevision
+    {
+        $kept = $transcript->revisions()->where('source', TranscriptRevision::ORIGINAL);
+        if (($transcript->meta['source'] ?? null) === 'device' && $transcript->completed_at !== null) {
+            $kept->where('created_at', '>=', $transcript->completed_at);
+        }
+
+        return $kept->latest('id')->first();
+    }
+
+    /**
+     * Keeps the words of the engine before their first change. The lines that are about to change ([$segments]) forget what is known about
+     * their words, so the original learns it first. There `not_heard_again` can also be false: a second engine has nothing more to say.
+     *
+     * @param  list<array<string, mixed>>  $lines  as they are now
+     * @param  list<array<string, mixed>>  $segments
+     */
+    private static function keepOriginal(Transcript $transcript, array $lines, array $segments): void
+    {
+        $meta = $transcript->meta ?? [];
+        $isGoingOn = isset($meta[ShortNoteCheck::LEFT]) || isset($meta[DoubleCheck::LEFT]);
+        $isChecked = $isGoingOn || isset($meta['short_check']) || isset($meta['double_check']);
+        $original = self::originalOf($transcript);
+        if ($original !== null && ! $isChecked) {
+            return;
+        }
+        $isOlder = self::isOlder($original, $meta);
+        $kept = $original->segments ?? $lines;
+        foreach ($isChecked ? $lines : [] as $i => $line) {
+            if (! isset($kept[$i]) || ($segments[$i]['text'] ?? null) === ($line['text'] ?? null)) {
+                continue;
+            }
+            $kept[$i] = self::withKnown($kept[$i], $line, $meta, $isOlder);
+            if (config('madad.open') === true) {
+                // A check that is going on leaves out a line that was changed before its answer.
+                $kept[$i][DoubleCheck::NOT_HEARD] ??= $isGoingOn && ShortNoteCheck::wasToHear($kept[$i], $meta);
+            }
+        }
+        ($original ?? $transcript->revisions()->make(['source' => TranscriptRevision::ORIGINAL, 'text' => $transcript->text]))->fill(['segments' => $kept])->save();
+    }
+
+    /**
+     * Whether [$original] was kept before the check of its transcript was over, so that it cannot know what came out of it. Null: it is
+     * kept only now.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    private static function isOlder(?TranscriptRevision $original, array $meta): bool
+    {
+        if (isset($meta[ShortNoteCheck::LEFT]) || isset($meta[DoubleCheck::LEFT])) {
+            return true;
+        }
+
+        return $original !== null && array_any([$meta['short_check']['at'] ?? null, $meta['double_check']['at'] ?? null],
+            static fn (mixed $at): bool => is_string($at) && $original->created_at->lte($at));
+    }
+
+    /**
+     * A line of the original ([$first]) with what is known by now about its words, from the same line of the transcript ([$now]). The same
+     * words have the marks that stand there. Of other words (a rule of the vocabulary, an edit) the second engine's are compared with the
+     * original ones as its check does it; and when nobody knows any more what it heard there, the line was not heard again.
+     *
+     * @param  array<string, mixed>  $first
+     * @param  array<string, mixed>  $now
+     * @param  array<string, mixed>  $meta
+     * @return array<string, mixed>
+     */
+    private static function withKnown(array $first, array $now, array $meta, bool $isOlder): array
+    {
+        $marks = array_intersect_key($now, self::MARKS);
+        if (($first['text'] ?? null) === ($now['text'] ?? null) && ($marks !== [] || array_intersect_key($first, self::MARKS) === [])) {
+            // Without its words it was edited, written as before and heard after that: then the first engine's doubts stay as well.
+            return [...(isset($first['words']) && ! isset($marks['words']) ? $first : array_diff_key($first, self::MARKS)), ...$marks];
+        }
+        unset($marks['words']);
+        $isShort = isset($meta['short_check']) || isset($meta[ShortNoteCheck::LEFT]);
+        $heard = $marks['check'] ?? ($isShort ? null : $marks[DoubleCheck::SECOND_READING] ?? null);
+        $engine = SttProviderKey::tryFrom((string) ($heard['provider'] ?? ''));
+        if ($engine !== null) {
+            // An edit and the button never fail for this: then the marks stay as they are.
+            $line = rescue(static fn (): array => $isShort ? ShortNoteCheck::compared($first, $marks, $engine) : DoubleCheck::compared($first, (string) ($heard['text'] ?? ''), $engine),
+                [...$first, ...$marks]);
+
+            return isset($marks[DoubleCheck::NOT_HEARD]) ? [...$line, DoubleCheck::NOT_HEARD => true] : $line;
+        }
+        $line = [...$first, ...$marks];
+        $isKnown = ! $isOlder || isset($line['check']) || isset($line[DoubleCheck::NOT_HEARD]);
+
+        return $isKnown || config('madad.open') !== true || ! ShortNoteCheck::wasToHear($first, $meta) ? $line : [...$line, DoubleCheck::NOT_HEARD => true];
     }
 
     /** @return Collection<int, TranscriptRevision> newest first */
@@ -249,16 +360,14 @@ final class TranscriptEditor
             if ($onlyFinished) {
                 $this->assertEditable($now);
             }
-            $segments = $make($now->segments ?? []);
-            if ($segments === ($now->segments ?? [])) {
+            $lines = $now->segments ?? [];
+            $segments = $make($lines);
+            if ($segments === $lines) {
                 return false;
             }
             $transcript->setRawAttributes($now->getAttributes(), true);
-            if (! $transcript->revisions()->where('source', TranscriptRevision::ORIGINAL)->exists()) {
-                $transcript->revisions()->create([
-                    'source' => TranscriptRevision::ORIGINAL, 'segments' => $transcript->segments ?? [], 'text' => $transcript->text,
-                ]);
-            }
+            self::keepOriginal($transcript, $lines, $segments);
+            unset($lines);
             $text = self::plainText($segments);
             $transcript->update(['segments' => $segments, 'text' => $text, 'edited_at' => now()]);
             $transcript->revisions()->create(['source' => $source, 'segments' => $segments, 'text' => $text, 'author' => $author]);

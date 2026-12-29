@@ -215,7 +215,7 @@ final class DoubleCheck
      *
      * @param  array<string, mixed>  $segment
      */
-    private static function isInDoubt(array $segment, string $heard): bool
+    public static function isInDoubt(array $segment, string $heard): bool
     {
         if (config('madad.open') !== true) {
             return false;
@@ -573,6 +573,20 @@ final class DoubleCheck
             self::isInDoubt($segment, $mended) => ['key' => self::SECOND_READING, 'value' => ['provider' => $engine->value, 'text' => $heard]],
             default => ['key' => null, 'value' => []],
         }];
+    }
+
+    /**
+     * [$segment] with what [$engine] heard in its place ([$heard]) while other words stood there (TranscriptEditor::withKnown): compared
+     * like any line, and nobody is asked again.
+     *
+     * @param  array<string, mixed>  $segment
+     * @return array<string, mixed>
+     */
+    public static function compared(array $segment, string $heard, SttProviderKey $engine): array
+    {
+        $note = self::note($segment, $heard, $engine);
+
+        return $note['key'] === null ? $segment : [...$segment, $note['key'] => $note['value']];
     }
 
     /**
