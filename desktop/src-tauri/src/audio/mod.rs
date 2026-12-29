@@ -12,6 +12,9 @@ pub mod health;
 pub mod levels;
 pub mod live_feed;
 pub mod mic_only;
+/// Where the other side was missing: the measure of the tests of `sound_stops`. The app does not show it.
+#[cfg(test)]
+mod missing_sound;
 pub mod mock;
 pub mod notes;
 pub mod opus;
