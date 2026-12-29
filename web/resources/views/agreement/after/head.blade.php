@@ -181,6 +181,7 @@
         .shut-it .pen { border-radius: 14px; background: var(--raised); color: var(--text); }
         .shut-it { float: right; margin: -4px 0 6px 10px !important; }
         [dir="rtl"] .shut-it { float: left; margin: -4px 10px 6px 0 !important; }
+        .shut-it ~ form { clear: both; }
         .now b { color: var(--text); }
         .fields { margin-top: 14px; }
         .new { border: 1.5px solid var(--ok); background: var(--okb); font-weight: 600; }
@@ -189,7 +190,7 @@
         .cell.alone { margin-top: 0; }
         .with { display: flex; align-items: center; color: var(--text); }
         .with .field { flex: 1; min-width: 0; font-size: 1.1875rem; }
-        .with b { flex: none; min-width: 3rem; margin-left: 12px; }
+        .with b { flex: none; min-width: 3rem; margin: 5px 0 0 12px; }
         .cells { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-gap: 10px 12px; margin-top: 12px; }
         .t2 + .ask, .field + .ask { margin-top: 12px; }
         .speak { margin: 12px 0; }
