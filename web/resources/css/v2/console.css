@@ -157,7 +157,7 @@ html[lang='ur'] :is(.v2-rail-label, .v2-sb-label, .v2-pv2-name, .v2-pv2-rec-titl
     .v2-lib-opt-parts, .v2-row-title, .v2-row-meta, .v2-project-card-name, .v2-project-icon-letters, .v2-ap-tile-name,
     .v2-ap-tile-description, .v2-ap-tile-meta, .v2-pp-name, .v2-po-rec-title, .v2-person-name, .v2-person-sub, .v2-um-email,
     .v2-moment-file, .v2-pill-values, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
-    .fi-badge-label),
+    .fi-badge-label, .v2-po-ask-input:placeholder-shown),
 html[lang='ur'] .el-row-sub > .el-row-meta,
 html[lang='ur'] .el-chip > span,
 html[lang='ur'] .v2-lbl-chip > bdi,
