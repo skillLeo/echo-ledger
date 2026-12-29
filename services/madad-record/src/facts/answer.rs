@@ -109,7 +109,9 @@ impl<'a> Line<'a> {
             let wanted = Reading { kind: None, ..reading.clone() };
             let is_same = value::same_reading(kind, &wanted, &own);
             let says_it = if asks_for_month || asks_for_year {
-                is_same && (value::has_month(&own) || !asks_for_month) && (value::has_year(&own) || !asks_for_year)
+                // "14 August 2026" says the month too, and nobody asked for the year.
+                let is_said = is_same || !asks_for_year && value::has_year(&own) && value::is_year_in_one(kind, &wanted, &own);
+                is_said && (value::has_month(&own) || !asks_for_month) && (value::has_year(&own) || !asks_for_year)
             } else {
                 is_same || value::is_month_in_one(kind, &wanted, &own) || value::is_year_in_one(kind, &wanted, &own)
             };

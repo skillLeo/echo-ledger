@@ -202,7 +202,7 @@ fn without_a_month_in_one_ear_nothing_is_asked_and_no_date_is_made() {
 }
 
 /// The month is only an answer when somebody says it, and the day of another month is none.
-const ANSWERS: [(&str, &str, &str, &str, Option<usize>); 21] = [
+const ANSWERS: [(&str, &str, &str, &str, Option<usize>); 27] = [
     ("en", "The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "The 14th of August.", Some(1)),
     ("en", "The tenant leaves on the 14th of August.", "The tenant leaves on the 14th.", "The 14th of August.", Some(0)),
     ("en", "The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "The 14th of May.", None),
@@ -211,6 +211,14 @@ const ANSWERS: [(&str, &str, &str, &str, Option<usize>); 21] = [
     ("ar", "التسليم يوم 7.", "التسليم يوم 7 يونيو.", "يوم 7 يونيو.", Some(1)),
     ("ar", "التسليم يوم 7.", "التسليم يوم 7 يونيو.", "يوم 7 مايو.", None),
     ("ur", "شادی 25 تاریخ کو ہے۔", "شادی 25 دسمبر کو ہے۔", "25 دسمبر۔", Some(1)),
+    // Who says the year too has said the month.
+    ("en", "The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "14 August 2026.", Some(1)),
+    ("en", "The tenant leaves on the 14th of August.", "The tenant leaves on the 14th.", "14 August 2026.", Some(0)),
+    ("ar", "التسليم يوم 7.", "التسليم يوم 7 يونيو.", "يوم 7 يونيو 2026.", Some(1)),
+    ("ur", "شادی 25 تاریخ کو ہے۔", "شادی 25 دسمبر کو ہے۔", "25 دسمبر 2026۔", Some(1)),
+    ("en", "The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "14 May 2026.", None),
+    // The year of one ear stays open when only the month is said.
+    ("en", "Pay on the 14th.", "Pay on the 14th of August 2027.", "14 August.", None),
     // The doubt is about the day: then the day alone is enough, as before.
     ("en", "The tenant leaves on January 15.", "The tenant leaves on January 16.", "The 15th.", Some(0)),
     ("en", "The tenant leaves on January 15.", "The tenant leaves on January 16.", "The 16th.", Some(1)),
@@ -377,6 +385,9 @@ fn a_year_is_asked_also_where_the_other_ear_has_the_month_before_its_day() {
         ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص مايو يوم 16 ونبي تجديد.", ["16 مايو 2026 أو يوم 16؟", "يوم 16 أو 16 مايو 2026؟"]),
         ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص ماي 16 ونبي تجديد.", ar),
         ("ur", "معاہدہ 16 مئی 2026 کو ختم ہے۔", "معاہدہ مئی کی 16 کو ختم ہے۔", ["16 مئی 2026 یا 16؟", "16 یا 16 مئی 2026؟"]),
+        // The 2026 of something else is no year of the date.
+        ("ar", "العقد يخلص 16 مايو 2026 وميزانية 2026 جاهزة.", "العقد يخلص مايو 16 وميزانية 2026 جاهزة.", ar),
+        ("ur", "معاہدہ 16 مئی 2026 کو ختم ہے، بجٹ 2026 تیار ہے۔", "معاہدہ مئی کی 16 کو ختم ہے، بجٹ 2026 تیار ہے۔", ["16 مئی 2026 یا 16؟", "16 یا 16 مئی 2026؟"]),
     ] {
         for (one, two, wanted) in [(year, turned, questions[0]), (turned, year, questions[1])] {
             for (when, hears) in WHEN {
@@ -389,7 +400,7 @@ fn a_year_is_asked_also_where_the_other_ear_has_the_month_before_its_day() {
             }
         }
     }
-    assert!(wrong.is_empty(), "{} of 16:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(wrong.is_empty(), "{} of 24:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The other side: both ears have the year, or none of them has one. Then the year asks nothing.

@@ -28945,6 +28945,45 @@
     ]
    ],
    "note": "سن is \"listen\" too"
+  },
+  {
+   "id": "R2061",
+   "lang": "ur-Latn",
+   "text": "Kaam 21 August san 2026 ko khatam hai",
+   "facts": [
+    [
+     "date",
+     "21-8",
+     "2026"
+    ]
+   ],
+   "note": "the word for the year in Latin letters"
+  },
+  {
+   "id": "R2062",
+   "lang": "ur-Latn",
+   "text": "Kaam 21 August saal 2026 tak hai",
+   "facts": [
+    [
+     "date",
+     "21-8",
+     "2026"
+    ]
+   ],
+   "note": "the other word for the year in Latin letters"
+  },
+  {
+   "id": "R2063",
+   "lang": "ur-Latn",
+   "text": "Kaam 21 August sanah 2026 ko khatam hai",
+   "facts": [
+    [
+     "date",
+     "21-8",
+     "2026"
+    ]
+   ],
+   "note": "the same word written longer"
   }
  ],
  "compare": [

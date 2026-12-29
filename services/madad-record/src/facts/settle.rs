@@ -24,6 +24,10 @@ const MISSPELT: [(&str, &str, &str, [&str; 2]); 2] = [("ar", "weekday", "wednesd
 /// What may stand between a month and its day behind it: "May the 16th", "مئی کی بیس", "مايو يوم 16".
 const BEFORE_ITS_DAY: [&str; 6] = ["the", "کی", "کا", "کے", "ki", "يوم"];
 
+/// What may stand between a day and its month behind it, besides one stray letter: "7th of September" in Urdu letters. No word that is counted, as the
+/// people of "28 لوگ نومبر میں", and no "in": "We need 16 in May" is no date.
+const BEHIND_ITS_DAY: [&str; 2] = ["of", "آف"];
+
 /// One ear's side of something the ears do not agree on.
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
@@ -463,10 +467,6 @@ impl Pair<'_> {
         open.retain_mut(|pair| {
             let (Side::Fact(i), Side::Fact(j)) = *pair else { return true };
             let (one, two) = (&self.ones[i], &self.twos[j]);
-            let year_in_one = |date: &Piece, others: &[Piece]| {
-                let year = date.value.as_ref().and_then(|value| value.get("year")).and_then(Value::as_f64);
-                year.is_some() && others.iter().all(|other| other.number() != year)
-            };
             if is_part_of_date(two, one) {
                 let is_free = |k: &Option<usize>| k.is_none_or(|k| !paired.contains(&k));
                 let month = if two.kind == "month" { Some(Some(j)) } else { self.month_beside(true, j, one).filter(is_free) };
@@ -474,7 +474,7 @@ impl Pair<'_> {
                 if let Some(k) = month {
                     right[k] = false;
                 }
-                if year_in_one(one, &self.twos) {
+                if self.lacks_year(true, [Some(j), month], one) {
                     return true;
                 }
             } else if is_part_of_date(one, two) {
@@ -484,7 +484,7 @@ impl Pair<'_> {
                 let other = if one.kind == "month" { (0..left.len()).find(is_its_day).map(Some) } else { self.month_beside(false, i, two).filter(is_left) };
                 let Some(other) = other else { return true };
                 other.iter().for_each(|k| left[*k] = false);
-                if year_in_one(two, &self.ones) {
+                if self.lacks_year(false, [Some(i), other], two) {
                     // The day is asked, and both ears have heard the month.
                     let (day, month) = if one.kind == "month" { (other, Some(i)) } else { (Some(i), other) };
                     pair.0 = day.map_or(pair.0, Side::Fact);
@@ -746,8 +746,17 @@ impl Pair<'_> {
         self.month_before(second, day, date).or_else(|| self.month_behind(second, day, date).map(Some))
     }
 
-    /// Behind the day, and one or two words between them that are no fact: "28 آ نومبر". Not behind an "and", and not when another day follows the month:
-    /// "17 اور مئی کی 20" has no month for the 17.
+    /// Whether this date has a year that the other ear has not: there it stands right behind the day or the month. Another 2026 of that line is of a budget
+    /// or a price.
+    fn lacks_year(&self, second: bool, beside: [Option<usize>; 2], date: &Piece) -> bool {
+        let (text, pieces) = if second { (&self.two, &self.twos) } else { (&self.one, &self.ones) };
+        let Some(year) = date.value.as_ref().and_then(|value| value.get("year")).and_then(Value::as_f64) else { return false };
+        let is_year = |piece: &Piece, at: usize| piece.kind == "number" && piece.number() == Some(year) && text.words_at(piece.at).0 == at && !Text::stops(text.behind(at - 1));
+        !beside.into_iter().flatten().map(|k| text.words_at(pieces[k].at).1).any(|at| pieces.iter().any(|piece| is_year(piece, at)))
+    }
+
+    /// Behind the day, and one or two words between them that say nothing: "28 آ نومبر". Not when another day follows the month: "17 آف مئی کی 20" has no
+    /// month for the 17.
     fn month_behind(&self, second: bool, day: usize, date: &Piece) -> Option<usize> {
         let (text, pieces) = if second { (&self.two, &self.twos) } else { (&self.one, &self.ones) };
         let to = text.words_at(pieces[day].at).1;
@@ -756,8 +765,8 @@ impl Pair<'_> {
         let from = text.words_at(pieces[k].at).0;
         let is_stray = |w: usize| {
             let word = text.words[w].word.as_str();
-            let is_and = ["and", "aur", "اور"].iter().any(|and| fold(and, text.lang) == word) || text.lang == "ar" && word.starts_with('و');
-            !is_and && !pieces.iter().any(|piece| overlap(text.words_at(piece.at), (w, w + 1)))
+            let says_nothing = word.chars().count() == 1 && word != "و" || BEHIND_ITS_DAY.iter().any(|of| fold(of, text.lang) == word);
+            says_nothing && !pieces.iter().any(|piece| overlap(text.words_at(piece.at), (w, w + 1)))
         };
         let has_its_own = (0..pieces.len()).any(|other| other != day && pieces[other].kind != "month" && self.month_before(second, other, date) == Some(Some(k)));
         ((to..from).all(is_stray) && (to - 1..from).all(|w| !Text::stops(text.behind(w))) && !has_its_own).then_some(k)

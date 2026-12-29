@@ -600,10 +600,10 @@ final class ValueGate
             && array_any($last->facts(), static fn (Fact $fact): bool => $fact->kind === 'percent' && Nearby::stands('share', new Span($last, $fact->start, $fact->end), 'clause'));
     }
 
-    /** A second engine heard other words in this line: the value counts only when it stands there too. */
+    /** A second engine heard other words in this line: the value counts only when it stands there too, and a year only when both have heard it. */
     private static function isHeardTwice(string $second, Fact $fact, string $lang): bool
     {
-        return array_filter(KeyFacts::read($second, $lang), static fn (Fact $other): bool => KeyFacts::same($fact, $other)) !== [];
+        return array_filter(KeyFacts::read($second, $lang), static fn (Fact $other): bool => KeyFacts::same($fact, $other) && ($fact->unit === null || ! KeyFacts::isYearInOne($fact, $other))) !== [];
     }
 
     /**
