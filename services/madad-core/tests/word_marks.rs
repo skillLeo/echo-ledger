@@ -74,6 +74,15 @@ impl Case {
     }
 }
 
+/// Whether ear 1, or ear 1 and ear 2, have a say in a line: the ear is not missing, empty, only a sound of thinking or in
+/// the wrong letters. Asked from the steps: the ears that vote when ear 3 repeats ear 1. (Without ear 1 nobody votes; with
+/// ear 1 and without ear 2, ears 1 and 3; with both, all three, or nobody because ears 1 and 2 agree.)
+pub fn has_a_say(line: &Line, ear: Ear) -> bool {
+    let voting = |ear2| steps(&Line { lang: line.lang, ear1: line.ear1, ear2, ear3: line.ear1, changed: &[], marked: &[] }).voted.map(|voted| voted.0);
+    let first = voting(None).is_some();
+    if ear == Ear::One { first } else { first && voting(line.ear2) != Some(vec![Ear::One, Ear::Three]) }
+}
+
 fn ears(of: &[Ear]) -> String {
     of.iter().map(|e| EARS[*e as usize].0).collect()
 }
@@ -123,10 +132,16 @@ fn differences_of(c: &J) -> (Vec<String>, usize, usize) {
             wrong(format!("units of ear {name}"), J::from(mine).to_string(), want.to_string());
         }
     }
-    let both = case.ears[0].as_ref().is_some_and(|e| !e.is_empty()) && case.ears[1].as_ref().is_some_and(|e| !e.is_empty());
-    let needed = both && case.line(|line| needs_ear3(line.lang, line.ear(Ear::One), line.ear(Ear::Two)));
-    if Some(needed) != said["ear 3 needed"].as_bool() {
-        wrong("ear 3 needed".into(), needed.to_string(), said["ear 3 needed"].to_string());
+    // Section 2. The table asked for ear 3 only where ears 1 and 2 both had a say: there the answer is the table's. Else
+    // the rule: without ear 1 ear 3 is never asked, with ear 1 and without ear 2 always.
+    let (first, second) = case.line(|line| (has_a_say(line, Ear::One), has_a_say(line, Ear::Two)));
+    let asked = case.line(|line| needs_ear3(line.lang, line.ear(Ear::One), line.ear(Ear::Two)));
+    if first && second {
+        if Some(asked) != said["ear 3 needed"].as_bool() {
+            wrong("ear 3 needed".into(), asked.to_string(), said["ear 3 needed"].to_string());
+        }
+    } else if asked != first {
+        wrong(format!("ear 3 asked (ear 1 has a say: {first}, ear 2: {second})"), asked.to_string(), first.to_string());
     }
     let mut places = 0;
     match (&got.voted, said.get("columns")) {
@@ -339,41 +354,99 @@ fn best_ms(case: &Case, runs: usize) -> (f64, usize) {
     best
 }
 
-/// Ignored by default; run in a release build:
-///     cargo test --release --test word_marks -- --ignored --nocapture
+/// Urdu and Arabic letters as people write them in Latin letters: near enough for invented words.
+const IN_LATIN: [(char, &str); 46] = [
+    ('ب', "b"), ('پ', "p"), ('ت', "t"), ('ٹ', "t"), ('ث', "s"), ('ج', "j"), ('چ', "ch"), ('ح', "h"), ('خ', "kh"), ('د', "d"),
+    ('ڈ', "d"), ('ذ', "z"), ('ر', "r"), ('ڑ', "r"), ('ز', "z"), ('س', "s"), ('ش', "sh"), ('ص', "s"), ('ض', "z"), ('ط', "t"),
+    ('ظ', "z"), ('ع', "a"), ('غ', "gh"), ('ف', "f"), ('ق', "q"), ('ک', "k"), ('ك', "k"), ('گ', "g"), ('ل', "l"), ('م', "m"),
+    ('ن', "n"), ('ں', "n"), ('و', "o"), ('ہ', "h"), ('ه', "h"), ('ھ', "h"), ('ی', "i"), ('ي', "i"), ('ے', "e"), ('ا', "a"),
+    ('آ', "aa"), ('أ', "a"), ('ة', "a"), ('ئ', "i"), ('ؤ', "o"), ('ى', "a"),
+];
+
+/// A word in Latin letters; a word without a letter of the list (a number in digits) stays as it is.
+fn in_latin(word: &str) -> String {
+    let latin: String = word.chars().filter_map(|c| IN_LATIN.iter().find(|(from, _)| *from == c).map(|(_, to)| *to)).collect();
+    if latin.is_empty() { word.to_string() } else { latin }
+}
+
+/// The same line with so many words in a hundred in Latin letters, in each ear other ones: as in Urdu and Arabic talk
+/// with English words in it, which one ear writes in Latin letters and the next one does not.
+fn some_in_latin(mut case: Case, of_100: usize) -> Case {
+    let mut dice = Dice(41);
+    for word in case.ears.iter_mut().flatten().flatten() {
+        if dice.below(100) < of_100 {
+            word.0 = in_latin(&word.0);
+        }
+    }
+    case
+}
+
+/// The same line with all of ear 2 in Latin letters.
+fn ear_2_in_latin(mut case: Case) -> Case {
+    case.ears[1].iter_mut().flatten().for_each(|word| word.0 = in_latin(&word.0));
+    case
+}
+
+/// The same line with ear 2 in Hindi letters instead of ear 3.
+fn ear_2_in_hindi(mut case: Case) -> Case {
+    case.ears.swap(1, 2);
+    let mut case = ear_3_in_hindi(case);
+    case.ears.swap(1, 2);
+    case
+}
+
+/// The budget of the card, in a release build on this Mac (in a build that is not made for speed the test is left out):
+///     cargo test --release --test word_marks a_line_of_1000 -- --nocapture
 ///
-/// Three ears of real talk differ in about 15 places in 100 words (the cases of the measurement). A line here has none
-/// with "0 of 100" and 18 with "10 of 100": these must keep the budget of 50 ms. With "20 of 100" and "30 of 100" the ears
-/// differ two and three times as often as in real talk: such a line may take longer, but never 100 ms.
+/// A line of 1,000 words in three ears takes less than 50 ms: in English, Urdu and Arabic; in Urdu with ear 2 or ear 3
+/// in Hindi letters; in Urdu and Arabic with 5 and with 20 words in a hundred in Latin letters; in Urdu with all of ear
+/// 2 in Latin letters; and each of them with ears that agree and with ears 2 and 3 that change, drop or add 10, 20 and 30
+/// words in a hundred. Three ears of real talk differ in about 15 places in 100 words (the cases of the measurement);
+/// the lines here have none, 18, 37 and 51. Ears that do not hear the same talk at all stop early and take less too.
+/// A line of 4,000 words takes less than 2 seconds.
 #[test]
-#[ignore = "a budget in a release build"]
+#[cfg_attr(debug_assertions, ignore = "a budget for a release build")]
 fn a_line_of_1000_words_in_three_ears_takes_less_than_50_ms() {
     let mut slow: Vec<String> = Vec::new();
+    let mut timed = |name: String, case: Case, budget: f64, runs: usize| {
+        let (ms, found) = best_ms(&case, runs);
+        let places = case.line(steps).places.len();
+        println!("{name}: {ms:.1} ms, {places} places, {found} marks");
+        assert_eq!(checked(&case).len(), found, "{name}");
+        slow.extend((ms >= budget).then(|| format!("{name}: {ms:.1} ms, the budget is {budget} ms")));
+    };
     type Kind = (&'static str, &'static str, fn(Case) -> Case);
-    let kinds: [Kind; 4] = [("en", "en", |c| c), ("ur", "ur", |c| c), ("ar", "ar", |c| c), ("ur with ear 3 in Hindi letters", "ur", ear_3_in_hindi)];
+    let kinds: [Kind; 10] = [
+        ("en", "en", |c| c),
+        ("ur", "ur", |c| c),
+        ("ar", "ar", |c| c),
+        ("ur with ear 3 in Hindi letters", "ur", ear_3_in_hindi),
+        ("ur with ear 2 in Hindi letters", "ur", ear_2_in_hindi),
+        ("ur with 5 of 100 words in Latin letters", "ur", |c| some_in_latin(c, 5)),
+        ("ur with 20 of 100 words in Latin letters", "ur", |c| some_in_latin(c, 20)),
+        ("ar with 5 of 100 words in Latin letters", "ar", |c| some_in_latin(c, 5)),
+        ("ar with 20 of 100 words in Latin letters", "ar", |c| some_in_latin(c, 20)),
+        ("ur with ear 2 all in Latin letters", "ur", ear_2_in_latin),
+    ];
     for (name, lang, made) in kinds {
         for unlike in [0, 10, 20, 30] {
             let case = made(long_line(lang, 1000, unlike, 11));
-            let (ms, found) = best_ms(&case, 5);
-            let places = case.line(steps).places.len();
             let different: std::collections::HashSet<&str> = case.ears.iter().flatten().flatten().map(|w| w.0.as_str()).collect();
-            println!("{name}, 1,000 words ({} different ones), {unlike} of 100 words differ in ears 2 and 3: {ms:.1} ms, {places} places, {found} marks", different.len());
-            assert_eq!(checked(&case).len(), found, "{name}, {unlike} of 100");
-            let budget = if unlike <= 10 { 50.0 } else { 100.0 };
-            slow.extend((ms >= budget).then(|| format!("{name}, {unlike} of 100: {ms:.1} ms, the budget is {budget} ms")));
+            timed(format!("{name}, 1,000 words ({} different ones), {unlike} of 100 words differ in ears 2 and 3", different.len()), case.clone(), 50.0, 5);
         }
     }
-    // The longest line: 4,000 words, and ears that have nothing in common at all, which is the most work there is.
-    for (name, case, budget) in [
-        ("en, 4,000 words, 10 of 100 words differ", long_line("en", 4000, 10, 5), 1_000.0),
-        ("en, 1,000 words, each ear hears another talk", apart(long_line("en", 1000, 0, 5)), 1_000.0),
-        ("en, 4,000 words, each ear hears another talk", apart(long_line("en", 4000, 0, 5)), 20_000.0),
-    ] {
-        let (ms, found) = best_ms(&case, 1);
-        println!("{name}: {ms:.0} ms, {found} marks");
-        slow.extend((ms >= budget).then(|| format!("{name}: {ms:.0} ms, the budget is {budget} ms")));
-    }
-    assert!(slow.is_empty(), "too slow: {slow:?}");
+    // Ears that have nothing in common: no stretch of the line-up is cheap, and it stops early.
+    timed("en, 1,000 words, each ear hears another talk".into(), apart(long_line("en", 1000, 0, 5)), 50.0, 5);
+    timed("ur, 1,000 words, ear 2 in Latin letters hears another talk".into(), ear_2_in_latin(apart(long_line("ur", 1000, 0, 5))), 50.0, 5);
+    timed("ur, 1,000 words, ear 3 in Hindi letters hears another talk".into(), ear_3_in_hindi(apart(long_line("ur", 1000, 0, 5))), 50.0, 5);
+    // The longest lines.
+    timed("en, 4,000 words, 10 of 100 words differ".into(), long_line("en", 4000, 10, 5), 2_000.0, 1);
+    timed("ar, 4,000 words, 30 of 100 words differ".into(), long_line("ar", 4000, 30, 5), 2_000.0, 1);
+    timed("ur with 20 of 100 words in Latin letters, 4,000 words, 20 of 100 words differ".into(), some_in_latin(long_line("ur", 4000, 20, 5), 20), 2_000.0, 1);
+    timed("ur with ear 3 in Hindi letters, 4,000 words, 30 of 100 words differ".into(), ear_3_in_hindi(long_line("ur", 4000, 30, 5)), 2_000.0, 1);
+    timed("en, 4,000 words, each ear hears another talk".into(), apart(long_line("en", 4000, 0, 5)), 2_000.0, 1);
+    timed("ur, 4,000 words, ear 3 in Hindi letters hears another talk".into(), ear_3_in_hindi(apart(long_line("ur", 4000, 0, 5))), 2_000.0, 1);
+    assert!(slow.is_empty(), "too slow:\n{}", slow.join("\n"));
 }
 
 /// The same line, but ear 2 hears it from the end and ear 3 from the middle: no two ears have a stretch in common.
@@ -423,8 +496,10 @@ fn all_cases() -> Vec<Case> {
 /// What holds for the marks of every line, whatever went in. An error says what does not hold.
 fn sound(case: &Case, found: &[Mark]) -> Result<(), String> {
     let gave = |e: Ear| case.ears[e as usize].as_ref().map_or(0, Vec::len);
-    // Today's line is ear 1's words with the changed ones put in: it is never longer than both together.
-    let most = gave(Ear::One) + case.changed.iter().map(|c| c.2.split_whitespace().count()).sum::<usize>();
+    // Today's line is ear 1's words with the changed ones put in, split at white space: it is never longer than both
+    // together.
+    let pieces = |text: &str| text.split(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)).filter(|w| !w.is_empty()).count();
+    let most = case.ears[0].iter().flatten().map(|w| pieces(&w.0)).sum::<usize>() + case.changed.iter().map(|c| pieces(&c.2)).sum::<usize>();
     let mut behind = 0;
     for mark in found {
         let (from, to) = mark.on;
@@ -442,6 +517,14 @@ fn sound(case: &Case, found: &[Mark]) -> Result<(), String> {
             let Some(first) = r.ears.first() else { return Err(format!("a reading of the mark on {from}..{to} has no ear")) };
             if r.from > r.to || r.to > gave(*first) || r.ears.iter().any(|e| gave(*e) == 0) {
                 return Err(format!("a reading of the mark on {from}..{to} is {}..{} of {:?}, which gave {} words", r.from, r.to, r.ears, gave(*first)));
+            }
+            // No reading holds a Hindi letter: an ear that wrote Hindi letters is never shown. In Urdu talk ears 2 and 3 show
+            // no sign of that writing at all. (Its digits alone are no letters: the product does not call them the wrong
+            // letters, so ear 1 may show them, and in English and Arabic talk the other ears too.)
+            let any_sign = case.lang == "ur" && *first != Ear::One;
+            let shown = case.ears[*first as usize].iter().flatten().skip(r.from).take(r.to - r.from);
+            if shown.flat_map(|word| word.0.chars()).any(|c| ('\u{0900}'..='\u{097f}').contains(&c) && (c.is_alphabetic() || any_sign)) {
+                return Err(format!("a reading of the mark on {from}..{to} shows Hindi letters of {first:?}"));
             }
         }
         if mark.hidden.iter().any(|e| gave(*e) == 0 || *e == Ear::One || mark.readings.iter().any(|r| r.ears.contains(e))) {
@@ -707,10 +790,12 @@ fn a_language_without_a_table_has_no_vote() {
     }
 }
 
-/// Ear 3 is asked only where ears 1 and 2 differ; a silent ear 2 never panics there, and the answer does not depend on
-/// the clock.
+/// Ear 3 is asked where ears 1 and 2 differ, and always where ear 2 is silent (missing, empty, only a sound of thinking,
+/// the wrong letters): it is the only other ear then. It is never asked where ear 1 is silent or in the wrong letters:
+/// no mark is possible there. Nothing panics, and the answer does not depend on the clock.
 #[test]
-fn asking_for_ear_3_does_no_harm() {
+fn ear_3_is_asked_without_ear_2_and_never_without_ear_1() {
+    let (mut without_ear_2, mut without_ear_1) = (0, 0);
     for case in all_cases() {
         let Some(lang) = Lang::of(&case.lang) else { continue };
         let words = |ear: &Option<Heard>, moved: i64| -> Heard {
@@ -723,10 +808,75 @@ fn asking_for_ear_3_does_no_harm() {
         let (first, second) = (words(&case.ears[0], 0), words(&case.ears[1], 0));
         assert_eq!(asked(&first, &second), asked(&words(&case.ears[0], 10_800_000), &words(&case.ears[1], 10_800_000)), "{}", case.id);
         assert!(!asked(&first, &first), "{}: ear 3 is asked although ears 1 and 2 wrote the same", case.id);
+        let ear_1_has_a_say = case.line(|line| has_a_say(line, Ear::One));
         for heard in silent(&case.lang) {
             let quiet = words(&heard, 0);
-            assert!(!asked(&first, &quiet) && !asked(&quiet, &quiet), "{}: a silent ear 2 asks for ear 3", case.id);
-            asked(&quiet, &second);
+            assert_eq!(asked(&first, &quiet), ear_1_has_a_say, "{}: ear 2 is silent, ear 1 has a say: {ear_1_has_a_say}", case.id);
+            assert!(!asked(&quiet, &quiet) && !asked(&quiet, &second), "{}: ear 3 is asked although ear 1 is silent", case.id);
+            (without_ear_2, without_ear_1) = (without_ear_2 + usize::from(ear_1_has_a_say), without_ear_1 + 1);
+        }
+        // Ear 1 in Hindi letters is in the wrong letters in every language.
+        let hindi: Heard = "यह एक और पंक्ति है".split(' ').map(bare).collect();
+        assert!(!asked(&hindi, &second) && !asked(&hindi, &Vec::new()), "{}: ear 3 is asked although ear 1 wrote Hindi letters", case.id);
+    }
+    assert!(without_ear_2 > 500 && without_ear_1 > 500, "{without_ear_2} lines without ear 2, {without_ear_1} without ear 1");
+}
+
+/// Urdu talk, ear 3 in Hindi letters, and today's line shows another word than ear 1 wrote. The mark stays, but what a tap
+/// shows never holds a Hindi letter: ear 3 is hidden, also where the reference showed its words as a reading of its own.
+#[test]
+fn an_ear_in_hindi_letters_is_hidden_and_never_shown() {
+    let said = |words: &str| -> Option<Heard> { Some(words.split(' ').map(bare).collect()) };
+    let line = |ear3: &str, changed: Vec<(usize, usize, String)>| Case { id: "ur-hindi".into(), lang: "ur".into(), ears: [said("میری کتاب نیلی ہے"), None, said(ear3)], changed, marked: Vec::new() };
+    let shown = |mark: &Mark| -> Vec<Vec<Ear>> { mark.readings.iter().map(|r| r.ears.clone()).collect() };
+    // Ear 3 heard the same words: one mark on the changed word, ear 1's reading alone, ear 3 hidden.
+    let found = checked(&line("मेरी किताब नीली है", vec![(1, 2, "گاڑی".into())]));
+    assert_eq!(found.iter().map(|mark| mark.on).collect::<Vec<_>>(), [(1, 2)]);
+    assert_eq!((shown(&found[0]), found[0].hidden.clone()), (vec![vec![Ear::One]], vec![Ear::Three]));
+    // The same in Urdu letters: then ear 3 stands behind ear 1's reading and nothing is hidden.
+    let found = checked(&line("میری کتاب نیلی ہے", vec![(1, 2, "گاڑی".into())]));
+    assert_eq!((shown(&found[0]), found[0].hidden.clone()), (vec![vec![Ear::One, Ear::Three]], Vec::new()));
+    // Every invented line with an ear in Hindi letters, with a word of today's line changed at each place: [`sound`]
+    // asks every reading for Hindi letters.
+    let (mut lines, mut hidden) = (0, 0);
+    for case in all_cases().into_iter().filter(|case| case.lang == "ur" && case.ears[1..].iter().flatten().flatten().any(|w| w.0.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)))) {
+        for at in 0..case.ears[0].as_ref().map_or(0, Vec::len) {
+            let found = checked(&Case { changed: vec![(at, at + 1, "گاڑی".into())], marked: Vec::new(), ..case.clone() });
+            (lines, hidden) = (lines + 1, hidden + found.iter().filter(|mark| !mark.hidden.is_empty()).count());
         }
     }
+    assert!(lines > 50 && hidden > 10, "{lines} lines with an ear in Hindi letters, {hidden} marks that hide it");
+}
+
+/// An empty word of ear 1 is no word of today's line: with one put in front, every mark stands on the same words.
+#[test]
+fn an_empty_word_of_ear_1_moves_no_mark() {
+    let mut with_marks = 0;
+    for case in all_cases() {
+        let Some(own) = &case.ears[0] else { continue };
+        let mut other = case.clone();
+        other.ears[0] = Some([bare("")].into_iter().chain(own.iter().cloned()).collect());
+        other.changed.iter_mut().for_each(|c| (c.0, c.1) = (c.0 + 1, c.1 + 1));
+        let (found, wanted) = (checked(&other), checked(&case));
+        assert_eq!(found.iter().map(|mark| mark.on).collect::<Vec<_>>(), wanted.iter().map(|mark| mark.on).collect::<Vec<_>>(), "{}", case.id);
+        with_marks += usize::from(!wanted.is_empty());
+    }
+    assert!(with_marks > 100, "{with_marks} lines with marks");
+}
+
+/// Ears that do not hear the same talk give no new mark in a long line, and ear 3 is not asked for them; ears that differ
+/// in 30 words of 100 are lined up as ever; and a line of 400 words is lined up whatever its ears wrote.
+#[test]
+fn ears_that_do_not_hear_the_same_talk_give_no_mark_in_a_long_line() {
+    let asked = |case: &Case| case.line(|line| needs_ear3(line.lang, line.ear(Ear::One), line.ear(Ear::Two)));
+    let far = apart(long_line("en", 1200, 0, 3));
+    assert_eq!((checked(&far), asked(&far)), (Vec::new(), false));
+    // Only ear 3 hears another talk, ears 1 and 2 agree in all but a few words: no mark either, but ear 3 was asked.
+    let mut third = long_line("en", 1200, 2, 3);
+    third.ears[2] = far.ears[2].clone();
+    assert_eq!((checked(&third), asked(&third)), (Vec::new(), true));
+    let near = long_line("en", 1200, 30, 3);
+    assert!(checked(&near).len() > 50 && asked(&near), "ears that differ in 30 words of 100 give marks");
+    let short = apart(long_line("en", 400, 0, 3));
+    assert!(checked(&short).len() > 10 && asked(&short), "a line of 400 words is lined up to the end");
 }

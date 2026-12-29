@@ -139,8 +139,8 @@ pub struct Mark {
     pub columns: (usize, usize),
     /// What a tap shows. Ear 1's reading is the first one.
     pub readings: Vec<Reading>,
-    /// An ear that heard something else and wrote it in Hindi letters: show "another ear heard something else", never
-    /// its words.
+    /// An ear that wrote Hindi letters here and stands behind no reading: show "another ear heard something else", never
+    /// its words. No reading ever holds a Hindi letter.
     pub hidden: Vec<Ear>,
     /// Sorted, and empty for ordinary words.
     pub hard: Vec<Hard>,
@@ -149,14 +149,27 @@ pub struct Mark {
 }
 
 /// The new marks of a line, sorted by their place. They never overlap, and none touches a word of `line.marked`.
+///
+/// Ears that do not hear the same talk give no new mark in a long line: where an ear has more than about 500 words and
+/// stands further from the others than ears that differ in every second word, the line-up stops early. A shorter line
+/// is always lined up to the end.
 pub fn marks(line: &Line) -> Vec<Mark> {
     run(line, false).marks
 }
 
-/// Whether ear 3 has to be asked: the line-up of ears 1 and 2 has a place where they differ. Ask ear 3 also when ear 2
-/// gave no answer or was left out.
+/// Whether ear 3 has to be asked (section 2).
+///
+/// - No, when ear 1 has no word, only sounds of thinking, or wrote in the wrong letters: no new mark is possible then.
+/// - Yes, when ear 2 gave no answer, an empty one, only a sound of thinking, or wrote in the wrong letters: ear 3 is the
+///   only other ear then.
+/// - Else: the line-up of ears 1 and 2 has a place where they differ. (No, when it is a long line and they are too far
+///   apart: see [`marks`].)
 pub fn needs_ear3(lang: Lang, ear1: &[Word], ear2: &[Word]) -> bool {
-    Vote::new(lang, [ear1, ear2, &[]]).line_up().two_differ
+    let vote = Vote::new(lang, [ear1, ear2, &[]]);
+    if vote.of[0].is_empty() || wrong_script(&said(ear1), vote.tag()) {
+        return false;
+    }
+    vote.of[1].is_empty() || vote.line_up().is_some_and(|up| up.two_differ)
 }
 
 /// A unit of an ear, as the table of cases writes it.
@@ -490,9 +503,11 @@ struct Tables {
     nukta: HashMap<char, char>,
     hindi_sound: HashMap<char, &'static str>,
     urdu_sound: HashMap<char, &'static str>,
-    /// The same two tables by the place of the letter in its block (from U+0900 and from U+0600), to look up fast.
+    /// The same two tables, and the consonants, by the place of the letter in its block (from U+0900 and from U+0600), to
+    /// look up fast.
     hindi_at: [Option<&'static str>; 128],
     urdu_at: [Option<&'static str>; 256],
+    consonant_at: [Option<&'static str>; 256],
     /// The product's names (`data/names.json`), after [`letters`].
     names: HashSet<String>,
 }
@@ -525,6 +540,7 @@ fn tables() -> &'static Tables {
             urdu_sound: URDU_SOUND.into_iter().collect(),
             hindi_at: by_place(&HINDI_SOUND, 0x0900),
             urdu_at: by_place(&URDU_SOUND, 0x0600),
+            consonant_at: by_place(&CONSONANT_LETTERS, 0x0600),
             names: known,
         }
     })
@@ -553,6 +569,13 @@ impl Tables {
         match (letter as usize).checked_sub(0x0600) {
             Some(place) if place < self.urdu_at.len() => self.urdu_at[place],
             _ => self.urdu_sound.get(&letter).copied(),
+        }
+    }
+
+    fn consonant(&self, letter: char) -> Option<&'static str> {
+        match (letter as usize).checked_sub(0x0600) {
+            Some(place) if place < self.consonant_at.len() => self.consonant_at[place],
+            _ => self.consonant_letters.get(&letter).copied(),
         }
     }
 }
@@ -691,6 +714,8 @@ struct Unit {
     digit: bool,
     /// Nothing but digits.
     digits: bool,
+    /// Its letters as bits (each letter has one of 64): two units without a bit in common have no letter in common.
+    mask: u64,
     /// Units with the same letters and the same fact have the same number here: they are compared once.
     like: u32,
     /// What the reader of facts says about the key alone, and the sounds of the key: asked once.
@@ -710,6 +735,7 @@ impl Unit {
             arabic: chars.iter().any(|c| ('\u{0600}'..='\u{06ff}').contains(c)),
             digit: chars.iter().any(char::is_ascii_digit),
             digits: chars.iter().all(char::is_ascii_digit),
+            mask: chars.iter().fold(0, |all, c| all | 1 << (*c as u32 % 64)),
             like: u32::MAX,
             start,
             end,
@@ -985,13 +1011,15 @@ fn consonants(word: &str) -> Vec<String> {
     if word.chars().any(|c| c.is_ascii_lowercase()) {
         let mut spelled = word.to_string();
         for (from, to) in CONSONANT_SPELLING {
-            spelled = spelled.replace(from, to);
+            if spelled.contains(from) {
+                spelled = spelled.replace(from, to);
+            }
         }
         let kept: String = spelled.chars().filter(|c| c.is_ascii_lowercase() && !"aeiouyw".contains(*c)).collect();
         return ["", "f"].iter().map(|v| once(&kept.replace('v', v))).collect();
     }
     let t = tables();
-    vec![once(&word.chars().filter_map(|c| t.consonant_letters.get(&c).copied()).collect::<String>())]
+    vec![once(&word.chars().filter_map(|c| t.consonant(c)).collect::<String>())]
 }
 
 /// One place in the line-up: which of each ear's units stand in it, `from..to`. An ear that wrote nothing here has an
@@ -1008,8 +1036,18 @@ struct Glance {
     units: u32,
     /// Its letters, as one number ([`mixed`]): two runs with the same letters have the same number.
     key: u64,
-    /// [`HINDI`], [`COUNTS`], [`LATIN`], [`ARABIC`].
+    /// [`HINDI`], [`COUNTS`], [`DIGITS`].
     kinds: u8,
+    /// Of a run that [`COUNTS`]: the number that the reader of facts reads in its letters, and the small number that its
+    /// letters are the word for. Not a number: none.
+    number: f64,
+    small: f64,
+    /// Its consonants as one number ([`as_number`]), to see at once whether a run in Latin letters and one in Arabic
+    /// letters can have the same consonants ([`Vote::across`]): read as a Latin word (v as nothing, v as f), and read as a
+    /// word in Arabic letters. 0: it cannot be that side of such a pair, or nobody asks (an English line, a line without a
+    /// Latin letter).
+    latin: [u64; 2],
+    arabic: u64,
     /// Of one unit alone: [`Unit::like`].
     like: u32,
     /// The middle of its time; not a number if it has no time.
@@ -1027,14 +1065,34 @@ fn mixed(numbers: impl Iterator<Item = u32>) -> u64 {
     numbers.fold(0xcbf2_9ce4_8422_2325, |all, number| (all ^ u64::from(number)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
+/// The letters of a word as one number that is never 0: the same letters give the same number.
+fn as_number(word: &str) -> u64 {
+    mixed(word.chars().map(u32::from)).max(1)
+}
+
 /// A Hindi letter is in the run.
 const HINDI: u8 = 1;
 /// One unit, or each unit is a fact or a number: only such runs can be the same number.
 const COUNTS: u8 = 2;
-/// A Latin letter (a-z) is in the run.
-const LATIN: u8 = 4;
-/// A letter of the Arabic block is in the run.
-const ARABIC: u8 = 8;
+/// Nothing but digits.
+const DIGITS: u8 = 4;
+
+/// The numbers of the consonants of some runs ([`Glance::latin`], [`Glance::arabic`]): those of Latin words, and those of
+/// words in Arabic letters.
+fn crossing<'g>(looks: impl Iterator<Item = &'g Glance>) -> (Vec<u64>, Vec<u64>) {
+    let (mut latin, mut arabic) = (Vec::new(), Vec::new());
+    for look in looks {
+        latin.extend(look.latin.iter().filter(|number| **number != 0));
+        arabic.extend((look.arabic != 0).then_some(look.arabic));
+    }
+    (latin, arabic)
+}
+
+/// Whether a run can have the same consonants as one of some others, it in Latin letters and the other in Arabic ones or
+/// the other way round.
+fn crosses(look: &Glance, (latin, arabic): &(Vec<u64>, Vec<u64>)) -> bool {
+    (look.arabic != 0 && latin.contains(&look.arabic)) || look.latin.iter().any(|number| *number != 0 && arabic.contains(number))
+}
 
 /// A quick look at every run that the line-up asks about: 1, 2 and 3 columns of each ear that is laid already, 1, 2 and 3
 /// units of the new ear, and what it costs to leave each column out.
@@ -1043,6 +1101,85 @@ struct Looks {
     units: [Vec<Glance>; 3],
     left_out: Vec<f64>,
     heard: Vec<Heard>,
+    /// In a line with Hindi letters: a sieve for the units of the new ear, for its runs of two and for its runs of three.
+    sieves: Option<[Sieve; 3]>,
+}
+
+/// In a line with Hindi letters words are the same if they sound the same, so each run of a row would have to be held
+/// against each run of the new ear. The sieve finds for one run all runs of the new ear that can sound like it at all,
+/// by what [`Heard::far_apart`] asks before sounds are compared: with up to 14 sounds that count, the rows of firm sounds
+/// of the two are the same but for one sound changed, added or left out; with more, they are near enough in number. No
+/// run that is the same is lost. Runs with the same firm sounds share one answer. The runs are kept as bits, one for
+/// each place in the new ear.
+struct Sieve {
+    /// The runs by their firm sounds, and by their firm sounds with any one left out, each row of sounds as one number
+    /// ([`mixed`]): two rows that differ in one sound at most have one of these numbers in common.
+    but_one: HashMap<u64, Vec<u32>>,
+    /// The runs with a Hindi letter, and those with 15 and more sounds that count.
+    hindi: Vec<u64>,
+    long: Vec<u64>,
+    /// What was found already: for the firm sounds of a run, and for its number of firm sounds and of sounds that count.
+    alike: RefCell<HashMap<u64, Vec<u64>>>,
+    near: RefCell<HashMap<(u32, u32), Vec<u64>>>,
+}
+
+/// So many sounds that count allow two firm sounds to differ ([`too_many`]).
+const TWO_DIFFER: u32 = 15;
+
+/// A row of firm sounds as one number, and the same with each one of them left out.
+fn but_one(firm: &[char]) -> impl Iterator<Item = u64> + '_ {
+    let without = |left_out: usize| mixed(firm.iter().enumerate().filter(move |(at, _)| *at != left_out).map(|(_, kind)| u32::from(*kind)));
+    (0..=firm.len()).map(without)
+}
+
+impl Sieve {
+    fn new(runs: &[Glance], heard: &[Heard]) -> Sieve {
+        let words = runs.len().div_ceil(64);
+        let mut sieve = Sieve { but_one: HashMap::new(), hindi: vec![0; words], long: vec![0; words], alike: RefCell::default(), near: RefCell::default() };
+        for (j, run) in runs.iter().enumerate() {
+            let Some(sounds) = heard.get(run.heard as usize) else { continue };
+            but_one(&sounds.firm).for_each(|number| sieve.but_one.entry(number).or_default().push(j as u32));
+            if run.kinds & HINDI != 0 {
+                sieve.hindi[j / 64] |= 1 << (j % 64);
+            }
+            if run.counted >= TWO_DIFFER {
+                sieve.long[j / 64] |= 1 << (j % 64);
+            }
+        }
+        sieve
+    }
+
+    /// Adds to `to` every run of `runs` (those of [`Self::new`]) that can sound like `run`, whose sounds are `sounds`.
+    /// Without a Hindi letter in `run` only runs with one count: two runs without Hindi letters are not compared by their
+    /// sounds.
+    fn add(&self, run: &Glance, sounds: &Heard, runs: &[Glance], to: &mut [u64]) {
+        let words = to.len();
+        // Near enough in number: for runs with many sounds.
+        let mut near = self.near.borrow_mut();
+        let near = near.entry((run.firm, run.counted)).or_insert_with(|| {
+            let mut bits = vec![0; words];
+            for (j, other) in runs.iter().enumerate() {
+                if !too_many(run.firm.abs_diff(other.firm).max(1) as usize, run.counted.max(other.counted) as usize) {
+                    bits[j / 64] |= 1 << (j % 64);
+                }
+            }
+            bits
+        });
+        // The same firm sounds but for one.
+        let mut alike = self.alike.borrow_mut();
+        let alike = alike.entry(run.firm_kinds).or_insert_with(|| {
+            let mut bits = vec![0; words];
+            for j in but_one(&sounds.firm).filter_map(|number| self.but_one.get(&number)).flatten() {
+                bits[*j as usize / 64] |= 1 << (*j % 64);
+            }
+            bits
+        });
+        let (many, hindi) = (run.counted >= TWO_DIFFER, run.kinds & HINDI != 0);
+        for (w, to) in to.iter_mut().enumerate() {
+            let may = if many { near[w] } else { alike[w] | (near[w] & self.long[w]) };
+            *to |= if hindi { may } else { may & self.hindi[w] };
+        }
+    }
 }
 
 impl Looks {
@@ -1099,6 +1236,13 @@ struct Within {
     room: f64,
     band: Option<usize>,
 }
+
+/// Ears that do not hear the same talk are not lined up to the end (the lead's decision of 29 December, not a number of
+/// the measurement): where the table of ways has more than [`LONG`] cells (500 columns and 500 units, say), the cheapest
+/// way may cost at most [`FAR`] for each column and each unit. Ears that differ in 30 words of 100 cost about 0.13, ears
+/// that hear two different talks 0.4 and more. A line beyond that gets no new mark; a shorter line is always lined up.
+const LONG: usize = 250_000;
+const FAR: f64 = 0.2;
 
 /// The steps of a way: how many columns and how many units of the new ear each takes.
 const STEPS: [(usize, usize); 8] = [(0, 0), (1, 1), (2, 1), (1, 2), (3, 1), (1, 3), (1, 0), (0, 1)];
@@ -1336,6 +1480,12 @@ impl<'a> Vote<'a> {
 
     /// Section 4: whether two runs of units say the same. `a` is the earlier ear's.
     fn eq(&self, a: &[Unit], b: &[Unit]) -> bool {
+        self.eq_known(a, b, None)
+    }
+
+    /// [`Self::eq`]. `across`: whether the two have the same consonants in Latin and in Arabic letters, one way or the other
+    /// ([`Self::across`]), if that is known already.
+    fn eq_known(&self, a: &[Unit], b: &[Unit], across: Option<bool>) -> bool {
         if a.is_empty() || b.is_empty() {
             return a.is_empty() && b.is_empty();
         }
@@ -1357,7 +1507,7 @@ impl<'a> Vote<'a> {
                 return true;
             }
         }
-        if self.lang != Lang::En && (self.across(a, b) || self.across(b, a)) {
+        if self.lang != Lang::En && across.unwrap_or_else(|| self.across(a, b) || self.across(b, a)) {
             return true;
         }
         if let ([Unit { fact: Some(f), .. }], [Unit { fact: Some(g), .. }]) = (a, b) {
@@ -1380,31 +1530,54 @@ impl<'a> Vote<'a> {
     }
 
     /// Section 5, the times left aside: how far two runs of units are apart. `a` is the earlier ear's; none of the two is empty.
-    /// `heard`: what the two sound like, if that is known already.
-    fn far(&self, a: &[Unit], b: &[Unit], heard: Option<(&Heard, &Heard)>) -> f64 {
+    /// `heard`: what the two sound like, and `across`: whether they have the same consonants in Latin and in Arabic letters,
+    /// if that is known already.
+    fn far(&self, a: &[Unit], b: &[Unit], heard: Option<(&Heard, &Heard)>, across: Option<bool>) -> f64 {
         if a.iter().chain(b).any(|u| u.hindi) {
             let unlike = match heard {
                 Some((a, b)) => unlike(&a.sounds, &b.sounds),
                 None => self.unlike(a, b),
             };
             if same_key(a, b) || unlike <= 0.12 { 0.0 } else { 0.4 + 0.8 * unlike }
-        } else if self.eq(a, b) {
+        } else if self.eq_known(a, b, across) {
             0.0
         } else if a[0].fact.is_some() != b[0].fact.is_some() {
             0.95
         } else {
-            0.4 + 0.8 * far(&key_chars(a), &key_chars(b))
+            // Without a letter in common every letter of the longer key is changed or added: 1, as [`far`] counts it.
+            let (x, y) = (a.iter().fold(0, |all, u| all | u.mask), b.iter().fold(0, |all, u| all | u.mask));
+            let letters = if x & y == 0 && x | y != 0 { 1.0 } else { far(&key_chars(a), &key_chars(b)) };
+            0.4 + 0.8 * letters
         }
     }
 
-    /// What the line-up needs to know of a run of units.
-    fn glance(&self, run: &[Unit]) -> Glance {
-        let kind = |of: fn(&Unit) -> bool, kind: u8| if run.iter().any(of) { kind } else { 0 };
+    /// What the line-up needs to know of a run of units. `cross`: a Latin word and a word in Arabic letters can be the same
+    /// in this line, so the consonants of the run are worked out.
+    fn glance(&self, run: &[Unit], cross: bool) -> Glance {
         let counts = run.len() == 1 || run.iter().all(|u| u.fact.is_some() || self.number(std::slice::from_ref(u)).is_some());
+        // What [`Self::across`] compares: the very same conditions and the very same consonants, once for the run.
+        let (mut latin, mut arabic) = ([0; 2], 0);
+        if cross && run.iter().any(|u| u.latin) {
+            for (number, word) in latin.iter_mut().zip(consonants(&key(run))) {
+                if word.chars().count() > 1 {
+                    *number = as_number(&word);
+                }
+            }
+        } else if cross && run.iter().any(|u| u.arabic) && !run.iter().any(|u| u.digit) {
+            arabic = consonants(&key(run)).first().map_or(0, |word| as_number(word));
+        }
+        let hindi = run.iter().any(|u| u.hindi);
+        // What [`Self::eq`] asks of two runs that count: asked once for the run. Hindi letters are compared by their sounds.
+        let asked = counts && !hindi && !run.is_empty();
+        let small = if asked { tables().small_number.get(&*key(run)).copied() } else { None };
         Glance {
             units: run.len() as u32,
             key: mixed(run.iter().flat_map(|u| u.key.bytes()).map(u32::from)),
-            kinds: kind(|u| u.hindi, HINDI) | kind(|u| u.latin, LATIN) | kind(|u| u.arabic, ARABIC) | if counts { COUNTS } else { 0 },
+            kinds: if hindi { HINDI } else { 0 } | if counts { COUNTS } else { 0 } | if run.iter().all(|u| u.digits) { DIGITS } else { 0 },
+            number: if asked { self.number(run) } else { None }.unwrap_or(f64::NAN),
+            small: small.unwrap_or(f64::NAN),
+            latin,
+            arabic,
             like: if let [one] = run { one.like } else { u32::MAX },
             middle: middle(run.first().and_then(|u| u.start), run.last().and_then(|u| u.end)).unwrap_or(f64::NAN),
             heard: u32::MAX,
@@ -1414,22 +1587,34 @@ impl<'a> Vote<'a> {
         }
     }
 
-    /// Whether two runs, none of them empty and at least one of them longer than one unit, can say the same at all. If not,
-    /// [`Self::eq`] need not be asked: the same letters have the same number for their letters, the same number needs
-    /// numbers on both sides, the same consonants need Latin letters on one side and Arabic ones on the other. With Hindi
-    /// letters nothing is known in advance.
-    fn may_be_same(&self, a: &Glance, b: &Glance) -> bool {
-        (a.kinds | b.kinds) & HINDI != 0
-            || a.key == b.key
-            || a.kinds & b.kinds & COUNTS != 0
-            || (self.lang != Lang::En && ((a.kinds & LATIN != 0 && b.kinds & ARABIC != 0) || (b.kinds & LATIN != 0 && a.kinds & ARABIC != 0)))
+    /// Section 4, the numbers: both runs count, and they are the same number, or one is that number in digits and the other
+    /// the word for it. The very questions of [`Self::eq`], answered from what was asked once for each run.
+    fn one_number(a: &Glance, b: &Glance) -> bool {
+        let digits = |look: &Glance| look.kinds & DIGITS != 0;
+        a.kinds & b.kinds & COUNTS != 0 && (a.number == b.number || (digits(a) && b.small == a.number) || (digits(b) && a.small == b.number))
     }
 
-    /// [`Self::eq`] of two runs that the line-up looked at (`a` and `b` are the looks, `x` and `y` the runs): asked only if
-    /// they can say the same, and with the sounds that are worked out already.
+    /// Whether [`Self::across`] can say yes for two runs, one way or the other: the consonants of the one as a Latin word
+    /// have the number of the consonants of the other in Arabic letters. If not, it says no for sure; if so, it is asked
+    /// itself (two different rows of consonants may have the same number, once in a very long time).
+    fn can_cross(a: &Glance, b: &Glance) -> bool {
+        (b.arabic != 0 && a.latin.contains(&b.arabic)) || (a.arabic != 0 && b.latin.contains(&a.arabic))
+    }
+
+    /// What is known of [`Self::across`] from a look at two runs: no for sure, or not known.
+    fn across_known(a: &Glance, b: &Glance) -> Option<bool> {
+        if Self::can_cross(a, b) { None } else { Some(false) }
+    }
+
+    /// [`Self::eq`] of two runs that the line-up looked at (`a` and `b` are the looks, `x` and `y` the runs), none of them
+    /// empty and at least one of them longer than one unit. Without Hindi letters such runs say the same in three ways only
+    /// (two facts are compared only as one unit each): the same letters, which have the same number for their letters; the
+    /// same number, which the looks know ([`Self::one_number`]); the same consonants in Latin and in Arabic letters, which
+    /// have the same number for their consonants. So [`Self::eq`] is asked only where the looks allow it. With Hindi
+    /// letters the sounds decide, and they are worked out already.
     fn same(&self, looks: &Looks, a: &Glance, b: &Glance, x: &[Unit], y: &[Unit]) -> bool {
         if (a.kinds | b.kinds) & HINDI == 0 {
-            return self.may_be_same(a, b) && self.eq(x, y);
+            return Self::one_number(a, b) || ((a.key == b.key || Self::can_cross(a, b)) && self.eq_known(x, y, Self::across_known(a, b)));
         }
         // The same letters sound the same, so two runs that are far apart do not have the same letters either.
         // Firm sounds to change, add or take away: as many as one row has more than the other, and one if their kinds differ.
@@ -1449,8 +1634,10 @@ impl<'a> Vote<'a> {
         // In a line with Hindi letters words are compared by their sounds: the sounds of every run, once.
         let hindi = there.iter().chain([&ear]).any(|e| self.of[*e].iter().any(|u| u.hindi));
         let heard: RefCell<Vec<Heard>> = RefCell::default();
+        // Section 4, point 5: only in Urdu and Arabic talk, and only if an ear wrote a Latin letter at all.
+        let cross = self.lang != Lang::En && there.iter().chain([&ear]).any(|e| self.of[*e].iter().any(|u| u.latin));
         let glance = |run: &[Unit]| {
-            let mut look = self.glance(run);
+            let mut look = self.glance(run, cross);
             if hindi && !run.is_empty() {
                 let sounds = Heard::of(self.sounds(run).into_owned());
                 (look.heard, look.firm, look.counted) = (heard.borrow().len() as u32, sounds.firm.len() as u32, sounds.counted as u32);
@@ -1465,12 +1652,18 @@ impl<'a> Vote<'a> {
             of
         });
         let wrote = |i: usize| there.iter().filter(|e| columns[0][**e][i].units > 0).count();
-        Looks {
+        let units = [1, 2, 3].map(|k| (0..(new.len() + 1).saturating_sub(k)).map(|j| glance(&new[j..j + k])).collect::<Vec<Glance>>());
+        let mut looks = Looks {
             left_out: (0..n).map(|i| GAP * (0.4 + 0.6 * wrote(i) as f64 / there.len() as f64)).collect(),
-            units: [1, 2, 3].map(|k| (0..(new.len() + 1).saturating_sub(k)).map(|j| glance(&new[j..j + k])).collect()),
-            columns,
             heard: heard.into_inner(),
+            units,
+            columns,
+            sieves: None,
+        };
+        if hindi {
+            looks.sieves = Some([0, 1, 2].map(|k| Sieve::new(&looks.units[k], &looks.heard)));
         }
+        looks
     }
 
     fn col(&self, col: &Col, e: usize) -> &[Unit] {
@@ -1491,31 +1684,38 @@ impl<'a> Vote<'a> {
     /// is taken back from the end only passes cells that are cheaper than the end. The first limit is small, for ears that
     /// agree nearly everywhere. The next one is the cost of a way near the straight line through the table: the cheapest
     /// way cannot cost more than any way.
-    fn lay(&self, cols: &[Col], there: &[usize], ear: usize) -> Vec<Col> {
+    ///
+    /// None: a long line, and this ear is too far from the others ([`FAR`]). Then there is no line-up and no new mark.
+    fn lay(&self, cols: &[Col], there: &[usize], ear: usize) -> Option<Vec<Col>> {
         let steps = cols.len() + self.of[ear].len();
         let room = 0.05 + steps as f64 * 1e-7;
         let looks = self.looks(cols, there, ear);
         // Ears that agree nearly everywhere: a small limit finds the way at once.
         if let Some((way, _)) = self.lay_within(cols, there, ear, &looks, Within { limit: 4.0, room, band: None }) {
-            return way;
+            return Some(way);
         }
+        let long = (cols.len() + 1) * (self.of[ear].len() + 1) > LONG;
+        let most = if long { FAR * steps as f64 + room } else { f64::INFINITY };
         let near = Within { limit: f64::INFINITY, room: 0.0, band: Some(16) };
-        let mut limit = self.lay_within(cols, there, ear, &looks, near).map_or(12.0, |(_, cost)| cost + 2.0 * room);
+        let mut limit = self.lay_within(cols, there, ear, &looks, near).map_or(12.0, |(_, cost)| cost + 2.0 * room).min(most);
         loop {
             if let Some((way, _)) = self.lay_within(cols, there, ear, &looks, Within { limit, room, band: None }) {
-                return way;
+                return Some(way);
             }
             if limit == f64::INFINITY {
                 // Not reached: without a limit the end is always found. Every unit in a column of its own.
                 let behind = |e: usize| self.of[e].len();
-                return cols.iter().copied().chain((0..self.of[ear].len()).map(|u| {
+                return Some(cols.iter().copied().chain((0..self.of[ear].len()).map(|u| {
                     let mut col = Col::default();
                     there.iter().for_each(|e| col.at[*e] = (behind(*e), behind(*e)));
                     col.at[ear] = (u, u + 1);
                     col
-                })).collect();
+                })).collect());
             }
-            limit = if limit > GAP * steps as f64 { f64::INFINITY } else { limit * 3.0 };
+            if limit >= most {
+                return None;
+            }
+            limit = if limit > GAP * steps as f64 { f64::INFINITY } else { limit * 3.0 }.min(most);
         }
     }
 
@@ -1537,7 +1737,14 @@ impl<'a> Vote<'a> {
         let mut rows: Vec<Row> = (0..=n).map(|_| Row::default()).collect();
         rows[0].way(0, 0.0, 0, limit);
         let mut end = f64::INFINITY;
+        // In a line with Hindi letters: the units, the runs of two and the runs of three of the new ear that can sound like
+        // something in the row ([`Sieve`]).
+        let mut sounds_like = [0, 1, 2].map(|k| vec![0u64; if looks.sieves.is_some() { units[k].len().div_ceil(64) } else { 0 }]);
         for i in 0..=n {
+            if i < n && rows[i].cost.is_empty() {
+                // No way leads into this row.
+                continue;
+            }
             // What is the same for every unit in this row: what each ear wrote in this column, and in this and the next one
             // or two together (only runs of more than one unit can be several columns for one unit).
             // An ear, what it wrote in this column, and where it is kept how far that is apart from each unit.
@@ -1551,10 +1758,22 @@ impl<'a> Vote<'a> {
                 let looks = |e: &usize| columns[k - 1][*e].get(i).filter(|look| look.units > 1).map(|look| (*e, look));
                 if i + k <= n { there.iter().filter_map(looks).collect() } else { Vec::new() }
             });
-            let kinds = wrote.iter().map(|(_, look, _)| look.kinds).chain(several.iter().flatten().map(|(_, look)| look.kinds)).fold(0, |all, kinds| all | kinds);
             let numbers = several.iter().flatten().any(|(_, look)| look.kinds & COUNTS != 0);
             let one_keys: Vec<u64> = wrote.iter().map(|(_, look, _)| look.key).collect();
             let several_keys: Vec<u64> = several.iter().flatten().map(|(_, look)| look.key).collect();
+            let one_cross = crossing(wrote.iter().map(|(_, look, _)| *look));
+            let several_cross = crossing(several.iter().flatten().map(|(_, look)| *look));
+            if let Some(sieves) = &looks.sieves {
+                sounds_like.iter_mut().for_each(|bits| bits.fill(0));
+                let heard = |look: &Glance| looks.heard.get(look.heard as usize);
+                for (look, sounds) in several.iter().flatten().filter_map(|(_, look)| Some((*look, heard(look)?))) {
+                    sieves[0].add(look, sounds, &units[0], &mut sounds_like[0]);
+                }
+                for (look, sounds) in wrote.iter().filter_map(|(_, look, _)| Some((*look, heard(look)?))) {
+                    sieves[1].add(look, sounds, &units[1], &mut sounds_like[1]);
+                    sieves[2].add(look, sounds, &units[2], &mut sounds_like[2]);
+                }
+            }
             let (lo, mut j) = (rows[i].lo, rows[i].lo);
             while j - lo < rows[i].cost.len() {
                 let cost = rows[i].cost[j - lo];
@@ -1572,7 +1791,7 @@ impl<'a> Vote<'a> {
                             let mut d = match kept {
                                 Some(kept) if !kept.get().is_nan() => kept.get(),
                                 _ => {
-                                    let d = self.far(run(*e, i, 1), &new[j..j + 1], looks.heard(look, unit));
+                                    let d = self.far(run(*e, i, 1), &new[j..j + 1], looks.heard(look, unit), Self::across_known(look, unit));
                                     kept.into_iter().for_each(|kept| kept.set(d));
                                     d
                                 }
@@ -1584,23 +1803,25 @@ impl<'a> Vote<'a> {
                         }
                         go(1, 1, cost + least + 0.15 * (sum / wrote.len() as f64 - least), 1);
                         // Two or three columns with one unit, one column with two or three units: only if they say the same.
-                        // A quick look first: if none of them can say the same ([`Self::may_be_same`]), nothing is asked.
+                        // A quick look first: if none of them can say the same ([`Self::same`]), nothing is asked.
                         let (two, three) = (units[1].get(j), units[2].get(j));
                         let longer = two.map_or(0, |look| look.kinds) | three.map_or(0, |look| look.kinds);
-                        let all = kinds | unit.kinds | longer;
-                        let may = all & HINDI != 0
-                            || numbers
+                        // By their sounds (a line with Hindi letters): this unit, the two and the three from here on.
+                        let sounds = |k: usize| sounds_like[k].get(j / 64).is_some_and(|bits| bits >> (j % 64) & 1 != 0);
+                        let sounds = [sounds(0), sounds(1), sounds(2)];
+                        // By their letters, as numbers, or by their consonants in two writings.
+                        let other = numbers
                             || longer & COUNTS != 0
-                            || (self.lang != Lang::En && all & LATIN != 0 && all & ARABIC != 0)
                             || several_keys.contains(&unit.key)
-                            || two.is_some_and(|look| one_keys.contains(&look.key))
-                            || three.is_some_and(|look| one_keys.contains(&look.key));
-                        for k in if may { &[2, 3][..] } else { &[][..] } {
+                            || two.is_some_and(|look| one_keys.contains(&look.key) || crosses(look, &one_cross))
+                            || three.is_some_and(|look| one_keys.contains(&look.key) || crosses(look, &one_cross))
+                            || crosses(unit, &several_cross);
+                        for k in if other || sounds.contains(&true) { &[2, 3][..] } else { &[][..] } {
                             let k = *k;
-                            if several[k - 2].iter().any(|(e, look)| self.same(looks, look, unit, run(*e, i, k), &new[j..j + 1])) {
+                            if (other || sounds[0]) && several[k - 2].iter().any(|(e, look)| self.same(looks, look, unit, run(*e, i, k), &new[j..j + 1])) {
                                 go(k, 1, cost, 2 * k as u8 - 2);
                             }
-                            let longer = units[k - 1].get(j);
+                            let longer = units[k - 1].get(j).filter(|_| other || sounds[k - 1]);
                             if longer.is_some_and(|longer| wrote.iter().any(|(e, look, _)| self.same(looks, look, longer, run(*e, i, 1), &new[j..j + k]))) {
                                 go(1, k, cost, 2 * k as u8 - 1);
                             }
@@ -1671,7 +1892,8 @@ impl<'a> Vote<'a> {
         out
     }
 
-    fn line_up(&self) -> LineUp {
+    /// The columns of the line. None: a long line whose ears are too far apart ([`FAR`]).
+    fn line_up(&self) -> Option<LineUp> {
         let (mut there, mut cols, mut two_differ): (Vec<usize>, Vec<Col>, bool) = (Vec::new(), Vec::new(), false);
         for e in 0..3 {
             if self.of[e].is_empty() {
@@ -1684,7 +1906,7 @@ impl<'a> Vote<'a> {
                     col
                 }).collect()
             } else {
-                self.lay(&cols, &there, e)
+                self.lay(&cols, &there, e)?
             };
             there.push(e);
             if there == [0, 1] {
@@ -1692,7 +1914,7 @@ impl<'a> Vote<'a> {
             }
         }
         let readings = cols.iter().map(|col| self.readings(col, &there)).collect();
-        LineUp { there, cols, readings, two_differ }
+        Some(LineUp { there, cols, readings, two_differ })
     }
 
     /// Section 7: the clues of each reading of place `i`, in the order in which they are added up.
@@ -1870,7 +2092,7 @@ struct Place {
     hard: Vec<Hard>,
 }
 
-fn run(line: &Line, with_steps: bool) -> Steps {
+fn run<'a>(line: &Line<'a>, with_steps: bool) -> Steps {
     let ears = [line.ear(Ear::One), line.ear(Ear::Two), line.ear(Ear::Three)];
     let vote = Vote::new(line.lang, ears);
     let mut steps = Steps::default();
@@ -1886,7 +2108,7 @@ fn run(line: &Line, with_steps: bool) -> Steps {
     if vote.of[0].is_empty() || wrong_script(&said(ears[0]), vote.tag()) {
         return steps;
     }
-    let up = vote.line_up();
+    let Some(up) = vote.line_up() else { return steps };
     if up.there.len() < 2 || (up.there.contains(&1) && !up.two_differ) {
         return steps;
     }
@@ -1957,11 +2179,16 @@ fn run(line: &Line, with_steps: bool) -> Steps {
     // Today's words, the column of each (none for a changed word), and the changed places with the columns they stood in.
     let (mut today, mut lc, mut j): (Vec<&str>, Vec<Option<usize>>, usize) = (Vec::new(), Vec::new(), 0);
     let mut blocks: Vec<(usize, usize, BTreeSet<usize>)> = Vec::new();
-    for (from, to, words) in changed {
-        for r in j..from {
-            today.push(own[r].text);
+    // Today's line is split at white space: a word of ear 1 that is empty is no word of it, and one with a blank inside
+    // is two (the caller hands in clean words; if not, the marks still stand on the right words).
+    let stands = |r: usize, today: &mut Vec<&'a str>, lc: &mut Vec<Option<usize>>| {
+        for word in own[r].text.split(is_space).filter(|w| !w.is_empty()) {
+            today.push(word);
             lc.push(column_of[r]);
         }
+    };
+    for (from, to, words) in changed {
+        (j..from).for_each(|r| stands(r, &mut today, &mut lc));
         let words: Vec<&str> = words.split(is_space).filter(|w| !w.is_empty()).collect();
         blocks.push((today.len(), today.len() + words.len(), (from..to).filter_map(|r| column_of[r]).collect()));
         lc.extend(words.iter().map(|_| None));
@@ -1969,10 +2196,7 @@ fn run(line: &Line, with_steps: bool) -> Steps {
         // Never back: no word of ear 1 stands in today's line twice, also when two changes overlap.
         j = j.max(to);
     }
-    for r in j..own.len() {
-        today.push(own[r].text);
-        lc.push(column_of[r]);
-    }
+    (j..own.len()).for_each(|r| stands(r, &mut today, &mut lc));
     let bare = |text: &str| {
         let words: Vec<Word> = text.split(is_space).filter(|w| !w.is_empty()).map(|text| Word { text, start_ms: None, end_ms: None, sure: None }).collect();
         vote.units(&words)
@@ -2052,11 +2276,14 @@ fn run(line: &Line, with_steps: bool) -> Steps {
         let begin = |e: usize, c: usize| if c < n { cols[c].at[e].0 } else { vote.of[e].len() };
         there.iter().for_each(|e| all.at[*e] = (begin(*e, lo), begin(*e, hi)));
         let mut groups = vote.readings(&all, there);
-        let hidden = there.iter().filter(|e| !groups.iter().any(|g| g.contains(e))).map(|e| EARS[*e]).collect();
         if let [only] = groups.as_slice() {
-            // All ears wrote the same letters: each way of cutting them into words is one reading.
+            // All ears wrote the same letters: each way of cutting them into words is one reading. An ear behind the first
+            // one whose words here hold a Hindi letter makes none: it is hidden, its words are never shown.
             let mut ways: Vec<(Vec<&str>, Vec<usize>)> = Vec::new();
             for e in only {
+                if *e != only[0] && vote.col(&all, *e).iter().any(|u| u.hindi) {
+                    continue;
+                }
                 let words: Vec<&str> = vote.col(&all, *e).iter().flat_map(|u| u.words.iter().map(String::as_str)).collect();
                 match ways.iter_mut().find(|way| way.0 == words) {
                     Some(way) => way.1.push(*e),
@@ -2065,6 +2292,7 @@ fn run(line: &Line, with_steps: bool) -> Steps {
             }
             groups = ways.into_iter().map(|way| way.1).collect();
         }
+        let hidden = there.iter().filter(|e| !groups.iter().any(|g| g.contains(e))).map(|e| EARS[*e]).collect();
         let inside = || (lo..hi).filter_map(|c| places[c].as_ref().map(|place| (c, place)));
         let chance = inside().filter_map(|(c, place)| behind(c, 0).map(|k| place.chance[k])).fold(None, |least: Option<f64>, x| Some(least.map_or(x, |l| l.min(x))));
         let hard: BTreeSet<Hard> = inside().flat_map(|(_, place)| place.hard.iter().copied()).collect();
@@ -2125,6 +2353,62 @@ mod tests {
         assert_eq!(far(&c(""), &c("abc")), 1.0);
         assert_eq!(far(&c(""), &c("")), 0.0);
         assert_eq!(far(&c("same"), &c("same")), 0.0);
+    }
+
+    /// Two keys without a letter in common are as far apart as can be, exactly 1: what the line-up takes for granted when
+    /// the letters of two units have no bit in common ([`Unit::mask`]). 20,000 pairs of invented keys in four writings.
+    #[test]
+    fn keys_without_a_common_letter_are_1_apart() {
+        let letters: Vec<char> = "abcdefghij0123456789بتدرسکلمنہاویकखगनमरसह".chars().collect();
+        let mask = |key: &[char]| key.iter().fold(0u64, |all, c| all | 1 << (*c as u32 % 64));
+        let (mut dice, mut apart) = (Dice(5), 0);
+        for round in 0..20_000 {
+            // Each key from a piece of the letters, so that many pairs have nothing in common.
+            let key = |dice: &mut Dice| -> Vec<char> {
+                let from = dice.below(letters.len() - 6);
+                (0..dice.below(9)).map(|_| letters[from + dice.below(6)]).collect()
+            };
+            let (a, b) = (key(&mut dice), key(&mut dice));
+            if mask(&a) & mask(&b) == 0 && mask(&a) | mask(&b) != 0 {
+                assert_eq!(far(&a, &b).to_bits(), 1.0f64.to_bits(), "round {round}: {a:?} and {b:?}");
+                apart += 1;
+            }
+        }
+        assert!(apart > 5_000, "{apart} pairs without a common letter");
+    }
+
+    /// Section 4, point 5 as it was written first.
+    fn consonants_plain(word: &str) -> Vec<String> {
+        if word.chars().any(|c| c.is_ascii_lowercase()) {
+            let mut spelled = word.to_string();
+            for (from, to) in CONSONANT_SPELLING {
+                spelled = spelled.replace(from, to);
+            }
+            let kept: String = spelled.chars().filter(|c| c.is_ascii_lowercase() && !"aeiouyw".contains(*c)).collect();
+            return ["", "f"].iter().map(|v| once(&kept.replace('v', v))).collect();
+        }
+        let t = tables();
+        vec![once(&word.chars().filter_map(|c| t.consonant_letters.get(&c).copied()).collect::<String>())]
+    }
+
+    /// The consonants are found faster now, and they are the same: every letter of the table, the invented words of the
+    /// tests whole and glued together, and 20,000 rows of letters at random.
+    #[test]
+    fn the_short_cuts_for_consonants_change_nothing() {
+        for (letter, _) in CONSONANT_LETTERS {
+            assert_eq!(consonants(&letter.to_string()), consonants_plain(&letter.to_string()), "{letter}");
+        }
+        let words: Vec<&str> = TALK.iter().chain(&IN_LATIN).flatten().copied().collect();
+        let mut dice = Dice(3);
+        for round in 0..20_000 {
+            let word: String = if round % 2 == 0 {
+                (0..1 + dice.below(3)).map(|_| words[dice.below(words.len())]).collect()
+            } else {
+                let letters: Vec<char> = "acdeghiknopqstuvxyzCK15 'بپتثجچحخدذرزسشصضطظعغفقكکگلمنںهھہویےअक".chars().collect();
+                (0..dice.below(12)).map(|_| letters[dice.below(letters.len())]).collect()
+            };
+            assert_eq!(consonants(&word), consonants_plain(&word), "round {round}: {word:?}");
+        }
     }
 
     /// A small generator of numbers, the same on every run.
@@ -2205,7 +2489,7 @@ mod tests {
         let at = |e: usize, i: usize| if i < n { cols[i].at[e].0 } else { vote.of[e].len() };
         let run = |e: usize, i: usize, k: usize| &vote.of[e][at(e, i)..at(e, i + k)];
         let dist = |a: &[Unit], b: &[Unit]| {
-            let d = vote.far(a, b, None);
+            let d = vote.far(a, b, None, None);
             let time = |x: &[Unit]| middle(x[0].start, x[x.len() - 1].end);
             match (time(a), time(b)) {
                 (Some(p), Some(q)) if (p - q).abs() > 900.0 => d + 0.5,
@@ -2277,13 +2561,30 @@ mod tests {
         ["بعنا", "سبعة", "صناديق", "للمحل", "الأزرق", "في", "المدينة", "يوم", "لا", "مو", "ها", "هاها", "تقدر", "ما", "لم", "15", "خمسة", "عشر", "shop", "madina", "و", "فاتورة", "الشاحنة", "البوابة"],
     ];
 
+    /// The Urdu and the Arabic words of [`TALK`] as people write them in Latin letters: many have the consonants of the
+    /// word they stand for, some do not.
+    const IN_LATIN: [[&str; 24]; 2] = [
+        ["hum", "ne", "saat", "dibbe", "shehr", "ki", "neeli", "dukaan", "ko", "beche", "ha", "haha", "sakti", "nahin", "na", "15", "pandrah", "pachaas", "shop", "dukan", "aa", "bill", "gaari", "darwaza"],
+        ["bina", "sabaa", "sanadeeq", "lilmahal", "alazraq", "fi", "almadina", "yom", "la", "mu", "ha", "haha", "taqdar", "ma", "lam", "15", "khamsa", "ashar", "shop", "madina", "wa", "fatoora", "alshahina", "albawaba"],
+    ];
+
     /// The way that the line-up finds, with its limit, its quick looks and what it keeps, is the way of the plain table:
     /// 6,000 pairs of invented lines in three languages, alike, half alike and not alike at all, with and without times,
-    /// and in Urdu with ears in Hindi letters.
+    /// in Urdu with ears in Hindi letters, and in Urdu and Arabic with words in Latin letters, whole and cut in two.
     #[test]
     fn the_short_cuts_of_the_line_up_change_nothing() {
         let mut dice = Dice(7);
-        let (mut joined, mut hindi) = (0, 0);
+        let (mut joined, mut hindi, mut crossed, mut crossed_joined, mut looked) = (0, 0, 0, 0, 0);
+        // One word as an ear writes it: in Urdu and Arabic talk one word in five in Latin letters, and one in three of
+        // these cut into two words.
+        let said = |dice: &mut Dice, letters: usize, word: usize, out: &mut Vec<&'static str>| {
+            let latin = [None, Some(0), None, Some(1)][letters].filter(|_| dice.below(5) == 0);
+            match latin.map(|row| IN_LATIN[row][word]) {
+                Some(twin) if twin.len() >= 4 && dice.below(3) == 0 => out.extend([&twin[..twin.len() / 2], &twin[twin.len() / 2..]]),
+                Some(twin) => out.push(twin),
+                None => out.push(TALK[letters][word]),
+            }
+        };
         for round in 0..6000 {
             let (lang, own) = [(Lang::En, 0), (Lang::Ur, 1), (Lang::Ar, 3)][round % 3];
             // Each ear writes in its own letters: in Urdu one ear in three writes Hindi letters.
@@ -2297,15 +2598,24 @@ mod tests {
                 for word in &first {
                     match dice.below(10) {
                         x if x < unlike && x % 3 == 0 => {}
-                        x if x < unlike && x % 3 == 1 => out.push(TALK[letters][dice.below(24)]),
-                        x if x < unlike => out.extend([TALK[letters][*word], TALK[letters][dice.below(24)]]),
-                        _ => out.push(TALK[letters][*word]),
+                        x if x < unlike && x % 3 == 1 => {
+                            let other = dice.below(24);
+                            said(dice, letters, other, &mut out);
+                        }
+                        x if x < unlike => {
+                            let other = dice.below(24);
+                            said(dice, letters, *word, &mut out);
+                            said(dice, letters, other, &mut out);
+                        }
+                        _ => said(dice, letters, *word, &mut out),
                     }
                 }
                 out
             };
             let (second, third) = (heard(&mut dice, of[1]), heard(&mut dice, of[2]));
-            let first: Vec<&'static str> = first.iter().map(|word| TALK[own][*word]).collect();
+            let mut own_words = Vec::new();
+            first.iter().for_each(|word| said(&mut dice, own, *word, &mut own_words));
+            let first = own_words;
             let timed = round % 2 == 0;
             let words = |texts: &[&'static str]| -> Vec<Word<'static>> {
                 texts.iter().enumerate().map(|(i, text)| Word { text, start_ms: timed.then_some(i as i64 * 300), end_ms: timed.then_some(i as i64 * 300 + 200), sure: None }).collect()
@@ -2319,12 +2629,32 @@ mod tests {
             let mut cols: Vec<Col> = (0..vote.of[0].len()).map(|u| Col { at: [(u, u + 1), (0, 0), (0, 0)] }).collect();
             for (there, ear) in [(vec![0], 1), (vec![0, 1], 2)] {
                 let plain = lay_plain(&vote, &cols, &there, ear);
-                assert_eq!(vote.lay(&cols, &there, ear), plain, "round {round}, ear {ear}");
+                assert_eq!(vote.lay(&cols, &there, ear).as_ref(), Some(&plain), "round {round}, ear {ear}");
                 joined += plain.iter().filter(|col| col.at.iter().any(|at| at.1 - at.0 > 1)).count();
+                // A Latin word beside the same consonants in Arabic letters: how often the way has such a column.
+                let across = |x: &[Unit], y: &[Unit]| !x.is_empty() && !y.is_empty() && (vote.across(x, y) || vote.across(y, x));
+                for col in &plain {
+                    let pairs = there.iter().filter(|e| across(vote.col(col, **e), vote.col(col, ear)));
+                    let (some, long) = pairs.fold((0, 0), |(some, long), e| (some + 1, long + usize::from(vote.col(col, *e).len().max(vote.col(col, ear).len()) > 1)));
+                    (crossed, crossed_joined) = (crossed + usize::from(some > 0), crossed_joined + usize::from(long > 0));
+                }
+                // The quick look never says "not the same consonants" where they are the same: any two runs of the two ears.
+                for _ in 0..12 {
+                    let piece = |dice: &mut Dice, e: usize| {
+                        let from = dice.below(vote.of[e].len());
+                        &vote.of[e][from..(from + 1 + dice.below(3)).min(vote.of[e].len())]
+                    };
+                    let (x, y) = (piece(&mut dice, there[0]), piece(&mut dice, ear));
+                    let seen = Vote::can_cross(&vote.glance(x, true), &vote.glance(y, true));
+                    assert!(seen || !across(x, y), "round {round}: the same consonants are not seen");
+                    looked += usize::from(seen);
+                }
                 cols = plain;
             }
         }
-        // The test bites: lines with Hindi letters are there, and columns in which an ear has more than one unit.
+        // The test bites: lines with Hindi letters are there, columns in which an ear has more than one unit, and columns
+        // with a Latin word beside its word in Arabic letters, also cut in two.
         assert!(hindi > 500 && joined > 500, "{hindi} lines with Hindi letters, {joined} columns with joined units");
+        assert!(crossed > 300 && crossed_joined > 30 && looked > 30, "{crossed} columns with the same consonants in two writings, {crossed_joined} of them joined, {looked} seen by the quick look");
     }
 }
