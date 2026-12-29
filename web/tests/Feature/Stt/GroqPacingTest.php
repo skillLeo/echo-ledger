@@ -130,7 +130,7 @@ function pacingUsed(int $count, int $ago, int $seconds = 10, string $apiKey = PA
 describe('pacing', function () {
     it('holds a part back until the minute has room, then goes on where it stopped without sending the first part again', function () {
         pacingPrep();
-        pacingUsed(19, 10); // the free plan allows 20 requests a minute: room for one more
+        pacingUsed(9, 10); // the free plan allows 10 requests a minute: room for one more
         $transcript = pacingTranscript($this);
         $this->answers = [pacingAnswer('First part.')];
 
@@ -140,7 +140,7 @@ describe('pacing', function () {
             ->and($transcript->status)->toBe(TranscriptStatus::Pending)
             ->and($transcript->error)->toBeNull()
             ->and($transcript->provider)->toBe('groq')
-            // The oldest of the 19 leaves the minute 50 seconds from now.
+            // The oldest of the 9 leaves the minute 50 seconds from now.
             ->and($transcript->meta['route']['retry_at'])->toBe('2026-11-04T10:00:50+00:00')
             ->and($transcript->meta['route']['retry_reason'])->toBe('rate_limited');
         Queue::assertNotPushed(EngineFallbackJob::class);
@@ -162,7 +162,7 @@ describe('pacing', function () {
         // Alone on its list: with another engine behind it, a recording does not wait half an hour (NoRoomTest).
         app(SettingsRepository::class)->set('routing.final', ['en' => ['groq']]);
         pacingPrep();
-        pacingUsed(14, 1800, 500); // 7,000 of the 7,200 audio seconds an hour, used half an hour ago
+        pacingUsed(3, 1800, 500); // 1,500 of the 1,800 audio seconds an hour, used half an hour ago
         $transcript = pacingTranscript($this);
 
         pacingRun($transcript);
@@ -175,7 +175,7 @@ describe('pacing', function () {
 
     it('counts each API key on its own', function () {
         pacingWholeFile();
-        pacingUsed(20, 5, 10, 'gsk_another_key_0987654321');
+        pacingUsed(10, 5, 10, 'gsk_another_key_0987654321');
         $transcript = pacingTranscript($this);
         $this->answers = [pacingAnswer('Hello.')];
 
@@ -184,7 +184,7 @@ describe('pacing', function () {
         expect($this->sent)->toHaveCount(1)
             ->and($transcript->status)->toBe(TranscriptStatus::Completed)
             ->and(app(GroqPacer::class)->usage(GroqPacer::keyId(PACING_KEY))['minute_requests'])->toBe(1)
-            ->and(app(GroqPacer::class)->usage(GroqPacer::keyId('gsk_another_key_0987654321'))['minute_requests'])->toBe(20);
+            ->and(app(GroqPacer::class)->usage(GroqPacer::keyId('gsk_another_key_0987654321'))['minute_requests'])->toBe(10);
     });
 
     it('bills at least ten seconds a request', function () {
@@ -210,7 +210,7 @@ describe('what Groq says', function () {
 
         $pacer = app(GroqPacer::class);
         $id = GroqPacer::keyId(PACING_KEY);
-        expect($pacer->limits($id))->toMatchArray(['rpd' => 14_400, 'rpm' => 20, 'plan' => 'free', 'from_groq' => true])
+        expect($pacer->limits($id))->toMatchArray(['rpd' => 14_400, 'rpm' => 10, 'plan' => 'free', 'from_groq' => true])
             // Groq says no request is left today until its reset in 2 min 59.56 s.
             ->and($pacer->waitFor($id, 10_000))->toBe(180);
 
@@ -255,15 +255,24 @@ describe('what Groq says', function () {
 });
 
 describe('the plan and the console', function () {
-    it('uses the Developer plan unless the console says Free', function () {
+    it('uses the Free plan unless the console says Developer', function () {
         app(SettingsRepository::class)->set('groq.plan', null);
         $pacer = app(GroqPacer::class);
         app(SettingsRepository::class)->flush();
-        expect(SettingsRepository::DEFAULTS['groq.plan'])->toBe('developer')
-            ->and($pacer->limits('x')['rpm'])->toBe(300);
+        expect(SettingsRepository::DEFAULTS['groq.plan'])->toBe('free')
+            ->and($pacer->limits('x'))->toMatchArray(['rpm' => 10, 'rpd' => 100, 'ash' => 1_800, 'asd' => 7_200, 'from_groq' => false]);
 
-        app(SettingsRepository::class)->set('groq.plan', 'free');
-        expect($pacer->limits('x'))->toMatchArray(['rpm' => 20, 'rpd' => 2_000, 'ash' => 7_200, 'asd' => 28_800, 'from_groq' => false]);
+        app(SettingsRepository::class)->set('groq.plan', 'developer');
+        expect($pacer->limits('x'))->toMatchArray(['rpm' => 300, 'rpd' => 200_000, 'ash' => 200_000, 'asd' => 4_000_000, 'from_groq' => false]);
+    });
+
+    it('sends the hundredth request of a day, and not one more', function () {
+        pacingUsed(99, 7200);
+        $pacer = app(GroqPacer::class);
+        expect($pacer->waitFor(GroqPacer::keyId(PACING_KEY), 10_000))->toBe(0);
+
+        pacingUsed(1, 7200);
+        expect($pacer->waitFor(GroqPacer::keyId(PACING_KEY), 10_000))->toBe(86_400 - 7_200);
     });
 
     it('shows the limits and this hour\'s and today\'s use on the Groq row of API Credentials', function () {
@@ -271,7 +280,7 @@ describe('the plan and the console', function () {
         pacingUsed(2, 7200, 100);
 
         expect(ApiCredentials::groqUse())
-            ->toContain('Limits (Free plan): 20 requests a minute, 2,000 a day; 7,200 audio seconds an hour, 28,800 a day.')
+            ->toContain('Limits (Free plan): 10 requests a minute, 100 a day; 1,800 audio seconds an hour, 7,200 a day.')
             ->toContain('Used: 3 requests this minute, 180 audio seconds this hour, 380 today (5 requests).');
 
         app(CredentialVault::class)->forget('groq', 'api_key');

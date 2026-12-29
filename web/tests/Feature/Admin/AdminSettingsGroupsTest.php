@@ -280,7 +280,7 @@ it('imports every value of a settings file', function () {
         'assemblyai.fast_english' => true,
         'assemblyai.async_models' => ['universal-2'],
         'assemblyai.streaming_starts_per_minute' => 40,
-        'groq.plan' => 'free',
+        'groq.plan' => 'developer',
         'gemini.model' => 'gemini-3.6-flash',
         'elevenlabs.base_url' => 'https://api.eu.elevenlabs.io',
         'elevenlabs.model_id' => 'scribe_v2_medical',

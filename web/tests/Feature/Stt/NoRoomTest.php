@@ -4,16 +4,20 @@ declare(strict_types=1);
 
 use App\Enums\SessionStatus;
 use App\Enums\SttProviderKey;
+use App\Enums\SttUseCase;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\EngineFallbackJob;
 use App\Jobs\TranscribeFinalJob;
+use App\Models\Plan;
 use App\Models\ProviderDeletion;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Models\Workspace;
 use App\Services\ActivityFeed;
 use App\Services\CredentialVault;
 use App\Services\EngineWait;
+use App\Services\FinalTranscriptCoordinator;
 use App\Services\Health\AlarmKind;
 use App\Services\Health\Alarms;
 use App\Services\Health\ErrorAlerts;
@@ -55,6 +59,7 @@ beforeEach(function () {
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
     $this->lists = fn (array $list) => app(SettingsRepository::class)->set('routing.final', array_fill_keys(array_keys(LanguageRouter::DEFAULT_FINAL_ROUTES), $list));
     ($this->lists)(['assemblyai', 'groq', 'soniox']); // as on the live server, for every language
+    app(SettingsRepository::class)->set('groq.plan', 'developer'); // these recordings are longer than Groq's Free plan takes in an hour (GroqPacingTest)
     noRoomPrep(600);
     // What each engine answers now, and what it got.
     $this->assembly = 402;
@@ -321,6 +326,59 @@ describe('Groq has no room', function () {
 
         expectOneText($transcript, 'soniox');
     })->with(['Urdu' => ['ur'], 'Auto' => [null]]);
+});
+
+describe('a customer on Free', function () {
+    beforeEach(function () {
+        app(SettingsRepository::class)->setMany(['routing.urdu_wait_hours' => 0, 'groq.plan' => 'free']); // as on the live server
+        // The launch's values: Groq is the only engine of ours that the plan names.
+        Plan::free()->forceFill(['monthly_minutes' => 120, 'engines' => ['own_groq', 'on_device', 'groq'],
+            'features' => [...(array) Plan::free()->features, 'platform_transcription' => true]])->save();
+        Workspace::query()->whereKey($this->device->workspace_id)->update(['plan_id' => Plan::free()->id]);
+        /** Their recording in [$language] starts as after its upload, with the engines in the order of [$list]. */
+        $this->uploaded = function (?string $language, array $list): Transcript {
+            ($this->lists)($list);
+            $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => $language, 'final_provider' => null, 'duration_ms' => 600_000], ['channels' => 1, 'duration_ms' => 600_000]);
+            $session->update(['final_provider' => app(LanguageRouter::class)->final($language, SttUseCase::FinalTranscript, $session)->provider->value]);
+
+            return app(FinalTranscriptCoordinator::class)->start($session);
+        };
+    });
+
+    it('does not wait while Groq is full: Soniox takes the recording at once', function (?string $language) {
+        ($this->groqFull)(72_000);
+        $transcript = ($this->uploaded)($language, ['groq', 'soniox', 'assemblyai']);
+
+        ($this->work)(15);
+
+        expectOneText($transcript, 'soniox');
+        expect($this->asked['soniox'])->toBe([NO_ROOM_START])
+            ->and($this->asked['groq'])->toBe([])
+            ->and($this->asked['assemblyai'])->toBe(0);
+    })->with(['English' => ['en'], 'Urdu' => ['ur'], 'Arabic' => ['ar'], 'Auto' => [null]]);
+
+    it('does not wait while Groq is full and Soniox refuses: AssemblyAI takes it at once', function (?string $language) {
+        [$this->soniox, $this->assembly] = [402, 200];
+        ($this->groqFull)(72_000);
+        $transcript = ($this->uploaded)($language, ['groq', 'soniox', 'assemblyai']);
+
+        ($this->work)(15);
+
+        expectOneText($transcript, 'assemblyai');
+        expect($this->asked['soniox'])->toBe([NO_ROOM_START])
+            ->and($this->asked['groq'])->toBe([])
+            ->and($this->asked['assemblyai'])->toBe(1)
+            ->and($transcript->submitted_at?->toDateTimeString())->toBe(NO_ROOM_START);
+    })->with(['English' => ['en'], 'Urdu' => ['ur'], 'Arabic' => ['ar'], 'Auto' => [null]]);
+
+    it('is heard by Soniox although the plan names only Groq, and Groq is not asked while it is the last on the list', function (?string $language) {
+        $transcript = ($this->uploaded)($language, ['soniox', 'assemblyai', 'groq']);
+
+        ($this->work)(15);
+
+        expectOneText($transcript, 'soniox');
+        expect($this->asked['soniox'])->toBe([NO_ROOM_START])->and($this->asked['groq'])->toBe([])->and($this->asked['assemblyai'])->toBe(0);
+    })->with(['English' => ['en'], 'Urdu' => ['ur'], 'Arabic' => ['ar'], 'Auto' => [null]]);
 });
 
 describe('no other engine is free', function () {
@@ -647,6 +705,21 @@ describe('a long recording', function () {
         expect($this->asked['groq'])->toHaveCount(30)->and(array_unique($this->asked['groq']))->toHaveCount(30);
     });
 });
+
+it('does not hold a person\'s own key to the plan of our account: Groq says itself what theirs may', function (?string $language) {
+    app(SettingsRepository::class)->setMany(['groq.plan' => 'free', 'routing.urdu_wait_hours' => 0]); // ours: half an hour of sound an hour
+    noRoomPrep(2_700);
+    $transcript = noRoomRecording($this, $language, meta: ['own_key' => true]);
+    $transcript->captureSession->user->forceFill(['transcription_key' => 'gsk_their_own_key_1234567890', 'transcription_key_provider' => 'groq'])->save();
+    $transcript->captureSession->update(['duration_ms' => 2_700_000]);
+    $transcript->captureSession->recordings()->update(['duration_ms' => 2_700_000]);
+
+    ($this->work)(1);
+
+    expectOneText($transcript, 'groq');
+    expect(count($this->asked['groq']))->toBeGreaterThan(3)
+        ->and($this->asked['soniox'])->toBe([])->and($this->asked['assemblyai'])->toBe(0);
+})->with(['English' => ['en'], 'Urdu' => ['ur'], 'Arabic' => ['ar']]);
 
 it('never leaves the person\'s own key', function (?string $language) {
     app(SettingsRepository::class)->set('routing.urdu_wait_hours', 24);

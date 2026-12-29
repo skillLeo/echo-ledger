@@ -126,6 +126,7 @@ function seg(float $start, float $end, string $text, array $extra = []): array
 beforeEach(function () {
     [$this->device] = $this->enroll(platform: 'android');
     app(CredentialVault::class)->put('groq', 'api_key', 'gsk_test_key_1234567890');
+    app(SettingsRepository::class)->set('groq.plan', 'developer'); // these recordings are longer than Groq's Free plan takes in an hour (GroqPacingTest)
 });
 
 function runGroq(object $test, ?string $language, array $sessionAttributes = []): Transcript

@@ -26,6 +26,7 @@ uses(InteractsWithDeviceApi::class);
 beforeEach(function () {
     [$this->device, $this->token] = $this->enroll(platform: 'android');
     $this->asToken($this->token);
+    app(SettingsRepository::class)->set('groq.plan', 'developer'); // these recordings are longer than Groq's Free plan takes in an hour (GroqPacingTest)
 });
 
 it('keeps the marks in order, as today\'s languages, without repeats', function () {

@@ -499,7 +499,7 @@ class Settings extends Page
                     ]),
                     $this->section('groq')->collapsible()->collapsed()->columns(2)->schema([
                         Select::make('groq_plan')->label('Groq plan')->options(GroqPacer::PLAN_LABELS)->required()->selectablePlaceholder(false)
-                            ->helperText('Requests to Groq are paced under the plan\'s limits (Free: 20 requests a minute, 2 hours of audio an hour, 8 a day). The limits Groq reports in its answers always win. API Credentials → Groq shows this hour\'s and today\'s use.'),
+                            ->helperText('Requests to Groq are paced under the plan\'s limits (Free: 10 requests a minute and 100 a day, 30 minutes of audio an hour, 2 hours a day). The limits Groq reports in its answers always win. API Credentials → Groq shows this hour\'s and today\'s use.'),
                     ]),
                     $this->section('gemini')->collapsible()->collapsed()->columns(2)->schema([
                         Toggle::make('gemini_hears')->label('Google Gemini may hear customers')->columnSpanFull()
