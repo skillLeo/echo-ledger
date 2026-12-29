@@ -114,8 +114,28 @@ def numbers_in(text: str, lang: str, ordinals: bool = False) -> tuple[list[float
     return found, "".join(rest)
 
 
+DIGITS = {letters(w): str(n) for line in ("zero one two three four five six seven eight nine", "زیرو ون ٹو تھری فور فائیو سکس سیون ایٹ نائن", "صفر ایک دو تین چار پانچ چھ سات آٹھ نو",
+                                             "صفر واحد اثنين ثلاثه اربعه خمسه سته سبعه ثمانيه تسعه") for n, w in enumerate(line.split())} | {"oh": "0", "o": "0", letters("او"): "0", letters("فائو"): "5"}
+TIMES = {letters(w): n for w, n in (("double", 2), ("ڈبل", 2), ("triple", 3), ("ٹرپل", 3))}
+
+
+def digit_by_digit(text: str) -> str | None:
+    """"double five three" is 553. None: there is another word in it, or it is shorter than three digits."""
+    out, times = "", 1
+    for w in map(letters, WORD.findall(text)):
+        if w in TIMES and times == 1:
+            times = TIMES[w]
+        elif w in DIGITS:
+            out, times = out + times * DIGITS[w], 1
+        else:
+            return None
+    return out if len(out) > 2 and times == 1 else None
+
+
 def same_numbers(said: str, shown: str, lang: str) -> bool:
     """The same values in the same order, and every other word the same."""
+    if (one := digit_by_digit(said)) and re.fullmatch(r"[\d,٬ .-]+", shown.strip()):
+        return one == re.sub(r"\D", "", shown)
     if said.strip() and shown.strip() and re.search(r"\d", said + shown):
         a, b = (numbers_in(t, lang, ordinals=True) for t in (said, shown))
     else:

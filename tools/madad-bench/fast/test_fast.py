@@ -119,6 +119,15 @@ class APerfectEar(unittest.TestCase):
         self.assertEqual(wrong(r, "Nobody's done much work."), [])
         self.assertIn("not", {g for g, _, _ in wrong(r, "Somebody's done much work.")})
 
+    def test_a_number_said_digit_by_digit_is_the_same_in_digits(self):
+        ur, en = "ریسیپٹ کا نمبر ہوگا ٹو سکس ٹو ون ریسیپٹ ہوگی", "the number is two six two one okay"
+        for lang, said, heard in (("ur", ur, "ریسیپٹ کا نمبر ہوگا 2621 ریسیپٹ ہوگی"), ("ur", ur, "ریسیپٹ کا نمبر ہوگا 2,621، ریسیپٹ ہوگی"), ("ur", "نمبر ہے زیرو تھری ڈبل فائیو سیون", "نمبر ہے 03557"), ("en", en, "The number is 2,621, okay."),
+                                  ("en", "call double five three now", "Call 553 now."), ("en", "it is oh seven nine one", "It is 0791."), ("en", "it is zero seven nine one", "It is 07 91."), ("ar", "الرقم خمسة خمسة تسعة واحد", "الرقم 5591")):
+            self.assertEqual(wrong(row(lang, said), heard), [], heard)
+        for lang, said, heard in (("ur", ur, "ریسیپٹ کا نمبر ہوگا 2631 ریسیپٹ ہوگی"), ("en", en, "The number is 2612, okay."), ("en", en, "The number is 621, okay."), ("en", "call double five three now", "Call 53 now.")):
+            self.assertIn("number", {g for g, _, _ in wrong(row(lang, said), heard)}, heard)
+        self.assertTrue(wrong(row("ur", ur), "ریسیپٹ کا نمبر ہوگا 262 ریسیپٹ ہوگی"))          # the reader does not know this "one", so here it is a lost word
+
     def test_a_place_that_is_left_out_is_no_fact_for_an_ear(self):
         r = row("en", "we ship nine boxes")
         r["facts"] = []
