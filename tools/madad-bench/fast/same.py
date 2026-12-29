@@ -16,8 +16,8 @@ W = "A-Za-z0-9\u0600-\u060b\u060d-\u061a\u0620-\u06d3\u06d5-\u06ff'’"
 word = lambda x: re.compile(rf"(?<![{W}])(?:{x})(?![{W}])", re.I)                    # noqa: E731  whole words only
 
 # Sounds that are no words. In the letters of three languages, never a word that means something ("آم" is a mango).
-FILLERS = {"en": word(r"u+m+|u+h+m*|e+r+m*|a+h+|e+h+|h+m+|m+h+m+|m{2,}|m+-h*m+|uh-huh|huh|o+h+|(?:ha){2,}h?|(?:he){2,}h?"),
-           "ur": word("ا+م{2,}|ہ+م{2,}|[اآ]+ہ+|[اآ]+ں|اوہ+"), "ar": word("[اآأ]+م{2,}|ه+م{2,}|[اآأ]+ه+|ا{2,}|اوه+")}
+FILLERS = {"en": word(r"u+m+|u+h+m*|e+r+m*|a+h+|e+h+|h+m+|m+h+m+|m{2,}|m+-h*m+|uh-huh|huh|o+h+|(?:ha){2,}h?|ha(?:[ ,]+ha)+|(?:he){2,}h?"),
+           "ur": word("ا+م{2,}|ہ+م{2,}|[اآ]+ہ+|[اآ]+ں|اوہ+|ہ{3,}|(?:ہا){2,}"), "ar": word("[اآأ]+م{2,}|ه+م{2,}|[اآأ]+ه+|ا{2,}|اوه+|ه{3,}|(?:ها){2,}")}
 NOTES = re.compile(r"\[[^\]]*\]|\{[^}]*\}|<[^>]*>|\((?:laugh\w*|chuckl\w*|music|noise|inaudible|cross-?talk|sigh\w*|cough\w*|applause)\)", re.I)
 
 ENGLISH = [(word(a), b) for a, b in {
@@ -27,7 +27,7 @@ ENGLISH = [(word(a), b) for a, b in {
     "judgement": "judgment", "aging": "ageing", "tire(s?)": "tyre", "learnt": "learned", "spelt": "spelled", "burnt": "burned", "dreamt": "dreamed", "leant": "leaned", "per cent": "percent",
     "'kay|’kay": "ok", "shoulda": "should have", "coulda": "could have", "woulda": "would have", "outta": "out of", "lotsa": "lots of", "lotta": "lot of", "y'all|y’all|yall": "you all", "whatcha": "what are you",
     "'til|’til": "until", "fulfill": "fulfil", "skeptical": "sceptical", "artifact(s?)": "artefact", "cozy": "cosy", "plow": "plough", "aluminum": "aluminium", "jewelry": "jewellery", "donut(s?)": "doughnut",
-    "dr": "doctor", "mr": "mister", "vs": "versus", "etc": "et cetera", "kms?": "kilometres", "cms?": "centimetres", "kgs?": "kilograms"}.items()]
+    "dr": "doctor", "mr": "mister", "vs": "versus", "etc": "et cetera", "kms?|kilomet(?:re|er)": "kilometres", "cms?|centimet(?:re|er)": "centimetres", "kgs?|kilos?|kilogram": "kilograms", "tumors?": "tumour", "enroll": "enrol", "skillful": "skilful", "story": "storey", "mustache": "moustache", "pajamas": "pyjamas"}.items()]
 ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split()
 TENS = {"20": "twenties", "30": "thirties", "40": "forties", "50": "fifties", "60": "sixties", "70": "seventies", "80": "eighties", "90": "nineties"}
 SMALL_WORDS = "one two three four five six seven eight nine".split()
@@ -42,27 +42,28 @@ def ordinal(m: re.Match) -> str | None:
 # Other ways to write a number, a time or a short word. Small letters stand for themselves.
 WAYS = [(re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b", re.I), ordinal),
         (re.compile(r"(?<![\w'’])O (one|two|three|four|five|six|seven|eight|nine)\b"), lambda m: f"0{SMALL_WORDS.index(m[1]) + 1}"), (re.compile(r"\bO(\d)\b"), r"0\1"),       # a room, a version: O one, O1, 01
-        (re.compile(r"\bNo\. ?(?=\d)|#(?=\d)"), "number "), (re.compile(r"(?<=[a-z])['’]s(?= (?:been|got|gone|had)\b)", re.I), " has"), (re.compile(r"(?<=[a-z])['’]d(?= better\b)", re.I), " had"),
+        (re.compile(r"\bNo\. ?(?=\d)|#(?=\d)"), "number "), (re.compile(r"(?<=[a-z])['’]s(?= (?:been|got|gone|had)\b)", re.I), " has"), (re.compile(r"(?<=[a-z])['’]d(?= (?:better|been)\b)", re.I), " had"),
         (re.compile(r"(?<![\w'’\"“])(\w{2,}in)['’](?!\w)"), r"\1g"), (re.compile(r"(?<=\d)(\s?)([ap])\.? ?m\b\.?", re.I), lambda m: f"{m[1]}{m[2].lower()}m"), (re.compile(r"\b([ap]) m\b", re.I), lambda m: f"{m[1].lower()}m"),
-        (re.compile(r"(?<![\d.,/-])(\d{1,3})\s?[-–]\s?(\d{1,3})(?![\d/-])"), lambda m: f"{m[1]} to {m[2]}" if int(m[1]) < int(m[2]) else None),
+        (re.compile(r"(?<![\d.,/-])(\d{1,3})\s?[-–]\s?(\d{1,3})(?![\d/-])"), lambda m: f"{m[1]} to {m[2]}" if int(m[1]) < int(m[2]) else f"{m[1]} {m[2]}"),
         (re.compile(r"\b50/50\b"), "fifty fifty"), (re.compile(r"\b24/7\b"), "24 7"), (re.compile(r"(?<![\d/])(?<!\d )1/2(?![\d/])"), "half"), (re.compile(r"(?<![\d/])3/4(?![\d/])"), "three quarters"),
-        (re.compile(r"(?<![\d/])2/3(?![\d/])"), "two thirds"), (re.compile(r"\b(?:19)?([2-9]0)['’]?s\b"), lambda m: TENS[m[1]]), (re.compile(r"\bnought\b", re.I), "zero"), (re.compile(r"\b([A-Z]{1,3})(\d)([A-Z]?)\b"), lambda m: f"{m[1]} {m[2]} {m[3]}".strip())]
+        (re.compile(r"(?<![\d/])2/3(?![\d/])"), "two thirds"), (re.compile(r"\b(19)?([2-9]0)['’]?s\b"), lambda m: ("nineteen " if m[1] else "") + TENS[m[2]]), (re.compile(r"\bnought\b", re.I), "zero"), (re.compile(r"\b([A-Z]{1,3})(\d)([A-Z]?)\b"), lambda m: f"{m[1]} {m[2]} {m[3]}".strip())]
 OUR = word(r"(col|fav|behavi|hon|hum|lab|neighb|flav|rum|harb|od|vap|sav|endeav|arm|glam)our(\w*)")
 ISE = word(r"(\w{3,})(is|ys)(e|es|ed|ing|er|ers|ation|ations)")
 DOUBLE = word(r"(travel|model|label|cancel|signal|level|total|fuel|channel|counsel|dial|equal|marshal|panel|pencil|program)l(ed|ing|er|ers)")
 RE = word(r"(met|lit|theat|fib|kilomet|centimet|millimet|cent)er(s?)")
 
 ARABIC = [(word(a), b) for a, b in {
-    "[اإأآ]ل[يى]|[إا]لل[يى]|يلل[يى]": "اللي", "هاذا": "هذا", "هاذي": "هذي", "هاذه": "هذه", "لاش": "ليش", "[إأا]يش": "ايش", "شوو+": "شو", "هالحين|هلحين": "الحين", "مهو|موب|مب|مُب|مُو": "مو", "مية|مائة|مئه|مايه|ميه": "مئة",
+    "[اإأآ]ل[يى]|[إا]لل[يى]|يلل[يى]": "اللي", "مسئول(ه|ة|ين|يه|ية|)": "مسؤول", "شهرا": "شهر", "يوما": "يوم", "عاما": "عام", "هاذا": "هذا", "هاذي": "هذي", "هاذه": "هذه", "لاش": "ليش", "[إأا]يش": "ايش", "شوو+": "شو", "هالحين|هلحين": "الحين", "مهو|موب|مب|مُب|مُو": "مو", "مية|مائة|مئه|مايه|ميه": "مئة",
     "[اإأ]?حد[اع]+شر?|[اإأ]حد[ىي]? عشرة?": "احد عشر", "[اإأ]?[تطث]+ن[اع]+شر?|[اإأ]ثنت?[اي] عشرة?": "اثنا عشر", "[تثط]ل[ا]?[تثط]+[اع]*شر?|ثلاثة? عشرة?": "ثلاثة عشر",
     "[اأ]رب[عا]*[تط]+[اع]*شر?|[اأ]ربعة? عشرة?": "اربعة عشر", "خمس[تط]+[اع]*شر?|خمسة? عشرة?": "خمسة عشر", "س[تط]+[اع]+شر?|ستة? عشرة?": "ستة عشر", "سبع?[تط]+[اع]*شر?|سبعة? عشرة?": "سبعة عشر",
     "[تث]م[ا]?ن[ي]?[تط]+[اع]*شر?|ثمان[يى]?ة? عشرة?": "ثمانية عشر", "[تط]سع?[تط]+[اع]*شر?|تسعة? عشرة?": "تسعة عشر"}.items()]
-KORAN = re.compile("[\u06d6-\u06ed]")          # reading signs of the Koran, once an engine wrote one alone: the reader of facts cannot take a word without a letter
+SIGNS = re.compile("[\u064b-\u0652\u0670\u06d6-\u06ed\u0640]")          # vowel signs, reading signs of the Koran, the long line inside a word
 URDU_NOT = word("نہی|نئیں|نئ|نہيں|نہین")
 URDU = [(word(a), b) for a, b in {"بلکل": "بالکل", "پتہ": "پتا", "اسپتال": "ہسپتال", "کیلئے|کیلیے": "کے لیے", "اوکے": "ok"}.items()] + [
     (re.compile("یئے|ئیے"), "یے"), (re.compile(rf"(?<![{W}])([{W}]+[وی])ن(گ[اےی])(?![{W}])"), r"\1ں \2"), (re.compile(rf"(?<![{W}])([{W}]{{2,}}?ئ?)ی(گ[اےی])(?![{W}])"), r"\1ے \2")]          # دونگا, کرینگے, جائیگا
 NEW = word("نئی")
 STUMBLE = re.compile(rf"(?<![{W}])([{W}]+)(?:[\s,،\-–—.…]+\1(?![{W}]))+", re.I)
+HAMZA_STUMBLE = re.compile(rf"(?<![{W}])([اأإآ])([{W}]+)[\s,،.…]+(?!\1)[اأإآ]\2(?![{W}])")          # انا أنا
 SHORTER = re.compile(rf"(?<![{W}])([A-Za-z]+)[\s,\-]+(?=\1['’](?:m|re|ve|ll|d|s)(?![{W}]))", re.I)                  # "it, it's"
 
 
@@ -96,11 +97,14 @@ class Text:
         return self.of[a][0], self.of[b - 1][1]
 
 
+SMALL_NUMBERS = {letters(w) for w in "one two three four five six seven eight nine ایک دو تین چار پانچ چھ سات آٹھ نو دس واحد اثنين ثلاثه اربعه خمسه سته سبعه ثمانيه تسعه عشره".split()}          # the reader leaves some alone
+
+
 def once(lang: str, names: set[str]):
     """The same word two times in a row counts once, but never a "not", a number or a name."""
     def keep(m: re.Match) -> str | None:
         w = letters(m[1])
-        return None if w in NOTS or w.endswith("n't") or w in names or number_of(w, lang) is not None or any(c.isdigit() for c in w) else m[1]
+        return None if w in NOTS or w in SMALL_NUMBERS or len(w) == 1 and m[1].isupper() and m[1] not in "IA" or w.endswith("n't") or w in names or number_of(w, lang) is not None or any(c.isdigit() for c in w) else m[1]
     return keep
 
 
@@ -141,9 +145,11 @@ def plain(text: str, lang: str, names: set[str] = frozenset(), book: dict[str, s
     t = Text(text)
     if nots:
         t.change(NEW, lambda m: "نہیں" if m.start() in nots else None)
-    t.change(KORAN, "").change(NOTES, " ").change(FILLERS["en"], " ").change(STUMBLE, once(lang, names))
+    t.change(SIGNS, "").change(NOTES, " ").change(FILLERS["en"], " ").change(STUMBLE, once(lang, names))
     if lang != "en":
-        t.change(FILLERS[lang], " ")
+        t.change(re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b"), lambda m: m[1]).change(FILLERS[lang], " ").change(HAMZA_STUMBLE, lambda m: m[1] + m[2])
+    if lang != "en":                                               # 2-4 دن: nobody says "to"
+        t.change(re.compile(r"(?<=\d)\s?[-–]\s?(?=\d)"), " ")
     for what, new in ENGLISH:
         t.change(what, lambda m, new=new: new + (m[1] or "" if m.re.groups else ""))
     t.change(OUR, lambda m: f"{m[1]}or{m[2]}").change(DOUBLE, lambda m: m[1] + m[2]).change(RE, lambda m: f"{m[1]}re{m[2]}")

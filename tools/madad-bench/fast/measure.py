@@ -25,12 +25,15 @@ import json
 import os
 import random
 import re
+import sqlite3
 import subprocess
 import sys
 import time
 import wave
+import zlib
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -53,11 +56,15 @@ FACTS_ONLY = "fast-facts"                           # chosen because a number or
 def rows_of(files: list[str]) -> list[dict]:
     """The pieces of a set. A piece without words cannot be counted."""
     rows = [json.loads(line) for f in files for line in Path(f).read_text(encoding="utf-8").splitlines() if line.strip()]
+    out = {i: x["out"] for f in {Path(f).with_name("eye.json") for f in files} if f.exists() for i, x in json.loads(f.read_text(encoding="utf-8")).items()}
     if twice := [i for i, n in Counter(r["id"] for r in rows).items() if n > 1]:
         raise SystemExit(f"{len(twice)} pieces stand in the set two times")
     for r in rows:
         r["said"] = r["transcript"]                        # all places of a piece are in this text
-        r["words_count"] = "caption only" not in r.get("marks", ()) and r["kind"] not in (FACTS_ONLY, PAIRS_ONLY)
+        if places := out.get(r["id"]) or out.get(r.get("of")):
+            r["facts_out"] = places                                # places where the app's reader reads the true text wrong: no fact there for anybody
+        marked = lambda what, r=r: any(str(m).startswith(what) for m in r.get("marks", ()))          # noqa: E731  ("caption only: the captions of this video are ...")
+        r["words_count"] = not marked("caption only") and (r["lang"] != "ar" or marked("word for word")) and r["kind"] not in (FACTS_ONLY, PAIRS_ONLY)
         for group in ("who", "meaning", "names", "facts") if r["kind"] == PAIRS_ONLY else () if r["words_count"] else ("who", "meaning"):
             r[group] = []
         r["talk_ms"] = [round(1000 * x) for x in r["talk"]] if r.get("talk") else [EDGE_MS, r["ms"] - EDGE_MS]
@@ -132,15 +139,18 @@ class Kept:
         if self.file.exists():
             for line in self.file.read_text(encoding="utf-8").splitlines():
                 a = json.loads(line)
-                self.all[a["id"], a["clip"]] = a
+                self.keep(a)
 
     def get(self, r: dict, longer: bool = False) -> dict | None:
         """None: it was not asked, or it heard another sound than this one."""
-        a = self.all.get((r["id"], "longer" if longer else "own"))
-        return a if a and a["sha"] == r["sha"] else None
+        return self.all.get((r["id"], "longer" if longer else "own"), {}).get(r["sha"])
+
+    def keep(self, a: dict) -> None:
+        """One piece may stand in two sets with another sound: both answers stay. A line without a sha takes back what was kept of the piece."""
+        self.all[a["id"], a["clip"]] = {**self.all.get((a["id"], a["clip"]), {}), a["sha"]: a} if a["sha"] else {}
 
     def put(self, a: dict) -> None:
-        self.all[a["id"], a["clip"]] = a
+        self.keep(a)
         self.file.parent.mkdir(parents=True, exist_ok=True)
         with open(self.file, "a", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as out:
             out.write(json.dumps(a, ensure_ascii=False) + "\n")
@@ -386,20 +396,61 @@ def judged(job: tuple) -> tuple:
     return r["id"], ear, {**vars(j), "checked": screen.get("state") != "not_checked", "mistakes": [dict(vars(m)) for m in j.mistakes]}          # not asdict: it breaks a Counter
 
 
-def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str, dict[str, dict]]) -> tuple[dict, dict]:
-    """Two times: first each ear alone, to find where three companies wrote the same other thing and the true text is probably wrong."""
+CODE = [HERE / n for n in ("judge.py", "same.py", "same_name.py", "same_number.py")] + [HERE.parent / n for n in ("counting.py", "rules.py", "common.py", "names.tsv")]
+LAST = {"judged": 0, "kept": 0}
+JUDGED = ("id", "lang", "said", "facts", "names", "meaning", "pairs", "who", "others", "spoken", "transcript_book", "english", "words_count", "facts_out")          # what judge() reads of a piece
+
+
+@lru_cache(maxsize=1)
+def code_version() -> str:
+    """Everything that decides what a mistake is: the counter, the program with the rules, and the reader beside it."""
+    from judge import number_of  # noqa: F401  (it finds the bench, and with it the reader)
+    key_facts = sys.modules["key_facts"]
+    files = [*CODE, Path(key_facts.__file__), *(Path(p) for p in (os.environ.get("MADAD_RULES"),) if p)]
+    return hashlib.sha256(b"".join(f.read_bytes() for f in files if f.exists())).hexdigest()
+
+
+def judge_all(pool: ProcessPoolExecutor, jobs: list[tuple]) -> list[tuple]:
+    """judged() for each job, but a line that was judged before by the same code is taken from judged.sqlite. That file holds mistakes of the locked half
+    too: nobody opens it, it is there to save time."""
+    jobs = [({k: r[k] for k in JUDGED if k in r}, ear, {k: s[k] for k in ("text", "red", "grey", "state") if k in s}, wrong) for r, ear, s, wrong in jobs]
+    keys = [hashlib.sha256(json.dumps([code_version(), *job], sort_keys=True, ensure_ascii=False).encode()).digest() for job in jobs]
+    file = WORK / "judged.sqlite"
+    WORK.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(file, timeout=60)
+    file.chmod(0o600)
+    db.execute("create table if not exists judged (key blob primary key, what blob) without rowid")
+    kept = {}
+    for n in range(0, len(keys), 500):
+        some = keys[n: n + 500]
+        kept |= dict(db.execute(f"select key, what from judged where key in ({','.join('?' * len(some))})", some))
+    new = [(key, job) for key, job in zip(keys, jobs, strict=True) if key not in kept]
+    made = {key: zlib.compress(json.dumps(j, ensure_ascii=False).encode()) for (key, _), j in zip(new, pool.map(judged, [job for _, job in new], chunksize=8), strict=True)}
+    with db:
+        db.executemany("insert or ignore into judged values (?, ?)", made.items())
+    db.close()
+    LAST.update(judged=len(new), kept=len(jobs) - len(new))
+    return [tuple(json.loads(zlib.decompress(made[key] if key in made else kept[key]))) for key in keys]
+
+
+def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str, dict[str, dict]], known: dict[str, list] | None = None) -> tuple[dict, dict]:
+    """Two times: first each ear alone, to find where three companies wrote the same other thing and the true text is probably wrong. known: such places
+    of an earlier table; for its pieces they are taken as they are, so that two tables are counted against the same true text."""
     by = {r["id"]: r for r in rows}
-    first = {(i, ear): j for i, ear, j in pool.map(judged, [(by[i], ear, s, ()) for ear in heard if ear in FAMILY for i, s in heard[ear].items()], chunksize=16)}
+    first = {(i, ear): j for i, ear, j in judge_all(pool, [(by[i], ear, s, ()) for ear in heard if ear in FAMILY for i, s in heard[ear].items()])}
     same = defaultdict(set)
     for (i, ear), j in first.items():
         for at, wrote in j["votes"]:
             same[i, tuple(at), wrote].add(FAMILY[ear])
     wrong = defaultdict(list)
     for (i, at, _), who in same.items():
-        if len(who) >= 3:
+        if len(who) >= 3 and i not in (known or {}):
             wrong[i].append(at)
+    for i, places in (known or {}).items():
+        if i in by and places:
+            wrong[i] = [tuple(p) for p in places]
     again = [(by[i], ear, s, wrong[i]) for ear in heard for i, s in heard[ear].items() if ear not in FAMILY or i in wrong]
-    return {**first, **{(i, ear): j for i, ear, j in pool.map(judged, again, chunksize=16)}}, wrong
+    return {**first, **{(i, ear): j for i, ear, j in judge_all(pool, again)}}, wrong
 
 
 GROUPS = {"number": "numbers", "date": "dates", "name": "names", "not": "“not”", "who": "who does what", "meaning": "words that carry the meaning"}
@@ -407,20 +458,26 @@ GOAL = ("number", "date", "name", "not")
 MADAD = "Madad"
 
 
-def add_up(js: list[dict]) -> Counter:
+def add_up(js: list[dict], unchecked_too: bool = False) -> Counter:
+    """unchecked_too: the facts of the lines that Madad calls not checked count like those of all other lines."""
     n = Counter(pieces=len(js))
     for j in js:
         if not j["answered"]:                                      # both are no answer and stand apart (RULE.md 4)
             n["no answer"] += 1
             continue
         n["words"] += j["words"]
-        if not j["checked"]:                                       # its facts stand apart; its words are on the screen and count
+        if not j["checked"] and not unchecked_too:                                       # its facts stand apart; its words are on the screen and count
             n["not checked"] += 1
-            j = {**j, "said": {}, "marks": {}, "needless": {}, "mistakes": [m for m in j["mistakes"] if m["group"] in ("other", "gone", "more")]}
+            j = {**j, "said": {}, "marks": {}, "needless": {}, "all_right": False, "under_red": 0, "right_under_red": 0, "mistakes": [m for m in j["mistakes"] if m["group"] in ("other", "gone", "more")]}
         for g, k in j["said"].items():
             n[f"{g} said"] += k
         for m in j["mistakes"]:
             n[f"{m['group']} {m['mark']}"] += m["n"] if m["group"] in ("other", "gone", "more") else 1
+        n["under red"] += j["under_red"]
+        n["right under red"] += j["right_under_red"]
+        if j["all_right"]:
+            n["right lines"] += 1
+            n["needless on right"] += j["marks"].get("red", 0)
         for k in ("red", "grey"):
             n[f"marks {k}"] += j["marks"].get(k, 0)
             n[f"needless {k}"] += j["needless"].get(k, 0)
@@ -473,6 +530,15 @@ def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]]) -> list[s
         r = spread(rows, ears[who], "word mistakes", "words")
         kinds = [in_100(sum(n[f"{k} {m}"] for m in ("none", "red", "grey")), n["words"]) for k in ("other", "gone", "more")]
         out.append(f"| {who} | {in_100(n['word mistakes'], n['words'])}{f' ({r[0]} to {r[1]})' if r else ''} | " + " | ".join(kinds) + f" | {n['word mistakes red']} of {n['word mistakes']} | {n['no answer']} | {n['not checked'] if who == MADAD else '–'} |")
+    shared = [k for k in range(len(rows)) if all(js[k]["answered"] for js in ears.values())]
+    if 0 < len(shared) < len(rows):
+        some = {who: add_up([js[k] for k in shared]) for who, js in ears.items()}
+        out += ["", f"On the {len(shared)} pieces where every ear has an answer (wrong words in 100 · facts without a mark in 100): " + ", ".join(f"{who} {in_100(n['word mistakes'], n['words'])} · {in_100(n['goal without'], n['goal said'])}" for who, n in some.items()) + "."]
+    if MADAD in ears and (n := sums[MADAD]["not checked"]):
+        whole, checked = add_up(ears[MADAD], unchecked_too=True), [k for k, j in enumerate(ears[MADAD]) if j["checked"] and j["answered"]]
+        on_these = {who: add_up([js[k] for k in checked]) for who, js in ears.items() if who != MADAD}
+        out += ["", f"{n} lines Madad calls not checked. With their facts: {whole['goal without']} of {whole['goal said']} without a mark, {in_100(whole['goal without'], whole['goal said'])} in 100. "
+                "On the lines Madad checked: " + ", ".join(f"{who} {x['goal without']} of {x['goal said']}" for who, x in on_these.items()) + "."]
     out += ["", "Wrong or lost **without a mark** of all that were said. An engine alone has no marks. Madad, in brackets: besides these so many with a red mark or a question / so many of these stand grey, “not checked”.", "",
             "| who hears | **numbers, dates, names, “not” together** (range) | " + " | ".join(GROUPS.values()) + " |", "|---" * (len(GROUPS) + 2) + "|"]
     for who, n in sums.items():
@@ -498,8 +564,15 @@ def pairs_of(ears: dict[str, list[dict]]) -> list[str]:
     return [*out, ""]
 
 
-def table(rows: list[dict], to: Path, only: str = "", way: str = "") -> None:
+def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str = "", places: Path | None = None) -> None:
+    """locked: why the locked half is opened, once, at the end of a card. Without it only the learning half is read, so nobody chooses with the other.
+    places: the folder of an earlier table, to count against the same true text as there."""
     began = time.monotonic()
+    if locked:
+        with open(WORK / "locked-opened.txt", "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%F %T')} {len(rows)} pieces: {locked}\n")
+    else:
+        rows = [r for r in rows if r["half"] == "learn"]
     kept = {ear: Kept(ear) for ear in FAMILY}
     alone = lambda a: {"text": a["text"], "red": [], "grey": []}              # noqa: E731
     heard = {ear: {r["id"]: alone(a) for r in rows if (a := k.get(r))} for ear, k in kept.items()}
@@ -508,7 +581,7 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "") -> None:
         heard["Madad"] = {r["id"]: x for r in rows if (x := played.get(r))}
     heard = {who: h for who, h in heard.items() if h}              # all of them say where the true text is wrong, also when only some are shown
     with ProcessPoolExecutor(6) as pool:
-        J, wrong = every_judgement(pool, rows, heard)
+        J, wrong = every_judgement(pool, rows, heard, json.loads((places / "counts.json").read_text(encoding="utf-8"))["places"] if places else None)
     heard = {who: h for who, h in heard.items() if not only or who in only.split(",")}
     both = [r for r in rows if all(r["id"] in h for h in heard.values())]
     lines = [f"Pieces: {len(rows)}, heard by every ear of this table: {len(both)}. Only these are counted. " + ", ".join(f"{who} {len(h)}" for who, h in heard.items()) + ".",
@@ -534,50 +607,62 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "") -> None:
                     if n := numbers[f"{lang} {kind} {half}"].get("Madad"):
                         some_ms = [sorted(x[k] for r in some if (x := heard["Madad"][r["id"]]).get(k) is not None) for k in ("final_ms", "done_ms")]
                         at = lambda v, q: f"{v[min(len(v) - 1, int(q * len(v)))] / 1000:.1f}" if v else "–"          # noqa: E731
-                        lines += [f"Madad's marks: {n.get('marks red', 0)} red or a question, **{n.get('needless red', 0)} of them on words that were right**; {n.get('marks grey', 0)} “not checked”, {n.get('needless grey', 0)} on right words. "
+                        lines += [f"Madad's marks: {n.get('marks red', 0)} red or a question, **{n.get('needless red', 0)} of them on words that were right**. **{in_100(n.get('needless on right', 0), n.get('right lines', 0))}** in 100 lines that were wholly right ({n.get('needless on right', 0)} marks on {n.get('right lines', 0)} lines). Red touches {n.get('under red', 0)} words, {n.get('right under red', 0)} of them right. {n.get('marks grey', 0)} “not checked”, {n.get('needless grey', 0)} on right words. "
                                   f"Seconds after the last sound: the line is final {at(some_ms[0], .5)} (slowest 5 of 100: {at(some_ms[0], .95)}), nothing open any more {at(some_ms[1], .5)} ({at(some_ms[1], .95)}).", ""]
         for name, of in (("fast talk", ("fast", FACTS_ONLY, PAIRS_ONLY)), ("normal talk", ("normal",))):
             some = [r for r in mine if r["kind"] in of]
             if pairs := pairs_of({who: [J[r["id"], who] for r in some] for who in heard}):
-                lines += [f"### {lang}, {name}: the dangerous pairs, both halves", "", *pairs]
+                lines += [f"### {lang}, {name}: the dangerous pairs, {'both halves' if locked else 'learn'}", "", *pairs]
     to.mkdir(parents=True, exist_ok=True)
     (to / "table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (to / "table.json").write_text(json.dumps(numbers, ensure_ascii=False, indent=1), encoding="utf-8")
-    counts = {"pieces": {r["id"]: [r["lang"], r["kind"], r["who_speaks"]] for r in both}, "ears": {who: {r["id"]: dict(add_up([J[r["id"], who]])) for r in both} for who in heard}}
+    counts = {"pieces": {r["id"]: [r["lang"], r["kind"], r["who_speaks"], r["half"]] for r in both}, "places": {r["id"]: sorted(wrong.get(r["id"], [])) for r in both}, "ears": {who: {r["id"]: dict(add_up([J[r["id"], who]])) for r in both} for who in heard}}
     (to / "counts.json").write_text(json.dumps(counts, ensure_ascii=False), encoding="utf-8")          # numbers of each piece and no words: for compare
     learn = {r["id"]: r for r in rows if r["half"] == "learn"}
     with open(to / "places-learn.jsonl", "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
         for (i, who), j in sorted(J.items()):
-            if i in learn and who in heard:
+            if i in learn and who in heard and j["answered"]:
                 file.writelines(json.dumps({"id": i, "who": who, **m, "said_line": learn[i]["said"], "shown_line": heard[who][i]["text"]}, ensure_ascii=False) + "\n" for m in j["mistakes"])
-    print(f"{to / 'table.md'}: {len(both)} pieces, {time.monotonic() - began:.0f} s")
+    print(f"{to / 'table.md'}: {len(both)} pieces, {time.monotonic() - began:.0f} s, {LAST['kept']} judgements from before")
 
 
 def compare(before: Path, after: Path, who: str, draws: int = 10_000) -> list[str]:
-    """Two tables of the same pieces. The lines that are not checked have their own row: facts leave the count with them, and that alone is no progress. Better and worse are said only when 95 of 100 draws of whole speakers say so (RULE.md 7)."""
+    """Two tables of the same pieces, each half for itself. Words and facts are compared on the lines that have an answer (facts: that are checked) in both,
+    for a bad line that leaves the count is no progress; those lines have their own row. Better and worse are said only when 95 of 100 draws of whole
+    speakers say so (RULE.md 7)."""
     import numpy as np
     a, b = (json.loads((x / "counts.json").read_text(encoding="utf-8")) for x in (before, after))
     ids = [i for i in a["pieces"] if i in b["pieces"] and i in a["ears"].get(who, {}) and i in b["ears"].get(who, {})]
+    if other := sum(a["places"][i] != b["places"][i] for i in ids):
+        raise SystemExit(f"{other} pieces are counted against another true text. Make the later table with --places {before}")
     out = [f"{who}: {len(ids)} pieces that both tables have.", "", "| talk | what | before | after | difference (range) | |", "|---|---|---|---|---|---|"]
     groups = defaultdict(list)
     for i in ids:
-        groups[a["pieces"][i][0], a["pieces"][i][1]].append(i)
-        if a["pieces"][i][1] in ("fast", FACTS_ONLY):
-            groups[a["pieces"][i][0], "fast and fast-facts"].append(i)
-    for (lang, kind), some in sorted(groups.items()):
-        for what, top, under in (("wrong words in 100", "word mistakes", "words"), ("facts wrong without a mark in 100", "goal without", "goal said"), ("lines not checked or without an answer in 100", "no judgement", "pieces")):
+        lang, kind, _, half = a["pieces"][i]
+        groups[lang, kind, half].append(i)
+        if kind in ("fast", FACTS_ONLY):
+            groups[lang, "fast and fast-facts", half].append(i)
+    left = {i: max(t["ears"][who][i].get("no answer", 0) for t in (a, b)) + 2 * max(t["ears"][who][i].get("not checked", 0) for t in (a, b)) for i in ids}
+    for (lang, kind, half), every in sorted(groups.items()):
+        for what, top, under in (("wrong words in 100", "word mistakes", "words"), ("facts wrong without a mark in 100", "goal without", "goal said"), ("lines not checked or without an answer in 100", "no judgement", "pieces"), ("needless red marks in 100 right lines", "needless on right", "right lines"), ("right words under a red mark in 100 words", "right under red", "words")):
+            some = [i for i in every if not left[i] or top == "no judgement" or left[i] == 2 and top == "word mistakes"]
             who_says = sorted({a["pieces"][i][2] for i in some})
             row = {w: k for k, w in enumerate(who_says)}
             n = np.zeros((len(who_says), 4))
             for i in some:
                 n[row[a["pieces"][i][2]]] += [t["ears"][who][i].get(x, 0) for t in (a, b) for x in (top, under)]
             t = n.sum(0)
+            if top == "goal without" and not some:
+                out.append(f"| {lang}, {kind}, {half} | {what} | – | – | no line is checked in both | cannot be said |")
             if not t[1] or not t[3] or what[0] == "w" and "facts" in kind:
+                continue
+            if len(n) < 2:
+                out.append(f"| {lang}, {kind}, {half} | {what} | {in_100(t[0], t[1])} | {in_100(t[2], t[3])} | only one speaker | cannot be said |")
                 continue
             d = np.random.default_rng(99).multinomial(len(n), [1 / len(n)] * len(n), size=draws) @ n
             x = 100 * (d[:, 2] / np.maximum(d[:, 3], 1) - d[:, 0] / np.maximum(d[:, 1], 1))
             low, high = np.percentile(x, 2.5), np.percentile(x, 97.5)
-            out.append(f"| {lang}, {kind} | {what} | {in_100(t[0], t[1])} | {in_100(t[2], t[3])} | {100 * (t[2] / t[3] - t[0] / t[1]):+.1f} ({low:+.1f} to {high:+.1f}) | {'**better**' if high < 0 else '**worse**' if low > 0 else 'no clear difference'} |")
+            out.append(f"| {lang}, {kind}, {half} | {what} | {in_100(t[0], t[1])} | {in_100(t[2], t[3])} | {100 * (t[2] / t[3] - t[0] / t[1]):+.1f} ({low:+.1f} to {high:+.1f}) | {'**better**' if high < 0 else '**worse**' if low > 0 else 'no clear difference'} |")
     return out
 
 
@@ -590,6 +675,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--wanted", action="store_true", help="only the longer clips that the last play wanted")
     ap.add_argument("--out", type=Path, default=WORK)
+    ap.add_argument("--locked", default="", metavar="WHY", help="for table: open the locked half too, once at the end; it is written down")
+    ap.add_argument("--places", type=Path, help="for table: the folder of an earlier table; a true text that was wrong there is wrong at the same places here")
     ap.add_argument("--ears", default="", help="for table: only these, as soniox,Madad; for compare: whom (Madad)")
     a = ap.parse_args(argv)
     if a.do == "ask":
@@ -608,7 +695,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("MADAD_WAY is not set: ../real_way.py builds the program")
         play(rows, os.environ["MADAD_WAY"])
     elif a.do == "table":
-        table(rows, a.out, a.ears, os.environ.get("MADAD_WAY", ""))
+        table(rows, a.out, a.ears, os.environ.get("MADAD_WAY", ""), a.locked, a.places)
     else:
         {"keep": keep, "here": here}[a.do](rows)
     return 0

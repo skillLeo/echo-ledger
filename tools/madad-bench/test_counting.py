@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import bench_score
+import counting
 import new_sentences as ns
 import round as one_round
 from common import RULES
@@ -305,6 +306,12 @@ class Engines(unittest.TestCase):
     def numbers(self, engine, group, many=60, seed="engines"):
         some, r = sentences(group, many, seed)
         return bench_score.numbers([row(s, engine(s, r), str(i)) for i, s in enumerate(some)])
+
+    def test_a_word_of_signs_alone_is_no_word(self):
+        truth, sign = "انا بروح يوم الاثنين", "انا بروح \u06d8 \u064b يوم الاثنين"
+        a, b = (counting.count(truth, heard, counting.key_facts.read(truth, "ar"), [], "ar") for heard in (truth, sign))
+        self.assertEqual((a.wrong_words, b.wrong_words), (0, 0))
+        self.assertEqual([f.verdict for f in a.facts], [f.verdict for f in b.facts])
 
     def test_a_perfect_engine_gets_everything_right(self):
         """Written in digits, with $ or SAR, 3:30 or half past three, January 15th or the 15th of January."""

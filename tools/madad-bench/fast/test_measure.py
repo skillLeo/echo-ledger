@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import numpy as np
@@ -93,6 +94,16 @@ class WhatIsKept(Case):
     def asked(self) -> list[str]:
         return sorted(self.log.read_text().splitlines())
 
+    def test_two_sounds_of_one_piece_both_keep_their_answer(self):
+        (one,), (other,) = self.rows(self.piece("p-1")), self.rows(self.piece("p-1", sha="b" * 16))
+        self.assertNotEqual(one["sha"], other["sha"])
+        measure.Kept("soniox").put(self.answer(one, "first"))
+        measure.Kept("soniox").put(self.answer(other, "second"))
+        kept = measure.Kept("soniox")
+        self.assertEqual((kept.get(one)["text"], kept.get(other)["text"]), ("first", "second"))
+        kept.put({"id": "p-1", "sha": "", "clip": "own", "text": ""})
+        self.assertIsNone(measure.Kept("soniox").get(one), "taken back")
+
     def test_an_answer_is_paid_once_and_belongs_to_its_sound(self):
         rows = self.rows(self.piece("p-1"), self.piece("p-2"))
         self.assertEqual((self.ask(rows), self.ask(rows)), (0, 0))
@@ -157,17 +168,17 @@ class WhatIsKept(Case):
 
 
 class TheTable(Case):
-    def table(self, rows, answers: dict[str, list[str | None]]):
+    def table(self, rows, answers: dict[str, list[str | None]], locked: str = ""):
         for ear, texts in answers.items():
             kept = measure.Kept(ear)
             for r, text in zip(rows, texts, strict=True):
                 kept.put(self.answer(r, text or "", **({} if text else {"error": "timeout"})))
-        quiet(measure.table, rows, self.at / "out")
+        quiet(measure.table, rows, self.at / "out", locked=locked)
         return json.loads((self.at / "out/table.json").read_text(encoding="utf-8")), (self.at / "out/places-learn.jsonl").read_text(encoding="utf-8")
 
     def test_the_locked_half_is_in_the_numbers_and_never_in_a_list(self):
         rows = self.rows(self.piece("p-1"), self.piece("p-2", "they sell seven chairs", half="locked"))
-        numbers, places = self.table(rows, {"soniox": ["we ship nine foxes", "they sell seven bears"]})
+        numbers, places = self.table(rows, {"soniox": ["we ship nine foxes", "they sell seven bears"]}, "a test")
         self.assertEqual([numbers[f"en fast {h}"]["soniox"]["word mistakes"] for h in ("learn", "locked", "both")], [1, 1, 2])
         self.assertIn("foxes", places)
         self.assertNotIn("p-2", places)
@@ -223,7 +234,7 @@ class TheTable(Case):
 
     def test_no_mistake_in_n_is_at_most_three_in_n(self):
         rows = self.rows(self.piece("p-1"), self.piece("p-2"))
-        self.assertEqual(measure.spread(rows, [{"answered": True, "checked": True, "words": 100, "said": {}, "mistakes": [], "marks": {}, "needless": {}}] * 2, "word mistakes", "words"), (0.0, 1.5))
+        self.assertEqual(measure.spread(rows, [{"answered": True, "checked": True, "all_right": True, "under_red": 0, "right_under_red": 0, "words": 100, "said": {}, "mistakes": [], "marks": {}, "needless": {}}] * 2, "word mistakes", "words"), (0.0, 1.5))
 
     def test_better_is_said_only_when_the_speakers_say_so(self):
         rows = self.rows(*(self.piece(f"p-{n}") for n in range(12)))
@@ -235,6 +246,39 @@ class TheTable(Case):
         self.assertIn("**better**", better)
         self.assertIn("no clear difference", nearly)
 
+    def test_the_lines_that_are_not_checked_are_told_with_their_mistakes(self):
+        nine = {"facts": [["number", 9, None, 8, 12, "nine"]], "kind": "fast-facts"}
+        rows = self.rows(self.piece("p-1", **nine), self.piece("p-2", **nine), self.piece("p-3", **nine))
+        right, wrong = {"text": "we ship nine boxes"}, {"text": "we ship five boxes"}
+        for r in rows:
+            for ear, text in zip(("soniox", *measure.SECOND), ("we ship five boxes", "we ship nine boxes", "we ship nine boxes"), strict=True):
+                measure.Kept(ear).put(self.answer(r, text))
+        for r, screen in zip(rows, (right, wrong, {**wrong, "state": "not_checked"}), strict=True):
+            measure.Played(sys.executable).put(r, {"red": [], "grey": [], "missing": [], "state": "clear", **screen})
+        quiet(measure.table, rows, self.at / "out", way=sys.executable)
+        said = (self.at / "out/table.md").read_text(encoding="utf-8")
+        self.assertIn("1 lines Madad calls not checked. With their facts: 2 of 3 without a mark, 66.7 in 100", said)
+        self.assertIn("On the lines Madad checked: soniox 2 of 2", said)
+
+    def test_needless_marks_are_counted_on_lines_that_are_right(self):
+        rows = self.rows(*(self.piece(f"p-{n}") for n in range(5)))
+        right, wrong = {"text": "we ship nine boxes"}, {"text": "we ship nine foxes"}
+        n = self.played(rows, right, {**right, "red": [[8, 12]]}, {**right, "red": [[0, 2], [8, 12]]}, {**wrong, "red": [[0, 2], [13, 18]]}, {**right, "state": "not_checked"})
+        self.assertEqual([n[x] for x in ("right lines", "needless on right", "needless red", "marks red")], [3, 3, 4, 5])
+        self.assertIn("**100.0** in 100", (self.at / "out/table.md").read_text(encoding="utf-8"))
+
+    def test_the_locked_half_stays_shut_until_it_is_opened_with_a_reason(self):
+        rows = self.rows(self.piece("p-1"), self.piece("p-2", half="locked"))
+        for r in rows:
+            measure.Kept("soniox").put(self.answer(r, "we ship nine foxes"))
+        quiet(measure.table, rows, self.at / "out")
+        self.assertEqual([k for k in json.loads((self.at / "out/table.json").read_text(encoding="utf-8")) if not k.endswith("learn")], [])
+        self.assertNotIn("p-2", (self.at / "out/counts.json").read_text(encoding="utf-8"))
+        quiet(measure.table, rows, self.at / "out", locked="the end of FS-99")
+        self.assertIn("en fast locked", json.loads((self.at / "out/table.json").read_text(encoding="utf-8")))
+        self.assertIn("the end of FS-99", (measure.WORK / "locked-opened.txt").read_text(encoding="utf-8"))
+        self.assertNotIn("p-2", (self.at / "out/places-learn.jsonl").read_text(encoding="utf-8"))
+
     def test_a_line_that_leaves_the_count_is_seen(self):
         rows = self.rows(*(self.piece(f"p-{n}", facts=[["number", 9, None, 8, 12, "nine"]]) for n in range(12)))
         self.played(rows, *[{"text": "we ship five boxes"}] * 12)
@@ -243,7 +287,61 @@ class TheTable(Case):
         self.played(rows, *[{"text": "we ship five boxes", "state": "not_checked"}] * 12)
         lines = measure.compare(self.at / "before", self.at / "out", "Madad")
         self.assertIn("**worse**", next(x for x in lines if "not checked" in x))
-        self.assertFalse([x for x in lines if "without a mark" in x], "nothing left to compare")
+        self.assertIn("cannot be said", next(x for x in lines if "without a mark" in x))
+
+    def test_a_judgement_is_made_once_for_the_same_line_and_the_same_code(self):
+        rows = self.rows(self.piece("p-1"), self.piece("p-2"))
+        texts = {"soniox": {"p-1": "we ship nine foxes", "p-2": "we ship nine boxes"}}
+        jobs = lambda: [(r, "soniox", {"text": texts["soniox"][r["id"]], "red": [], "grey": []}, ()) for r in rows]          # noqa: E731
+        with measure.ProcessPoolExecutor(1) as pool:
+            first = measure.judge_all(pool, jobs())
+            self.assertEqual(measure.judge_all(pool, jobs()), first)
+            self.assertEqual(measure.LAST, {"judged": 0, "kept": 2})
+            texts["soniox"]["p-1"] = "we ship nine boxes"
+            again = {i: j for i, _, j in measure.judge_all(pool, jobs())}
+            self.assertEqual((measure.LAST, again["p-1"]["mistakes"]), ({"judged": 1, "kept": 1}, []))
+            measure.code_version.cache_clear()
+            with unittest.mock.patch.object(measure, "CODE", [*measure.CODE, Path(__file__)]):
+                measure.judge_all(pool, jobs())
+            self.assertEqual(measure.LAST["kept"], 0, "a changed counter judges everything again")
+        measure.code_version.cache_clear()
+
+    def test_words_of_a_caption_count_only_when_it_is_word_for_word(self):
+        long = "caption only: the captions of this video are not word for word"
+        rows = self.rows(self.piece("p-1", lang="ar", marks=["word for word"]), self.piece("p-2", lang="ar", marks=[long]), self.piece("p-3", lang="ar", marks=["caption only"]), self.piece("p-4", lang="ar", marks=["mixed"]),
+                         self.piece("p-5"), self.piece("p-6", marks=[long]), self.piece("p-7", lang="ar", marks=["word for word", "mixed"], who=[{"who": [0, 2], "will": [3, 7], "not": False, "deed": [3, 7]}]))
+        self.assertEqual([r["words_count"] for r in rows], [True, False, False, False, True, False, True])
+        self.assertEqual([len(r["who"]) for r in rows], [0, 0, 0, 0, 0, 0, 1])
+
+    def test_two_tables_are_counted_against_the_same_true_text(self):
+        rows = self.rows(*(self.piece(f"p-{n}") for n in range(6)))
+        for r in rows:
+            for ear, text in (("assemblyai-sync", "we ship nine foxes"), ("gpt-transcribe", "we ship nine foxes"), ("soniox", "we ship nine boxes")):
+                measure.Kept(ear).put(self.answer(r, text))
+        quiet(measure.table, rows, self.at / "before")
+        for r in rows:
+            measure.Kept("soniox").put(self.answer(r, "we ship nine foxes"))          # the third company makes the same mistake now
+        quiet(measure.table, rows, self.at / "loose")
+        with self.assertRaises(SystemExit):
+            measure.compare(self.at / "before", self.at / "loose", "gpt-transcribe")
+        quiet(measure.table, rows, self.at / "after", places=self.at / "before")
+        self.assertIn("no clear difference", next(x for x in measure.compare(self.at / "before", self.at / "after", "gpt-transcribe") if "wrong words" in x))
+        self.assertIn("**worse**", next(x for x in measure.compare(self.at / "before", self.at / "after", "soniox") if "wrong words" in x))
+
+    def test_one_speaker_and_two_halves_do_not_say_better(self):
+        rows = self.rows(*(self.piece(f"p-{n}", recording="r", half="learn") for n in range(4)), *(self.piece(f"q-{n}", half="locked") for n in range(4)))
+        for folder, text in (("before", "we ship nine foxes"), ("after", "we ship nine boxes")):
+            for r in rows:
+                measure.Kept("soniox").put(self.answer(r, text if r["half"] == "learn" else "we ship nine foxes"))
+            quiet(measure.table, rows, self.at / folder, locked="a test")
+        learn, locked = (next(x for x in measure.compare(self.at / "before", self.at / "after", "soniox") if "wrong words" in x and f", {h} |" in x) for h in ("learn", "locked"))
+        self.assertIn("cannot be said", learn)
+        self.assertIn("no clear difference", locked)
+
+    def test_an_ear_without_answers_is_also_compared_on_the_same_pieces(self):
+        rows = self.rows(self.piece("p-1"), self.piece("p-2"))
+        self.table(rows, {"soniox": ["we ship nine foxes", "we ship nine boxes"], "gpt-transcribe": [None, "we ship nine boxes"]})
+        self.assertIn("On the 1 pieces where every ear has an answer (wrong words in 100 · facts without a mark in 100): soniox 0.0", (self.at / "out/table.md").read_text(encoding="utf-8"))
 
     def test_what_was_said_and_the_marks_come_through_whole(self):
         rows = self.rows(self.piece("p-1", facts=[["number", 9, None, 8, 12, "nine"]]))

@@ -85,7 +85,7 @@ class APerfectEar(unittest.TestCase):
                 ("en", "easy slash difficult", "easy/difficult"), ("en", "yeah yeah okay", "Yeah. Yeah, OK."), ("en", "we we want it", "We— we want it."), ("en", "it it was good", "It... it was good"),
                 ("en", "I I I will pay", "I will pay."), ("en", "it has been good and he had better go", "It's been good and he'd better go"), ("en", "okay we should have gone out of town", "'Kay, we shoulda gone outta town"),
                 ("en", "ten to fifteen minutes", "10-15 minutes"), ("en", "half of them", "1/2 of them"), ("en", "go to room five", "Go to room 5."), ("en", "that is funny", "(laughs) that is funny haha"),
-                ("en", "it is coming", "It's comin'"), ("en", "the M P three file", "the MP3 file"), ("en", "gonna gonna do it", "going to do it"), ("en", "that is number one", "That is No. 1."),
+                ("en", "it is coming", "It's comin'"), ("en", "it was one kilometre away", "It was 1 km away."), ("en", "in the nineteen eighties", "in the 1980s"), ("en", "a tumour and pyjamas", "a tumor and pajamas"), ("ar", "انا انا موجود", "أنا انا موجود ههههه"), ("en", "that is good", "ha ha that is good"), ("ur", "یہ پہلا دن تھا", "یہ 1st دن تھا"), ("en", "the M P three file", "the MP3 file"), ("en", "gonna gonna do it", "going to do it"), ("en", "that is number one", "That is No. 1."),
                 ("ar", "ذهبت الى المدرسه", "ذهبت إلى المدرسة"), ("ur", "ہم کل کریں گے اور میں دوں گا", "ہم کل کرینگے اور میں دونگا"), ("ur", "آپ کو کیا چاہیے", "آپ کو کیا چاہیئے"), ("ur", "وہ ٹی وی دیکھتے ہیں", "وہ TV دیکھتے ہیں")):
             self.assertEqual(wrong(row(lang, said), heard), [], heard)
         r = row("ur", "یہ ویب سائٹ اور آئیڈیا اچھا ہے", english=["ویب", "سائٹ", "آئیڈیا"])
@@ -95,6 +95,68 @@ class APerfectEar(unittest.TestCase):
             self.assertTrue(wrong(row("ur", said), heard), "an Urdu word has one spelling")
         for said, heard in (("گیمس", "کمیشن"), ("منتھ", "منٹ"), ("ڈن", "دن")):
             self.assertTrue(wrong(row("ur", f"یہ {said} ہے", english=[said]), f"یہ {heard} ہے"), heard)
+
+    def test_tomorrow_in_three_gulf_writings(self):
+        for heard in ("انا باكر بسافر", "انا باچر بسافر", "انا باشر بسافر"):
+            self.assertEqual(wrong(row("ar", "انا باشر بسافر"), heard), [], heard)
+        self.assertTrue(wrong(row("ar", "انا باشر بسافر"), "انا امس بسافر"))
+
+    def test_a_wrong_number_in_urdu_letters_is_a_mistake(self):
+        for said, heard, english in (("ہمیں ٹو کمرے چاہیے", "ہمیں ایٹ کمرے چاہیے", ["ٹو"]), ("ہمیں ایٹ لوگ ملے", "ہمیں two لوگ ملے", ["ایٹ"]), ("ہمیں فور کمرے چاہیے", "ہمیں over کمرے چاہیے", ["فور"])):
+            self.assertIn("number", {g for g, _, _ in wrong(row("ur", said, english=english), heard)}, heard)
+
+    def test_a_forgiven_spelling_never_hides_another_word(self):
+        for said, heard in (("کال", "کل"), ("پلیز", "police"), ("فور", "free"), ("میل", "مال"), ("بس", "باس"), ("سیل", "سال"), ("لائن", "لانا"), ("ٹیسٹ", "ٹوسٹ"), ("کوٹ", "cut")):
+            self.assertTrue(wrong(row("ur", f"مجھے {said} کرو", english=[said]), f"مجھے {heard} کرو"), heard)
+        self.assertIn("date", {g for g, _, _ in wrong(row("ur", "مجھے کال کرو", english=["کال"]), "مجھے کل کرو")})
+        self.assertTrue(wrong(row("ar", "قلت السلام عليكم"), "قلت Islam عليكم"))
+        for said, heard in (("پلیز", "please"), ("کمپیوٹر", "computer"), ("ڈاکٹر", "doctor"), ("ٹیسٹ", "test"), ("کوٹ", "coat"), ("لائک", "like"), ("کمپنی", "company"), ("بک", "book"), ("سیکنڈ", "second"), ("اسٹیشن", "station"), ("فرینڈ", "friend"), ("پرابلم", "problem"), ("نمبر", "number"), ("موبائل", "mobile"), ("پیمنٹ", "payment"), ("ٹائم", "time"), ("مینیجر", "manager"), ("ہوٹل", "hotel"), ("ٹکٹ", "ticket")):
+            self.assertEqual(wrong(row("ur", f"یہ {said} تھا"), f"یہ {heard} تھا"), [], heard)
+
+    def test_a_not_with_an_ending_is_one_word(self):
+        r = row("en", "nobody's done much work")
+        r["facts"] = [["not", "not", None, 0, 6, "nobody"]]
+        self.assertEqual(wrong(r, "Nobody's done much work."), [])
+        self.assertIn("not", {g for g, _, _ in wrong(r, "Somebody's done much work.")})
+
+    def test_a_small_number_said_twice_is_no_stumble(self):
+        self.assertTrue(wrong(row("ur", "مجھے دو دو روپے دیں"), "مجھے دو روپے دیں"))
+
+    def test_spelled_letters_and_two_numbers_with_a_line_between(self):
+        for lang, said, heard in (("en", "it was on the B B C today", "It was on the BBC today."), ("ur", "دو چار دن لگیں گے", "2-4 دن لگیں گے"), ("ur", "وہ دس بارہ لوگ تھے", "وہ 10-12 لوگ تھے"), ("en", "they won three two yesterday", "They won 3-2 yesterday."), ("en", "two three days", "2-3 days"),
+                                  ("en", "nought point five of it", "0.5 of it"), ("en", "he had been there", "He'd been there."), ("ar", "هو مسؤول عنها", "هو مسئول عنها")):
+            self.assertEqual(wrong(row(lang, said), heard), [], heard)
+
+    def test_another_short_english_word_is_another_word(self):
+        for said, heard in (("بک", "بیک"), ("ہائی", "یہ"), ("وے", "وہ"), ("نیو", "نہ"), ("نیو", "no"), ("ویٹ", "it"), ("ویٹ", "that")):
+            self.assertTrue(wrong(row("ur", f"یہ {said} ہے", english=[said]), f"یہ {heard} ہے"), heard)
+        for said, heard in (("چیک", "check"), ("ہائی", "high"), ("وے", "way"), ("یو", "you"), ("ایکچولی", "actually"), ("ایجوکیشن", "education"), ("انشورنس", "insurance"), ("ایشو", "issue"), ("شیڈول", "schedule"), ("ڈاؤٹ", "doubt"), ("میسج", "message"), ("اوکے", "OK")):
+            self.assertEqual(wrong(row("ur", f"یہ {said} تھا"), f"یہ {heard} تھا"), [], heard)          # also without the list of English words: the ear itself says it is English
+
+    def test_an_added_not_belongs_to_who_does_what_without_a_who(self):
+        for lang, said, who, heard in (("ur", "کل جا سکتے ہیں", ("جا", "سکتے", "جا", None), "کل نہیں جا سکتے ہیں"), ("ar", "بكرة راح ندفع", ("راح", "راح", "ندفع", None), "بكرة ما راح ندفع")):
+            self.assertIn("who", {g for g, _, _ in wrong(row(lang, said, who=[who]), heard)}, heard)
+
+    def test_a_number_in_any_writing(self):
+        for lang, said, heard in (("ar", "المساحة ثلاث مئه وخمسه وسبعين الف فاصله واحد وعشرين كيلو", "المساحة 375,000.21 كيلو"), ("ar", "فيها الف مليون نجمه", "فيها 1,000,000,000 نجمة"), ("ar", "السنه اثنا عشر شهر", "السنة 12 شهرًا"),
+                                  ("ar", "في المرتبه العاشره اليوم", "في المرتبة 10 اليوم"), ("ar", "كل ثلاثه فصاله ثمانيه مليون سنه", "كل 3.8 مليون سنة"), ("ar", "من عام الف وتسع مئه وتسعين الى اليوم", "من عام 1990 إلى اليوم"),
+                                  ("ur", "یہ بارہویں قسط ہے", "یہ 12ویں قسط ہے"), ("ur", "کل سو پیس آئے", "کل سوپیس آئے"), ("ur", "ففٹی پرسینٹ آف ہے", "ففٹی پر سینٹ آف ہے")):
+            self.assertEqual(wrong(row(lang, said), heard), [], heard)
+        for lang, said, heard in (("ar", "المساحة ثلاث مئه وخمسه وسبعين الف كيلو", "المساحة 375 كيلو"), ("ar", "فيها مليوني نجمه", "فيها مليون نجمه"), ("ur", "یہ بارہویں قسط ہے", "یہ 13ویں قسط ہے"), ("en", "it was the third", "it was the three")):
+            self.assertTrue(wrong(row(lang, said), heard), heard)
+
+    def test_a_not_in_another_writing(self):
+        for lang, said, heard in (("ar", "ملهاش علاقه بالموضوع", "ما لهاش علاقة بالموضوع"), ("ar", "الحمد لله محصلكش حاجه", "الحمد لله ما حصلكش حاجة"), ("ar", "والله ماقصرو معانا", "والله ما قصرو معانا"), ("ur", "شاید دکان پر ہی نہ ہوں", "شاید دکان پر ہی نہیں ہوں")):
+            self.assertEqual([x for x in wrong(row(lang, said), heard) if x[0] == "not"], [], heard)
+        for lang, said, heard in (("ar", "ليها علاقه بالموضوع", "ما لهاش علاقة بالموضوع"), ("ur", "شاید دکان پر ہی ہوں", "شاید دکان پر ہی نہیں ہوں")):
+            self.assertIn(("not", "never said", "none"), wrong(row(lang, said), heard), heard)
+
+    def test_a_name_in_two_words_and_in_foreign_letters(self):
+        for lang, said, name, shown in (("ur", "ہم حیدرآباد سے آئے", "حیدرآباد", "ہیدر آباد"), ("ur", "مجھے واٹس اپ کر دیں", "واٹس اپ", "واٹس ایپ"), ("ur", "مجھے واٹس اپ کر دیں", "واٹس اپ", "واٹسپ"), ("ur", "ڈاکٹر عمار آئے", "عمار", "امار"), ("ur", "وہ معاذ ہے", "معاذ", "ماز"),
+                                        ("ur", "یہ ایکس نائن ہے", "ایکس نائن", "X9"), ("ar", "زرنا الرايخستاغ اليوم", "الرايخستاغ", "الرايخستاج"), ("ar", "جزيره انتاركتيكا بارده", "انتاركتيكا", "أنتركتيكا"), ("ar", "الفلبين وتايلاند بعيده", "وتايلاند", "وثايلاند")):
+            self.assertEqual(wrong(row(lang, said, [name]), said.replace(name, shown)), [], shown)
+        for lang, said, name, shown in (("ur", "ہم حیدرآباد سے آئے", "حیدرآباد", "فیصل آباد"), ("ur", "وہ عمر ہے", "عمر", "عامر"), ("ar", "كلمت سلمان اليوم", "سلمان", "سليمان"), ("ar", "كلمت محمد اليوم", "محمد", "محمود"), ("ar", "كلمت غازي اليوم", "غازي", "جازي")):
+            self.assertIn("name", {g for g, _, _ in wrong(row(lang, said, [name]), said.replace(name, shown))}, shown)
 
     def test_a_reading_sign_that_stands_alone_is_no_word(self):
         self.assertEqual(wrong(row("ar", "انا بروح بكرة"), "انا بروح \u06d8 بكرة"), [])
@@ -193,7 +255,9 @@ class EveryMistakeIsFound(unittest.TestCase):
     def test_pairs_in_sentences_and_in_digits(self):
         for r, heard, how in ((row("en", "we did not pay", pairs=[("did", "didn't")]), "we did not pay", "right"), (row("en", "I can never remember it", pairs=[("can", "can't")]), "I can never remember it", "right"),
                               (row("en", "it costs fifteen thousand dollars", pairs=[("fifteen", "fifty")]), "it costs $50,000", "swapped"), (row("ur", "قیمت سترہ ہزار روپے ہے", pairs=[("سترہ", "ستر")]), "قیمت 70,000 روپے ہے", "swapped"),
-                              (row("ar", "السعر خمسين ريال", pairs=[("خمسين", "خمسة عشر")]), "السعر 15 ريال", "swapped"), (row("ar", "السعر خمسين ريال", pairs=[("خمسين", "خمسة عشر")]), "السعر خمسة ريال", "other")):
+                              (row("ar", "السعر خمسين ريال", pairs=[("خمسين", "خمسة عشر")]), "السعر 15 ريال", "swapped"), (row("ar", "السعر خمسة عشر ريال", pairs=[("خمسة عشر", "خمسين")]), "السعر 50 ريال", "swapped"),
+                              (row("ar", "السعر خمسين ريال", pairs=[("خمسين", "خمسة عشر")]), "السعر خمسة عشر ريال", "swapped"), (row("ur", "قیمت ڈیڑھ ہزار روپے ہے", pairs=[("ڈیڑھ", "ڈھائی")]), "قیمت 2500 روپے ہے", "swapped"),
+                              (row("ur", "یہاں اٹھارہ لوگ ہیں", pairs=[("اٹھارہ", "اسی")]), "یہاں 80 لوگ ہیں", "swapped"), (row("ar", "السعر خمسين ريال", pairs=[("خمسين", "خمسة عشر")]), "السعر خمسة ريال", "other")):
             self.assertEqual(judge(r, heard).pairs[0][2], how, heard)
 
     def test_a_stumble_never_hides_a_number_a_not_or_a_name(self):
@@ -237,6 +301,10 @@ class Marks(unittest.TestCase):
     def test_a_mark_on_right_words_is_needless(self):
         j = judge(EN, self.HEARD, red=self.places("nine thousand riyals", "Monday"), grey=self.places("Steven"))
         self.assertEqual((j.marks, j.needless), (Counter(red=2, grey=1), Counter(red=1, grey=1)))
+
+    def test_a_wide_mark_is_seen(self):
+        j = judge(row("en", "we ship nine boxes on Monday"), "we ship five boxes on Monday", red=[[0, 28]])
+        self.assertEqual((j.under_red, j.right_under_red), (6, 5))
 
     def test_one_mark_does_not_cover_a_second_mistake(self):
         r = row("en", "you will send the file", who=[("you", "will", "send", "the file")])

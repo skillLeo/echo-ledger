@@ -14,7 +14,8 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from same import NOTES, W, book_of, letters, plain, swallowed
-from same_name import english_word, same_name
+from same_name import english_word, one_spelling, same_name, vowels_fit
+from same_number import numbers_in, same_numbers
 from counting import COUNT, NOTS, count, number_of, other_letters, words
 from key_facts import Fact, read, wrong_script
 
@@ -25,11 +26,15 @@ NEGATED = {"can": "can", "can't": "can", "cannot": "can", "did": "did", "didn't"
 WITHOUT = "without the not"                    # the partner of an Arabic "not" is the sentence without it
 DATE_WORDS = {"the", "of", "on"}               # "the 23rd of May" is "May 23rd"
 WHICH = {"last", "next", "this", "past", "coming", "every", "previous", "following"} | {letters(w) for w in "اگلے اگلا اگلی پچھلے پچھلا پچھلی گزشتہ اس ہر الجاي القادم الماضي الفائت هذا كل".split()}
+EIGHTY = {letters("اسی"): 80}                 # it is also "this very", so the reader leaves it alone
 THOUSAND = {letters(w) for w in "thousand ہزار ألف الف آلاف".split()}
 SIGNS = {"dot": ".", "slash": "/", "dash": "-", "hyphen": "-", "underscore": "_", "at": "@", "ڈاٹ": "."}
 SMALL = {w: n for line in ("one two three four five six seven eight nine", "ایک دو تین چار پانچ چھ سات آٹھ نو", "واحد اثنين ثلاثة أربعة خمسة ستة سبعة ثمانية تسعة",
                            "واحدة ثنين ثلاث أربع خمس ست سبع ثمان تسع") for n, w in enumerate(map(letters, line.split()), 1)}          # the reader of facts leaves them alone: "one of them"
 SPELLED = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "اے بی سی ڈی ای ایف جی ایچ آئی جے کے ایل ایم این او پی کیو آر ایس ٹی یو وی ڈبلیو ایکس وائی زیڈ".split(), strict=True))
+
+
+TOMORROW = {"باشر", "باچر", "باكر"}            # one Gulf word in three writings; the reader of facts knows one of them
 
 
 @dataclass
@@ -53,6 +58,9 @@ class Judged:
     needless: Counter = field(default_factory=Counter)      # marks on words that are right: red, grey
     marks: Counter = field(default_factory=Counter)
     answered: bool = True
+    under_red: int = 0                                      # words that a red mark touches, and how many of them are right
+    right_under_red: int = 0
+    all_right: bool = False                                 # every word of the line, also where words are not counted
     votes: list[tuple[tuple[int, int], str]] = field(default_factory=list)    # what this ear wrote where it is wrong, to find places where the true text is
 
 
@@ -171,20 +179,28 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
     def alike(a: str, b: str, name: bool) -> bool:
         """The same word, once in Latin and once in Arabic or Urdu letters; for a name also another spelling."""
         if name:
-            return same_name(a, b)
+            return same_name(a, b, lang) or len(b) == 1 and b.upper() in SPELLED and letters(a) == letters(SPELLED[b.upper()])          # ایکس: X
         if not foreign(a, b):                                      # an English word has no fixed spelling in Urdu letters
-            return letters(a) in english and not re.search("[a-zA-Z]", b) and bare_word(a) == bare_word(b)
+            return letters(a) in english and not re.search("[a-zA-Z]", b) and value_of(a, lang) == value_of(b, lang) and one_spelling(a, b)
+        if value_of(a, lang) != value_of(b, "en"):                 # ایٹ is eight and not two
+            return False
         bare = re.sub("^ال", "", letters(a).replace(" ", "")) if lang == "ar" else letters(a).replace(" ", "")
-        return other_letters(letters(b), letters(a)) or (any(letters(w) in english for w in a.split()) or lang == "ar" and len(bare) > 3) and english_word(letters(b).replace(" ", ""), bare)
+        latin = letters(b).replace(" ", "")                        # the ear itself says by its letters that the word is English
+        return english_word(latin, bare) or len(bare_word(a)) > 2 and other_letters(letters(b), letters(a)) and vowels_fit(latin, bare)
     for k, s in enumerate(steps):
         a, b = said_at(s), shown_at(s)
-        if s.what == "right" and in_name(s) and foreign(a, b) and not same_name(a, b):
+        if s.what == "right" and foreign(a, b) and not alike(a, b, in_name(s)):
             right.discard(k)                                       # the counter takes any two words with the same consonants in two alphabets for one
         elif s.what == "more":
             w = "".join(x.word for x in words(b, lang))
+            if k and steps[k - 1].what == "right" and steps[k - 1].shown == s.shown and letters(said_at(steps[k - 1])) == letters(b):
+                right.add(k)                                       # nobody's: the counter makes two words of it, and only one is the fact
+                continue
             if small[w] > 0:
                 small[w] -= 1
                 right.add(k)
+            elif w == "to" and "to" not in heard[slice(*screen.back(*s.shown))].lower():
+                right.add(k)                                       # "2-3 days" is also "two three days"
             elif w and w not in NOTS and value_of(w, lang) is None:
                 until = next((at[i][1] for i in range(k + 1, len(steps)) if steps[i].said), len(said))
                 since = next((at[i][0] for i in range(k - 1, -1, -1) if steps[i].said), 0)
@@ -192,7 +208,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
                     broken.remove(cut)
                     right.add(k)
         elif s.what == "other" and s.said:
-            if alike(a, b, in_name(s)) or a == "نہیں" and letters(b) == letters("نئی"):
+            if alike(a, b, in_name(s)) or {letters(a), letters(b)} <= TOMORROW or a == "نہیں" and letters(b) == letters("نئی"):
                 right.add(k)
             elif re.search(r"\d", b) and value_of(b, lang) == value_of(a, lang) is not None:
                 right.add(k)                                       # "one or two" is "1 or 2"
@@ -204,6 +220,32 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         if not {k, k + 1} & right and all(x.said for x in two) and sum(x.shown is not None for x in two) == 1:
             if alike(truth.text[two[0].said[0]: two[1].said[1]], next(shown_at(x) for x in two if x.shown), any(map(in_name, two))):
                 right |= {k, k + 1}
+    joined = lambda part, at: "".join(letters(at(s)).replace(" ", "") for s in part)          # noqa: E731
+    for k in range(len(steps) - 1):                                # سو پیس and سوپیس; ملهاش and ما لهاش
+        a, b = joined(steps[k: k + 2], said_at), joined(steps[k: k + 2], shown_at)
+        if a == b and a and not {k, k + 1} <= right:
+            right |= {k, k + 1}
+        if lang == "ar" and not {k, k + 1} <= right and a and b and a[0] == b[0] == "م" and a != b and {a, b} == {min(a, b, key=len), "ما" + min(a, b, key=len)[1:]} and min(a, b, key=len).endswith("ش"):
+            right |= {k, k + 1}
+    for a, b in name_places:                                       # a name that was written as two words, or with another word before it
+        here = [k for k, s in enumerate(steps) if s.said and inside(k, a, b)]
+        if here and not set(here) <= right:
+            for lo, hi in ((x, y) for x in (here[0], here[0] - 1) for y in (here[-1], here[-1] + 1) if 0 <= x and y < len(steps) and all(steps[i].what == "more" for i in {x, y} - set(here))):
+                if (shown := " ".join(shown_at(s) for s in steps[lo: hi + 1] if s.shown)) and same_name(truth.text[steps[here[0]].said[0]: steps[here[-1]].said[1]], shown, lang):
+                    right |= set(range(lo, hi + 1))
+                    break
+    has_number = [any(numbers_in(at(s), lang, ordinals=True)[0] for at in (said_at, shown_at)) for s in steps]
+    k = 0
+    while k < len(steps):                                          # a run of numbers and wrong words between words that are right: is it the same value in another writing?
+        end = k
+        while end < len(steps) and (end not in right or has_number[end]):
+            end += 1
+        if end > k and any(has_number[k:end]) and not set(range(k, end)) <= right:
+            for lo in range(k, end):
+                hi = next((hi for hi in range(end, lo, -1) if not set(range(lo, hi)) <= right and same_numbers(*(" ".join(at(s) for s in steps[lo:hi] if at(s)) for at in (said_at, shown_at)), lang)), None)
+                if hi:
+                    right |= set(range(lo, hi))
+        k = end + 1
     dates = {truth.place(a, b) for kind, _, _, a, b, *_ in row["facts"] if KIND.get(kind) == "date"}
     for k, s in enumerate(steps):
         beside = any(0 <= i < len(steps) and steps[i].what == "right" and steps[i].said in dates for i in (k - 1, k + 1))
@@ -212,13 +254,19 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
     for k, s in enumerate(steps):                                  # the very same words, and nothing new beside them: only the reader took the number in another way
         if s.what == "other" and s.said and letters(said_at(s)) == letters(shown_at(s)) and {i for i in (k - 1, k + 1) if 0 <= i < len(steps)} <= right:
             right.add(k)
+    for k, s in enumerate(steps):
+        if s.shown and any(x < b and a < y for a, b in [screen.back(*s.shown)] for x, y in red):
+            out.under_red += 1
+            out.right_under_red += k in right
     forgiven = right - by_rule
+    out.all_right = out.answered and len(right) == len(steps)
 
     # where three engines wrote the same other thing the truth is probably wrong
+    heard_facts = read(screen.text, lang)
     for k, s in enumerate(steps):
         if k not in right and s.shown:
-            numbers = values(shown_at(s), lang)
-            out.votes.append((at[k], str(sorted(numbers, key=str)) if numbers else letters(shown_at(s))))
+            numbers = {(f.value, f.unit) for f in heard_facts if f.kind in COUNT and f.start < s.shown[1] and s.shown[0] < f.end} or values(shown_at(s), lang)
+            out.votes.append((at[k], str(sorted(numbers, key=str)) if numbers else letters(shown_at(s))))          # 15% is not 15 euros
     out_of_count = {k for k in range(len(steps)) if skip(*at[k])}
     fine = right | out_of_count
 
@@ -240,7 +288,8 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             continue
         out.said[group] += v.said is not None
         here = [k for k, s in enumerate(steps) if real and s.said and s.said[0] < v.said.end and v.said.start < s.said[1]]
-        there = [k for k, s in enumerate(steps) if s.shown and s.shown == v.place]
+        there = [k for k, s in enumerate(steps) if s.shown and v.place and s.shown[0] < v.place[1] and v.place[0] < s.shown[1]]
+        same_words = lambda ks: ks and set(ks) <= right and joined([steps[k] for k in ks], said_at) == joined([steps[k] for k in ks], shown_at)          # noqa: E731
         if v.verdict == "right":
             which = max((k for k in range(len(steps)) if real and steps[k].said and steps[k].said[1] <= v.said.start), default=None) if group == "date" else None
             if which is not None and which not in fine and letters(said_at(steps[which])) in WHICH and truth.text[steps[which].said[1]:v.said.start].strip() == "":
@@ -248,6 +297,14 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             continue
         if here and set(here) <= fine and set(here) & forgiven:
             continue
+        as_words = lambda ks, at: " ".join(at(steps[k]) for k in ks)          # noqa: E731
+        if here and (same_words(here) or set(here) <= right and same_numbers(as_words(here, said_at), as_words(here, shown_at), lang)) and {i for i in (here[0] - 1, here[-1] + 1) if 0 <= i < len(steps)} <= right:
+            continue                                               # سو پیس, سوپیس: the same letters and nothing new beside them
+        if v.said is None and any(set(there) & {k for k, s in enumerate(steps) if s.said and inside(k, a, b)} for a, b, *_ in row.get("facts_out", ())):
+            continue                                               # FS-01 took this place out: the reader reads the true text wrong there
+        if v.said is None and (same_words(there) or group == "not" and any(steps[i].said and is_not(said_at(steps[i])) and not any(f.kind == "not" and f.start < steps[i].said[1] and steps[i].said[0] < f.end for f in facts)
+                                                                           for i in range(max(0, min(there, default=0) - 1), min(len(steps), max(there, default=-1) + 2)))):
+            continue                                               # it was said: only the reader did not find it in the true text
         if v.said is None and any(k in out_of_count or k in forgiven or k in right and group != "not" for k in there):
             continue                                               # a "no" of a listener, "1" for one, a place that is not counted
         found.append(Mistake(group, "never said" if v.said is None else "lost" if v.verdict in ("lost", "part lost") or group == "not" else "wrong", v.said.text if v.said else "", v.text,
@@ -278,14 +335,19 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         if any(skip(p[0], p[1]) for p in places):
             continue
         wide = max((p[0] for p in word_places if p[1] <= a), default=a), min((p[1] for p in word_places if p[0] >= b), default=b)          # its "not" may stand one word before or behind
-        nots = [k for k, s in enumerate(steps) if k not in fine and (s.said and is_not(said_at(s)) and x["not"] and inside(k, *wide) or s.shown and is_not(shown_at(s)) and (inside(k, a, b) or not s.said and at[k][0] in (wide[0], a, b)))]
+        nots = [k for k, s in enumerate(steps) if k not in fine and (s.said and is_not(said_at(s)) and x["not"] and inside(k, *wide) or s.shown and is_not(shown_at(s)) and (inside(k, a, b) or not s.said and wide[0] <= at[k][0] <= b))]
         add("who", a, b, sorted({k for p in places for k in faults(p[0], p[1])} | set(nots)))
 
     for a, b, word, partner in row.get("pairs", ()):
         k = next((k for k, s in enumerate(steps) if s.said and inside(k, a, b)), None)
         if k is None or skip(a, b):
             continue
-        s, base, shown = steps[k], NEGATED.get(letters(word)), shown_at(steps[k])
+        s, base = steps[k], NEGATED.get(letters(word))
+        last = max(i for i, x in enumerate(steps) if x.said and inside(i, a, b))
+        while last + 1 < len(steps) and steps[last + 1].said and has_number[last + 1] and not base:
+            last += 1                                              # ڈیڑھ ہزار: the whole number stands there as 1500
+        part = [x for x in steps[k: last + 1] if has_number[k] or x is s]
+        shown = " ".join(shown_at(x) for x in part if x.shown)
         here = [i for i in range(k, min(k + 3, len(steps)))]
         if base and {k, k + 1} & out_of_count:
             continue
@@ -300,8 +362,9 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             how = "swapped" if partner == WITHOUT else "gone"
         else:
             mine, its, there = values(word, lang), values(partner, lang), values(shown, lang)
-            whole = values(said_at(s), lang)                       # "fifteen thousand dollars" and "$50,000"
-            swapped = len(mine) == len(its) == 1 and any(h * m == w * p for h in there for w in whole or mine for m in mine for p in its)
+            mine, its, there, whole = (set(numbers_in(t, lang)[0]) or v for t, v in ((word, mine), (partner, its), (shown, there), (" ".join(said_at(x) for x in part if x.said), mine)))
+            its = its or {EIGHTY[letters(partner)]} if letters(partner) in EIGHTY else its
+            swapped = len(mine) == len(its) == 1 and any(h * m == w * p for h in there for w in whole or mine for m in mine for p in its)          # "fifteen thousand dollars" and "$50,000"
             how = "swapped" if swapped or letters(partner) in in_words(shown) | {letters(shown)} else "other"
         out.pairs.append((letters(word), letters(partner), how, mark(holes[k])))
 

@@ -353,9 +353,13 @@ def names_in(H: tuple[Word, ...]) -> list[tuple[int, int, str]]:
 WORD, RIGHT, PAIR = 10**9, 10**6, 10**3          # first as few wrong words as possible, then as many right facts, then a wrong price for a price
 
 
+ONLY_SIGNS = re.compile(r"(?<!\S)[\u064b-\u065f\u0670\u06d6-\u06ed\u0610-\u061a\u0640]+(?!\S)")          # an engine once wrote a reading sign alone: no word, and the reader cannot take one without a letter
+
+
 def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, names: bool = False) -> Count:
     """said: the facts that were said, each with its place in the truth. names: the call has a names list, so a name of names.tsv that stands there
     and that nobody said is a mistake as well."""
+    truth, heard = (ONLY_SIGNS.sub(lambda m: " " * len(m[0]), t) for t in (truth, heard))
     T, H = words(truth, lang), words(heard, lang)
     n, m = len(T), len(H)
     listed = sorted(spans(said, T), key=lambda s: s[1:])
