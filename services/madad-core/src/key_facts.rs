@@ -764,6 +764,8 @@ pub struct Book {
     /// "month" in "month 3", in a translation of شهر 3.
     pub(crate) month_said: HashSet<String>,
     month_link: HashSet<String>,
+    /// 21 أغسطس سنة 2026
+    year_word: HashSet<String>,
     /// 7 ليونيو: the letter in the month's own word, and what stands before the day.
     month_joined: (String, HashSet<String>),
     /// "of the month", من كل شهر: the number before it is a day.
@@ -984,6 +986,7 @@ impl Book {
             month_word_not_after: folded(&w["month_by_number"]["not_after"]),
             month_said: folded(&w["month_by_number"]["words"]).into_iter().chain(folded(&w["month_by_number"]["other"])).collect(),
             month_link: folded(&w["month_link"]["words"]),
+            year_word: folded(&w["year_word"]["words"]),
             month_joined: (
                 w["month_link"]["joined"][lang]["letter"].as_str().unwrap_or_default().to_string(),
                 strings(&w["month_link"]["joined"][lang]["behind"]).iter().map(|x| fold(x, lang)).collect(),
@@ -3674,8 +3677,10 @@ impl<'a> Reader<'a> {
     /// 15 January 2027: the year goes in `unit`.
     fn with_year(&self, day: f64, month: &str, j: usize) -> (Option<Fact>, usize) {
         let value = format!("{}-{}", num_str(day), month);
-        if j < self.toks.len()
-            && let Some(n) = self.number(j)
+        let has_word = j + 1 < self.toks.len() && self.b.year_word.contains(self.word(j)) && (j..=j + 1).all(|k| strip(&self.toks[k].gap).is_empty());
+        let at = j + usize::from(has_word);
+        if at < self.toks.len()
+            && let Some(n) = self.number(at)
             && is_int(n.value)
             && (1990.0..=2100.0).contains(&n.value)
         {

@@ -2963,7 +2963,8 @@ final class Reader
      */
     private function withYear(int|float $day, string $month, int $j): array
     {
-        $year = $this->number($j);
+        $hasWord = $this->b->has('year_word', $this->word($j)) && $this->joined($j) && $this->joined($j + 1);
+        $year = $this->number($hasWord ? $j + 1 : $j);
         $said = $year !== null && Text::isWhole($year['value']) && $year['value'] >= 1990 && $year['value'] <= 2100;
 
         return [new Fact('date', Text::str($day).'-'.$month, $said ? Text::str($year['value']) : null), $said ? $year['next'] : $j];
