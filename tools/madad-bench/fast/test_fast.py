@@ -55,10 +55,29 @@ class APerfectEar(unittest.TestCase):
             self.assertEqual(wrong(r, heard), [], heard)
 
     def test_urdu_as_it_was_spoken_and_as_in_the_dictionary(self):
-        r = row("ur", "مجھے وہ کتاب چاہیے", spoken="میرے کو وو کتاب چاہیے")
+        r = row("ur", "میرے کو وو کتاب چاہیے", transcript_book="مجھے وہ کتاب چاہیے")
         for heard in ("مجھے وہ کتاب چاہیے", "میرے کو وو کتاب چاہیے", "مجھے وو کتاب چاہیے"):
             self.assertEqual(wrong(r, heard), [], heard)
         self.assertEqual(wrong(row("ur", "مجھے وہ کتاب چاہیے"), "مجھے وو کتاب چاہیے"), [("other", "other", "none")], "only where the true text knows it")
+
+    def test_a_place_in_the_spoken_text_is_found_beside_the_dictionary(self):
+        r = row("ur", "میرے کو وو کتاب پندرہ ہزار روپے میں چاہیے", transcript_book="مجھے وہ کتاب پندرہ ہزار روپے میں چاہیے")
+        self.assertEqual(wrong(r, "مجھے وہ کتاب 15,000 روپے میں چاہیے"), [])
+        self.assertIn(("number", "wrong", "none"), wrong(r, "مجھے وہ کتاب 50,000 روپے میں چاہیے"))
+
+    def test_a_small_number_in_digits_is_the_same_word(self):
+        for lang, said, heard in (("en", "we need one or two of them", "we need 1 or 2 of them"), ("en", "will you two come to room one", "will you 2 come to room 1"), ("en", "a two dimensional picture", "a 2-dimensional picture"),
+                                  ("ur", "ایک یا دو لوگ آئیں گے", "1 یا 2 لوگ آئیں گے"), ("ar", "نحتاج واحد او اثنين", "نحتاج 1 او 2")):
+            self.assertEqual(wrong(row(lang, said), heard), [], heard)
+        self.assertTrue(wrong(row("en", "we need one of them"), "we need 2 of them"))
+        self.assertIn("number", {g for g, _, _ in wrong(row("en", "we need some of them"), "we need 2 of them")})
+
+    def test_a_name_in_another_spelling_of_the_same_sound(self):
+        r = row("en", "we use the NITE clock for the test", ["NITE"])
+        for heard in ("we use the Night clock for the test", "we use the NITE clock for the test", "we use the Nightclock for the test"):
+            self.assertEqual(wrong(r, heard), [], heard)
+        self.assertIn(("name", "wrong", "none"), wrong(r, "we use the nice clock for the test"))
+        self.assertIn(("name", "lost", "none"), wrong(r, "we use the clock for the test"))
 
     def test_small_words_of_listeners_and_broken_words(self):
         r = row("en", "we send the file on Friday", others=[["yeah", 1, 2], ["okay", 2, 3]], spoken="we {se-} send the file on Friday")

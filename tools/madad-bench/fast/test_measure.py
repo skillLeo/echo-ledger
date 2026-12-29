@@ -179,6 +179,21 @@ class TheTable(Case):
         two = {**three, "gpt-transcribe": box, "assemblyai-3.7": fox}          # two ears of one company are one
         self.assertEqual(self.table(rows, two)[0]["en fast learn"]["soniox"]["word mistakes"], 1)
 
+    def test_pieces_chosen_for_their_numbers_count_only_for_numbers(self):
+        more = {"facts": [["number", 9, None, 8, 12, "nine"]], "meaning": [[0, 2, "we"]]}
+        numbers, _ = self.table(self.rows(self.piece("p-1", **more), self.piece("p-2", kind="fast-facts", **more)), {"soniox": ["you ship five foxes", "you ship five foxes"]})
+        got = {k: [n["soniox"].get(x, 0) for x in ("goal said", "goal none", "words", "word mistakes", "meaning said")] for k, n in numbers.items()}
+        self.assertEqual(got, {"en fast learn": [1, 1, 4, 3, 1], "en fast-facts learn": [1, 1, 0, 0, 0], "en fast and fast-facts learn": [2, 2, 4, 3, 1]})
+
+    def test_what_was_said_and_the_marks_come_through_whole(self):
+        rows = self.rows(self.piece("p-1", facts=[["number", 9, None, 8, 12, "nine"]]))
+        measure.Kept("soniox").put(self.answer(rows[0], "we ship five boxes"))
+        with open(measure.WORK / "played.jsonl", "w") as out:
+            out.write(json.dumps({"id": "p-1", "text": "we ship five boxes", "red": [[8, 12]], "grey": [[0, 2]], "missing": []}) + "\n")
+        quiet(measure.table, rows, self.at / "out")
+        n = json.loads((self.at / "out/table.json").read_text())["en fast learn"]
+        self.assertEqual([(n[w]["goal said"], n[w]["goal none"], n[w]["goal red"], n[w]["marks red"], n[w]["marks grey"], n[w]["needless grey"]) for w in ("soniox", "Madad")], [(1, 1, 0, 0, 0, 0), (1, 0, 1, 1, 1, 1)])
+
     def test_only_what_every_ear_heard_is_compared(self):
         rows = self.rows(self.piece("p-1"), self.piece("p-2"))
         one, two = measure.Kept("soniox"), measure.Kept("whisper-here")

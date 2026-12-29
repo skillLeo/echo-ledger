@@ -43,6 +43,7 @@ SECOND = ("assemblyai-sync", "gpt-transcribe")      # the second ears of the pro
 USD = {"assemblyai-sync": 0.30, "gpt-transcribe": 0.27}
 HINDI = re.compile("[\u0900-\u097f\u1cd0-\u1cff\ua8e0-\ua8ff]")
 ENGLISH_INSIDE = re.compile("[A-Za-z]{2,}")
+FACTS_ONLY = "fast-facts"                           # chosen because a number or a date is in it: only for numbers, dates, names and "not"
 
 
 def rows_of(files: list[str]) -> list[dict]:
@@ -51,8 +52,10 @@ def rows_of(files: list[str]) -> list[dict]:
     if twice := [i for i, n in Counter(r["id"] for r in rows).items() if n > 1]:
         raise SystemExit(f"{len(twice)} pieces stand in the set two times")
     for r in rows:
-        r["said"] = r.get("transcript_book") or r["transcript"]
-        r["words_count"] = not r.get("caption_only") and "caption only" not in r.get("marks", ())
+        r["said"] = r["transcript"]                        # all places of a piece are in this text
+        r["words_count"] = not r.get("caption_only") and "caption only" not in r.get("marks", ()) and r["kind"] != FACTS_ONLY
+        if r["kind"] == FACTS_ONLY:
+            r["who"] = r["meaning"] = []
         r["talk_ms"] = [round(1000 * x) for x in r["talk"]] if r.get("talk") else [EDGE_MS, r["ms"] - EDGE_MS]
         r["who_speaks"] = f"{r.get('recording', '')} {r.get('speaker', '')}" if r["lang"] == "en" else r.get("recording") if r["lang"] == "ar" else r.get("speaker") or r["id"]
     return rows
@@ -342,10 +345,10 @@ def play(rows: list[dict], program: str, many: int = 4) -> None:
 
 # ---------------------------------------------------------------- the table
 def judged(job: tuple) -> tuple:
-    from dataclasses import asdict
     from judge import judge
     r, ear, screen, wrong_truth = job
-    return r["id"], ear, asdict(judge(r, screen["text"], screen["red"], screen["grey"], wrong_truth))
+    j = judge(r, screen["text"], screen["red"], screen["grey"], wrong_truth)
+    return r["id"], ear, {**vars(j), "mistakes": [dict(vars(m)) for m in j.mistakes]}          # not asdict: it breaks a Counter
 
 
 def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str, dict[str, dict]]) -> tuple[dict, dict]:
@@ -416,7 +419,10 @@ def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]]) -> list[s
     out = [f"### {name}: {len(rows)} pieces, {minutes:.1f} minutes, {len({r['who_speaks'] for r in rows})} speakers", "",
            "| who hears | wrong words in 100 (range) | another word | missing | added | with a red mark | no answer |", "|---|---|---|---|---|---|---|"]
     sums = {who: add_up(js) for who, js in ears.items()}
-    for who, n in sums.items():
+    words_too = any(r["words_count"] for r in rows)
+    if not words_too:
+        out = [*out[:2], "Not for wrong words in 100: these pieces were chosen because of their numbers and dates. No answer: " + ", ".join(f"{who} {n['no answer']}" for who, n in sums.items()) + "."]
+    for who, n in sums.items() if words_too else ():
         r = spread(rows, ears[who], "word mistakes", "words")
         kinds = [in_100(sum(n[f"{k} {m}"] for m in ("none", "red", "grey")), n["words"]) for k in ("other", "gone", "more")]
         out.append(f"| {who} | {in_100(n['word mistakes'], n['words'])}{f' ({r[0]} to {r[1]})' if r else ''} | " + " | ".join(kinds) + f" | {n['word mistakes red']} of {n['word mistakes']} | {n['no answer']} |")
@@ -445,14 +451,14 @@ def pairs_of(ears: dict[str, list[dict]]) -> list[str]:
     return [*out, ""]
 
 
-def table(rows: list[dict], to: Path) -> None:
+def table(rows: list[dict], to: Path, only: str = "") -> None:
     began = time.monotonic()
     kept = {ear: Kept(ear) for ear in FAMILY}
     alone = lambda a: {"text": a["text"], "red": [], "grey": []}              # noqa: E731
     heard = {ear: {r["id"]: alone(a) for r in rows if (a := k.get(r))} for ear, k in kept.items()}
     played = {x["id"]: x for line in (WORK / "played.jsonl").read_text(encoding="utf-8").splitlines() if (x := json.loads(line))} if (WORK / "played.jsonl").exists() else {}
     heard["Madad"] = {r["id"]: played[r["id"]] for r in rows if r["id"] in played}
-    heard = {who: h for who, h in heard.items() if h}
+    heard = {who: h for who, h in heard.items() if h and (not only or who in only.split(","))}
     with ProcessPoolExecutor(6) as pool:
         J, wrong = every_judgement(pool, rows, heard)
     both = [r for r in rows if all(r["id"] in h for h in heard.values())]
@@ -464,15 +470,18 @@ def table(rows: list[dict], to: Path) -> None:
     for lang in talks:
         lines += [f"## {lang}", ""]
         mine = [r for r in both if ("mixed" in r.get("marks", ()) if lang == "mixed" else r["lang"] == lang)]
-        for kind in sorted({r["kind"] for r in mine}, key=lambda k: (k != "fast", k != "normal", k)):
+        kinds = {k: (k,) for k in sorted({r["kind"] for r in mine}, key=lambda k: (k != "fast", k != "normal", k))}
+        if {"fast", FACTS_ONLY} <= set(kinds):
+            kinds["fast and fast-facts"] = ("fast", FACTS_ONLY)
+        for kind, of in kinds.items():
             for half in ("locked", "learn", "both"):
-                some = [r for r in mine if r["kind"] == kind and half in ("both", r.get("half", "learn"))]
+                some = [r for r in mine if r["kind"] in of and half in ("both", r.get("half", "learn"))]
                 if not some or half == "both" and len({r.get("half") for r in some}) < 2:
                     continue
                 ears = {who: [J[r["id"], who] for r in some] for who in heard}
                 lines += table_of(f"{lang}, {kind}, {'both halves' if half == 'both' else half}", some, ears)
                 numbers[f"{lang} {kind} {half}"] = {who: dict(add_up(js)) for who, js in ears.items()}
-                if half == "both" or len({r.get("half") for r in mine if r["kind"] == kind}) < 2:
+                if half == "both" or len({r.get("half") for r in mine if r["kind"] in of}) < 2:
                     lines += pairs_of(ears)
                     if n := numbers[f"{lang} {kind} {half}"].get("Madad"):
                         some_ms = [sorted(x[k] for r in some if (x := heard["Madad"][r["id"]]).get(k) is not None) for k in ("final_ms", "done_ms")]
@@ -499,6 +508,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--wanted", action="store_true", help="only the longer clips that the last play wanted")
     ap.add_argument("--out", type=Path, default=WORK)
+    ap.add_argument("--ears", default="", help="for table: only these, as soniox,Madad")
     a = ap.parse_args(argv)
     if a.do == "ask":
         if a.sets[0] not in SECOND:
@@ -513,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("MADAD_WAY is not set: ../real_way.py builds the program")
         play(rows, os.environ["MADAD_WAY"])
     elif a.do == "table":
-        table(rows, a.out)
+        table(rows, a.out, a.ears)
     else:
         {"keep": keep, "here": here}[a.do](rows)
     return 0

@@ -5,7 +5,8 @@
   a place     a word that is gone has a mark when the words beside its hole have one
 
 A row: id, lang, said (the true text), facts [[kind, value, unit, start, end, words]], names / meaning / pairs [[start, end, words, ...]],
-who [{who, will, not, deed, to}], and if they are there others, spoken, book, words_count (False: only facts are counted)."""
+who [{who, will, not, deed, to}], and if they are there others, spoken, transcript_book (Urdu as in the dictionary: a word is right in either way), words_count
+(False: only facts are counted)."""
 from __future__ import annotations
 
 import re
@@ -21,6 +22,8 @@ KIND = {**dict.fromkeys(("number", "amount", "percent", "per", "duration", "time
         **dict.fromkeys(("date", "day", "month", "weekday", "event", "season"), "date"), "name": "name", "new name": "name", "not": "not"}
 NEGATED = {"can": "can", "can't": "can", "cannot": "can", "did": "did", "didn't": "did"}
 DATE_WORDS = {"the", "of", "on"}               # "the 23rd of May" is "May 23rd"
+SMALL = {w: n for line in ("one two three four five six seven eight nine", "ایک دو تین چار پانچ چھ سات آٹھ نو", "واحد اثنين ثلاثة أربعة خمسة ستة سبعة ثمانية تسعة",
+                           "واحدة ثنين ثلاث أربع خمس ست سبع ثمان تسع") for n, w in enumerate(map(letters, line.split()), 1)}          # the reader of facts leaves them alone: "one of them"
 
 
 @dataclass
@@ -54,7 +57,7 @@ def group_of(f: Fact) -> str:
 
 def spelled_alike(said: str, shown: str) -> bool:
     """Another way to write the same sound: Stephen and Steven, Karachi and Karatchi. At least two consonants, and both begin alike."""
-    a, b = letters(said).replace(" ", ""), letters(shown).replace(" ", "")
+    a, b = (letters(x).replace(" ", "").replace("igh", "i") for x in (said, shown))          # NITE and Night
     if not a or not b:
         return False
     first = lambda x: next(iter(sound_of(x[0])), "")                          # noqa: E731
@@ -64,6 +67,11 @@ def spelled_alike(said: str, shown: str) -> bool:
 def values(text: str, lang: str) -> set:
     """The numbers in some words, written in any way."""
     return {f.value for f in read(text, lang) if f.kind in COUNT} | {n for w in words(text, lang) if (n := number_of(w.word, lang)) is not None}
+
+
+def value_of(text: str, lang: str) -> int | float | None:
+    """The number that one word is, in letters or digits."""
+    return SMALL.get(letters(text)) or number_of(letters(text), lang)
 
 
 def facts_in(row: dict, truth) -> list[Fact]:
@@ -81,7 +89,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
     """wrong_truth: places of the true text (start, end) that three engines wrote in the same other way: not counted for anybody."""
     lang, out = row["lang"], Judged()
     skip = lambda a, b: any(a < y and x < b for x, y in wrong_truth)          # noqa: E731
-    book = book_of(row["spoken"], row["said"], lang) if lang == "ur" and row.get("spoken") else None
+    book = book_of(row["said"], row["transcript_book"], lang) if row.get("transcript_book") else None
     names = {letters(w) for a, b, *_ in row.get("names", ()) for w in re.findall(rf"[{W}]+", row["said"][a:b])}
     has = lambda text, w: re.search(rf"(?<![{W}])(?:{w})(?![{W}])", text)     # noqa: E731
     truth = plain(row["said"], lang, names, book)
@@ -123,8 +131,15 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             right.add(k)
         elif s.what == "other" and s.said and other_letters(letters(shown), letters(truth.text[slice(*s.said)])):
             right.add(k)                                                      # an English word that the true text has in Arabic letters
+        elif s.what == "other" and s.said and re.search(r"\d", shown) and value_of(shown, lang) == value_of(truth.text[slice(*s.said)], lang) is not None:
+            right.add(k)                                                      # "one or two" is "1 or 2"
         if s.said and skip(*old(s.said)):
             right.add(k)
+    for k, s in enumerate(steps[:-1]):                                        # a name and the word behind it written as one: NITE clock, Nightclock
+        two = steps[k: k + 2]
+        if not {k, k + 1} & right and all(x.said for x in two) and sum(x.shown is not None for x in two) == 1 and any(a < old(x.said)[1] and old(x.said)[0] < b for a, b in name_places for x in two):
+            if spelled_alike(truth.text[two[0].said[0]: two[1].said[1]], next(screen.text[slice(*x.shown)] for x in two if x.shown)):
+                right |= {k, k + 1}
     dates = {truth.place(a, b) for kind, _, _, a, b, *_ in row["facts"] if kind == "date"}
     for k, s in enumerate(steps):
         beside = any(0 <= i < len(steps) and steps[i].what == "right" and steps[i].said in dates for i in (k - 1, k + 1))
