@@ -54,6 +54,7 @@
     .btn:disabled { opacity: .55; cursor: default; }
     .link { min-height: 44px; padding: 8px 4px; border: 0; background: none; color: var(--t2); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
     a.link { display: inline-flex; align-items: center; }
+    .gift { margin-inline: -4px; }
     .press { display: contents; }
     .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .note { padding: 10px 14px; border: 1px solid var(--warnl); border-radius: 14px; background: var(--warnb); color: var(--warn); font-weight: 600; }

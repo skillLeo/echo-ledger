@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Services\Madad\Agreed\Body;
+use App\Services\Madad\Agreed\Draft\DraftWords;
 use App\Services\Madad\Agreed\Draft\NamedYes;
 use App\Services\Madad\Agreed\Draft\PageLines;
 use App\Services\Madad\Agreed\Draft\Points;
@@ -427,16 +428,16 @@ it('says "included" and "not included" only when our own rule reads the same in 
     'the fee is theirs, as a rule' => ['The fee of the hosting is yours', 'condition', 'The customer pays the fee', 'terms'],
 ]);
 
-it('says by code that something is in the price, whatever the second reader writes about it', function (string $text) {
+it('gives something in the price the words of the call, whatever the second reader writes about it', function (string $text) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', 'Hosting is included.'], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, 'Hosting is included', 'included', 'Hosting', $text)]);
 
-    expect(array_slice(doubtSeen($draft), 1))->toBe([['Hosting', 'in the price', [], [Problem::MoreSaid->value, Problem::Agreed->value]]]);
+    expect(array_slice(doubtSeen($draft), 1))->toBe([['Hosting', '“Hosting is included.”', [], [Problem::MoreSaid->value, Problem::Agreed->value]]]);
 })->with(['Costs extra', 'Included in the price', '']);
 
-it('always asks what goes with "in the price", for the call can say how much of it', function (string $said, string $label, string $text) {
+it('always asks what goes with a gift that only the second reader found, for the call can say how much of it', function (string $said, string $label, string $text) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $said, 'included', $label, $text)]);
 
-    expect($draft['lines'][1]['asks'])->toBe([Problem::MoreSaid->value, Problem::Agreed->value])->and($draft['lines'][1]['text'])->toBe(['en' => 'in the price'])->and(goesOut($draft))->toBe(['Website']);
+    expect($draft['lines'][1]['asks'])->toBe([Problem::MoreSaid->value, Problem::Agreed->value])->and($draft['lines'][1]['text'])->toBe(['en' => "“{$said}.”"])->and(goesOut($draft))->toBe(['Website']);
 })->with([
     'how many' => ['Two photos are included', 'Photos', 'Two photos in the price'], 'which one' => ['The first photo is included', 'Photos', 'The first one is in the price'],
     'for what' => ['Hosting for the shop only is included', 'Hosting', 'Only for the shop'], 'which kind' => ['Basic hosting is included', 'Hosting', 'Basic hosting'],
@@ -477,7 +478,7 @@ it('keeps what is in the price when its name stands in another language than the
 it('still brings it when somebody says the other of another thing', function () {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', 'Hosting is included.'], ['them', 'Okay, agreed.'], ['me', 'The photos are not included.'], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, 'Hosting is included', 'included', 'Hosting')]);
 
-    expect(array_slice(doubtSeen($draft), 1))->toBe([['Hosting', 'in the price', [], [Problem::MoreSaid->value, Problem::Agreed->value]]]);
+    expect(array_slice(doubtSeen($draft), 1))->toBe([['Hosting', '“Hosting is included.”', [], [Problem::MoreSaid->value, Problem::Agreed->value]]]);
 });
 
 it('writes only in the language of the owner what the second reader found, for nobody looks at its words again', function () {
@@ -762,4 +763,119 @@ it('asks about a line that leaves out an amount of its own quote', function (str
     'it stands in the words' => ['If you cancel late, the four thousand stays with me', 'condition', ['label' => 'Cancelling late', 'text' => '4,000 is kept if you cancel late'], []],
     'it is the value' => ['The website is 5,000 riyals', 'price', ['label' => 'Website', 'text' => ''], []],
     'a small number is no amount' => ['I will send the photos in one folder', 'promise', ['label' => 'Photos', 'text' => 'Send the photos in a folder'], []],
+]);
+
+/* ---- Something is free or in the price: it stands in the words that were said ---- */
+
+/** The words that say it by themselves, in the three languages of a page. Outside of quotation marks none of them stands on a line of ours. */
+function saysInPrice(array $draft): array
+{
+    $words = ['included', 'in the price', 'free', 'on the house', 'ضمن السعر', 'مشمول', 'مجان', 'شامل', 'مفت'];
+    $bare = static fn (string $text): string => (string) preg_replace('/“[^”]*”|«[^»]*»/u', '', $text);
+    $all = array_merge(...array_map(static fn (array $line): array => [...array_values($line['label']), ...array_values($line['text'])], $draft['lines']) ?: [[]]);
+
+    return array_values(array_filter($all, static fn (string $text): bool => array_any($words, static fn (string $word): bool => mb_stripos($bare($text), $word) !== false)));
+}
+
+it('writes a gift in the words that were said, with what was said about it later beside it, and asks nothing', function (array $said, string $lang, string $quote, string $text) {
+    $draft = doubtDraft([...DOUBT_DEAL, ...$said], [...DOUBT_READ, [7, $quote, 'scope', null, null, ['en' => 'delivery', 'ar' => 'التوصيل', 'ur' => 'ڈلیوری'][$lang]]], written: [$quote => ['label' => 'Delivery', 'text' => DraftWords::said()['in_price'][$lang]]], about: ['lang' => $lang]);
+    $line = array_find($draft['lines'], static fn (array $line): bool => str_starts_with($line['proof'][0][1], $quote));
+
+    expect($line['text'] ?? null)->toBe([$lang => $text])->and($line['asks'])->toBe([])->and($line['group'])->toBe('price_dates')->and(saysInPrice($draft))->toBe([]);
+})->with([
+    'plain' => [[['me', 'The delivery is free.'], ['them', 'Okay, agreed.']], 'en', 'The delivery is free', '“The delivery is free.”'],
+    'nobody said yes' => [[['me', 'The delivery is free.'], ['them', 'And how do we pay?']], 'en', 'The delivery is free', '“The delivery is free.”'],
+    'a but' => [[['me', 'The delivery is free.'], ['me', 'But my boss says no.'], ['them', 'Okay.']], 'en', 'The delivery is free', '“The delivery is free.” · “But my boss says no.”'],
+    'a but in the same line' => [[['me', 'The delivery is free. But I have to ask my boss.'], ['them', 'Okay.']], 'en', 'The delivery is free', '“The delivery is free.” · “But I have to ask my boss.”'],
+    'a question back that gets no yes' => [[['me', 'The delivery is free.'], ['them', 'Really?'], ['me', 'I have to ask.']], 'en', 'The delivery is free', '“The delivery is free.” · “Really?” · “I have to ask.”'],
+    'never more than two' => [[['me', 'The delivery is free.'], ['me', 'But not on Fridays.'], ['me', 'Sorry, one moment.'], ['me', 'But my boss says no.']], 'en', 'The delivery is free', '“The delivery is free.” · “But not on Fridays.” · “But my boss says no.”'],
+    'Arabic' => [[['me', 'التوصيل مجاني.'], ['me', 'بس لازم أسأل المدير.']], 'ar', 'التوصيل مجاني', '«التوصيل مجاني.» · «بس لازم أسأل المدير.»'],
+    'Urdu' => [[['me', 'ڈلیوری مفت ہے۔'], ['me', 'لیکن مجھے باس سے پوچھنا ہے۔']], 'ur', 'ڈلیوری مفت ہے', '“ڈلیوری مفت ہے۔” · “لیکن مجھے باس سے پوچھنا ہے۔”'],
+]);
+
+it('shows of what came later only what is about the gift', function (array $said, string $text) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The delivery is free.'], ...$said], [...DOUBT_READ, [7, 'The delivery is free', 'scope', null, null, 'delivery']]);
+
+    expect($draft['lines'][1]['text'] ?? null)->toBe(['en' => $text])->and($draft['lines'][1]['asks'])->toBe([])->and(saysInPrice($draft))->toBe([]);
+})->with([
+    'a no to another question' => [[['them', 'Okay.'], ['them', 'Can you come at five?'], ['me', 'No, sorry.']], '“The delivery is free.”'],
+    'a not about something else' => [[['them', 'Okay.'], ['me', 'We are not open on Friday.']], '“The delivery is free.”'],
+    'the fitting is not free' => [[['them', 'And the fitting?'], ['me', 'The fitting is not free.']], '“The delivery is free.”'],
+    'the same again' => [[['them', 'Is the delivery free?'], ['me', 'Yes, the delivery is free.']], '“The delivery is free.”'],
+    'free or not, and a yes' => [[['them', 'Is it free or not?'], ['me', 'Yes, it is free.']], '“The delivery is free.”'],
+    'a yes with a limit' => [[['them', 'Is the delivery free?'], ['me', 'Yes, for now.']], '“The delivery is free.” · “Is the delivery free?” · “Yes, for now.”'],
+    'a not about what was said' => [[['them', 'Okay.'], ['me', 'That was not right.']], '“The delivery is free.” · “That was not right.”'],
+    'four lines later' => [[['them', 'Okay.'], ['them', 'When do you come?'], ['me', 'Early in the morning.'], ['me', 'But my boss says no.']], '“The delivery is free.” · “But my boss says no.”'],
+    'much later, with its name' => [[['them', 'Okay.'], ['them', 'When do you come?'], ['me', 'Early in the morning.'], ['them', 'Good.'], ['them', 'And the invoice?'], ['me', 'By mail.'], ['me', 'But my boss says no to the delivery.']], '“The delivery is free.” · “But my boss says no to the delivery.”'],
+]);
+
+it('never says by itself that something is free or in the price, whatever was said later and whatever the writer writes', function (string $lang, string $thing, string $gift, string $later) {
+    foreach ([['en'], ['ar'], ['ur'], ['en', 'ar']] as $languages) {
+        $writes = array_map(static fn (string $one): array => ['label' => ['en' => 'Free delivery', 'ar' => 'توصيل مجاني', 'ur' => 'مفت ڈلیوری'][$one], 'text' => DraftWords::said()['in_price'][$one]], array_combine($languages, $languages));
+        $draft = doubtDraft([...DOUBT_DEAL, ['me', $gift], ['them', ['en' => 'Okay.', 'ar' => 'تمام.', 'ur' => 'ٹھیک ہے۔'][$lang]], ['me', $later]], [...DOUBT_READ, [7, $gift, 'scope', null, null, $thing]],
+            written: [$gift => $writes], about: ['languages' => $languages]);
+
+        expect(saysInPrice($draft))->toBe([]);
+    }
+})->with([
+    ['en', 'assembly', 'The assembly is free', 'Hold on, that was for last month.'], ['en', 'cover', 'We include the cover', 'Actually no, the cover costs extra.'],
+    ['en', 'cleaning', 'The cleaning is on the house', 'But not for the first room.'], ['en', 'parking', 'Parking is included', 'I have to look at the contract.'],
+    ['ar', 'الصيانة', 'الصيانة ضمن السعر', 'لازم أتأكد.'], ['ar', 'الفحص', 'الفحص مجاني', 'بس الفحص مو مجاني للسيارات الكبيرة.'],
+    ['ur', 'صفائی', 'صفائی قیمت میں شامل ہے', 'پوچھ کر بتاؤں گا۔'], ['ur', 'پیکنگ', 'پیکنگ مفت ہے', 'لیکن صرف پہلی بار۔'],
+]);
+
+it('has one place that says "in the price", and only the tap of our user writes it', function () {
+    $with = static function (string $words): array {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 4).'/app', FilesystemIterator::SKIP_DOTS)) as $file) {
+            $count = substr_count((string) file_get_contents($file->getPathname()), $words);
+            $count === 0 || $files[$file->getBasename('.php')] = $count;
+        }
+        ksort($files);
+
+        return $files;
+    };
+
+    // The press "It is in the price" (Press) and the page that knows it again and shows it (CheckPage). Nobody else.
+    expect($with("()['in_price']"))->toBe(['GiftWords' => 1])->and($with('GiftWords::inPrice('))->toBe(['CheckPage' => 1])->and($with('->inPrice('))->toBe(['CheckPage' => 1, 'Press' => 1]);
+});
+
+it('writes a gift in its own words on a page of two languages, and does not ask whether both say the same', function () {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The website hosting is free.'], ['them', 'Okay.']], [...DOUBT_READ, [7, 'The website hosting is free', 'scope']],
+        written: ['hosting' => ['en' => ['label' => 'Website', 'text' => 'in the price'], 'ar' => ['label' => 'الموقع', 'text' => 'ضمن السعر']]], about: ['languages' => ['ar', 'en'], 'verdict' => ['both' => []]]);
+    $gift = array_find($draft['lines'], static fn (array $line): bool => $line['value'] === []);
+
+    expect($gift['text'])->toBe(['en' => '“The website hosting is free.”'])->and($gift['label'])->toBe(['ar' => 'الموقع', 'en' => 'Website'])->and($gift['asks'])->toBe([])->and(saysInPrice($draft))->toBe([]);
+});
+
+it('gives a gift no name that says it again', function () {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The delivery is free.'], ['them', 'Okay.']], [...DOUBT_READ, [7, 'The delivery is free', 'scope']], written: ['delivery' => ['label' => 'Free delivery', 'text' => 'in the price']], about: ['topic' => false]);
+
+    expect(doubtSeen($draft)[1])->toBe([null, '“The delivery is free.”', [], []])->and(saysInPrice($draft))->toBe([]);
+});
+
+it('leaves out of the words of a gift what no page has in its words, and asks when it belongs to the gift', function (string $said, string $text, array $asks) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay.']], [...DOUBT_READ, [7, $said, 'scope', null, null, 'delivery']]);
+
+    expect($draft['lines'][1]['text'] ?? null)->toBe(['en' => $text])->and($draft['lines'][1]['asks'])->toBe(array_column($asks, 'value'))->and(goesOut($draft))->toBe($asks === [] ? ['Website', 'Delivery'] : ['Website']);
+})->with([
+    'another price in front of it' => ['The logo is 700 riyals, and the delivery is free', '“The logo is …, and the delivery is free.”', []],
+    'the amount it holds from' => ['The delivery is free for orders of 500 riyals', '“The delivery is free for orders of …”', [Problem::MoreSaid]],
+]);
+
+it('does not let a price say by itself that something else goes with it', function () {
+    $draft = doubtDraft([['me', 'The website is 5,000 riyals and hosting is included.'], ['them', 'Okay, agreed.'], ['me', 'But not the photos.']], [[1, 'The website is 5,000 riyals and hosting is included', 'price', 2, 'agreed']],
+        written: ['website' => ['label' => 'Website', 'text' => 'Hosting included']]);
+
+    expect(saysInPrice($draft))->toBe([])->and($draft['lines'][0]['value'])->toBe(DOUBT_SITE)->and($draft['lines'][0]['text']['en'])->toStartWith('“')->toContain('hosting is included.”');
+});
+
+it('keeps a gift that was taken back away, and one that the second reader calls wrong or that nobody answered', function (array $said, array $about, array $is) {
+    $draft = doubtDraft([...DOUBT_DEAL, ...$said], [...DOUBT_READ, [7, 'The delivery is free', 'scope']], is: $is, about: $about);
+
+    expect(array_filter($draft['lines'], static fn (array $line): bool => $line['value'] === []))->toBe([]);
+})->with([
+    'taken back' => [[['me', 'The delivery is free.'], ['me', 'Sorry, the delivery is not free.']], [], []],
+    'called wrong' => [[['me', 'The delivery is free.'], ['them', 'Okay.']], [], ['delivery' => 'wrong']],
+    'only one side said it, says the second reader too' => [[['me', 'The delivery is free.'], ['them', 'And how do we pay?']], ['verdict' => ['nobody' => ['p1', 'p2', 'p3']]], []],
 ]);

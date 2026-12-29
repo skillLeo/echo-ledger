@@ -92,6 +92,8 @@ data class CallPage(
         val held: String = "",
         /** Its tick, where one is missing. */
         val tick: Press? = null,
+        /** Something free stands there as it was said: the press that says it is in the price, or the one that brings the words back. */
+        val gift: Press? = null,
         val edit: Edit? = null
     )
 

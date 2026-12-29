@@ -24,6 +24,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
 require_once __DIR__.'/Support/check_world.php';
@@ -144,6 +145,64 @@ it('asks one question at a time and takes a tap for each kind', function (array 
     'only one side' => [checkLine('l1', ['asks' => ['ask only one side said it']]), 'Only one of you said this', ['yes', []], ['money' => 500000, 'unit' => 'SAR'], null],
     'a part of which price' => [checkLine('l1', ['label' => ['en' => 'First part'], 'value' => ['percent' => 50], 'asks' => ['ask a part of which price'], 'options' => [['percent' => 50, 'of' => 'l0']]]), 'A part of which price?', ['pick', ['n' => '0']], ['percent' => 50, 'of' => 'l0', 'money' => 150000, 'unit' => 'SAR'], null],
 ]);
+
+it('leaves a gift in the words that were said until its owner taps that it is in the price', function (string $lang, string $name, string $said, string $inPrice, string $button, string $back) {
+    $w = checkWorld([checkLine('l0', ['label' => [$lang => 'App']]), checkLine('l1', ['label' => [$lang => $name], 'text' => [$lang => $said], 'value' => [], 'gift' => true])], row: ['languages' => $lang]);
+    $look = fn (): TestResponse => checkOpen($w, '?lang='.$lang);
+    $made = function () use ($w): array {
+        checkNext($w)->assertStatus(303);
+
+        return array_column(checkMade($w)['points'], null, 'id')['l1']['text'];
+    };
+    $seen = fn (): string => Str::match('/value="(?:in_price|as_said)">.*?name="is" value="([0-9a-f]+)"/s', (string) $look()->getContent());
+
+    // Looking at it and sending it says nothing about the price.
+    $look()->assertOk()->assertSee($said, false)->assertSee($button)->assertDontSee($inPrice.'</span>', false);
+    expect((string) $look()->getContent())->not->toMatch('/<section[^>]* data-question/');
+    expect($made())->toBe([$lang => $said]);
+
+    checkPress($w, 'in_price', 'l1', ['is' => $seen()])->assertStatus(303);
+    $look()->assertSee($inPrice.'</span>', false)->assertDontSee($said, false)->assertSee($back)->assertDontSee($button);
+    expect($made())->toBe([$lang => $inPrice]);
+
+    checkPress($w, 'as_said', 'l1', ['is' => $seen()])->assertStatus(303);
+    $look()->assertSee($said, false)->assertSee($button);
+    expect($made())->toBe([$lang => $said]);
+})->with([
+    'English' => ['en', 'Delivery', '“The delivery is free.” · “But my boss says no.”', 'in the price', 'It is in the price', 'Back to what was said'],
+    'Arabic' => ['ar', 'التوصيل', '«التوصيل مجاني.» · «بس لازم أسأل المدير.»', 'ضمن السعر', 'هذا ضمن السعر', 'الرجوع إلى ما قيل'],
+    'Urdu' => ['ur', 'ڈلیوری', '“ڈلیوری مفت ہے۔” · “لیکن مجھے باس سے پوچھنا ہے۔”', 'قیمت میں شامل', 'یہ قیمت میں شامل ہے', 'کہے گئے الفاظ پر واپس'],
+]);
+
+it('takes no tap for "in the price" that its owner could not have seen', function (array $line, array $with) {
+    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['value' => [], 'text' => ['en' => '“The delivery is free.”'], ...$line])]);
+    $page = (string) checkOpen($w)->assertOk()->getContent();
+    checkPress($w, 'in_price', 'l1', $with);
+    checkPress($w, 'as_said', 'l1', $with);
+
+    expect(checkDid($w)['lines'] ?? [])->toBe([])->and(str_contains($page, 'It is in the price'))->toBe($line === ['gift' => true]);
+})->with([
+    'an old page' => [['gift' => true], ['is' => 'ffffffffffffffff']], 'a tap that does not say what it saw' => [['gift' => true], []],
+    'a line that is no gift' => [[], []], 'a price in its words' => [['gift' => false], []], 'a gift without a name' => [['gift' => true, 'label' => []], []],
+    'a gift with a question' => [['gift' => true, 'asks' => ['ask the words are not sure']], []],
+]);
+
+it('lets nobody write in another language what was said', function () {
+    $w = checkWorld([checkLine('l1', ['label' => ['en' => 'Delivery', 'ar' => 'التوصيل'], 'text' => ['en' => '“The delivery is free.”'], 'value' => [], 'gift' => true])], row: ['languages' => 'en,ar']);
+    app(OtherWords::class)->says['“The delivery is free.”'] = ['«التوصيل مجاني.»'];
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => 'Bringing it', 'ar' => 'الإحضار'], 'text' => ['en' => '“The delivery is free.”', 'ar' => '']])->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(app(OtherWords::class)->asked)->toBe(0)->and(checkDid($w)['lines']['l1']['label'])->toBe(['en' => 'Bringing it', 'ar' => 'الإحضار'])->and(checkDid($w)['lines']['l1'])->not->toHaveKey('text');
+});
+
+it('shows the words of a gift in their own direction on a page of another language, and lets its owner change the name beside long ones', function () {
+    $said = '“The delivery is free, '.str_repeat('and we bring it up the stairs ', 9).'too.” · “But my boss says no.”';
+    $w = checkWorld([checkLine('l1', ['label' => ['en' => 'Delivery', 'ar' => 'التوصيل'], 'text' => ['en' => $said], 'value' => [], 'gift' => true])], row: ['languages' => 'en,ar']);
+
+    checkOpen($w, '?see=ar')->assertOk()->assertSee("\u{2068}{$said}\u{2069}", false);
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => 'Bringing it', 'ar' => 'الإحضار'], 'text' => ['en' => $said]])->assertStatus(303)->assertSessionHasNoErrors();
+    checkOpen($w, '?see=en')->assertSee('Bringing it')->assertSee('It is in the price');
+});
 
 it('never offers "Yes" for a question that Yes does not answer', function (string $ask) {
     // Questions that a newer reader of calls may bring along: from when, what goes with it, which of two calls.

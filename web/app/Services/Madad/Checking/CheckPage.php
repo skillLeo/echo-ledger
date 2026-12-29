@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Draft\ClaudePageWriter;
+use App\Services\Madad\Agreed\Draft\GiftWords;
 use App\Services\Madad\Agreed\Draft\HeOrShe;
 use App\Services\Madad\Agreed\Draft\OwnerWords;
 use App\Services\Madad\Agreed\Draft\PageLines;
@@ -50,7 +51,7 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
  * @phpstan-import-type Month from PagesAMonth
  *
- * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>}
+ * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>, gift: 'said'|'in_price'|null, quoted: bool}
  * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
  */
 final class CheckPage
@@ -186,11 +187,12 @@ final class CheckPage
             $lines[] = [...array_intersect_key($line, array_flip(['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'options', 'start_ms', 'end_ms'])),
                 ...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : []),
                 'asked' => $asked, 'open' => array_values(array_diff($asked, $did['done'] ?? [])), 'quote' => $line['proof'][0][1], 'mark' => $mark,
-                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? []];
+                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? [],
+                'gift' => $this->gift($line, $did), 'quoted' => isset($line['gift']) && ! isset($did['text'])];
         }
         foreach ($this->work['added'] ?? [] as $line) {
             $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
-                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => []];
+                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => [], 'gift' => null, 'quoted' => false];
         }
         // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
         foreach ($lines as &$line) {
@@ -213,6 +215,39 @@ final class CheckPage
         } while (! $isDone);
 
         return $this->lines = $lines;
+    }
+
+    /**
+     * Whether a line about something free stands in the words of the call (said), or its owner tapped that it is in the price (in_price).
+     * Null: it is no such line, or its owner wrote other words.
+     *
+     * @param  Draft  $line
+     * @param  array<string, mixed>  $did
+     * @return 'said'|'in_price'|null
+     */
+    private function gift(array $line, array $did): ?string
+    {
+        return match (true) {
+            ($line['gift'] ?? false) !== true => null,
+            ! isset($did['text']) => 'said',
+            default => $did['text'] == $this->inPrice() ? 'in_price' : null,
+        };
+    }
+
+    /** @return array<string, string> "in the price" in the languages of this page: only a tap of its owner writes it */
+    public function inPrice(): array
+    {
+        return array_intersect_key(GiftWords::inPrice(), array_flip($this->languages()));
+    }
+
+    /**
+     * Whether the owner can tap that this is in the price. Without a name nobody could read what is.
+     *
+     * @param  Checked  $line
+     */
+    public static function canBeInPrice(array $line): bool
+    {
+        return $line['gift'] === 'said' && $line['label'] !== [] && self::isReady($line);
     }
 
     /** @param  Checked  $line */
@@ -623,7 +658,8 @@ final class CheckPage
         if (TwoLanguages::inLine($line['label'], $line['text'], $this->names()) !== []) {
             return new CannotCheck('languages', $field);
         }
-        foreach (['label', 'text'] as $part) {
+        // What somebody said stands there as they said it: it speaks to the one who heard it.
+        foreach ($line['quoted'] ? ['label'] : ['label', 'text'] as $part) {
             $isOwn = $line['mine'] || isset($this->work['lines'][$line['id']][$part]);
             $written = array_intersect_key($line[$part], $isOwn ? [$line['written'][$part] ?? '' => 0] : $line[$part]);
             $right = [SpeakTo::of($this->file, $this->spokenTo()), ...self::spoken(array_diff_key($line[$part], $written))];
@@ -647,7 +683,7 @@ final class CheckPage
     /** Whether the owner is to be asked, once for this person, if a page speaks to them as to a woman or as to a man. [press] `speak` answers it. */
     public function asksHowToSpeak(): bool
     {
-        return ! SpeakTo::isAnswered($this->file, $this->spokenTo()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
+        return ! SpeakTo::isAnswered($this->file, $this->spokenTo()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...($line['quoted'] ? [] : self::spoken($line['text']))] !== []);
     }
 
     /** @return list<array<string, string>> the two people of the page, by language */
@@ -733,10 +769,13 @@ final class CheckPage
             return [$typed, []]; // Nothing was changed, or it was refused above.
         }
         // One question at a time for a page: what may be spent is counted from what is booked, and a second tap would pay for the same words.
+        // Nobody writes in another language what somebody said: such words stand there as they are, unless their owner changes them.
+        $isSaid = $line !== null && $line['quoted'] && array_filter((array) ($typed['text'] ?? []), is_string(...)) == $line['text'];
+        $fields = $isSaid ? array_diff_key($words, ['text' => 0]) : $words;
         $turn = Cache::lock('madad-page-words:'.$this->draft['id'], self::WRITING_SECONDS);
         $may = app(PageDrafts::class)->mayMake($this->file, $this->owner) && $turn->get();
         try {
-            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->spokenTo()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
+            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $fields), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->spokenTo()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
         } finally {
             $may ? $turn->release() : null;
         }

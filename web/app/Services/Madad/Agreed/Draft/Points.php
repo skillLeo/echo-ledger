@@ -283,11 +283,14 @@ final class Points
             $asks[] = Problem::Doubt;
         }
         $code = DraftWords::said();
+        $names = $this->about['topics'][$fact['topic_id'] ?? ''] ?? [];
+        $isGift = $scope === 'included' || ($group !== 'not_included' && array_any(ScopeGate::given($line), static fn (array $words): bool => $quote->sentence()->touches(...$words)));
 
-        return new Point($id, $group, $fact['kind'], $isSpeaker ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
+        return new Point($id, $group, $fact['kind'], $isSpeaker ? $line->side : null, $names, $fact['topic_id'], $value['value'], $proof,
             [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
             note: self::joined([$code['per'][$value['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $asks, options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
-            accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true));
+            accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true),
+            gift: $isGift ? GiftWords::sentences($quote) : [], later: $isGift ? GiftWords::later($quote, array_values($this->lines), array_values($names)) : []);
     }
 
     /**

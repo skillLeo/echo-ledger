@@ -146,6 +146,28 @@ class AfterPlaceTest : ScreenTest() {
         pumpUntil("it can go out") { there(button("Open WhatsApp")) }
     }
 
+    @Test
+    fun `something free stands there as it was said until our user presses that it is in the price`() {
+        after.call = AfterSample.call("gift")
+        val row = checkNotNull(after.call.check).groups.flatMap { it.rows }.first { "But I have to ask my boss" in it.says }
+        after.afterChange = { AfterSample.call("gift-in-price") }
+        check()
+        assertTrue("both sentences stand there", sees("The fitting is free too.") && sees("But I have to ask my boss."))
+        assertFalse("nobody but our user says it", there(says("in the price", whole = true)))
+        assertTrue("it can go out as it is", there(button("Open WhatsApp")))
+
+        val buttons = compose.onAllNodes(button("It is in the price"))
+        assertEquals(3, buttons.fetchSemanticsNodes().size)
+        buttons[1].performClick()
+        pumpUntil("the press") { after.pressed.isNotEmpty() }
+        assertEquals("in_price", after.last("change").text("do"))
+        assertEquals(row.id, after.last("change").text("id"))
+        assertEquals("the press is for what stood there", row.gift?.with?.text("is"), after.last("change").text("is"))
+        pumpUntil("the way back") { there(button("Back to what was said")) }
+        assertTrue("and it stands there in our user's words", there(says("in the price", whole = true)))
+        assertFalse(sees("But I have to ask my boss."))
+    }
+
     /** The page after the tick of [id]; with the last one it can go out. */
     private fun ready(page: CallPage, id: String): CallPage {
         val sheet = checkNotNull(page.check)

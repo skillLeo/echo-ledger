@@ -151,6 +151,7 @@ private fun OneLine(
 
             row.held.isNotBlank() -> Marked(EchoIcons.Warning, row.held, c.warning)
         }
+        row.gift?.let { EchoButton(it.text, { desk.change(it) }, kind = EchoButtonKind.Quiet, enabled = free) }
     }
 }
 

@@ -53,6 +53,7 @@ final class Press
             'person' => [...$work, 'them' => self::name($typed['name'] ?? null)],
             'out' => self::out($check, $work, $check->line($id)),
             'back' => self::on($work, $check->line($id), ['out' => false]),
+            'in_price', 'as_said' => self::priced($check, $work, $do === 'in_price', $check->line($id), $typed),
             'edit' => self::edited($check, $work, $check->line($id), $typed, $both),
             'add' => self::added($check, $work, $id, $typed, $both),
             'ask' => self::asked($check, $work, $id),
@@ -140,6 +141,24 @@ final class Press
         $asks = array_keys($parts);
 
         return self::on($work, $line, [...$change, 'done' => [...array_diff($line['asked'], $line['open']), ...$asks], 'together' => $asks]);
+    }
+
+    /**
+     * "It is in the price": what only a person can say of words like "the delivery is free". Another tap brings the words back.
+     *
+     * @param  Work  $work
+     * @param  Checked  $line
+     * @param  array<string, mixed>  $typed
+     * @return Work
+     */
+    private static function priced(CheckPage $check, array $work, bool $isIn, array $line, array $typed): array
+    {
+        if (! ($isIn ? CheckPage::canBeInPrice($line) : $line['gift'] === 'in_price')) {
+            throw new CannotCheck('changed');
+        }
+        self::sawIt($check, $line, $typed['is'] ?? '');
+
+        return self::on($work, $line, ['text' => $isIn ? $check->inPrice() : false]);
     }
 
     /**
@@ -348,7 +367,7 @@ final class Press
             } catch (Refused) {
                 throw new CannotCheck('no_words', $field);
             }
-            if (mb_strlen($text) > self::LETTERS) {
+            if (mb_strlen($text) > self::LETTERS && $text !== ($was[$language] ?? null)) {
                 throw new CannotCheck('long', $field);
             }
             if (PageWords::forbidden($text) !== []) {

@@ -197,6 +197,21 @@ describe('one question for one set of facts', function (): void {
     });
 });
 
+describe('a gift', function (): void {
+    it('is in the price only when the person wrote that themselves', function (array $by, string $line): void {
+        $story = sentenceStory();
+        $delivery = packTopic($story['file'], 'delivery', 'scope', ['en' => 'Delivery']);
+        $gift = packSaid($story['calls']['third'], $delivery, 900_000, 'The delivery is free.', ['kind' => 'scope', 'status' => 'agreed', 'closed_by' => 'user', 'verdict' => 'right', 'confirmed_at' => now(),
+            'value' => ['kind' => 'scope', 'value' => 'included'], 'answer' => ['segment_index' => 1, 'said_by' => 'me', 'quote' => 'Yes, agreed.', 'start_ms' => 904_000, 'end_ms' => 905_500], ...$by]);
+        $points = array_column(SentencePoint::ofPage($known = Known::of($story['file']->fresh()), BeforeCall::page($story['file'], $known)), 'line', 'what');
+
+        expect($gift->isChecked())->toBeTrue()->and($points['agreed'])->toBe($line);
+    })->with([
+        'heard, and "Right" was tapped' => [[], 'Both sides agreed on this.'],
+        'typed' => [['source_type' => 'user', 'made_by' => 'user'], 'Both sides agreed on this: it is included in the price.'],
+    ]);
+});
+
 describe('no question, and no promise of any', function (): void {
     it('while something says no', function (Closure $off): void {
         $story = sentenceStory();

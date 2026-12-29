@@ -365,6 +365,9 @@ final class PageLook
     /** @param  array<string, string>  $words */
     private function in(array $words): string
     {
-        return $words[$this->lang] ?? $words['en'] ?? array_values($words)[0];
+        $is = $words[$this->lang] ?? $words['en'] ?? array_values($words)[0];
+
+        // What somebody said stands there in the language of the call only, and keeps its own direction.
+        return isset($words[$this->lang]) || preg_match('/^[“«]/u', $is) !== 1 ? $is : "\u{2068}{$is}\u{2069}";
     }
 }

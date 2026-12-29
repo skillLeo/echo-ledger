@@ -11,6 +11,7 @@ use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
@@ -32,7 +33,8 @@ use App\Services\Madad\KeyFacts\Text;
  * @phpstan-import-type Verdict from SecondReader
  *
  * @phpstan-type Row array{ref: string, words: string, side: string|null, start_ms: int, why: string, fact: string|null}
- * @phpstan-type Draft array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, asks: list<string>, options: list<Value>, proof: non-empty-list<array{0: string, 1: string}>, start_ms: int, end_ms: int, fact: string|null, suggests?: array<string, string|true>}
+ * @phpstan-type Draft array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, asks: list<string>, options: list<Value>, proof: non-empty-list<array{0: string, 1: string}>, start_ms: int, end_ms: int, fact: string|null, suggests?: array<string, string|true>, gift?: bool}
+ * (gift: its text is what was said, in quotation marks; true: its owner can say by a tap that it is in the price)
  */
 final class PageLines
 {
@@ -46,6 +48,9 @@ final class PageLines
 
     /** Questions that ask "is it agreed?" already: nobody is asked the same thing twice about one line. */
     private const ASKS_THE_SAME = [Problem::Agreed, Problem::Fits, Problem::Differs, Problem::OneSide, Problem::Maybe];
+
+    /** What the owner is asked about a gift. That it is agreed, or in the price, is never asked: the words stand there as they were said. */
+    private const ASKS_OF_A_GIFT = [Problem::Red, Problem::Doubt, Problem::TwoAnswers, Problem::TwoDays, Problem::Time, Problem::MoreSaid];
 
     /** A weekday in the words of these is a day to tap, or stands for one: only a rule holds longer. */
     private const NO_RULES = ['price', 'payment', 'date', 'promise', 'place'];
@@ -117,10 +122,15 @@ final class PageLines
     public static function shown(array $lines): array
     {
         $labels = array_column($lines, 'label', 'id');
+        $words = static function (array $line): array {
+            $languages = array_keys($line['label'] + $line['text']);
+
+            return array_combine($languages, array_map(static fn (string $language): string => trim(($line['label'][$language] ?? '').': '.($line['text'][$language] ?? ''), ': '), $languages));
+        };
 
         return array_map(static fn (array $line): array => [
             'id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'],
-            'words' => array_combine(array_keys($line['label']), array_map(static fn (string $label, string $text): string => trim("{$label}: {$text}", ': '), array_values($line['label']), array_values($line['text']))),
+            'words' => $words($line),
             'value' => self::said($line, $labels), 'quotes' => array_column($line['proof'], 1),
             // Not that code doubts the words: whoever looks at them a second time looks with their own eyes.
             'open' => array_values(array_map(static fn (string $ask): string => Problem::from($ask)->words()['en'], array_filter($line['asks'], static fn (string $ask): bool => ! in_array($ask, [Problem::Fits->value, Problem::Differs->value], true)))),
@@ -159,7 +169,10 @@ final class PageLines
         $isAsked = static fn (array $line): bool => array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']) !== [];
         $asked = array_map(static fn (array $line): array => ($isSame($line) && ! $isDenied($line)) || $isAsked($line) ? $line : [...$line, 'asks' => [...$line['asks'], Problem::Agreed->value]], array_values($stays));
         // Each of the two reads one language only. What code cannot compare ("two doors and one window") a reader has to call the same.
-        $asked = array_map(static fn (array $line): array => count($line['label']) < 2 || ($verdict['both'][$line['id']] ?? false) === true ? $line : [...$line, 'asks' => [...$line['asks'], Problem::BothLanguages->value]], $asked);
+        $isInOne = static fn (array $line): bool => ($line['label'] === [] ? count($languages) : count($line['label'])) < 2;
+        $asked = array_map(static fn (array $line): array => $isInOne($line) || ($verdict['both'][$line['id']] ?? false) === true ? $line : [...$line, 'asks' => [...$line['asks'], Problem::BothLanguages->value]], $asked);
+        // A gift stands in the words that were said, and nobody has to say yes to what somebody said.
+        $asked = array_map(static fn (array $line): array => ($line['gift'] ?? false) ? [...$line, 'asks' => array_values(array_intersect($line['asks'], array_column(self::ASKS_OF_A_GIFT, 'value')))] : $line, $asked);
         $byRef = [];
         foreach ($lines as $line) {
             $byRef[$line->ref] = $line;
@@ -238,7 +251,7 @@ final class PageLines
      */
     private static function leavesOut(array $line, array $call): bool
     {
-        if (array_intersect([Problem::MoreSaid->value, ...array_column(self::ASKS_THE_SAME, 'value')], $line['asks']) !== []) {
+        if (($line['gift'] ?? false) || array_intersect([Problem::MoreSaid->value, ...array_column(self::ASKS_THE_SAME, 'value')], $line['asks']) !== []) {
             return false;
         }
         [$ref, $quote] = $line['proof'][0];
@@ -282,19 +295,18 @@ final class PageLines
         if (! $point instanceof Point) {
             return null;
         }
-        // What is in the price is said by code, as "not included" is: no word of a model stands against it.
-        $words['text'] = $point->says === 'included' ? DraftWords::said()['in_price'][$language] ?? '' : $words['text'];
         $line = self::made($point->with(asks: [Problem::Agreed]), [$language => $words], $call, [$language], $lines);
         if (! is_array($line) || in_array(Problem::Differs->value, $line['asks'], true)) {
             return null;
         }
+        $isGift = ($line['gift'] ?? false) === true;
         $isOnlyAName = $line['group'] !== 'not_included' && array_filter($line['text']) === [];
         // "Photos" alone says neither what somebody does nor which rule holds, and nobody sees that "Hosting" is in the price.
         if ($isOnlyAName && ($line['group'] !== 'price_dates' || $point->says !== null)) {
             return null;
         }
         // One question about what is missing is enough: which day it is, or what goes with it.
-        if ($isOnlyAName && [$line['value'], $line['options']] === [[], []] && array_intersect(array_column([Problem::MoreSaid, Problem::TwoDays, Problem::Time], 'value'), $line['asks']) === []) {
+        if (($isOnlyAName || $isGift) && [$line['value'], $line['options']] === [[], []] && array_intersect(array_column([Problem::MoreSaid, Problem::TwoDays, Problem::Time], 'value'), $line['asks']) === []) {
             $line['asks'] = [Problem::MoreSaid->value, ...$line['asks']];
         }
         $same = array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']);
@@ -417,6 +429,10 @@ final class PageLines
         if (isset($point->value['of']) && ! isset($lines[$point->value['of']])) {
             return Problem::Unsure;
         }
+        $gift = self::inItsWords($point, $words, $call, $languages, $lines);
+        if ($gift !== null) {
+            return $gift;
+        }
         $looks = array_combine($languages, array_map(static fn (string $language): array => self::looked($point, $words[$language] ?? null, $language, $call), $languages));
         $why = array_find(array_merge(...array_values($looks)), static fn (Problem $problem): bool => $problem->stops());
         if ($why === null && count($languages) === 2 && self::differ(self::says($words[$languages[0]]), $languages[0], self::says($words[$languages[1]]), $languages[1], $call)) {
@@ -454,6 +470,84 @@ final class PageLines
         $asks = array_filter(array_merge(...array_map(static fn (string $language): array => $looks[$language], $kept)), static fn (Problem $problem): bool => ! $problem->stops());
 
         return self::line($point->with(asks: [...array_values($asks), $best === 1 ? Problem::Differs : Problem::Fits]), $words, $kept);
+    }
+
+    /**
+     * The line of something that is free or in the price. No rule can tell from every "but" behind it whether it still holds, so it stands
+     * in the words that were said, with what was said about it later, and the owner says by a tap whether it is in the price. Whatever a
+     * model wrote about it stands nowhere. A price and a promise whose written words say so are treated the same way.
+     *
+     * @param  array<string, array{label: string, text: string}>  $words  by language
+     * @param  Call  $call
+     * @param  non-empty-list<string>  $languages
+     * @param  array<string, Draft>  $lines
+     * @return Draft|Problem|null null: it is about nothing like that
+     */
+    private static function inItsWords(Point $point, array $words, array $call, array $languages, array $lines): array|Problem|null
+    {
+        $isGift = $point->says === 'included';
+        $written = array_intersect_key($words, array_flip($languages));
+        if ($point->group === 'not_included' || (! $isGift && ! array_any($written, static fn (array $one, string $language): bool => GiftWords::areInName($one['label'], $language) || GiftWords::areIn($one['text'], $language)))) {
+            return null;
+        }
+        $lang = Book::language(Said::language($point->beside[0], $point->beside[1]));
+        $as = array_find([$lang, explode('-', $lang)[0]], static fn (string $one): bool => in_array($one, $languages, true)) ?? $languages[0];
+        $names = self::namesOfGift($point, $written, $call, $languages);
+        $empty = array_fill_keys($languages, ['label' => '', 'text' => '']);
+        $draft = static fn (Point $point, string $text): array => [...self::line($point, $empty, $languages), 'label' => $names, 'text' => $text === '' ? [] : [$as => $text], 'gift' => $isGift];
+        $fits = static fn (string $text): bool => self::isOnPage($draft($point->value === [] && $point->options !== [] ? $point->with($point->options[0]) : $point, $text), $lines);
+        $why = null;
+        foreach ($point->gift ?: [[$point->beside[0], false]] as [$said, $isCut]) {
+            $stops = array_filter(PointGate::problems($point->asked($said, $lang), $call), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt());
+            $why ??= array_first($stops);
+            if ($stops !== [] || ! $fits(GiftWords::quoted([$said]))) {
+                continue;
+            }
+            $all = [$said];
+            foreach ($point->later as [$ref, $ways]) {
+                $way = isset($call['ordered'][$ref]) ? null : array_find($ways, static fn (string $way): bool => $fits(GiftWords::quoted([...$all, $way])));
+                $all = $way === null ? $all : [...$all, $way];
+            }
+            $line = $draft($point, GiftWords::quoted($all));
+            // Which day it is, or for how long, is asked only when it cannot stand in the words.
+            if ($isGift && ! $isCut) {
+                [$line['asks'], $line['options']] = [array_values(array_diff($line['asks'], [Problem::TwoDays->value, Problem::Time->value])), []];
+            }
+            $isAsked = array_intersect(array_column([Problem::MoreSaid, Problem::TwoDays, Problem::Time], 'value'), $line['asks']) !== [];
+
+            return $isCut && ! $isAsked ? [...$line, 'asks' => [...$line['asks'], Problem::MoreSaid->value]] : $line;
+        }
+        if (! $isGift && $names !== [] && ($point->value !== [] || $point->options !== []) && $fits('')) {
+            return $draft($point->with(asks: array_values(array_unique([...$point->asks, Problem::MoreSaid], SORT_REGULAR))), '');
+        }
+
+        return $why ?? Problem::NotWritten;
+    }
+
+    /**
+     * What a gift is called: its name from the memory, else what the writer called it when nobody made anything up in it. A name that says
+     * itself that the thing is free is none.
+     *
+     * @param  array<string, array{label: string, text: string}>  $written  by language
+     * @param  Call  $call
+     * @param  non-empty-list<string>  $languages
+     * @return array<string, string> in all languages of the page, or in none
+     */
+    private static function namesOfGift(Point $point, array $written, array $call, array $languages): array
+    {
+        $isGood = static fn (string $name, string $language): bool => trim($name) !== '' && ! GiftWords::areInName($name, $language)
+            && ! array_any(self::looked($point, ['label' => $name, 'text' => ''], $language, $call), static fn (Problem $problem): bool => $problem->stops() && ! in_array($problem, [Problem::LostNot, Problem::LostIf], true));
+        foreach ([$point->topic, array_map(static fn (array $one): string => $one['label'], $written)] as $names) {
+            if (! array_all($languages, static fn (string $language): bool => $isGood($names[$language] ?? '', $language))) {
+                continue;
+            }
+            $names = array_map(static fn (string $language): string => Said::squeezed(mb_strtoupper(mb_substr($names[$language], 0, 1, 'UTF-8'), 'UTF-8').mb_substr($names[$language], 1, null, 'UTF-8')), array_combine($languages, $languages));
+            if (count($names) < 2 || ! self::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1], $call)) {
+                return $names;
+            }
+        }
+
+        return [];
     }
 
     /**
@@ -501,11 +595,19 @@ final class PageLines
      */
     private static function fitsAPage(Point $point, array $words, array $languages, array $lines): bool
     {
+        // A value that the owner still has to tap is checked as if it stood there: "on Thursday" in the words would not go with it.
+        return self::isOnPage(self::line($point->value === [] && $point->options !== [] ? $point->with($point->options[0]) : $point, $words, $languages), $lines);
+    }
+
+    /**
+     * @param  Draft  $line
+     * @param  array<string, Draft>  $lines
+     */
+    private static function isOnPage(array $line, array $lines): bool
+    {
         try {
-            $price = isset($point->value['of'], $lines[$point->value['of']]) ? [self::publicLine($lines[$point->value['of']])] : [];
-            // A value that the owner still has to tap is checked as if it stood there: "on Thursday" in the words would not go with it.
-            $filled = $point->value === [] && $point->options !== [] ? $point->with($point->options[0]) : $point;
-            Body::checked(['people' => self::PEOPLE, 'points' => [...$price, self::publicLine(self::line($filled, $words, $languages))]]);
+            $price = isset($line['value']['of'], $lines[$line['value']['of']]) ? [self::publicLine($lines[$line['value']['of']])] : [];
+            Body::checked(['people' => self::PEOPLE, 'points' => [...$price, self::publicLine($line)]]);
         } catch (Refused) {
             return false;
         }

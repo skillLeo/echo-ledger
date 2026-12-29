@@ -216,6 +216,20 @@ it('marks nothing and asks about each line when only one side was recorded', fun
     expect(phoneNow($w)->json('check.seen'))->toMatch('/^[0-9a-f]{64}$/')->and(phoneNow($w)->json('check.question'))->toBeNull();
 });
 
+it('gives the phone a gift in the words that were said, with one press that says it is in the price', function (): void {
+    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => '“The delivery is free.” · “But my boss says no.”'], 'value' => [], 'gift' => true])]);
+    $row = static fn (): array => array_column(array_merge(...array_column(phoneNow($w)->assertOk()->json('check.groups'), 'rows')), null, 'id')['l1'];
+    $tap = static fn (array $press) => phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/change", ['do' => $press['do'], 'id' => $press['id'], ...$press['with']])->assertOk();
+
+    expect($row())->toMatchArray(['about' => 'Delivery', 'says' => '“The delivery is free.” · “But my boss says no.”', 'ready' => true])->and($row()['gift']['text'])->toBe('It is in the price')
+        ->and(phoneNow($w)->json('check.question'))->toBeNull()->and(array_column(phoneNow($w)->json('heard'), 'value'))->toContain('“The delivery is free.” · “But my boss says no.”');
+    $tap($row()['gift']);
+    expect($row()['says'])->toBe('in the price')->and($row()['gift']['text'])->toBe('Back to what was said');
+    $tap($row()['gift']);
+    expect($row()['says'])->toStartWith('“The delivery is free.”')
+        ->and(array_column(array_merge(...array_column(phoneNow($w)->json('check.groups'), 'rows')), 'gift', 'id')['l0'])->toBeNull();
+});
+
 it('never says that a side is missing when nobody knows yet whose the two voices are', function (): void {
     $w = draftCall([['A', 'The website is five thousand riyals.'], ['B', 'Okay, agreed.']], ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
     phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/want")->assertOk();

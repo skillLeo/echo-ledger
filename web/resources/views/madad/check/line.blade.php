@@ -32,6 +32,11 @@
             <p class="held" lang="{{ $language }}" dir="{{ $dir }}">{{ $say('waits_price') }}</p>
         @elseif (! $isReady && $may)
             <p class="held" lang="{{ $language }}" dir="{{ $dir }}">{{ $say('has_question') }}</p>
+        @elseif ($may && $line['gift'] !== null && $line['label'] !== [])
+            {{-- Something free stands there as it was said. Only this tap says that it is in the price. --}}
+            <div class="gift" lang="{{ $language }}" dir="{{ $dir }}">
+                @include('madad.check.press', ['do' => $line['gift'] === 'said' ? 'in_price' : 'as_said', 'id' => $line['id'], 'fields' => ['is' => $check->seen($line)], 'text' => $say($line['gift'] === 'said' ? 'in_price' : 'as_said'), 'class' => 'link'])
+            </div>
         @endif
     @endif
 </div>
