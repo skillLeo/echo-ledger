@@ -506,6 +506,83 @@ it('makes the views again when a late answer marks a word, and only then', funct
     'the same price' => ['اچھا نئی ویب سائٹ پانچ ہزار ریال کی ہے۔', 1],
 ]);
 
+it('makes the views again that a person asked for by hand, also while they are being made, and asks for none that nobody had', function (?string $state, int $made) {
+    shortUsed(10, 20);
+    $w = shortCall();
+    shortFirst($w);
+    expect(Queue::pushed(MakeTranscriptViewsJob::class))->toHaveCount(0);
+    if ($state !== null) {
+        app(TranscriptViews::class)->request($w['transcript']->refresh());
+        $w['transcript']->refresh()->changeMeta(fn (array $meta): array => [...$meta, 'views' => [...$meta['views'], 'status' => $state]]);
+    }
+    $before = $w['transcript']->refresh()->meta['views']['run'] ?? null;
+    shortHears(fn (int $side): string => $side === 1 ? 'So the website is nine thousand riyals.' : 'So I must think about it.');
+    shortRun();
+
+    $after = $w['transcript']->refresh()->meta['views'] ?? null;
+    expect($w['transcript']->segments[0]['uncertain'])->toBeTrue()->and(Queue::pushed(MakeTranscriptViewsJob::class))->toHaveCount($made)
+        ->and($after['status'] ?? null)->toBe($state === null ? null : 'making')->and($state === null || $after['run'] !== $before)->toBeTrue();
+})->with(['ready' => ['ready', 2], 'being made' => ['making', 2], 'none' => [null, 0]]);
+
+it('makes the views again that were made before the first try marked a word', function () {
+    $w = shortCall();
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [1 => 'So I must sleep on it.']);
+    app(TranscriptViews::class)->request($w['transcript']->refresh());
+    $before = $w['transcript']->refresh()->meta['views']['run'];
+    shortHears(fn (int $side): string => $side === 1 ? 'So the website is nine thousand riyals.' : 'So I must sleep on it.');
+    shortFirst($w);
+
+    expect($w['transcript']->segments[0]['uncertain'])->toBeTrue()->and($w['transcript']->meta['views']['status'])->toBe('making')->and($w['transcript']->meta['views']['run'])->not->toBe($before);
+});
+
+it('keeps a price in doubt when only the second engine heard words of it at the border of two lines', function (string $before, string $line, string $heard, string $quote, string $at) {
+    // The first engine was not sure of "so" alone: every word of the price is clear.
+    $call = function () use ($before, $line): array {
+        $w = shortCall([['Me', $before], ['Me', $line]], isBegun: false);
+        $sure = fn (array $word): array => [...$word, 'confidence' => strtolower($word['text']) === 'so' ? 0.2 : 0.95];
+        $w['transcript']->update(['segments' => array_map(fn (array $one): array => [...$one, 'words' => array_map($sure, $one['words'])], $w['transcript']->segments)]);
+        app(ShortNoteCheck::class)->begin($w['transcript']);
+
+        return $w;
+    };
+    shortHears(fn (): string => $heard);
+    $w = $call();
+    shortFirst($w);
+    expect(shortGate($w, $quote, line: $at)[0])->toBe(0);
+
+    shortHears(fn (): string => $before.' '.$line);
+    $w = $call();
+    shortFirst($w);
+    expect(shortGate($w, $quote, line: $at))->toBe([1, []]);
+})->with([
+    'in front of it' => ['Okay, now the price.', 'Five thousand riyals is what the website costs, so think about it.', 'Okay, now the price. Twenty five thousand riyals is what the website costs, so think about it.', 'Five thousand riyals is what the website costs', 'L2'],
+    'in the place of the last word before it' => ['Okay, now the price.', 'Five thousand riyals is what the website costs, so think about it.', 'Okay, now the twenty five thousand riyals is what the website costs, so think about it.', 'Five thousand riyals is what the website costs', 'L2'],
+    'in the place of the first word behind it' => ['So the website price in riyals is five hundred', 'riyals, so think about it and tell me.', 'So the website price in riyals is five hundred thousand, so think about it and tell me.', 'the website price in riyals is five hundred', 'L1'],
+]);
+
+it('knows a price beside a border where nothing else was heard', function () {
+    shortHears(fn (): string => 'So the first part is ready um and the website is five thousand riyals.');
+    $w = shortCall([['Me', 'So the first part is ready.'], ['Me', 'And the website is five thousand riyals.']]);
+    shortFirst($w);
+    expect(shortGate($w, 'the website is five thousand riyals', line: 'L2'))->toBe([1, []]);
+});
+
+it('breaks no tie at all while Madad is shut when the third engine fails for one side', function (int $fails, array $asked) {
+    shortHears(fn (int $side, string $engine): string => match (true) {
+        $engine === 'soniox' && $side === $fails => throw new RuntimeException('down'),
+        $engine === 'soniox' => $side === 1 ? SHORT_PRICE : 'So I must think about it.',
+        default => $side === 1 ? 'So the website is nine thousand riyals.' : 'So I must talk about it.',
+    });
+    app(SettingsRepository::class)->set('budget.prices', ['groq' => ['voice_note' => 0.0001]]);
+    $w = shortCall(writer: 'elevenlabs', isBegun: false);
+    config(['madad.open' => false]);
+    $said = shortFirst($w);
+
+    expect($said['tie_breaker'])->toBeNull()->and($said['disputed'])->toBe(2)->and($said['kept'])->toBe(0)
+        ->and(array_values(array_filter(shortSent(), fn (array $one): bool => $one[0] === 'soniox')))->toBe($asked)
+        ->and($w['transcript']->segments[0]['words'][4]['alt'])->toBe('nine')->and($w['transcript']->segments[1]['words'][3]['alt'])->toBe('talk');
+})->with(['the second side' => [2, [['soniox', 1], ['soniox', 2]]], 'the first side' => [1, [['soniox', 1]]]]);
+
 it('sends nothing of a recording that was deleted, or transcribed anew, while it waited', function (Closure $change) {
     shortUsed(10, 20);
     $w = shortCall();
@@ -637,6 +714,17 @@ it('changes no line while Madad is shut', function (Closure $hears, array $said)
     'no answer' => [fn (): array => [['error' => 'down'], 503], ['skipped' => 'failed']],
     'nothing heard' => [fn (): string => '', ['unreliable' => [1, 2]]],
 ]);
+
+it('leaves no trace while Madad is shut when the check was switched off after the recording was queued', function () {
+    $w = shortCall(isBegun: false);
+    config(['madad.open' => false]);
+    $row = fn (): array => (array) DB::table('transcripts')->where('id', $w['transcript']->id)->first();
+    $before = $row();
+    app(SettingsRepository::class)->set(ShortNoteCheck::SETTING, false);
+    shortFirst($w);
+
+    expect($row())->toBe($before)->and(shortSent())->toBe([])->and(shortWaiting())->toBe([])->and(shortBilled($w))->toBe(0);
+});
 
 it('marks another price as always while Madad is shut, and writes nothing for Madad', function () {
     shortHears(fn (int $side): string => $side === 1 ? 'So the website is nine thousand riyals.' : '');

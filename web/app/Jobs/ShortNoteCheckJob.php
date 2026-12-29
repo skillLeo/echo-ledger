@@ -40,7 +40,9 @@ final class ShortNoteCheckJob implements ShouldQueue
         }
         $check->run($transcript, $this->token);
         $transcript->refresh();
-        if ($this->token === null || TranscriptViews::storedStatus($transcript) === 'none') {
+        if (($transcript->meta['views'] ?? null) === ShortNoteCheck::OLD_VIEWS) {
+            rescue(static fn (): array => $views->request($transcript), report: false); // also those that a person asked for by hand
+        } elseif ($this->token === null) {
             $views->autoMake($transcript);
         }
     }

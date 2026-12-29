@@ -72,6 +72,9 @@ final class ShortNoteCheck
      */
     public const LEFT = 'short_check_left';
 
+    /** `meta.views` of views that were made before a word was marked: they fit no text any more (TranscriptViews::storedStatus). */
+    public const OLD_VIEWS = ['fingerprint' => ''];
+
     /** The `token` of a check whose first job has not begun. */
     private const FIRST = 'first';
 
@@ -205,6 +208,9 @@ final class ShortNoteCheck
      */
     public function run(Transcript $transcript, ?string $token = null): array
     {
+        if (config('madad.open') !== true && $token === null && ! $this->wanted($transcript)) {
+            return ['skipped' => 'not_wanted']; // as it always was: a check that was switched off since it was queued leaves no trace
+        }
         [$transcript, $left] = $this->take($transcript, $token) ?? [$transcript, null];
         if ($left === null) {
             return ['skipped' => 'not_wanted'];
@@ -248,9 +254,7 @@ final class ShortNoteCheck
             } else {
                 [$wait, $why] = $this->hearSides($engines, $transcript, $left, $sideOf, $heard, $billed);
             }
-            foreach ($heard as $channel => [$engine, $text]) {
-                $segments = $this->compare($segments, $channel, $engine, (string) $text, $transcript, $left, $sideOf, $billed);
-            }
+            $segments = $this->compareAll($segments, $heard, $transcript, $left, $sideOf, $billed);
         } catch (Throwable $e) {
             // Nothing of a comparison that broke is saved: these sides were not heard again.
             Log::warning('Short-note check failed', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
@@ -344,19 +348,46 @@ final class ShortNoteCheck
     }
 
     /**
-     * Marks the words of one side that [$engine] heard otherwise ([$text]); a third engine breaks the tie.
+     * Marks the words of all sides that were heard. While Madad is shut a third engine that fails for one side breaks no tie at all,
+     * as it always was.
      *
      * @param  array<int, array<string, mixed>>  $segments
+     * @param  array<int, array{0: SttProviderKey, 1: string|null}>  $heard
      * @param  Left  $left
      * @param  Closure(int): (string|null)  $sideOf
      * @param  array<string, int>  $billed
      * @return array<int, array<string, mixed>>
      */
-    private function compare(array $segments, int $channel, SttProviderKey $engine, string $text, Transcript $transcript, array &$left, Closure $sideOf, array &$billed): array
+    private function compareAll(array $segments, array $heard, Transcript $transcript, array &$left, Closure $sideOf, array &$billed, bool $hasThird = true): array
+    {
+        [$marked, $taken] = [$segments, $left];
+        foreach ($heard as $channel => [$engine, $text]) {
+            $marked = $this->compare($marked, $channel, $engine, (string) $text, $transcript, $left, $sideOf, $billed, $hasThird);
+            if ($marked === null) {
+                $left = $taken;
+
+                return $this->compareAll($segments, $heard, $transcript, $left, $sideOf, $billed, false);
+            }
+        }
+
+        return $marked;
+    }
+
+    /**
+     * Marks the words of one side that [$engine] heard otherwise ([$text]); a third engine breaks the tie. Null when that one failed
+     * and no other side may keep its answer either.
+     *
+     * @param  array<int, array<string, mixed>>  $segments
+     * @param  Left  $left
+     * @param  Closure(int): (string|null)  $sideOf
+     * @param  array<string, int>  $billed
+     * @return array<int, array<string, mixed>>|null
+     */
+    private function compare(array $segments, int $channel, SttProviderKey $engine, string $text, Transcript $transcript, array &$left, Closure $sideOf, array &$billed, bool $hasThird): ?array
     {
         $left['provider'] ??= $engine->value;
         $marked = self::mark($segments, [$channel => $text], $engine);
-        $tie = $marked['stats']['disputed'] > 0 ? $this->tieBreakerFor($transcript, $engine) : null;
+        $tie = $hasThird && $marked['stats']['disputed'] > 0 ? $this->tieBreakerFor($transcript, $engine) : null;
         if ($tie !== null) {
             try {
                 $marked = self::mark($segments, [$channel => $text], $engine, [$channel => (string) $this->hear($tie, $sideOf($channel), $transcript, $billed)], $tie);
@@ -364,6 +395,9 @@ final class ShortNoteCheck
             } catch (Throwable $e) {
                 // Nobody broke the tie: what the two engines heard stays, both versions of it.
                 Log::warning('Short-note tie-breaker failed', ['transcript' => $transcript->id, 'engine' => $tie->value, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+                if (config('madad.open') !== true) {
+                    return null;
+                }
             }
         }
         foreach (['words', 'disputed', 'probably', 'kept'] as $count) {
@@ -434,11 +468,10 @@ final class ShortNoteCheck
         if ($wild) {
             $summary['unreliable'] = true;
         }
-        $isLate = $left['rounds'] > 0;
         if ($wait !== null) {
             $left = [...$left, 'token' => (string) Str::ulid(), 'rounds' => $left['rounds'] + 1];
         }
-        $isKept = DB::transaction(function () use ($transcript, $marked, $left, $heard, $summary, $wild, $wait, $isLate): bool {
+        $isKept = DB::transaction(function () use ($transcript, $marked, $left, $heard, $summary, $wild, $wait): bool {
             $fresh = Transcript::query()->lockForUpdate()->find($transcript->id);
             if ($fresh === null || self::runOf($fresh) !== $left['run']) {
                 return false; // deleted or transcribed anew meanwhile
@@ -452,9 +485,11 @@ final class ShortNoteCheck
                 }
                 $segments[$i] = self::withMarks($line, $marked[$i], $heard[self::sideOf($line)] ?? null, $left['stats']['unreliable'], $wild);
             }
-            // A late answer that marks a word: the views were made without the mark, so they are made again (ShortNoteCheckJob).
-            $isNew = $isLate && DoubleCheck::withoutSecondReading($segments) != DoubleCheck::withoutSecondReading($before);
-            $meta = array_diff_key($fresh->meta ?? [], [self::LEFT => true, ...($isNew ? ['views' => true] : [])]);
+            $meta = array_diff_key($fresh->meta ?? [], [self::LEFT => true]);
+            // A word gets a mark after its views were made or begun (a late answer, or a line corrected before the first one): they are made again (ShortNoteCheckJob).
+            if (config('madad.open') === true && isset($meta['views']) && DoubleCheck::withoutSecondReading($segments) != DoubleCheck::withoutSecondReading($before)) {
+                $meta['views'] = self::OLD_VIEWS;
+            }
             $fresh->forceFill(['segments' => $segments, 'meta' => $wait === null ? [...$meta, 'short_check' => $summary] : [...$meta, self::LEFT => $left]])->save();
 
             return true;
@@ -636,7 +671,6 @@ final class ShortNoteCheck
             $stats['words'] += count($mine);
             $disputedBefore = $stats['disputed'];
             $other = WordAlign::tokens($text);
-            $whole = self::withSigns($text);
             // Compared with its prices written like the mended ones of the first engine (RiyalWords); shown as it wrote them.
             $ops = WordAlign::align($mine, WordAlign::tokens(RiyalWords::asMended($text, $segments)));
             if ($other === [] || WordAlign::agreement($ops) < self::MIN_AGREEMENT) {
@@ -656,7 +690,6 @@ final class ShortNoteCheck
             }
             // The second engine's words per line (for `check`), and the words it disputes.
             $lineHeard = [];
-            $wholeHeard = [];
             $lastLine = $refs[0][0];
             $disputedLines = [];
             foreach ($ops as $o) {
@@ -664,7 +697,6 @@ final class ShortNoteCheck
                 $lastLine = $line;
                 if ($o['b'] !== null) {
                     $lineHeard[$line][] = $other[$o['b']];
-                    $wholeHeard[$line][] = $whole[$o['b']];
                 }
                 if ($o['op'] === 'same' || $o['op'] === 'ins') {
                     if ($o['op'] === 'ins') {
@@ -719,9 +751,43 @@ final class ShortNoteCheck
             if ($stats['disputed'] > $disputedBefore) {
                 $stats['disputed_channels'][] = $channel;
             }
-            $heardOf += array_map(static fn (array $words): string => implode(' ', $words), $wholeHeard);
+            $heardOf += self::heardPerLine($ops, $refs, self::withSigns($text));
         }
 
         return ['segments' => $segments, 'heard' => $heardOf, 'stats' => $stats];
+    }
+
+    /**
+     * What the second engine heard of each line. Words at the border of two lines that only it heard, or heard otherwise, can belong
+     * to either: "the price. | Five thousand" and "the price twenty five thousand". So both lines have them.
+     *
+     * @param  list<array{op: string, a: int|null, b: int|null}>  $ops
+     * @param  list<array{0: int, 1: int|null}>  $refs
+     * @param  list<string>  $words
+     * @return array<int, string>
+     */
+    private static function heardPerLine(array $ops, array $refs, array $words): array
+    {
+        $heard = $lines = $between = [];
+        foreach ([...$ops, null] as $o) {
+            $line = $o === null || $o['a'] === null ? null : $refs[$o['a']][0];
+            if ($line !== null) {
+                $lines[$line] = true;
+            }
+            if ($o !== null && $o['op'] !== 'same') {
+                $between = $o['b'] === null ? $between : [...$between, $words[$o['b']]];
+
+                continue;
+            }
+            foreach (array_keys($lines) as $i) {
+                $heard[$i] = [...($heard[$i] ?? []), ...$between];
+            }
+            if ($o !== null && $line !== null && $o['b'] !== null) { // a word that both heard: it belongs to its line alone
+                $heard[$line][] = $words[$o['b']];
+                [$lines, $between] = [[$line => true], []];
+            }
+        }
+
+        return array_filter(array_map(static fn (array $all): string => implode(' ', $all), $heard), static fn (string $all): bool => $all !== '');
     }
 }
