@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, listenTo, type MissingPermission, type PermissionKind, type PermissionState, type PermissionsStatus } from "../../lib/ipc";
 import { useWindowShown } from "../../lib/visibility";
+import { t, useLanguage } from "../../i18n";
 import { AlertIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
 import { Notice } from "../../components/Notice";
@@ -176,19 +177,19 @@ export function PermissionStep({ kind, permissions, onChange, compact = false }:
     const cls = action === "reopen" ? "btn primary" : action === "allow" ? "btn"
       : settingsFirst ? "btn primary" : access === "unknown" ? "btn ghost" : "btn";
     switch (action) {
-      case "reopen": return <button key={action} type="button" className={cls} onClick={() => void reopen()}>Quit &amp; reopen</button>;
-      case "allow": return <button key={action} type="button" className={cls} disabled={asking} onClick={() => void allow()}>{asking ? "Asking…" : "Allow"}</button>;
-      case "settings": return <button key={action} type="button" className={cls} onClick={() => void api.openPrivacySettings(kind).catch(() => undefined)}>{step.settingsLabel}</button>;
+      case "reopen": return <button key={action} type="button" className={cls} onClick={() => void reopen()}>{t("Quit & reopen")}</button>;
+      case "allow": return <button key={action} type="button" className={cls} disabled={asking} onClick={() => void allow()}>{asking ? t("Asking…") : t("Allow")}</button>;
+      case "settings": return <button key={action} type="button" className={cls} onClick={() => void api.openPrivacySettings(kind).catch(() => undefined)}>{t(step.settingsLabel)}</button>;
     }
   };
   return (
     <div className="permission-step" data-testid={`permission-${kind}`}>
-      {compact && <b>{text.title}</b>}
-      <p className="small">{text.forWhat}</p>
-      {text.note && <p className="small muted" data-testid="permission-note">{text.note}</p>}
+      {compact && <b>{t(text.title)}</b>}
+      <p className="small">{t(text.forWhat)}</p>
+      {text.note && <p className="small muted" data-testid="permission-note">{t(text.note)}</p>}
       <div className="permission-state small" data-testid={`permission-state-${kind}`}>
         <span className={`status-dot ${access === "allowed" ? "ok" : access === "denied" ? "failed" : access === "reopen" ? "ask" : ""}`} aria-hidden="true" />
-        {step.words}
+        {t(step.words)}
       </div>
       <div className="row permission-actions">{step.actions.map(button)}</div>
       {reopenRefused && <p className="small error-text" role="alert">{reopenRefused}</p>}
@@ -200,9 +201,9 @@ export function PermissionStep({ kind, permissions, onChange, compact = false }:
 /** All three steps at once, for when macOS has forgotten one. */
 export function PermissionGuide({ permissions, onChange, onClose }: { permissions: PermissionsStatus | null; onChange: (next: PermissionsStatus) => void; onClose: () => void }) {
   return (
-    <Sheet title="Set up permissions" onClose={onClose}>
+    <Sheet title={t("Set up permissions")} onClose={onClose}>
       {PERMISSION_KINDS.map((kind) => <PermissionStep key={kind} kind={kind} permissions={permissions} onChange={onChange} compact />)}
-      <div className="sheet-actions row"><span className="spacer" /><button type="button" className="btn primary" onClick={onClose}>Done</button></div>
+      <div className="sheet-actions row"><span className="spacer" /><button type="button" className="btn primary" onClick={onClose}>{t("Done")}</button></div>
     </Sheet>
   );
 }
@@ -245,6 +246,7 @@ export function PermissionBanner({ recordingRef }: { recordingRef: string | null
  */
 export function OtherSideBanner() {
   const [warning, setWarning] = useState<MissingPermission | null>(null);
+  useLanguage();
   useEffect(() => {
     const un = listenTo("recording:state", (state) => setWarning(state.active ? otherSideNotRecorded(state.missing) : null));
     return () => {
@@ -259,21 +261,31 @@ export function OtherSideBanner() {
   if (warning.otherSide === "not_yet") {
     return (
       <Notice kind="banner" tone="danger" className="banner danger" role="alert" testId="other-side-not-recorded" icon={<AlertIcon size={16} />} timeoutMs={null} onDismiss={() => setClosed(warning.sentence)}>
-        <span>{warning.sentence}</span>
+        <span>{t(warning.sentence)}</span>
       </Notice>
     );
   }
   const open = () => void api.openPrivacySettings("system_audio").catch(() => undefined);
   return (
     <Notice kind="banner" tone="danger" className="banner danger" role="alert" testId="other-side-not-recorded" icon={<AlertIcon size={16} />} timeoutMs={null}
-      onOpen={open} openLabel={`${warning.sentence} Open System Settings`} onDismiss={() => setClosed(warning.sentence)}
+      onOpen={open} openLabel={`${t(warning.sentence)} ${t("Open System Settings")}`} onDismiss={() => setClosed(warning.sentence)}
       actions={<>
-        <button type="button" className="btn compact" onClick={open}>Open System Settings</button>
-        <button type="button" className="btn compact" onClick={() => void api.captureRetrySystem().catch(() => undefined)}>Try again</button>
+        <button type="button" className="btn compact" onClick={open}>{t("Open System Settings")}</button>
+        <button type="button" className="btn compact" onClick={() => void api.captureRetrySystem().catch(() => undefined)}>{t("Try again")}</button>
       </>}>
-      <span>{warning.sentence}</span>
+      <span>{t(warning.sentence)}</span>
     </Notice>
   );
+}
+
+/** The core's line about a permission that is gone (permissions.rs, English), in the window's language. */
+const LOST = /^macOS no longer lets EchoLedger use (.+)\.$/;
+const LOST_NAMES = /, | and /;
+export function lostLine(line: string): string {
+  const names = LOST.exec(line)?.[1].split(LOST_NAMES);
+  // One sentence for one, two or three of them; a line this window does not know stays as the core said it.
+  return names ? t(["", "macOS no longer lets EchoLedger use :first.", "macOS no longer lets EchoLedger use :first and :second.", "macOS no longer lets EchoLedger use :first, :second and :third."][names.length] ?? line,
+    { first: t(names[0]), second: t(names[1] ?? ""), third: t(names[2] ?? "") }) : line;
 }
 
 /** The main window: macOS forgot a permission that was granted. Said once per loss: dismissing it (or setting it up) is
@@ -282,6 +294,7 @@ export function PermissionLossNotice() {
   const [permissions, setPermissions] = usePermissions();
   const [guide, setGuide] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  useLanguage();
   const dismiss = useCallback(() => {
     setDismissed(true);
     void api.permissionNoticeDismiss().catch(() => undefined);
@@ -297,8 +310,8 @@ export function PermissionLossNotice() {
       {shown && (
         <Notice kind="banner" tone="warn" className="banner warn" role="status" testId="permission-loss" icon={<AlertIcon size={16} />} timeoutMs={null}
           onOpen={() => setGuide(true)} onDismiss={dismiss}
-          actions={<button type="button" className="btn compact" onClick={() => setGuide(true)}>Set up</button>}>
-          <span>{lost}</span>
+          actions={<button type="button" className="btn compact" onClick={() => setGuide(true)}>{t("Set up")}</button>}>
+          <span>{lostLine(lost ?? "")}</span>
         </Notice>
       )}
       {guide && <PermissionGuide permissions={permissions} onChange={setPermissions} onClose={closeGuide} />}

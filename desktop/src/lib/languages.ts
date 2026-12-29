@@ -222,8 +222,8 @@ export function retryLine(transcript: { provider?: string | null; retry_at?: str
 export function scriptWarning(code: string | null | undefined, lang?: Lang): string | null {
   const { t } = wordsIn(lang);
   switch (code) {
-    case "devanagari": return t("Wrong script detected: Hindi letters came back. Those lines are marked unclear; use Re-transcribe in the console.");
-    case "latin": return t("Wrong script detected: Urdu written in English letters. Use Re-transcribe in the console to try the next engine.");
+    case "devanagari": return t("Wrong script detected: Hindi letters came back. Those lines are marked unclear; use Re-transcribe… in the ⋯ menu.");
+    case "latin": return t("Wrong script detected: Urdu written in English letters. Use Re-transcribe… in the ⋯ menu to try again.");
     default: return null;
   }
 }

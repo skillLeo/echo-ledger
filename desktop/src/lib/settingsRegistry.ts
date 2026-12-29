@@ -529,6 +529,8 @@ const BY_ID = new Map(SETTINGS.map((e) => [e.id, e]));
 const TITLE_KEYS: Readonly<Record<string, string>> = {
   "notifications.quiet_from": "settings_context.quiet_from",
   "notifications.quiet_to": "settings_context.quiet_to",
+  // The app's own zoom (زوم); "Zoom" alone is the call app's name, the same in every language.
+  "appearance.zoom": "actions_context.zoom",
 };
 /** Entries whose title is a name (a call app): the same in every language, as the app's own name is. */
 const NAMED = new Set(CALL_APPS.map(([app]) => `calls.app.${app}`));
