@@ -6,6 +6,7 @@ import androidx.work.WorkManager
 import com.echoledger.mobile.calls.CallChoice.Pick
 import com.echoledger.mobile.overlay.DecisionPopup
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
@@ -89,8 +90,10 @@ class PostCallPromptTest : AppTest() {
     private fun timeoutWork(id: String) =
         WorkManager.getInstance(app).getWorkInfosForUniqueWork(DecisionTimeoutWorker.workName(id)).get(10, TimeUnit.SECONDS)
 
-    private fun runDiscardWork(id: String) =
-        androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(queuedDiscard(id).id)
+    /** Lets the waiting delete run now, and answers which job it is (for [awaitJobOver]). */
+    private fun runDiscardWork(id: String): java.util.UUID = queuedDiscard(id).id.also {
+        androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(it)
+    }
 
     private fun asked(id: String = "call-1") {
         PostCallPrompt.show(app, call(id), "dark")
@@ -233,8 +236,9 @@ class PostCallPromptTest : AppTest() {
         val work = queuedDiscard("call-1")
         assertEquals(WorkInfo.State.ENQUEUED, work.state)
         assertTrue("its delay is at least the line's time", work.initialDelayMillis >= DecisionPopup.DONE_MS)
-        runDiscardWork("call-1")
+        val job = runDiscardWork("call-1")
         pumpUntil("the call to be deleted") { app.graph.recordings.get("call-1") == null }
+        awaitJobOver(job)
         assertFalse(app.graph.recordings.encryptedFile("call-1").exists())
     }
 
@@ -299,8 +303,9 @@ class PostCallPromptTest : AppTest() {
         after(DecisionPopup.DONE_MS + 1)
         pumpUntil("call-2 asked") { DecisionPopup.showingFor == "call-2" }
         assertTrue("call-1's file is still there for a late Undo", app.graph.recordings.encryptedFile("call-1").exists())
-        runDiscardWork("call-1")
+        val job = runDiscardWork("call-1")
         pumpUntil("call-1 deleted") { app.graph.recordings.get("call-1") == null }
+        awaitJobOver(job)
         assertEquals("pending_decision", app.peekRecording("call-2")?.state)
     }
 
@@ -310,8 +315,9 @@ class PostCallPromptTest : AppTest() {
         runBlocking { Decisions.discardLater(app, "call-1", undoHere = true) }
         // As after EchoLedger closed within those seconds: the call names a process that is no longer there.
         app.graph.recordings.update("call-1") { it.copy(undoIn = "a process that has gone") }
-        runDiscardWork("call-1")
+        val job = runDiscardWork("call-1")
         pumpUntil("back") { app.peekRecording("call-1")?.state == "pending_decision" }
+        awaitJobOver(job)
         val back = app.peekRecording("call-1")!!
         assertTrue("its row says so", back.restoredDelete)
         assertFalse("deleted just before EchoLedger closed", back.notDeletedYet)
@@ -334,8 +340,9 @@ class PostCallPromptTest : AppTest() {
         // A notification's Delete keeps its Undo in the shade, which outlives the process: it is applied.
         call("call-2")
         runBlocking { Decisions.discardLater(app, "call-2") }
-        runDiscardWork("call-2")
+        val job = runDiscardWork("call-2")
         pumpUntil("call-2 deleted") { app.graph.recordings.get("call-2") == null }
+        awaitJobOver(job)
         // And the hourly check follows the same rule.
         call("call-3")
         runBlocking { Decisions.discardLater(app, "call-3", afterMs = 60_000, undoHere = true) }
@@ -912,8 +919,9 @@ class PostCallPromptTest : AppTest() {
         assertTrue("the tap deletes nothing", app.graph.recordings.encryptedFile("call-1").exists())
         val work = queuedDiscard("call-1")
         assertTrue("the file outlasts the line", work.initialDelayMillis > DecisionPopup.DISCARDED_MS)
-        runDiscardWork("call-1")
+        val job = runDiscardWork("call-1")
         pumpUntil("deleted") { app.graph.recordings.get("call-1") == null }
+        awaitJobOver(job)
     }
 
     @Test
@@ -1038,8 +1046,9 @@ class PostCallPromptTest : AppTest() {
         pumpUntil("its Undo is the shade's now") { app.peekRecording("call-1")?.undoIn == null }
         // EchoLedger closed meanwhile: a call still naming a process would be taken back; this one is not.
         app.graph.recordings.update("call-1") { it.copy(undoIn = it.undoIn?.let { "a process that has gone" }) }
-        runDiscardWork("call-1")
+        val job = runDiscardWork("call-1")
         pumpUntil("deleted once its time is over") { app.graph.recordings.get("call-1") == null }
+        awaitJobOver(job)
     }
 
     @Test

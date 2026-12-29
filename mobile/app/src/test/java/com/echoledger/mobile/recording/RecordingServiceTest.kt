@@ -7,6 +7,7 @@ import com.echoledger.mobile.calls.DiscardLaterWorker
 import com.echoledger.mobile.capture.ICallListener
 import com.echoledger.mobile.capture.ICaptureHelper
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.tile.TileTrampolineActivity
@@ -653,6 +654,7 @@ class RecordingServiceTest : AppTest() {
         )
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(delete.id)
         pumpUntil("deleted") { app.graph.recordings.all().isEmpty() }
+        awaitJobOver(delete.id)
     }
 
     @Test

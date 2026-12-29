@@ -30,6 +30,7 @@ import com.echoledger.mobile.calls.SystemScreenshots
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
@@ -287,6 +288,7 @@ class CallShotsLineTest : ScreenTest() {
             .getWorkInfosForUniqueWork(com.echoledger.mobile.calls.AddScreenshotsWorker.workName("rec-local")).get().single()
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(work.id)
         pumpUntil("the page read its screens again") { reloaded > before }
+        awaitJobOver(work.id)
     }
 
     /** Only a call recorded on this phone, never a voice note, an import or another device's recording. */
