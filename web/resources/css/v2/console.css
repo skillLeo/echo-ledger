@@ -845,7 +845,7 @@ body.el-resizing {
 }
 
 /* A small screen has no such keys. */
-@media (max-width: 759.98px) {
+@media (max-width: 720px) {
     .v2-tb .fi-global-search-field .fi-input-wrp-suffix {
         display: none;
     }
@@ -6727,7 +6727,7 @@ button.v2-row-tile:focus-visible,
 }
 
 /* A small screen shows the list itself (settings.css). */
-@media (max-width: 759.98px) {
+@media (max-width: 720px) {
     .el-set-show-groups {
         display: none;
     }
@@ -7043,7 +7043,7 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
 
 /* On a small screen "Library /" then stands over the name, which gets the whole width: beside it "All recordings" broke
    inside its word. */
-@media (max-width: 759.98px) {
+@media (max-width: 720px) {
     :root[data-lib-title='wraps'] .v2-lib-shell.is-right .v2-lib-crumbs {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
@@ -7259,7 +7259,7 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
 
 /* A call on a small screen: its chips and its tools are one row each that slides sideways, and the parts stand closer. In
    two rows, with the gaps of a wide screen, everything that was said stood under the player. */
-@media (max-width: 640px) {
+@media (max-width: 720px) {
     .el-recording-chips > .el-chips,
     .fi-body .el-player .el-tools {
         flex-wrap: nowrap;
@@ -7279,10 +7279,11 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     }
 }
 
-/* The narrowest screens: the player's parts stand closer, or its last button and the length stand outside the card. */
-@media (max-width: 359.98px) {
+/* The player's parts share the room that its card has left (they are as wide as six times 40 px together) and stand closer
+   on the narrowest screens, or its last button and the length stand outside the card. */
+@media (max-width: 720px) {
     .fi-body .el-player .el-dock {
-        column-gap: var(--el-space-4);
+        column-gap: clamp(var(--el-space-4), calc((100% - var(--el-space-40) * 6) / 5), var(--el-space-12));
     }
 }
 

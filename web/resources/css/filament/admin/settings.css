@@ -1694,7 +1694,7 @@ html[lang='ur'] .el-feedback-text {
 /* A small screen has no panel beside the page: Settings' home shows its list itself, not a button that opens it. The reset hides
    [hidden] with !important in the base layer, which only a closer rule of the same layer can undo. */
 @layer base {
-    @media (max-width: 759.98px) {
+    @media (max-width: 720px) {
         .el-settings.is-framed[data-mode='overview'] .el-settings-nav[hidden] {
             display: block !important;
         }

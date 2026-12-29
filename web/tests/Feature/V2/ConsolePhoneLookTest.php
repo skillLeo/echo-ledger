@@ -70,13 +70,13 @@ it('has the list of Settings in the page, and shows it on a phone in place of a 
     expect($html)->toMatch('~<nav class="el-settings-nav"[^>]* hidden>~')->toContain('data-nav="notifications"')->toContain('data-nav="appearance"');
 
     $rules = phoneLookRules('css/filament/admin/settings.css');
-    expect($rules)->toContain("@layer base { @media (max-width: 759.98px) { .el-settings.is-framed[data-mode='overview'] .el-settings-nav[hidden] { display: block !important; } } }");
-    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 759.98px) { .el-set-show-groups { display: none; } }');
+    expect($rules)->toContain("@layer base { @media (max-width: 720px) { .el-settings.is-framed[data-mode='overview'] .el-settings-nav[hidden] { display: block !important; } } }");
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 720px) { .el-set-show-groups { display: none; } }');
 });
 
 it('names no keys in the search field of a phone, and keeps them on a computer', function (): void {
     expect(($this->page)('/app'))->toMatch('~fi-input-wrp-label">\s*(?:⌘K|Ctrl K)~u');
-    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 759.98px) { .v2-tb .fi-global-search-field .fi-input-wrp-suffix { display: none; } }');
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 720px) { .v2-tb .fi-global-search-field .fi-input-wrp-suffix { display: none; } }');
 });
 
 it('puts the workspace line in reading order in Urdu, and leaves the English one as it was', function (): void {
@@ -90,7 +90,7 @@ it('gives the lines of an Urdu warning their room', function (): void {
 });
 
 it('leaves room for what was said above the player of a phone: one row of chips, one row of tools', function (): void {
-    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 640px) { .el-recording-chips > .el-chips, .fi-body .el-player .el-tools { flex-wrap: nowrap; overflow-x: auto;');
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 720px) { .el-recording-chips > .el-chips, .fi-body .el-player .el-tools { flex-wrap: nowrap; overflow-x: auto;');
 });
 
 it('keeps a line of the call beside the person who said it, whichever way its letters run', function (): void {
@@ -107,12 +107,12 @@ it('gives a new customer the first step on an empty Home, and only there', funct
 });
 
 it('keeps the parts of the player inside its card on the narrowest screens', function (): void {
-    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 359.98px) { .fi-body .el-player .el-dock { column-gap: var(--el-space-4); } }');
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 720px) { .fi-body .el-player .el-dock { column-gap: clamp(var(--el-space-4), calc((100% - var(--el-space-40) * 6) / 5), var(--el-space-12)); } }');
 });
 
 it('gives the name of the Library view a line of its own where it has no room beside the way back', function (): void {
     expect(phoneLookRules('css/v2/console.css'))
-        ->toContain("@media (max-width: 759.98px) { :root[data-lib-title='wraps'] .v2-lib-shell.is-right .v2-lib-crumbs { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 0; } }");
+        ->toContain("@media (max-width: 720px) { :root[data-lib-title='wraps'] .v2-lib-shell.is-right .v2-lib-crumbs { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 0; } }");
 });
 
 it('begins the hint of an empty question where the page begins to read', function (): void {
