@@ -348,6 +348,9 @@ impl Kept {
 
 const PACKET_MS: i64 = 100;
 
+/// When something reaches the recorder, when it was captured, and which packet of which side it is. No side: a pause begins.
+type Comes = (i64, i64, Option<(usize, usize)>);
+
 /// A call on a hand-moved clock. Every side's 100 ms packets are captured at their moment (on the clock that stands still
 /// in a sleep), stamped by the device's clock and handed to the recorder as late as the side is, in that order. `sleeps`
 /// are (at which moment, how long). `pauses` are (from, to) with no sound in between: the pause is pressed 50 ms after the
@@ -357,8 +360,7 @@ const PACKET_MS: i64 = 100;
 fn kept(device: DeviceClock, sleeps: &[(i64, i64)], pauses: &[(i64, i64)], sides: &[Side], encoded: bool) -> Kept {
     let asleep_at = |at: i64, with: bool| sleeps.iter().filter(|(when, _)| *when < at || with && *when == at).map(|(_, long)| long).sum::<i64>();
     let paused_at = |at: i64| pauses.iter().filter(|(_, to)| *to <= at).map(|(from, to)| to - from).sum::<i64>();
-    // (when it reaches the recorder, when it was captured, the side and the number of its packet). No side: a pause begins.
-    let mut events: Vec<(i64, i64, Option<(usize, usize)>)> = pauses.iter().map(|&(from, _)| (from + 50, i64::MIN, None)).collect();
+    let mut events: Vec<Comes> = pauses.iter().map(|&(from, _)| (from + 50, i64::MIN, None)).collect();
     let mut captured: [Vec<i64>; 2] = [Vec::new(), Vec::new()];
     for side in sides {
         let index = if side.channel == Channel::Mic { 0 } else { 1 };
