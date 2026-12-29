@@ -11,6 +11,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Services\DoubleCheck;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Gates;
@@ -150,7 +151,7 @@ final class CallReader
         $me = $door->mySpeaker($session->id, $transcript->id);
         $both = Lines::ofCall($segments, $me);
         // What the person has confirmed is not held against a second engine any more: they are the one who knows.
-        $own = Lines::ofCall(array_map(static fn (array $segment): array => Arr::except($segment, 'check'), $segments), $me);
+        $own = Lines::ofCall(array_map(static fn (array $segment): array => Arr::except($segment, ['check', DoubleCheck::SECOND_READING]), $segments), $me);
         $type = self::source($session, $transcript)['source_type'];
         $on = $this->day($session, $person);
         $topics = array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id'));

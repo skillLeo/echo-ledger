@@ -11,6 +11,8 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
@@ -30,6 +32,9 @@ use Throwable;
  * of. Each such line is cut from its speaker's audio and sent on its own; when the two engines disagree, the second
  * one's words are kept beside the line (`check`) and every app shows them under it. Nothing is merged: the transcript
  * text stays the first engine's. The clips are billed as their own usage row.
+ *
+ * Two texts that are nearly the same can still have another number, day or "not" in them ("by 21 August", "by 25 August"). Then the
+ * second one stays with the line too, under a key of its own (SECOND_READING) that only Madad reads: no app, page or file has it.
  */
 final class DoubleCheck
 {
@@ -46,6 +51,9 @@ final class DoubleCheck
 
     /** Two texts agree when at least this share of their words match (after folding spelling and punctuation). */
     public const AGREE_AT = 0.8;
+
+    /** The key of a line for what the second engine heard where only a number, a day, a time or a "not" is different. */
+    public const SECOND_READING = 'second_reading';
 
     public function __construct(
         private readonly SettingsRepository $settings,
@@ -147,6 +155,34 @@ final class DoubleCheck
     }
 
     /**
+     * Whether something that counts is different in what a second engine heard: a number, money, a day, a month, a time or a "not", as
+     * the gates of Madad's facts compare the two. A name or another word is not. While Madad is shut nobody asks.
+     *
+     * @param  array<string, mixed>  $segment
+     */
+    private static function isInDoubt(array $segment, string $heard): bool
+    {
+        if (config('madad.open') !== true) {
+            return false;
+        }
+        $line = new Line(ref: '', text: (string) $segment['text'], language: is_string($segment['language'] ?? null) ? $segment['language'] : null);
+
+        // The check itself is paid by now: a mistake in here costs only this one reading.
+        return (bool) rescue(static fn (): bool => KeyFacts::notHeardTwice($line->text, $heard, $line->lang()) !== [], false);
+    }
+
+    /**
+     * The lines as everybody but Madad gets them.
+     *
+     * @param  array<int, mixed>  $segments
+     * @return array<int, mixed>
+     */
+    public static function withoutSecondReading(array $segments): array
+    {
+        return array_map(static fn (mixed $segment): mixed => is_array($segment) ? array_diff_key($segment, [self::SECOND_READING => true]) : $segment, $segments);
+    }
+
+    /**
      * Word-level edit distance.
      *
      * @param  list<string>  $x
@@ -199,6 +235,7 @@ final class DoubleCheck
         $segments = $transcript->segments ?? [];
         $lines = self::linesToCheck($segments);
         $checks = [];
+        $doubts = [];
         $billedMs = 0;
         $failed = 0;
         $temps = [];
@@ -225,8 +262,14 @@ final class DoubleCheck
                     continue;
                 }
                 $billedMs += $heard['billed_ms'];
-                if ($heard['text'] !== '' && ! self::agrees((string) $s['text'], RiyalWords::asMended($heard['text'], [$s]))) {
+                if ($heard['text'] === '') {
+                    continue;
+                }
+                $mended = RiyalWords::asMended($heard['text'], [$s]);
+                if (! self::agrees((string) $s['text'], $mended)) {
                     $checks[$i] = ['text' => (string) $s['text'], 'heard' => $heard['text']];
+                } elseif (self::isInDoubt($s, $mended)) {
+                    $doubts[$i] = ['text' => (string) $s['text'], 'heard' => $heard['text']];
                 }
             }
         } finally {
@@ -236,7 +279,7 @@ final class DoubleCheck
         }
 
         $summary = ['provider' => $checker->value, 'checked' => count($lines), 'disagreements' => count($checks), 'failed' => $failed, 'at' => now()->toAtomString()];
-        DB::transaction(function () use ($transcript, $checker, $checks, $summary): void {
+        DB::transaction(function () use ($transcript, $checker, $checks, $doubts, $summary): void {
             $fresh = Transcript::query()->lockForUpdate()->find($transcript->id);
             if ($fresh === null) {
                 return;
@@ -245,7 +288,14 @@ final class DoubleCheck
             foreach ($checks as $i => $check) {
                 // A line edited meanwhile keeps the user's words and gets no note.
                 if (($segments[$i]['text'] ?? null) === $check['text']) {
+                    unset($segments[$i][self::SECOND_READING]);
                     $segments[$i]['check'] = ['provider' => $checker->value, 'label' => $checker->getLabel(), 'text' => $check['heard']];
+                }
+            }
+            // What people see beside the line (`check`) is never touched here.
+            foreach ($doubts as $i => $doubt) {
+                if (($segments[$i]['text'] ?? null) === $doubt['text']) {
+                    $segments[$i][self::SECOND_READING] = ['provider' => $checker->value, 'text' => $doubt['heard']];
                 }
             }
             $fresh->forceFill(['segments' => $segments, 'meta' => [...($fresh->meta ?? []), 'double_check' => $summary]])->save();

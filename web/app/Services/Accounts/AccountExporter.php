@@ -45,6 +45,7 @@ use App\Services\Assist\AssistDefaults;
 use App\Services\Assist\AssistRecords;
 use App\Services\AuditLog;
 use App\Services\CallRules;
+use App\Services\DoubleCheck;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
 use App\Services\Madad\CallLines;
@@ -408,7 +409,7 @@ final class AccountExporter
         try {
             foreach ($transcript->revisions()->reorder()->lazyById(1) as $n => $version) {
                 /** @var TranscriptRevision $version */
-                $text = json_encode(['source' => $version->source, 'author' => $version->author, 'saved_at' => $version->created_at->toAtomString(), 'text' => $version->text, 'segments' => $version->segments],
+                $text = json_encode(['source' => $version->source, 'author' => $version->author, 'saved_at' => $version->created_at->toAtomString(), 'text' => $version->text, 'segments' => DoubleCheck::withoutSecondReading($version->segments)],
                     JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
                 $bytes += $this->write($file, ($n === 0 ? "[\n" : ",\n").$text);
             }

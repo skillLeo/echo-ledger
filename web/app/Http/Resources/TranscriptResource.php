@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptStatus;
 use App\Models\Transcript;
+use App\Services\DoubleCheck;
 use App\Services\EngineWait;
 use App\Services\TranscriptionSpeed;
 use App\Services\Views\TranscriptViews;
@@ -90,14 +91,14 @@ final class TranscriptResource extends JsonResource
 
     /**
      * The stored segments with `language` on each one (since 2.0.0-o): what the engine heard the line in, or null for
-     * a line it gave none (every line before 2.0.0-o).
+     * a line it gave none (every line before 2.0.0-o). What only Madad reads of a line stays here (DoubleCheck::SECOND_READING).
      *
      * @param  array<int, mixed>  $segments
      * @return list<mixed>
      */
     public static function segments(array $segments): array
     {
-        return array_map(fn (mixed $s): mixed => is_array($s) ? $s + ['language' => null] : $s, array_values($segments));
+        return array_map(fn (mixed $s): mixed => is_array($s) ? $s + ['language' => null] : $s, array_values(DoubleCheck::withoutSecondReading($segments)));
     }
 
     public static function model(Transcript $transcript): ?string
