@@ -34,7 +34,8 @@ use Throwable;
  * text stays the first engine's. The clips are billed as their own usage row.
  *
  * Two texts that are nearly the same can still have another number, day or "not" in them ("by 21 August", "by 25 August"). Then the
- * second one stays with the line too, under a key of its own (SECOND_READING) that only Madad reads: no app, page or file has it.
+ * second one stays with the line too, under a key of its own (SECOND_READING) that only Madad reads: no transcript, in an app, on
+ * a page or in a file, has it. Madad's answer page may quote it, always as "not sure".
  */
 final class DoubleCheck
 {

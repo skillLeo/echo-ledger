@@ -39,8 +39,8 @@ uses(InteractsWithDeviceApi::class);
 
 /*
 | Two engines that wrote nearly the same words can still have heard another number, day or "not": "by 21 August" and "by 25 August"
-| have 9 of 10 words the same. Then the second text stays with the line, for Madad only: its gates see the doubt, and nobody finds
-| anything new in the console, in an app or in a file. All people, days and prices are invented.
+| have 9 of 10 words the same. Then the second text stays with the line, for Madad only: its gates see the doubt, its answer page may
+| quote it as not sure, and nobody finds anything new in a transcript, in the console, in an app or in a file. All people, days and prices are invented.
 */
 
 beforeEach(function () {
@@ -264,12 +264,14 @@ it('puts no price on the page of a call that only one engine heard', function ()
 
 it('is not sure of a price on the answer page either', function () {
     $w = secondCall($this, [['Me', SECOND_PRICE[0]]]);
-    $sure = fn (): ?bool => (new CallWords($w['transcript']->refresh()->segments, 'en', '2027-08-03', 'SA'))->find(['money' => 500000, 'unit' => 'SAR'])['sure'] ?? null;
-    expect($sure())->toBeTrue(); // the unsure word is no number
+    $find = fn (int $money): ?array => (new CallWords($w['transcript']->refresh()->segments, 'en', '2027-08-03', 'SA'))->find(['money' => $money, 'unit' => 'SAR']);
+    expect($find(500000)['sure'])->toBeTrue()->and($find(900000))->toBeNull(); // the unsure word is no number
 
     secondHears($w, SECOND_PRICE[1]);
 
-    expect($sure())->toBeFalse();
+    // Also the price that only the second engine heard is found, in its words, and says that nobody is sure.
+    expect($find(500000))->toMatchArray(['quote' => SECOND_PRICE[0], 'sure' => false])
+        ->and($find(900000))->toMatchArray(['quote' => SECOND_PRICE[1], 'sure' => false]);
 });
 
 it('looks at a call once more, for nothing, when the second reading comes after it was read', function () {
