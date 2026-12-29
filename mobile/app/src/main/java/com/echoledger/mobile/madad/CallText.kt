@@ -162,9 +162,9 @@ private fun Piece.ink(look: CallColors): Color? = when {
 }
 
 /** The part of a piece that stands on one line of the screen. */
-private class Strip(val left: Float, val right: Float, val base: Float)
+internal class Strip(val left: Float, val right: Float, val base: Float)
 
-private fun TextLayoutResult.strips(from: Int, to: Int): List<Strip> {
+internal fun TextLayoutResult.strips(from: Int, to: Int): List<Strip> {
     val end = minOf(to, layoutInput.text.length)
     if (from >= end) return emptyList()
     return (getLineForOffset(from)..getLineForOffset(end - 1)).mapNotNull { line ->
@@ -210,7 +210,7 @@ private fun CacheDrawScope.marksUnder(
 }
 
 /** Red words have a wave: the colour is never the only sign. */
-private fun DrawScope.wave(place: Strip, y: Float, color: Color) {
+internal fun DrawScope.wave(place: Strip, y: Float, color: Color) {
     val width = EchoTokens.Phone.callMarkWave.toPx()
     val half = EchoTokens.Phone.callMarkWaveLength.toPx() / 2
     val path = Path().apply {

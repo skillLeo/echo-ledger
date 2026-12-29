@@ -94,7 +94,7 @@ const TranscriptLine = memo(function TranscriptLine({ segment: s, index: i, acti
           <button type="button" className="el-segment__time el-segment__play el-num" aria-label={s.speaker ? `${playLabel(s)} · ${s.speaker}` : playLabel(s)} onClick={() => onPlayLine(i)}>{clock(s.start)}</button>
         ) : <span className="el-segment__time el-num">{clock(s.start)}</span>}
       </span>
-      <p className={`el-segment__text${title ? " el-segment__text--unsure" : ""}`} dir="auto" title={title}
+      <p className="el-segment__text" dir="auto" title={title}
         onClick={onPlayLine ? () => { if (!window.getSelection()?.toString()) onPlayLine(i); } : undefined}>
         {text ?? s.text}{note}
         {/* The tooltip's words for screen readers, which don't read a title. */}

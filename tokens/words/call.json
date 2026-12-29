@@ -3444,6 +3444,18 @@
       "ur": "شاید کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی",
       "note": "New text, not in the design: the same where nobody can say for sure how much is missing. The length is the longest it can be, never 1"
     },
+    "again.askThem": {
+      "en": "Ask again",
+      "ar": "اطلب الإعادة",
+      "ur": "دوبارہ پوچھیں",
+      "note": "New text. The button beside 'Listen again' on a line that stays unclear. It shows a ready sentence for the other side (ask_again.json), which our user reads out or copies. Nothing is sent"
+    },
+    "again.close": {
+      "en": "Close",
+      "ar": "إغلاق",
+      "ur": "بند کریں",
+      "note": "New text. Puts the ready sentence away"
+    },
     "again.right": {
       "en": "Right: {value}",
       "ar": "صحيح: {value}",

@@ -63,7 +63,9 @@ data class PaintedLine(
     val small: PaintedRow?,
     /** Your language (theirs) or your own words (yours): big. */
     val big: PaintedRow,
-    val note: LineNote?
+    val note: LineNote?,
+    /** The fact that the note names: its question, or the word that was not heard clearly. */
+    val named: String? = null
 )
 
 /** The line to paint. [uiLang] is the language of the screen, [call] says whether checks run and who speaks what. */
@@ -116,9 +118,14 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
     // Theirs is read in the translation, yours in your own words.
     val readsSpoken = mine || translated == null || ownLanguage
 
+    val asked = facts.firstOrNull { it.look == FactState.ASK && it.question != null }
+    val canName = asked == null && !has(FactState.CHECKING) && doubts.isEmpty() && !readsSpoken && translation?.state == "settled"
+    val unheard = facts.firstOrNull { canName && it.look == FactState.UNSURE && it.inTranslation.place() == null }
+        ?.takeIf { it.inShown.place() != null }
+
     // What the user can do first, then what runs, then what to be careful with.
     fun note(): LineNote? {
-        facts.firstOrNull { it.look == FactState.ASK && it.question != null }?.question?.let { question ->
+        asked?.question?.let { question ->
             return LineNote.Ask(question.meaning?.takeIf { it.lang == uiLang }?.text ?: question.text)
         }
         if (has(FactState.CHECKING)) return LineNote.Listening
@@ -126,10 +133,7 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
             val about = doubts.firstNotNullOfOrNull { doubt -> facts.firstOrNull { it.id == doubt.factId }?.inShown.place() }
             return LineNote.Translation(about?.let(shown.text::words) ?: shown.text.takeIf { it.length <= SHORT })
         }
-        if (!readsSpoken && translation?.state == "settled") {
-            val guess = facts.firstOrNull { it.look == FactState.UNSURE && it.inTranslation.place() == null }
-            guess?.inShown.place()?.let { return LineNote.NotHeard(shown.text.words(it)) }
-        }
+        unheard?.inShown.place()?.let { return LineNote.NotHeard(shown.text.words(it)) }
         if ((line.cut || has(FactState.NOT_CHECKED)) && !quiet) return LineNote.NotChecked
         val cleared = stored.moments.filterIsInstance<Moment.Cleared>().lastOrNull() ?: return null
         val fact = facts.firstOrNull { it.id == cleared.factId && it.look == FactState.CLEAR } ?: return null
@@ -155,7 +159,8 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
             spoken
         },
         big = if (readsSpoken) spoken else translated!!,
-        note = if (old || stored.gone) null else note()
+        note = if (old || stored.gone) null else note(),
+        named = if (old || stored.gone) null else (asked ?: unheard)?.id
     )
 }
 

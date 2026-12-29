@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,11 +51,14 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * What both sides said, the newest at the bottom and big. It stays at the newest line, unless the person has gone back to
@@ -66,7 +70,9 @@ internal fun CaptionLines(
     call: CallState?,
     modifier: Modifier = Modifier,
     says: LineSays? = null,
-    names: NameAdds? = null
+    names: NameAdds? = null,
+    /** Opens the sentence that asks the other side again, or closes it with null. Null: this window has no place for it. */
+    ask: ((AskThem?) -> Unit)? = null
 ) {
     val list = rememberLazyListState()
     val newest = lines.lastOrNull()?.line?.id
@@ -74,6 +80,7 @@ internal fun CaptionLines(
     val seen = remember { Newest() }
     // The word whose name is written now. Its field has its own place under the lines: they go on, and nothing pushes it away.
     var said by remember { mutableStateOf<String?>(null) }
+    val theirNewest = remember(lines) { lines.lastOrNull { it.line.side == "them" && !it.gone }?.line?.id }
     val adds = names?.takeIf { call?.state == "live" || call?.state == "paused" }
     LaunchedEffect(adds == null) { if (adds == null) said = null }
     SideEffect {
@@ -96,7 +103,24 @@ internal fun CaptionLines(
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap, Alignment.Bottom)
         ) {
             items(shown, key = { it.line.id }) {
-                CaptionLine(it, call, newest = it.line.id == newest, says = says, names = names, write = { word -> said = word })
+                CaptionLine(
+                    it,
+                    call,
+                    newest = it.line.id == newest,
+                    says = says,
+                    names = names,
+                    theirNewest = it.line.id == theirNewest,
+                    // The name's field and the sentence are open one at a time.
+                    ask = ask?.let { open ->
+                        { sentence ->
+                            said = null
+                            open(sentence)
+                        }
+                    }
+                ) { word ->
+                    ask?.invoke(null)
+                    said = word
+                }
             }
         }
         val word = said
@@ -116,6 +140,9 @@ private class Newest {
  * One sentence. Theirs: their words small, yours below them big. Yours the other way round, moved in from the side. A tap on one
  * that was cut off and has a grey value opens what our user can say about it ([SayRight]); the whole line takes it, a number alone
  * is smaller than a finger. A tap on a word that is no value offers to add it as a name ([AddName]).
+ *
+ * A line that stays unclear can be heard again, and one of theirs has a ready sentence to ask for it ([AskThem]): quiet, beside the
+ * note of the newest line, and after a tap on an older one.
  */
 @Composable
 internal fun CaptionLine(
@@ -125,6 +152,10 @@ internal fun CaptionLine(
     modifier: Modifier = Modifier,
     says: LineSays? = null,
     names: NameAdds? = null,
+    /** It is the last thing the other side said, whatever our user said after it. */
+    theirNewest: Boolean = false,
+    /** Shows the sentence for the other side. */
+    ask: ((AskThem) -> Unit)? = null,
     /** Our user wants to write this word as a name; empty when they reached it without a finger. */
     write: (String) -> Unit = {}
 ) {
@@ -132,6 +163,40 @@ internal fun CaptionLine(
     val line = remember(stored, words, call?.checks, call?.sides, newest) { paintLine(stored, words.code, call, old = !newest) }
     val rights = remember(stored, call, words) { rightsOf(stored, call, words) }
     var open by remember(line.id) { mutableStateOf(false) }
+    val sentence = remember(stored, call, theirNewest, words) { askThem(stored, call, theirNewest, words) }
+    val hears = hearsUnclear(stored, call, says)
+    // Two taps are one wish, wherever they are: until the line says that it listens, or for a while when nothing answers.
+    var wished by remember(line.id) { mutableStateOf(false) }
+    val listens = stored.line.facts.any { it.look == FactState.CHECKING }
+    LaunchedEffect(wished, listens) {
+        if (wished && !listens) delay(PRESS_AGAIN_MS)
+        wished = false
+    }
+    val hearOnce = {
+        if (!wished) {
+            wished = true
+            says?.send?.invoke(CallCommand.hearAgain(line.id))
+        }
+    }
+    val acts = UnclearActs(
+        hear = if (hears && says != null) {
+            {
+                // Asked at the moment of the tap: the sound may have gone since the line was drawn.
+                if (canHearUnclear(stored, call, says.nowMs())) hearOnce()
+                open = false
+            }
+        } else {
+            null
+        },
+        ask = if (sentence != null && ask != null) {
+            {
+                open = false
+                ask(sentence)
+            }
+        } else {
+            null
+        }
+    )
     val adds = names?.takeIf { canAddName(stored, call) }
     var named by remember(line.id) { mutableStateOf<String?>(null) }
     val seen = if (line.gone) {
@@ -149,8 +214,15 @@ internal fun CaptionLine(
             }
         }
     }
-    val offers = says != null && rights.isNotEmpty()
-    val opens = if (offers) Modifier.clickable(onClickLabel = words.word("after.whatIsRight")) { open = !open } else Modifier
+    // Where a tap opens what is right, the two stand there with it. Else the newest line has them beside its note.
+    val opensActs = !newest && rights.isEmpty() && acts.any
+    val offers = (says != null && rights.isNotEmpty()) || opensActs
+    val opensWhat = when {
+        !opensActs -> "after.whatIsRight"
+        acts.hear != null -> "again.ask"
+        else -> "again.askThem"
+    }
+    val opens = if (offers) Modifier.clickable(onClickLabel = words.word(opensWhat)) { open = !open } else Modifier
     val press: ((Boolean, Int?) -> Unit)? = if (adds == null) {
         null
     } else {
@@ -161,9 +233,23 @@ internal fun CaptionLine(
         }
     }
     Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0)) {
-        LineWords(line, stored, call, newest, seen.then(opens), press)
         val name = named.takeIf { adds != null }
-        if (says != null && open && (offers || name != null)) SayRight(stored, rights, call, says) { open = false }
+        // After a tap on a word they stand under the line with it, and never twice.
+        val beside = acts.takeIf { it.any && line.note.takesActs() && rights.isEmpty() && !line.gone && !(open && name != null) }
+        LineWords(line, stored, call, newest, seen.then(opens), press, beside)
+        if (open && opensActs) {
+            OpenActs(acts)
+        } else if (says != null && open && (offers || name != null)) {
+            // What our user says about the line makes it another one: a wish to hear it after that is a new wish.
+            val tells = LineSays(
+                {
+                    wished = false
+                    says.send(it)
+                },
+                says.nowMs
+            )
+            SayRight(stored, rights, call, tells, hearOnce, acts.ask) { open = false }
+        }
         if (open && name != null) {
             OfferName(name) {
                 open = false
@@ -181,7 +267,9 @@ private fun LineWords(
     newest: Boolean,
     modifier: Modifier,
     /** A tap on the words: in the translation or in what was said, and the letter. */
-    press: ((Boolean, Int?) -> Unit)?
+    press: ((Boolean, Int?) -> Unit)?,
+    /** Beside the note of the newest line. */
+    acts: UnclearActs?
 ) {
     val colors = CallLook.colors
     val words = CallLook.words
@@ -206,7 +294,7 @@ private fun LineWords(
             }
             BigRow(line, onBig)
         }
-        if (newest) NoteRow(line.note)
+        if (newest) NoteRow(line.note, acts)
     }
 }
 
@@ -231,34 +319,83 @@ private fun SmallRow(line: PaintedLine, onPress: ((Int?) -> Unit)?) {
     Said(row, style, CallLook.colors.app.textSecondary, Modifier.fillMaxWidth(), align = side, fine = true, onPress = onPress)
 }
 
+/** How the note and the two buttons stand in one row. */
+private class NoteFit(
+    /** The buttons have their words. Else they are signs, as in a narrow window of the computer. */
+    val inWords: Boolean,
+    /** The word that was not heard clearly is said again here. It is red in the line above, so it is left out before a row more comes. */
+    val named: Boolean
+)
+
+@Composable
+private fun noteFit(note: LineNote?, acts: UnclearActs?, room: Dp): NoteFit {
+    val words = CallLook.words
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labels = listOfNotNull("again.ask".takeIf { acts?.hear != null }, "again.askThem".takeIf { acts?.ask != null })
+    return remember(note, labels, room, words, density) {
+        if (note == null || labels.isEmpty()) return@remember NoteFit(inWords = true, named = true)
+        val letters = Letters.plain(words.code)
+        val style = letters.of(EchoTokens.Phone.callNote, words.code)
+        fun wide(text: String): Dp {
+            val drawn = drawnRow(text, letters.rtl).inItsLetters(letters)
+            return with(density) { measurer.measure(drawn, style, softWrap = false, maxLines = 1).size.width.toDp() }
+        }
+        val gap = EchoTokens.Space.s8
+        val sign = EchoTokens.Icon.md
+        val finger = EchoTokens.Layout.controlTouchMin
+        val said = when (note) {
+            is LineNote.Ask -> sign + gap + wide(words.word("line.ask")) + gap + wide(own(note.question)) + gap
+            is LineNote.NotHeard -> wide(words.word("line.notHeard")) + gap
+            else -> wide(words.word("line.notChecked")) + gap
+        }
+        val value = if (note is LineNote.NotHeard) wide(own(note.value)) + gap else EchoTokens.Space.s0
+        val inWords = labels.fold(gap * (labels.size - 1)) { all, label ->
+            all + maxOf(finger, sign + EchoTokens.Space.s4 + wide(words.word(label)))
+        }
+        val asSigns = finger * labels.size
+        // Each width is rounded up to whole points when it is drawn.
+        val free = room - EchoTokens.Space.s4 - said
+        when {
+            value + inWords <= free -> NoteFit(inWords = true, named = true)
+            note !is LineNote.NotHeard || value + asSigns <= free -> NoteFit(inWords = false, named = true)
+            inWords <= free -> NoteFit(inWords = true, named = false)
+            // With the largest letters it needs a second row in any case, and then it says all of it.
+            else -> NoteFit(inWords = false, named = asSigns > free)
+        }
+    }
+}
+
 /**
  * The small words under the newest line. Their place is always there, so they come and go without moving a word. With the
  * largest letters a question may need a second row: it is read whole, never cut.
  */
 @Composable
-private fun NoteRow(note: LineNote?) {
-    Box(Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callNoteRoom), contentAlignment = Alignment.CenterStart) {
+private fun NoteRow(note: LineNote?, acts: UnclearActs?) {
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callNoteRoom), contentAlignment = Alignment.CenterStart) {
+        val fit = noteFit(note, acts, maxWidth)
         Word("", EchoTokens.Phone.callNote, Color.Transparent)
-        if (note != null) {
+        if (note != null || acts != null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                NoteWords(note)
+                note?.let { NoteWords(it, fit.named) }
+                acts?.let { QuietActs(it, fit.inWords) }
             }
         }
     }
 }
 
 @Composable
-private fun NoteWords(note: LineNote) {
+private fun NoteWords(note: LineNote, named: Boolean) {
     val words = CallLook.words
     val app = CallLook.colors.app
     when (note) {
         is LineNote.Ask -> {
             Sign(SayThis, app.accentText)
             NoteWord(words.word("line.ask"), app.accentText)
-            NoteWord(note.question, app.textPrimary)
+            NoteWord(own(note.question), app.textPrimary)
         }
 
         LineNote.Listening -> {
@@ -273,7 +410,7 @@ private fun NoteWords(note: LineNote) {
 
         is LineNote.NotHeard -> {
             NoteWord(words.word("line.notHeard"), app.danger)
-            NoteWord(own(note.value), app.textPrimary)
+            if (named) NoteWord(own(note.value), app.textPrimary)
         }
 
         LineNote.NotChecked -> NoteWord(words.word("line.notChecked"), app.textSecondary)
@@ -316,5 +453,8 @@ private fun Dots(color: Color) {
 }
 
 private const val BOTH = "both"
+
+/** So long nothing has answered a tap: then it can be tapped again, as on the computer. */
+private const val PRESS_AGAIN_MS = 5_000L
 private const val DOTS = 3
 private const val FAINT = 0.35f

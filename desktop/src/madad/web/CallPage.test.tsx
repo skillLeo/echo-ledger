@@ -339,6 +339,27 @@ describe("the page that follows a call", () => {
     expect(document.querySelector(".mdww-card--check")).toHaveTextContent(word("card.wasIt", "en", { a: "15%", b: "50%" }));
   });
 
+  it("has the sentence for an open question to read out and to copy, and nothing that would ask the call itself", async () => {
+    const call = fastCall({ minutes: 3, facts: true });
+    const asked = call.find((message) => message.type === "fact.ask" && message.data.line.side === "them");
+    if (asked?.type !== "fact.ask") throw new Error("the test call has an open question of the other side");
+    const { fact_id, line: record } = asked.data;
+    const readings = [{ value: 15, text: "fifteen", ears: 1 }, { value: 50, text: "fifty", ears: 1 }];
+    const wrote = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: wrote }, configurable: true });
+    show();
+    give(...call.slice(0, call.indexOf(asked)), { ...asked, data: { fact_id, line: { ...record, lang: "en", facts: record.facts.map((fact) => (fact.id === fact_id ? { ...fact, readings } : fact)) } } } as CallEvent);
+    const names = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
+    expect(names().filter((name) => name.includes(word("again.ask", "en")))).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${word("again.askThem", "en")}`) }));
+    const card = within(screen.getByRole("dialog"));
+    expect(document.querySelector(".mdg-says-it")).toHaveTextContent("Sorry, did you say fifteen or fifty? One-five or five-zero?");
+    expect(card.getAllByRole("button").map((button) => button.textContent)).toEqual([word("strip.copy", "en"), word("again.close", "en")]);
+    fireEvent.click(card.getByRole("button", { name: word("strip.copy", "en") }));
+    await act(async () => {});
+    expect(wrote).toHaveBeenCalledWith("Sorry, did you say fifteen or fifty? One-five or five-zero?");
+  });
+
   it("shows fixed words when the page itself breaks, and says nothing of the call, not even in the console", () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const Broken = () => { throw new Error("Marker words of the call"); };

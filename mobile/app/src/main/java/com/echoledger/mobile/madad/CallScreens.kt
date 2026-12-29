@@ -27,8 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -112,11 +115,8 @@ internal fun CallScreen(
                         now.saysUnderCard -> maxOf(maxHeight * HELP_SHARE_UNDER_CARD, maxHeight - newestRoom())
                         else -> maxHeight * HELP_SHARE
                     }
-                    Column(Modifier.fillMaxSize()) {
-                        val says = remember(actions, around) { LineSays(actions.send, around.elapsedMs) }
-                        CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth(), says, names)
-                        Help(now, around, actions, Modifier.heightIn(max = room))
-                    }
+                    val says = remember(actions, around) { LineSays(actions.send, around.elapsedMs) }
+                    LinesAndHelp(now.lines, state, says, names, room, Modifier.fillMaxSize()) { Help(now, around, actions, it) }
                 }
             }
             // Nothing records any more: there is nothing to pause, stop or read back.
@@ -124,6 +124,39 @@ internal fun CallScreen(
         }
     }
 }
+
+/**
+ * The lines, and under them the help in at most [room]. The sentence that asks the other side again stands between them, in the same
+ * [room]: where the help fills it, that scrolls and the lines keep their place. It keeps its words: whoever reads it out sees no change.
+ */
+@Composable
+internal fun LinesAndHelp(
+    lines: List<StoredLine>,
+    call: CallState?,
+    says: LineSays?,
+    names: NameAdds?,
+    room: Dp,
+    modifier: Modifier = Modifier,
+    help: @Composable (Modifier) -> Unit
+) {
+    var asked by remember { mutableStateOf<AskThem?>(null) }
+    val goesOn = call?.state == "live" || call?.state == "paused"
+    LaunchedEffect(goesOn) { if (!goesOn) asked = null }
+    // With the phone on its side there is no place for it. An open one waits until there is.
+    val canAsk = room >= ROOM_TO_ASK
+    Column(modifier) {
+        val ask = { sentence: AskThem? -> asked = sentence }.takeIf { canAsk }
+        CaptionLines(lines, call, Modifier.weight(1f).fillMaxWidth(), says, names, ask)
+        Column(Modifier.heightIn(max = room + EchoTokens.Border.hairline)) {
+            val open = asked
+            if (open != null && goesOn && canAsk) AskSentence(open, Modifier.padding(horizontal = EchoTokens.Space.s16)) { asked = null }
+            help(Modifier.weight(1f, fill = false))
+        }
+    }
+}
+
+/** In less than this a row of the sentence, its two buttons and something of the help do not all fit. */
+private val ROOM_TO_ASK = 200.dp
 
 // The head and the bar
 

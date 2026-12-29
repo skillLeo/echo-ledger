@@ -134,7 +134,9 @@ class DoubtMomentsTest {
             named -> setOf("line.clear", "line.clearNow")
             else -> emptySet()
         }
-        val there = listOf("line.ask", "line.listening", "line.clear", "line.clearNow").filter { measure.reads(word(it)) }
+        // The word before the question stands alone. The button "Ask again" has the same word in it, and is no question.
+        val asks = listOf("line.ask").filter { measure.readsAlone(word(it)) }
+        val there = asks + listOf("line.listening", "line.clear", "line.clearNow").filter { measure.reads(word(it)) }
         val right = if (expected.isEmpty()) there.isEmpty() else there.isNotEmpty() && there.all { it in expected }
         return if (right) emptyList() else listOf("SAYS $there, expected one of $expected")
     }

@@ -1,8 +1,10 @@
 // "Listen again" by hand: a quiet button in the place of the small note, on the line a person points at or reaches with the
 // keyboard. Beside it, in a line that was cut, "Right: 15%": a press on the grey number names it, one tap on the button says it.
-// Both send a wish and nothing else. A press on a word that is no value offers "Add this name" beside "Listen again" (AddName.tsx): one
-// menu for all that a person can do with a word. Without <AgainProvider> (the web page, which only reads) there is none.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
+// Both send a wish and nothing else. "Ask again" stands behind them on a line of the other side that stays unclear: it opens a ready
+// sentence to read out or to copy (askThem.ts), and sends nothing at all. A press on a word that is no value offers "Add this name" beside "Listen again" (AddName.tsx): one
+// menu for all that a person can do with a word. Without <AgainProvider> there is none. The web page, which only reads, gives one without
+// a way to send: there only "Ask again" is offered.
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import type { PaintedLine, Row } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { CaptionIcon } from "../captions/icons";
@@ -14,16 +16,18 @@ import type { Fact, TextRange } from "../store/events";
 import type { StoredLine } from "../store/lineStore";
 import { word } from "../words";
 import { AddName, type Adds } from "./AddName";
+import { AskCard } from "./AskCard";
+import { askThem } from "./askThem";
 import { placeAt } from "./pressed";
 import { rightsOf, type Right } from "./right";
-import { canAddName, canAskAgain, isListening, isName, STILL_HEARD_MS, standsBeside, wordsOf } from "./rule";
+import { askStandsBeside, canAddName, canAskAgain, isListening, isName, STILL_HEARD_MS, standsBeside, wordsOf } from "./rule";
 import "./again.css";
 
 export interface Again {
   /** `line.listen_again` of the contract. `at`: a place in the line's shown text; without it the core chooses. */
-  ask: (line_id: string, at?: TextRange) => void;
+  ask?: (line_id: string, at?: TextRange) => void;
   /** `fact.pick` of the contract, for a value with one reading: our user says that it is right. */
-  right: (line_id: string, fact_id: string) => void;
+  right?: (line_id: string, fact_id: string) => void;
   /** The time of the call, also while nobody speaks. */
   now: () => number;
   /** Older lines too: the relay can hear them out of this app's own recording (`useHearsOlder` in older.ts). */
@@ -33,8 +37,8 @@ export interface Again {
 }
 const AgainContext = createContext<Again | null>(null);
 
-/** Opens the card in which a name is written. */
-type Card = ComponentProps<typeof AddName>;
+/** What stands over the lines: the card in which a name is written, or the sentence for the other side. */
+type Card = ({ is: "name" } & ComponentProps<typeof AddName>) | ({ is: "ask" } & ComponentProps<typeof AskCard>);
 const CardContext = createContext<(card?: Card) => void>(() => {});
 
 /** The card stands here and not in its line: where only the last line is seen, that one goes while the person still writes. */
@@ -43,7 +47,8 @@ export function AgainProvider({ value, children }: { value: Again | null; childr
   return (
     <AgainContext.Provider value={value}>
       <CardContext.Provider value={open}>{children}</CardContext.Provider>
-      {card && <AddName {...card} onClose={(added) => { open(undefined); card.onClose(added); }} />}
+      {card?.is === "name" && <AddName {...card} onClose={(added) => { open(undefined); card.onClose(added); }} />}
+      {card?.is === "ask" && <AskCard {...card} onClose={() => { open(undefined); card.onClose(); }} />}
     </AgainContext.Provider>
   );
 }
@@ -70,10 +75,24 @@ const textOf = (row: Row | undefined) => sameSpaces(row?.segments.map(({ text })
  *  again, if there is any: that makes nothing clear. */
 function oneStop(box: Element | null | undefined) {
   const all = [...(box?.querySelectorAll<HTMLElement>(".mdg-again, .mdg-name") ?? [])];
-  const asks = all.filter((button) => !button.matches(".mdg-right, .mdg-name"));
+  const asks = all.filter((button) => !button.matches(".mdg-right, .mdg-name, .mdg-ask"));
   const here = all.find((button) => button === document.activeElement) ?? asks[asks.length - 1] ?? all[all.length - 1];
   for (const button of all) button.tabIndex = button === here ? 0 : -1;
   return all;
+}
+
+/** Whether this is the last thing the other side said. Draws again only when that changes. The function says how it is at this moment. */
+function useIsTheirNewest(id: string): [boolean, () => boolean] {
+  const store = useLineStore();
+  const { subscribe, ids } = store.lists.them;
+  const now = useCallback(() => {
+    const all = ids();
+    let at = all.length - 1;
+    // One that was taken back keeps its place for a while, and nobody said it.
+    while (at >= 0 && store.line(all[at])?.gone) at -= 1;
+    return all[at] === id;
+  }, [store, ids, id]);
+  return [useSyncExternalStore(subscribe, now), now];
 }
 
 interface AskAgainProps {
@@ -105,10 +124,17 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   const { id, start_ms } = record;
   const { uiLang, note } = painted;
   const listening = isListening(record);
-  const rights = useMemo(() => rightsOf(line, call, uiLang), [line, call, uiLang]);
-  const beside = standsBeside(note, rights.length > 0);
-  const offered = note && !beside ? NONE : rights;
-  const can = canAskAgain(line, note, call, again.now(), again.older, rights.length > 0);
+  const rights = useMemo(() => (again.right ? rightsOf(line, call, uiLang) : NONE), [line, call, uiLang, again.right]);
+  const [isTheirNewest, newestNow] = useIsTheirNewest(id);
+  const sentence = useMemo(() => askThem(line, call, isTheirNewest, uiLang), [line, call, isTheirNewest, uiLang]);
+  const asksThem = sentence && (!note || askStandsBeside(note)) ? sentence : undefined;
+  const askButton = useRef<HTMLSpanElement>(null);
+  const [asking, setAsking] = useState(false);
+  const sayBeside = standsBeside(note, rights.length > 0);
+  const beside = sayBeside || (note !== undefined && asksThem !== undefined);
+  const offered = note && !sayBeside ? NONE : rights;
+  const mayAsk = () => again.ask !== undefined && canAskAgain(line, note, call, again.now(), again.older, rights.length > 0 || asksThem !== undefined);
+  const can = mayAsk();
   const adds = again.add && canAddName(line, call) ? again.add : undefined;
   const pressed = offered.find(({ id }) => id === chosen);
   const seen = named ? undefined : pressed ?? offered[0];
@@ -159,13 +185,30 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     const box = place.current?.closest(".mdb-box");
     oneStop(box);
     return () => void oneStop(box);
-  }, [can, offered, adds === undefined]);
+  }, [can, offered, adds === undefined, asksThem === undefined]);
+
+  // An open question ends where "Ask again" begins: the note gives way, and nothing lies on it.
+  const askedNote = note?.kind === "ask" && asksThem ? note : undefined;
+  useLayoutEffect(() => {
+    const button = askButton.current?.querySelector("button");
+    const question = place.current?.parentElement?.querySelector<HTMLElement>(":scope > .mdw-note--ask");
+    if (!askedNote || !button || !question) return;
+    const fit = () => question.style.setProperty("--mdg-ask-wide", `${button.offsetWidth}px`);
+    fit();
+    // In a narrow list the button is only its sign.
+    const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fit);
+    watch?.observe(button);
+    return () => {
+      watch?.disconnect();
+      question.style.removeProperty("--mdg-ask-wide");
+    };
+  }, [askedNote, named === undefined, uiLang]);
 
   const ask = (at?: TextRange) => {
     // Asked at the moment of the press: the sound may have gone since the line was drawn.
-    if (asked || !canAskAgain(line, note, call, again.now(), again.older, rights.length > 0)) return;
+    if (asked || !mayAsk()) return;
     setAsked(true);
-    again.ask(id, at);
+    again.ask?.(id, at);
   };
   const press = useRef(ask);
   useEffect(() => void (press.current = ask));
@@ -175,7 +218,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     const now = store.line(id);
     if (saying === fact_id || !now || !rightsOf(now, store.call().state, uiLang).some((right) => right.id === fact_id)) return;
     setSaying(fact_id);
-    again.right(id, fact_id);
+    again.right?.(id, fact_id);
   };
 
   // A press on a word means that word. The words belong to the caption line, so it is listened to from here.
@@ -234,7 +277,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   const write = (to: Adds) => {
     setWrites(true);
     openCard({
-      lang: uiLang, said: named?.text ?? "", adds: to, localDigits: painted.localDigits, from: nameButton,
+      is: "name", lang: uiLang, said: named?.text ?? "", adds: to, localDigits: painted.localDigits, from: nameButton,
       onClose: (added) => {
         setWrites(false);
         if (added) setNamed(undefined);
@@ -242,7 +285,17 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     });
   };
 
-  if (!can && !seen && !adds) return null;
+  const showSentence = () => {
+    // The line as it is at the moment of the press: what is clear now, or was taken back, is not asked for any more.
+    const now = store.line(id);
+    const says = now && askThem(now, store.call().state, newestNow(), uiLang);
+    // A newer line that is not drawn yet can make it another question than the one in the note beside it.
+    if (!says || says.text !== askThem(now, store.call().state, isTheirNewest, uiLang)?.text) return;
+    setAsking(true);
+    openCard({ is: "ask", lang: uiLang, says, from: askButton, onClose: () => setAsking(false) });
+  };
+
+  if (!can && !seen && !adds && !asksThem) return null;
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
     if (!step) return;
@@ -260,7 +313,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   return (
     <span ref={place} className="mdg-place" data-beside={beside || undefined} data-rights={seen && ""} data-pinned={pressed || named ? "" : undefined} data-over={named && note && !beside ? "" : undefined} {...menuProps(uiLang)}>
       {/* As wide as the note, in its letters: the button begins where the note ends. */}
-      {beside && <span className="mdg-note-room" {...langProps(uiLang)} data-words={word(note!.kind === "notChecked" ? "line.notChecked" : "line.notHeard", uiLang)} />}
+      {beside && <span className="mdg-note-room" {...langProps(uiLang)} data-signed={note!.kind === "ask" ? "" : undefined} data-words={note!.kind === "ask" ? `${word("line.ask", uiLang)} ${note!.question}` : word(note!.kind === "notChecked" ? "line.notChecked" : "line.notHeard", uiLang)} />}
       {can && (
         <button type="button" className="mdg-again" aria-busy={asked || undefined} aria-label={word("again.askFor", uiLang, { words: at ? record.shown.text.slice(...at) : record.shown.text })} onKeyDown={onKeyDown} onClick={() => ask(at)}>
           <Drawn d={EAR} name="listen-again" className="mdg-icon" />
@@ -273,6 +326,14 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
           <Said text={word("again.right", uiLang, { value: text })} lang={uiLang} digits={painted.localDigits ? "local" : "latin"} own />
         </button>
       ))}
+      {asksThem && !named && (
+        <span ref={askButton} className="mdg-ask-of">
+          <button type="button" className="mdg-again mdg-ask" data-stays={note && note.kind !== "notHeard" ? "" : undefined} aria-haspopup="dialog" aria-expanded={asking} aria-label={word("again.askThem", uiLang)} onKeyDown={onKeyDown} onClick={showSentence}>
+            <CaptionIcon name="ask" />
+            <span>{word("again.askThem", uiLang)}</span>
+          </button>
+        </span>
+      )}
       {adds && (
         <span ref={nameButton} className="mdg-name-of">
           <button type="button" className="mdg-name" data-seen={named && ""} aria-haspopup="dialog" aria-expanded={writes} aria-label={named ? word("names.offer", uiLang, { name: named.text }) : word("names.empty", uiLang)} onKeyDown={onKeyDown} onClick={() => write(adds)}>

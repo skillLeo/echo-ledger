@@ -176,14 +176,18 @@ class ValueText(file: String) {
     private fun word(lang: String, vararg path: String): String? = find(*path)?.string(known(lang))
 }
 
-/** Both files, read once for each process. */
-class CallTexts(val words: CallWords, val values: ValueText) {
+/** The files, read once for each process. */
+class CallTexts(val words: CallWords, val values: ValueText, val asks: AskAgainTexts) {
     companion object {
         @Volatile
         private var read: CallTexts? = null
 
         fun of(context: Context): CallTexts = read ?: synchronized(this) {
-            read ?: CallTexts(CallWords(context.packed("call.json")), ValueText(context.packed("values.json"))).also { read = it }
+            read ?: CallTexts(
+                CallWords(context.packed("call.json")),
+                ValueText(context.packed("values.json")),
+                AskAgainTexts(context.packed("ask_again.json"))
+            ).also { read = it }
         }
 
         private fun Context.packed(name: String): String = assets.open(name).bufferedReader().use { it.readText() }

@@ -100,7 +100,14 @@ data class Fact(
 
     /** Every value that was heard, in the order it came. A tap on one sends its place in the list. */
     @Serializable
-    data class Reading(val value: JsonElement = UNREADABLE, val unit: String? = null, val kind: String? = null, val text: String)
+    data class Reading(
+        val value: JsonElement = UNREADABLE,
+        val unit: String? = null,
+        val kind: String? = null,
+        val text: String,
+        /** How many different engines heard it. */
+        val ears: Int = 0
+    )
 
     /** "4 to 5 thousand" is one range, not two prices: the fact [with] is its other end, and this one is its [end], "low" or "high". */
     @Serializable
