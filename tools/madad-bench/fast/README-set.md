@@ -22,15 +22,22 @@ Nothing here needs a sign-in. Do not look up who speaks.
 4. `fast-facts` are more pieces with the same speed that have a number or a date in the true text. They count only for numbers, dates, names and "not".
 5. `pairs` are the pieces with a rare word of a dangerous pair, such as fifteen / fifty or can / can't. They count only for the pairs.
 6. Changed copies of ten minutes of `fast`: quiet word ends, first or last sound cut, a second person, noise, phone sound. Copies that are only played faster are an extra test and never count as fast talk.
-7. No piece is chosen or left out because of what an engine heard.
+7. No piece is chosen or left out because of what an engine heard, with one exception: the changed copies in Arabic are drawn only from captions that two free engines found to be word for word.
+
+The reader of the app marks the numbers, dates and "not" in the true text. In quick talk it is wrong now and then, so these marks were read again one by one:
+all of them in Urdu and Arabic, the numbers and dates in English. A wrong mark is taken out for everybody (`eye.json` beside the lists), and no value is written in by hand.
+Nobody whose own language is Urdu or Arabic has read them yet.
 
 A list that was handed over never changes under its name. A new state gets a new name (`-v2`, `-v3`), and no piece changes its text, its sound or its half. Saved answers are matched by the id and the checksum of the sound.
 
-Every piece belongs to one of two halves, `learn` or `locked`, by whole speakers. Look at the texts and mistakes of `learn` as much as you like.
+Every piece belongs to one of two halves, `learn` or `locked`: by whole speakers in English and Urdu, by whole videos in Arabic. Look at the texts and mistakes of `learn` as much as you like.
 Of `locked` only the totals are looked at, in the first and in the last measurement, and nobody changes anything because of it.
 
 ## What to know before you believe a number
 
 - English: colleagues in meetings. Urdu: India, not Pakistan. Arabic: many countries, very few speakers from the Gulf.
+- One man in the English meetings and at least three people in the Arabic videos are in both halves. So the Arabic locked half is a little easier than it should be, and the Gulf pieces are judged as a whole, never by halves.
+- Names and who-does-what are marked by a program and were only read in samples.
+- The numbers of speakers and videos in the lists can be turned back by anybody who has the recordings. Keep the lists private too.
 - Arabic captions sometimes tidy up what was said. A piece whose caption is not word for word is marked `caption only` and never counts for wrong or missing words.
 - The engines may have learnt from these open recordings.
