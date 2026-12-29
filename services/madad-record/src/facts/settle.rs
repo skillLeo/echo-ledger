@@ -2,7 +2,7 @@
 
 use std::mem::take;
 
-use madad_core::key_facts::half_a_rate;
+use madad_core::key_facts::{self, Fact as Core, half_a_rate};
 use madad_core::names::{NameList, Written};
 use madad_core::text::fold;
 use serde_json::{Value, json};
@@ -20,6 +20,9 @@ use crate::record::{Ear, Ear2, Fact, Reading, State};
 /// "جمعہ کے روز آنا" is "come on Friday". So no list has them: they are read only beside the right word of ear 1. Language, kind and value of that
 /// word, and the two words of ear 2.
 const MISSPELT: [(&str, &str, &str, [&str; 2]); 2] = [("ar", "weekday", "wednesday", ["يوم", "الأربعة"]), ("ur", "per", "day", ["روز", "آنا"])];
+
+/// What may stand between a month and its day behind it: "May the 16th", "مئی کی بیس", "مايو يوم 16".
+const BEFORE_ITS_DAY: [&str; 6] = ["the", "کی", "کا", "کے", "ki", "يوم"];
 
 /// One ear's side of something the ears do not agree on.
 #[derive(Clone, Copy, PartialEq)]
@@ -381,6 +384,19 @@ fn same_piece(a: (&Text, &Piece), b: (&Text, &Piece)) -> bool {
     }
 }
 
+/// One ear has "17 May", and what the other one wrote there says only the 17, or only May: it lost the other word, or has it as a fact of its own.
+fn is_part_of_date(part: &Piece, date: &Piece) -> bool {
+    let of_date = |key: &str| date.value.as_ref().and_then(|value| value.get(key));
+    let (Some(day), Some(month), Some(value)) = (of_date("day"), of_date("month"), part.value.as_ref()) else { return false };
+    date.kind == "date"
+        && match part.kind.as_str() {
+            "month" => value == month,
+            "number" => part.unit.is_none() && part.number() == day.as_f64(),
+            "date" => value.get("day") == Some(day) && value.get("month").is_none(),
+            _ => false,
+        }
+}
+
 fn is_next_to(text: &Text, a: Span, b: Span) -> bool {
     let (a, b) = (text.words_at(a), text.words_at(b));
     a.1 == b.0 || b.1 == a.0
@@ -439,18 +455,29 @@ impl Pair<'_> {
         }
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
-        // Nobody has to choose between a date and its month, or between "May 16" and a "مايو 16" that is read as two facts. The other ear has not heard
-        // all of it as one date, so it waits for one more ear and is not sure. The same day without a month is asked: nobody else has heard the month.
+        // Nobody has to choose between a date and its month, or between "May 16" and a "مايو 16" that is read as two facts, whichever ear has them so.
+        // The other ear has not heard all of it as one date, so it waits for one more ear and is not sure. The same day without a month is asked:
+        // nobody else has heard the month. And so is a day where ear 1 has only the month: the day is not on the screen.
         let twos_in_open = open.iter().filter_map(|(_, two)| if let Side::Fact(j) = two { Some(*j) } else { None });
         let paired: Vec<usize> = both.iter().map(|pair| pair.1).chain(twos_in_open).collect();
         open.retain(|pair| {
             let (Side::Fact(i), Side::Fact(j)) = *pair else { return true };
-            if !self.is_part_of_date(j, i) {
+            let (one, two) = (&self.ones[i], &self.twos[j]);
+            if is_part_of_date(two, one) {
+                let month = if two.kind == "month" { Some(Some(j)) } else { self.month_before(true, j, one).filter(|k| k.is_none_or(|k| !paired.contains(&k))) };
+                let Some(month) = month else { return true };
+                month.into_iter().for_each(|k| right[k] = false);
+            } else if is_part_of_date(one, two) {
+                let is_its_day = |d: &usize| left[*d] && self.ones[*d].kind != "month" && is_part_of_date(&self.ones[*d], two) && self.month_before(false, *d, two) == Some(Some(i));
+                let other = if one.kind == "month" { (0..left.len()).find(is_its_day).map(Some) } else { self.month_before(false, i, two).filter(|k| k.is_none_or(|k| left[k])) };
+                let Some(other) = other else { return true };
+                for k in other {
+                    left[k] = false;
+                    alone.push(k);
+                }
+            } else {
                 return true;
             }
-            let month = if self.twos[j].kind == "month" { Some(j) } else { self.month_apart(i, &paired) };
-            let Some(month) = month else { return true };
-            right[month] = false;
             alone.push(i);
             false
         });
@@ -697,25 +724,23 @@ impl Pair<'_> {
         places.filter(|there| self.there.faces(here, *there)).find(|there| is_free(*there))
     }
 
-    /// Ear 1 has "17 May", and what ear 2 wrote there says only the 17, or only May: it lost the other word.
-    fn is_part_of_date(&self, j: usize, i: usize) -> bool {
-        let (date, part) = (&self.ones[i], &self.twos[j]);
-        let of_date = |key: &str| date.value.as_ref().and_then(|value| value.get(key));
-        let (Some(day), Some(month), Some(value)) = (of_date("day"), of_date("month"), part.value.as_ref()) else { return false };
-        date.kind == "date"
-            && match part.kind.as_str() {
-                "month" => value == month,
-                "number" => part.unit.is_none() && part.number() == day.as_f64(),
-                "date" => value.get("day") == Some(day) && value.get("month").is_none(),
-                _ => false,
-            }
-    }
-
-    /// The month of this date where ear 2 wrote it as a fact of its own, beside the day. `paired`: facts of ear 2 that belong to another one of ear 1.
-    fn month_apart(&self, i: usize, paired: &[usize]) -> Option<usize> {
-        let here = self.one.words_at(self.ones[i].at);
-        let is_it = |k: &usize| self.twos[*k].kind == "month" && !paired.contains(k) && self.is_part_of_date(*k, i);
-        (0..self.twos.len()).filter(is_it).find(|k| self.there.faces(here, self.two.words_at(self.twos[*k].at)))
+    /// The month of this date where one ear wrote it right before the day, with one word of [`BEFORE_ITS_DAY`] between them or none. The fact that it is,
+    /// or no fact: ماي is "my" and "water" too, and the reader takes it for a month only when the day behind it ends its part of the line.
+    fn month_before(&self, second: bool, day: usize, date: &Piece) -> Option<Option<usize>> {
+        let (text, pieces) = if second { (&self.two, &self.twos) } else { (&self.one, &self.ones) };
+        let (from, to) = text.words_at(pieces[day].at);
+        let before = |k: usize| k.checked_sub(1).filter(|k| !Text::stops(text.behind(*k)));
+        let mut at = before(from)?;
+        if BEFORE_ITS_DAY.iter().any(|word| fold(word, text.lang) == text.words[at].word) {
+            at = before(at)?;
+        }
+        // In "the 9th of August, 12th" the month belongs to the 9th.
+        if let Some(k) = pieces.iter().position(|piece| overlap(text.words_at(piece.at), (at, at + 1))) {
+            return (pieces[k].kind == "month" && is_part_of_date(&pieces[k], date)).then_some(Some(k));
+        }
+        let words = format!("{} {}", text.words[at].text, text.slice(text.span_of((from, to))?));
+        let is_date = |own: &Core| own.kind == "date" && value::of_core(own).is_some_and(|own| ["day", "month"].iter().all(|part| own.get(part) == date.value.as_ref().and_then(|date| date.get(part))));
+        key_facts::read(&words, Some(text.lang)).iter().any(is_date).then_some(None)
     }
 
     /// "Fifteen. One five." and "15.15": ear 1 has one bare number two times, somebody says it again, and ear 2 wrote the same digits with a point
@@ -772,7 +797,7 @@ impl Pair<'_> {
             if let Some(j) = best {
                 close(i, j, left, right);
                 // Ear 1 has one number for the two pieces, or one date for a day and a month, so they are one question or none.
-                let is_of_it = |k: usize| self.is_front_of(k, j) || self.is_part_of_date(j, i) && self.is_part_of_date(k, i);
+                let is_of_it = |k: usize| self.is_front_of(k, j) || is_part_of_date(&self.twos[j], &self.ones[i]) && is_part_of_date(&self.twos[k], &self.ones[i]);
                 if let Some(other) = (0..self.twos.len()).find(|k| right[*k] && together(*k) && is_of_it(*k)) {
                     right[other] = false;
                 }

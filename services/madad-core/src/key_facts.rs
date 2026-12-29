@@ -480,7 +480,7 @@ pub struct Words {
     dual_or_thing: HashSet<String>,
     /// عرب is "Arab", and a billion between a number and money.
     scale_before_money: HashMap<String, f64>,
-    /// أحد عشر ألفا: a thousand only behind a number. ألفا alone is a company.
+    /// أحد عشر ألفا: a thousand only behind a number. ألفا alone is a company. In Urdu زار is ہزار as an engine wrote it, and a word of its own.
     scale_after: HashMap<String, f64>,
     /// آلاف, ہزاروں, "thousands": with no number in front nobody said how many.
     scale_plural: HashSet<String>,
@@ -1443,7 +1443,7 @@ impl<'a> Reader<'a> {
             if self.number_behind(i) {
                 return look(K::Scale, v, false);
             }
-            if before_money() {
+            if l.lang == "ar" && before_money() {
                 return look(K::Dual, 2.0 * v, has_and); // ألفا ريال: two thousand
             }
         }
