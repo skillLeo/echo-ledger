@@ -83,7 +83,7 @@ What follows from it, for the person Madad is open for:
 | What | Where | How one sees it is done |
 |---|---|---|
 | The release commit is green: web, MariaDB, relay, crates | GitHub | all runs of that commit |
-| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations`, and on the server `php artisan migrate:status --pending` | written down; from `321ab7c5f` (the live website on 29 December) to version 102 there are 13 |
+| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` (on the server `php artisan migrate:status --pending` lists them only once the new code is in place, before `migrate`) | written down; from `321ab7c5f` (the live website on 29 December) to version 102 there are 13 |
 | The person's account is on Pro, Business or the trial | Admin › Customers | the plan's name; the feature is `call_translate`, which the migration `2027_02_11_000001` gives to these plans |
 | A database backup, made on the day, and its size looked at | `services/assist-relay/DEPLOY.md`, step 2 of section 12 | the file with its size |
 | The relay's release now, for the way back | `readlink /opt/assist-relay/current` | written down |
@@ -113,16 +113,17 @@ So the new code must never answer before the migrations ran: filing a recording 
 for the swap of the code and the migrations. Keep it under a minute, in a quiet hour: the relay asks the website every 15
 seconds.
 
-**What to look at in Admin, before and after.** The release changes none of these; each has to be as written here.
+**What to look at in Admin.** The live website of 29 December has only "Groq plan" of the switches below: write that one
+and the plans' sentences down before the day. The other switches appear with this release, and each has to be off.
 
 | Where | Has to be | Why |
 |---|---|---|
-| Settings, "ElevenLabs may hear customers" | off | nothing of a customer goes to ElevenLabs |
-| Settings, "Move on before a speech engine is full" | off | on, this server can give a new live session another engine or refuse it, also for the apps customers have today |
-| Settings, "Urdu chosen: Soniox hears live captions first" and the same for Arabic | Off | on, live captions of those languages change their way for customers |
-| Settings, "Write “riyals” where an engine wrote “reals”" | as it is today | it changes finished English transcripts |
-| Settings, "Groq plan" | the plan that our account at Groq has (Free unless it was changed) | the server paces itself by it; more goes to the paid engines when it says too little |
-| The price page and Admin › Plans | each plan's sentence still reads well | with no premium engine switched on, the words "premium engines" leave the sentences and the lists |
+| Settings, "ElevenLabs may hear customers" (new) | off | nothing of a customer goes to ElevenLabs |
+| Settings, "Move on before a speech engine is full" (new) | off | on, this server can give a new live session another engine or refuse it, also for the apps customers have today |
+| Settings, "Urdu chosen: Soniox hears live captions first" and the same for Arabic (new) | Off | on, live captions of those languages change their way for customers |
+| Settings, "Write “riyals” where an engine wrote “reals”" (new) | Off | on, it changes finished English transcripts |
+| Settings, "Groq plan" | the plan that our account at Groq has, as before the release | the server paces itself by it; more goes to the paid engines when it says too little |
+| The price page and Admin › Plans | each plan's sentence still reads well | the release changes these sentences: with no premium engine switched on, the words "premium engines" leave the sentences and the lists |
 
 **Four settings of the website stay unset** (no line in its `.env`, or an empty one):
 

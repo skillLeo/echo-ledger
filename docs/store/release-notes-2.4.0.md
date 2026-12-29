@@ -6,7 +6,7 @@ texts for the stores are at the end.
 ## Please update if you record calls on a Mac with macOS 26
 
 This version is made to repair a mistake in recording: the other person could be missing. It works for new recordings. It
-cannot bring back what is missing in an older one.
+cannot bring back what is missing in an older one. If you have version 2.3.4, you already have this repair.
 
 - **What was wrong:** on macOS 26 the sound that EchoLedger gets from the Mac can break, after a very short interruption or
   without any sign. You do not hear this yourself. After that the other person's sound could go missing in the recording,
@@ -63,7 +63,7 @@ recorded on macOS 26 with version 2.3.2 or older, listen to several places of it
 - On a phone set to Urdu, the first start, the sign-in and the sign-in code scanner are in Urdu. An account made in Urdu
   stays in Urdu.
 - Dictation waits a little longer for your last words before it types them.
-- In a transcript each line stands on its own language's side.
+- In a transcript each line stands on its own language's side, if you use the new design.
 - **Undo** tapped in the last moment after a call now brings the recording back.
 
 ## Accounts and plans
@@ -104,11 +104,11 @@ Play a line that was not heard clearly once more, slower. Add Excel files and ph
 ### Microsoft Store (Windows), English
 
 ```
-If Windows was about to close EchoLedger and then did not, it records again or says that nothing is recorded. After the computer slept, the timer fits the sound. A warning when your microphone delivers nothing. Stop no longer hangs on a stuck sound device. Add Excel files and photos of papers to a project. New accounts are for people of 18 and over.
+If Windows was about to close EchoLedger during a recording and then did not, it records again or says that nothing is recorded. After the computer slept, the timer fits the sound. A warning when your microphone delivers nothing. Stop no longer hangs on a stuck sound device. Add Excel files and photos of papers to a project. New accounts are for people of 18 and over.
 ```
 
 ### Microsoft Store (Windows), اردو
 
 ```
-اگر Windows ایپ بند کرنے لگے اور پھر بند نہ کرے، تو EchoLedger دوبارہ ریکارڈ کرتا ہے یا بتاتا ہے کہ کچھ ریکارڈ نہیں ہو رہا۔ کمپیوٹر کے سونے کے بعد بھی ٹائمر آواز کے مطابق رہتا ہے۔ مائیکروفون سے کچھ نہ آئے تو خبردار کیا جاتا ہے۔ آواز کا آلہ اٹک جائے تو بھی ریکارڈنگ بند ہو جاتی ہے۔ پروجیکٹ میں Excel فائلیں اور کاغذوں کی تصویریں شامل کریں۔ نیا اکاؤنٹ 18 سال یا اس سے زیادہ عمر والوں کے لیے ہے۔
+اگر ریکارڈنگ کے دوران Windows ایپ بند کرنے لگے اور پھر بند نہ کرے، تو EchoLedger دوبارہ ریکارڈ کرتا ہے یا بتاتا ہے کہ کچھ ریکارڈ نہیں ہو رہا۔ کمپیوٹر کے سونے کے بعد بھی ٹائمر آواز کے مطابق رہتا ہے۔ مائیکروفون سے کچھ نہ آئے تو خبردار کیا جاتا ہے۔ آواز کا آلہ اٹک جائے تو بھی ریکارڈنگ بند ہو جاتی ہے۔ پروجیکٹ میں Excel فائلیں اور کاغذوں کی تصویریں شامل کریں۔ نیا اکاؤنٹ 18 سال یا اس سے زیادہ عمر والوں کے لیے ہے۔
 ```
