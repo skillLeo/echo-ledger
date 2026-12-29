@@ -544,7 +544,7 @@ fn word(stands: &str, (in_heard, in_shown): (Place, Place), readings: &[(String,
 
 /// News about one fact, in the text that its places belong to. The call writes the line beside it.
 fn said(made_from: &str, fact: Fact) -> Option<Answer> {
-    let news = FactNews { line_id: String::new(), made_from: made_from.to_owned(), fact, words: None, round: 1, by: By::Ears };
+    let news = FactNews { line_id: String::new(), made_from: made_from.to_owned(), fact, words: None, round: 1, by: By::Ears, vote: true };
     Some(Answer { of: "fact", data: serde_json::to_value(news).ok()?, wrote: None })
 }
 
@@ -568,13 +568,18 @@ impl Voter {
                 if !line.takes(answer) {
                     continue;
                 }
-                let Ok(_turn) = VOTING.acquire().await else { return };
-                let vote = tokio::task::spawn_blocking(move || {
-                    let found = line.votes(after_ms);
-                    (line, found)
-                });
+                // Its turn and the vote together have this long. A vote that hangs keeps its turn, so never more than two threads hang.
+                let vote = async {
+                    let turn = VOTING.acquire().await.ok()?;
+                    let vote = tokio::task::spawn_blocking(move || {
+                        let _turn = turn;
+                        let found = line.votes(after_ms);
+                        (line, found)
+                    });
+                    vote.await.ok()
+                };
                 // A vote that broke or hangs: the line keeps today's marks, and nothing more is said about it.
-                let Ok(Ok((back, (news, count)))) = tokio::time::timeout(LONGEST_VOTE, vote).await else {
+                let Ok(Some((back, (news, count)))) = tokio::time::timeout(LONGEST_VOTE, vote).await else {
                     tracing::warn!(target: "assist_relay::telemetry", event = "word_marks_broke");
                     return;
                 };
@@ -621,13 +626,17 @@ pub fn asks_ear3(
                 // The third ear has answered, or an engine that does not vote: nobody else is asked.
                 return false;
             }
-            let Ok(_turn) = VOTING.acquire().await else { return false };
-            let needs = tokio::task::spawn_blocking(move || {
-                let (text, words) = of_line(&answer);
-                let ear2 = of_engine(&text, &words);
-                ear2.len() <= MOST_WORDS && (rule.needs_ear3)(lang, &lent(&ear1), &lent(&ear2))
-            });
-            matches!(tokio::time::timeout(LONGEST_VOTE, needs).await, Ok(Ok(true)))
+            let needs = async {
+                let turn = VOTING.acquire().await.ok()?;
+                let needs = tokio::task::spawn_blocking(move || {
+                    let _turn = turn;
+                    let (text, words) = of_line(&answer);
+                    let ear2 = of_engine(&text, &words);
+                    ear2.len() <= MOST_WORDS && (rule.needs_ear3)(lang, &lent(&ear1), &lent(&ear2))
+                });
+                needs.await.ok()
+            };
+            matches!(tokio::time::timeout(LONGEST_VOTE, needs).await, Ok(Some(true)))
         }) as Pin<Box<dyn Future<Output = bool> + Send>>
     }))
 }

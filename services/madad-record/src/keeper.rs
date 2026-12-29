@@ -106,6 +106,8 @@ pub struct Keeper {
     trusts: [translate::Trusts; 2],
     compared: RefCell<translate::Compared>,
     commands: HashSet<String>,
+    /// The facts that wear a mark of the ears' vote ([`crate::input::FactNews::vote`]). Only a person makes one of them clear.
+    voted: HashSet<String>,
 
     lines: Vec<Entry>,
     by_id: HashMap<String, usize>,
@@ -276,6 +278,7 @@ impl Keeper {
             trusts: [facts::certain, facts::believable],
             compared: RefCell::default(),
             commands: HashSet::new(),
+            voted: HashSet::new(),
             lines: Vec::new(),
             by_id: HashMap::new(),
             newest: [0; 3],
@@ -508,6 +511,9 @@ impl Keeper {
 
     /// Sends the new record of a line. What stands on something that changes now goes first.
     fn send_line(&mut self, i: usize, kind: &'static str, mut line: Line, about: About) {
+        if !self.voted.is_empty() {
+            translate::unsure_as_a_whole(&mut line, &self.voted);
+        }
         let entry = &self.lines[i];
         line.rev = entry.line.rev + 1;
         line.state = match kind {

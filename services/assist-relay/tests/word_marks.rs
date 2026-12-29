@@ -320,7 +320,13 @@ fn stand_in(line: &Line<'_>) -> Vec<Mark> {
         }
     }
     let mut marks = Vec::new();
-    for (on, readings) in found {
+    for (on, mut readings) in found {
+        // An ear that is there and has no other reading heard what ear 1 heard.
+        for ear in [Ear::Two, Ear::Three] {
+            if !line.ear(ear).is_empty() && !readings.iter().any(|reading| reading.ears.contains(&ear)) {
+                readings[0].ears.push(ear);
+            }
+        }
         let (from, to) = on_the_screen(line, on);
         let touches = |(a, b): &(usize, usize)| *a < to && from < *b;
         let overlaps = |mark: &Mark| mark.on.0 < to && from < mark.on.1;
@@ -345,15 +351,22 @@ fn relay_on(position: WordMarks, early: bool) -> Relay {
     relay
 }
 
-/// One line of a call, and seven seconds for all that follows from it.
-async fn one(relay: &Relay, said: &Said) -> App {
+/// Some lines of a call, one after the other, each with seven seconds for all that follows from it.
+async fn several(relay: &Relay, lines: &[Said]) -> App {
     let mut app = App::new(relay, RIGHTS).await;
-    relay.stage.does(EAR2, does(said.ear2));
-    relay.stage.does(EAR3, does(said.ear3));
-    app.said = word_times(said.ear1);
-    app.line_of(said.side, said.ear1, said.lang, "").await;
-    app.pass(7_000).await;
+    for said in lines {
+        relay.stage.does(EAR2, does(said.ear2));
+        relay.stage.does(EAR3, does(said.ear3));
+        app.said = word_times(said.ear1);
+        app.line_of(said.side, said.ear1, said.lang, "").await;
+        app.pass(7_000).await;
+    }
     app
+}
+
+/// One line of a call.
+async fn one(relay: &Relay, said: &Said) -> App {
+    several(relay, std::slice::from_ref(said)).await
 }
 
 /// Every clip that an engine was asked to hear, which is all the money.
@@ -428,4 +441,241 @@ async fn an_ordinary_word_that_two_ears_wrote_in_two_ways_gets_a_quiet_mark() {
     // The app's keeper ends the doubt at once and says so: nobody has to listen for it.
     assert_eq!(after.jobs, [&before.jobs[..], &["stop_listening"]].concat());
     assert_eq!(after.no_clip, before.no_clip);
+}
+
+/// The marks of the vote that a line wears: the words on the screen under each, its state and what the ears heard there, by place.
+fn marks_of(line: &Value) -> Vec<(String, String, Vec<String>)> {
+    let words = line["facts"].as_array().expect("facts").iter().filter(|fact| fact["kind"] == "word");
+    let mark = |fact: &Value| (at(line, &fact["in_shown"]), fact["state"].as_str().expect("a state").to_owned(), texts(&fact["readings"]).into_iter().map(str::to_owned).collect());
+    words.map(mark).collect()
+}
+
+fn mark(word: &str, readings: &[&str]) -> (String, String, Vec<String>) {
+    (word.to_owned(), "unsure".to_owned(), readings.iter().map(|reading| (*reading).to_owned()).collect())
+}
+
+/// The results of the relay that are news of one fact.
+fn news(app: &App) -> Vec<&Value> {
+    app.results.iter().filter(|result| result["of"] == "fact").collect()
+}
+
+/// No word of the line is another one than ear 1 wrote, in no message of the relay and in no message that a window got.
+fn no_word_changed(app: &App, ear1: &str, line_id: &str) {
+    for result in app.results.iter().filter(|result| result["line_id"] == line_id) {
+        assert_eq!(result["text"], ear1);
+    }
+    for (_, message) in app.seen.iter().filter(|(_, message)| message.pointer("/data/line/id") == Some(&json!(line_id))) {
+        assert_eq!(message.pointer("/data/line/heard/text"), Some(&json!(ear1)), "{}", message["type"]);
+        assert_eq!(message.pointer("/data/line/shown/text"), Some(&json!(ear1)), "{}", message["type"]);
+    }
+}
+
+/// The same in Urdu, in Arabic, and in a line of two languages. The place of a mark is counted in the letters of its own script.
+#[tokio::test(start_paused = true)]
+async fn a_mark_stands_on_its_word_in_urdu_in_arabic_and_in_a_mixed_line() {
+    let cases = [
+        ("ur", "ہم کل صبح سامان بھیج دیں گے اور رسید بھی", "ہم کل صبح سامان بھیج دیں گے اور رسیدیں بھی", "رسید", "رسیدیں"),
+        ("ar", "نرسل البضاعة يوم الخميس القادم مع الفاتورة", "نرسل البضاعة يوم الخميس القادم مع الفواتير", "الفاتورة", "الفواتير"),
+        ("ur", "invoice کل بھیج دیں گے اور payment اگلے ہفتے", "invoice کل بھیج دیں گے اور shipment اگلے ہفتے", "payment", "shipment"),
+        ("ur", "invoice کل بھیج دیں گے، اور payment اگلے ہفتے۔", "invoice کل بھجوا دیں گے، اور payment اگلے ہفتے۔", "بھیج", "بھجوا"),
+    ];
+    for (lang, ear1, ear2, word, other) in cases {
+        let said = them(lang, ear1, Timed(400, ear2), Silent);
+        let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+        let (before, after) = (one(&off, &said).await, one(&on, &said).await);
+        assert_eq!(marks_of(after.now_shown()), [mark(word, &[word, other])], "{lang}");
+        assert_eq!(others(after.now_shown()), others(before.now_shown()), "{lang}: today's facts are as they were");
+        assert_eq!(seen(&after, "line.settled"), seen(&before, "line.settled"), "{lang}");
+        no_word_changed(&after, ear1, "them-1");
+        assert_eq!(clips(&on), clips(&off), "{lang}");
+    }
+}
+
+/// Point 3 of the card. Where today's rules have a red mark, the vote adds nothing: the number that two ears heard in two ways is today's
+/// doubt with today's way to its end, and the call is the call of before, byte for byte.
+#[tokio::test(start_paused = true)]
+async fn a_mark_of_today_stays_as_it_is() {
+    let lines = [
+        them("en", "The price is fifty riyals for each box.", Timed(400, "The price is fifteen riyals for each box."), Silent),
+        them("en", "They will not open the shop before nine.", Timed(400, "They will open the shop before nine."), Silent),
+        them("en", "We send it on Monday at the latest.", Timed(400, "We send it on Sunday at the latest."), Silent),
+    ];
+    for said in &lines {
+        let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+        let (before, after) = (one(&off, said).await, one(&on, said).await);
+        assert!(before.now_shown()["state"] != "clear", "today has a mark there: {}", said.ear1);
+        assert_eq!(after.results, before.results, "{}", said.ear1);
+        assert_eq!(after.seen, before.seen, "{}", said.ear1);
+        assert_eq!(clips(&on), clips(&off), "{}", said.ear1);
+    }
+}
+
+/// Two ears that wrote the same words leave nothing behind, and so does a line that nobody heard a second time.
+#[tokio::test(start_paused = true)]
+async fn without_a_difference_or_without_a_second_ear_the_call_is_the_call_of_before() {
+    let lines = [
+        them("en", "We can deliver the blue chairs on Monday morning.", Timed(400, "We can deliver the blue chairs on Monday morning."), Silent),
+        them("en", "We can deliver the blue chairs on Monday morning.", Timed(400, "we can deliver, the blue chairs on Monday morning"), Silent),
+        them("en", "Nobody answered the second question yet.", Fails, Fails),
+        them("en", "Call me again after lunch.", Silent, Silent),
+    ];
+    for said in &lines {
+        let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+        let (before, after) = (one(&off, said).await, one(&on, said).await);
+        assert_eq!(after.results, before.results, "{}", said.ear1);
+        assert_eq!(after.seen, before.seen, "{}", said.ear1);
+        assert_eq!(clips(&on), clips(&off), "{}", said.ear1);
+    }
+}
+
+/// Point 4 of the card, the late third ear. The second engine is slower than anybody's patience, so the third one is asked too and answers
+/// first: the line is settled with it at the moment of today, and the marks of ear 1 and ear 3 come. Then the second one answers: the vote
+/// of all three only adds. The mark that is there stays as it is and is not sent again, and the three marks are one state of the line.
+#[tokio::test(start_paused = true)]
+async fn the_late_ear_only_adds_to_the_marks_that_are_there() {
+    let ear1 = "The green door at the end of the long hall stays closed all week.";
+    let slow = Timed(1_300, "The green floor at the end of the long wall stays closed all week.");
+    let said = them("en", ear1, slow, Plain(200, "The grey door at the end of the long hall stays closed all week."));
+    let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+    let (before, after) = (one(&off, &said).await, one(&on, &said).await);
+
+    for kind in ["line.final", "line.settled"] {
+        assert_eq!(seen(&after, kind), seen(&before, kind), "{kind}: no later than today");
+    }
+    // In the order in which they came: first what ears 1 and 3 do not agree on, then what the late ear heard in another way.
+    let unsure = seen(&after, "fact.unsure");
+    let came: Vec<_> = unsure.iter().map(|(after_ms, message)| (*after_ms, marks_of(&message["data"]["line"]).len())).collect();
+    assert_eq!(came, [(1_100, 1), (1_300, 2), (1_300, 3)]);
+    assert_eq!(marks_of(&unsure[0].1["data"]["line"]), [mark("green", &["green", "grey"])]);
+    let all = [mark("green", &["green", "grey"]), mark("door", &["door", "floor"]), mark("hall", &["hall", "wall"])];
+    assert_eq!(marks_of(after.now_shown()), all);
+    // The first mark is the same fact as before, with the same name.
+    let first = |line: &Value| line["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "word").cloned();
+    assert_eq!(first(after.now_shown()), first(&unsure[0].1["data"]["line"]));
+    // Nothing was sent twice: one piece of news for each mark, and the relay's answer to what the app said back.
+    let new: Vec<&Value> = news(&after).into_iter().filter(|result| result["data"]["fact"].get("id").is_none()).collect();
+    assert_eq!(new.iter().map(|result| at(&json!({"shown": {"text": ear1}}), &result["data"]["fact"]["in_shown"])).collect::<Vec<_>>(), ["green", "door", "hall"]);
+    assert_eq!(after.now_shown()["state"], "unsure", "one state for the line, however many marks");
+    assert_eq!(others(after.now_shown()), others(before.now_shown()));
+    no_word_changed(&after, ear1, "them-1");
+    assert_eq!(clips(&on), clips(&off));
+}
+
+/// The third ear heard what ear 1 heard, and the late second one did not: the mark comes with the late answer, and it says that two ears
+/// stand behind the word on the screen.
+#[tokio::test(start_paused = true)]
+async fn a_mark_says_how_many_ears_stand_behind_each_reading() {
+    let ear1 = "Then we speak about the rest of the order.";
+    let said = them("en", ear1, Timed(1_300, "Then we speak about the best of the order."), Plain(200, ear1));
+    let on = relay_on(WordMarks::AsToday, false);
+    let after = one(&on, &said).await;
+    assert_eq!(marks_of(after.now_shown()), [mark("rest", &["rest", "best"])]);
+    let fact = after.now_shown()["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "word").cloned().expect("the mark");
+    let ears: Vec<u64> = fact["readings"].as_array().expect("readings").iter().map(|reading| reading["ears"].as_u64().expect("ears")).collect();
+    assert_eq!(ears, [2, 1]);
+    assert_eq!(seen(&after, "fact.unsure").iter().map(|(after_ms, _)| *after_ms).collect::<Vec<_>>(), [1_300]);
+}
+
+/// An ear that fails or stays silent is left out, and the two that are there vote. With ear 1 alone there is no mark.
+#[tokio::test(start_paused = true)]
+async fn an_ear_that_fails_or_says_nothing_is_left_out() {
+    let ear1 = "We can deliver the blue chairs on Monday morning.";
+    let other = "We can deliver the new chairs on Monday morning.";
+    for (ear2, ear3, heard) in [(Fails, Plain(300, other), true), (Silent, Plain(300, other), true), (Timed(400, other), Fails, true), (Fails, Silent, false), (Silent, Fails, false)] {
+        let said = them("en", ear1, ear2, ear3);
+        let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+        let (before, after) = (one(&off, &said).await, one(&on, &said).await);
+        let marks = if heard { vec![mark("blue", &["blue", "new"])] } else { Vec::new() };
+        assert_eq!(marks_of(after.now_shown()), marks);
+        assert_eq!(seen(&after, "line.settled"), seen(&before, "line.settled"));
+        assert_eq!(clips(&on), clips(&off));
+        if !heard {
+            assert_eq!((&after.results, &after.seen), (&before.results, &before.seen));
+        }
+    }
+}
+
+/// The relay's news of a mark comes a second time, as it does when an app was away for a moment and gets the results of its lines
+/// again: the line has one mark, as before.
+#[tokio::test(start_paused = true)]
+async fn news_of_a_mark_that_comes_twice_is_one_mark() {
+    let said = them("en", "We can deliver the blue chairs on Monday morning.", Timed(400, "We can deliver the new chairs on Monday morning."), Silent);
+    let on = relay_on(WordMarks::AsToday, false);
+    let mut app = one(&on, &said).await;
+    let (line, asked) = (app.now_shown().clone(), clips(&on));
+    for result in app.results.clone().iter().filter(|result| result["type"] == "result") {
+        app.on_result(result).await;
+    }
+    app.pass(7_000).await;
+    assert_eq!(marks_of(app.now_shown()), [mark("blue", &["blue", "new"])]);
+    assert_eq!(app.now_shown()["facts"], line["facts"]);
+    assert_eq!(clips(&on), asked, "and nobody listens again because of it");
+}
+
+/// Two people speak in the same second. Each line has its own vote and gets its own marks.
+#[tokio::test(start_paused = true)]
+async fn two_lines_of_the_same_second_get_each_their_own_marks() {
+    let theirs = "We can deliver the blue chairs on Monday morning.";
+    let mine = "Please send me the list of the parts tomorrow.";
+    let on = relay_on(WordMarks::AsToday, false);
+    let mut app = App::new(&on, RIGHTS).await;
+    on.stage.does_first(EAR2, &[does(Timed(400, "We can deliver the new chairs on Monday morning.")), does(Timed(400, "Please send me the list of the cards tomorrow."))]);
+    on.stage.does(EAR3, does(Silent));
+    app.said = word_times(theirs);
+    app.line_of(Side::Them, theirs, "en", "").await;
+    app.said = word_times(mine);
+    app.line_of(Side::Me, mine, "en", "").await;
+    app.pass(7_000).await;
+    let last = |id: &str| app.seen.iter().rev().find_map(|(_, message)| message.pointer("/data/line").filter(|line| line["id"] == id)).expect("the line");
+    assert_eq!(marks_of(last("them-1")), [mark("blue", &["blue", "new"])]);
+    assert_eq!(marks_of(last("me-1")), [mark("parts", &["parts", "cards"])]);
+    no_word_changed(&app, theirs, "them-1");
+    no_word_changed(&app, mine, "me-1");
+}
+
+/// A line in a language that the rule has no table for gets no vote, and an engine that is neither the second nor the third ear of the
+/// rule does not vote: the call is the call of before.
+#[tokio::test(start_paused = true)]
+async fn a_language_without_a_table_and_an_engine_that_is_no_ear_of_the_rule_do_not_vote() {
+    let french = them("fr", "Nous livrons les chaises bleues lundi matin.", Timed(400, "Nous livrons les chaises neuves lundi matin."), Silent);
+    let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+    let (before, after) = (one(&off, &french).await, one(&on, &french).await);
+    assert_eq!((&after.results, &after.seen, clips(&on)), (&before.results, &before.seen, clips(&off)));
+
+    // Only ElevenLabs has a key: its engine is the one that hears the line.
+    let english = "We can deliver the blue chairs on Monday morning.";
+    let with_another = |position: WordMarks| {
+        let relay = relay_of(|config| config.ears.word_marks = position);
+        relay.ears.vote_by(STAND_IN);
+        relay.keys(&["elevenlabs"]);
+        relay.stage.does("scribe-v3", says(400, "We can deliver the new chairs on Monday morning."));
+        relay
+    };
+    let (off, on) = (with_another(WordMarks::Off), with_another(WordMarks::AsToday));
+    let line = |relay: Relay| async move {
+        let mut app = App::new(&relay, RIGHTS).await;
+        app.said = word_times(english);
+        app.line_of(Side::Them, english, "en", "").await;
+        app.pass(7_000).await;
+        (app.results, app.seen, clips(&relay))
+    };
+    let (before, after) = (line(off).await, line(on).await);
+    assert_eq!(before.2.iter().map(|clip| clip.0).collect::<Vec<_>>(), ["scribe-v3"]);
+    assert_eq!(after, before);
+}
+
+/// The rule breaks. The line has what it has today, the call goes on, and the next line is heard as ever.
+#[tokio::test(start_paused = true)]
+async fn a_vote_that_breaks_leaves_the_line_as_it_is_today() {
+    fn breaks(_: &Line<'_>) -> Vec<Mark> {
+        panic!("the stand-in for a rule that breaks")
+    }
+    let lines = [
+        them("en", "We can deliver the blue chairs on Monday morning.", Timed(400, "We can deliver the new chairs on Monday morning."), Silent),
+        them("en", "The price is fifty riyals for each box.", Timed(400, "The price is fifteen riyals for each box."), Silent),
+    ];
+    let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+    on.ears.vote_by(Rule { marks: breaks, needs_ear3: two_differ });
+    let (before, after) = (several(&off, &lines).await, several(&on, &lines).await);
+    assert_eq!((&after.results, &after.seen, clips(&on)), (&before.results, &before.seen, clips(&off)));
 }

@@ -551,7 +551,13 @@ impl Keeper {
                 self.counts.old_text += 1;
                 return;
             };
+            let known: Vec<String> = line.facts.iter().map(|fact| fact.id.clone()).collect();
             self.new_doubt(i, Fact { id: "#0".to_string(), ..fact }, None);
+            if news.vote {
+                // The fact that came into the line with this is the mark of the vote.
+                let new = self.lines[i].line.facts.iter().filter(|fact| !known.contains(&fact.id));
+                self.voted.extend(new.map(|fact| fact.id.clone()));
+            }
             return;
         }
         let Some(old) = entry.fact(&news.fact.id).cloned() else {
@@ -594,6 +600,9 @@ impl Keeper {
             (State::Held | State::Clear | State::Checking | State::NotChecked, State::Checking) => {
                 let by = if news.by == By::User { By::User } else { By::Ears };
                 self.doubt(i, &old, Change::new(fact, State::Checking, by));
+                if news.vote && self.lines[i].fact(&old.id).is_some_and(|fact| fact.state == State::Checking) {
+                    self.voted.insert(old.id);
+                }
             }
             (State::Checking, State::Clear) if entry.picked.contains(&old.id) && reading_of(&fact) != self.standing(i, &old.id) => {
                 // Somebody has chosen already, so another value is a question again and never changes it silently.
@@ -1076,7 +1085,8 @@ impl Keeper {
             let line_id = self.lines[i].line.id.clone();
             self.hand_out(Job::StopListening { line_id, fact_id: id.to_string(), round });
         }
-        let is_as_before = before.is_some_and(|(state, readings)| state == State::Clear && readings == fact.readings.len());
+        // The ears do not agree there: however their readings are counted, it is not as it was.
+        let is_as_before = before.is_some_and(|(state, readings)| state == State::Clear && readings == fact.readings.len()) && !self.voted.contains(id);
         let was_unsure = before.is_some_and(|(state, _)| state == State::Unsure);
         let state = match fact.kind.as_str() {
             _ if is_as_before && may_stay_clear(&fact) => State::Clear,

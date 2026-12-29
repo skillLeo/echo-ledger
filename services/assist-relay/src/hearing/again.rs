@@ -399,6 +399,7 @@ impl Open {
             words,
             round: self.round,
             by: By::ListenAgain,
+            vote: false,
         };
         Some(Answer {
             of: "fact",
