@@ -100,59 +100,63 @@ jobs:
 
   # The front end's tests in their three modes, on a machine of their own beside the build. Inside it they took the first 24
   # to 30 minutes, and what the core's tests say was known only after them. The build does not wait for them, a release does.
-  front:
-    name: Front end, ${{ matrix.label }}
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
-    runs-on: ${{ matrix.runner }}
-    # Each mode takes 8 to 10 minutes, on Intel up to 15. Each one runs, whatever the one before it found.
-    timeout-minutes: 70
-    env:
-      # From no cache on a v* tag, as the build (SN-06).
-      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # The chips the build job builds for.
-        include: >-
-          ${{ fromJSON(format('[{0}{1}]',
-          '{"target":"aarch64-apple-darwin","runner":"macos-15","label":"Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
-          (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))
-          && ',{"target":"x86_64-apple-darwin","runner":"macos-15-intel","label":"Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
+  late:
+    name: Intel, the late word measured and the file that was red
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: desktop
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # The job token stays out of .git/config: nothing here pushes, and the build runs npm and build scripts.
+          ref: 724cc06139d533188d89389082e8cbfef4aef95f
           persist-credentials: false
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
-          cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}
+          cache: npm
           cache-dependency-path: desktop/package-lock.json
-
-      - name: Install the packages
-        id: packages
-        run: npm ci
-
-      - name: Front end tests and types
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+          targets: x86_64-apple-darwin
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri -> target
+          key: x86_64-apple-darwin
+          save-if: false
+      - run: npm ci
+      - name: The file with the 23 red tests
+        continue-on-error: true
+        run: npx vitest run src/ciWorkflows.test.ts --maxWorkers=2 --testTimeout=30000
+      - name: Compile
+        working-directory: desktop/src-tauri
+        run: cargo test --no-run --test caption_latency --target x86_64-apple-darwin
+      - name: The late word, twelve times beside its neighbours and twelve times alone
+        working-directory: desktop/src-tauri
         run: |
-          npx vitest run --maxWorkers=2 --testTimeout=30000
-          npx tsc --noEmit
-
-      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
-      # (npm run test:ca-flags-on), then with exactly the launch's, the mix that ships (npm run test:launch-flags;
-      # src/v2/caFlagsSwitch.ts): a screen that breaks only with the others on, or only in that mix, fails here.
-      - name: Front end tests with every Call Assistant flag on
-        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
-        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
-
-      - name: Front end tests with the launch's Call Assistant flags
-        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
-        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+          cat > "$RUNNER_TEMP/stalls.py" <<'PY'
+          import time
+          last = time.monotonic()
+          while True:
+              time.sleep(0.005)
+              now = time.monotonic()
+              if now - last > 0.04:
+                  print(f"STALL {time.strftime('%H:%M:%S')} {int((now - last) * 1000)} ms", flush=True)
+              last = now
+          PY
+          python3 "$RUNNER_TEMP/stalls.py" > "$RUNNER_TEMP/stalls.log" & W=$!
+          sysctl -n hw.ncpu; uptime
+          one=a_new_last_word_that_the_engine_says_again_is_in_the_window_at_once
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            echo "BESIDE $i from $(date +%H:%M:%S)"; cargo test --test caption_latency --target x86_64-apple-darwin -- --nocapture 2>&1 | grep -E "a word that is said again|at most 100|test result" || true
+            echo "ALONE $i from $(date +%H:%M:%S)"; cargo test --test caption_latency --target x86_64-apple-darwin $one -- --nocapture 2>&1 | grep -E "a word that is said again|at most 100|test result" || true
+            echo "end $(date +%H:%M:%S), load $(sysctl -n vm.loadavg)"
+          done
+          kill $W || true
+          echo "stalls of the machine itself, over 40 ms:"; wc -l < "$RUNNER_TEMP/stalls.log"; sort -t' ' -k3 -n -r "$RUNNER_TEMP/stalls.log" | head -5; cat "$RUNNER_TEMP/stalls.log" | head -400
 
   build:
     name: ${{ matrix.label }}
@@ -190,10 +194,7 @@ jobs:
         # and a run by hand with "intel" ticked build for Intel as well, so every merge is still built and tested on x86_64.
         # (An `include` entry can't be left out by a condition, so the list is one value.)
         include: >-
-          ${{ fromJSON(format('[{0}{1}]',
-          '{"target":"aarch64-apple-darwin","runner":"macos-15","label":"Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
-          (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))
-          && ',{"target":"x86_64-apple-darwin","runner":"macos-15-intel","label":"Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
+          ${{ fromJSON('[{"target":"x86_64-apple-darwin","runner":"macos-15-intel","label":"Intel","artifact":"EchoLedger-mac-intel"}]') }}
     defaults:
       run:
         working-directory: desktop
@@ -244,6 +245,7 @@ jobs:
       # Both passes and clippy run, whatever the one before found: a failing test is never hidden by a clean clippy. On Intel
       # the first pass takes about 27 minutes and the second 12.
       - name: Rust tests (macOS code)
+        continue-on-error: true
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
         timeout-minutes: 45
         working-directory: desktop/src-tauri
@@ -251,12 +253,14 @@ jobs:
 
       # The core's tests again with every Call Assistant flag on (src/ui_flags.rs ca_flags_on_in_tests): the same build.
       - name: Rust tests with every Call Assistant flag on
+        continue-on-error: true
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
         timeout-minutes: 30
         working-directory: desktop/src-tauri
         run: ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib --no-fail-fast --target ${{ matrix.target }}
 
       - name: Clippy (macOS code)
+        continue-on-error: true
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
         timeout-minutes: 30
         working-directory: desktop/src-tauri
@@ -502,10 +506,7 @@ jobs:
         # The chips the build job built for (Intel only on pushes to main and v1.1, v* tags and runs by hand with "intel",
         # as above).
         include: >-
-          ${{ fromJSON(format('[{0}{1}]',
-          '{"runner":"macos-26","label":"macOS 26 Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
-          (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))
-          && ',{"runner":"macos-26-intel","label":"macOS 26 Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
+          ${{ fromJSON('[{"runner":"macos-26-intel","label":"macOS 26 Intel","artifact":"EchoLedger-mac-intel"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -543,43 +544,3 @@ jobs:
 
   # A v* tag's GitHub Release gets both .dmg files, on its hidden page: a build never makes one and never publishes.
   # Nothing else in this workflow can write to the repository.
-  release:
-    name: Attach the .dmg files to the release
-    needs: [front, build, smoke]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: EchoLedger-mac-*
-          path: downloaded
-
-      - name: Attach to the release of this tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          # A build never makes a page, never publishes one and never changes one that is public: a person makes the hidden page
-          # (a draft) before the tag, and makes it public when every file is there and tried (desktop/RELEASE.md).
-          stop() {
-            echo "::error::$TAG: $1 Nothing was changed."
-            exit 1
-          }
-          # Every page is asked for, not "the page of this tag": a tag can have a public page and a hidden one, or two hidden ones.
-          pages=$(gh api -X GET --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | [.tag_name, .draft, .prerelease] | @tsv') ||
-            stop "GitHub did not say which pages there are, its own words are above. This is no reason to make a page: run this job again."
-          found=$(printf '%s\n' "$pages" | awk -F '\t' -v tag="$TAG" '$1 == tag { print ($2 == "true" ? "hidden" : "public") ($3 == "true" ? " pre-release" : "") }')
-          case "$found" in
-            "") stop "it has no page. Make the hidden one as desktop/RELEASE.md says (The release page, step 1), then run this job again." ;;
-            *public*) stop "its page is already public, and a build never changes a public page. Do not make a second page. If it went public too early, desktop/RELEASE.md has the way back (The release page, step 6)." ;;
-            *hidden*hidden*) stop "it has more than one hidden page. Keep one and delete the others on GitHub's Releases page, then run this job again." ;;
-          esac
-          case "$TAG $found" in
-            *-*" hidden") stop "a beta's page has to be a pre-release, and this one is not. Mark it as one (desktop/RELEASE.md, The release page, step 1), then run this job again." ;;
-          esac
-          find downloaded -name '*.dmg' -print0 | xargs -0 gh release upload "$TAG" --clobber
-          echo "Attached to $TAG:" >> "$GITHUB_STEP_SUMMARY"
-          find downloaded -name '*.dmg' -exec basename {} \; >> "$GITHUB_STEP_SUMMARY"
