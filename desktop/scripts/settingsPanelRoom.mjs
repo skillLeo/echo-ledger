@@ -56,7 +56,7 @@ const open = async (width, lang, flags = `${V2_FLAGS},${LAUNCH_FLAGS},v21_panel_
   return page;
 };
 const list = (page) => page.getByTestId("nav-panel");
-/** The list open (a page's own "Show groups" asks for it, as the title row's toggle does). */
+/** The list open, as the title row's toggle opens it. */
 const showList = async (page) => {
   // Asked again until it shows: the window may still be switching to the account's language when first asked.
   for (let i = 0; i < 120 && !(await list(page).isVisible().catch(() => false)); i += 1) {

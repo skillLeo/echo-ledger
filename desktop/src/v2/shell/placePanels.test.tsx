@@ -6,8 +6,9 @@ import { resetTauriMock, respond } from "../../test/tauri";
 import { oldNameNow } from "../../test/caFlags";
 import { makeSettings } from "../../test/fixtures";
 import { ActivityPanel, AskPanel, LivePanel, SettingsPanel } from "./PlacePanels";
-import { SettingsV2 } from "../settings/SettingsV2";
-import { SHOW_PANEL_EVENT } from "./NavRail";
+import { GOAL_GROUPS, SettingsV2 } from "../settings/SettingsV2";
+import type { SettingEntry } from "../../lib/settingsRegistry";
+import { PanelShownContext } from "./NavRail";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -79,7 +80,7 @@ describe("the places' panels", () => {
     expect(screen.getByRole("button", { name: "Microphone & audio" })).toHaveAccessibleDescription("Recording");
   });
 
-  it("Settings' panel has Setup & health when its page is on, with the dot when something needs setting up (DES-07); the home's Show groups asks for the panel", () => {
+  it("Settings' panel has Setup & health when its page is on, with the dot when something needs setting up (DES-07)", () => {
     const { unmount } = render(<SettingsPanel current={null} onOpen={() => undefined} available={everything} />);
     expect(screen.queryByRole("button", { name: /^Setup & health/ })).toBeNull();
     unmount();
@@ -92,12 +93,28 @@ describe("the places' panels", () => {
     rerender(<SettingsPanel current={null} onOpen={onOpen} available={everything} setup={{ attention: false }} />);
     expect(screen.getByRole("button", { name: "Setup & health" }).querySelector(".el-nav-item__mark")).toBeNull();
     done();
-    const asked = vi.fn();
-    window.addEventListener(SHOW_PANEL_EVENT, asked);
-    render(<SettingsV2 available={everything} renderPage={() => null} inPanel />);
-    fireEvent.click(screen.getByRole("button", { name: "Show groups" }));
-    expect(asked).toHaveBeenCalled();
-    window.removeEventListener(SHOW_PANEL_EVENT, asked);
+  });
+
+  it("without a panel beside it (a narrow window) Settings' home has the panel's groups on the page, each one press away; beside the panel it has not", () => {
+    const names = (box: HTMLElement) => within(box).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? document.getElementById(b.getAttribute("aria-labelledby") ?? "")?.textContent ?? b.textContent);
+    const some = (entry: SettingEntry) => entry.id !== "labels";
+    const { unmount } = render(<SettingsPanel current={null} onOpen={() => undefined} available={some} setup={{ attention: false }} />);
+    const inPanel = screen.getAllByRole("button").map((b) => b.textContent);
+    unmount();
+    const onOpen = vi.fn();
+    const { rerender } = render(<SettingsV2 available={some} renderPage={() => null} inPanel setupHealth onOpen={onOpen} />);
+    const onPage = names(screen.getByRole("list", { name: "Settings" }));
+    expect(onPage).toHaveLength(GOAL_GROUPS.length - 1);
+    expect(onPage).not.toContain("Labels");
+    for (const name of onPage) expect(inPanel.some((label) => label?.startsWith(name!)), name!).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Recording" }));
+    expect(onOpen).toHaveBeenLastCalledWith("calls");
+    fireEvent.click(screen.getByRole("button", { name: "Setup & health" }));
+    expect(onOpen).toHaveBeenLastCalledWith("setup_health");
+    expect(screen.queryByText(/Choose a group in the panel/)).toBeNull();
+    rerender(<PanelShownContext.Provider value><SettingsV2 available={some} renderPage={() => null} inPanel setupHealth onOpen={onOpen} /></PanelShownContext.Provider>);
+    expect(screen.queryByRole("list", { name: "Settings" })).toBeNull();
+    expect(screen.getByText(/Choose a group in the panel/)).toBeInTheDocument();
   });
 
   // The Projects panel and All projects: projectsPanel.test.tsx (UX-09).

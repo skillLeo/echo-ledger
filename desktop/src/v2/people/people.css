@@ -19,6 +19,8 @@
 :is(.el-root .el-people:lang(ar), .el-root.el-layer:lang(ar)) .el-input > :is(input, textarea):dir(rtl) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .el-people__in { display: flex; flex-direction: column; gap: var(--el-space-20); min-block-size: 100%; }
 .el-people__in:focus-visible { outline: none; }
+/* A new page starts at its very top (People.tsx scrolls to it): with the room above it, never cut at its first line. */
+.el-people__in { scroll-margin-block-start: calc(var(--el-space-64) * 2); }
 /* A title takes the letters of its page: the app gives every h1 to h3 a face of its own (styles.css), which draws Arabic in Nastaliq. */
 .el-root .el-people :is(h1, h2, h3) { font-family: inherit; }
 .el-people h2 { margin: 0; }
@@ -38,6 +40,7 @@
 .el-people-head__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-12); }
 .el-people-label.el-button { border-radius: var(--el-radius-full); color: var(--el-role-text-secondary); font-weight: var(--el-text-label-weight); }
 .el-people-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-8); padding-block-start: var(--el-space-4); }
+.el-people-where__answers { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-8); }
 .el-people-where > .el-icon { color: var(--el-role-text-secondary); }
 .el-people-back.el-button { min-inline-size: var(--el-people-square); padding-inline: 0; }
 

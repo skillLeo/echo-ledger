@@ -23,7 +23,7 @@ export const PANEL_CLOSE_BELOW = 160;
 /** The usual width (the CSS's when none is set): 240 px with v21_panel_flyout, 260 px before it. */
 export const panelDefault = (flyouts: boolean) => (flyouts ? 240 : 260);
 
-/** Sent by a page to show its place's panel (Settings' home: Show groups): the panel, or in a narrow window its flyout. */
+/** Shows the place's panel, in a narrow window its flyout: sent by a page, or by the checks that measure it (scripts/). */
 export const SHOW_PANEL_EVENT = "echoledger:show-panel";
 
 /** The rail's places, in their order (⌘1…⌘6); Home is the logo's, Record the round button's. */
@@ -213,6 +213,8 @@ export function RailMore<E extends RailEntry>({ places, current, icons, activity
 /** Why a flyout closed: something chosen in it (focus goes to the page), else Esc, a press outside or ⊟ (back to its opener). */
 export type FlyoutClose = "chose" | "esc" | "outside" | "hide";
 
+/** Whether the place's panel stands beside the page now: what asks for it (Settings' groups on its own page) isn't offered then. */
+export const PanelShownContext = createContext(false);
 /**
  * The page header's panel toggle (UX-02): while the place has a panel that is not on the screen, its button at the start
  * of the page header ([PanelToggle]); none otherwise. `onToggle` gets the button, the flyout's opener.

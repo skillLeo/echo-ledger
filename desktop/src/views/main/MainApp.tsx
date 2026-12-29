@@ -1111,7 +1111,7 @@ export default function MainApp() {
         {/* The new design's wizard when its flag is on (known once signed in); classic's otherwise. */}
         {wizardDesign === null ? null : wizardDesign === "v2" ? (
           <Suspense fallback={null}>
-            <div className="el-root el-embedded"><OnboardingV2 status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} /></div>
+            <div className="el-root el-embedded onboarding-window"><OnboardingV2 status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} /></div>
           </Suspense>
         ) : <OnboardingView status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} />}
         <WindowStrip />
@@ -1579,7 +1579,7 @@ export default function MainApp() {
         <Suspense fallback={null}>
           <div className="el-root el-embedded">
             <SettingsV2 key={settingsVisit} available={settingsAvailable} section={settingsSection} onSignOut={() => void signOut()} setupHealth={ui.flags["ui_v2.setup_health"]}
-              inPanel={ui.flags["ui_v2.library"]}
+              inPanel={ui.flags["ui_v2.library"]} onOpen={openAccount}
               footer={<ClassicSwitchV2 state={ui} onState={setUi} />}
               renderPage={(section, onHome) => section.id === "setup_health" && ui.flags["ui_v2.setup_health"]
                 // Two levels (UX-11): Setup & health is a Settings group of its own page (DES-07), with no "‹ Settings".

@@ -36,7 +36,7 @@ try {
       if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
       await page.locator("[data-v2=settings]").first().waitFor();
       await page.waitForTimeout(1000);
-      // At this size the panel starts folded: open it as the home's Show groups does, then its search box.
+      // At this size the panel starts folded: open it, then its search box.
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:show-panel")));
       const box = page.locator(".el-panel__search input").first();
       await box.fill("micro");

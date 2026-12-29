@@ -10,6 +10,10 @@
   font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
 }
+/* The invisible marks around a name inside an Urdu sentence (src/i18n isolates it), from a small face of their own
+   without a width, as in the call window: taken from the system's face, WebKit draws the word after the name too close
+   to it and at another height ("زبانکو"). */
+@font-face { font-family: "EL Nastaliq"; src: url("../../assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+200F, U+202A-202E, U+2060, U+2066-2069; }
 /* The same Nastaliq for Urdu typed into a field (see Fields), with a line tall enough for its tallest and deepest
    strokes: at the urdu.body size the ink reaches 35 px above the baseline and nearly 10 px below, and a field clips its
    words at their own line, so that line takes the room a paragraph gets from its leading. */
@@ -2379,7 +2383,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-palette--row .palette-input { padding: var(--el-space-8) 0; font-size: var(--el-desktop-text-body-size); }
 
 /* The top of the Library (plan 2): the get-started card until setup is done, and the needs-action banner. */
-.el-library-top { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-library-top { display: flex; flex-direction: column; gap: var(--el-space-12); padding-block-start: var(--el-space-12); }
 .el-library-setup { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); }
 /* The first day (PR-H06): one question with three answers side by side (stacked when narrow), Not now under them; the
    free Pro trial's one line above Get started; the sample recording's summary, action items and transcript. */
@@ -2955,10 +2959,10 @@ span.el-projects__fold { cursor: default; }
 .el-banner--app .btn.primary:hover:not(:disabled) { background: var(--el-role-accent-hover, var(--el-role-accent-default)); }
 
 /* The first-run wizard (OnboardingV2): one card in the middle of the window, the steps across its top. */
-.el-wizard { min-block-size: 100%; display: flex; align-items: center; justify-content: center; padding: var(--el-space-32) var(--el-space-16); background: var(--el-role-bg-canvas); }
-.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 9); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
+.el-wizard { box-sizing: border-box; min-block-size: 100%; display: flex; align-items: center; justify-content: center; padding: var(--el-space-32) var(--el-space-16); background: var(--el-role-bg-canvas); }
+.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 10); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
 .el-wizard__brand { margin: 0; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-accent-text); }
-.el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8) var(--el-space-16); margin: 0; padding: 0; list-style: none; }
+.el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8) var(--el-space-12); margin: 0; padding: 0; list-style: none; }
 .el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .el-wizard__step--current { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-wizard__step--done { color: var(--el-role-success-default); }
@@ -3846,7 +3850,6 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-project-card__name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-project-card__pin { display: inline-flex; color: var(--el-role-text-secondary); }
 .el-shell--nav > .el-shell__main:focus { outline: none; }
-.el-settings-home__groups { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); flex-wrap: wrap; }
 
 /* ---- Back to top (UX-25) ----------------------------------------------------------------------------------------- */
 /* After a long list, inside the box that scrolls: it sticks 16 px above the window's foot, and its 40 px round button
