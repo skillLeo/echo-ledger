@@ -310,8 +310,18 @@ final class KeyFacts
     }
 
     /**
+     * Whether only one of two dates that say the same has the year: "21 August 2026" and "21 August". For a translation and a deal they are
+     * one day. Of two engines that heard the same sound only one has heard that year.
+     */
+    public static function isYearInOne(Fact $a, Fact $b): bool
+    {
+        return $a->kind === 'date' && $b->kind === 'date' && ($a->unit === null) !== ($b->unit === null) && self::same($a, $b);
+    }
+
+    /**
      * Two readings of the same sound (ear 1 and ear 2), or a line and its translation (give [$secondLang]). Everything that
-     * does not say the same is a doubt; with [$odd] also what both have, written as nobody says it ("6-6,000 dollars").
+     * does not say the same is a doubt; with [$odd] also what both have, written as nobody says it ("6-6,000 dollars"), and a year that
+     * only one of them has.
      *
      * @return list<Doubt>
      */

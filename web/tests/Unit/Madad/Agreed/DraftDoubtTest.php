@@ -732,6 +732,20 @@ it('asks nobody about words in a language that only the other person reads', fun
     expect($draft['lines'])->toBe([])->and($draft['left_out'])->toHaveCount(1);
 });
 
+it('never prints a day with its year by itself: the owner taps it', function (string $lang, string $said, string $yes) {
+    $draft = doubtDraft([['me', $said], ['them', $yes]], [[1, $said, 'promise']], about: ['lang' => $lang]);
+
+    expect($draft['lines'])->toHaveCount(1)
+        ->and($draft['lines'][0]['value'])->toBe([])
+        ->and($draft['lines'][0]['asks'])->toContain(Problem::TwoDays->value)
+        ->and($draft['lines'][0]['options'])->toBe([['date' => '2027-08-21']])
+        ->and(goesOut($draft))->toBe([]);
+})->with([
+    'en' => ['en', 'I will send the photos on 21 August 2027', 'Thank you.'],
+    'ar' => ['ar', 'سأرسل الصور يوم 21 أغسطس 2027', 'شكرا.'],
+    'ur' => ['ur', 'میں تصویریں 21 اگست 2027 کو بھیجوں گا', 'شکریہ۔'],
+]);
+
 it('names every doubt in three languages, and no doubt stops a line', function (Problem $problem) {
     expect($problem->stops())->toBeFalse()->and(array_filter($problem->words()))->toHaveKeys(['en', 'ar', 'ur']);
 })->with([[Problem::Agreed], [Problem::Fits], [Problem::Differs]]);

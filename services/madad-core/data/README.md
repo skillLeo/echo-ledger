@@ -37,7 +37,7 @@ In `number_words.json`:
 | `numbers.<language>.cut_not_first` | words that are no first piece of a number word that was cut in two (اکی آون ہزار is 51,000) |
 | `numbers.<language>.cut_end` | the second piece of a number word that was cut in two (تری سٹھ is 63) |
 | `numbers.<language>.before_scale` | read as a number only in front of a hundred or a thousand: خمست آلاف, ڈیر لاکھ |
-| `numbers.<language>.scale_after` | a thousand only behind a number: أحد عشر ألفا. ألفا alone is a company |
+| `numbers.<language>.scale_after` | a thousand only behind a number: أحد عشر ألفا. ألفا alone is a company, and پچیس زار is پچیس ہزار as an engine wrote it: زار alone is another word |
 | `numbers.<language>.scale_plural` | آلاف, ہزاروں, "thousands": with no number in front nobody said how many |
 | `numbers.ar.own_number` | room, package, floor, day, month, instalment: a number behind such a word belongs to it, so باقة 8، 40,000 is no 48,000. Open: ones before the thousands without a comma, "8 و60 ألف", stay two numbers in every line, because the 8 may be a day or a count |
 | `as_heard` | English words as an engine writes them in Urdu or Arabic letters (ٹھرسڈے, ديرهمس), read as the usual word. `(a|b|)` stands for one of these letters or none. No spelling may be a word of its own |

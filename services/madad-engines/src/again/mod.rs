@@ -39,7 +39,7 @@ use std::future::poll_fn;
 use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, Waker};
 
-use madad_core::compare::is_month_in_one;
+use madad_core::compare::{is_part_in_one, year_of};
 use madad_core::key_facts::Fact;
 use madad_core::listen_again::{Action, Data, Doubt, LIMIT_MS, Options, Step};
 use madad_core::value::Value;
@@ -198,7 +198,7 @@ struct Round<'a> {
 impl<'a> Round<'a> {
     fn new(again: &'a Again, place: &'a Place, call: &InCall<'a>) -> Self {
         let born = again.clock.now_ms();
-        let mut ballot = Ballot::new(Sameness::of(place));
+        let mut ballot = Ballot::new(Sameness::of(place), place.facts().any(|(_, fact)| year_of(fact).is_some()));
         let ears = [Some(&place.ear1), place.ear2.as_ref()];
         for ear in ears.into_iter().flatten() {
             ballot.put(&ear.family, ear.fact.clone());
@@ -591,10 +591,11 @@ impl<'a> Round<'a> {
             let changed = self.doubt.shown != self.ballot.value_of(&self.place.ear1.fact);
             news.words = changed.then(|| fact.as_ref().map_or_else(String::new, |fact| fact.text.clone()));
             news.ears = clear.as_ref().map_or(0, |group| group.voters.len());
-            // The first who heard the day may have left out the month that two others wrote. The record takes the reading, so that is the whole date.
+            // The first who heard the day may have left out the month or the year that two others wrote. The record takes the reading, so that is the
+            // whole date.
             let won = clear.as_ref().filter(|_| changed).and_then(|clear| groups.iter().position(|group| group.voters == clear.voters));
             if let Some(reading) = won.and_then(|k| news.readings.get_mut(k))
-                && reading.fact.as_ref().zip(fact.as_ref()).is_some_and(|(first, whole)| is_month_in_one(first, whole))
+                && reading.fact.as_ref().zip(fact.as_ref()).is_some_and(|(first, whole)| is_part_in_one(first, whole))
             {
                 reading.fact.clone_from(&fact);
             }

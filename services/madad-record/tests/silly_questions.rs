@@ -122,6 +122,48 @@ fn a_date_beside_a_part_of_itself_is_no_question_and_not_sure() {
     ]);
 }
 
+/// "16 May" and "May 16" are one date, also where a text has them as two facts, or in a word that is a month only beside a day. The month counts right
+/// before the day, and nowhere else in the line: beside another day it says nothing about this one.
+#[test]
+fn a_month_right_before_its_day_is_heard_in_whichever_ear() {
+    let (ar, turned) = ("العقد يخلص 16 مايو ونبي تجديد.", "العقد يخلص مايو 16 ونبي تجديد.");
+    let (mixed, my) = ("الـlease يخلص May 16، ونبي renewal لمدة 24 يوم.", "الـlease يخلص ماي 16 ونبي renewal لمدة 24 يوم.");
+    let (ur, moved) = ("میٹنگ 17 مئی اور 20 مئی کو ہے۔", "میٹنگ سترہ اور مئی کی بیس کو ہے");
+    all_end_so(&[
+        row("ar", ar, turned, &[], &["16"]),
+        row("ar", turned, ar, &[], &["16"]),
+        row("ar", "العقد يخلص مايو يوم 16 ونبي تجديد.", ar, &[], &["16"]),
+        row("ar", ar, "العقد يخلص مايو يوم 16 ونبي تجديد.", &[], &["16"]),
+        row("ar", mixed, my, &[], &["May 16"]),
+        row("ar", my, mixed, &[], &["16"]),
+        // The month stands before the 20. Nobody else has heard it for the 17.
+        row("ur", ur, moved, &["17 مئی یا 17؟"], &["17", "20"]),
+        // No month at all, and only the month where the day is not on the screen.
+        row("ar", ar, "العقد يخلص 16 ونبي تجديد.", &["16 مايو أو 16؟"], &["16"]),
+        row("ur", "میٹنگ مئی کو ہے۔", "میٹنگ 17 مئی کو ہے۔", &["مئی یا 17 مئی؟"], &["مئی"]),
+        // Water, and no month: six cartons of it.
+        row("ar", "نبي ماي 6 كراتين.", "نبي ماي ستة كراتين.", &[], &[]),
+    ]);
+}
+
+/// An engine wrote a stray word between the day and its month: it has heard both, so nobody is asked, and the date is not sure. A month behind an "and", or
+/// one with a day of its own, says nothing about the first day.
+#[test]
+fn a_month_behind_a_stray_word_is_heard_too() {
+    all_end_so(&[
+        row("ur", "سامان 28 نومبر تک چاہیے", "سامان 28 آ نومبر تک چاہیے", &[], &["28"]),
+        row("ur", "سامان 28 آ نومبر تک چاہیے", "سامان 28 نومبر تک چاہیے", &[], &["28"]),
+        row("ur", "آخری دن سیونتھ آف ستمبر ہے", "آخری دن 7ت آف ستمبر ہے", &[], &["سیونتھ"]),
+        row("ar", "العرض يوم 3 يونيو ثابت", "العرض يوم 3لاث يونيو ثابت", &[], &["3"]),
+        row("ar", "نبدأ 16 مايو إن شاء الله", "نبدأ 16 وفي مايو إن شاء الله", &["16 مايو أو 16؟"], &["16"]),
+        row("ur", "17 مئی کو آنا ہے", "17 اور مئی کو آنا ہے", &["17 مئی یا 17؟"], &["17"]),
+        // What is counted is no stray word: 28 people, 16 workers, 16 of them.
+        row("ur", "ہمیں 28 نومبر میں چاہیے", "ہمیں 28 لوگ نومبر میں چاہیے", &["28 نومبر یا 28؟"], &["28"]),
+        row("ar", "نحتاج 16 مايو", "نحتاج 16 عامل في مايو", &["16 مايو أو 16؟"], &["16"]),
+        row("en", "We need 16 May", "We need 16 in May", &["16 May or 16?"], &["16"]),
+    ]);
+}
+
 /// "يوم الأربعة وعشرين" is the 24th and no Wednesday, and "جمعہ کے روز آنا" is "come on Friday" and nothing that is daily: only beside the right word of
 /// ear 1 they are a wrong spelling of it.
 #[test]

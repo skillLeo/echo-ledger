@@ -8,8 +8,11 @@
 //! about the month, so any number of them is one voice for the day alone, and it never wins. Once two engines wrote the month, "the 14th" is a vote
 //! for it, and still the date is sure only when two of them wrote the whole of it ([`Ballot::is_open`]). An engine that listens once more and leaves
 //! out the month or the year that it wrote before takes nothing back.
+//!
+//! "14 August" and "14 August 2026" are two by the same rule, when one of the two ears has written a year at the place. Where both ears have none, a
+//! year that comes later says nothing against the date.
 
-use madad_core::compare::{is_month_in_one, month_of};
+use madad_core::compare::{is_month_in_one, is_year_in_one, month_of, year_of};
 use madad_core::key_facts::Fact;
 use madad_core::value::Value;
 
@@ -27,6 +30,8 @@ type Vote = Option<Fact>;
 pub(super) struct Ballot<'a> {
     votes: Vec<(String, Vote)>,
     sameness: Sameness<'a>,
+    /// One of the two ears wrote a year at the place.
+    has_year: bool,
 }
 
 /// One reading and who heard it.
@@ -88,8 +93,8 @@ fn says_all(heard: &Fact, fact: &Fact) -> bool {
 }
 
 impl<'a> Ballot<'a> {
-    pub(super) fn new(sameness: Sameness<'a>) -> Self {
-        Ballot { votes: Vec::new(), sameness }
+    pub(super) fn new(sameness: Sameness<'a>, has_year: bool) -> Self {
+        Ballot { votes: Vec::new(), sameness, has_year }
     }
 
     /// One vote for each voter: a new one takes the place of the old one. False when it stays the old one: see [`leaves_out`].
@@ -120,30 +125,45 @@ impl<'a> Ballot<'a> {
         self.votes.iter().filter(|(voter, vote)| voter != JUDGE && vote.as_ref().and_then(month_of).as_deref() == Some(month)).count()
     }
 
+    /// The same for a year.
+    fn wrote_year(&self, year: i64) -> usize {
+        self.votes.iter().filter(|(voter, vote)| voter != JUDGE && vote.as_ref().and_then(year_of) == Some(year)).count()
+    }
+
+    /// Whether one of the two is the other one without its month, or without a year that is asked for here.
+    fn is_part_in_one(&self, one: &Fact, two: &Fact) -> bool {
+        is_month_in_one(one, two) || (self.has_year && is_year_in_one(one, two))
+    }
+
     /// How many engines wrote this day with this month, the judge left out as in [`Self::wrote_month`].
     fn wrote_date(&self, date: &Fact) -> usize {
         self.votes.iter().filter(|(voter, vote)| voter != JUDGE && vote.as_ref().is_some_and(|own| own.kind == "date" && own.value == date.value)).count()
     }
 
-    /// Whether the votes at these places are for one reading. Ear 1's own day without a month never becomes the date with it: the words on the
-    /// screen have to change then.
+    /// Whether the votes at these places are for one reading. Ear 1's own day without a month or a year never becomes the date with it: the words on
+    /// the screen have to change then.
     fn is_one(&self, i: usize, j: usize) -> bool {
         let (Some((_, one)), Some((_, two))) = (self.votes.get(i), self.votes.get(j)) else { return false };
         let is_apart = || {
             let (Some(one), Some(two)) = (one, two) else { return false };
-            let (alone, month) = if let Some(month) = month_of(one) { (j, month) } else { (i, month_of(two).unwrap_or_default()) };
-            is_month_in_one(one, two) && (alone == 0 || self.wrote_month(&month) < 2)
+            if is_month_in_one(one, two) {
+                let (alone, month) = if let Some(month) = month_of(one) { (j, month) } else { (i, month_of(two).unwrap_or_default()) };
+                return alone == 0 || self.wrote_month(&month) < 2;
+            }
+            let (alone, year) = if let Some(year) = year_of(one) { (j, year) } else { (i, year_of(two).unwrap_or_default()) };
+            self.is_part_in_one(one, two) && (alone == 0 || self.wrote_year(year) < 2)
         };
         self.same(one, two) && !is_apart()
     }
 
-    /// Whether this is one more voice that has the day, while only one engine has its month.
+    /// Whether this is one more voice that has the day, while only one engine has its month. So it is with a date and its year.
     fn is_one_more_day(&self, at: usize) -> bool {
-        let day = |at: usize| self.votes.get(at).and_then(|(_, vote)| vote.as_ref());
-        let Some(own) = day(at).filter(|own| own.kind == "date" && month_of(own).is_none()) else { return false };
+        let date = |at: usize| self.votes.get(at).and_then(|(_, vote)| vote.as_ref()).filter(|own| own.kind == "date");
+        let Some(own) = date(at) else { return false };
         let all = 0..self.votes.len();
-        let has_month = all.clone().any(|k| day(k).is_some_and(|other| is_month_in_one(own, other)) && !self.is_one(at, k));
-        has_month && all.take(at).any(|k| day(k).is_some_and(|other| other.kind == "date" && other.value == own.value))
+        let is_less = |other: &Fact| self.is_part_in_one(own, other) && leaves_out(own, other);
+        let has_more = all.clone().any(|k| date(k).is_some_and(is_less) && !self.is_one(at, k));
+        has_more && all.take(at).any(|k| date(k).is_some_and(|other| other.value == own.value && year_of(other) == year_of(own)))
     }
 
     /// The readings in the order they came. A vote that fits two readings which are not the same is in none.
@@ -176,7 +196,7 @@ impl<'a> Ballot<'a> {
     pub(super) fn value_of(&self, shown: &Vote) -> Option<Value> {
         let is_it = |group: &&Group<'_>| {
             let first = group.facts.first().map(|fact| (*fact).clone());
-            self.same(&first, shown) && !first.as_ref().zip(shown.as_ref()).is_some_and(|(first, shown)| is_month_in_one(first, shown))
+            self.same(&first, shown) && !first.as_ref().zip(shown.as_ref()).is_some_and(|(first, shown)| self.is_part_in_one(first, shown))
         };
         let fits: Vec<Option<Value>> = self.groups().iter().filter(is_it).map(Group::value).collect();
         match fits.as_slice() {
@@ -202,7 +222,7 @@ impl<'a> Ballot<'a> {
     /// same day with the same month. Who stands in for the second ear is one engine like any other, and the judge is none: who chooses between two
     /// readings has not heard a third one. "Until 9" is a number for the reader, and here it is a day without its month.
     ///
-    /// A year is a question as long as a single engine wrote it, by the same rule. `ears`: what the two ears have at the place, also when one of them
+    /// A year is a question as long as no two engines wrote it, by the same rule. `ears`: what the two ears have at the place, also when one of them
     /// has listened again since. A year that only a later engine wrote is not on the screen.
     pub(super) fn is_open(&self, group: &Group<'_>, ears: &[&Fact]) -> bool {
         let Some(day) = self.fact(group) else { return false };
@@ -214,9 +234,9 @@ impl<'a> Ballot<'a> {
         let is_whole = has_month(&day) && self.wrote_date(&day) > 1;
         let votes = self.votes.iter().filter_map(|(_, vote)| vote.as_ref());
         let wrote_a_month = ears.iter().copied().chain(votes).any(has_month);
-        let wrote_year = |year: &str| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && fact.unit.as_deref() == Some(year)).count();
-        let is_one_year = |ear: &&Fact| ear.unit.as_deref().is_some_and(|year| wrote_year(year) == 1);
-        let is_year_open = day.kind == "date" && ears.iter().any(is_one_year);
+        let wrote_year = |year: i64| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && year_of(fact) == Some(year)).count();
+        let is_year_sure = || group.facts.iter().copied().filter_map(year_of).any(|year| wrote_year(year) > 1);
+        let is_year_open = day.kind == "date" && ears.iter().any(|ear| year_of(ear).is_some()) && !is_year_sure();
         (wrote_a_month && !is_whole) || is_year_open
     }
 }

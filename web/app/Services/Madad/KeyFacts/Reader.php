@@ -333,7 +333,7 @@ final class Reader
             if ($this->isNumberBehind($i)) {
                 return ['scale', $l->scaleAfter[$w], false];
             }
-            if ($this->isAny(['currency', 'percent'], $i + 1)) {
+            if ($l->lang === 'ar' && $this->isAny(['currency', 'percent'], $i + 1)) {
                 return ['dual', 2 * $l->scaleAfter[$w], $and]; // ألفا ريال: two thousand
             }
         }

@@ -31,7 +31,7 @@ use App\Stt\Data\Word;
  * @phpstan-type Mark array{start: int, end: int, kind: string, state: string, sound: array{int, int}|null}
  * @phpstan-type Line array{side: string, from: int, to: int, until: int, text: string, lang: string|null, state: string|null, unsure: bool, words: list<array{int, int, int, int, bool}>, marks: list<Mark>}
  * @phpstan-type Heard array{facts: non-empty-list<Fact>, text: string, lang: string, from: int, to: int, at: int, play: int, unsure: bool, state: string|null}
- * @phpstan-type Pair array{side: string, screen: Heard|null, best: Heard|null, same: bool, corrected: bool, lostIn: Line|null}
+ * @phpstan-type Pair array{side: string, screen: Heard|null, best: Heard|null, same: bool, yearInOne: bool, corrected: bool, lostIn: Line|null}
  */
 final class ToConfirm
 {
@@ -51,6 +51,9 @@ final class ToConfirm
         'amount' => 0, 'per' => 0, 'percent' => 1, 'date' => 2, 'weekday' => 2, 'month' => 2, 'day' => 2, 'event' => 2,
         'time' => 3, 'prayer' => 3, 'duration' => 4, 'not' => 5, 'number' => 6, 'code' => 7,
     ];
+
+    /** A year that only one has comes behind every value that differs. */
+    private const LAST = 8;
 
     /** Kinds of which one can be heard for the other: "five riyals" for "5 am", "Monday" for "today". */
     private const GROUP = [
@@ -114,7 +117,9 @@ final class ToConfirm
             ['screen' => $a, 'best' => $b] = $pair;
             // "15% or 50%?" still stood there when the call ended: the screen never said which, also when one of them is right.
             $asked = $a !== null && count($a['facts']) > 1;
-            if ($pair['corrected'] || ($pair['same'] && ! $asked)) {
+            // "21 August 2026" and "21 August": the day is right, and only one of the two has heard the year.
+            $isYear = $pair['same'] && ! $asked && $pair['yearInOne'];
+            if ($pair['corrected'] || ($pair['same'] && ! $asked && ! $isYear)) {
                 continue;
             }
             $open = $a !== null && $a['state'] !== null && $a['state'] !== 'clear';
@@ -122,7 +127,7 @@ final class ToConfirm
             usort($kinds, static fn (string $x, string $y): int => self::ORDER[$x] <=> self::ORDER[$y]);
             $at = $b['play'] ?? $a['play'] ?? 0;
             $points[] = [
-                'order' => [self::ORDER[$kinds[0]], $open ? 0 : 1, -self::difference($a, $b), $at],
+                'order' => [$isYear ? self::LAST : self::ORDER[$kinds[0]], $open ? 0 : 1, -self::difference($a, $b), $at],
                 'point' => [
                     'side' => $pair['side'],
                     'at_ms' => $at,
@@ -225,6 +230,7 @@ final class ToConfirm
                     }
                     $out[] = [
                         'side' => $side, 'screen' => $a, 'best' => $b, 'same' => $same,
+                        'yearInOne' => $same && $b !== null && KeyFacts::isYearInOne($a['facts'][0], $b['facts'][0]) && self::canJudge($a, $b, $mineHere, $theirsHere, $screen, $better),
                         'corrected' => $i !== null && $j === null && self::isCorrected($x, $i, $right),
                         'lostIn' => $a === null && $b !== null && $b['facts'][0]->kind === 'not' ? self::lineAt($mineHere, $b) : null,
                     ];

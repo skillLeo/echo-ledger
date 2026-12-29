@@ -128,7 +128,7 @@ final class TwoEars
                 continue;
             }
             $this->pairs[] = [$a[$i], $b[$j]];
-            if ($a[$i]->odd || $b[$j]->odd) {
+            if ($a[$i]->odd || $b[$j]->odd || KeyFacts::isYearInOne($a[$i], $b[$j])) {
                 $this->odd[] = new Doubt($a[$i]->kind, $a[$i], $b[$j], 'odd');
             }
         }

@@ -1418,6 +1418,71 @@ fn a_year_of_one_ear_needs_a_second_engine_that_writes_it() {
     assert_eq!(run(none, Some(none), year), (true, None));
 }
 
+/// Language, the date without a year, with one, with another year, and the day alone.
+const ONE_YEAR: [(&str, [&str; 4]); 4] = [
+    ("en", ["The tenant leaves on 14 August for good.", "The tenant leaves on 14 August 2026 for good.", "The tenant leaves on 14 August 2027 for good.", "The tenant leaves on the 14th for good."]),
+    ("en", ["The offer stands until 21 August for you.", "The offer stands until 21/8/2026 for you.", "The offer stands until 21 August 2027 for you.", "The offer stands until the 21st for you."]),
+    ("ar", ["العرض ثابت لين 21 أغسطس لكم.", "العرض ثابت لين 21 أغسطس 2026 لكم.", "العرض ثابت لين 21 أغسطس 2027 لكم.", "العرض ثابت لين يوم 21 لكم."]),
+    ("ur", ["یہ آفر 21 اگست تک آپ کے لیے ہے۔", "یہ آفر 21 اگست 2026 تک آپ کے لیے ہے۔", "یہ آفر 21 اگست 2027 تک آپ کے لیے ہے۔", "یہ آفر 21 تاریخ تک آپ کے لیے ہے۔"]),
+];
+
+/// Only one ear has the year, in time or as the first of the two. The date is clear with it when a second engine writes the same year, and never
+/// because others leave it out, write another one, or because a judge takes one of the two.
+#[test]
+fn a_year_of_one_ear_is_a_reading_of_its_own() {
+    let year_of = |fact: &Fact| fact.unit.clone();
+    let mut wrong = Vec::new();
+    for (lang, [none, year, other, day]) in ONE_YEAR {
+        for (one, two) in [(none, year), (year, none), (day, year), (year, day)] {
+            let place = place(lang, one, two);
+            let run = |again: Option<&str>, third: Option<&str>, judge: Option<&str>| {
+                let said = |text: Option<&str>| text.map_or(Says::Fails(EngineError::Network), words);
+                let bench = Bench::new().engine("mai-2.5", [(400, said(again))]).engine("gpt-transcribe", [(500, said(third))]);
+                let bench = if let Some(judge) = judge { bench.judge("gemini-3.8-flash", [(600, words(judge))]) } else { bench };
+                bench.listen(&place).0
+            };
+            for again in [None, Some(two), Some(none)] {
+                let done = run(again, Some(year), None);
+                let fact = done.news.fact.as_ref().filter(|_| done.news.state == State::Clear);
+                let is_changed = done.news.words.as_ref().is_some_and(|words| words.contains("2026"));
+                let won = done.news.readings.iter().max_by_key(|reading| reading.ears).and_then(|reading| reading.fact.as_ref()).and_then(year_of);
+                if fact.and_then(year_of).as_deref() != Some("2026") || is_changed != (one != year) || won.as_deref() != Some("2026") {
+                    wrong.push(format!("{one} / {two}, then {again:?} and the year: {:?} {:?} {won:?}", date_of(&done), done.news.words));
+                }
+                for third in [Some(none), Some(other), Some(day), None] {
+                    for judge in [None, Some("2026"), Some("!2026")] {
+                        let done = run(again, third, judge);
+                        let years: Vec<Option<String>> = done.news.readings.iter().filter_map(|reading| reading.fact.as_ref()).map(year_of).collect();
+                        if done.news.state != State::Ask || years.len() < 2 || !years.contains(&Some("2026".to_owned())) {
+                            wrong.push(format!("{one} / {two}, then {again:?} and {third:?}, judge {judge:?}: {:?} {years:?}", date_of(&done)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// One ear has another day with a year, and two have written this day without one. Nobody else has heard whether a year was said.
+#[test]
+fn a_year_beside_another_day_is_still_heard() {
+    let line = |date: &str| format!("The tenant leaves on {date} for good.");
+    let run = |one: &str, two: &str, third: &str| {
+        let failed = Says::Fails(EngineError::Network);
+        let done = Bench::new().engine("mai-2.5", [(400, failed)]).engine("gpt-transcribe", [(500, words(&line(third)))]).listen(&place("en", &line(one), &line(two))).0;
+        (done.news.state, done.news.fact.map(|fact| (fact.value.py_str(), fact.unit)))
+    };
+    for (one, two) in [("15 August 2026", "16 August"), ("16 August", "15 August 2026")] {
+        assert_eq!(run(one, two, "16 August").0, State::Ask, "{one} / {two}");
+    }
+    for (one, two) in [("15 August 2026", "16 August 2026"), ("16 August 2026", "15 August 2026")] {
+        assert_eq!(run(one, two, "16 August 2026"), (State::Clear, Some(("16-8".to_owned(), Some("2026".to_owned())))), "{one} / {two}");
+    }
+    // Nobody has a year: the third one decides about the day alone, as before.
+    assert_eq!(run("15 August", "16 August", "16 August"), (State::Clear, Some(("16-8".to_owned(), None))));
+}
+
 /// Who leaves the year out says nothing about it, and no vote for the year that stands on the screen.
 #[test]
 fn an_answer_without_a_year_is_no_vote_for_one_of_two_years() {

@@ -143,6 +143,21 @@ pub fn is_month_in_one(a: &Fact, b: &Fact) -> bool {
     matches!((day_and_month(a), day_and_month(b)), (Some((day, month)), Some((other, others))) if day == other && month.is_some() != others.is_some())
 }
 
+/// The year of a date, when its words say one: the reader has it as the unit.
+pub fn year_of(f: &Fact) -> Option<i64> {
+    f.unit.as_deref().filter(|_| f.kind == "date")?.parse().ok()
+}
+
+/// The same for the year: "21 August 2026" and "21 August".
+pub fn is_year_in_one(a: &Fact, b: &Fact) -> bool {
+    matches!((day_and_month(a), day_and_month(b)), (Some(one), Some(other)) if one == other) && year_of(a).is_some() != year_of(b).is_some()
+}
+
+/// Whether only one of the two says the month or the year of the same date.
+pub fn is_part_in_one(a: &Fact, b: &Fact) -> bool {
+    is_month_in_one(a, b) || is_year_in_one(a, b)
+}
+
 // ---------------------------------------------------------------- the words side by side
 
 /// A run of words: the same in both texts, or not.
@@ -782,7 +797,7 @@ fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, own
             out.doubts.push(Doubt::new(&fa[i].kind, Some(joined(la, fa[i], &ra[i], x)), Some(joined(lb, fb[j], &rb[j], y))));
             continue;
         }
-        if own && is_month_in_one(fa[i], fb[j]) {
+        if own && is_part_in_one(fa[i], fb[j]) {
             out.doubts.push(Doubt::new(&fa[i].kind, Some(fa[i].clone()), Some(fb[j].clone())));
             continue;
         }

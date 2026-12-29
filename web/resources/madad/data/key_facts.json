@@ -28596,6 +28596,246 @@
     false
    ],
    "note": "on Monday the 25th"
+  },
+  {
+   "id": "R2034",
+   "lang": "ar",
+   "text": "يوم 22 فبريواري",
+   "facts": [
+    [
+     "date",
+     "22-2",
+     null
+    ]
+   ],
+   "note": "February in another spelling"
+  },
+  {
+   "id": "R2035",
+   "lang": "ar",
+   "text": "نبدأ في فبريواري",
+   "facts": [
+    [
+     "month",
+     "2",
+     null
+    ]
+   ],
+   "note": "the same without a day"
+  },
+  {
+   "id": "R2036",
+   "lang": "ar",
+   "text": "التسليم يوم 7 اليونيو",
+   "facts": [
+    [
+     "date",
+     "7-6",
+     null
+    ]
+   ],
+   "note": "June with an \"ال\" before it"
+  },
+  {
+   "id": "R2037",
+   "lang": "ur",
+   "text": "میئی ٹوئنٹی ایتھ کو",
+   "facts": [
+    [
+     "date",
+     "28-5",
+     null
+    ]
+   ],
+   "note": "May in another spelling"
+  },
+  {
+   "id": "R2038",
+   "lang": "ur",
+   "text": "میٹنگ 17 میئی کو ہے",
+   "facts": [
+    [
+     "date",
+     "17-5",
+     null
+    ]
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R2039",
+   "lang": "ur",
+   "text": "اکیس ماہی کو",
+   "facts": [
+    [
+     "number",
+     21,
+     null
+    ]
+   ],
+   "note": "ماہی is a quarter of a year or a fish too, so it is no May"
+  },
+  {
+   "id": "R2040",
+   "lang": "ur",
+   "text": "3 ماہی رپورٹ",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": "every three months, and no third of May"
+  },
+  {
+   "id": "R2041",
+   "lang": "ar",
+   "text": "نبي ماي 6 كراتين",
+   "facts": [
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "note": "six cartons of water"
+  },
+  {
+   "id": "R2042",
+   "lang": "ur",
+   "text": "پچیس زار روپے",
+   "facts": [
+    [
+     "amount",
+     25000,
+     "rupee"
+    ]
+   ],
+   "note": "زار for ہزار, behind a number"
+  },
+  {
+   "id": "R2043",
+   "lang": "ur",
+   "text": "25 زار روپے",
+   "facts": [
+    [
+     "amount",
+     25000,
+     "rupee"
+    ]
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R2044",
+   "lang": "ur",
+   "text": "کرایہ پچیس زار ہے",
+   "facts": [
+    [
+     "number",
+     25000,
+     null
+    ]
+   ],
+   "note": "the same without a coin"
+  },
+  {
+   "id": "R2045",
+   "lang": "ur",
+   "text": "پانچ سو زار روپے",
+   "facts": [
+    [
+     "amount",
+     500000,
+     "rupee"
+    ]
+   ],
+   "note": "behind a hundred"
+  },
+  {
+   "id": "R2046",
+   "lang": "ur",
+   "text": "وہ زار زار رویا",
+   "facts": [],
+   "note": "he wept bitterly"
+  },
+  {
+   "id": "R2047",
+   "lang": "ur",
+   "text": "قیمت زار روپے",
+   "facts": [],
+   "note": "زار counts only behind a number, also before money: the number may be lost"
+  },
+  {
+   "id": "R2048",
+   "lang": "ar",
+   "text": "زار 3 مدن",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": "he visited three cities"
+  },
+  {
+   "id": "R2049",
+   "lang": "ur",
+   "text": "ڈھائی زار روپے",
+   "facts": [
+    [
+     "amount",
+     2500,
+     "rupee"
+    ]
+   ],
+   "note": "زار behind two and a half"
+  },
+  {
+   "id": "R2050",
+   "lang": "ur",
+   "text": "25 یا 30 زار روپے",
+   "facts": [
+    [
+     "amount",
+     25000,
+     "rupee"
+    ],
+    [
+     "amount",
+     30000,
+     "rupee"
+    ]
+   ],
+   "note": "25 or 30 thousand"
+  },
+  {
+   "id": "R2051",
+   "lang": "ur",
+   "text": "بلاک 5 سبزہ زار",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "the name of a place"
+  },
+  {
+   "id": "R2052",
+   "lang": "ar",
+   "text": "التسليم يوم 7 اليونيو 2026",
+   "facts": [
+    [
+     "date",
+     "7-6",
+     "2026"
+    ]
+   ],
+   "note": "the year behind it"
   }
  ],
  "compare": [
