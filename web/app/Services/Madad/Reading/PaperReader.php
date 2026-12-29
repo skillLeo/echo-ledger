@@ -82,6 +82,9 @@ final class PaperReader
     /** Counted with what the gates drop: a part of the paper with a page or a line that could not be read. */
     private const NOT_SEEN = 'not_seen';
 
+    /** Said to the parts behind it: a line of this part was not read the same two times. */
+    private const IN_DOUBT = 'in_doubt';
+
     private const PDF = 'application/pdf';
 
     private const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -210,10 +213,13 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => $missed || isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasNumber($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            // What was not read for certain can be the heading of what stands behind it, also on the first page of the next part.
+            $before = $part === 0 ? null : $door->soFar($paper->id);
+            $isBehind = array_intersect_key($before['dropped'] ?? [], [self::NOT_SEEN => true, self::IN_DOUBT => true]) !== [];
+            $passed = new Passed(array_map(static fn (Found $found): Found => $missed || $isBehind || isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasNumber($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : []), ...($doubt === [] ? [] : [self::IN_DOUBT => 1])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
-                first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
+                first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $before) : null);
 
             return null;
         } catch (NotRead $e) {
