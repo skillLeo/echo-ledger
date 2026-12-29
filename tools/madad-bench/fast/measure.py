@@ -244,6 +244,8 @@ def ask(ear: str, rows: list[dict], program: str, usd: float, plan: bool, only_w
         running += put()
     p.stdin.close()
     p.kill()
+    p.wait()
+    p.stdout.close()
     print(f"answered {done} of {len(todo)}, US${spent:.3f}")
     return 0 if done == len(todo) else 1
 
