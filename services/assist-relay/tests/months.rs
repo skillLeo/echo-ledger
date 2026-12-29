@@ -403,3 +403,31 @@ async fn two_years_are_no_question_when_two_engines_wrote_one_and_no_year_is_non
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// One engine alone wrote a year, and all others have the same date without it: never clear, and the question says the date with that year. When
+/// one more engine writes the year, it is clear.
+#[tokio::test(start_paused = true)]
+async fn a_year_that_one_engine_wrote_is_asked_until_a_second_one_writes_it() {
+    let mut wrong = Vec::new();
+    for (lang, year, none, wanted) in [
+        ("en", "Pay on 21 August 2026.", "Pay on 21 August.", "Did you say 21 August 2026?"),
+        ("ar", "العرض لين 21 أغسطس 2026 ثابت.", "العرض لين 21 أغسطس ثابت.", "هل قلت 21 أغسطس 2026؟"),
+        ("ur", "21 اگست 2026 تک دے دیں۔", "21 اگست تک دے دیں۔", "کیا آپ نے 21 اگست 2026 کہا؟"),
+    ] {
+        for ear2_ms in EAR2_MS {
+            for (one, two) in [(year, none), (none, year)] {
+                for once_more in [two, FAILS] {
+                    let end = play_all(lang, one, [two, once_more], Some(none), &OTHERS, ear2_ms, None).await;
+                    if !end.clear_months().is_empty() || end.questions != [wanted] {
+                        wrong.push(format!("@{ear2_ms} {one} | {two}, then {once_more} | {none}: {} {:?}", end.told(), end.questions));
+                    }
+                }
+            }
+            let end = play_all(lang, year, [none, none], Some(year), &OTHERS, ear2_ms, None).await;
+            if end.clear_months().iter().filter(|date| date["day"] == 21 && date["month"] == 8 && date["year"] == 2026).count() != 1 {
+                wrong.push(format!("@{ear2_ms} {year} | {none} | {year}: {} {:?}", end.told(), end.questions));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
