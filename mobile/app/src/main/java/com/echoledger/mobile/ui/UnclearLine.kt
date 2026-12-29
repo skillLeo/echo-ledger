@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -19,6 +20,7 @@ import com.echoledger.mobile.core.Uncertain
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.madad.strips
 import com.echoledger.mobile.madad.wave
+import com.echoledger.mobile.ui.design.UrduNastaliq
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /*
@@ -27,10 +29,11 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
  */
 
 /** The wave under each of [words] of the laid-out text, on every row it spans. Urdu letters reach deep under their row. */
-internal fun DrawScope.unsureWaves(layout: TextLayoutResult?, words: List<IntRange>, colour: Color, urdu: Boolean) {
+internal fun DrawScope.unsureWaves(layout: TextLayoutResult?, words: List<IntRange>, colour: Color) {
     layout ?: return
     val near = EchoTokens.Phone.callMarkGap.toPx()
-    val gap = if (urdu) maxOf(near, layout.layoutInput.style.fontSize.toPx() * EchoTokens.Phone.callMarkDeepUrdu) else near
+    val style = layout.layoutInput.style
+    val gap = if (style.fontFamily == UrduNastaliq) maxOf(near, style.fontSize.toPx() * EchoTokens.Phone.callMarkDeepUrdu) else near
     for (word in words) for (row in layout.strips(word.first, word.last + 1)) wave(row, row.base + gap, colour)
 }
 
@@ -47,6 +50,9 @@ internal fun unsureParts(line: String): Pair<String, List<IntRange>> {
     }
     return text.append(line, at, line.length).toString() to words
 }
+
+/** Hears a line of the recording page again, slower. Null: the page has no player. */
+internal val LocalListenAgain = compositionLocalOf<((SegmentDto) -> Unit)?> { null }
 
 /** Something on this line stays unclear, as it is shown now: in its own words, or in those of a [view]. */
 internal fun isUnclear(segment: SegmentDto, view: String?): Boolean =

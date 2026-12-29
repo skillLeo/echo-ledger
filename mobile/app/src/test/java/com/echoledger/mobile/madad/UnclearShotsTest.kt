@@ -10,7 +10,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.WordDto
 import com.echoledger.mobile.ui.v2.library.LineUi
@@ -102,7 +105,10 @@ class UnclearShotsTest {
                     }
                 } else {
                     val (state, lines) = call(language)
-                    CallTheme(language, dark) { CaptionLines(lines, state, Modifier.fillMaxSize(), LineSays({ }, { 101_000L })) }
+                    CallTheme(language, dark) {
+                        val ground = Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas)
+                        CaptionLines(lines, state, ground, LineSays({ }, { 101_000L }))
+                    }
                 }
             }
         }
@@ -113,7 +119,12 @@ class UnclearShotsTest {
                     isSaved = savedNow
                     compose.waitForIdle()
                     val name = "${if (savedNow) "saved" else "call"}-$language-${if (dark) "dark" else "light"}"
-                    if (System.getProperty("roborazzi.test.record") == "true") captureScreenRoboImage(File(out, "$name.png"))
+                    val record = System.getProperty("roborazzi.test.record") == "true"
+                    if (record) captureScreenRoboImage(File(out, "$name.png"))
+                    if (savedNow) continue
+                    compose.onNode(hasText(SavedCall.words(language).word("again.askThem")) and hasClickAction()).performClick()
+                    compose.waitForIdle()
+                    if (record) captureScreenRoboImage(File(out, "$name-asked.png"))
                 }
             }
         }

@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,13 +19,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -158,17 +161,31 @@ internal class UnclearActs(val hear: (() -> Unit)?, val ask: (() -> Unit)?) {
     val any: Boolean get() = hear != null || ask != null
 }
 
-/** Beside the note under the newest line, as small as the note: a finger still finds them, Compose gives each the size it needs. */
+/** Beside the note under the newest line, or together in the row under it. They look as small as the note. */
 @Composable
 internal fun QuietActs(acts: UnclearActs) {
     val words = CallLook.words
-    acts.hear?.let { QuietAct(words.word("again.ask"), EchoIcons.Refresh, it) }
-    acts.ask?.let { QuietAct(words.word("again.askThem"), SayThis, it) }
+    val note = Letters.plain(words.code).of(EchoTokens.Phone.callNote, words.code)
+    FlowRow(Modifier.asHighAsNote(note), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+        acts.hear?.let { QuietAct(words.word("again.ask"), EchoIcons.Refresh, it) }
+        acts.ask?.let { QuietAct(words.word("again.askThem"), SayThis, it) }
+    }
+}
+
+/** Buttons as large as a finger needs go over the edges of their row, which is no higher than its words in the letters of [note]. */
+private fun Modifier.asHighAsNote(note: TextStyle) = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val words = ceil(note.fontSize.toPx() * note.lineHeight.value).toInt()
+    val room = maxOf(EchoTokens.Phone.callNoteRoom.roundToPx(), words)
+    val over = (EchoTokens.Component.controlTouchMin.roundToPx() - room).coerceAtLeast(0)
+    layout(placeable.width, placeable.height - over) { placeable.place(0, -over / 2) }
 }
 
 @Composable
 private fun QuietAct(text: String, icon: ImageVector, onClick: () -> Unit) = Row(
-    Modifier.heightIn(min = EchoTokens.Phone.callNoteRoom).clickable(role = Role.Button, onClick = onClick),
+    Modifier
+        .sizeIn(minWidth = EchoTokens.Component.controlTouchMin, minHeight = EchoTokens.Component.controlTouchMin)
+        .clickable(role = Role.Button, onClick = onClick),
     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
     verticalAlignment = Alignment.CenterVertically
 ) {

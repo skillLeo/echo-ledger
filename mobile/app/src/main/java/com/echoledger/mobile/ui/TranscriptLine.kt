@@ -49,14 +49,13 @@ internal fun TranscriptLine(
         val (words, unsure) = remember(override) { unsureParts(override) }
         var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
         val red = Brand.Danger
-        val urdu = Languages.canonical(language) == "ur"
         Column {
             Text(
                 words,
                 style = scriptStyle(language),
                 color = Brand.Text,
                 onTextLayout = { laid = it },
-                modifier = Modifier.drawBehind { unsureWaves(laid, unsure, red, urdu) }
+                modifier = Modifier.drawBehind { unsureWaves(laid, unsure, red) }
             )
             if (keptOriginal) Text("Original words: this line could not be written in the view.", fontSize = 11.sp, color = Brand.Muted)
             UnclearNote(segment, override, SMALL, Brand.Muted, onAgain.takeIf { enabled })
@@ -104,7 +103,6 @@ private fun LineText(
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val red = Brand.Danger
-    val urdu = Languages.canonical(language) == "ur"
     Text(
         buildAnnotatedString {
             append(text)
@@ -117,7 +115,7 @@ private fun LineText(
         onTextLayout = { layout = it },
         modifier = Modifier
             .then(if (described != null) Modifier.semantics { stateDescription = described } else Modifier)
-            .drawBehind { unsureWaves(layout, marked, red, urdu) }
+            .drawBehind { unsureWaves(layout, marked, red) }
             .then(
                 if (tappable) {
                     Modifier.pointerInput(segment) {

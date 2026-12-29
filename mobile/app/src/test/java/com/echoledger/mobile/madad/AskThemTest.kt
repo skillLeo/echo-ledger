@@ -3,6 +3,7 @@ package com.echoledger.mobile.madad
 import android.app.Application
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -159,7 +160,13 @@ class AskThemTest {
     private fun show(vararg now: StoredLine, code: String = "en") {
         lines = now.toList()
         language = code
-        compose.setContent { key(language, dark) { CallTheme(language, dark) { CaptionLines(lines, call, Modifier.fillMaxSize(), says) } } }
+        compose.setContent {
+            key(language, dark) {
+                CallTheme(language, dark) {
+                    CaptionLines(lines, call, Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas), says)
+                }
+            }
+        }
     }
 
     private fun word(key: String) = SavedCall.words(language).word(key)
@@ -178,6 +185,30 @@ class AskThemTest {
         assertEquals("Sorry, could you say the last part again?", copied)
         button("again.close").performClick()
         compose.onNode(hasText("Sorry, could you say the last part again?")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a finger finds both in every language, and beside a question they move no word`() {
+        show(unclear)
+        val finger = 48 * compose.density.density - 1
+        for (code in listOf("en", "ur", "ar")) {
+            language = code
+            lines = listOf(unclear)
+            compose.waitForIdle()
+            for (key in listOf("again.ask", "again.askThem")) {
+                val size = button(key).fetchSemanticsNode().size
+                assertTrue("$code $key: $size", size.width >= finger && size.height >= finger)
+            }
+            lines = listOf(open)
+            val top = listOf("live", "ended").map { state ->
+                call = live.copy(state = state)
+                compose.waitForIdle()
+                if (state == "live") button("again.askThem").assertExists() else button("again.askThem").assertDoesNotExist()
+                compose.onNode(hasText("I can pay", substring = true)).fetchSemanticsNode().boundsInRoot.top
+            }
+            assertEquals(code, top[1], top[0], 1f)
+            call = live
+        }
     }
 
     @Test

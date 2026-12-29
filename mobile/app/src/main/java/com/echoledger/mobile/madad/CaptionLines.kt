@@ -322,7 +322,7 @@ private fun NoteWords(note: LineNote) {
         is LineNote.Ask -> {
             Sign(SayThis, app.accentText)
             NoteWord(words.word("line.ask"), app.accentText)
-            NoteWord(note.question, app.textPrimary)
+            NoteWord(own(note.question), app.textPrimary)
         }
 
         LineNote.Listening -> {
