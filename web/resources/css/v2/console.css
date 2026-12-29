@@ -844,6 +844,13 @@ body.el-resizing {
     border: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 
+/* A small screen has no such keys. */
+@media (max-width: 759.98px) {
+    .v2-tb .fi-global-search-field .fi-input-wrp-suffix {
+        display: none;
+    }
+}
+
 .v2-tb .el-tb-workspace-btn {
     border-radius: var(--el-radius-sm);
 }
@@ -6710,6 +6717,13 @@ button.v2-row-tile:focus-visible,
 
 :root:has(.v2-frame.fi-sidebar-open) .el-set-show-groups {
     display: none;
+}
+
+/* A small screen shows the list itself (settings.css). */
+@media (max-width: 759.98px) {
+    .el-set-show-groups {
+        display: none;
+    }
 }
 
 /* The Projects overview: a card per project (its counts, its last activity, pinned), the tree being the panel's. */

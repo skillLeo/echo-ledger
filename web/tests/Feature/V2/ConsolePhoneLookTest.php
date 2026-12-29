@@ -61,3 +61,17 @@ it('says that the sound is safe only while it is there', function (?string $code
 it('keeps every other reason as it is, with or without the sound', function (): void {
     expect(($this->page)('/app/sessions/'.phoneLookFailed($this, 'budget_exceeded', false)->id))->toContain('The monthly transcription limit was reached.')->not->toContain('no longer stored');
 });
+
+it('has the list of Settings in the page, and shows it on a phone in place of a button', function (): void {
+    $html = ($this->page)('/app/settings');
+    expect($html)->toMatch('~<nav class="el-settings-nav"[^>]* hidden>~')->toContain('data-nav="notifications"')->toContain('data-nav="appearance"');
+
+    $rules = phoneLookRules('css/filament/admin/settings.css');
+    expect($rules)->toContain("@layer base { @media (max-width: 759.98px) { .el-settings.is-framed[data-mode='overview'] .el-settings-nav[hidden] { display: block !important; } } }");
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 759.98px) { .el-set-show-groups { display: none; } }');
+});
+
+it('names no keys in the search field of a phone, and keeps them on a computer', function (): void {
+    expect(($this->page)('/app'))->toMatch('~fi-input-wrp-label">\s*(?:⌘K|Ctrl K)~u');
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 759.98px) { .v2-tb .fi-global-search-field .fi-input-wrp-suffix { display: none; } }');
+});
