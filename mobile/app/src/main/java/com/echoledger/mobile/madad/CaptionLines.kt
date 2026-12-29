@@ -358,8 +358,11 @@ private fun noteFit(note: LineNote?, acts: UnclearActs?, room: Dp): NoteFit {
         val free = room - EchoTokens.Space.s4 - said
         when {
             value + inWords <= free -> NoteFit(inWords = true, named = true)
+
             note !is LineNote.NotHeard || value + asSigns <= free -> NoteFit(inWords = false, named = true)
+
             inWords <= free -> NoteFit(inWords = true, named = false)
+
             // With the largest letters it needs a second row in any case, and then it says all of it.
             else -> NoteFit(inWords = false, named = asSigns > free)
         }
