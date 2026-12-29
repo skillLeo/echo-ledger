@@ -17,7 +17,9 @@
 //! - At most 100 transcriptions may wait at one time, and 2,000 may be kept: a limit that is shared with everything else in
 //!   the same account. A key is good for one region.
 //! - The strict language hint is "best-effort", and works best with one language.
-//! - The context may have 8,000 tokens, about 10,000 characters; more is refused.
+//! - The context may have 8,000 tokens, about 10,000 characters; more is refused. It has `general` (pairs of a key and a
+//!   short value: the topic, the project), `text` and `terms` (the names); it is given once, when a transcription or a
+//!   stream starts (read again on 29 Dec 2026). The page asks to leave numbers, dates and prices out of `terms`.
 //! - Times and a confidence come with every token. A token is a word or a part of one.
 //! - Not confirmed on the vendor's pages: that a token which starts with a space starts a word (the joined tokens of our
 //!   own calls do), how long a short clip takes, how often the status may be asked for, and a shortest billed length.
@@ -259,8 +261,18 @@ impl Driver for SonioxAsync {
                 "enable_language_identification": false,
                 "client_reference_id": OURS,
             });
+            // The page wants what the talk is about in `general`, as short pairs, and the names in `terms`.
+            let about = [("topic", &call.about.topic), ("project", &call.about.project)];
+            let general: Vec<_> = about.into_iter().filter_map(|(key, line)| Some(json!({"key": key, "value": line.as_ref()?}))).collect();
+            let mut context = serde_json::Map::new();
+            if !general.is_empty() {
+                context.insert("general".to_owned(), json!(general));
+            }
             if !call.terms.0.is_empty() {
-                order["context"] = json!({"terms": call.terms.0});
+                context.insert("terms".to_owned(), json!(call.terms.0));
+            }
+            if !context.is_empty() {
+                order["context"] = context.into();
             }
             let job = self.make(JOBS, self.http.post_json(JOBS, &order), &mut call.copies).await?;
             let path = format!("{JOBS}/{job}");

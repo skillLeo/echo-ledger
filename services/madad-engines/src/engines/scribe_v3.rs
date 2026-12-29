@@ -154,7 +154,7 @@ impl Driver for ScribeV3 {
 
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
-            let Call { clip, language, terms, mut copies } = call;
+            let Call { clip, language, terms, mut copies, .. } = call;
             let mut form = Form::new().text("model_id", self.model).text("language_code", language.code.clone());
             // The language of the clip first, then the others.
             for other in language.codes().into_iter().skip(1) {

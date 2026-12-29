@@ -7,6 +7,10 @@
 //! - Nothing to delete: sound and text are not kept, but only for an account that opted out of model training. Opt out
 //!   before a real call goes there.
 //! - 200 requests a minute for one account. The vendor stops by itself after 30 s.
+//! - `prompt` (read on 29 Dec 2026): a description of the sound in plain sentences, at most 6,000 characters, put in front of
+//!   the vendor's own prompt; "we strongly recommend testing with no prompt first". It goes with every request, so it is
+//!   always the one of this minute. `keyterms_prompt`: 100 terms, 8,000 characters; many or common terms "could lead to
+//!   overcorrections and hallucinations".
 //! - Word times are "best for English audio".
 //! - There is no setting for spoken numbers or for every filler word: the page says the model writes verbatim by
 //!   itself.
@@ -119,6 +123,10 @@ impl Driver for AssemblyAiSync {
             });
             if !call.terms.0.is_empty() {
                 config["keyterms_prompt"] = json!(call.terms.0);
+            }
+            // "A description of what the audio is about", in plain sentences and with the language named.
+            if let Some(prompt) = call.about.described(&call.language) {
+                config["prompt"] = json!(prompt);
             }
             // The page asks for the config before the sound.
             let form = Form::new()

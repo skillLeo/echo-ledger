@@ -16,7 +16,9 @@
 //!   it refuse the request.
 //! - One name with `<`, `>` or a line end makes the vendor refuse the whole request; [`crate::terms`] drops those.
 //! - There is no field for verbatim text or for numbers as words, only a free `prompt`. The guide wants it for what the
-//!   sound is about, not for the task, so none is sent: numbers may come as digits, and filler words may be missing.
+//!   sound is about, not for the task, so no task is sent: numbers may come as digits, and filler words may be missing.
+//!   What the call is about goes there with every clip, when the caller knows it; the page names no longest prompt and
+//!   refuses one that is too long, so ours is two short lines.
 //! - Urdu speech may come back in Hindi letters, and is called `ur` all the same: 25 of 227 lines of real speakers on 28 Dec 2026, although
 //!   only `ur` was asked for. A `prompt` that said "in Urdu letters" changed none of the 25. Such an answer is empty here: no vote, no Hindi
 //!   letter leaves this file, and it is no fault of the vendor. Letter by letter सत्तर, 70, would become ستتر, 77, and a list of words
@@ -184,6 +186,10 @@ impl Driver for GptTranscribe {
             let mut form = Form::new().text("model", self.model).text("response_format", "json").text("include[]", "logprobs");
             for code in call.language.codes() {
                 form = form.text("languages[]", code.to_owned());
+            }
+            // "Unstructured context about the recording": what the call is about. The names stay in their own field.
+            if let Some(prompt) = call.about.sentences() {
+                form = form.text("prompt", prompt);
             }
             for term in call.terms.0 {
                 form = form.text("keywords[]", term);

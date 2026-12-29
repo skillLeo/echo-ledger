@@ -5,6 +5,9 @@
 //! time, a date or a code in any of its languages, is never sent. One number word from zero to ten is mostly a name
 //! (Khalid Three, سبعة) and stays. The server has taken the numbers out before (`HintNumbers` in web/app/Stt); this is the
 //! second lock, and both are held to the same terms, `hint_terms.json` of madad-core.
+//!
+//! A line of help ([`line`]: what the call is about, the open project) is a sentence and no name, so nothing stays in it
+//! that a name may keep: no number at all, no month, no weekday, no "tomorrow", no percent. Such a line is not sent.
 
 use std::fmt;
 
@@ -22,6 +25,31 @@ const FORBIDDEN: &str = "<>{}[]\\";
 const FACTS: [&str; 7] = ["amount", "percent", "number", "duration", "time", "date", "code"];
 /// Up to here a number of one word stays.
 const SMALL: f64 = 10.0;
+/// The most characters of one line of help. With all names beside it, far under what every vendor takes.
+pub const MAX_LINE_CHARS: usize = 200;
+/// What is longer than this is a page and no line: nobody reads it for numbers, it is not sent.
+const MAX_LINE_READ: usize = 10 * MAX_LINE_CHARS;
+/// Everything the reader finds that says how much, how long or when. A line of help holds none of it.
+const NEVER_IN_A_LINE: [&str; 13] =
+    ["amount", "percent", "number", "duration", "time", "date", "code", "per", "month", "weekday", "day", "prayer", "event"];
+/// Words the reader only knows beside a number, or not as one: a share, a part, a place in a row, a length of time, a day.
+/// Whole words, folded to small letters.
+const NEVER_WORDS: &[&str] = &[
+    "percent", "percentage", "per cent", "half", "quarter", "double", "twice", "dozen", "first", "second", "third", "fourth", "fifth",
+    "week", "weeks", "weekly", "month", "months", "monthly", "year", "years", "yearly", "daily", "today", "tonight",
+    "tomorrow", "yesterday", "weekend", "fisad", "feesad", "fi sad", "aadha", "adha", "derh", "dedh", "dhai", "pehla", "pehli", "doosra",
+    "dusra", "teesra", "kal", "parson", "aaj", "hafta", "hafte", "mahina", "mahine", "saal", "juma", "jumma",
+    "بالمية", "بالمئة", "بالمائة", "نصف", "ربع", "الأول", "الأولى", "الاولى", "الثاني", "الثانية", "الثالث", "اليوم", "غدا", "غداً",
+    "بكرة", "بكره", "أمس", "امس", "أسبوع", "اسبوع", "شهر", "سنة",
+    "فیصد", "آدھا", "آدھی", "پہلا", "پہلی", "دوسرا", "دوسری", "تیسرا", "آج", "ہفتہ",
+    // Months and weekdays, also where the reader takes one for a name or a verb ("the March invoice").
+    "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "يناير", "فبراير", "مارس", "أبريل", "ابريل", "مايو", "يونيو", "يوليو", "أغسطس", "اغسطس", "سبتمبر", "أكتوبر", "اكتوبر", "نوفمبر", "ديسمبر",
+    "الأحد", "الاحد", "الاثنين", "الإثنين", "الثلاثاء", "الأربعاء", "الاربعاء", "الخميس", "الجمعة", "السبت",
+    "جنوری", "فروری", "مارچ", "اپریل", "مئی", "جون", "جولائی", "اگست", "ستمبر", "اکتوبر", "نومبر", "دسمبر",
+    "پیر", "منگل", "بدھ", "جمعرات", "جمعہ", "اتوار", "سوموار", "jumerat", "jumeraat", "itwar", "somwar", "mangal", "budh",
+];
 
 /// How much one engine takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,10 +116,60 @@ fn is_a_name(term: &str, forbidden: &str) -> bool {
         && !holds_a_number(term)
 }
 
+/// A line of help in plain words, as it may be sent: one line with single spaces, cut at a word when it is long. `None`: it is
+/// empty, a page, has a character a vendor refuses a whole request for, or says how much, how long or when anywhere in it. No
+/// part of such a line is sent: a number that was taken out leaves a sentence nobody wrote.
+pub fn line(text: &str) -> Option<String> {
+    if text.chars().count() > MAX_LINE_READ {
+        return None;
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let whole = words.join(" ");
+    if whole.chars().any(|c| c.is_control() || FORBIDDEN.contains(c)) || says_how_much_or_when(&whole) {
+        return None;
+    }
+    let mut line = String::new();
+    let mut chars = 0;
+    for word in words {
+        let more = word.chars().count() + usize::from(chars > 0);
+        if chars + more > MAX_LINE_CHARS {
+            break;
+        }
+        if chars > 0 {
+            line.push(' ');
+        }
+        line.push_str(word);
+        chars += more;
+    }
+    (!line.is_empty()).then_some(line)
+}
+
+/// How many names a line of help counts as, for a vendor that takes money for what it is told: never less than it takes.
+pub fn line_as_terms(line: &str) -> usize {
+    line.chars().count().div_ceil(6)
+}
+
+fn is_digit(c: char) -> bool {
+    is_decimal(c) || digit_value(c).is_some() || (is_word_letter(c) && !is_alpha(c))
+}
+
+/// The strict look for a sentence: a digit or a percent sign, any fact of [`NEVER_IN_A_LINE`] in any language, also a soft or
+/// a small one, or one of [`NEVER_WORDS`].
+fn says_how_much_or_when(line: &str) -> bool {
+    let low = line.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !(c.is_alphanumeric() || is_word_letter(c))).filter(|word| !word.is_empty()).collect();
+    let said = |never: &str| {
+        let never: Vec<&str> = never.split(' ').collect();
+        words.windows(never.len()).any(|here| here == never.as_slice())
+    };
+    line.chars().any(|c| is_digit(c) || "%٪‰".contains(c))
+        || LANGS.iter().any(|lang| key_facts::read(line, Some(lang)).iter().any(|fact| NEVER_IN_A_LINE.contains(&fact.kind.as_str())))
+        || NEVER_WORDS.iter().any(|never| said(never))
+}
+
 /// A digit in any script (also ², ½, Ⅷ, ①), or a number, price, time or date in words.
 pub fn holds_a_number(term: &str) -> bool {
-    let digit = |c: char| is_decimal(c) || digit_value(c).is_some() || (is_word_letter(c) && !is_alpha(c));
-    term.chars().any(digit)
+    term.chars().any(is_digit)
         || LANGS.iter().any(|lang| key_facts::read(term, Some(lang)).iter().any(|fact| never_in_a_hint(fact, term, lang)))
 }
 

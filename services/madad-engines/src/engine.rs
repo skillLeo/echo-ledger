@@ -44,11 +44,22 @@ pub struct Ask<'a> {
     pub terms: &'a [String],
     /// Dropped by the engine when the call to the vendor is over.
     pub held: Option<&'a Held>,
+    /// What the call is about, one line in the speakers' own words; empty for none. A line that says how much, how long or
+    /// when is never sent ([`crate::terms::line`]).
+    pub topic: &'a str,
+    /// The open project, one line; empty for none. Checked as the topic is.
+    pub project: &'a str,
 }
 
 impl<'a> Ask<'a> {
     pub fn new(language: &'a str, terms: &'a [String]) -> Self {
-        Ask { language, english_inside: false, terms, held: None }
+        Ask { language, english_inside: false, terms, held: None, topic: "", project: "" }
+    }
+
+    /// More help than names, for the engines that have a field for it: Soniox, AssemblyAI's Sync API and gpt-transcribe.
+    /// The others never see it.
+    pub fn about(self, topic: &'a str, project: &'a str) -> Self {
+        Ask { topic, project, ..self }
     }
 
     pub fn with_english(self, english_inside: bool) -> Self {
@@ -64,7 +75,10 @@ impl<'a> Ask<'a> {
 
 impl fmt::Debug for Ask<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Ask({}, english inside: {}, {} terms)", self.language, self.english_inside, self.terms.len())
+        // That a line is there, never its words.
+        let line = |name: &'static str, line: &str| if line.trim().is_empty() { "" } else { name };
+        let (topic, project) = (line(", a topic", self.topic), line(", a project", self.project));
+        write!(f, "Ask({}, english inside: {}, {} terms{topic}{project})", self.language, self.english_inside, self.terms.len())
     }
 }
 
@@ -176,8 +190,61 @@ pub struct Call {
     pub clip: Clip,
     pub language: Language,
     pub terms: Terms,
+    pub about: About,
     /// Where a delete goes as soon as the vendor's id is known.
     pub copies: Copies,
+}
+
+/// What the call is about and the open project, as they may be sent: plain lines that say no number, price, date, day or
+/// percent ([`crate::terms::line`]). A driver without a field for them leaves them alone.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct About {
+    pub topic: Option<String>,
+    pub project: Option<String>,
+}
+
+impl About {
+    fn of(ask: &Ask<'_>) -> Self {
+        About { topic: terms::line(ask.topic), project: terms::line(ask.project) }
+    }
+
+    /// The topic, then the project: those that are there.
+    pub fn lines(&self) -> impl Iterator<Item = &str> {
+        [&self.topic, &self.project].into_iter().flatten().map(String::as_str)
+    }
+
+    /// The lines as sentences, for a vendor with one free text: "The website. Harbor Foods shop." `None` without a line.
+    pub fn sentences(&self) -> Option<String> {
+        let sentences: Vec<String> = self.lines().map(|line| format!("{line}.")).collect();
+        (!sentences.is_empty()).then(|| sentences.join(" "))
+    }
+
+    /// The same behind the one sentence that names what is spoken, as AssemblyAI's page asks: "Conversation in Urdu and
+    /// English. The website." A language without a name in our list is not named.
+    pub fn described(&self, language: &Language) -> Option<String> {
+        let sentences = self.sentences()?;
+        Some(match in_words(language) {
+            Some(spoken) => format!("{spoken} {sentences}"),
+            None => sentences,
+        })
+    }
+
+    /// What all lines count as, in names ([`terms::line_as_terms`]).
+    fn as_terms(&self) -> usize {
+        self.lines().map(terms::line_as_terms).sum()
+    }
+}
+
+impl fmt::Debug for About {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "About(topic: {}, project: {})", self.topic.is_some(), self.project.is_some())
+    }
+}
+
+/// "Conversation in Arabic and English."
+fn in_words(language: &Language) -> Option<String> {
+    let name = language.name()?;
+    Some(if language.english_inside { format!("Conversation in {name} and English.") } else { format!("Conversation in {name}.") })
 }
 
 /// The names that may be sent.
@@ -353,13 +420,20 @@ impl FrontDoor {
             return Err(EngineError::TooLarge);
         }
         let checked = terms::check(ask.terms, &self.info.terms);
-        let terms_sent = checked.terms.len();
+        let about = About::of(ask);
+        let terms_sent = checked.terms.len() + about.as_terms();
         let pass = if self.waits { self.gate.wait().await } else { self.gate.enter()? };
 
         *sent = true;
         let started = Instant::now();
-        let (code, names) = (language.code.clone(), checked.terms.clone());
-        let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), copies: self.eraser.copies() };
+        // What the engine is told, to know an answer that only says it back: the names, our lines, and the sentence a driver
+        // may put before them.
+        let mut names = checked.terms.clone();
+        if about != About::default() {
+            names.extend(about.lines().map(str::to_owned).chain(in_words(&language)));
+        }
+        let code = language.code.clone();
+        let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), about, copies: self.eraser.copies() };
         let answer = answer::checked(self.in_time(Arc::clone(driver), call, (pass, ask.held.cloned())).await?, clip_ms, &code, &names)?;
         Ok(Heard {
             engine: self.info.id,
