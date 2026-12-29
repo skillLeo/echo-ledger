@@ -271,7 +271,7 @@ it('keeps the lines in doubt when the worker is stopped in the middle, and pays 
     $seen = [];
     shortHears(function () use ($w, &$seen): string {
         $seen[] = [shortInDoubt($w), app(ShortNoteCheck::class)->wanted($w['transcript']->refresh())];
-        shortFirst($w); // the queue brings the job again
+        count($seen) > 4 ?: shortFirst($w); // the queue brings the job again
 
         return SHORT_PRICE;
     });
