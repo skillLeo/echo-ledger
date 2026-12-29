@@ -633,6 +633,43 @@ final class ShortNoteCheck
     }
 
     /**
+     * [$line] with what [$engine] heard in its place while other words stood there (TranscriptEditor::withKnown): compared as [compareAll]
+     * does it with a whole side, and nobody is asked again. [$marks]: those that the other words got, a `check` among them. One line has
+     * few words: when nearly none of them was heard, that is a doubt about the line, and not another recording.
+     *
+     * @param  array<string, mixed>  $line
+     * @param  array<string, mixed>  $marks
+     * @return array<string, mixed>
+     */
+    public static function compared(array $line, array $marks, SttProviderKey $engine): array
+    {
+        $text = (string) ($marks['check']['text'] ?? '');
+        $side = self::sideOf($line);
+        $marked = self::mark([$line], [$side => $text], $engine);
+        if ($marked['stats']['unreliable'] !== []) {
+            return [...$line, 'uncertain' => true, ...$marks];
+        }
+        [$compared] = self::withSecondReadings($marked['segments'], $side, $text, $marked['lines'][$side] ?? [], $engine);
+        // It can hold words from beside the line as well, which the check of the line has not.
+        $second = $marks[DoubleCheck::SECOND_READING] ?? null;
+
+        return $second === null || isset($compared[DoubleCheck::SECOND_READING]) || ! DoubleCheck::isInDoubt($line, (string) ($second['text'] ?? ''))
+            ? $compared : [...$compared, DoubleCheck::SECOND_READING => $second];
+    }
+
+    /**
+     * Whether a second engine hears, heard or should have heard [$line], in a transcript that has or had a check ([$meta]): this one hears
+     * every line, and DoubleCheck those that the first engine was not sure of.
+     *
+     * @param  array<string, mixed>  $line
+     * @param  array<string, mixed>  $meta
+     */
+    public static function wasToHear(array $line, array $meta): bool
+    {
+        return isset($meta[self::LEFT]) || isset($meta['short_check']['words']) || self::isUnsure($line);
+    }
+
+    /**
      * Whether the engine that wrote the line was not sure of it: marked uncertain, or with a word below the confidence threshold.
      * As DoubleCheck asks it, but of a very short line too: here nothing is cut out.
      *
