@@ -3207,6 +3207,29 @@ mod tests {
     }
 
     #[test]
+    fn a_healthy_side_that_comes_back_with_a_sound_at_the_edge_of_hearing_is_not_told_as_missing() {
+        // After each pause of 16 to 40 s something comes that is now just over and now just under what counts as somebody. The
+        // listener may count a moment more of it than the recording, which is up to 250 ms later: that is no proof of anything, and
+        // the pause before the listener came is not told with it.
+        for (kind, late, step) in [(0_u64, 5_u64, 8_u64), (0, 90, 3), (0, 90, 5), (0, 90, 8), (0, 250, 1), (0, 250, 11), (4, 90, 8)] {
+            let mut dice = Dice(kind * 1_000 + late * 50 + step);
+            let mut level: Vec<f32> = (0..60_000_u64).map(voice).collect();
+            while level.len() < 1_800_000 {
+                level.resize(level.len() + dice.between(16_000, 40_000) as usize, 0.0);
+                let (long, mut n) = (dice.between(300, 9_000), 0);
+                while n < long {
+                    let now = if kind == 0 { [0.0015_f32, 0.0025][dice.below(2) as usize] } else { [0.0005_f32, 0.0019, 0.0021, 0.004, 0.0][dice.below(5) as usize] };
+                    level.resize(level.len() + step as usize, now);
+                    n += step;
+                }
+            }
+            let they = |ms: u64| level.get(ms as usize).copied().unwrap_or(0.0);
+            let ran = Quiet { late, ..Quiet::of(1_800, &they) }.runs(Mending::default());
+            assert_eq!((&ran.opened[..], &ran.told[..]), (&[][..], &[][..]), "{late} ms late, in steps of {step} ms: {} listeners", ran.listeners);
+        }
+    }
+
+    #[test]
     fn the_end_of_a_pause_opens_nothing_however_the_two_devices_are_out_of_step() {
         // They pause for 16 to 40 s, and then say one short word, or go on speaking. A healthy tap has it up to 250 ms later than the listener.
         let mut dice = Dice(119);

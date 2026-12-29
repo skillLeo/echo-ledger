@@ -335,8 +335,11 @@ impl MissingSound {
         let is_sure = is_late || is_anew || at_ns.saturating_sub(self.sure_ns) >= SURE_NS;
         (self.anew_ns, self.seen, self.back_ns) = (None, None, None);
         if let Some(hole) = self.hole.take() {
-            let before: Vec<Hole> = if is_sure { self.unsigned.take().into_iter().chain(std::mem::take(&mut self.before)).collect() } else { Vec::new() };
+            let before = if is_sure { std::mem::take(&mut self.before) } else { Vec::new() };
             let mut hole = Hole { from_ns: if is_sure { hole.from_ns } else { self.sure_ns }, to_ns: at_ns, ..hole };
+            // The time before a listener that came without a sign is told with a break that is proven: the stream was opened anew, or
+            // the hole is long enough to be told itself. A moment that the recording's own sound ends says nothing about that time.
+            let unsigned = self.unsigned.take_if(|_| is_sure && (is_anew || hole.ms() >= TOLD_FROM_MS));
             if is_sure {
                 // Of a new stream nothing is known yet.
                 let sign = self.sign.filter(|_| !is_anew).unwrap_or(Sign { from_ns: at_ns, known_ns: at_ns, is_told: false });
@@ -346,7 +349,7 @@ impl MissingSound {
                 // Each of them is too short to be told, both together are not.
                 (hole.from_ns, hole.maybe) = (last.from_ns, true);
             }
-            self.found.extend(before.into_iter().chain([hole]).filter(|hole| hole.ms() >= TOLD_FROM_MS));
+            self.found.extend(unsigned.into_iter().chain(before).chain([hole]).filter(|hole| hole.ms() >= TOLD_FROM_MS));
         }
     }
 
