@@ -303,8 +303,10 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   useLayoutEffect(() => {
     if (look !== "v2" || !inRow) return;
     const cell = document.querySelector<HTMLElement>(".el-titlerow__middle");
-    const box = cell?.getBoundingClientRect();
-    if (!box || !box.width) return;
+    const drawn = cell?.getBoundingClientRect();
+    // Opened before the title row is drawn (the first second of a window): in the window's middle, at its top. Without a
+    // place of its own the style's step back by half its width would push it out at the left.
+    const box = drawn?.width ? drawn : { left: window.innerWidth / 2, width: 0, top: 0, height: 0 };
     const root = document.documentElement;
     const css = getComputedStyle(root);
     const wide = parseFloat(css.getPropertyValue("--el-desktop-search-results-width")) || 560;
