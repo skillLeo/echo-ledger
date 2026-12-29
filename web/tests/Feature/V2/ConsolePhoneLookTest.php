@@ -5,9 +5,12 @@ declare(strict_types=1);
 use App\Enums\SessionStatus;
 use App\Enums\TranscriptStatus;
 use App\Enums\UploadStatus;
+use App\Filament\Pages\GetTheApps;
+use App\Filament\Pages\Upload;
 use App\Models\CaptureSession;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
+use Illuminate\Support\Str;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
@@ -92,6 +95,15 @@ it('leaves room for what was said above the player of a phone: one row of chips,
 
 it('keeps a line of the call beside the person who said it, whichever way its letters run', function (): void {
     expect(phoneLookRules('css/v2/console.css'))->toContain('.fi-body .el-player .el-line { width: fit-content;');
+});
+
+it('gives a new customer the first step on an empty Home, and only there', function (): void {
+    foreach (['en' => ['Get the apps', 'Upload'], 'ur' => ['ایپس حاصل کریں', 'اپ لوڈ کریں']] as $language => [$apps, $upload]) {
+        $first = Str::betweenFirst(($this->page)('/app', $language), 'data-home-first>', '</div>');
+        expect($first)->toContain('href="'.GetTheApps::getUrl().'"')->toContain($apps)->toContain('href="'.Upload::getUrl().'"')->toContain($upload);
+    }
+    phoneLookFailed($this, null, true);
+    expect(($this->page)('/app'))->toContain('data-home-recent')->not->toContain('data-home-first');
 });
 
 it('keeps the parts of the player inside its card on the narrowest screens', function (): void {

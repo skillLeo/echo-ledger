@@ -7285,3 +7285,11 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
         column-gap: var(--el-space-4);
     }
 }
+
+/* The first step on an empty Home. */
+.v2-home-first {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+    margin-block-start: var(--el-space-12);
+}
