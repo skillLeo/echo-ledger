@@ -7,6 +7,7 @@ namespace App\Services\Madad\Agreed\Draft;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Nearby;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\ScopeGate;
 use App\Services\Madad\Facts\Sentences;
@@ -14,7 +15,6 @@ use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Thing;
 use App\Services\Madad\Facts\Value as SaidValue;
 use App\Services\Madad\Facts\Words;
-use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\KeyFacts\Text;
@@ -42,6 +42,9 @@ final class Points
 
     /** Of these a thing has one, so two different ones are two answers. */
     private const ONE_FOR_A_THING = ['price', 'date'];
+
+    /** They say nothing without their words. */
+    private const NEED_WORDS = ['promise', 'condition'];
 
     /** What holds for longer than one day: a weekday in it is no day of the calendar. */
     private const RULES = ['condition', 'scope', 'quantity'];
@@ -90,9 +93,31 @@ final class Points
             $stop === null ? $made[] = $point->with(asks: $problems) : $this->leaves($point, $stop);
         }
         usort($made, static fn (Point $a, Point $b): int => $a->place <=> $b->place);
-        foreach ($this->partsOfPrices($this->oneAnswer($this->stillWanted($made))) as $point) {
+        foreach ($this->partsOfPrices($this->oneAnswer($this->stillWanted($this->besideGifts($made)))) as $point) {
             count($this->points) < self::MOST ? $this->points[] = $point : $this->leaves($point, Problem::TooMany);
         }
+    }
+
+    /**
+     * "The delivery is free. My boss must agree to it.": the rule right before or behind a gift waits too. A plain "okay" between them is none.
+     *
+     * @param  list<Point>  $points
+     * @return list<Point>
+     */
+    private function besideGifts(array $points): array
+    {
+        [$at, $n] = [[], 0];
+        foreach ($points === [] ? [] : $this->lines as $line) {
+            for ($from = 0, $end = mb_strlen($line->text, 'UTF-8'); $from < $end; $from = max($from + 1, $to)) {
+                $to = Sentences::around($line->text, $from, $from, clauses: false)[1];
+                $n += Nearby::isOnly(['filler', 'yes_weak', 'yes_strong', 'thanks'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $line->lang()) ? 0 : 1;
+                $at[$line->index][] = [$from, $n];
+            }
+        }
+        $number = static fn (Point $point): int => array_find(array_reverse($at[$point->place[0]]), static fn (array $one): bool => $one[0] <= $point->place[1])[1] ?? 0;
+        $gifts = array_map($number, array_filter($points, static fn (Point $point): bool => $point->says === 'included'));
+
+        return array_map(static fn (Point $point): Point => in_array($point->kind, self::NEED_WORDS, true) && array_any($gifts, static fn (int $gift): bool => abs($gift - $number($point)) <= 1) ? $point->with(waits: true) : $point, $points);
     }
 
     /**
@@ -285,18 +310,13 @@ final class Points
         }
         $code = DraftWords::said();
         $names = $this->about['topics'][$fact['topic_id'] ?? ''] ?? [];
-        $isGift = $scope === 'included' || ($group !== 'not_included' && array_any(ScopeGate::given($line), static fn (array $words): bool => $quote->sentence(PHP_INT_MAX)->touches(...$words)));
-
-        // The name alone would promise more than was said, or say what nobody said here.
-        if ($scope === 'included' && (! GiftWords::isAll($quote, array_values($names)) || ! GiftWords::wasSaid($names[Book::language($line->lang())] ?? '', array_values($this->lines)))) {
-            $asks[] = Problem::MoreSaid;
-        }
+        $waits = in_array($fact['kind'], self::NEED_WORDS, true) && GiftWords::isPlainIn($quote->sentence(PHP_INT_MAX));
 
         return new Point($id, $group, $fact['kind'], $isSpeaker ? $line->side : null, $names, $fact['topic_id'], $value['value'], $proof,
             [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
             note: self::joined([$code['per'][$value['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $asks, options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
             accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true),
-            isFree: $scope === null && $group !== 'not_included' && $isGift && (in_array($fact['kind'], ['price', 'payment'], true) || GiftWords::isOf($quote, array_values($names))), later: $isGift ? GiftWords::later($quote, array_values($this->lines), array_values($names)) : []);
+            waits: $waits, later: $scope === 'included' || $waits ? GiftWords::later($quote, array_values($this->lines), array_values($names)) : []);
     }
 
     /**

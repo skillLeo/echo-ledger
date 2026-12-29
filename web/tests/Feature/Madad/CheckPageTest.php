@@ -10,6 +10,7 @@ use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\OtherWords;
 use App\Services\Madad\Agreed\Draft\PageWriter;
+use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageMoney;
@@ -178,6 +179,19 @@ it('has the name of a gift alone on the page until its owner taps that it is in 
     'Arabic' => ['ar', 'التوصيل', '«التوصيل مجاني.»', '«بس لازم أسأل المدير.»', 'لا يراها غيرك', 'ضمن السعر', 'هذا ضمن السعر', 'تراجع'],
     'Urdu' => ['ur', 'ڈلیوری', '“ڈلیوری مفت ہے۔”', '“لیکن مجھے باس سے پوچھنا ہے۔”', 'صرف آپ دیکھ سکتے ہیں', 'قیمت میں شامل', 'یہ قیمت میں شامل ہے', 'واپس کریں'],
 ]);
+
+it('asks about every gift first, then offers the tap, and sends the name alone when nobody taps', function (bool $isTapped) {
+    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => ''], 'value' => [], 'gift' => true, 'only_you' => ['“The delivery is free.”'], 'asks' => [Problem::MoreSaid->value]])]);
+    checkOpen($w)->assertOk()->assertSee('“The delivery is free.”')->assertDontSee('It is in the price');
+    checkPress($w, 'in_price', 'l1', [])->assertStatus(422);
+
+    checkPress($w, 'yes', 'l1', ['ask' => Problem::MoreSaid->value])->assertStatus(303)->assertSessionHasNoErrors();
+    $page = (string) checkOpen($w)->assertOk()->assertSee('It is in the price')->getContent();
+    $isTapped && checkPress($w, 'in_price', 'l1', ['is' => Str::match('/value="in_price">.*?name="is" value="([0-9a-f]+)"/s', $page)])->assertStatus(303)->assertSessionHasNoErrors();
+    checkNext($w)->assertStatus(303);
+
+    expect(array_diff_key(array_column(checkMade($w)['points'], null, 'id')['l1'], ['id' => 0, 'group' => 0]))->toBe(['label' => ['en' => 'Delivery'], ...($isTapped ? ['text' => ['en' => 'in the price']] : [])]);
+})->with(['tapped' => true, 'not tapped' => false]);
 
 it('takes the tap on a page in any language or two, and puts it in all of them', function (string $languages) {
     $all = explode(',', $languages);

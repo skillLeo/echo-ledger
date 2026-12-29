@@ -85,15 +85,12 @@ final class PageLines
     {
         $lines = [];
         $leftOut = $points->leftOut;
-        $doubts = array_merge([], ...array_map(static fn (Point $point): array => $point->says === 'included' ? $point->later : [], $points->points));
         // A percent is counted from the line of its price, so the prices come first.
         $byPrice = [...array_filter($points->points, static fn (Point $point): bool => ! isset($point->value['of'])), ...array_filter($points->points, static fn (Point $point): bool => isset($point->value['of']))];
         foreach ($byPrice as $point) {
             $line = self::made($point, $written[$point->id] ?? [], $call, $languages, $lines);
             if (is_array($line)) {
-                // "But the delivery only when my boss agrees" stands under the gift for its owner alone. As a rule of its own it waits for them too.
-                $isDoubt = ! isset($line['only_you']) && ! in_array($point->kind, ['price', 'payment'], true) && array_any($doubts, static fn (string $said): bool => self::overlap($point->beside[0], $said));
-                $lines[$point->id] = $isDoubt ? self::held($line, $point) : $line;
+                $lines[$point->id] = $line;
             } else {
                 $first = $point->proof[0];
                 $leftOut[] = new LeftOut($first[0], $first[1], $call['lines'][$first[0]]['side'], $point->startMs, $line, $point->factId);
@@ -432,21 +429,13 @@ final class PageLines
         if (isset($point->value['of']) && ! isset($lines[$point->value['of']])) {
             return Problem::Unsure;
         }
-        // A price says all with its amount. What the writer put beside it about something free stays away, and its owner is asked.
-        $isPrice = $point->group !== 'not_included' && in_array($point->kind, ['price', 'payment'], true);
-        $ours = array_intersect_key($words, array_flip($languages));
-        $saysSo = static fn (array $one, string $language): bool => GiftWords::areInName($one['label'], $language) || GiftWords::areIn($one['text'], $language);
-        if ($point->says === 'included' || ($isPrice && (($point->isFree && array_any($ours, static fn (array $one): bool => trim($one['text']) !== '')) || array_any($ours, $saysSo)))) {
+        if ($point->says === 'included') {
             return self::byItsName($point, $words, $call, $languages, $lines);
         }
         $line = self::asWritten($point, $words, $call, $languages, $lines);
-        if (! is_array($line)) {
-            return $line;
-        }
-        // A promise or a rule is nothing without its words. When it says that something is free they stay, and wait for the yes of its owner.
-        $isFree = $point->isFree || ($point->group !== 'not_included' && array_any($line['label'], GiftWords::areInName(...))) || array_any($line['text'], GiftWords::areIn(...));
 
-        return $isFree ? self::held($line, $point) : $line;
+        // A promise or a rule is nothing without its words. When it says that something is free they stay, and wait for the yes of its owner.
+        return is_array($line) && $point->waits ? self::held($line, $point) : $line;
     }
 
     /**
@@ -509,8 +498,9 @@ final class PageLines
     }
 
     /**
-     * The line of something that is free or in the price, or of a price beside it: its name, and no word of the call. No rule can tell from every "but" behind it
-     * whether it still holds, nor which words may go to the other person. So its owner says by a tap whether it is in the price.
+     * The line of something that is free or in the price: its name, and no word of the call. No rule can tell from every "but" behind it
+     * whether it still holds, which part of the thing it is for, nor which words may go to the other person. So it never goes out before its
+     * owner looked at it, and only their tap says that it is in the price.
      *
      * @param  array<string, array{label: string, text: string}>  $words  by language
      * @param  Call  $call
@@ -524,19 +514,14 @@ final class PageLines
         if ($why !== null) {
             return $why;
         }
-        $isGift = $point->says === 'included';
-        [$names, $isKnown] = self::namesOfGift($point, array_intersect_key($words, array_flip($languages)), $call, $languages);
-        $line = [...self::line($point, array_fill_keys($languages, ['label' => '', 'text' => '']), $languages), 'label' => $names, 'gift' => $isGift, 'only_you' => self::whatWasSaid($point)];
-        if ($names !== [] && ! self::isOnPage($line['value'] === [] && $line['options'] !== [] ? ['value' => $line['options'][0]] + $line : $line, $lines)) {
+        $names = self::namesOfGift($point, array_intersect_key($words, array_flip($languages)), $call, $languages);
+        $line = [...self::line($point, array_fill_keys($languages, ['label' => '', 'text' => '']), $languages), 'label' => $names, 'options' => [], 'gift' => true, 'only_you' => self::whatWasSaid($point)];
+        if ($names !== [] && ! self::isOnPage($line, $lines)) {
             return Problem::NotWritten;
         }
-        // Which day it is, or for how long, does not stand there. Without a name nobody can read what it is, so its owner writes the words.
-        // Only the name that the memory has goes out by itself: one that the writer made can have more of the call in it.
-        if ($isGift) {
-            [$line['asks'], $line['options']] = [array_values(array_diff($line['asks'], [Problem::TwoDays->value, Problem::Time->value])), []];
-        }
 
-        return $isGift && $isKnown ? $line : [...$line, 'asks' => array_values(array_unique([...$line['asks'], Problem::MoreSaid->value]))];
+        // Which day it is, or for how long, does not stand there. Without a name nobody can read what it is, so its owner writes the words.
+        return [...$line, 'asks' => array_values(array_unique([...array_diff($line['asks'], [Problem::TwoDays->value, Problem::Time->value]), Problem::MoreSaid->value]))];
     }
 
     /**
@@ -557,7 +542,7 @@ final class PageLines
      * @param  array<string, array{label: string, text: string}>  $written  by language
      * @param  Call  $call
      * @param  non-empty-list<string>  $languages
-     * @return array{0: array<string, string>, 1: bool} in all languages of the page, or in none; whether the memory has it
+     * @return array<string, string> in all languages of the page, or in none
      */
     private static function namesOfGift(Point $point, array $written, array $call, array $languages): array
     {
@@ -569,11 +554,11 @@ final class PageLines
             }
             $names = array_map(static fn (string $language): string => Said::squeezed(mb_strtoupper(mb_substr($names[$language], 0, 1, 'UTF-8'), 'UTF-8').mb_substr($names[$language], 1, null, 'UTF-8')), array_combine($languages, $languages));
             if (count($names) < 2 || ! self::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1], $call)) {
-                return [$names, $n === 0];
+                return $names;
             }
         }
 
-        return [[], false];
+        return [];
     }
 
     /**
