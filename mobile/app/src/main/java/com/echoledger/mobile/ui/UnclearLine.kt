@@ -80,7 +80,7 @@ internal fun UnclearNote(segment: SegmentDto, view: String?, style: TextStyle, c
                 style = style.copy(textDecoration = TextDecoration.Underline),
                 color = colour,
                 modifier = Modifier
-                    .sizeIn(minWidth = EchoTokens.Component.controlTouchMin, minHeight = EchoTokens.Component.controlTouchMin)
+                    .sizeIn(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
                     .clickable(role = Role.Button, onClick = onAgain)
                     .wrapContentSize(Alignment.CenterStart)
             )
@@ -98,6 +98,6 @@ internal fun Modifier.asHighAsNote(style: TextStyle) = layout { measurable, cons
         else -> 0f
     }
     val row = maxOf(EchoTokens.Phone.callNoteRoom.roundToPx(), ceil(words).toInt())
-    val over = (minOf(EchoTokens.Component.controlTouchMin.roundToPx(), placeable.height) - row).coerceAtLeast(0)
+    val over = (minOf(EchoTokens.Layout.controlTouchMin.roundToPx(), placeable.height) - row).coerceAtLeast(0)
     layout(placeable.width, placeable.height - over) { placeable.place(0, -over / 2) }
 }

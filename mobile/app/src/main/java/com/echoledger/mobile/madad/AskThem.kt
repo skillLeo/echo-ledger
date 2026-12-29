@@ -173,7 +173,7 @@ internal fun QuietActs(acts: UnclearActs) {
 @Composable
 private fun QuietAct(text: String, icon: ImageVector, onClick: () -> Unit) = Row(
     Modifier
-        .sizeIn(minWidth = EchoTokens.Component.controlTouchMin, minHeight = EchoTokens.Component.controlTouchMin)
+        .sizeIn(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
         .clickable(role = Role.Button, onClick = onClick),
     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
     verticalAlignment = Alignment.CenterVertically
