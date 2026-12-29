@@ -450,9 +450,9 @@ fn the_cargo_tauri_and_npm_versions_agree() {
 }
 
 #[test]
-fn this_release_is_version_2_3_1() {
-    assert_eq!(env!("CARGO_PKG_VERSION"), "2.3.1");
-    assert_eq!(tauri_conf()["version"], "2.3.1");
+fn this_release_is_version_2_4_0() {
+    assert_eq!(env!("CARGO_PKG_VERSION"), "2.4.0");
+    assert_eq!(tauri_conf()["version"], "2.4.0");
 }
 
 #[test]
