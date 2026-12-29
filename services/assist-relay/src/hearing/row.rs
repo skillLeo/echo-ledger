@@ -944,4 +944,96 @@ mod tests {
             .await;
         assert_eq!(heard, ["ar Rahim Al Noor"]);
     }
+
+    // ---- One more ear after the first answer ([`Row::hear_and`]) ----
+
+    /// Somebody who says this about the first answer, and how often he was asked.
+    fn more(wants: bool) -> (Option<oneshot::Receiver<More>>, Arc<AtomicUsize>) {
+        let (tell, told) = oneshot::channel();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        let says: More = Box::new(move |_| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async move { wants })
+        });
+        assert!(tell.send(says).is_ok());
+        (Some(told), asked)
+    }
+
+    impl Stage {
+        async fn hear_and(&self, question: Question, more: Option<oneshot::Receiver<More>>) -> Vec<(&'static str, u64)> {
+            let from = Instant::now();
+            let heard = self.row.hear_and(question, |_| true, Arc::default(), more);
+            heard.map(|heard| (heard.engine, from.elapsed().as_millis() as u64)).collect().await
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_about_the_first_answer_brings_the_third_ear_and_nobody_else() {
+        let stage = stage();
+        let (wants, asked) = more(true);
+        assert_eq!(stage.hear_and(line("ur"), wants).await, [("mai-2.5", 600), ("gpt-transcribe", 1_200)]);
+        assert_eq!(asked.load(Ordering::Relaxed), 1);
+        assert_eq!((stage.asked("scribe-v3"), stage.asked("groq-whisper")), (0, 0));
+
+        // The row of this language has no third ear: nobody is asked in its place.
+        let arabic = super::tests::stage();
+        assert_eq!(arabic.hear_and(line("ar"), more(true).0).await, [("mai-2.5", 600)]);
+        assert_eq!((arabic.asked("sada"), arabic.asked("munsit"), arabic.asked("scribe-v3")), (0, 0, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_no_and_no_word_at_all_bring_nobody() {
+        let (_, gone) = oneshot::channel::<More>();
+        for wants in [more(false).0, Some(gone), None] {
+            let stage = stage();
+            assert_eq!(stage.hear_and(line("ur"), wants).await, [("mai-2.5", 600)]);
+            assert_eq!(stage.asked("gpt-transcribe"), 0);
+        }
+        // Somebody who never says a word keeps the line for a few seconds and no longer.
+        let (tell, told) = oneshot::channel::<More>();
+        let (silent, from) = (stage(), Instant::now());
+        assert_eq!(silent.hear_and(line("ur"), Some(told)).await, [("mai-2.5", 600)]);
+        assert_eq!(from.elapsed(), Duration::from_millis(600) + MORE_WAIT);
+        assert_eq!(silent.asked("gpt-transcribe"), 0);
+        drop(tell);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_asks_about_one_more_ear_while_another_one_has_the_clip() {
+        // The first one is late, so the next of the row hears beside it, as on every other day. Two have the clip: that is all.
+        let stage = stage();
+        stage.answers_after("mai-2.5", 2_000);
+        let (wants, asked) = more(true);
+        assert_eq!(stage.hear_and(line("ur"), wants).await, [("gpt-transcribe", 1_500), ("mai-2.5", 2_000)]);
+        assert_eq!(asked.load(Ordering::Relaxed), 0);
+        assert_eq!((stage.asked("gpt-transcribe"), stage.asked("scribe-v3"), stage.asked("groq-whisper")), (1, 0, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_third_ear_is_not_asked_after_the_end_and_not_without_money() {
+        // The line was taken back while somebody thought about one more ear.
+        let (stage, no_more) = (stage(), Arc::new(AtomicBool::new(false)));
+        let (tell, told) = oneshot::channel();
+        let over = Arc::clone(&no_more);
+        let says: More = Box::new(move |_| {
+            over.store(true, Ordering::Relaxed);
+            Box::pin(async { true })
+        });
+        assert!(tell.send(says).is_ok());
+        let heard: Vec<_> = stage.row.hear_and(line("ur"), |_| true, no_more, Some(told)).map(|heard| heard.engine).collect().await;
+        assert_eq!((heard, stage.asked("gpt-transcribe")), (vec!["mai-2.5"], 0));
+
+        // The money of the call is gone after the first answer: the third ear waits at the same door as everybody.
+        let (poor, question) = (super::tests::stage(), line("ur"));
+        let money = question.money.clone();
+        let (tell, told) = oneshot::channel();
+        let says: More = Box::new(move |_| {
+            money.ticket(Some(0), i64::MAX);
+            Box::pin(async { true })
+        });
+        assert!(tell.send(says).is_ok());
+        assert_eq!(poor.hear_and(question, Some(told)).await, [("mai-2.5", 600)]);
+        assert_eq!(poor.asked("gpt-transcribe"), 0);
+    }
 }

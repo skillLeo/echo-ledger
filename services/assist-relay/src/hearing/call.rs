@@ -265,6 +265,14 @@ struct Said {
 type Next = Pin<Box<dyn Future<Output = Said> + Send>>;
 
 /// Waits for the next answer.
+/// News about a fact, with the word that its app needs to know a mark of the ears ([`super::marks`]).
+fn as_a_mark(mut answer: Answer) -> Answer {
+    if let Some(news) = answer.data.as_object_mut() {
+        news.insert("vote".to_owned(), json!(true));
+    }
+    answer
+}
+
 fn next_answer(line_id: String, first: bool, mut rest: Listening, until: Instant) -> Next {
     Box::pin(async move {
         let answer = timeout_at(until, rest.next()).await.ok().flatten();
@@ -564,7 +572,7 @@ impl Call {
                 if said.no_money {
                     self.say_no_money().await;
                 }
-                let answer = said.answer.filter(|answer| !self.is_of_a_mark(&said.line_id, answer));
+                let answer = said.answer.map(|answer| self.of_a_mark(&said.line_id, answer));
                 self.say_fact(&said.line_id, answer).await;
                 self.older_is_over("heard");
             }
@@ -1416,9 +1424,9 @@ impl Call {
                 // The ears do not agree there ([`super::marks`]). No engine settles that by listening once more by itself: the doubt ends
                 // here, as one that nobody could solve, and it costs nothing. When our user asks for it (a later round), it is heard again
                 // as every other fact.
-                if open.fact.state == record::State::Checking {
-                    self.stays_open(&open, None).await;
-                }
+                self.again.left(&open);
+                let answer = open.stays_open().map(as_a_mark);
+                self.say_fact(&open.line_id, answer).await;
                 continue;
             }
             if let Some((line, known)) = self.lines.listen_to(&open.line_id) {
@@ -2105,10 +2113,23 @@ impl Call {
         }
     }
 
-    /// Whether this is what somebody heard who listened by themselves to a fact that wears a mark of the ears ([`super::marks`]). Only a
-    /// person settles such a fact, so that is not said.
-    fn is_of_a_mark(&mut self, line_id: &str, answer: &Answer) -> bool {
-        FactNews::deserialize(&answer.data).is_ok_and(|news| news.round <= 1 && self.lines.wears_a_mark(line_id, &news.fact))
+    /// What somebody heard who listened by themselves to a fact that wears a mark of the ears ([`super::marks`]): the check had begun
+    /// before the mark was there. Only a person settles such a fact, so whatever was heard, the app is told that nobody solved it.
+    fn of_a_mark(&mut self, line_id: &str, answer: Answer) -> Answer {
+        let Ok(mut news) = FactNews::deserialize(&answer.data) else { return answer };
+        if news.round > 1 || !self.lines.wears_a_mark(line_id, &news.fact) {
+            return answer;
+        }
+        news.fact.state = match news.fact.kind.as_str() {
+            "word" => record::State::Unsure,
+            _ if news.fact.readings.len() > 1 => record::State::Ask,
+            _ => record::State::NotChecked,
+        };
+        (news.words, news.vote) = (None, true);
+        match serde_json::to_value(&news) {
+            Ok(data) => Answer { data, ..answer },
+            Err(_) => answer,
+        }
     }
 
     /// The ears do not agree on a word of this line ([`super::marks`]). The app hears it as news about one fact, behind the answer it was

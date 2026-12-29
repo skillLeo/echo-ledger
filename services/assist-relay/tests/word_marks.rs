@@ -859,3 +859,150 @@ async fn when_our_user_asks_for_it_a_marked_word_is_heard_again() {
     assert_eq!((&word["state"], &word["value"]), (&json!("clear"), &json!("blue")), "{}", app.now_shown());
     assert_eq!(app.now_shown()["shown"]["text"], ear1);
 }
+
+// ---- The whole pretend call with the switch on ----
+
+/// What the rule gave back, each time it was asked: the letters of ear 1's line, and how many marks. Only the test of the whole call
+/// uses it, one call after the other.
+static RETURNED: std::sync::Mutex<Vec<(String, usize)>> = std::sync::Mutex::new(Vec::new());
+
+fn letters(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn counted(line: &Line<'_>) -> Vec<Mark> {
+    let marks = stand_in(line);
+    let ear1: String = line.ear(Ear::One).iter().map(|word| letters(word.text)).collect();
+    RETURNED.lock().expect("the list").push((ear1, marks.len()));
+    marks
+}
+
+/// The id that the app gives each line of the pretend call.
+fn ids() -> Vec<String> {
+    let (mut me, mut them) = (0, 0);
+    let id = |said: &Said| match said.side {
+        Side::Me => {
+            me += 1;
+            format!("me-{me}")
+        }
+        Side::Them => {
+            them += 1;
+            format!("them-{them}")
+        }
+    };
+    CALL.iter().map(id).collect()
+}
+
+/// The marks of the vote that the relay sent for a line: the new words, and the facts of the line that went red by one.
+fn sent_for(app: &App, id: &str) -> (Vec<Value>, Vec<String>) {
+    let of_it: Vec<&Value> = news(app).into_iter().filter(|result| result["line_id"] == id && result["data"]["vote"] == true).collect();
+    let words = of_it.iter().filter(|result| result["data"]["fact"].get("id").is_none()).map(|result| result["data"]["fact"]["in_heard"].clone()).collect();
+    // A fact of the line goes red first, and then it is a question. (The relay's answer to what the app says back about a mark is no mark.)
+    let red = of_it.iter().filter(|result| result["data"]["fact"]["state"] == "checking");
+    let facts: Vec<String> = red.filter_map(|result| result["data"]["fact"]["id"].as_str()).map(str::to_owned).collect();
+    (words, facts)
+}
+
+/// The last point of the proof. One whole pretend call with the switch on, in both positions, with and without early clips: English,
+/// Urdu, Arabic and mixed lines, our user's lines, an ear that is late, one that fails, both silent, and the end of the call in the
+/// middle of a line. Everything of the call of before is there, at its time. No word that ear 1 heard is another one in any message.
+/// The marks are those that the rule found, counted line by line. And the money is the money of before; in the position "every line"
+/// there is the third ear's clip for the other side's lines on which the first two differ, and nothing else.
+#[tokio::test(start_paused = true)]
+async fn a_whole_call_with_the_switch_on_has_all_of_before_and_the_marks_that_the_rule_found() {
+    for (position, early) in [(WordMarks::AsToday, false), (WordMarks::AsToday, true), (WordMarks::EveryLine, false), (WordMarks::EveryLine, true)] {
+        let what = format!("{position:?}, early clips: {early}");
+        let off = relay(early, |_| {});
+        let before = call(&off).await;
+        RETURNED.lock().expect("the list").clear();
+        let on = relay(early, |config| config.ears.word_marks = position);
+        on.ears.vote_by(Rule { marks: counted, needs_ear3: two_differ });
+        let after = call(&on).await;
+        let returned = RETURNED.lock().expect("the list").clone();
+
+        // Everything that a window got in the call of before, it gets now, at the same moment and in the same order.
+        let kinds = |app: &App| app.seen.iter().map(|(after_ms, message)| (*after_ms, message["type"].as_str().expect("a type").to_owned(), message.pointer("/data/line/id").cloned())).collect::<Vec<_>>();
+        let (was, is) = (kinds(&before), kinds(&after));
+        let mut rest = is.iter();
+        for message in &was {
+            assert!(rest.any(|now| now == message), "{what}: {message:?} is missing or late");
+        }
+        // And a line is final and settled with the words and the facts of before (the number of a message counts the marks before it).
+        for kind in ["line.final", "line.settled"] {
+            let data = |app: &App| seen(app, kind).into_iter().map(|(after_ms, message)| (after_ms, message["data"].clone())).collect::<Vec<_>>();
+            assert_eq!(data(&after), data(&before), "{what}: {kind}");
+        }
+
+        let mut all = 0;
+        for (said, id) in CALL.iter().zip(ids()) {
+            heard_as_ever(&after, said.ear1, &id);
+            // The marks of this line: as many as the rule gave back for it, each one in the line that the windows show.
+            let found: usize = returned.iter().filter(|(ear1, _)| *ear1 == letters(said.ear1)).map(|(_, marks)| marks).sum();
+            let (words, facts) = sent_for(&after, &id);
+            assert_eq!(words.len() + facts.len(), found, "{what}, {id}");
+            let line = after.seen.iter().rev().find_map(|(_, message)| message.pointer("/data/line").filter(|line| line["id"] == id.as_str())).expect("the line");
+            let shown = line["facts"].as_array().expect("facts");
+            for place in &words {
+                assert!(shown.iter().any(|fact| fact["kind"] == "word" && fact["state"] == "unsure" && fact["in_heard"] == *place), "{what}, {id}: {place}");
+            }
+            for fact in &facts {
+                assert!(shown.iter().any(|shown| shown["id"] == fact.as_str() && shown["state"] == "ask"), "{what}, {id}: {fact}");
+            }
+            all += found;
+        }
+        // The blue chairs, our user's parts, two words of the Urdu line, the Arabic invoice, and the green door (its second ear rests
+        // by then, after two faults, as in the call of before).
+        assert_eq!(all, 6, "{what}");
+
+        // The money.
+        let (was, mut is) = (clips(&off), clips(&on));
+        if position == WordMarks::AsToday {
+            assert_eq!(is, was, "{what}");
+        } else {
+            for clip in &was {
+                let at = is.iter().position(|now| now == clip).unwrap_or_else(|| panic!("{what}: a clip of before is missing"));
+                is.remove(at);
+            }
+            assert!(!is.is_empty() && is.iter().all(|(engine, _)| *engine == EAR3), "{what}: {is:?}");
+        }
+        // The keeper ends each mark as a doubt that nobody solved, and says so: the jobs of before, and that one.
+        let others = |app: &App| app.jobs.iter().copied().filter(|job| *job != "stop_listening").collect::<Vec<_>>();
+        assert_eq!(others(&after), others(&before), "{what}");
+    }
+}
+
+/// Today's rules hold some words for a quiet check of their own, "morning" against "evening" in Urdu: grey, and clear when the check
+/// hears the word of the screen. The ears did not agree there, so with the switch on the word is marked and stays marked, whatever the
+/// quiet check heard, and no more is paid than before.
+#[tokio::test(start_paused = true)]
+async fn a_word_that_today_holds_for_a_quiet_check_is_marked_and_stays_marked() {
+    let ear1 = "ہم کل صبح سامان بھیج دیں گے";
+    let said = them("ur", ear1, Timed(400, "ہم کل شام سامان بھیج دیں گے"), Plain(300, ear1));
+    let word = |message: &Value| message.pointer("/data/line/facts")?.as_array()?.iter().find(|fact| fact["kind"] == "word").cloned();
+    let states = |app: &App| app.seen.iter().filter_map(|(_, message)| word(message)).map(|fact| fact["state"].as_str().expect("a state").to_owned()).collect::<Vec<_>>();
+    let off = relay(false, |_| {});
+    let before = one(&off, &said).await;
+    assert_eq!(states(&before).last().map(String::as_str), Some("clear"), "today: {:?}", states(&before));
+
+    for of_today in [true, false] {
+        let on = relay_on(WordMarks::AsToday, false);
+        let mut after = App::new(&on, RIGHTS).await;
+        after.of_today = of_today;
+        on.stage.does(EAR2, does(said.ear2));
+        on.stage.does(EAR3, does(said.ear3));
+        after.said = word_times(ear1);
+        after.line_of(Side::Them, ear1, "ur", "").await;
+        after.pass(60_000).await;
+        let seen = states(&after);
+        assert_eq!(seen.last().map(String::as_str), Some("unsure"), "an app of today: {of_today}, {seen:?}");
+        assert!(!seen.contains(&"clear".to_owned()), "an app of today: {of_today}, {seen:?}");
+        assert_eq!(marks_of(after.now_shown()), [mark("صبح", &["صبح", "شام"])]);
+        heard_as_ever(&after, ear1, "them-1");
+        // Not a clip more than before.
+        let mut paid = clips(&off);
+        for clip in clips(&on) {
+            let at = paid.iter().position(|was| *was == clip).expect("a clip that the call of before did not have");
+            paid.remove(at);
+        }
+    }
+}

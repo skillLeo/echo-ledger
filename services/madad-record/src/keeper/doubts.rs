@@ -587,6 +587,10 @@ impl Keeper {
         if is_odd {
             fact.state = State::Held;
         }
+        if news.vote {
+            // A mark of the ears' vote on a fact of the line: from now on only a person settles it.
+            self.voted.insert(old.id.clone());
+        }
         match (old.state, wanted) {
             // The quiet check is over, and it has heard the same words.
             (State::Held, State::Clear) if is_odd => self.end_held(i, &old.id),
@@ -594,9 +598,6 @@ impl Keeper {
             (State::Held | State::Clear | State::Checking | State::NotChecked, State::Checking) => {
                 let by = if news.by == By::User { By::User } else { By::Ears };
                 self.doubt(i, &old, Change::new(fact, State::Checking, by));
-                if news.vote && self.lines[i].fact(&old.id).is_some_and(|fact| fact.state == State::Checking) {
-                    self.voted.insert(old.id);
-                }
             }
             (State::Checking, State::Clear) if entry.picked.contains(&old.id) && reading_of(&fact) != self.standing(i, &old.id) => {
                 // Somebody has chosen already, so another value is a question again and never changes it silently.

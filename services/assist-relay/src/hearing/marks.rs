@@ -321,7 +321,7 @@ struct Count {
     marks: u32,
     /// Sent after the time in which today's keeper takes a new mark.
     late: u32,
-    /// On a fact that the relay cannot name, or at no word of ear 1: not sent.
+    /// At no word of ear 1: not sent.
     no_place: u32,
 }
 
@@ -425,15 +425,15 @@ impl Line {
             }
             let on_it: Vec<&Fact> = today.facts.iter().filter(|fact| overlap(fact.in_shown, in_shown)).collect();
             let readings = readings(mark, &vote);
-            if on_it.is_empty() {
+            // A fact that the relay cannot name: today's rules found it with this answer, and only the app's keeper gives it its name.
+            let is_new = |fact: &&Fact| fact.id.is_empty() || fact.id.starts_with('#');
+            if on_it.iter().all(is_new) {
+                // The mark of a word. Where the keeper has such a fact there, it drops this one, and the fact gets its mark when the app
+                // names it ([`Marked::has`]).
                 let sound = self.ear1.get(under.map_or(0, |under| under.0)).and_then(|word| word.start_ms).zip(self.ear1.get(under.map_or(0, |under| under.1.saturating_sub(1))).and_then(|word| word.end_ms));
                 news.extend(said(screen.text, word(stands, (in_heard, in_shown), &readings, sound)));
-            } else if on_it.iter().any(|fact| fact.id.is_empty() || fact.id.starts_with('#')) {
-                // Only the app's keeper gives a new fact its name, so nobody here can say which one is meant.
-                count.no_place += 1;
-                continue;
             } else {
-                for fact in on_it {
+                for fact in on_it.into_iter().filter(|fact| !is_new(fact)) {
                     if self.doubted.contains(&fact.id) || doubted.contains(&fact.id) {
                         continue;
                     }
@@ -693,12 +693,169 @@ impl Marked {
         }
     }
 
-    /// Whether this fact wears a mark of the vote.
+    /// Whether this fact wears a mark of the vote: it went red by one, or it stands where the mark of a word was sent. That one is the
+    /// mark itself, as the app's keeper named it, or a fact that the keeper had there before.
     pub(super) fn has(&self, fact: &Fact) -> bool {
-        self.facts.contains(&fact.id) || (fact.kind == "word" && fact.in_heard.is_some_and(|at| self.words.iter().any(|known| overlap(*known, at))))
+        self.facts.contains(&fact.id) || fact.in_heard.is_some_and(|at| self.words.iter().any(|known| overlap(*known, at)))
     }
 
     pub(super) fn bytes(&self) -> usize {
         self.facts.iter().map(String::len).sum::<usize>() + self.words.len() * size_of::<Place>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use madad_core::word_marks::Reading as Read;
+
+    use super::*;
+
+    /// A stand-in for the rule: a mark on each word that another ear wrote in another way at the same place of its line.
+    fn differ(line: &word_marks::Line<'_>) -> Vec<Mark> {
+        let ear1 = line.ear(Ear::One);
+        let mut marks: Vec<Mark> = Vec::new();
+        for ear in [Ear::Two, Ear::Three] {
+            let other = line.ear(ear);
+            for k in 0..ear1.len().min(other.len()) {
+                let is_free = !line.marked.iter().any(|(from, to)| *from <= k && k < *to) && !marks.iter().any(|mark| mark.on.0 == k);
+                if ear1[k].text != other[k].text && is_free {
+                    let readings = vec![Read { ears: vec![Ear::One], from: k, to: k + 1 }, Read { ears: vec![ear], from: k, to: k + 1 }];
+                    marks.push(Mark { on: (k, k + 1), columns: (k, k + 1), readings, hidden: Vec::new(), hard: Vec::new(), chance: None });
+                }
+            }
+        }
+        marks
+    }
+
+    const RULE: Rule = Rule { marks: differ, needs_ear3: |_, _, _| true };
+    const EAR1: &str = "the green door of the long hall stays closed";
+
+    fn answered(engine: &'static str, text: &str) -> Answered {
+        let line = json!({"line_id": "them-1", "made_from": EAR1, "shown": {"text": EAR1, "from": "ear1"}, "ears": 2, "facts": []});
+        Answered { engine, after_ms: 400, text: text.to_owned(), words: Vec::new(), line: serde_json::from_value(line).expect("a settled line") }
+    }
+
+    /// The words on the screen under each mark of some news.
+    fn on(news: &[Answer]) -> Vec<String> {
+        let place = |answer: &Answer| {
+            let at = &answer.data["fact"]["in_shown"];
+            let units: Vec<u16> = EAR1.encode_utf16().collect();
+            String::from_utf16(&units[at[0].as_u64().expect("from") as usize..at[1].as_u64().expect("to") as usize]).expect("whole letters")
+        };
+        news.iter().inspect(|answer| assert_eq!(answer.of, "fact")).map(place).collect()
+    }
+
+    fn words(n: usize) -> String {
+        (0..n).map(|k| format!("w{k}")).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The lead's point 5: a line too long to measure as safe gets today's marks only. The limit is 300 words, of ear 1 and of every other ear.
+    #[tokio::test]
+    async fn a_line_of_more_than_300_words_has_no_vote() {
+        assert_eq!(MOST_WORDS, 300);
+        assert!(Line::new(RULE, Lang::En, &words(300), &[]).is_some());
+        assert!(Line::new(RULE, Lang::En, &words(301), &[]).is_none());
+        assert!(Voter::new(RULE, Some("en"), &words(300), &[]).is_some());
+        assert!(Voter::new(RULE, Some("en"), &words(301), &[]).is_none());
+        assert!(Voter::new(RULE, Some("en"), "", &[]).is_none());
+
+        let mut line = Line::new(RULE, Lang::En, EAR1, &[]).expect("a line");
+        assert!(!line.takes(answered("assemblyai-sync", &words(301))), "an ear that wrote more does not vote");
+        assert!(line.ear2.is_none());
+        assert_eq!(line.votes(400), (Vec::new(), Count { ears: 1, ..Count::default() }));
+    }
+
+    /// Too late, twice, in the wrong order: an engine votes once, a mark is sent once, and the ear that comes later only adds.
+    #[test]
+    fn an_engine_votes_once_and_a_mark_is_sent_once() {
+        let mut line = Line::new(RULE, Lang::En, EAR1, &[]).expect("a line");
+        assert_eq!(line.votes(100).0.len(), 0, "nobody has answered");
+        assert!(line.takes(answered("gpt-transcribe", "the grey door of the long hall stays closed")));
+        let (news, count) = line.votes(300);
+        assert_eq!((on(&news), count), (vec!["green".to_owned()], Count { ears: 2, marks: 1, late: 0, no_place: 0 }));
+
+        assert!(!line.takes(answered("gpt-transcribe", "the green door of the wide hall stays closed")), "the same engine once more");
+        assert_eq!(line.votes(350), (Vec::new(), Count { ears: 2, ..Count::default() }));
+
+        assert!(line.takes(answered("assemblyai-sync", "the grey floor of the long wall stays closed")));
+        let (news, count) = line.votes(1_300);
+        assert_eq!((on(&news), count), (vec!["door".to_owned(), "hall".to_owned()], Count { ears: 3, marks: 2, late: 0, no_place: 0 }));
+        assert_eq!(line.votes(1_400), (Vec::new(), Count { ears: 3, ..Count::default() }));
+    }
+
+    /// An engine that is neither the second nor the third ear of the rule is left out like one that gave no answer.
+    #[test]
+    fn an_engine_that_is_no_ear_of_the_rule_does_not_vote() {
+        let mut line = Line::new(RULE, Lang::En, EAR1, &[]).expect("a line");
+        for engine in ["scribe-v3", "mai-2.5", "sada", "groq-whisper"] {
+            assert!(!line.takes(answered(engine, "the grey door of the long hall stays closed")), "{engine}");
+        }
+        assert_eq!(line.votes(400), (Vec::new(), Count { ears: 1, ..Count::default() }));
+    }
+
+    /// The lead's point F. Today's keeper takes a new mark until 5.95 s after the end of its line. What is sent later is counted apart.
+    #[test]
+    fn a_mark_that_comes_after_the_keepers_time_is_counted_as_late() {
+        for (after_ms, late) in [(5_950, 0), (5_951, 1)] {
+            let mut line = Line::new(RULE, Lang::En, EAR1, &[]).expect("a line");
+            assert!(line.takes(answered("assemblyai-sync", "the grey door of the long hall stays closed")));
+            assert_eq!(line.votes(after_ms).1, Count { ears: 2, marks: 1, late, no_place: 0 });
+        }
+    }
+
+    fn heard_by(engine: &'static str, text: &str) -> Heard {
+        Heard { engine, model: "a-model", text: text.to_owned(), words: Vec::new(), confidence: None, ms: 400, billed_ms: 0, cost_micro_usd: 0, terms_dropped: 0 }
+    }
+
+    fn hangs(_: &word_marks::Line<'_>) -> Vec<Mark> {
+        std::thread::sleep(Duration::from_millis(1_500));
+        Vec::new()
+    }
+
+    fn breaks(_: &word_marks::Line<'_>) -> Vec<Mark> {
+        panic!("the stand-in for a rule that breaks")
+    }
+
+    /// The lead's point 5: the vote never runs on the task that passes sound or lines, and it has half a second. A rule that hangs or
+    /// breaks says nothing about its line, and nobody waits for it: the news of the line ends long before the rule comes back.
+    #[tokio::test]
+    async fn a_vote_that_hangs_or_breaks_says_nothing_and_nobody_waits_for_it() {
+        for marks in [hangs as fn(&word_marks::Line<'_>) -> Vec<Mark>, breaks] {
+            let (voter, mut news) = Voter::new(Rule { marks, needs_ear3: |_, _, _| true }, Some("en"), EAR1, &[]).expect("a voter");
+            let from = std::time::Instant::now();
+            voter.heard(answered("assemblyai-sync", "the grey door of the long hall stays closed"));
+            assert!(news.recv().await.is_none());
+            assert!(from.elapsed() < Duration::from_millis(1_200), "{:?}", from.elapsed());
+            // What comes for the line after that goes nowhere.
+            voter.heard(answered("gpt-transcribe", "the green door of the long hall stays open"));
+        }
+    }
+
+    /// The question whether the third ear should hear a line too: yes when the second ear has answered and the rule wants it. No when
+    /// another engine answered, when the two agree, and when the rule hangs or breaks.
+    #[tokio::test]
+    async fn the_third_ear_is_wanted_only_when_the_rule_says_so_in_time() {
+        let differ = |_: Lang, ear1: &[Word<'_>], ear2: &[Word<'_>]| !ear1.iter().map(|word| word.text).eq(ear2.iter().map(|word| word.text));
+        let ask = |needs_ear3: fn(Lang, &[Word<'_>], &[Word<'_>]) -> bool, lang: &str| asks_ear3(Rule { marks: differ_marks(), needs_ear3 }, Some(lang), EAR1, &[], |heard: &Heard| (heard.text.clone(), Vec::new()));
+        let other = "the grey door of the long hall stays closed";
+        assert!(ask(differ, "en").expect("a question")(heard_by("assemblyai-sync", other)).await);
+        assert!(!ask(differ, "en").expect("a question")(heard_by("assemblyai-sync", EAR1)).await, "the two agree");
+        assert!(!ask(differ, "en").expect("a question")(heard_by("gpt-transcribe", other)).await, "the third ear has answered itself");
+        assert!(!ask(differ, "en").expect("a question")(heard_by("scribe-v3", other)).await, "an engine that does not vote");
+        assert!(!ask(differ, "en").expect("a question")(heard_by("assemblyai-sync", &words(301))).await, "too long to measure");
+        assert!(ask(differ, "fr").is_none(), "a language without a table");
+
+        let from = std::time::Instant::now();
+        let slow = |_: Lang, _: &[Word<'_>], _: &[Word<'_>]| {
+            std::thread::sleep(Duration::from_millis(1_500));
+            true
+        };
+        assert!(!ask(slow, "en").expect("a question")(heard_by("assemblyai-sync", other)).await);
+        assert!(from.elapsed() < Duration::from_millis(1_200), "{:?}", from.elapsed());
+        assert!(!ask(|_, _, _| panic!("the stand-in for a rule that breaks"), "en").expect("a question")(heard_by("assemblyai-sync", other)).await);
+    }
+
+    fn differ_marks() -> fn(&word_marks::Line<'_>) -> Vec<Mark> {
+        differ
     }
 }
