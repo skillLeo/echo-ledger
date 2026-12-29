@@ -1460,6 +1460,11 @@ button.el-step__head { cursor: pointer; }
 .el-pill-warning--stacked { flex-direction: column; align-items: stretch; gap: var(--el-space-2); padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-lg); white-space: normal; }
 .el-pill-warning--stacked .el-pill-warning__text { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .el-pill-warning__buttons { display: flex; justify-content: flex-end; gap: var(--el-space-4); }
+/* In Urdu: the pill's own Nastaliq size and line, room above for its tallest stroke, and buttons no higher than a line. So
+   the row and the gap over it stay under the 80 px the pill's window keeps for them (overlay/mod.rs PILL_WARNING_ROW). */
+.el-pill-warning:lang(ur) { font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
+.el-pill-warning--stacked:lang(ur) { padding-block-start: var(--el-space-8); }
+.el-pill-warning:lang(ur) .el-button { block-size: var(--el-component-pill-text-urdu-line); min-block-size: 0; padding-block: 0; line-height: var(--el-component-pill-text-urdu-line); }
 .el-pill-banner {
   display: inline-flex; align-items: center; gap: var(--el-space-8);
   padding: var(--el-space-2) var(--el-space-4) var(--el-space-2) var(--el-space-12);

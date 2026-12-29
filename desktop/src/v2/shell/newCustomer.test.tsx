@@ -106,6 +106,12 @@ describe("the look", () => {
     }
   });
 
+  it("an Urdu warning under the recording controls takes the pill's own line, so it stays inside the pill's window", () => {
+    const css = readFileSync(join(src, "v2/styles/v2.css"), "utf8");
+    expect(css).toMatch(/\.el-pill-warning:lang\(ur\) \{[^}]*line-height: var\(--el-component-pill-text-urdu-line\)/);
+    expect(css).toMatch(/\.el-pill-warning:lang\(ur\) \.el-button \{[^}]*block-size: var\(--el-component-pill-text-urdu-line\)/);
+  });
+
   it("the setup guide fills the window, so its card stands in the middle on one background", () => {
     expect(readFileSync(join(src, "styles.css"), "utf8")).toMatch(/\.onboarding-window \{ display: grid; min-height: 100vh; \}/);
     expect(readFileSync(join(src, "views/main/MainApp.tsx"), "utf8")).toMatch(/onboarding-window"><OnboardingV2 /);
