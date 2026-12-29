@@ -12,11 +12,13 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use futures_util::stream::{AbortHandle, FuturesUnordered, abortable};
 use madad_core::names::NameIn;
-use madad_record::input::Name;
+use madad_record::input::{FactNews, Name};
+use madad_record::record;
 use madad_record::output::Translate;
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use madad_translate::LINES_BEFORE;
 use madad_translate::every_line::{EVERY_LINE_BEFORE, is_off_style};
+use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -562,7 +564,8 @@ impl Call {
                 if said.no_money {
                     self.say_no_money().await;
                 }
-                self.say_fact(&said.line_id, said.answer).await;
+                let answer = said.answer.filter(|answer| !self.is_of_a_mark(&said.line_id, answer));
+                self.say_fact(&said.line_id, answer).await;
                 self.older_is_over("heard");
             }
             Some(brought) = self.file.next() => {
@@ -1409,6 +1412,14 @@ impl Call {
         let is_word = open.iter().all(|open| open.fact.kind == "word");
         let mut sound = LineSound::NotCut(if is_word { ClipFor::Words } else { ClipFor::Again });
         for mut open in open {
+            if self.lines.wears_a_mark(&open.line_id, &open.fact) {
+                // The ears do not agree there ([`super::marks`]). No engine settles that by listening once more: the doubt ends here, as one
+                // that nobody could solve, and it costs nothing.
+                if open.fact.state == record::State::Checking {
+                    self.stays_open(&open, None).await;
+                }
+                continue;
+            }
             if let Some((line, known)) = self.lines.listen_to(&open.line_id) {
                 open.looks_at(&Of::new(line, known));
             }
@@ -2093,7 +2104,42 @@ impl Call {
         }
     }
 
+    /// Whether this is what somebody heard who listened by themselves to a fact that wears a mark of the ears ([`super::marks`]). Only a
+    /// person settles such a fact, so that is not said.
+    fn is_of_a_mark(&mut self, line_id: &str, answer: &Answer) -> bool {
+        FactNews::deserialize(&answer.data).is_ok_and(|news| news.round <= 1 && self.lines.wears_a_mark(line_id, &news.fact))
+    }
+
+    /// The ears do not agree on a word of this line ([`super::marks`]). The app hears it as news about one fact, behind the answer it was
+    /// found in, and gets it again with that answer when it comes back.
+    async fn on_mark(&mut self, line_id: &str, answer: Answer) {
+        let Answer { of, mut data, .. } = answer;
+        if let Some(news) = data.as_object_mut() {
+            news.insert("line_id".to_owned(), json!(line_id));
+        }
+        if !self.lines.marked(line_id, &data) {
+            return;
+        }
+        let Some(line) = self.lines.heard(line_id) else {
+            return;
+        };
+        self.agreed.heard_again(line, &data, self.names.list());
+        let result = Reply::Result {
+            call: self.record.as_deref(),
+            line_id: &line.id,
+            text: &line.heard,
+            of,
+            data: &data,
+        }
+        .text();
+        self.lines.done(line_id, Some(result.clone()), self.wire.is_some());
+        self.send(result).await;
+    }
+
     async fn on_answer(&mut self, line_id: &str, mut answer: Option<Answer>) {
+        if let Some(mark) = answer.take_if(|answer| answer.of == "fact") {
+            return self.on_mark(line_id, mark).await;
+        }
         let wrote = answer.as_mut().and_then(|answer| answer.wrote.take());
         if let Some(wrote) = &wrote {
             self.lines.wrote(line_id, wrote.clone());

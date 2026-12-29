@@ -10,6 +10,12 @@
 mod common;
 mod stage;
 
+use std::collections::BTreeMap;
+
+use assist_relay::config::RelayConfig;
+use assist_relay::hearing::marks::{Rule, WordMarks};
+use madad_core::difflib::SequenceMatcher;
+use madad_core::word_marks::{Ear, Lang, Line, Mark, Reading, Word};
 use madad_engines::EngineError;
 use madad_sound::Side;
 use serde_json::{Value, json};
@@ -135,7 +141,7 @@ fn does(heard: Heard) -> Does {
 }
 
 /// AssemblyAI and OpenAI have keys and may hear. `early`: whether a clip may start before its line is finished.
-fn relay(early: bool, change: impl FnOnce(&mut assist_relay::config::RelayConfig)) -> Relay {
+fn relay(early: bool, change: impl FnOnce(&mut RelayConfig)) -> Relay {
     let relay = relay_of(|config| {
         config.ears.engines.get_mut(EAR2).expect("its settings").opted_out = true;
         config.ears.early = early;
@@ -240,4 +246,186 @@ async fn write_the_call_of_today() {
         let app = call(&relay).await;
         std::fs::write(fixture(early), written(&relay, &app)).expect("written");
     }
+}
+
+/// Point 7 of the card. The switch is off in relay.toml and in a file that does not name it. It has two other positions and no fourth.
+#[test]
+fn the_switch_is_off_until_somebody_turns_it() {
+    let position = |file: &str| RelayConfig::parse(file).ok().map(|config| config.ears.word_marks);
+    assert_eq!(RelayConfig::built_in().ears.word_marks, WordMarks::Off);
+    let file = include_str!("../config/relay.toml");
+    assert_eq!(file.matches("\nword_marks = \"off\"\n").count(), 1);
+    assert_eq!(position(&file.replace("\nword_marks = \"off\"\n", "\n")), Some(WordMarks::Off));
+    for (word, turned) in [("as_today", WordMarks::AsToday), ("every_line", WordMarks::EveryLine)] {
+        assert_eq!(position(&file.replace("word_marks = \"off\"", &format!("word_marks = \"{word}\""))), Some(turned));
+    }
+    assert_eq!(position(&file.replace("word_marks = \"off\"", "word_marks = \"on\"")), None, "a word that is no position is refused");
+}
+
+// ---- The switch is on ----
+//
+// The rule itself is one function of the shared crate, and it has its own tests. Here a small rule stands in for it: it marks every word
+// that the second or the third ear wrote in another way than ear 1. So each test below says exactly which marks the relay was handed, and
+// what it did with them.
+
+/// A word as the stand-in compares it: without signs and capitals.
+fn key(word: &Word<'_>) -> String {
+    word.text.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
+}
+
+/// Where ear 1's words `from..to` stand in the line of the screen, which has the words of `line.changed` in their place.
+fn on_the_screen(line: &Line<'_>, (from, to): (usize, usize)) -> (usize, usize) {
+    let words = line.ear1.map_or(0, <[Word<'_>]>::len);
+    let (mut places, mut ear1, mut screen) = (Vec::new(), 0, 0);
+    while ear1 < words {
+        let added = line.changed.iter().find(|change| change.from == ear1 && change.to == ear1);
+        screen += added.map_or(0, |change| change.words.split_whitespace().count());
+        match line.changed.iter().find(|change| change.from == ear1 && change.to > ear1) {
+            Some(change) => {
+                let now = change.words.split_whitespace().count();
+                places.extend((change.from..change.to).map(|_| (screen, screen + now)));
+                (ear1, screen) = (change.to, screen + now);
+            }
+            None => {
+                places.push((screen, screen + 1));
+                (ear1, screen) = (ear1 + 1, screen + 1);
+            }
+        }
+    }
+    (places[from].0, places[to - 1].1)
+}
+
+fn stand_in(line: &Line<'_>) -> Vec<Mark> {
+    let own: Vec<String> = line.ear1.unwrap_or(&[]).iter().map(key).collect();
+    let mut found: BTreeMap<(usize, usize), Vec<Reading>> = BTreeMap::new();
+    for (ear, words) in [(Ear::Two, line.ear2), (Ear::Three, line.ear3)] {
+        let Some(words) = words.filter(|words| !words.is_empty()) else { continue };
+        let other: Vec<String> = words.iter().map(key).collect();
+        for (tag, i1, i2, j1, j2) in SequenceMatcher::new(&own, &other).get_opcodes() {
+            if tag == "equal" || own.is_empty() {
+                continue;
+            }
+            // Words that only the other ear has stand for the word before them, with that word.
+            let (on, theirs) = match (i1 < i2, i1 > 0) {
+                (true, _) => ((i1, i2), (j1, j2)),
+                (false, true) => ((i1 - 1, i1), (j1 - 1, j2)),
+                (false, false) => ((0, 1), (j1, (j2 + 1).min(other.len()))),
+            };
+            let readings = found.entry(on).or_insert_with(|| vec![Reading { ears: vec![Ear::One], from: on.0, to: on.1 }]);
+            let same = |known: &&mut Reading| known.ears[0] != Ear::One && line.ear(known.ears[0])[known.from..known.to].iter().map(key).eq(other[theirs.0..theirs.1].iter().cloned());
+            match readings.iter_mut().find(same) {
+                Some(known) => known.ears.push(ear),
+                None => readings.push(Reading { ears: vec![ear], from: theirs.0, to: theirs.1 }),
+            }
+        }
+    }
+    let mut marks = Vec::new();
+    for (on, readings) in found {
+        let (from, to) = on_the_screen(line, on);
+        let touches = |(a, b): &(usize, usize)| *a < to && from < *b;
+        let overlaps = |mark: &Mark| mark.on.0 < to && from < mark.on.1;
+        if from < to && !line.marked.iter().any(touches) && !marks.iter().any(overlaps) {
+            marks.push(Mark { on: (from, to), columns: on, readings, hidden: Vec::new(), hard: Vec::new(), chance: None });
+        }
+    }
+    marks
+}
+
+/// The third ear is wanted when the first two wrote another word anywhere.
+fn two_differ(_: Lang, ear1: &[Word<'_>], ear2: &[Word<'_>]) -> bool {
+    !ear1.iter().map(key).eq(ear2.iter().map(key))
+}
+
+const STAND_IN: Rule = Rule { marks: stand_in, needs_ear3: two_differ };
+
+/// The relay with the switch in one of its positions, and the stand-in for the rule.
+fn relay_on(position: WordMarks, early: bool) -> Relay {
+    let relay = relay(early, |config| config.ears.word_marks = position);
+    relay.ears.vote_by(STAND_IN);
+    relay
+}
+
+/// One line of a call, and seven seconds for all that follows from it.
+async fn one(relay: &Relay, said: &Said) -> App {
+    let mut app = App::new(relay, RIGHTS).await;
+    relay.stage.does(EAR2, does(said.ear2));
+    relay.stage.does(EAR3, does(said.ear3));
+    app.said = word_times(said.ear1);
+    app.line_of(said.side, said.ear1, said.lang, "").await;
+    app.pass(7_000).await;
+    app
+}
+
+/// Every clip that an engine was asked to hear, which is all the money.
+fn clips(relay: &Relay) -> Vec<(&'static str, u64)> {
+    relay.stage.asked().iter().map(|asked| (asked.engine, asked.clip_ms)).collect()
+}
+
+/// The messages of one kind that a window got, each with the milliseconds after the end of its line.
+fn seen<'a>(app: &'a App, kind: &str) -> Vec<(u64, &'a Value)> {
+    app.seen.iter().filter(|(_, message)| message["type"] == kind).map(|(after_ms, message)| (*after_ms, message)).collect()
+}
+
+/// The words of the line that the screen shows at a place.
+fn at(line: &Value, place: &Value) -> String {
+    let text: Vec<u16> = line["shown"]["text"].as_str().expect("words").encode_utf16().collect();
+    let (from, to) = (place[0].as_u64().expect("from") as usize, place[1].as_u64().expect("to") as usize);
+    String::from_utf16(&text[from..to]).expect("whole letters")
+}
+
+/// The facts of a line that are no marks of a word.
+fn others(line: &Value) -> Vec<&Value> {
+    line["facts"].as_array().expect("facts").iter().filter(|fact| fact["kind"] != "word").collect()
+}
+
+fn texts(readings: &Value) -> Vec<&str> {
+    readings.as_array().expect("readings").iter().map(|reading| reading["text"].as_str().expect("its words")).collect()
+}
+
+/// Points 2, 3, 4 and 8 of the card for the simplest case. Today nobody marks an ordinary word that the second ear wrote in another way.
+/// With the switch on it gets a mark: a fact of the kind "word" that is unsure, with what each ear heard. Everything that the relay and
+/// the windows got today is there as before and no later, no word of the line has changed, and nobody was asked to hear anything more.
+#[tokio::test(start_paused = true)]
+async fn an_ordinary_word_that_two_ears_wrote_in_two_ways_gets_a_quiet_mark() {
+    let said = them("en", "We can deliver the blue chairs on Monday morning.", Timed(400, "We can deliver the new chairs on Monday morning."), Silent);
+    let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
+    let (before, after) = (one(&off, &said).await, one(&on, &said).await);
+
+    // What the relay said today comes first, the same bytes. The mark is behind it.
+    assert_eq!(after.results[..before.results.len()], before.results[..]);
+    let more = &after.results[before.results.len()..];
+    assert!(!more.is_empty() && more.iter().all(|result| result["of"] == "fact"), "{}", more.len());
+    let fact = &more[0]["data"]["fact"];
+    assert_eq!((&fact["kind"], &fact["state"]), (&json!("word"), &json!("unsure")));
+    assert_eq!(texts(&fact["readings"]), ["blue", "new"]);
+    assert!(more.iter().all(|result| result["text"] == said.ear1), "ear 1's words go with every message as they were");
+
+    // The windows: the line is settled at the same moment with the same bytes, and then the word is unsure.
+    for kind in ["line.final", "line.settled"] {
+        assert_eq!(seen(&after, kind), seen(&before, kind), "{kind}");
+    }
+    let unsure = seen(&after, "fact.unsure");
+    assert_eq!(unsure.len(), 1);
+    let line = &unsure[0].1["data"]["line"];
+    let marks: Vec<&Value> = line["facts"].as_array().expect("facts").iter().filter(|fact| fact["kind"] == "word").collect();
+    assert_eq!(marks.len(), 1);
+    assert_eq!((&marks[0]["state"], at(line, &marks[0]["in_shown"]).as_str()), (&json!("unsure"), "blue"));
+    assert_eq!(texts(&marks[0]["readings"]), ["blue", "new"]);
+    assert_eq!(line["state"], "unsure");
+    // No word of the line is another one, in no message that a window got.
+    for (_, message) in &after.seen {
+        if let Some(text) = message.pointer("/data/line/shown/text") {
+            assert_eq!(text, said.ear1, "{}", message["type"]);
+        }
+        if let Some(text) = message.pointer("/data/line/heard/text") {
+            assert_eq!(text, said.ear1, "{}", message["type"]);
+        }
+    }
+    // The weekday of the line is as clear as it was.
+    assert_eq!(others(after.now_shown()), others(before.now_shown()));
+    // All the money: the same clips for the same engines.
+    assert_eq!(clips(&on), clips(&off));
+    // The app's keeper ends the doubt at once and says so: nobody has to listen for it.
+    assert_eq!(after.jobs, [&before.jobs[..], &["stop_listening"]].concat());
+    assert_eq!(after.no_clip, before.no_clip);
 }

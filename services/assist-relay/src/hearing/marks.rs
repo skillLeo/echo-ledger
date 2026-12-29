@@ -1,0 +1,664 @@
+//! Where the ears do not agree on a word, the word gets a mark (rule M1), in a live call. Behind `[ears] word_marks`, which is off.
+//!
+//! The rule is one function of the shared crate, `madad_core::word_marks`: it gets a finished line as three ears wrote it and gives places.
+//! Here is what only the relay knows: whose answer is ear 2 and whose ear 3, what today's rules have marked already, and how a mark is said
+//! to the app.
+//!
+//! - **No word changes, in no message.** A mark goes out as news about one fact ([`FactNews`]), which the keeper of today's apps takes: a new
+//!   fact of the kind `word` that ends `unsure`, or, where a fact of the line stands, that fact with the readings of the ears, which ends as
+//!   a question. Nobody listens again because of a mark, and nothing but a person makes it clear.
+//! - **An answer is never later than today.** What an engine heard goes to the app first, as it always did. The vote runs behind it, on a
+//!   thread of its own, never on the task that passes sound and lines; a line that is too long for that gets today's marks only.
+//! - **A mark that was sent stays.** The function has no memory, so this keeps what it sent for a line: a later ear only adds.
+//! - Only AssemblyAI (ear 2) and OpenAI (ear 3) vote: the weights of the rule were learnt with these two. Any other engine is left out like
+//!   an ear that gave no answer, and its marks of today stay as they are.
+//!
+//! Nothing here writes a word, a name or a number into a log.
+
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use madad_core::difflib::{Opcode, SequenceMatcher};
+use madad_core::word_marks::{self, Changed, Ear, Lang, Mark, Word};
+use madad_engines::Heard;
+use madad_record::input::{By, FactNews, HeardWord, Settled};
+use madad_record::record::{Fact, Place, Reading, State};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::{Semaphore, mpsc};
+
+use super::compare::family;
+use super::lines::Answer;
+
+/// So many words in one ear at most. The vote lines the ears up word against word, so its time grows with the square of this: 26 to 36 ms
+/// for 1,000 words were measured, which is 3 ms here. A line of a call is at most 18 seconds long and has about 60.
+pub const MOST_WORDS: usize = 300;
+/// A vote that takes longer than this is given up: the line keeps today's marks.
+const LONGEST_VOTE: Duration = Duration::from_millis(500);
+/// Votes at the same time, for all calls of this relay: they take a core each, and the calls need the others.
+static VOTING: Semaphore = Semaphore::const_new(2);
+/// The keeper of today's apps takes a new mark until so long after the end of its line.
+const KEEPER_TAKES_MS: u64 = 5_950;
+/// What the app writes for a reading nobody has words for.
+const NO_WORDS: &str = "…";
+/// A line has no more facts than this in the app (`madad_record`), so no more marks are kept for one.
+const MOST_MARKS: usize = 32;
+
+/// relay.toml, `[ears] word_marks`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WordMarks {
+    /// Nothing of this file runs.
+    #[default]
+    Off,
+    /// The ears vote on the lines that they hear today.
+    AsToday,
+    /// The third ear also hears every line of the other side in which ears 1 and 2 differ.
+    EveryLine,
+}
+
+/// The rule. A test puts another one in its place.
+#[derive(Clone, Copy)]
+pub struct Rule {
+    pub marks: fn(&word_marks::Line<'_>) -> Vec<Mark>,
+    pub needs_ear3: fn(Lang, &[Word<'_>], &[Word<'_>]) -> bool,
+}
+
+impl Default for Rule {
+    fn default() -> Self {
+        Rule { marks: word_marks::marks, needs_ear3: word_marks::needs_ear3 }
+    }
+}
+
+impl std::fmt::Debug for Rule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Rule")
+    }
+}
+
+/// One answer of an engine for a line, as today's rules compared it ([`super::compare`]).
+#[allow(missing_debug_implementations, reason = "words are never printed")]
+pub struct Answered {
+    pub engine: &'static str,
+    /// How long the line had waited for it.
+    pub after_ms: u64,
+    /// Its words of the line, without those of the lines beside it; their times are those of the recording.
+    pub text: String,
+    pub words: Vec<HeardWord>,
+    /// The line by today's rules: the words that are shown, and each fact with its state.
+    pub line: Settled,
+}
+
+/// Whose engines are the second and the third ear of the rule, as [`family`] names them.
+pub const EAR2: &str = "assemblyai";
+pub const EAR3: &str = "openai";
+
+/// The place of the vote for an engine: ear 2 or ear 3. `None`: it does not vote.
+fn ear_of(engine: &str) -> Option<Ear> {
+    match family(Some(engine)).as_str() {
+        EAR2 => Some(Ear::Two),
+        EAR3 => Some(Ear::Three),
+        _ => None,
+    }
+}
+
+/// A word of an ear, kept.
+#[derive(Clone)]
+struct Own {
+    text: String,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+    sure: Option<f64>,
+}
+
+impl Own {
+    fn plain(text: &str) -> Self {
+        Own { text: text.to_owned(), start_ms: None, end_ms: None, sure: None }
+    }
+}
+
+fn lent(words: &[Own]) -> Vec<Word<'_>> {
+    words.iter().map(|word| Word { text: &word.text, start_ms: word.start_ms, end_ms: word.end_ms, sure: word.sure }).collect()
+}
+
+fn ms(ms: Option<u64>) -> Option<i64> {
+    ms.and_then(|ms| i64::try_from(ms).ok())
+}
+
+/// Where each word of a text begins and ends, in bytes: what stands between two blanks.
+fn spans(text: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut from = None;
+    for (at, c) in text.char_indices() {
+        match (c.is_whitespace(), from) {
+            (true, Some(start)) => {
+                found.push((start, at));
+                from = None;
+            }
+            (false, None) => from = Some(at),
+            _ => {}
+        }
+    }
+    found.extend(from.map(|start| (start, text.len())));
+    found
+}
+
+/// The words of ear 1's line, each with the time and the sureness of its pieces: as sure as its least sure one. When fewer than 70 of 100
+/// words find a piece, no word has a time or a sureness.
+fn of_ear1(heard: &str, pieces: &[HeardWord]) -> Vec<Own> {
+    let spans = spans(heard);
+    let mut words: Vec<Own> = spans.iter().map(|(from, to)| Own::plain(&heard[*from..*to])).collect();
+    let mut found = vec![false; words.len()];
+    let (mut at, mut k, mut fits) = (0, 0, true);
+    for piece in pieces {
+        let text = piece.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let Some(start) = heard[at..].find(text).map(|found| at + found) else {
+            fits = false;
+            break;
+        };
+        at = start + text.len();
+        while spans.get(k).is_some_and(|(_, to)| *to <= start) {
+            k += 1;
+        }
+        let Some(word) = words.get_mut(k) else {
+            fits = false;
+            break;
+        };
+        let (from, to) = (ms(piece.start_ms), ms(piece.end_ms));
+        word.start_ms = word.start_ms.map_or(from, |known| Some(from.map_or(known, |from| known.min(from))));
+        word.end_ms = word.end_ms.map_or(to, |known| Some(to.map_or(known, |to| known.max(to))));
+        let sure = piece.conf.filter(|conf| conf.is_finite());
+        word.sure = word.sure.map_or(sure, |known| Some(sure.map_or(known, |sure| known.min(sure))));
+        found[k] = true;
+    }
+    let with_a_piece = found.iter().filter(|found| **found).count();
+    if !fits || with_a_piece * 100 < words.len() * 70 {
+        return spans.iter().map(|(from, to)| Own::plain(&heard[*from..*to])).collect();
+    }
+    words
+}
+
+/// The words of a second engine. A list with fewer than 70 of 100 of the words of its text is no list: then the text, cut at its blanks,
+/// without times.
+fn of_engine(text: &str, listed: &[HeardWord]) -> Vec<Own> {
+    let of_text: Vec<&str> = text.split_whitespace().collect();
+    let part = |word: &HeardWord, text: &str| Own {
+        text: text.to_owned(),
+        start_ms: ms(word.start_ms),
+        end_ms: ms(word.end_ms),
+        sure: word.conf.filter(|conf| conf.is_finite()),
+    };
+    let words: Vec<Own> = listed.iter().flat_map(|word| word.text.split_whitespace().map(move |text| part(word, text))).collect();
+    if words.len() * 100 < of_text.len() * 70 {
+        return of_text.into_iter().map(Own::plain).collect();
+    }
+    words
+}
+
+/// A sign at the end of a word that is no part of it, seen or unseen. Whatever else stands there stays with the word.
+fn is_sign(c: char) -> bool {
+    matches!(
+        c,
+        '.' | ',' | ';' | ':' | '!' | '?' | '"' | '\'' | '(' | ')' | '[' | ']' | '-' | '…' | '،' | '؛' | '؟' | '۔' | '“' | '”' | '‘' | '’' | '«' | '»'
+            | '—' | '–' | '¿' | '¡' | '।' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}'
+    )
+}
+
+/// Words without the signs at their ends, for showing them and for knowing two readings as one.
+fn bare(words: &str) -> &str {
+    let inner = words.trim_matches(|c: char| is_sign(c) || c.is_whitespace());
+    if inner.is_empty() { words.trim() } else { inner }
+}
+
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// A text, cut into its words, with the place of each in UTF-16 units: the places of a fact are counted in these.
+struct Text<'a> {
+    text: &'a str,
+    spans: Vec<(usize, usize)>,
+    places: Vec<Place>,
+}
+
+impl<'a> Text<'a> {
+    fn of(text: &'a str) -> Self {
+        let spans = spans(text);
+        let mut places = Vec::with_capacity(spans.len());
+        let (mut byte, mut unit) = (0, 0);
+        for (from, to) in &spans {
+            unit += units(&text[byte..*from]);
+            let first = unit;
+            unit += units(&text[*from..*to]);
+            byte = *to;
+            places.push([first, unit]);
+        }
+        Text { text, spans, places }
+    }
+
+    fn words(&self) -> Vec<&'a str> {
+        self.spans.iter().map(|(from, to)| &self.text[*from..*to]).collect()
+    }
+
+    /// The words that a place touches, `from..to`.
+    fn words_at(&self, at: Place) -> Option<(usize, usize)> {
+        let first = self.places.iter().position(|word| overlap(*word, at))?;
+        let last = self.places.iter().rposition(|word| overlap(*word, at))?;
+        Some((first, last + 1))
+    }
+
+    /// The words `from..to` as they stand there, and their place: whole words, without the signs at the two ends.
+    fn at(&self, (from, to): (usize, usize)) -> Option<(&'a str, Place)> {
+        let (start, end) = (self.spans.get(from)?.0, self.spans.get(to.checked_sub(1)?)?.1);
+        let words = self.text.get(start..end)?;
+        let inner = words.trim_matches(is_sign);
+        if inner.is_empty() {
+            return Some((words, [self.places[from][0], self.places[to - 1][1]]));
+        }
+        let first = self.places[from][0] + units(&words[..words.len() - words.trim_start_matches(is_sign).len()]);
+        Some((inner, [first, first + units(inner)]))
+    }
+}
+
+fn overlap(a: Place, b: Place) -> bool {
+    a[0] < b[1] && b[0] < a[1]
+}
+
+/// The words `from..to` of the screen as ear 1 has them (`to_ear1`), or ear 1's words as the screen has them: the same words where
+/// both have the same, and all of a stretch in which they differ. Words that only one of them has stand for the word before them.
+fn across(opcodes: &[Opcode], (from, to): (usize, usize), to_ear1: bool) -> Option<(usize, usize)> {
+    let sides = |(_, i1, i2, j1, j2): &Opcode| if to_ear1 { ((*j1, *j2), (*i1, *i2)) } else { ((*i1, *i2), (*j1, *j2)) };
+    let most = opcodes.iter().map(|opcode| sides(opcode).1.1).max().unwrap_or(0);
+    let mut found: Option<(usize, usize)> = None;
+    for opcode in opcodes {
+        let ((a1, a2), (b1, b2)) = sides(opcode);
+        if a1 >= to || a2 <= from {
+            continue;
+        }
+        let (start, end) = match opcode.0 {
+            "equal" => (b1 + (from.max(a1) - a1), b1 + (to.min(a2) - a1)),
+            _ if b1 < b2 => (b1, b2),
+            _ => (b1.saturating_sub(1), b1.max(1).min(most)),
+        };
+        found = Some(found.map_or((start, end), |(first, last)| (first.min(start), last.max(end))));
+    }
+    found.filter(|(start, end)| start < end)
+}
+
+/// One line and what was sent for it.
+struct Line {
+    rule: Rule,
+    lang: Lang,
+    /// Ear 1's text.
+    heard: String,
+    ear1: Vec<Own>,
+    ear2: Option<Vec<Own>>,
+    ear3: Option<Vec<Own>>,
+    /// The engines that have voted: each once.
+    voted: Vec<&'static str>,
+    /// The line as today's rules made it with the first answer: the app shows these words, and a late answer leaves them.
+    today: Option<Settled>,
+    /// Ear 1's words that wear a red mark of today, from any answer, as places in its text.
+    red: Vec<Place>,
+    /// The places in ear 1's text of the marks that were sent, and the facts of the line that went red by one.
+    sent: Vec<Place>,
+    doubted: Vec<String>,
+}
+
+/// What a vote found, as counts. Never a word.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Count {
+    ears: u8,
+    marks: u32,
+    /// Sent after the time in which today's keeper takes a new mark.
+    late: u32,
+    /// On a fact that the relay cannot name, or at no word of ear 1: not sent.
+    no_place: u32,
+}
+
+fn is_red(fact: &Fact) -> bool {
+    matches!(fact.state, State::Checking | State::Ask | State::Unsure)
+}
+
+impl Line {
+    fn new(rule: Rule, lang: Lang, heard: &str, words: &[HeardWord]) -> Option<Self> {
+        let ear1 = of_ear1(heard, words);
+        if ear1.is_empty() || ear1.len() > MOST_WORDS {
+            return None;
+        }
+        Some(Line {
+            rule,
+            lang,
+            heard: heard.to_owned(),
+            ear1,
+            ear2: None,
+            ear3: None,
+            voted: Vec::new(),
+            today: None,
+            red: Vec::new(),
+            sent: Vec::new(),
+            doubted: Vec::new(),
+        })
+    }
+
+    /// Takes one answer in. True when there is something new to vote on.
+    fn takes(&mut self, answered: Answered) -> bool {
+        // What today's rules marked red with this answer stays out of the vote, whoever heard it.
+        self.red.extend(answered.line.facts.iter().filter(|fact| is_red(fact)).filter_map(|fact| fact.in_heard));
+        self.red.truncate(4 * MOST_MARKS);
+        let Answered { engine, text, words, line, .. } = answered;
+        if self.today.is_none() {
+            self.today = Some(line);
+        }
+        let Some(ear) = ear_of(engine).filter(|_| !self.voted.contains(&engine)) else {
+            return false;
+        };
+        let words = of_engine(&text, &words);
+        if words.len() > MOST_WORDS {
+            return false;
+        }
+        match ear {
+            Ear::Two if self.ear2.is_none() => self.ear2 = Some(words),
+            Ear::Three if self.ear3.is_none() => self.ear3 = Some(words),
+            _ => return false,
+        }
+        self.voted.push(engine);
+        true
+    }
+
+    /// The vote on what is there, and the news of every mark that is new.
+    fn votes(&mut self, after_ms: u64) -> (Vec<Answer>, Count) {
+        let mut count = Count { ears: 1 + u8::from(self.ear2.is_some()) + u8::from(self.ear3.is_some()), ..Count::default() };
+        let Some(today) = self.today.clone() else {
+            return (Vec::new(), count);
+        };
+        let (own, screen) = (Text::of(&self.heard), Text::of(&today.shown.text));
+        if screen.spans.len() > MOST_WORDS {
+            return (Vec::new(), count);
+        }
+        let opcodes = SequenceMatcher::new(&own.words(), &screen.words()).get_opcodes();
+        let other = |(_, i1, i2, j1, j2): &Opcode| Changed {
+            from: *i1,
+            to: *i2,
+            words: if j1 < j2 { &screen.text[screen.spans[*j1].0..screen.spans[*j2 - 1].1] } else { "" },
+        };
+        let changed: Vec<Changed<'_>> = opcodes.iter().filter(|opcode| opcode.0 != "equal").map(other).collect();
+        // Today's red marks and the marks that were sent, as words of the line on the screen.
+        let on_screen = |at: &Place| across(&opcodes, own.words_at(*at)?, false);
+        let mut red: Vec<(usize, usize)> = self.red.iter().filter_map(on_screen).collect();
+        red.extend(today.facts.iter().filter(|fact| is_red(fact)).filter_map(|fact| screen.words_at(fact.in_shown)));
+        let mut marked = red.clone();
+        marked.extend(self.sent.iter().filter_map(on_screen));
+        marked.sort_unstable();
+        marked.dedup();
+
+        let (ear1, ear2, ear3) = (lent(&self.ear1), self.ear2.as_deref().map(lent), self.ear3.as_deref().map(lent));
+        let vote = word_marks::Line { lang: self.lang, ear1: Some(&ear1), ear2: ear2.as_deref(), ear3: ear3.as_deref(), changed: &changed, marked: &marked };
+        let marks = (self.rule.marks)(&vote);
+
+        let mut news = Vec::new();
+        let (mut sent, mut doubted): (Vec<Place>, Vec<String>) = (Vec::new(), Vec::new());
+        for mark in &marks {
+            let (from, to) = mark.on;
+            // The words of ear 1 under the mark, and all that the screen shows for them.
+            let under = (from < to && to <= screen.spans.len()).then(|| across(&opcodes, (from, to), true)).flatten();
+            let Some((in_heard, (stands, in_shown))) = under.and_then(|under| Some((own.at(under)?.1, screen.at(across(&opcodes, under, false)?)?))) else {
+                count.no_place += 1;
+                continue;
+            };
+            let touches = |(from, to): &(usize, usize)| screen.places.get(*from..*to).is_some_and(|words| words.iter().any(|word| overlap(*word, in_shown)));
+            if red.iter().any(touches) {
+                // A mark of today stands there, and it stays as it is.
+                continue;
+            }
+            if self.sent.iter().chain(&sent).any(|known| overlap(*known, in_heard)) || self.sent.len() + sent.len() >= MOST_MARKS {
+                continue;
+            }
+            let on_it: Vec<&Fact> = today.facts.iter().filter(|fact| overlap(fact.in_shown, in_shown)).collect();
+            let readings = readings(mark, &vote);
+            if on_it.is_empty() {
+                let sound = self.ear1.get(under.map_or(0, |under| under.0)).and_then(|word| word.start_ms).zip(self.ear1.get(under.map_or(0, |under| under.1.saturating_sub(1))).and_then(|word| word.end_ms));
+                news.extend(said(screen.text, word(stands, (in_heard, in_shown), &readings, sound)));
+            } else if on_it.iter().any(|fact| fact.id.is_empty() || fact.id.starts_with('#')) {
+                // Only the app's keeper gives a new fact its name, so nobody here can say which one is meant.
+                count.no_place += 1;
+                continue;
+            } else {
+                for fact in on_it {
+                    if self.doubted.contains(&fact.id) || doubted.contains(&fact.id) {
+                        continue;
+                    }
+                    let red = self.doubt(fact, &readings);
+                    // Red with the readings, and then at once the end of a doubt that nobody could solve.
+                    let end = if red.kind == "word" { State::Unsure } else { State::Ask };
+                    news.extend(said(screen.text, Fact { state: State::Checking, ..red.clone() }));
+                    news.extend(said(screen.text, Fact { state: end, ..red }));
+                    doubted.push(fact.id.clone());
+                }
+            }
+            sent.push(in_heard);
+            count.marks += 1;
+        }
+        if after_ms > KEEPER_TAKES_MS {
+            count.late = count.marks;
+        }
+        self.sent.extend(sent);
+        self.doubted.extend(doubted);
+        (news, count)
+    }
+
+    /// A fact of the line with what the ears wrote at a mark on it. Each of them is one more reading: a value when today's reader
+    /// finds one of the fact's kind in its words, else an ear that did not hear the fact, with what it heard instead.
+    fn doubt(&self, fact: &Fact, readings: &[(String, u32)]) -> Fact {
+        let lang = match self.lang {
+            Lang::En => "en",
+            Lang::Ur => "ur",
+            Lang::Ar => "ar",
+        };
+        let mut red = fact.clone();
+        for (text, ears) in readings {
+            let said = madad_record::facts::values(text, lang).into_iter().find(|said| said.kind == fact.kind && said.value.as_ref().is_some_and(|value| !value.is_null()));
+            let reading = match said {
+                Some(said) => Reading { kind: None, value: said.value, unit: said.unit, text: text.clone(), ears: *ears },
+                None => Reading { kind: None, value: Some(Value::Null), unit: None, text: if text.is_empty() { NO_WORDS.to_owned() } else { text.clone() }, ears: *ears },
+            };
+            let is_it = |known: &Reading| match (&known.value, &reading.value) {
+                (Some(Value::Null), Some(Value::Null)) => true,
+                (known_value, value) => known_value == value && known.unit == reading.unit,
+            };
+            if !red.readings.iter().any(is_it) {
+                red.readings.push(reading);
+            }
+        }
+        if red.readings.len() == fact.readings.len() {
+            // Every ear wrote the fact's own value in other words, or nothing that can be shown. A doubt that ends with as many readings
+            // as it began with would be clear again in the app without a sign, so the ears that differ say that they did not hear it.
+            red.readings.push(Reading { kind: None, value: Some(Value::Null), unit: None, text: NO_WORDS.to_owned(), ears: 1 });
+        }
+        red
+    }
+}
+
+/// What each ear wrote at a mark, in its own words and without the signs around them. An ear that wrote nothing there, and one whose
+/// words may not be shown, has no words.
+fn readings(mark: &Mark, vote: &word_marks::Line<'_>) -> Vec<(String, u32)> {
+    let ears = |ears: usize| u32::try_from(ears).unwrap_or(1).max(1);
+    let mut readings: Vec<(String, u32)> = Vec::new();
+    for reading in &mark.readings {
+        let words: Vec<&str> = reading.words(vote).iter().map(|word| word.text.trim()).filter(|word| !word.is_empty()).collect();
+        readings.push((bare(&words.join(" ")).to_owned(), ears(reading.ears.len())));
+    }
+    if !mark.hidden.is_empty() {
+        readings.push((String::new(), ears(mark.hidden.len())));
+    }
+    readings
+}
+
+/// A new fact for the ordinary words at a mark. Its first reading is what stands on the screen.
+fn word(stands: &str, (in_heard, in_shown): (Place, Place), readings: &[(String, u32)], sound: Option<(i64, i64)>) -> Fact {
+    let reading = |text: &str, ears: u32| match text.is_empty() {
+        true => Reading { kind: None, value: Some(Value::Null), unit: None, text: NO_WORDS.to_owned(), ears },
+        false => Reading { kind: None, value: Some(json!(text)), unit: None, text: text.to_owned(), ears },
+    };
+    let is_same = |a: &str, b: &str| bare(a).to_lowercase() == bare(b).to_lowercase();
+    let own = readings.iter().filter(|(text, _)| is_same(text, stands)).map(|(_, ears)| *ears).sum::<u32>().max(1);
+    let mut all = vec![reading(stands, own)];
+    for (text, ears) in readings.iter().filter(|(text, _)| !is_same(text, stands)) {
+        match all.iter_mut().skip(1).find(|known| if text.is_empty() { known.text == NO_WORDS } else { is_same(&known.text, text) }) {
+            Some(known) => known.ears += ears,
+            None => all.push(reading(text, *ears)),
+        }
+    }
+    if all.len() < 2 {
+        // The ears wrote the same letters and still do not agree, or the other words may not be shown.
+        all.push(reading("", 1));
+    }
+    let sound = sound.and_then(|(first, last)| Some([u64::try_from(first).ok()?, u64::try_from(last).ok()?])).filter(|[first, last]| first < last);
+    Fact {
+        id: String::new(),
+        kind: "word".to_owned(),
+        value: Some(json!(stands)),
+        unit: None,
+        per: None,
+        range: None,
+        soft: false,
+        two_meanings: Vec::new(),
+        also: Vec::new(),
+        name_id: None,
+        state: State::Unsure,
+        ears: Some(own),
+        tries: None,
+        in_heard: Some(in_heard),
+        in_shown,
+        in_translation: None,
+        missing: Vec::new(),
+        sound,
+        readings: all,
+        question: None,
+    }
+}
+
+/// News about one fact, in the text that its places belong to. The call writes the line beside it.
+fn said(made_from: &str, fact: Fact) -> Option<Answer> {
+    let news = FactNews { line_id: String::new(), made_from: made_from.to_owned(), fact, words: None, round: 1, by: By::Ears };
+    Some(Answer { of: "fact", data: serde_json::to_value(news).ok()?, wrote: None })
+}
+
+/// The vote of one line: it takes the answers of the engines as they come and gives the news of each new mark.
+#[derive(Debug)]
+pub struct Voter {
+    answers: mpsc::UnboundedSender<Answered>,
+}
+
+impl Voter {
+    /// For a finished line of ear 1. `None`: its language has no table, or it is too long for a vote. Then nothing runs.
+    pub fn new(rule: Rule, lang: Option<&str>, heard: &str, words: &[HeardWord]) -> Option<(Self, mpsc::UnboundedReceiver<Answer>)> {
+        let lang = Lang::of(lang?)?;
+        let mut line = Line::new(rule, lang, heard, words)?;
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let (answers, mut answered) = mpsc::unbounded_channel::<Answered>();
+        let (tell, told) = mpsc::unbounded_channel();
+        runtime.spawn(async move {
+            while let Some(answer) = answered.recv().await {
+                let after_ms = answer.after_ms;
+                if !line.takes(answer) {
+                    continue;
+                }
+                let Ok(_turn) = VOTING.acquire().await else { return };
+                let vote = tokio::task::spawn_blocking(move || {
+                    let found = line.votes(after_ms);
+                    (line, found)
+                });
+                // A vote that broke or hangs: the line keeps today's marks, and nothing more is said about it.
+                let Ok(Ok((back, (news, count)))) = tokio::time::timeout(LONGEST_VOTE, vote).await else {
+                    tracing::warn!(target: "assist_relay::telemetry", event = "word_marks_broke");
+                    return;
+                };
+                line = back;
+                if count.marks > 0 || count.no_place > 0 {
+                    tracing::info!(target: "assist_relay::telemetry", event = "word_marks", ears = count.ears, marks = count.marks, late = count.late, no_place = count.no_place, after_ms);
+                }
+                for news in news {
+                    if tell.send(news).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        Some((Voter { answers }, told))
+    }
+
+    pub fn heard(&self, answered: Answered) {
+        // The line is over: nobody waits for a vote any more.
+        let _ = self.answers.send(answered);
+    }
+}
+
+/// Says, for the first answer of a line, whether one more engine should hear it ([`super::row::Row::hear_and`]).
+pub type More = Box<dyn FnOnce(Heard) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send>;
+
+/// For a line of the other side: the third ear hears it too when the second one has answered first and the two differ. `of_line`: the
+/// words of an answer that belong to this line.
+pub fn asks_ear3(
+    rule: Rule,
+    lang: Option<&str>,
+    heard: &str,
+    words: &[HeardWord],
+    of_line: impl FnOnce(&Heard) -> (String, Vec<HeardWord>) + Send + 'static,
+) -> Option<More> {
+    let lang = Lang::of(lang?)?;
+    let ear1 = Arc::new(of_ear1(heard, words));
+    if ear1.is_empty() || ear1.len() > MOST_WORDS {
+        return None;
+    }
+    Some(Box::new(move |answer: Heard| {
+        Box::pin(async move {
+            if ear_of(answer.engine) != Some(Ear::Two) {
+                // The third ear has answered, or an engine that does not vote: nobody else is asked.
+                return false;
+            }
+            let Ok(_turn) = VOTING.acquire().await else { return false };
+            let needs = tokio::task::spawn_blocking(move || {
+                let (text, words) = of_line(&answer);
+                let ear2 = of_engine(&text, &words);
+                ear2.len() <= MOST_WORDS && (rule.needs_ear3)(lang, &lent(&ear1), &lent(&ear2))
+            });
+            matches!(tokio::time::timeout(LONGEST_VOTE, needs).await, Ok(Ok(true)))
+        }) as Pin<Box<dyn Future<Output = bool> + Send>>
+    }))
+}
+
+/// What a line has to remember of its marks ([`super::lines`]): the facts that went red by one, and where the new ones stand in ear 1's
+/// text. The app says each of them back as a fact that the ears doubt, and nobody listens to that again.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Marked {
+    facts: Vec<String>,
+    words: Vec<Place>,
+}
+
+impl Marked {
+    /// News of a mark that goes to the app.
+    pub(super) fn takes(&mut self, news: &Value) {
+        let Ok(FactNews { fact, .. }) = FactNews::deserialize(news) else { return };
+        if fact.id.is_empty() {
+            if self.words.len() < MOST_MARKS {
+                self.words.extend(fact.in_heard);
+            }
+        } else if !self.facts.contains(&fact.id) && self.facts.len() < MOST_MARKS {
+            self.facts.push(fact.id);
+        }
+    }
+
+    /// Whether this fact wears a mark of the vote.
+    pub(super) fn has(&self, fact: &Fact) -> bool {
+        self.facts.contains(&fact.id) || (fact.kind == "word" && fact.in_heard.is_some_and(|at| self.words.iter().any(|known| overlap(*known, at))))
+    }
+
+    pub(super) fn bytes(&self) -> usize {
+        self.facts.iter().map(String::len).sum::<usize>() + self.words.len() * size_of::<Place>()
+    }
+}

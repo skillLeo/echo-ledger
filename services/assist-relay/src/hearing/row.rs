@@ -17,9 +17,11 @@ use std::time::Duration;
 use futures_util::stream::{FuturesUnordered, Stream, StreamExt, unfold};
 use madad_engines::language::Language;
 use madad_engines::{Ask, Clip, ClipEngine, EngineError, Heard};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::compare::is_of;
+use super::marks::{EAR3, More};
 use super::money::Money;
 use super::numbers::Job;
 
@@ -34,6 +36,8 @@ const REST: Duration = Duration::from_secs(60);
 const ROOM_A_MINUTE: u32 = 100;
 /// The row of every language that has none of its own.
 const OTHER: &str = "other";
+/// Nobody waits longer than this to hear whether one more engine is wanted: a line is over after six seconds.
+const MORE_WAIT: Duration = Duration::from_secs(6);
 
 /// One engine in the row.
 #[derive(Debug, Clone)]
@@ -164,6 +168,22 @@ impl Row {
     where
         F: Fn(&Heard) -> bool + Send + 'static,
     {
+        self.hear_and(question, counts, no_more, None)
+    }
+
+    /// The same, and `more` may bring the third ear ([`super::marks`]): it is asked about the first answer that counts, when nobody else
+    /// has the clip then, and its yes asks that engine at once, when it is in this row. Never more than two at the same time, and never
+    /// after `no_more`. When `more` is given away without a word, nobody else is asked.
+    pub fn hear_and<F>(
+        &self,
+        question: Question,
+        counts: F,
+        no_more: Arc<AtomicBool>,
+        more: Option<oneshot::Receiver<More>>,
+    ) -> impl Stream<Item = Heard> + Send + use<F>
+    where
+        F: Fn(&Heard) -> bool + Send + 'static,
+    {
         let round = Round {
             waiting: self.who(&question).into_iter().cloned().collect(),
             question: Arc::new(question),
@@ -173,6 +193,8 @@ impl Row {
             next_at: None,
             answered: false,
             no_more,
+            more,
+            asking: None,
         };
         unfold(round, |mut round| async move {
             round.next().await.map(|heard| (heard, round))
@@ -195,12 +217,28 @@ struct Round<F> {
     next_at: Option<Instant>,
     answered: bool,
     no_more: Arc<AtomicBool>,
+    /// Who says whether one more engine is wanted after the first answer.
+    more: Option<oneshot::Receiver<More>>,
+    /// That question, while it is open.
+    asking: Option<Pin<Box<dyn Future<Output = bool> + Send>>>,
+}
+
+/// The answer to the open question whether one more engine is wanted. Never, when nobody was asked.
+async fn wanted(asking: &mut Option<Pin<Box<dyn Future<Output = bool> + Send>>>) -> bool {
+    match asking {
+        Some(open) => {
+            let wants = open.await;
+            *asking = None;
+            wants
+        }
+        None => std::future::pending().await,
+    }
 }
 
 impl<F: Fn(&Heard) -> bool> Round<F> {
     async fn next(&mut self) -> Option<Heard> {
         loop {
-            if self.hearing.is_empty() && (self.answered || !self.ask_next()) {
+            if self.hearing.is_empty() && self.asking.is_none() && (self.answered || !self.ask_next()) {
                 return None;
             }
             let room = !self.answered && !self.no_more.load(Ordering::Relaxed) && self.hearing.len() < AT_ONCE && !self.waiting.is_empty();
@@ -209,14 +247,38 @@ impl<F: Fn(&Heard) -> bool> Round<F> {
                 Some((vendor, key, result)) = self.hearing.next() => {
                     self.rests.note(vendor, key, result.as_ref().map(|_| ()).map_err(|error| *error));
                     if let Some(heard) = result.ok().filter(|heard| (self.counts)(heard)) {
+                        if !self.answered && self.hearing.is_empty() && !self.waiting.is_empty() && let Some(more) = self.more.take() {
+                            let first = heard.clone();
+                            self.asking = Some(Box::pin(async move {
+                                match tokio::time::timeout(MORE_WAIT, more).await {
+                                    Ok(Ok(more)) => more(first).await,
+                                    _ => false,
+                                }
+                            }));
+                        }
                         self.answered = true;
                         return Some(heard);
+                    }
+                }
+                wants = wanted(&mut self.asking) => {
+                    if wants {
+                        self.ask_third();
                     }
                 }
                 () = until(self.next_at.filter(|_| room)) => {
                     self.ask_next();
                 }
             }
+        }
+    }
+
+    /// Asks the third ear, when it waits in this row and does not rest. Nobody else is asked in its place: only its words can vote.
+    fn ask_third(&mut self) {
+        let is_third = |(seat, _): &(Seat, u32)| seat.engine.info().family == EAR3;
+        if let Some(third) = self.waiting.iter().position(is_third).and_then(|at| self.waiting.remove(at)) {
+            self.waiting.clear();
+            self.waiting.push_back(third);
+            self.ask_next();
         }
     }
 
