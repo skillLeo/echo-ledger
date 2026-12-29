@@ -20,6 +20,13 @@ use super::writer::{MonoWav, encode_mono_flac_from_wav, encode_stereo_flac_from_
 /// measured against when packets reached the recorder, not when they were captured.
 pub const MIN_SLEEP_NS: u64 = 1_000_000_000;
 
+/// How long after the first packet behind a sleep the packets from before it may still come: what the system and our own
+/// threads had not handed over when the computer fell asleep (2 s of room on Windows, and some time to read it).
+const ON_THEIR_WAY_NS: u64 = 3_000_000_000;
+
+/// Windows stamps its packets with a clock that runs on while the computer sleeps, a Mac with one that stands still.
+const DEVICE_CLOCK_RUNS_IN_SLEEP: bool = cfg!(windows);
+
 /// The other person's voice comes out of the loudspeakers and into the microphone, later than the computer plays it, and
 /// the room keeps it for a moment: this long after they were heard (in frames, 0.5 s) the microphone may still hear them.
 pub const IN_THE_ROOM: u64 = TARGET_RATE as u64 / 2;
@@ -58,6 +65,15 @@ pub struct Piece {
 /// Takes the pieces of a side. It has a fixed length: the recorder never waits for it.
 pub type CheckSink = tokio::sync::mpsc::Sender<Piece>;
 
+/// A sleep that one side has shown and the other side has not come to yet.
+struct SleepToCome {
+    /// How much of it has still to go out of this side.
+    left_ns: u64,
+    /// Until when, on the devices' clock, the side that showed it had sound before it: a packet from before that moment
+    /// is from before the sleep for sure.
+    not_before_ns: u64,
+}
+
 pub struct Recorder {
     dir: PathBuf,
     mic: MonoWav,
@@ -86,6 +102,14 @@ pub struct Recorder {
     sleep_clock: Box<dyn SleepClock>,
     /// Time asleep (since boot) already accounted for.
     asleep_seen_ns: u64,
+    /// Whether the devices' clock runs on while the computer sleeps. Only then a packet from before a sleep can come behind
+    /// it and show nothing of it, and only then the recorder waits for the one that shows it.
+    clock_runs_in_sleep: bool,
+    /// Time awake when a packet first came behind a sleep that no gap has shown yet.
+    behind_sleep_ns: Option<u64>,
+    /// The sleeps taken out of the file that a side has not come to yet, the oldest first: the other side showed them, and
+    /// this side's sound from before them may still be on its way.
+    to_come: [Vec<SleepToCome>; 2],
     /// Time awake when each channel's last packet reached the recorder (or the timeline was anchored).
     last_awake_ns: [Option<u64>; 2],
 }
@@ -123,6 +147,9 @@ impl Recorder {
             mono,
             sleep_clock: Box::new(SystemClock),
             asleep_seen_ns: 0,
+            clock_runs_in_sleep: DEVICE_CLOCK_RUNS_IN_SLEEP,
+            behind_sleep_ns: None,
+            to_come: [Vec::new(), Vec::new()],
             last_awake_ns: [None, None],
         })
     }
@@ -130,6 +157,13 @@ impl Recorder {
     /// The clocks it tells a sleep by (tests move them by hand).
     pub fn with_sleep_clock(mut self, clock: Box<dyn SleepClock>) -> Self {
         self.sleep_clock = clock;
+        self
+    }
+
+    /// Which clock the devices stamp their packets with: one that runs on while the computer sleeps, or one that stands
+    /// still (tests say it, the app knows it by its system).
+    pub fn with_device_clock(mut self, runs_in_sleep: bool) -> Self {
+        self.clock_runs_in_sleep = runs_in_sleep;
         self
     }
 
@@ -208,23 +242,53 @@ impl Recorder {
         // jump by the time asleep, which is not written as silence. Only the part of the gap the computer was not
         // awake for goes: a side that was quiet (no packets, e.g. the other person silent on Windows' loopback) keeps
         // its silence, however long. A device clock that stops in sleep shows no such gap, and nothing goes.
+        let side = chunk.channel.index();
         let asleep = now.asleep_ns.saturating_sub(self.asleep_seen_ns);
-        if let (Some(t0), Some(ts), Some(last)) = (self.t0_ns, chunk.ts_ns, self.last_awake_ns[chunk.channel.index()])
-            && asleep >= MIN_SLEEP_NS
+        if let (Some(t0), Some(ts), Some(last)) = (self.t0_ns, chunk.ts_ns, self.last_awake_ns[side])
+            && (asleep >= MIN_SLEEP_NS || !self.to_come[side].is_empty())
         {
             let cursor = match chunk.channel {
                 Channel::Mic => self.mic_tl.cursor(),
                 Channel::System => self.sys_tl.cursor(),
             };
-            let gap = ts.saturating_sub(t0).saturating_sub(frames_to_nanos(cursor, TARGET_RATE));
-            let awake = now.awake_ns.saturating_sub(last).saturating_sub(frames_to_nanos(chunk.samples.len() as u64, TARGET_RATE));
-            let slept = gap.saturating_sub(awake).min(asleep);
-            if slept >= MIN_SLEEP_NS {
-                self.t0_ns = Some(t0 + slept); // both channels move on by it, so they stay aligned
+            // How far the packet stands behind this side's last sound, by the time this side has come to.
+            let own_t0 = t0.saturating_sub(self.to_come[side].iter().map(|sleep| sleep.left_ns).sum::<u64>());
+            let sound_end = own_t0 + frames_to_nanos(cursor, TARGET_RATE);
+            let mut gap = ts.saturating_sub(sound_end);
+            // A sleep that the other side showed first goes out of this side at this side's own gap, and never out of its
+            // sound: until that gap comes, its packets were on their way when the computer fell asleep, and they stand
+            // where the time from before the sleep puts them. A gap of half the sleep is taken for it, because the
+            // clocks of the system and of the devices need not agree to the millisecond; a silence of this side from
+            // before the sleep is not, as long as the other side still had sound after it.
+            while let Some(sleep) = self.to_come[side].first_mut()
+                && ts >= sleep.not_before_ns
+                && gap >= sleep.left_ns / 2
+            {
+                let goes = gap.min(sleep.left_ns);
+                gap -= goes;
+                sleep.left_ns -= goes;
+                if sleep.left_ns > 0 {
+                    break;
+                }
+                self.to_come[side].remove(0);
             }
-            self.asleep_seen_ns = now.asleep_ns;
+            if asleep >= MIN_SLEEP_NS {
+                let awake = now.awake_ns.saturating_sub(last).saturating_sub(frames_to_nanos(chunk.samples.len() as u64, TARGET_RATE));
+                let slept = gap.saturating_sub(awake).min(asleep);
+                if slept >= MIN_SLEEP_NS {
+                    self.t0_ns = Some(t0 + slept); // the time of both sides moves on by it, so they stay aligned
+                    self.to_come[1 - side].push(SleepToCome { left_ns: slept, not_before_ns: sound_end });
+                }
+                // Where the devices' clock runs on in a sleep, a packet without the gap may be from before the sleep: the
+                // one that shows it comes right after. A clock that stands still shows none, so nothing waits for one.
+                let since = now.awake_ns.saturating_sub(*self.behind_sleep_ns.get_or_insert(now.awake_ns));
+                if slept >= MIN_SLEEP_NS || !self.clock_runs_in_sleep || since >= ON_THEIR_WAY_NS {
+                    self.asleep_seen_ns = now.asleep_ns;
+                    self.behind_sleep_ns = None;
+                }
+            }
         }
-        self.last_awake_ns[chunk.channel.index()] = Some(now.awake_ns);
+        self.last_awake_ns[side] = Some(now.awake_ns);
         let (timeline, wav) = match chunk.channel {
             Channel::Mic => (&mut self.mic_tl, &mut self.mic),
             Channel::System => (&mut self.sys_tl, &mut self.sys),
@@ -236,11 +300,13 @@ impl Recorder {
             && let Some(ts) = chunk.ts_ns
         {
             self.t0_ns = Some(ts.saturating_sub(frames_to_nanos(timeline.cursor(), TARGET_RATE)));
-            // A side with no packet yet counts its gap from here.
+            // A side with no packet yet counts its gap from here, and no sleep from before it is waited for.
             self.asleep_seen_ns = now.asleep_ns;
+            self.behind_sleep_ns = None;
             self.last_awake_ns = [Some(now.awake_ns); 2];
         }
-        let placement = timeline.place(self.t0_ns.unwrap_or(0), chunk.ts_ns, chunk.samples.len());
+        let own_t0 = self.t0_ns.unwrap_or(0).saturating_sub(self.to_come[side].iter().map(|sleep| sleep.left_ns).sum::<u64>());
+        let placement = timeline.place(own_t0, chunk.ts_ns, chunk.samples.len());
         if placement.pad > 0 {
             wav.write_silence(placement.pad)?;
         }
@@ -322,6 +388,7 @@ impl Recorder {
         self.heard_from = self.heard_from.map(|from| from.min(total));
         self.moments = Moments::default();
         self.t0_ns = None;
+        self.to_come = [Vec::new(), Vec::new()];
         self.levels = [0.0, 0.0];
         Ok(())
     }
