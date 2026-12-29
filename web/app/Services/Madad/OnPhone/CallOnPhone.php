@@ -353,6 +353,14 @@ final class CallOnPhone
             'held' => $isReady ? '' : $this->say($line['waits'] ? 'waits_price' : 'has_question'),
             // Only one side was recorded: a tick for each line, and it stays off the page without one.
             'tick' => $isLook ? $this->press($this->say('yes'), 'yes', $line['id'], ['ask' => CheckPage::LOOK, 'is' => $this->check->seen($line)]) : null,
+            // What was said about it, for our user alone: it is on no page and in no message.
+            'only_you' => $isOpen ? $line['only_you'] : [],
+            // Something free stands there with its name alone. Only this tap says that it is in the price, and the other one takes that back.
+            'gift' => match (true) {
+                $isOpen && CheckPage::canBeInPrice($line) => $this->press($this->say('in_price'), 'in_price', $line['id'], ['is' => $this->check->seen($line)]),
+                $isOpen && $line['gift'] === 'in_price' => $this->press($this->say('as_said'), 'as_said', $line['id'], ['is' => $this->check->seen($line)]),
+                default => null,
+            },
             'edit' => ! $isOpen ? null : [
                 'label' => (object) $this->both($line['label']), 'text' => (object) $this->both($line['text']),
                 'money' => isset($value['money'], $value['unit']) ? PageFields::amount($value['money'], $value['unit']) : '',
@@ -405,7 +413,7 @@ final class CallOnPhone
         $isDay ? $presses[] = $this->press($this->say('no_day_button'), 'no_day', $id, ['ask' => $ask, 'is' => $seen]) : null;
         $presses[] = $this->press($this->say('leave_out'), 'out', $id, []);
 
-        return [...$count, 'id' => $id, 'title' => $isWhole ? $this->say('ask_whole') : $this->asks($ask), 'quote' => $line['quote'], 'parts' => $this->parts($question, $line, $sheet), 'presses' => $presses,
+        return [...$count, 'id' => $id, 'title' => $isWhole ? $this->say('ask_whole') : CheckPage::asks($ask, $this->language, $line), 'quote' => $line['quote'], 'parts' => $this->parts($question, $line, $sheet), 'presses' => $presses,
             'day' => $isDay ? $this->press($this->say('take_day'), 'day', $id, ['ask' => $ask, 'is' => $seen]) : null, 'edit' => true, 'person' => false];
     }
 
@@ -422,7 +430,7 @@ final class CallOnPhone
         $wording = implode(': ', array_filter([$in($line['label']), $in($line['text']), $sheet->answer($line['value'], $this->language)]));
         $parts = [];
         foreach ($question['parts'] as $part => $is) {
-            $parts[] = ['asks' => $this->asks($part), 'says' => match (true) {
+            $parts[] = ['asks' => CheckPage::asks($part, $this->language, $line), 'says' => match (true) {
                 is_array($is) => $sheet->answer($is, $this->language),
                 is_string($is) => $is === 'me' ? $this->say('me') : $this->check->them(),
                 $part === Problem::WhichMoney->value => $sheet->answer($line['value'], $this->language),
@@ -438,11 +446,6 @@ final class CallOnPhone
         }
 
         return $parts;
-    }
-
-    private function asks(string $ask): string
-    {
-        return Problem::tryFrom($ask)?->words()[$this->language] ?? $this->say(in_array($ask, [CheckPage::LOOK, CheckPage::CHANGED, CheckPage::BROKEN], true) ? 'ask_'.$ask : 'ask_look');
     }
 
     /**

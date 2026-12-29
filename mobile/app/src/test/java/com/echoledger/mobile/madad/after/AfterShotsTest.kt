@@ -153,6 +153,14 @@ class AfterShotsTest : ScreenTest() {
     @Config(qualifiers = "w360dp-h1700dp-xhdpi")
     fun checkOneSide() = checked("check-one-side", "one-side")
 
+    @Test
+    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
+    fun gift() = checked("check-gift", "gift")
+
+    @Test
+    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
+    fun giftInPrice() = checked("check-gift-in-price", "gift-in-price")
+
     private fun sending(name: String, sample: String) = take(name, until = { AfterSample.send(sample, it).title }) { language ->
         val server = FakeAfter(send = AfterSample.send(sample, language))
         val scope = rememberCoroutineScope()
