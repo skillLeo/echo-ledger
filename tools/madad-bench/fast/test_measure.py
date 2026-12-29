@@ -197,6 +197,54 @@ class TheTable(Case):
         self.assertEqual(numbers, {})
         self.assertIn("| can | can't | 1 | right 0, **partner 1**, other 0, gone 0 |", (self.at / "out/table.md").read_text(encoding="utf-8"))
 
+    def played(self, rows, *screens):
+        """These lines as Madad shows them; its ears had heard something."""
+        for r in rows:
+            for ear, text in zip(("soniox", *measure.SECOND), ("we ship five boxes", "we ship four boxes", "we ship nine boxes"), strict=True):
+                measure.Kept(ear).put(self.answer(r, text))
+        for r, screen in zip(rows, screens, strict=True):
+            measure.Played(sys.executable).put(r, {"red": [], "grey": [], "missing": [], "state": "clear", **screen})
+        quiet(measure.table, rows, self.at / "out", way=sys.executable)
+        return json.loads((self.at / "out/table.json").read_text(encoding="utf-8"))["en fast learn"]["Madad"]
+
+    def test_grey_is_no_mark_and_a_line_that_is_not_checked_stands_apart(self):
+        nine = {"facts": [["number", 9, None, 8, 12, "nine"]]}
+        n = self.played(self.rows(self.piece("p-1", **nine), self.piece("p-2", **nine)), {"text": "we ship five boxes", "grey": [[8, 12]]}, {"text": "we ship five boxes", "grey": [[0, 18]], "state": "not_checked"})
+        self.assertEqual([n[x] for x in ("goal said", "goal without", "goal grey", "goal red", "not checked", "words")], [1, 1, 1, 0, 1, 8], "the words of a line that is not checked stand on the screen and count")
+
+    def test_three_companies_are_asked_also_when_only_one_is_shown_and_for_numbers_in_any_writing(self):
+        rows = self.rows(self.piece("p-1", "it is fifty percent", kind="fast-facts", facts=[["percent", 50, None, 6, 19, "fifty percent"]]), self.piece("p-2"))
+        for ear, text in (("soniox", "it is 15%"), ("gpt-transcribe", "it is fifteen percent"), ("assemblyai-sync", "it is 15 percent"), ("whisper-here", "it is 60%")):
+            measure.Kept(ear).put(self.answer(rows[0], text))
+            measure.Kept(ear).put(self.answer(rows[1], "we ship nine foxes" if ear == "gpt-transcribe" else "we ship nine boxes"))
+        self.assertIsNone(quiet(measure.table, rows, self.at / "out", "soniox"))
+        self.assertNotIn("gpt-transcribe", (self.at / "out/places-learn.jsonl").read_text(encoding="utf-8"), "an ear that is not shown is in no list")
+        self.assertEqual(json.loads((self.at / "out/table.json").read_text())["en fast-facts learn"]["soniox"]["goal without"], 0)
+
+    def test_no_mistake_in_n_is_at_most_three_in_n(self):
+        rows = self.rows(self.piece("p-1"), self.piece("p-2"))
+        self.assertEqual(measure.spread(rows, [{"answered": True, "checked": True, "words": 100, "said": {}, "mistakes": [], "marks": {}, "needless": {}}] * 2, "word mistakes", "words"), (0.0, 1.5))
+
+    def test_better_is_said_only_when_the_speakers_say_so(self):
+        rows = self.rows(*(self.piece(f"p-{n}") for n in range(12)))
+        for folder, wrong in (("before", 12), ("after", 0), ("nearly", 11)):
+            for n, r in enumerate(rows):
+                measure.Kept("soniox").put(self.answer(r, "we ship nine foxes" if n < wrong else "we ship nine boxes"))
+            quiet(measure.table, rows, self.at / folder)
+        better, nearly = (next(x for x in measure.compare(self.at / "before", self.at / y, "soniox") if "wrong words" in x) for y in ("after", "nearly"))
+        self.assertIn("**better**", better)
+        self.assertIn("no clear difference", nearly)
+
+    def test_a_line_that_leaves_the_count_is_seen(self):
+        rows = self.rows(*(self.piece(f"p-{n}", facts=[["number", 9, None, 8, 12, "nine"]]) for n in range(12)))
+        self.played(rows, *[{"text": "we ship five boxes"}] * 12)
+        (self.at / "out").rename(self.at / "before")
+        (measure.WORK / "played.jsonl").unlink()
+        self.played(rows, *[{"text": "we ship five boxes", "state": "not_checked"}] * 12)
+        lines = measure.compare(self.at / "before", self.at / "out", "Madad")
+        self.assertIn("**worse**", next(x for x in lines if "not checked" in x))
+        self.assertFalse([x for x in lines if "without a mark" in x], "nothing left to compare")
+
     def test_what_was_said_and_the_marks_come_through_whole(self):
         rows = self.rows(self.piece("p-1", facts=[["number", 9, None, 8, 12, "nine"]]))
         for ear, text in zip(("soniox", *measure.SECOND), ("we ship five boxes", "we ship five boxes", "we ship nine boxes"), strict=True):          # three would be a wrong true text

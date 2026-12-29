@@ -10,6 +10,8 @@
     python3 measure.py play <set.jsonl> ...            each piece as a line of a call through the product's relay and record ($MADAD_WAY)
     python3 measure.py table <set.jsonl> ... [--out <folder>] [--ears soniox,Madad]      asks nobody: everything again from what is kept, in about a minute
 
+    python3 measure.py compare <folder before> <folder after> [--ears soniox]      better, worse or no clear difference, with the range
+
 What is kept is never asked again, also after a stop in the middle. An answer belongs to one sound: when the piece has changed since, its answer is
 refused. A listen again wants a clip with more around the line. The first `play` writes down which ones ($FAST/wanted.jsonl), `ask --wanted` asks only
 those, and the second `play` has them. Until then the table says how many are missing.
@@ -55,8 +57,8 @@ def rows_of(files: list[str]) -> list[dict]:
         raise SystemExit(f"{len(twice)} pieces stand in the set two times")
     for r in rows:
         r["said"] = r["transcript"]                        # all places of a piece are in this text
-        r["words_count"] = not r.get("caption_only") and "caption only" not in r.get("marks", ()) and r["kind"] not in (FACTS_ONLY, PAIRS_ONLY)
-        for group in {FACTS_ONLY: ("who", "meaning"), PAIRS_ONLY: ("who", "meaning", "names", "facts")}.get(r["kind"], ()):
+        r["words_count"] = "caption only" not in r.get("marks", ()) and r["kind"] not in (FACTS_ONLY, PAIRS_ONLY)
+        for group in ("who", "meaning", "names", "facts") if r["kind"] == PAIRS_ONLY else () if r["words_count"] else ("who", "meaning"):
             r[group] = []
         r["talk_ms"] = [round(1000 * x) for x in r["talk"]] if r.get("talk") else [EDGE_MS, r["ms"] - EDGE_MS]
         r["who_speaks"] = f"{r.get('recording', '')} {r.get('speaker', '')}" if r["lang"] == "en" else r.get("recording") if r["lang"] == "ar" else r.get("speaker") or r["id"]
@@ -381,19 +383,17 @@ def judged(job: tuple) -> tuple:
     from judge import judge
     r, ear, screen, wrong_truth = job
     j = judge(r, screen["text"], screen["red"], screen["grey"], wrong_truth)
-    return r["id"], ear, {**vars(j), "mistakes": [dict(vars(m)) for m in j.mistakes]}          # not asdict: it breaks a Counter
+    return r["id"], ear, {**vars(j), "checked": screen.get("state") != "not_checked", "mistakes": [dict(vars(m)) for m in j.mistakes]}          # not asdict: it breaks a Counter
 
 
 def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str, dict[str, dict]]) -> tuple[dict, dict]:
     """Two times: first each ear alone, to find where three companies wrote the same other thing and the true text is probably wrong."""
-    from counting import letters
     by = {r["id"]: r for r in rows}
     first = {(i, ear): j for i, ear, j in pool.map(judged, [(by[i], ear, s, ()) for ear in heard if ear in FAMILY for i, s in heard[ear].items()], chunksize=16)}
     same = defaultdict(set)
     for (i, ear), j in first.items():
-        for m in j["mistakes"]:
-            if m["group"] == "other" and m["at"]:
-                same[i, tuple(m["at"]), letters(m["shown"])].add(FAMILY[ear])
+        for at, wrote in j["votes"]:
+            same[i, tuple(at), wrote].add(FAMILY[ear])
     wrong = defaultdict(list)
     for (i, at, _), who in same.items():
         if len(who) >= 3:
@@ -404,15 +404,19 @@ def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str
 
 GROUPS = {"number": "numbers", "date": "dates", "name": "names", "not": "“not”", "who": "who does what", "meaning": "words that carry the meaning"}
 GOAL = ("number", "date", "name", "not")
+MADAD = "Madad"
 
 
 def add_up(js: list[dict]) -> Counter:
     n = Counter(pieces=len(js))
     for j in js:
-        if not j["answered"]:
+        if not j["answered"]:                                      # both are no answer and stand apart (RULE.md 4)
             n["no answer"] += 1
             continue
         n["words"] += j["words"]
+        if not j["checked"]:                                       # its facts stand apart; its words are on the screen and count
+            n["not checked"] += 1
+            j = {**j, "said": {}, "marks": {}, "needless": {}, "mistakes": [m for m in j["mistakes"] if m["group"] in ("other", "gone", "more")]}
         for g, k in j["said"].items():
             n[f"{g} said"] += k
         for m in j["mistakes"]:
@@ -420,9 +424,13 @@ def add_up(js: list[dict]) -> Counter:
         for k in ("red", "grey"):
             n[f"marks {k}"] += j["marks"].get(k, 0)
             n[f"needless {k}"] += j["needless"].get(k, 0)
+    for g in GROUPS:
+        n[f"{g} without"] = n[f"{g} none"] + n[f"{g} grey"]        # no red line stands there: grey says "not checked" and warns of nothing wrong
+    n["no judgement"] = n["no answer"] + n["not checked"]
     n["goal said"] = sum(n[f"{g} said"] for g in GOAL)
-    for mark in ("none", "red", "grey"):
+    for mark in ("none", "red", "grey", "without"):
         n[f"goal {mark}"] = sum(n[f"{g} {mark}"] for g in GOAL)
+    for mark in ("none", "red", "grey"):
         n[f"word mistakes {mark}"] = sum(n[f"{w} {mark}"] for w in ("other", "gone", "more"))
     n["word mistakes"] = sum(n[f"word mistakes {m}"] for m in ("none", "red", "grey"))
     return n
@@ -437,9 +445,15 @@ def spread(rows: list[dict], js: list[dict], top: str, under: str, draws: int = 
     a = np.array([[n[top], n[under]] for n in (add_up(g) for g in groups.values())], float)
     if a[:, 1].sum() == 0 or len(a) < 2:
         return None
+    if a[:, 0].sum() == 0:
+        return 0.0, round(min(100.0, 300 / a[:, 1].sum()), 1)              # nothing found in N: the honest border is 3 in N
     pick = np.random.default_rng(99).multinomial(len(a), [1 / len(a)] * len(a), size=draws) @ a
     x = 100 * pick[:, 0] / np.maximum(pick[:, 1], 1)
     return round(float(np.percentile(x, 2.5)), 1), round(float(np.percentile(x, 97.5)), 1)
+
+
+ARABIC_NOTE = ("The Arabic number of wrong words may be a little too kind: only videos whose captions two free ears could follow count word for word. "
+               "The others count only for numbers, dates, names and “not”.")
 
 
 def in_100(a: float, b: float) -> str:
@@ -450,7 +464,7 @@ def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]]) -> list[s
     """ears: who -> the judgements of these rows, in their order."""
     minutes = sum(r["ms"] for r in rows) / 60000
     out = [f"### {name}: {len(rows)} pieces, {minutes:.1f} minutes, {len({r['who_speaks'] for r in rows})} speakers", "",
-           "| who hears | wrong words in 100 (range) | another word | missing | added | with a red mark | no answer |", "|---|---|---|---|---|---|---|"]
+           "| who hears | wrong words in 100 (range) | another word | missing | added | with a red mark | no answer | not checked |", "|---|---|---|---|---|---|---|---|"]
     sums = {who: add_up(js) for who, js in ears.items()}
     words_too = any(r["words_count"] for r in rows)
     if not words_too:
@@ -458,13 +472,13 @@ def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]]) -> list[s
     for who, n in sums.items() if words_too else ():
         r = spread(rows, ears[who], "word mistakes", "words")
         kinds = [in_100(sum(n[f"{k} {m}"] for m in ("none", "red", "grey")), n["words"]) for k in ("other", "gone", "more")]
-        out.append(f"| {who} | {in_100(n['word mistakes'], n['words'])}{f' ({r[0]} to {r[1]})' if r else ''} | " + " | ".join(kinds) + f" | {n['word mistakes red']} of {n['word mistakes']} | {n['no answer']} |")
-    out += ["", "Wrong or lost **without a mark** of all that were said. In brackets: with a red mark or a question / only “not checked”.", "",
+        out.append(f"| {who} | {in_100(n['word mistakes'], n['words'])}{f' ({r[0]} to {r[1]})' if r else ''} | " + " | ".join(kinds) + f" | {n['word mistakes red']} of {n['word mistakes']} | {n['no answer']} | {n['not checked'] if who == MADAD else '–'} |")
+    out += ["", "Wrong or lost **without a mark** of all that were said. An engine alone has no marks. Madad, in brackets: besides these so many with a red mark or a question / so many of these stand grey, “not checked”.", "",
             "| who hears | **numbers, dates, names, “not” together** (range) | " + " | ".join(GROUPS.values()) + " |", "|---" * (len(GROUPS) + 2) + "|"]
     for who, n in sums.items():
-        r = spread(rows, ears[who], "goal none", "goal said")
-        cell = lambda g, n=n: f"{n[f'{g} none']} of {n[f'{g} said']}" + (f" ({n[f'{g} red']} / {n[f'{g} grey']})" if n["marks red"] + n["marks grey"] else "")          # noqa: E731
-        out.append(f"| {who} | **{in_100(n['goal none'], n['goal said'])}** in 100{f' ({r[0]} to {r[1]})' if r else ''}: {cell('goal')} | " + " | ".join(cell(g) for g in GROUPS) + " |")
+        r = spread(rows, ears[who], "goal without", "goal said")
+        cell = lambda g, n=n: f"{n[f'{g} without']} of {n[f'{g} said']}" + (f" ({n[f'{g} red']} / {n[f'{g} grey']})" if who == MADAD else "")          # noqa: E731
+        out.append(f"| {who} | **{in_100(n['goal without'], n['goal said'])}** in 100{f' ({r[0]} to {r[1]})' if r else ''}: {cell('goal')} | " + " | ".join(cell(g) for g in GROUPS) + " |")
     return [*out, ""]
 
 
@@ -492,9 +506,10 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "") -> None:
     if way:
         played = Played(way)
         heard["Madad"] = {r["id"]: x for r in rows if (x := played.get(r))}
-    heard = {who: h for who, h in heard.items() if h and (not only or who in only.split(","))}
+    heard = {who: h for who, h in heard.items() if h}              # all of them say where the true text is wrong, also when only some are shown
     with ProcessPoolExecutor(6) as pool:
         J, wrong = every_judgement(pool, rows, heard)
+    heard = {who: h for who, h in heard.items() if not only or who in only.split(",")}
     both = [r for r in rows if all(r["id"] in h for h in heard.values())]
     lines = [f"Pieces: {len(rows)}, heard by every ear of this table: {len(both)}. Only these are counted. " + ", ".join(f"{who} {len(h)}" for who, h in heard.items()) + ".",
              f"Places where three companies wrote the same other word, so that the true text is probably wrong (taken out for all): {sum(map(len, wrong.values()))}.",
@@ -502,7 +517,7 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "") -> None:
     numbers = {}
     talks = sorted({r["lang"] for r in both}) + (["mixed"] if any("mixed" in r.get("marks", ()) for r in both) else [])
     for lang in talks:
-        lines += [f"## {lang}", ""]
+        lines += [f"## {lang}", "", *([ARABIC_NOTE, ""] if lang == "ar" else [])]
         mine = [r for r in both if ("mixed" in r.get("marks", ()) if lang == "mixed" else r["lang"] == lang)]
         kinds = {k: (k,) for k in sorted({r["kind"] for r in mine} - {PAIRS_ONLY}, key=lambda k: (k != "fast", k != "normal", k))}
         if {"fast", FACTS_ONLY} <= set(kinds):
@@ -528,29 +543,62 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "") -> None:
     to.mkdir(parents=True, exist_ok=True)
     (to / "table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (to / "table.json").write_text(json.dumps(numbers, ensure_ascii=False, indent=1), encoding="utf-8")
-    learn = {r["id"]: r for r in rows if r.get("half", "learn") == "learn"}
+    counts = {"pieces": {r["id"]: [r["lang"], r["kind"], r["who_speaks"]] for r in both}, "ears": {who: {r["id"]: dict(add_up([J[r["id"], who]])) for r in both} for who in heard}}
+    (to / "counts.json").write_text(json.dumps(counts, ensure_ascii=False), encoding="utf-8")          # numbers of each piece and no words: for compare
+    learn = {r["id"]: r for r in rows if r["half"] == "learn"}
     with open(to / "places-learn.jsonl", "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
         for (i, who), j in sorted(J.items()):
-            if i in learn:
+            if i in learn and who in heard:
                 file.writelines(json.dumps({"id": i, "who": who, **m, "said_line": learn[i]["said"], "shown_line": heard[who][i]["text"]}, ensure_ascii=False) + "\n" for m in j["mistakes"])
     print(f"{to / 'table.md'}: {len(both)} pieces, {time.monotonic() - began:.0f} s")
 
 
+def compare(before: Path, after: Path, who: str, draws: int = 10_000) -> list[str]:
+    """Two tables of the same pieces. The lines that are not checked have their own row: facts leave the count with them, and that alone is no progress. Better and worse are said only when 95 of 100 draws of whole speakers say so (RULE.md 7)."""
+    import numpy as np
+    a, b = (json.loads((x / "counts.json").read_text(encoding="utf-8")) for x in (before, after))
+    ids = [i for i in a["pieces"] if i in b["pieces"] and i in a["ears"].get(who, {}) and i in b["ears"].get(who, {})]
+    out = [f"{who}: {len(ids)} pieces that both tables have.", "", "| talk | what | before | after | difference (range) | |", "|---|---|---|---|---|---|"]
+    groups = defaultdict(list)
+    for i in ids:
+        groups[a["pieces"][i][0], a["pieces"][i][1]].append(i)
+        if a["pieces"][i][1] in ("fast", FACTS_ONLY):
+            groups[a["pieces"][i][0], "fast and fast-facts"].append(i)
+    for (lang, kind), some in sorted(groups.items()):
+        for what, top, under in (("wrong words in 100", "word mistakes", "words"), ("facts wrong without a mark in 100", "goal without", "goal said"), ("lines not checked or without an answer in 100", "no judgement", "pieces")):
+            who_says = sorted({a["pieces"][i][2] for i in some})
+            row = {w: k for k, w in enumerate(who_says)}
+            n = np.zeros((len(who_says), 4))
+            for i in some:
+                n[row[a["pieces"][i][2]]] += [t["ears"][who][i].get(x, 0) for t in (a, b) for x in (top, under)]
+            t = n.sum(0)
+            if not t[1] or not t[3] or what[0] == "w" and "facts" in kind:
+                continue
+            d = np.random.default_rng(99).multinomial(len(n), [1 / len(n)] * len(n), size=draws) @ n
+            x = 100 * (d[:, 2] / np.maximum(d[:, 3], 1) - d[:, 0] / np.maximum(d[:, 1], 1))
+            low, high = np.percentile(x, 2.5), np.percentile(x, 97.5)
+            out.append(f"| {lang}, {kind} | {what} | {in_100(t[0], t[1])} | {in_100(t[2], t[3])} | {100 * (t[2] / t[3] - t[0] / t[1]):+.1f} ({low:+.1f} to {high:+.1f}) | {'**better**' if high < 0 else '**worse**' if low > 0 else 'no clear difference'} |")
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("do", choices=["calls", "keep", "ask", "here", "play", "table"])
-    ap.add_argument("sets", nargs="+", help="for ask: the ear first")
+    ap.add_argument("do", choices=["calls", "keep", "ask", "here", "play", "table", "compare"])
+    ap.add_argument("sets", nargs="+", help="for ask: the ear first; for compare: two folders of --out, before and after")
     ap.add_argument("--clip", default=str(HERE.parents[2] / "services/madad-engines/target/release/madad-clip"))
     ap.add_argument("--usd", type=float, default=0.0)
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--wanted", action="store_true", help="only the longer clips that the last play wanted")
     ap.add_argument("--out", type=Path, default=WORK)
-    ap.add_argument("--ears", default="", help="for table: only these, as soniox,Madad")
+    ap.add_argument("--ears", default="", help="for table: only these, as soniox,Madad; for compare: whom (Madad)")
     a = ap.parse_args(argv)
     if a.do == "ask":
         if a.sets[0] not in SECOND:
             ap.error(f"the ear is one of {', '.join(SECOND)}")
         return ask(a.sets[0], rows_of(a.sets[1:]), a.clip, a.usd, a.plan, a.wanted)
+    if a.do == "compare":
+        print("\n".join(compare(Path(a.sets[0]), Path(a.sets[1]), a.ears or MADAD)))
+        return 0
     rows = rows_of(a.sets)
     if a.do == "calls":
         calls = make_calls(rows)
