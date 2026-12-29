@@ -227,6 +227,7 @@ def ask(ear: str, rows: list[dict], program: str, usd: float, plan: bool, only_w
     if not hello.get("ready"):
         raise SystemExit(f"not ready: {hello.get('error')}")
     by, waiting, spent, bad, done = {r["id"]: r for r in todo}, iter(todo), 0.0, 0, 0
+    late = []                                       # too late is an answer without words, but three in a row are a broken line and nobody's answer
 
     def put() -> bool:
         if r := next(waiting, None):
@@ -240,13 +241,20 @@ def ask(ear: str, rows: list[dict], program: str, usd: float, plan: bool, only_w
         running, spent, r = running - 1, spent + (a.get("cost_usd") or 0), by[a["id"]]
         bad = bad + 1 if a.get("error") else 0
         if a.get("error") in (None, "timeout", "unsupported"):                # everything else is no answer of the engine: it is asked again another time
-            kept.put({"id": r["id"], "sha": r["sha"], "clip": "longer" if only_wanted else "own", "text": a.get("text", ""), "words": a.get("words", []), "ms": a.get("ms"), "usd": a.get("cost_usd"),
-                      "model": hello.get("settings", {}).get("model"), "asked": time.strftime("%FT%T%z"), **({"error": a["error"]} if a.get("error") else {})})
-            done += 1
+            late.append({"id": r["id"], "sha": r["sha"], "clip": "longer" if only_wanted else "own", "text": a.get("text", ""), "words": a.get("words", []), "ms": a.get("ms"), "usd": a.get("cost_usd"),
+                         "model": hello.get("settings", {}).get("model"), "asked": time.strftime("%FT%T%z"), **({"error": a["error"]} if a.get("error") else {})})
+        if not a.get("error"):
+            for x in late:
+                kept.put(x)
+            done, late = done + len(late), []
         if bad >= 3 or spent > usd:
             print("three errors in a row: stopped" if bad >= 3 else "the money of this run is used up")
             break
         running += put()
+    if bad < 3:
+        for x in late:
+            kept.put(x)
+        done += len(late)
     p.stdin.close()
     p.kill()
     p.wait()

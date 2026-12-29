@@ -109,6 +109,12 @@ class WhatIsKept(Case):
         self.ask(rows)
         self.assertEqual(self.asked(), ["late-1 en", "net-1 en", "net-1 en"])
 
+    def test_three_late_ones_in_a_row_are_a_broken_line_and_no_answers(self):
+        rows = self.rows(*(self.piece(f"late-{n}") for n in range(3)), self.piece("p-1"))
+        self.assertEqual(self.ask(rows), 1)
+        kept = measure.Kept("gpt-transcribe")
+        self.assertEqual([kept.get(r) for r in rows[:3]], [None] * 3)
+
     def test_more_than_the_price_asks_nobody(self):
         with self.assertRaises(SystemExit):
             self.ask(self.rows(self.piece("p-1")), usd=0.0)
