@@ -51,6 +51,8 @@
         <input type="hidden" name="fingerprint" value="{{ $fingerprint }}">
         <input type="hidden" name="code" value="{{ $code }}">
         <input type="hidden" name="sent" value="{{ $isSent ? '1' : '0' }}">
+        {{-- The Enter key presses the first button of a form: with a code in hand that is to sign, never to send a new one. --}}
+        @if ($isSent)<button class="hear" name="do" value="sign" tabindex="-1" aria-hidden="true"></button>@endif
         @if ($noteAt === 'top')<p class="note" role="alert" id="note">{{ $words($note) }}</p>@endif
         @if ($noteAt === 'letters')<p class="note" role="alert" id="note">{{ $words($note) }}</p>@endif
         @include('madad.sign.field', ['t' => $sign, 'bad' => $field])
@@ -62,7 +64,7 @@
         </div>
         <div class="part" id="by-code">
             @if ($isSent)
-                <p class="got" role="status">{{ $sign('code_sent', ['address' => $signs->address()]) }}</p>
+                @unless ($pressed === 'code' && $note !== null)<p class="got" role="status">{{ $sign('code_sent', ['address' => $signs->address()]) }}</p>@endunless
                 @if ($noteAt === 'digits')<p class="note" role="alert" id="note">{{ $words($note) }}</p>@endif
                 <label class="ask part" for="digits">{{ $sign('code') }}</label>
                 {{-- One field, also for a code that is pasted or filled in by the phone. A script only draws it as six boxes. --}}
