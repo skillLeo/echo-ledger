@@ -53,6 +53,7 @@ final class Press
             'person' => [...$work, 'them' => self::name($typed['name'] ?? null)],
             'out' => self::out($check, $work, $check->line($id)),
             'back' => self::on($work, $check->line($id), ['out' => false]),
+            'in_price', 'as_said' => self::priced($check, $work, $do === 'in_price', $check->line($id), $typed),
             'edit' => self::edited($check, $work, $check->line($id), $typed, $both),
             'add' => self::added($check, $work, $id, $typed, $both),
             'ask' => self::asked($check, $work, $id),
@@ -140,6 +141,24 @@ final class Press
         $asks = array_keys($parts);
 
         return self::on($work, $line, [...$change, 'done' => [...array_diff($line['asked'], $line['open']), ...$asks], 'together' => $asks]);
+    }
+
+    /**
+     * "It is in the price": what only a person can say of words like "the delivery is free". Another tap takes it away.
+     *
+     * @param  Work  $work
+     * @param  Checked  $line
+     * @param  array<string, mixed>  $typed
+     * @return Work
+     */
+    private static function priced(CheckPage $check, array $work, bool $isIn, array $line, array $typed): array
+    {
+        if (! ($isIn ? CheckPage::canBeInPrice($line) : $line['gift'] === 'in_price')) {
+            throw new CannotCheck('changed');
+        }
+        self::sawIt($check, $line, $typed['is'] ?? '');
+
+        return self::on($work, $line, ['text' => $isIn ? $check->inPrice() : false]);
     }
 
     /**
@@ -240,8 +259,8 @@ final class Press
     {
         $label = $line['label'] === [] ? [] : self::words($check, $typed['label'] ?? $line['label'], $line['label'], 'label', $both);
         $value = self::value($line['value'], $typed, $line['group'] === 'price_dates' && $line['text'] === []);
-        // Its name and an amount or a day say a price. Its place for words was empty, and it may stay so when one of them is typed.
-        $isEnough = $line['group'] === 'price_dates' && $value !== [] && ! self::hasWords($line['text']) && ! self::hasWords($typed['text'] ?? []);
+        // Its name and an amount or a day say a price, and the name alone something free. Its place for words was empty, and it may stay so.
+        $isEnough = (($line['group'] === 'price_dates' && $value !== []) || ($line['gift'] === 'said' && $label !== [])) && ! self::hasWords($line['text']) && ! self::hasWords($typed['text'] ?? []);
         $text = $line['text'] === [] || $isEnough ? $line['text'] : self::words($check, $typed['text'] ?? $line['text'], $line['text'], 'text', $both);
         $who = $line['who'] !== null || $line['group'] === 'tasks' ? self::who($typed['who'] ?? $line['who'], $line['group'] === 'tasks' && $line['who'] !== null) : null;
         // Which words are not the owner's own: how those speak to the person is still asked about.

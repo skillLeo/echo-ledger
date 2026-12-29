@@ -26,12 +26,26 @@
                 <span class="minute mine">{{ $say('added_you') }}</span>
             @endif
         </span>
+        @if ($line['only_you'] !== [] && $may)
+            {{-- What was said about it. The person who gets the page never sees this. --}}
+            <div class="yours" lang="{{ $language }}" dir="{{ $dir }}">
+                <span class="eyes">@include('madad.check.icon', ['icon' => 'lock'])<span>{{ $say('only') }}</span></span>
+                @foreach ($line['only_you'] as $said)
+                    <p dir="auto">{{ $said }}</p>
+                @endforeach
+            </div>
+        @endif
         @if ($isAsked)
             @include('madad.check.question')
         @elseif ($line['waits'])
             <p class="held" lang="{{ $language }}" dir="{{ $dir }}">{{ $say('waits_price') }}</p>
         @elseif (! $isReady && $may)
             <p class="held" lang="{{ $language }}" dir="{{ $dir }}">{{ $say('has_question') }}</p>
+        @elseif ($may && ($line['gift'] === 'in_price' || $check::canBeInPrice($line)))
+            {{-- Something free stands there with its name alone. Only this tap says that it is in the price. --}}
+            <div class="gift" lang="{{ $language }}" dir="{{ $dir }}">
+                @include('madad.check.press', ['do' => $line['gift'] === 'said' ? 'in_price' : 'as_said', 'id' => $line['id'], 'fields' => ['is' => $check->seen($line)], 'text' => $say($line['gift'] === 'said' ? 'in_price' : 'as_said'), 'class' => 'link'])
+            </div>
         @endif
     @endif
 </div>

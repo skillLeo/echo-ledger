@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,6 +139,12 @@ private fun OneLine(
                 EchoIconButton(EchoIcons.Rename, words.say("change"), onEdit, enabled = free, tint = c.textSecondary)
             }
         }
+        if (row.onlyYou.isNotEmpty()) {
+            Column(Modifier.padding(vertical = EchoTokens.Space.s4), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+                OnlyYou(words.say("only"))
+                for (said in row.onlyYou) Line(own(said), EchoV2.type.meta, color = c.textSecondary)
+            }
+        }
         when {
             // A tick that is taken away leaves the line out, and "Put it back" is one press away.
             sheet.each && row.edit != null && (row.tick != null || row.ready) -> {
@@ -151,6 +158,7 @@ private fun OneLine(
 
             row.held.isNotBlank() -> Marked(EchoIcons.Warning, row.held, c.warning)
         }
+        row.gift?.let { EchoButton(it.text, { desk.change(it) }, kind = EchoButtonKind.Quiet, enabled = free) }
     }
 }
 
