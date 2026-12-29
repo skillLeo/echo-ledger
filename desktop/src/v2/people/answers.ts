@@ -44,7 +44,6 @@ export interface TopicRow {
 export interface TwoWaysRow {
   id: string;
   topic?: TopicRow["topic"] | null;
-  asks?: string;
   readings: { quote: string; value?: CardValue; tax?: Entry["tax"]; due?: string }[];
   proof?: Given[];
 }
@@ -125,7 +124,7 @@ export function topicOf(row: TopicRow, words: Words, name: string): Topic | null
   };
 }
 
-/** The question with both readings. The values stand above the words only where both have one and the two are not the same. */
+/** Both readings. The values stand above the words only where both have one and the two are not the same. */
 export function twoWaysOf(row: TwoWaysRow, words: Words, name: string, rows: ReadonlyMap<string | undefined, string>): TwoWays | null {
   const { lang } = words;
   const { valueOf } = entriesIn(lang, name);
@@ -140,7 +139,7 @@ export function twoWaysOf(row: TwoWaysRow, words: Words, name: string, rows: Rea
   const spoken = row.proof?.[0];
   const reading = (n: 0 | 1) => ({ value: differ ? values[n]! : null, quote: { text: quoted(row.readings[n].quote), lang: spoken && "quote_lang" in spoken ? spoken.quote_lang : "" } });
   return {
-    id: row.id, name: topic.names[lang], at: (row.topic && rows.get(row.topic.id)) ?? null, asks: row.asks === "prices" || row.asks === "dates" ? row.asks : "answers",
+    id: row.id, name: topic.names[lang], at: (row.topic && rows.get(row.topic.id)) ?? null,
     first: reading(0), second: reading(1), yes: row.proof?.[1] ? quoteOf(row.proof[1]) : null, proofs,
   };
 }

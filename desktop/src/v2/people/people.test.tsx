@@ -257,23 +257,21 @@ describe("one person", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it.each([["en", "Two dates. Which one is right?", "Neither"], ["ar", "تاريخان. أيهما الصحيح؟", "لا هذا ولا ذاك"], ["ur", "دو تاریخیں۔ کون سی درست ہے؟", "دونوں نہیں"]] as const)("asks in %s which of two readings is right, and one press answers", async (lang, asks, neither) => {
-    for (const [say, button] of [["first", /21 December/], ["second", /25 December/], ["neither", neither]] as const) {
-      const source = sampleSource(lang);
-      const read = source.person;
-      const [topic] = (await read("james")).topics;
-      const reading = (day: number) => ({ value: null, quote: { text: `“I will send it by ${day} December.”`, lang: "en" } });
-      let twoWays: TwoWays[] = [{ id: "w1", name: topic.name, at: topic.id, asks: "dates", first: reading(21), second: reading(25), yes: null, proofs: topic.proofs }];
-      source.person = async (id) => ({ ...(await read(id)), twoWays });
-      const verdict = vi.spyOn(source, "verdict").mockImplementation(async () => { twoWays = []; });
-      open({ start: james, lang, source });
-      const row = (await screen.findByText(asks)).closest("li")!;
-      expect(plain(row.previousElementSibling!.textContent)).toContain(plain(topic.value));
-      fireEvent.click(within(row).getByRole("button", { name: button }));
-      await waitFor(() => expect(screen.queryByText(asks)).toBeNull());
-      expect(verdict.mock.calls).toEqual([["james", "w1", { say }]]);
-      cleanup();
-    }
+  it.each([["en", "Not heard clearly"], ["ar", "لم أسمع هذه الكلمة بوضوح"], ["ur", "یہ لفظ صاف سنائی نہیں دیا"]] as const)("shows in %s both readings of what two engines heard differently, with the way to the call and nothing to press on them", async (lang, mark) => {
+    const source = sampleSource(lang);
+    const read = source.person;
+    const [topic] = (await read("james")).topics;
+    const reading = (day: number) => ({ value: null, quote: { text: `“I will send it by ${day} December.”`, lang: "en" } });
+    const twoWays: TwoWays[] = [{ id: "w1", name: topic.name, at: topic.id, first: reading(21), second: reading(25), yes: null, proofs: topic.proofs }];
+    source.person = async (id) => ({ ...(await read(id)), twoWays });
+    const onOpenRecording = vi.fn();
+    open({ start: james, lang, source, onOpenRecording });
+    const row = (await screen.findByText(mark)).closest("li")!;
+    expect(plain(row.previousElementSibling!.textContent)).toContain(plain(topic.value));
+    expect(within(row).getAllByRole("listitem").map((one) => one.textContent)).toEqual([expect.stringContaining("21 December"), expect.stringContaining("25 December")]);
+    // The one button leads to the words of the call, where they are put right.
+    fireEvent.click(within(row).getByRole("button"));
+    expect(onOpenRecording.mock.calls).toEqual([[topic.proofs[0].recordingId, topic.proofs[0].ms]]);
   });
 
   it("corrects a fact, or takes it off the list, from its own menu", async () => {

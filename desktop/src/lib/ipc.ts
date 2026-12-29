@@ -3213,7 +3213,7 @@ export const api = {
   stopOldCalls: (id: string) => invoke<unknown>("old_calls_stop", { id }),
   /** `voice` null: not sure. `usd`: what stood beside the question. */
   myVoice: (id: string, recording: string, voice: string | null, usd: number) => invoke<unknown>("old_calls_voice", { id, recording, voice, usd }),
-  answerFact: (fact: string, answer: "right" | "fix" | "not_important" | "first" | "second" | "neither", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
+  answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
   answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
   /** The native picker for PDF, Word, Excel, text and Markdown files and photos; empty when cancelled. */
   pickClientFiles: () => invoke<string[]>("client_files_pick"),

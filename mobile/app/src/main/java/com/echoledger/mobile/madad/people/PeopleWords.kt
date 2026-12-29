@@ -62,15 +62,6 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     /** "5,000 SAR plus tax"; null where nobody said a value, or one that this version cannot write. */
     fun value(fact: Fact): String? = value(fact.value, fact.tax)
 
-    /** The question over two readings. */
-    fun asks(two: TwoWays): String = of(
-        when (two.asks) {
-            "prices" -> R.string.md_pe_two_prices
-            "dates" -> R.string.md_pe_two_dates
-            else -> R.string.md_pe_two_answers
-        }
-    )
-
     /** What each reading says, "By Monday 21 December"; null for both where one says nothing or the two say the same. */
     fun values(two: TwoWays): List<String?> {
         val said = two.readings.map { one -> one.due?.let(::date)?.let { of(R.string.md_pe_by_day, it) } ?: value(one.value, one.tax) }

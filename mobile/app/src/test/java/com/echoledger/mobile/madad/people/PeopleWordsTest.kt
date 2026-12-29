@@ -69,10 +69,8 @@ class PeopleWordsTest {
     }
 
     @Test
-    fun `two readings are asked about with their values, and with none where one has none`() {
+    fun `two readings stand with their values, and with none where one has none`() {
         val (day, price) = PersonPage(PeopleSample.person(PeopleSample.TWO_WAYS)).twoWays
-        assertEquals("Two dates. Which one is right?", words("en").asks(day))
-        assertEquals("سعران. أيهما الصحيح؟", words("ar").asks(price))
         assertEquals(listOf("By Monday 21 December", "By Friday 25 December"), words("en").values(day).map { it?.replace('\u00A0', ' ') })
         for (language in listOf("ar", "ur")) {
             val (first, second) = words(language).values(day).map { it.orEmpty() }

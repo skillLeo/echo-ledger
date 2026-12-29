@@ -5,7 +5,7 @@
 //     &only=try (as in the app, where a sentence can be tried: 4,000 a card, 4,200 a rule, 1 January a day off, "later" nobody could look)
 //     &old=price|part|little|dearer|going|held|failed|again (earlier calls nobody read: the offer, credits for some or for none, a price that rose,
 //      half read, waiting for credits, some that could not be read, one that is read again for a price when a voice is named)
-//     &two=dates|prices (two engines heard one statement differently: both readings, and which one is right)
+//     &two=dates|prices (two engines heard one statement differently: both readings)
 //     &paper=page|failed|offline (what "Open" beside a paper shows: its page, or why there is none)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
@@ -105,7 +105,7 @@ if (only === "try") {
 }
 const two = one("two", ["none", "dates", "prices"], "none");
 if (two !== "none") {
-  const { person, verdict } = source;
+  const { person } = source;
   const reading = (value: string, text: string) => ({ value, quote: { text: `“${text}”`, lang } });
   const readings = {
     dates: {
@@ -119,18 +119,11 @@ if (two !== "none") {
       ur: [reading("5,000 ریال", "ویب سائٹ 5000 ریال کی ہے۔"), reading("9,000 ریال", "ویب سائٹ 9000 ریال کی ہے۔")],
     },
   }[two][lang];
-  let taken: "first" | "second" | "neither" | null = null;
   source.person = async (id) => {
     const answer = await person(id);
     const at = answer.topics.find((t) => t.id === (two === "prices" ? "price" : "logo")) ?? answer.topics[0];
     const [first, second] = readings;
-    if (taken === null) return { ...answer, twoWays: [{ id: "two", name: at.name, at: at.id, asks: two, first, second, yes: null, proofs: at.proofs.slice(0, 1) }] };
-    const right = { first, second, neither: null }[taken];
-    return right === null ? answer : { ...answer, topics: answer.topics.map((t) => (t === at ? { ...t, value: right.value, exact: right.value, quote: right.quote, proofs: at.proofs.slice(0, 1) } : t)) };
-  };
-  source.verdict = async (id, fact, say) => {
-    if (fact !== "two" || (say.say !== "first" && say.say !== "second" && say.say !== "neither")) return verdict(id, fact, say);
-    taken = say.say;
+    return { ...answer, twoWays: [{ id: "two", name: at.name, at: at.id, first, second, yes: null, proofs: at.proofs.slice(0, 1) }] };
   };
 }
 const paper = one("paper", ["none", "page", "failed", "offline"], "none");

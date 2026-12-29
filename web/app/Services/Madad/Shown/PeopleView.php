@@ -25,7 +25,7 @@ use App\Services\TranscriptExporter;
  * @phpstan-type Words array{text: string, lang: string, dir: 'ltr'|'rtl'}
  * @phpstan-type Opens array{recording: string, ms: int, hear: bool}|array{file: string, page: int|null}
  * @phpstan-type Look array{id: string, about: string, opens: Opens|null}
- * @phpstan-type TwoWays array{id: string, at: string|null, topic: Words, asks: string, choices: array{first: array{label: string|null, words: Words}, second: array{label: string|null, words: Words}}, yes: Words|null, proof: string, opens: Opens|null}
+ * @phpstan-type TwoWays array{id: string, at: string|null, topic: Words, readings: list<array{label: string|null, words: Words}>, yes: Words|null, proof: string, opens: Opens|null}
  */
 final readonly class PeopleView
 {
@@ -234,8 +234,8 @@ final readonly class PeopleView
     }
 
     /**
-     * What two engines heard differently: the question, and both readings with their exact words. The value stands above the words only
-     * where both have one and the two are not the same. A yes to it stands there too: it is the deal when they say which one is right.
+     * What two engines heard differently: both readings with their exact words, and a yes to it. The value stands above the words only
+     * where both have one and the two are not the same.
      *
      * @param  array<string, mixed>  $row  of People::one
      * @param  array<string, string>  $topics  the rows of the page: their id by what they are about
@@ -246,12 +246,11 @@ final readonly class PeopleView
         $labels = array_map(fn (array $one): ?string => isset($one['due']) ? $this->words->w('before.due', ['day' => (string) ValueWords::day($one['due'], $this->words->lang)]) : $this->value($one), $row['readings']);
         $labels = in_array(null, $labels, true) || $labels[0] === $labels[1] ? [null, null] : $labels;
         $lang = $row['proof'][0]['quote_lang'] ?? null;
-        $choice = static fn (int $n): array => ['label' => $labels[$n], 'words' => self::said('“'.$row['readings'][$n]['quote'].'”', $lang)];
+        $reading = static fn (int $n): array => ['label' => $labels[$n], 'words' => self::said('“'.$row['readings'][$n]['quote'].'”', $lang)];
 
         return [
             'id' => $row['id'], 'at' => $topics[$row['topic']['id'] ?? ''] ?? null, 'topic' => self::said($this->topic($row)),
-            'asks' => $this->words->w(['prices' => 'twoPrices', 'dates' => 'twoDates'][$row['asks']] ?? 'twoAnswers'),
-            'choices' => ['first' => $choice(0), 'second' => $choice(1)],
+            'readings' => [$reading(0), $reading(1)],
             'yes' => isset($row['proof'][1]) ? $this->quote($row['proof'][1]) : null,
             'proof' => $row['proof'] === [] ? '' : $this->proofs($row['proof']), 'opens' => self::opens($row['proof']),
         ];

@@ -106,13 +106,8 @@ class PeopleShotsTest : ScreenTest() {
     }
 
     @Test
-    fun twoWays() = take("two-ways", until = { it.of(R.string.md_pe_two_dates) }) {
+    fun twoWays() = take("two-ways", until = { it.of(R.string.md_pe_not_heard) }) {
         PersonScreen("james", null, around(FakePeople { PeopleSample.person(PeopleSample.TWO_WAYS) }), onBack = {})
-    }
-
-    @Test
-    fun twoWaysTapped() = take("two-ways-tapped", until = { it.of(R.string.md_pe_counts) }) {
-        PersonScreen("james", null, around(FakePeople { PeopleSample.person(PeopleSample.TAPPED) }), onBack = {})
     }
 
     @Test

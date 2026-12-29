@@ -704,7 +704,6 @@ it('locks before it reads in everything it saves, from the top down', function (
         'fix' => fn () => $door->fix('x', 'x'),
         'notImportant' => fn () => $door->notImportant('x'),
         'choose' => fn () => $door->choose($topic, 'x'),
-        'heardRight' => fn () => $door->heardRight('x', 'first'),
         'askedAbout' => fn () => $door->askedAbout($topic),
         'addRule' => fn () => $door->addRule($rule),
         'changeRule' => fn () => $door->changeRule('x', $rule),
@@ -735,7 +734,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     $reads[] = 'callOfPage'; // for the owner's screen of an answer: which call a page is about
     $reads[] = 'whyItWaits'; // for the answer after a call: its language can be closed
-    array_push($reads, 'heardTwoWays', 'isAsked'); // what two engines heard differently, for the page of the project
+    $reads[] = 'heardTwoWays'; // what two engines heard differently, for the page of the project
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 
     // Written as MariaDB gets it: SQLite has no locks. Nothing is sent, so the project is not found and it ends there.
@@ -746,7 +745,7 @@ it('locks before it reads in everything it saves, from the top down', function (
         foreach ($saves as $name => $save) {
             $asked = array_column($connection->pretend(fn () => expect($save)->toThrow(LogicException::class)), 'query');
             $locks = array_map(fn (string $sql): string => (string) preg_replace('/^select `id` from `(\\w+)` where .* (lock in share mode|for update)$/', '$1 $2', $sql), $asked);
-            if (in_array($name, ['choose', 'fix', 'heardRight'], true)) {
+            if (in_array($name, ['choose', 'fix'], true)) {
                 // What the fact is read from never changes: it is looked up before, to be locked in its place.
                 expect(array_shift($locks))->toStartWith('select `capture_session_id`, `client_file_id` from `client_facts`');
             }

@@ -18,8 +18,8 @@ use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * What the person says about a fact Madad learned (docs/MADAD_API.md, MM-04a): Right, Fix, Not important, which of two
- * values is right, and which of two readings of one statement (`first`, `second` or `neither`; then `fact` can be null). For the page after a call, the page before the next one and the person's own page. The answer brings the
+ * What the person says about a fact Madad learned (docs/MADAD_API.md, MM-04a): Right, Fix, Not important, and which of two
+ * values is right. For the page after a call, the page before the next one and the person's own page. The answer brings the
  * fact as it stands now; the same press sent twice does no harm.
  */
 final class FactAnswerController extends Controller
@@ -27,25 +27,15 @@ final class FactAnswerController extends Controller
     /** What a person types in place of a value: one line, not a story. */
     public const LETTERS = 200;
 
-    /** Of what two engines heard differently: which reading is right. */
-    private const READINGS = ['first', 'second', 'neither'];
-
     /** POST /api/madad/facts/{fact}/answer */
     public function fact(Request $request, string $fact): JsonResponse
     {
         $door = $this->door($request, ProjectFacts::ofFact(...), $fact);
         /** @var array{answer: string, text?: string|null} $asked */
         $asked = $request->validate([
-            'answer' => ['required', Rule::in(['right', 'fix', 'not_important', ...self::READINGS])],
+            'answer' => ['required', Rule::in(['right', 'fix', 'not_important'])],
             'text' => ['required_if:answer,fix', 'nullable', 'string', 'max:'.self::LETTERS, self::oneLine()],
         ]);
-        if (in_array($asked['answer'], self::READINGS, true)) {
-            $said = $door->isAsked($fact) ? $door->heardRight($fact, $asked['answer']) : null;
-            // A reading of older words stands as their own entry, as after "Fix".
-            $now = $said === 'stands' ? $door->fact($fact) : null;
-
-            return $said === 'out' ? self::answer(null) : self::stands($request, $door, ($now['verdict'] ?? null) === 'fixed' ? $now['replaced_by'] : ($now['id'] ?? null));
-        }
         $now = match ($asked['answer']) {
             'right' => $door->confirm($fact) ? $fact : null,
             'not_important' => $door->notImportant($fact) ? $fact : null,

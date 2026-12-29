@@ -38,11 +38,7 @@
     <string name="md_pe_nothing_open">Nothing open</string>
 
     <!-- What two engines heard differently -->
-    <string name="md_pe_two_prices">Two prices. Which one is right?</string>
-    <string name="md_pe_two_dates">Two dates. Which one is right?</string>
-    <string name="md_pe_two_answers">Two answers. Which one is right?</string>
     <string name="md_pe_not_heard">Not heard clearly</string>
-    <string name="md_pe_neither">Neither</string>
 
     <!-- No answer -->
     <string name="md_pe_failed">This could not be opened</string>

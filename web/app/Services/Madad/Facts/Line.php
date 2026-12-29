@@ -145,7 +145,7 @@ final class Line
         return ! $this->isTooLong() ? $this : new self($this->ref, '', $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: false, written: $this->written);
     }
 
-    /** This line to find out what is asked about in it. Which of two readings is right is the question, so it is not unsure for that. */
+    /** This line to find out what was heard differently in it. That is shown with both readings, so it is not unsure for that. */
     public function asAsked(): self
     {
         return $this->second === null ? $this : $this->sure($this->text, $this->second);
@@ -153,7 +153,7 @@ final class Line
 
     /**
      * This line as one engine alone heard it: the first one, or with [$words] another one. How sure the first one was does not count here:
-     * a second one was only asked because it was not, and which of the two is right is for the person to say.
+     * a second one was only asked because it was not, and both readings are shown.
      */
     public function heardAs(?string $words = null): self
     {

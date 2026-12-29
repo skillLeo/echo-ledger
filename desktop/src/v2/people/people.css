@@ -169,15 +169,13 @@
 .el-people-state[data-state="agreed"] { color: var(--el-role-success-default); }
 .el-people-state[data-state="changed"] { color: var(--el-role-accent-text); }
 .el-people-state[data-state="open"], .el-people-state[data-state="unsure"] { color: var(--el-role-warning-default); }
-/* Two readings of one statement: two equal buttons, and "Neither" beside them. */
+/* Two readings of one statement, side by side. */
 .el-people-two { flex-direction: column; align-items: stretch; gap: var(--el-space-12); }
 .el-people-two__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-16); }
 .el-people-two__head > .el-people-fact__what { flex: 1 1 12rem; }
-.el-people-two__choices { display: flex; flex-wrap: wrap; gap: var(--el-space-12); }
-.el-people-two__choice { flex: 1 1 14rem; min-inline-size: 0; min-block-size: var(--el-component-button-height); display: flex; flex-direction: column; justify-content: center; gap: var(--el-space-4); padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-md); background: transparent; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.el-people-two__choice:hover { border-color: var(--el-role-accent-text); background: var(--el-role-bg-subtle); }
-.el-people-two__choice > b + * { color: var(--el-role-text-secondary); }
-.el-people-two__neither { flex: 0 0 auto; color: var(--el-role-text-secondary); }
+.el-people-two__readings { display: flex; flex-wrap: wrap; gap: var(--el-space-12) var(--el-space-24); margin: 0; padding: 0; list-style: none; }
+.el-people-two__readings > li { flex: 1 1 14rem; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--el-space-4); overflow-wrap: anywhere; }
+.el-people-two__readings b + * { color: var(--el-role-text-secondary); }
 .el-people-two__why { display: flex; flex-wrap: wrap; gap: var(--el-space-4) var(--el-space-12); margin: 0; }
 .el-people-row__icon { flex: none; display: grid; place-items: center; inline-size: var(--el-component-button-height); block-size: var(--el-component-button-height); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); }
 .el-people-row__main { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; text-align: start; }
@@ -334,5 +332,4 @@
   .el-people-fact__what { flex-basis: 100%; }
   .el-people-fact__why { flex-basis: 100%; }
   .el-people-fact .el-button { margin-inline-start: auto; }
-  .el-people-two__neither { flex-basis: 100%; }
 }

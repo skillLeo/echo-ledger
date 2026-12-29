@@ -15,7 +15,7 @@ use Illuminate\Support\Carbon;
  * other side's own answer to it (AgreedGate). What fails is thrown away and counted, never repaired.
  *
  * What only a second engine speaks against is thrown away like the others, and it is also given out beside the facts, with both
- * readings (TwoWays): the person can say which one is right.
+ * readings (TwoWays), for the page of the project.
  *
  * No source says "agreed" here. A call gives said, offered or accepted; a document, a voice note and a web page give said
  * or offered, whatever is written in them.
@@ -37,7 +37,7 @@ final class Gates
 
     private const MAX_FACTS = 200;
 
-    /** Of one call. Where two engines disagree more often, the sound was bad, and a page full of questions helps nobody. */
+    /** Of one call. Where two engines disagree more often, the sound was bad, and a page full of them helps nobody. */
     private const MAX_DOUBTS = 20;
 
     /** Within so many of its own lines a side corrects itself: "Five thousand." – "Sorry, six thousand." */
@@ -159,7 +159,7 @@ final class Gates
 
         $two = new TwoWays($first->in($line), TwoWays::beside($first->quote, $other)->text(), $second?->kind === $first->kind ? $second->about($first->topic) : null);
 
-        return $two->isAQuestion() ? $two : null;
+        return $two->differs() ? $two : null;
     }
 
     /**

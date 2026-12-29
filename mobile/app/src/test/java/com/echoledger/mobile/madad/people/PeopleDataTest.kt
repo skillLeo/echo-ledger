@@ -36,7 +36,7 @@ class PeopleDataTest {
     @Test
     fun `what was heard in two ways stands apart from all that is known`() {
         val two = PersonPage(PeopleSample.person(PeopleSample.TWO_WAYS))
-        assertEquals("one with a single reading is no question", listOf("w1", "w2"), two.twoWays.map { it.id })
+        assertEquals("one with a single reading is left out", listOf("w1", "w2"), two.twoWays.map { it.id })
         val known = { of: PersonPage -> listOf(of.waits, of.counts, of.promises, of.asked, of.also).map { part -> part.map { it.id } } }
         assertEquals(known(page), known(two))
         val alone = PeopleSample.TWO_WAYS.replaceFirst(Regex(""""topics": \[.*], "calls""", RegexOption.DOT_MATCHES_ALL), "\"topics\": [], \"calls")

@@ -240,7 +240,6 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
         rightFact: (fact) => save(() => source.verdict(who, fact.id, { say: "right" })),
         fixFact: (topic) => setOpen({ what: "fix", topic }),
         dropFact: (topic) => save(() => source.verdict(who, topic.id, { say: "not_important" })),
-        heardFact: (two, which) => save(() => source.verdict(who, two.id, { say: which })),
         readRule: (text) => source.readRule(who, text),
         addRule: (rule) => act(() => source.addRule(who, rule)),
         askRule: (text, meaning) => setOpen({ what: "ask-rule", text, meaning }),

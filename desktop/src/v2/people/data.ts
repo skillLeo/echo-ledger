@@ -102,16 +102,15 @@ export interface Topic {
 
 /** One of two readings: its value in words where both have one and they differ, and what was said. */
 export interface Reading { value: string | null; quote: Said }
-/** Two engines heard one statement differently. It is no fact: only the person can say which reading is right. */
+/** Two engines heard one statement differently. It is no fact: both readings are shown until the words of the call are clear. */
 export interface TwoWays {
   id: string;
   name: string;
   /** The row of the same thing; without one it stands above them all. */
   at: string | null;
-  asks: "prices" | "dates" | "answers";
   first: Reading;
   second: Reading;
-  /** Somebody said yes to it: then it is the deal as soon as the person says which one is right. */
+  /** Somebody said yes to it. */
   yes: Said | null;
   proofs: Proof[];
 }
@@ -228,9 +227,7 @@ export interface Teaching {
   examples: (Said & { kind: TryAnswer["kind"] })[];
 }
 
-/** Which of two readings is right, or that neither is. */
-export type Heard = "first" | "second" | "neither";
-export type Verdict = { say: "right" } | { say: "fixed"; value: string } | { say: "not_important" } | { say: Heard };
+export type Verdict = { say: "right" } | { say: "fixed"; value: string } | { say: "not_important" };
 
 /** How files come in where the page cannot take them itself: in the app they are paths, which only the core can read. */
 export interface FileWay {

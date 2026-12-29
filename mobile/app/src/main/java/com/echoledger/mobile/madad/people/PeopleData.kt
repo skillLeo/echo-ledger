@@ -122,14 +122,12 @@ class Fact(
 
 /**
  * What two engines heard differently: "by 21 August", "by 25 August". It is no fact, and stands apart from all that is known
- * until our user says which of the [readings] is right.
+ * with both [readings] until the words of the call are clear.
  */
 @Serializable
 class TwoWays(
     val id: String,
     val topic: Topic? = null,
-    /** Which question it is: prices, dates or answers. */
-    val asks: String? = null,
     val readings: List<Reading> = emptyList(),
     /** Where it was said, and then the yes to it, when there was one. */
     val proof: List<Proof> = emptyList()
@@ -137,7 +135,7 @@ class TwoWays(
     @Serializable
     class Reading(val quote: String, val value: CallValue? = null, val tax: String? = null, val due: String? = null)
 
-    /** Two readings to choose from, and the place where they were said. */
+    /** Two readings, and the place where they were said. */
     val whole: Boolean get() = readings.size == 2 && readings.all { it.quote.isNotBlank() } && proof.isNotEmpty()
 }
 
@@ -153,15 +151,8 @@ class SpeakAnswer(val me: String? = null, val people: List<Person> = emptyList()
     }
 }
 
-/** What our user says about a fact; the last three about what two engines heard differently. */
-enum class Verdict(val wire: String) {
-    Right("right"),
-    Fix("fix"),
-    NotImportant("not_important"),
-    First("first"),
-    Second("second"),
-    Neither("neither")
-}
+/** What our user says about a fact. */
+enum class Verdict(val wire: String) { Right("right"), Fix("fix"), NotImportant("not_important") }
 
 /** One person's page in the order it is read: first what waits for a tap, then what counts, then what is still to come. */
 class PersonPage(answer: PersonAnswer) {

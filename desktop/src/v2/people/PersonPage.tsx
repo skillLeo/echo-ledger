@@ -2,7 +2,7 @@
 // the proof of each fact, the calls, the documents, the person's own rules, and a sentence to try before the call.
 import { Fragment, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../components";
-import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Form, type Heard, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer, type TwoWays } from "./data";
+import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Form, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer, type TwoWays } from "./data";
 import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
 import { callIcon, inOrder, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
@@ -49,8 +49,6 @@ export interface PersonActions extends WhereActions {
   rightFact: (fact: Look) => void;
   fixFact: (fact: Look | Topic) => void;
   dropFact: (fact: Look | Topic) => void;
-  /** Which of two readings is right, or that neither is. */
-  heardFact: (fact: TwoWays, which: Heard) => void;
   readRule: (text: string) => Promise<RuleMeaning>;
   addRule: (rule: RuleDraft) => Promise<void>;
   /** The words are not clear yet: what is missing is asked in a small window. */
@@ -93,37 +91,27 @@ function LookMark({ look, actions, here }: { look: Look; actions: FactActions; /
   );
 }
 
-const ASKS = { prices: "twoPrices", dates: "twoDates", answers: "twoAnswers" } as const;
-
-/** Two engines heard it differently: the question, both readings with their exact words, and "Neither". One press answers it. */
-function TwoWaysRow({ two, actions }: { two: TwoWays; actions: Pick<PersonActions, "openProof" | "heardFact"> }) {
+/** Two engines heard it differently: both readings with their exact words, and the way to the call, where the words are put right. */
+function TwoWaysRow({ two, actions }: { two: TwoWays; actions: Pick<PersonActions, "openProof"> }) {
   const words = useWords();
   const { w } = words;
-  const ask = useId();
   const proof = two.proofs.find((p) => actions.openProof(p));
   const hear = !!proof && isHeard(proof);
   return (
     <li className="el-people-fact el-people-two">
       <div className="el-people-two__head">
-        <div className="el-people-fact__what">
-          <span className="el-caption" dir="auto">{inOrder(two.name)}</span>
-          <b id={ask}>{w(ASKS[two.asks])}</b>
-        </div>
+        <div className="el-people-fact__what"><b dir="auto">{inOrder(two.name)}</b></div>
         <span className="el-people-state" data-state="unsure"><Icon icon={Icons.HelpIcon} />{word("line.notHeard", words.lang)}</span>
         {proof && <Button className="el-people-soft" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: two.name })} onClick={actions.openProof(proof)}>{w(hear ? "hear" : "open")}</Button>}
       </div>
-      <div className="el-people-two__choices" role="group" aria-labelledby={ask}>
-        {(["first", "second"] as const).map((which) => {
-          const { value, quote } = two[which];
-          return (
-            <button key={which} type="button" className="el-people-two__choice" onClick={() => actions.heardFact(two, which)}>
-              {value && <b>{inOrder(value)}</b>}
-              <Said text={quote.text} lang={quote.lang} />
-            </button>
-          );
-        })}
-        <button type="button" className="el-people-two__choice el-people-two__neither" onClick={() => actions.heardFact(two, "neither")}>{w("neither")}</button>
-      </div>
+      <ul className="el-people-two__readings">
+        {[two.first, two.second].map(({ value, quote }, n) => (
+          <li key={n}>
+            {value && <b>{inOrder(value)}</b>}
+            <Said text={quote.text} lang={quote.lang} />
+          </li>
+        ))}
+      </ul>
       <p className="el-people-two__why">{two.yes && <Said text={two.yes.text} lang={two.yes.lang} />}<span className="el-caption">{proofsWords(two.proofs, words)}</span></p>
     </li>
   );

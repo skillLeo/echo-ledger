@@ -162,16 +162,6 @@ final class CallReader
         $both = Lines::ofCall($segments, $me);
         // What the person has confirmed is not held against a second engine any more: they are the one who knows.
         $own = Lines::ofCall(array_map(static fn (array $segment): array => Arr::except($segment, 'check'), $segments), $me);
-        // Nor against what they said is right of two readings, however sure the engine was that wrote it. The second reading stands in the
-        // words of the second engine.
-        $theirs = static function (array $fact, ?Line $line) use ($own): array {
-            if ($line === null || ! isset($fact['second']['quote'])) {
-                return $own;
-            }
-            $isOther = $fact['quote'] !== '' && $line->second !== null && ! str_contains($line->text, $fact['quote']) && str_contains($line->second, $fact['quote']);
-
-            return array_replace($own, [$fact['source']['line'] => $own[$fact['source']['line']]->heardAs($isOther ? $line->second : null)]);
-        };
         $type = self::source($session, $transcript)['source_type'];
         $on = $this->day($session, $person);
         $topics = array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id'));
@@ -180,8 +170,7 @@ final class CallReader
         $now = $doubts = [];
         $facts = $door->toLookAt($session->id, $transcript->id);
         foreach ($facts as $fact) {
-            $line = $both[$fact['source']['line']] ?? null;
-            $lines = $fact['checked'] || $fact['outcome'] !== null || $fact['confirmed_at'] !== null ? $theirs($fact, $line) : $both;
+            $lines = $fact['checked'] || $fact['outcome'] !== null ? $own : $both;
             $yes = $lines[$fact['answer']['segment_index'] ?? -1] ?? null;
             $read = static fn (bool $inDoubt): ?array => $corrected->read($fact, $inDoubt ? ($lines[$fact['source']['line']] ?? null)?->asAsked() : $lines[$fact['source']['line']] ?? null, static function (Claim $claim) use ($type, $lines, $on, $columns, $fact, $yes, $inDoubt): ?array {
                 $claim = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, topic: $claim->topic, topicWords: $claim->topicWords, yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);

@@ -40,9 +40,6 @@ internal data class Sheet(val fact: Fact, val step: Step = Step.Proof, val troub
 /** Our user's answer to a fact. */
 internal typealias Answer = (Fact, Verdict, String?) -> Unit
 
-/** Which of two readings is right, or that neither is. */
-internal typealias Heard = (TwoWays, Verdict) -> Unit
-
 /** One fact with everything it rests on, and the three answers. */
 @Composable
 internal fun FactSheet(sheet: Sheet, name: String, busy: Boolean, around: PeopleAround, answer: Answer?, onSheet: (Sheet?) -> Unit) =

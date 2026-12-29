@@ -82,21 +82,12 @@ internal object PeopleSample {
 
     /** The same person, with a day and a price that two engines heard differently; the last one is of no use. */
     val TWO_WAYS = PERSON.dropLast(1) + """, "two_ways": [
-      {"id": "w1", "topic": $LOGO, "kind": "promise", "asks": "dates", "by": "them", "at": "2026-12-01T15:05:10+03:00", "proof": [$HEARD_TWICE],
+      {"id": "w1", "topic": $LOGO, "kind": "promise", "by": "them", "at": "2026-12-01T15:05:10+03:00", "proof": [$HEARD_TWICE],
        "readings": [{"quote": "$SAID", "value": {"kind": "date", "value": {"day": 21, "month": 12}}, "due": "2026-12-21"},
          {"quote": "I will send the logo files by 25 December.", "value": {"kind": "date", "value": {"day": 25, "month": 12}}, "due": "2026-12-25"}]},
-      {"id": "w2", "topic": $HOSTING, "kind": "price", "asks": "prices", "by": "them", "at": "2026-12-01T15:05:10+03:00", "proof": [$HEARD_TWICE, $OKAY],
+      {"id": "w2", "topic": $HOSTING, "kind": "price", "by": "them", "at": "2026-12-01T15:05:10+03:00", "proof": [$HEARD_TWICE, $OKAY],
        "readings": [{"quote": "Hosting is 1,300.", "value": {"kind": "amount", "value": 1300, "unit": "SAR"}, "tax": "plus"}, {"quote": "Hosting is not 1,300."}]},
-      {"id": "w3", "topic": $HOSTING, "kind": "price", "asks": "prices", "readings": [{"quote": "One."}], "proof": [$HEARD_TWICE]}]}"""
-
-    /** What the server says after "25 December" was tapped: a promise like any other. */
-    val TAPPED = PERSON.replace(
-        """{"state": "open", "id": "f3", "topic": $LOGO, "by": "them", "proof": [$GONE],
-         "open": [""",
-        """{"state": "open", "id": "f3", "topic": $LOGO, "by": "them", "proof": [$GONE],
-         "open": [{"what": "promise", "id": "w1", "topic": $LOGO, "by": "them", "at": "2026-12-01T15:05:10+03:00", "due": "2026-12-25",
-           "late": false, "times": 1, "proof": [${HEARD_TWICE.replace("21 December", "25 December")}]}, """
-    )
+      {"id": "w3", "topic": $HOSTING, "kind": "price", "readings": [{"quote": "One."}], "proof": [$HEARD_TWICE]}]}"""
 
     fun list(json: String = LIST): PeopleAnswer = ApiJson.decodeFromString(PeopleAnswer.serializer(), json)
 

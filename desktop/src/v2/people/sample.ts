@@ -359,7 +359,6 @@ export function sampleSource(lang: PeopleLang, { empty = false, fail = null, wai
     verdict: (id, factId, verdict) => answerAfter(() => {
       const { person, teaching } = of(id);
       teaching.toCheck = teaching.toCheck.filter((f) => f.id !== factId);
-      person.twoWays = person.twoWays?.filter((t) => t.id !== factId);
       if (verdict.say === "not_important") person.topics = person.topics.filter((t) => t.id !== factId);
       if (verdict.say === "fixed") person.topics = person.topics.map((t): Topic => (t.id === factId ? { ...t, value: verdict.value, exact: verdict.value, state: "noted", quote: null, proofs: [{ kind: "user", opens: true, at: SAMPLE_NOW.toISOString(), ms: null, page: null, name: null }] } : t));
     }),

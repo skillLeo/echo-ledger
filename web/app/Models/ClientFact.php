@@ -96,8 +96,8 @@ class ClientFact extends Model
     /**
      * Only `ok` is used. `waiting`: its words were edited or read again and the gates have not run on them yet. `changed`: another
      * price than the one its thing has, and no word that says so; it waits for the person ("Which one is right?"). `gone`: such a
-     * one whose words were edited. `doubt`: two engines heard it differently. It is no fact, and only the page of its project asks which
-     * reading is right.
+     * one whose words were edited. `doubt`: two engines heard it differently. It is no fact, and only the page of its project shows
+     * both readings.
      */
     public const PROOF_STATES = ['ok', 'waiting', 'changed', 'gone', 'doubt'];
 

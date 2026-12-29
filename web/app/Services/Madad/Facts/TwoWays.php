@@ -11,8 +11,8 @@ use App\Services\Madad\KeyFacts\Token;
 use Closure;
 
 /**
- * One statement that two engines heard differently: "by 21 August", "by 25 August". It is no fact, and nobody but the person can say
- * which one is right. So it stands apart from all that is known, with both readings, until they do.
+ * One statement that two engines heard differently: "by 21 August", "by 25 August". It is no fact, and no code can say which one
+ * is right. So it stands apart from all that is known, with both readings, until the words of the call are clear.
  */
 final readonly class TwoWays
 {
@@ -33,10 +33,10 @@ final readonly class TwoWays
     }
 
     /**
-     * Whether there are two things to choose from: other words, and with them another value, or another number, day or "not" in the line.
-     * The gates refuse a line for more than that, and nobody is asked which of two equal sentences is right.
+     * Whether the two say different things: other words, and with them another value, or another number, day or "not" in the line.
+     * The gates refuse a line for more than that, and two equal sentences are nothing to show.
      */
-    public function isAQuestion(): bool
+    public function differs(): bool
     {
         [$line, $lang] = [$this->first->quote->line, $this->first->quote->line->lang()];
         $said = static fn (string $text): string => implode('', array_filter(array_map(static fn (Token $token): string => $token->word, Text::tokens($text, $lang)), static fn (string $word): bool => preg_match('/[\p{L}\p{N}]/u', $word) === 1));
@@ -44,7 +44,7 @@ final readonly class TwoWays
             return false;
         }
 
-        // "About 50" and "50" are one value: how sure it was said is nothing to choose by.
+        // "About 50" and "50" are one value: how sure it was said is no other reading.
         $value = static fn (Found $found): array => array_diff_key($found->value?->toArray() ?? [], ['soft' => 0]);
 
         return ($this->second !== null && $value($this->second) !== $value($this->first))

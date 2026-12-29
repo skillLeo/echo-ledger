@@ -212,33 +212,24 @@ class PeoplePlaceTest : ScreenTest() {
     }
 
     @Test
-    fun `of two readings one tap takes one, or neither, and the page is read again`() {
+    fun `both readings of what two engines heard differently stand there with the way to the call, and no tap answers them`() {
         people.persons = { PeopleSample.person(PeopleSample.TWO_WAYS) }
         james()
-        assertTrue(sees("Two dates. Which one is right?") && sees("Not heard clearly") && sees("Okay, agreed."))
+        assertTrue(sees("Not heard clearly") && sees("21 December") && sees("25 December") && sees("Okay, agreed."))
+        assertTrue(!there(row("21 December")) && !there(row("25 December")))
         tap(row("Hear it: "))
         assertEquals(listOf("r1" to 310_000L), heard)
-        for (text in listOf("21 December", "25 December", "Neither")) {
-            val before = people.asked
-            tap(row(text))
-            pumpUntil("read again after $text") { people.asked == before + 1 && toasts.current?.message == "Saved" }
-        }
-        val taps = listOf(Verdict.First, Verdict.Second, Verdict.Neither)
-        assertEquals(taps.map { Triple("w1", it, null) }, people.told)
-        people.persons = { PeopleSample.person() }
-        tap(row("21 December"))
-        pumpUntil("the question goes") { !sees("Two dates. Which one is right?") }
+        assertTrue(people.told.isEmpty())
     }
 
     @Test
-    fun `a viewer reads both readings and answers nothing`() {
+    fun `a viewer reads both readings too`() {
         people.persons = { PeopleSample.person(PeopleSample.TWO_WAYS) }
         open(viewer = true)
         wait("Waits for your yes")
         tap(card("james"))
-        wait("Two dates. Which one is right?")
+        wait("Not heard clearly")
         assertTrue(sees("21 December") && sees("25 December"))
-        assertTrue(!there(row("21 December")) && !there(row("25 December")) && !there(button("Neither")))
     }
 
     @Test

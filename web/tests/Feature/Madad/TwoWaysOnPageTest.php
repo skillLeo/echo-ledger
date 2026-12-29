@@ -9,6 +9,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\Reading\FactModel;
+use App\Services\TranscriptEditor;
 use Illuminate\Support\Facades\Queue;
 
 require_once __DIR__.'/Support/draft_world.php';
@@ -44,26 +45,23 @@ function twoWaysDraft(int $at, string $other): array
     return $w;
 }
 
-it('writes nothing on the page of an agreement that two engines heard differently, until the person says which one is right', function (int $at, string $other, array $without, string $about) {
+it('writes nothing on the page of an agreement that two engines heard differently, until the person puts the words right', function (int $at, string $other, array $without, string $about) {
     $w = twoWaysDraft($at, $other);
     readJobRun();
-    $doubt = ClientFact::query()->withoutGlobalScopes()->where(['capture_session_id' => $w['session']->id, 'proof_state' => 'doubt'])->sole();
+    expect(ClientFact::query()->withoutGlobalScopes()->where(['capture_session_id' => $w['session']->id, 'proof_state' => 'doubt'])->count())->toBe(1);
 
     // It waits in the project. The page has the other lines with their questions, and neither of the two readings.
     draftWanted($w);
     draftRun();
     expect(draftSeen($w)['state'])->toBe('ready')->and(draftLinesOf(draftSeen($w)))->toBe($without);
 
-    // The person takes the one that the transcript shows: a page that is made then has it as it has every fact. The words of the other
-    // engine stand in no transcript, so no page quotes them, whoever finds them right.
-    foreach (['first' => true, 'second' => false] as $which => $isThere) {
-        ClientPageDraft::query()->withoutGlobalScopes()->where('capture_session_id', $w['session']->id)->delete();
-        ClientFact::query()->withoutGlobalScopes()->whereKey($doubt->id)->toBase()->update($doubt->getAttributes()); // as before the tap
-        expect(readJobDoor($w)->heardRight($doubt->id, $which))->toBe('stands');
-        draftWanted($w);
-        draftRun();
-        expect(array_any(draftLinesOf(draftSeen($w)), static fn (string $line): bool => str_starts_with($line, $about)))->toBe($isThere, $which);
-    }
+    // The person puts the words of the call right: a page that is made then has them as it has every fact.
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [$at => $other]);
+    readJobRun();
+    ClientPageDraft::query()->withoutGlobalScopes()->where('capture_session_id', $w['session']->id)->delete();
+    draftWanted($w);
+    draftRun();
+    expect(array_any(draftLinesOf(draftSeen($w)), static fn (string $line): bool => str_starts_with($line, $about)))->toBeTrue()->and(readJobDoor($w)->heardTwoWays())->toBe([]);
 })->with([
     'a price with a yes' => [0, 'The website is nine thousand riyals.', ['Photos null ask two days are possible'], 'Website'],
     'a day' => [2, 'I will send the photos on Monday the 11th.', ['Website {"money":500000,"unit":"SAR"} ask which money was meant'], 'Photos'],
