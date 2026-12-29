@@ -877,3 +877,136 @@ async fn a_rule_of_the_marks_that_names_a_price_changes_nothing_of_what_was_agre
     assert_eq!(price(WordMarks::AsToday, on_the_price, OFFER).await, sure, "a rule that names the price");
     assert_eq!(price(WordMarks::AsToday, finds_nothing, OFFER).await, sure);
 }
+
+// ---- A mark of the ears' vote on an ordinary word of a line that a deal stands on ----
+
+/// A stand-in for the rule of the marks: the second ear wrote the word at `K` in letters that may not be shown.
+fn on_word<const K: usize>(line: &Line<'_>) -> Vec<Mark> {
+    let is_taken = line.marked.iter().any(|(from, to)| *from <= K && K < *to);
+    if K >= line.ear(Ear::One).len() || line.ear(Ear::Two).is_empty() || is_taken {
+        return Vec::new();
+    }
+    let own = Reading { ears: vec![Ear::One], from: K, to: K + 1 };
+    vec![Mark { on: (K, K + 1), columns: (K, K + 1), readings: vec![own], hidden: vec![Ear::Two], hard: Vec::new(), chance: None }]
+}
+
+type Votes = fn(&Line<'_>) -> Vec<Mark>;
+
+/// One line of a deal: the word that the live engine is not sure of, and after how many ms the second ear writes what. The third
+/// ear writes the same, where it is asked.
+type Heard = (&'static str, u64, &'static str);
+
+const ALIKE: [Heard; 3] = [("", 300, OFFER), ("", 300, OFFER), ("", 300, YES)];
+
+/// What the windows and the server have of a deal, and the lines with a word that is in doubt.
+#[derive(Debug, PartialEq)]
+struct Told {
+    windows: Vec<String>,
+    saved: Vec<Value>,
+    tries: usize,
+}
+
+/// Every word about the deal, about Madad's cards and about its sentences that the windows got, in its order.
+fn told(app: &App) -> Vec<String> {
+    let point = |item: &Value| {
+        let of = |key: &str| item.get(key).map(|at| format!("{} {} {} with {} proofs", key, at["state"], at["value"], at["proof"].as_array().map_or(0, Vec::len)));
+        format!("{}: {:?} {:?}", item["topic"]["id"], of("offer"), of("deal"))
+    };
+    let word = |(_, message): &(u64, Value)| {
+        let (kind, data) = (message["type"].as_str()?, &message["data"]);
+        Some(match kind {
+            "agreed.changed" => format!("deal {} {:?}", data["state"], data["items"].as_array().into_iter().flatten().map(point).collect::<Vec<_>>()),
+            "check.card" => format!("card {} {}", data["card"]["check"], data["card"]["level"]),
+            "check.gone" | "say.gone" => format!("{kind} {}", data["reason"]),
+            "say.text" => format!("sentence {}", data["purpose"]),
+            _ => return None,
+        })
+    };
+    app.seen.iter().filter_map(word).collect()
+}
+
+/// The clock of the stage is the clock of this computer, and a line begins a tenth of a second sooner or later in each run.
+fn without_the_times(mut saved: Value) -> Value {
+    match &mut saved {
+        Value::Object(all) => {
+            all.retain(|key, _| !matches!(key.as_str(), "agreed_at" | "start_ms" | "end_ms"));
+            all.values_mut().for_each(|value| *value = without_the_times(value.take()));
+        }
+        Value::Array(all) => all.iter_mut().for_each(|value| *value = without_the_times(value.take())),
+        _ => {}
+    }
+    saved
+}
+
+/// A whole deal: the other side names the price, our user reads it back, and the other side says yes.
+async fn deal(position: WordMarks, rule: Option<Votes>, [offer, read, yes]: [Heard; 3]) -> (Told, Vec<String>) {
+    let (relay, server) = world_of(|config| {
+        config.ears.word_marks = position;
+        config.ears.engines.get_mut("assemblyai-sync").expect("its settings").opted_out = true;
+    })
+    .await;
+    relay.keys(&["assemblyai", "openai"]);
+    if let Some(marks) = rule {
+        relay.ears.vote_by(Rule { marks, needs_ear3: |_: Lang, _: &[Word<'_>], _: &[Word<'_>]| false });
+    }
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1", 1)).await;
+    app.pass(300).await;
+    relay.stage.does("assemblyai-sync", says(offer.1, offer.2));
+    relay.stage.does("gpt-transcribe", says(200, offer.2));
+    app.line_of(Side::Them, OFFER, "en", offer.0).await;
+    app.pass(A_MOMENT).await;
+    later(&mut app, 8_000).await;
+    app.command("agreed.read_back", json!({})).await;
+    app.pass(100).await;
+    for (side, text, (unsure, after, wrote)) in [(Side::Me, OFFER, read), (Side::Them, YES, yes)] {
+        relay.stage.does("assemblyai-sync", says(after, wrote));
+        relay.stage.does("gpt-transcribe", says(200, wrote));
+        app.line_of(side, text, "en", unsure).await;
+        app.pass(A_MOMENT).await;
+    }
+    later(&mut app, 10_000).await;
+    let in_doubt = |(_, message): &(u64, Value)| (message["type"] == "fact.unsure").then(|| message["data"]["line"]["id"].as_str().unwrap_or("?").to_owned());
+    let told = Told { windows: told(&app), saved: server.saved().into_iter().map(without_the_times).collect(), tries: server.tries.load(Ordering::SeqCst) };
+    (told, app.seen.iter().filter_map(in_doubt).collect())
+}
+
+/// A mark of the ears' vote is a hint beside a word, and no rule of Madad reads it: the relay hands a line to its rules without such
+/// marks, and the app's keeper takes no proof away because of one. So the deal is the deal of the switch "off", on the screen and
+/// at the server: the offer, the reading back, the yes, the green card, and what is saved. Here the stand-in rule marks the first,
+/// the second or the third word of every line: "The", "website" and "is" beside the price in the offer and in what our user reads
+/// back, "that" and "works." behind the yes. The price and the yes are today's, and the vote leaves them alone.
+#[tokio::test]
+async fn a_mark_of_the_ears_vote_on_an_ordinary_word_changes_nothing_of_a_deal() {
+    let (off, doubts) = deal(WordMarks::Off, None, ALIKE).await;
+    assert_eq!((off.windows.last().map(String::as_str), off.saved.len(), off.tries, doubts.len()), (Some("card 9 \"green\""), 1, 1, 0), "{off:#?}");
+    let marked: [(Votes, &[&str]); 3] =
+        [(on_word::<0>, &["them-1", "me-1"]), (on_word::<1>, &["them-1", "me-1", "them-2"]), (on_word::<2>, &["them-1", "me-1", "them-2"])];
+    for (k, (rule, lines)) in marked.into_iter().enumerate() {
+        let (on, doubts) = deal(WordMarks::AsToday, Some(rule), ALIKE).await;
+        assert_eq!(doubts, lines, "word {k}: the marks are on the screen");
+        assert_eq!(on, off, "word {k}");
+    }
+}
+
+/// The same with the rule of the product, and an ear that writes one ordinary word of a line in another way: in the offer, in what
+/// our user reads back, where the second ear is late as well, and behind the yes. With the switch on, the word has its mark, and
+/// the deal is that of the switch "off" with the same ears. Also in the position "every line", where the third ear hears the other
+/// side's lines too and writes what the second one wrote.
+#[tokio::test]
+async fn a_word_that_an_ear_wrote_in_another_way_changes_nothing_of_a_deal() {
+    const WAS: &str = "The website was 5,000 riyals.";
+    let cases = [
+        ("in the offer", "them-1", [("", 1_300, WAS), ALIKE[1], ALIKE[2]]),
+        ("in what our user reads back", "me-1", [ALIKE[0], ("", 1_300, WAS), ALIKE[2]]),
+        ("behind the yes", "them-2", [ALIKE[0], ALIKE[1], ("", 1_300, "Yes, that walks.")]),
+    ];
+    for (name, line, heard) in cases {
+        let (off, doubts) = deal(WordMarks::Off, None, heard).await;
+        assert!(doubts.is_empty(), "{name}: today nobody doubts the word: {doubts:?}");
+        for position in [WordMarks::AsToday, WordMarks::EveryLine] {
+            let (on, doubts) = deal(position, None, heard).await;
+            assert_eq!(doubts, [line], "{name}, {position:?}: the mark is on the screen");
+            assert_eq!(on, off, "{name}, {position:?}");
+        }
+    }
+}

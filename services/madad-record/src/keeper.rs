@@ -17,6 +17,8 @@ mod translate;
 
 /// How important a card is: the lowest number goes first. For whoever shows one card without a call.
 pub use cards::rank as rank_of_card;
+/// The state of a finished line, as its facts make it. For whoever reads a line without some of them.
+pub use line::state_of as state_of_line;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};

@@ -1226,8 +1226,14 @@ others vote, and nothing of it is shown. A line of more than 300 words, a langua
 the two, a rule that needs more than half a second, and a line whose engines are not through while the app's keeper still takes
 a mark (5.95 s after its end) keep today's marks and get no other. In the position `every_line` the third ear also hears a line
 of the other side when the second one has answered and the rule says that the two differ: the same clip, through the same limits
-of money, never more than two engines at once. An app of before shows the mark on the word and the translation of that line as
-sure: the switch is for apps that are built with the keeper of this version.
+of money, never more than two engines at once. No rule of Madad reads such a mark: the relay hands a line to its checks, its
+sentences and its deals without the marks, with the state that the line has without them, and the app's keeper takes no proof
+away because of one. A card, a sentence and a deal are those of the switch "off", on the screen and at the server, also after our
+user had the word heard again. The relay knows a mark by the id that the keeper gave it, from the keeper's first word about the
+fact (`fact_id`, `by` the ears, a word where a mark was sent); a relay that begins in the middle of a call does not know the marks
+from before and reads them as words in doubt. An app of before shows the mark on the word and the translation of that line as
+sure, and it takes a deal off its screen whose line has such a mark while the server keeps it: the switch is only for apps that
+are built with the keeper of this version.
 
 **Listening again.** A fact that two ears heard differently (`checking`) is listened to up to three more times within
 six seconds, on the sound of its line: by the second engine with 1.8 s around the line, by an engine of another company,

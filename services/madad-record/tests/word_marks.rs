@@ -145,6 +145,8 @@ fn when_a_person_has_the_word_heard_again_the_translation_is_as_it_was_made() {
     let out = call.keeper.take(Now { steady_ms: START + 10_000, rec_ms: 10_000 }, serde_json::from_value(json!({"in": "command", "data": command})).expect("a command"));
     let round = out.iter().find_map(|out| if let Out::Do(Job::ListenAgain(job)) = out { Some(job.round) } else { None }).expect("the relay is asked to listen again");
     call.give(out);
+    assert_eq!(word(call.now()).expect("the mark")["state"], "checking");
+    assert!(is_marked(call.now()), "while the word is heard again, the translation is as unsure as it was");
     let mut fact = word(call.now()).expect("the mark").clone();
     (fact["state"], fact["ears"]) = (json!("clear"), json!(2));
     fact["readings"][0]["ears"] = json!(2);
@@ -211,4 +213,61 @@ fn todays_mark_over_a_whole_translation_stays_when_the_news_about_its_fact_is_of
             assert_eq!(with.1["doubt"].as_array().map(Vec::len), Some(1), "{what}: {}", with.1);
         }
     }
+}
+
+/// Puts a sentence, a card and a point of a deal on the line: each has all its words as its proof, as the relay quotes them. How
+/// many of the three the record takes.
+fn rests(call: &mut Call, at: u64) -> u64 {
+    let proof = json!([{"kind": "this_call", "line_id": "them-1", "start_ms": 1_000, "end_ms": 1_900, "said_by": "them", "quote": LINE, "quote_lang": "en"}]);
+    let (why, made_from) = (json!({"line_id": "them-1"}), json!([{"line_id": "them-1", "text": LINE}]));
+    let say = json!({"id": format!("say-{at}"), "purpose": "reply", "lang": "en", "text": "Is Monday good for you?", "why": why, "sources": proof});
+    let card = json!({"id": format!("card-{at}"), "check": 5, "level": "amber", "title_key": "check.promise", "why": why, "proof": proof});
+    let offer = json!({"value": {"kind": "weekday", "value": "monday"}, "by": "them", "state": "proposed", "proof": proof});
+    let deal = json!({"state": "draft", "items": [{"id": format!("item-{at}"), "version": 1, "topic": {"id": "t-1", "names": {"en": "Start", "ar": "البداية", "ur": "آغاز"}}, "offer": offer}]});
+    let before = call.keeper.counts().old_text;
+    for (kind, item) in [("say", say), ("card", card), ("agreed", deal)] {
+        call.put(at, kind, json!({"made_from": made_from, "item": item}));
+    }
+    3 - (call.keeper.counts().old_text - before)
+}
+
+/// What the readers have of them now: the sentence, the card and the point.
+fn stands(call: &Call, at: u64) -> [bool; 3] {
+    let newest = |kinds: [&str; 2]| call.sent.iter().rev().find(|message| kinds.contains(&message["type"].as_str().unwrap()));
+    let is_open = |kinds: [&str; 2], id: &str| newest(kinds).is_some_and(|message| message["type"] == kinds[0] && message["data"].to_string().contains(id));
+    let deal = newest(["agreed.changed", ""]).is_some_and(|message| message["data"]["items"][0]["offer"].is_object());
+    [is_open(["say.text", "say.gone"], &format!("say-{at}")), is_open(["check.card", "check.gone"], &format!("card-{at}")), deal]
+}
+
+/// A mark of the vote is a hint beside a word, and today's rules have never read one. What stands on the line stays: a sentence of
+/// Madad, a card and a point of a deal that quote the line as their proof are there after the mark as before it, and what the relay
+/// sends after the mark is taken as on a line without one. The same news without the word `vote` is the doubt of before, and with it
+/// all three go as they always did.
+#[test]
+fn a_mark_of_the_vote_takes_nothing_away_that_stands_on_the_line() {
+    let mut call = call();
+    assert_eq!((rests(&mut call, 2_500), stands(&call, 2_500)), (3, [true; 3]));
+    call.put(2_600, "fact", mark(true));
+    call.until(2_900);
+    assert_eq!(word(call.now()).expect("the mark")["state"], "unsure");
+    assert_eq!(stands(&call, 2_500), [true; 3], "what stood there before the mark");
+
+    let mut call = call_with_the_mark(true);
+    assert_eq!((rests(&mut call, 3_000), stands(&call, 3_000)), (3, [true; 3]), "what comes after the mark");
+
+    let mut call = self::call();
+    assert_eq!(rests(&mut call, 2_500), 3);
+    call.put(2_600, "fact", mark(false));
+    call.until(2_900);
+    assert_eq!(stands(&call, 2_500), [false; 3], "a doubt of before");
+    let mut call = call_with_the_mark(false);
+    assert_eq!(rests(&mut call, 3_000), 0, "a doubt of before");
+}
+
+fn call_with_the_mark(vote: bool) -> Call {
+    let mut call = call();
+    call.put(2_600, "fact", mark(vote));
+    call.until(2_900);
+    assert_eq!(word(call.now()).expect("the mark")["state"], "unsure");
+    call
 }

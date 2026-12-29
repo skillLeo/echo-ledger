@@ -928,6 +928,11 @@ impl Lines {
         self.find(id).is_some_and(|kept| kept.marked.has(fact))
     }
 
+    /// Whether this fact of the app's own record of the line is a mark of the ears' vote ([`Marked::names`]).
+    pub(super) fn is_a_mark(&mut self, id: &str, fact: &record::Fact, brought: bool) -> bool {
+        self.find(id).is_some_and(|kept| kept.marked.names(fact, brought))
+    }
+
     /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line
     /// without it and still wants them checked.
     pub(super) fn both_heard(&mut self, id: &str, data: &Value) -> Vec<Open> {

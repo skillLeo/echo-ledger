@@ -644,6 +644,8 @@ pub fn asks_ear3(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Marked {
     words: Vec<Place>,
+    /// The ids that the app's keeper gave them.
+    ids: Vec<String>,
 }
 
 impl Marked {
@@ -661,8 +663,21 @@ impl Marked {
         fact.kind == "word" && fact.in_heard.is_some_and(|at| self.words.iter().any(|known| overlap(*known, at)))
     }
 
+    /// Whether this fact of the app's own record of the line is such a mark, by the id that the keeper gave it. `brought`: this is
+    /// the keeper's first word about the fact, and it says that the ears brought it. Then a word where a mark was sent is that mark,
+    /// and from now on its id says so. A word that our user tapped at the same place, when the keeper did not take the mark, is their
+    /// own doubt and never one of these.
+    pub(super) fn names(&mut self, fact: &Fact, brought: bool) -> bool {
+        let is_known = self.ids.contains(&fact.id);
+        if brought && !is_known && !fact.id.is_empty() && self.has(fact) && self.ids.len() < 4 * MOST_MARKS {
+            self.ids.push(fact.id.clone());
+            return true;
+        }
+        is_known
+    }
+
     pub(super) fn bytes(&self) -> usize {
-        self.words.len() * size_of::<Place>()
+        self.words.len() * size_of::<Place>() + self.ids.iter().map(|id| size_of::<String>() + id.len()).sum::<usize>()
     }
 }
 
@@ -988,5 +1003,23 @@ mod tests {
         assert!(ask(own)(heard_by("assemblyai-sync", HINDI)).await);
         assert!(ask(own)(heard_by("assemblyai-sync", OTHER)).await);
         assert!(!ask(own)(heard_by("assemblyai-sync", URDU)).await);
+    }
+    /// The app's keeper gives a mark its id, and the relay knows the mark by it from the keeper's first word about the fact: a word
+    /// where a mark was sent, brought by the ears. A word that our user tapped at the same place, when the keeper did not take the
+    /// mark, is their own doubt, and Madad's rules read it as they do today.
+    #[test]
+    fn a_mark_is_known_by_the_id_that_the_keeper_gave_it() {
+        let sent = word("closed", ([38, 44], [38, 44]), &[], None);
+        let mut marked = Marked::default();
+        marked.takes(&json!({"line_id": "them-1", "made_from": "", "round": 1, "by": "ears", "vote": true, "fact": sent}));
+        let fact = |id: &str, at: Place| Fact { id: id.to_owned(), state: State::Checking, in_heard: Some(at), in_shown: at, ..sent.clone() };
+        assert!(marked.has(&fact("", [38, 44])));
+
+        assert!(!marked.names(&fact("them-1/f2", [38, 44]), false), "our user's own word there");
+        assert!(!marked.names(&fact("them-1/f3", [10, 14]), true), "no mark was sent there");
+        assert!(!marked.names(&Fact { kind: "amount".to_owned(), ..fact("them-1/f3", [38, 44]) }, true), "a number is never one");
+        assert!(marked.names(&fact("them-1/f3", [38, 44]), true), "the keeper's first word about the mark");
+        assert!(marked.names(&fact("them-1/f3", [38, 44]), false), "from now on its id says so");
+        assert!(!marked.names(&fact("them-1/f2", [38, 44]), false), "and the other word is still no mark");
     }
 }
