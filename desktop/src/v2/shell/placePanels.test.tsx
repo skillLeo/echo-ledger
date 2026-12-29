@@ -112,6 +112,12 @@ describe("the places' panels", () => {
     fireEvent.click(screen.getByRole("button", { name: "Setup & health" }));
     expect(onOpen).toHaveBeenLastCalledWith("setup_health");
     expect(screen.queryByText(/Choose a group in the panel/)).toBeNull();
+    // The panel over the page: nothing behind it changes its look, but its list is the only one to hear, reach and press.
+    rerender(<PanelShownContext.Provider value="over"><SettingsV2 available={some} renderPage={() => null} inPanel setupHealth onOpen={onOpen} /></PanelShownContext.Provider>);
+    expect(screen.getByText("Recording")).toBeInTheDocument();
+    expect(screen.queryByText(/Choose a group in the panel/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Recording" })).toBeNull();
+    expect(screen.getByText("Recording").closest("[inert]")).not.toBeNull();
     rerender(<PanelShownContext.Provider value><SettingsV2 available={some} renderPage={() => null} inPanel setupHealth onOpen={onOpen} /></PanelShownContext.Provider>);
     expect(screen.queryByRole("list", { name: "Settings" })).toBeNull();
     expect(screen.getByText(/Choose a group in the panel/)).toBeInTheDocument();

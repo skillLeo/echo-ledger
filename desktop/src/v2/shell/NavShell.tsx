@@ -756,7 +756,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
         <PanelToggleContext.Provider value={null}>
           <PageTitleSlot.Provider value={titleSlot}>
             <PageHistoryContext.Provider value={historySlot}>
-              <PanelShownContext.Provider value={shown && !narrow}>{children}</PanelShownContext.Provider>
+              <PanelShownContext.Provider value={shown && narrow ? "over" : shown}>{children}</PanelShownContext.Provider>
             </PageHistoryContext.Provider>
           </PageTitleSlot.Provider>
         </PanelToggleContext.Provider>

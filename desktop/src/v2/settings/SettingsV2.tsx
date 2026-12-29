@@ -75,15 +75,18 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
       <div className="el-page el-page--narrow" data-v2="settings">
         <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Settings")}</h1></header>
         <AccountCard />
-        {panelShown ? <p className="el-secondary">{t("Choose a group in the panel, or search there for any setting.")}</p> : (
+        {panelShown === true ? <p className="el-secondary">{t("Choose a group in the panel, or search there for any setting.")}</p> : (
           // A narrow window has no panel beside the page: the groups stand here, one press away (the search is the title row's).
-          <Card>
-            <List label={t("Settings")} className="el-group__rows">
-              {GOAL_GROUPS.filter(offered).map((g) => (
-                <ListRow key={g.title} compact icon={g.icon} iconStyle="plain" title={t(g.title)} meta={t(g.description)} metaLines={2} chevron onClick={() => (onOpen ?? open)(entryOf(g))} />
-              ))}
-            </List>
-          </Card>
+          // While the panel lies over the page its list is the one to hear, reach and press: each name once.
+          <div inert={panelShown === "over" || undefined} aria-hidden={panelShown === "over" || undefined}>
+            <Card>
+              <List label={t("Settings")} className="el-group__rows">
+                {GOAL_GROUPS.filter(offered).map((g) => (
+                  <ListRow key={g.title} compact icon={g.icon} iconStyle="plain" title={t(g.title)} meta={t(g.description)} metaLines={2} chevron onClick={() => (onOpen ?? open)(entryOf(g))} />
+                ))}
+              </List>
+            </Card>
+          </div>
         )}
         {onSignOut && (
           <Card>

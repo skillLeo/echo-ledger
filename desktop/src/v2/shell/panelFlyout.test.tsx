@@ -56,7 +56,8 @@ function Selecting() {
 const toggle = () => screen.queryByRole("button", { name: /^Show the .* panel$/ });
 /** What a page knows of the panel: whether it stands beside it (Settings shows its groups itself while it does not). */
 function Beside() {
-  return <p>{useContext(PanelShownContext) ? "The panel is beside me" : "I stand alone"}</p>;
+  const panel = useContext(PanelShownContext);
+  return <p>{panel === "over" ? "The panel lies over me" : panel ? "The panel is beside me" : "I stand alone"}</p>;
 }
 
 describe("the panel can always be opened (UX-02)", () => {
@@ -89,13 +90,13 @@ describe("the panel can always be opened (UX-02)", () => {
     expect(within(panel()!).getByRole("button", { name: "Second Projects view" })).toBeInTheDocument();
   });
 
-  it("a page is told of the panel beside it, and not of a flyout over it, so nothing changes behind the flyout", () => {
+  it("a page is told whether the panel stands beside it or lies over it", () => {
     setWidth(860);
     render(<App page={<Beside />} />);
     expect(screen.getByText("I stand alone")).toBeInTheDocument();
     fireEvent.click(toggle()!);
     expect(panel()).toHaveClass("el-panel--flyout");
-    expect(screen.getByText("I stand alone")).toBeInTheDocument();
+    expect(screen.getByText("The panel lies over me")).toBeInTheDocument();
     act(() => setWidth(1200));
     expect(panel()).not.toHaveClass("el-panel--flyout");
     expect(screen.getByText("The panel is beside me")).toBeInTheDocument();

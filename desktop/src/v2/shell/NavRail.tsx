@@ -213,8 +213,11 @@ export function RailMore<E extends RailEntry>({ places, current, icons, activity
 /** Why a flyout closed: something chosen in it (focus goes to the page), else Esc, a press outside or ⊟ (back to its opener). */
 export type FlyoutClose = "chose" | "esc" | "outside" | "hide";
 
-/** Whether the place's panel stands beside the page now: what asks for it (Settings' groups on its own page) isn't offered then. */
-export const PanelShownContext = createContext(false);
+/**
+ * Whether the place's panel stands beside the page now: what asks for it (Settings' groups on its own page) isn't offered then.
+ * "over": it lies over the page for a moment. The page stays as it looks, but does not offer the same things a second time.
+ */
+export const PanelShownContext = createContext<boolean | "over">(false);
 /**
  * The page header's panel toggle (UX-02): while the place has a panel that is not on the screen, its button at the start
  * of the page header ([PanelToggle]); none otherwise. `onToggle` gets the button, the flyout's opener.
