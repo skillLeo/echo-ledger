@@ -251,11 +251,18 @@ jobs:
             $llvm >> $env:GITHUB_PATH
           }
 
+      # On its own, as in desktop-tests.yml: the limit of the step below is for a test that hangs, not for a machine that
+      # compiles slowly.
+      - name: Compile the tests
+        timeout-minutes: 45
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: cargo test --no-run
+
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)
-        # Only against a run that hangs. A slow machine at GitHub needs more than 45 minutes for the tests and clippy.
-        timeout-minutes: 75
+        timeout-minutes: 45
         working-directory: desktop/src-tauri
         shell: pwsh
         run: |

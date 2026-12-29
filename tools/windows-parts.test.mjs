@@ -166,8 +166,11 @@ describe('what the parts run', () => {
     assert.deepEqual(switches(parts), switches(before));
     assert.match(before, /\n {10}cargo clippy --all-targets -- -D warnings\n/);
     assert.match(parts, /\n {8}run: cargo clippy --locked --all-targets -- -D warnings\n/);
-    // The steps of the tests there are the ones this file knows: a new one there is added here.
-    assert.equal(before.match(/cargo test\b[^\n]*/g).filter((line) => !line.includes('#')).length, 5);
+    // The steps of the tests there are the ones this file knows: a new one there is added here. The first only compiles.
+    const lines = before.match(/cargo test\b[^\n]*/g).filter((line) => !line.includes('#'));
+    assert.equal(lines.length, 6);
+    assert.deepEqual(lines.filter((line) => line.includes('--no-run')), ['cargo test --no-run']);
+    assert.equal(lines[0], 'cargo test --no-run');
   });
 
   test('nextest is one fixed version, and its file is checked before it is unpacked', () => {
