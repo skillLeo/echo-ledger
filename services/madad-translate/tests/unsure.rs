@@ -80,7 +80,7 @@ fn an_unsure_word_stays_unsure_in_the_translation_and_a_hole_stays_a_hole() {
     ];
     for (from, to, answer, words) in answers {
         let (_, line, unsure, hole) = LINES.iter().find(|(lang, ..)| *lang == from).unwrap();
-        let read = read_marks(answer, &marks_of(line, *unsure, hole));
+        let read = read_marks(answer, &marks_of(line, *unsure, hole), line, Some(from), to);
         assert!(!read.all, "{from} to {to}");
         assert!(!read.text.contains(['⟦', '⟧']) && !read.text.contains("  "), "{from} to {to}: {}", read.text);
         let mut got: Vec<String> = read.words.iter().map(|place| at(&read.text, *place)).collect();
@@ -110,7 +110,7 @@ fn when_the_marks_of_an_answer_are_not_the_ones_it_got_all_of_it_is_unsure() {
         ("ہم جمعہ سے پہلے ⟦پندرہ⟧ یونٹ ⟦نہیں⟧ ⟦…⟧ بھیج ⟦سکتے", "a mark that never ends"),
         ("ہم جمعہ سے پہلے ⟦پندرہ⟧ یونٹ ⟦،⟧ ⟦…⟧ بھیج سکتے", "a mark around no word"),
     ] {
-        let read = read_marks(answer, &sent);
+        let read = read_marks(answer, &sent, line, Some("en"), "ur");
         assert!(read.all && read.words.is_empty() && read.holes.is_empty(), "{why}");
         assert!(!read.text.contains(['⟦', '⟧']), "{why}: no sign is ever shown");
         for word in ["ہم", "جمعہ", "پہلے", "پندرہ", "یونٹ", "بھیج", "سکتے"] {
@@ -118,7 +118,7 @@ fn when_the_marks_of_an_answer_are_not_the_ones_it_got_all_of_it_is_unsure() {
         }
     }
     // An answer to a line without marks is read as it is, and nothing in it is unsure because of marks.
-    let read = read_marks("ہم جمعہ سے پہلے پندرہ یونٹ نہیں بھیج سکتے", &Unsure::default());
+    let read = read_marks("ہم جمعہ سے پہلے پندرہ یونٹ نہیں بھیج سکتے", &Unsure::default(), line, Some("en"), "ur");
     assert_eq!((read.all, read.text.as_str()), (false, "ہم جمعہ سے پہلے پندرہ یونٹ نہیں بھیج سکتے"));
     assert_eq!(format!("{read:?}"), "Marked(0 words, 0 holes, all: false)", "never a word of the call");
 }
@@ -143,6 +143,48 @@ fn places_that_do_not_fit_the_line_set_no_mark_and_then_all_of_the_answer_is_uns
         assert_eq!(bad.mark(line), None, "{why}");
         let asked = Request::new(line, "en", "ur").unsure(&bad).text();
         assert_eq!(asked, Request::new(line, "en", "ur").text(), "{why}: asked as a line without marks");
-        assert!(read_marks("ہم نہیں دے سکتے", &bad).all, "{why}");
+        assert!(read_marks("ہم نہیں دے سکتے", &bad, line, Some("en"), "ur").all, "{why}");
     }
+}
+
+#[test]
+fn a_mark_that_went_away_from_a_not_or_a_number_makes_all_of_it_unsure() {
+    // Which word of the answer stands for which word of the line, no code can read. But a "not" and a number are known in the three
+    // languages: the doubt about one of them never goes to another word, and a "not" that was heard well never looks unsure.
+    let en = "we can't deliver fifteen units before Friday";
+    let ur = "ہم جمعہ سے پہلے پندرہ یونٹ نہیں بھیج سکتے";
+    let ar = "لا نستطيع تسليم خمس عشرة قطعة قبل الجمعة";
+    let one = |line: &str, word: &str| Unsure { words: vec![place(line, word)], holes: vec![] };
+    for (line, from, word, to, answer, all, why) in [
+        (en, "en", "can't", "ur", "ہم جمعہ سے پہلے ⟦پندرہ⟧ یونٹ نہیں بھیج سکتے", true, "from the not to the number"),
+        (en, "en", "can't", "ur", "ہم جمعہ سے پہلے پندرہ یونٹ نہیں ⟦بھیج⟧ سکتے", true, "from the not to a plain word"),
+        (en, "en", "can't", "ur", "ہم جمعہ سے پہلے پندرہ یونٹ ⟦نہیں⟧ بھیج سکتے", false, "the not is still the unsure word"),
+        (en, "en", "can't", "ur", "ہم جمعہ سے پہلے پندرہ یونٹ ⟦نہیں بھیج سکتے⟧", false, "the not with its verb"),
+        (en, "en", "can't", "ar", "⟦لا نستطيع⟧ تسليم خمس عشرة قطعة قبل الجمعة", false, "the not is still the unsure word"),
+        (en, "en", "can't", "ar", "لا نستطيع ⟦تسليم⟧ خمس عشرة قطعة قبل الجمعة", true, "from the not to a plain word"),
+        (en, "en", "fifteen", "ur", "ہم جمعہ سے پہلے ⟦پندرہ⟧ یونٹ نہیں بھیج سکتے", false, "the number is still the unsure word"),
+        (en, "en", "fifteen", "ur", "ہم جمعہ سے پہلے پندرہ ⟦یونٹ⟧ نہیں بھیج سکتے", true, "from the number to a plain word"),
+        (en, "en", "fifteen", "ar", "لا نستطيع تسليم ⟦15⟧ قطعة قبل الجمعة", false, "a number in digits is a number"),
+        (en, "en", "deliver", "ur", "ہم جمعہ سے پہلے پندرہ یونٹ ⟦نہیں⟧ بھیج سکتے", true, "a not that was heard well looks unsure"),
+        (en, "en", "deliver", "ur", "ہم جمعہ سے پہلے پندرہ یونٹ نہیں ⟦بھیج⟧ سکتے", false, "a plain word for a plain word"),
+        (ur, "ur", "نہیں", "en", "We can't send ⟦fifteen⟧ units before Friday.", true, "from the not to the number"),
+        (ur, "ur", "نہیں", "en", "We ⟦can't⟧ send fifteen units before Friday.", false, "the not is still the unsure word"),
+        (ur, "ur", "پندرہ", "en", "We ⟦can't⟧ send fifteen units before Friday.", true, "from the number to the not"),
+        (ur, "ur", "پندرہ", "ar", "لا نستطيع إرسال ⟦خمس عشرة⟧ وحدة قبل الجمعة", false, "the number is still the unsure word"),
+        (ar, "ar", "لا", "en", "We can't deliver ⟦fifteen⟧ pieces before Friday.", true, "from the not to the number"),
+        (ar, "ar", "لا", "en", "We ⟦can't⟧ deliver fifteen pieces before Friday.", false, "the not is still the unsure word"),
+        (ar, "ar", "خمس عشرة", "ur", "ہم جمعہ سے پہلے پندرہ ٹکڑے ⟦نہیں⟧ دے سکتے", true, "from the number to the not"),
+        (ar, "ar", "خمس عشرة", "ur", "ہم جمعہ سے پہلے ⟦پندرہ⟧ ٹکڑے نہیں دے سکتے", false, "the number is still the unsure word"),
+    ] {
+        for from in [Some(from), None] {
+            let read = read_marks(answer, &one(line, word), line, from, to);
+            assert_eq!(read.all, all, "{word} to {to}, language of the line known: {}: {why}", from.is_some());
+            assert_eq!(read.words.is_empty(), all, "{word} to {to}: {why}");
+            assert!(!read.text.contains(['⟦', '⟧']), "{why}: no sign is ever shown");
+        }
+    }
+    // A hole that the model filled and marked, while the unsure "not" became the hole.
+    let both = Unsure { words: vec![place(en, "can't")], holes: vec![place(en, "fifteen")[0]] };
+    assert!(read_marks("ہم ⟦…⟧ ⟦بیس⟧ یونٹ دے سکتے ہیں", &both, en, Some("en"), "ur").all);
+    assert!(!read_marks("ہم ⟦…⟧ یونٹ ⟦نہیں⟧ دے سکتے", &both, en, Some("en"), "ur").all);
 }

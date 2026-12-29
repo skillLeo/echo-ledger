@@ -2,13 +2,23 @@
 //! code reads from its answer where they stand in the translation. So an unsure word stays unsure in the translation, and a hole stays
 //! a hole: nobody fills it with a guess.
 //!
-//! A model never decides that a word is sure. When the marks of its answer are not the ones it got (one is lost, one is new, one is
-//! broken), nobody knows which words of the translation stand for the unsure ones, and all of it is unsure.
+//! A model is not believed when it makes a word sure. When the marks of its answer are not the ones it got (one is lost, one is new,
+//! one is broken), nobody knows which words of the translation stand for the unsure ones, and all of it is unsure.
+//!
+//! Which word of an answer stands for which word of the line, no code here can read: where the marks stand is the model's own
+//! work. Code holds two things about it: there are as many marks as were sent, and the doubt about a "not" or a number did not
+//! go to another word ([`read`]). A model that moves a mark from one plain word to another is not caught: the word it left then
+//! reads as sure. So the switch for this stays off until a real model was measured with it.
 //!
 //! Places are as in the call record: `[from, to)` in UTF-16 units of the exact text, whole words. A hole is the unit before which a
 //! word is missing.
 
 use std::fmt;
+
+use madad_core::key_facts::said_numbers;
+
+use crate::lang::{LANGS, Lang};
+use crate::words::{Level, WORDS};
 
 /// They stand around an unsure word, in the question and in the answer. Nobody says these signs, and one that stood in a line is
 /// taken out of it before our own are set.
@@ -103,7 +113,8 @@ pub struct Marked {
     pub words: Vec<[usize; 2]>,
     /// Where a `…` stands for a word nobody heard, as the unit at which it begins. Empty when `all` is true.
     pub holes: Vec<usize>,
-    /// The marks of the answer are not the ones that were sent. All of the translation is unsure.
+    /// The marks of the answer are not the ones that were sent, or one of them went away from a "not" or a number. All of the
+    /// translation is unsure.
     pub all: bool,
 }
 
@@ -114,9 +125,9 @@ impl fmt::Debug for Marked {
     }
 }
 
-/// Reads the answer to a line that had the marks `sent`. Also right for an answer without any sign, and for `sent` that set no mark
-/// because its places did not fit: then all of it is unsure.
-pub fn read(answer: &str, sent: &Unsure) -> Marked {
+/// Reads the answer to `line`, which had the marks `sent` and was translated from `from` (`None`: nobody knows it) into `to`. Also
+/// right for an answer without any sign, and for `sent` that set no mark because its places did not fit: then all of it is unsure.
+pub fn read(answer: &str, sent: &Unsure, line: &str, from: Option<&str>, to: &str) -> Marked {
     let mut out = Marked::default();
     let units = |text: &str| text.encode_utf16().count();
     let is_hole = |inside: &str| inside.chars().all(|c| c == HOLE || c.is_whitespace() || ".?-_".contains(c));
@@ -160,7 +171,10 @@ pub fn read(answer: &str, sent: &Unsure) -> Marked {
         push(&mut out.text, &words);
     }
     out.text.truncate(out.text.trim_end().len());
-    out.all = is_broken || sent.mark_count() != Some((out.words.len(), out.holes.len())) || !in_place(&out);
+    out.all = is_broken
+        || sent.mark_count() != Some((out.words.len(), out.holes.len()))
+        || !in_place(&out)
+        || !holds_the_same(sent, line, from, &out, to);
     if out.all {
         out.words.clear();
         out.holes.clear();
@@ -198,6 +212,68 @@ fn in_place(read: &Marked) -> bool {
     read.words.iter().all(word) && read.holes.iter().all(hole)
 }
 
+/// Which word of the answer stands for which word of the line, no code here can read. What it holds: when an unsure word of the line
+/// surely says "not", or is a number, a mark of the answer holds one too; and no mark holds a sure "not" when none of the unsure words
+/// could be one. Else the model moved a mark to another word: the doubt about the "not" or the number would be gone, or a "not" that
+/// was heard well would look unsure.
+fn holds_the_same(sent: &Unsure, line: &str, from: Option<&str>, read: &Marked, to: &str) -> bool {
+    let (Some(said), Some(shown)) = (Weight::of(line, &sent.words, from), Weight::of(&read.text, &read.words, Some(to))) else {
+        return false;
+    };
+    let lost = (said.not && !shown.may_be_not) || (said.number && !shown.number);
+    let new = shown.not && !said.may_be_not;
+    !(lost || new)
+}
+
+/// What the marked words of a text hold that may not change on the way.
+struct Weight {
+    /// One of them surely says "not", read in its sentence.
+    not: bool,
+    /// One of them says it at least maybe.
+    may_be_not: bool,
+    /// One of them is a number, in digits or in words.
+    number: bool,
+}
+
+impl Weight {
+    /// `None`: a place does not lie in the text. A language without a table says no "not".
+    fn of(text: &str, places: &[[usize; 2]], lang: Option<&str>) -> Option<Self> {
+        // The tables know a word by its place in characters, the marks by its place in UTF-16 units.
+        let chars: Vec<char> = text.chars().collect();
+        let mut char_at: Vec<Option<usize>> = Vec::with_capacity(chars.len() + 1);
+        for (k, c) in chars.iter().enumerate() {
+            char_at.push(Some(k));
+            char_at.extend((1..c.len_utf16()).map(|_| None));
+        }
+        char_at.push(Some(chars.len()));
+        let at = |unit: &usize| char_at.get(*unit).copied().flatten();
+        let spans: Vec<(usize, usize)> = places.iter().map(|[from, to]| Some((at(from)?, at(to)?))).collect::<Option<_>>()?;
+        if spans.iter().any(|(from, to)| from >= to) {
+            return None;
+        }
+        let mut weight = Weight { not: false, may_be_not: false, number: false };
+        let langs: Vec<Lang> = match lang {
+            Some(lang) => Lang::of(lang).into_iter().collect(),
+            None => LANGS.to_vec(),
+        };
+        for lang in langs {
+            let read = WORDS.read(text, lang);
+            for hit in WORDS.groups.iter().filter(|group| group.name == "not").flat_map(|group| group.hits(&read)) {
+                let (Some(first), Some(last)) = (read.toks.get(hit.at), read.toks.get(hit.at + hit.len.max(1) - 1)) else { continue };
+                if hit.level > Level::Near && spans.iter().any(|(from, to)| first.start < *to && *from < last.end) {
+                    weight.may_be_not = true;
+                    weight.not |= hit.level == Level::Sure;
+                }
+            }
+        }
+        weight.number = spans.iter().any(|(from, to)| {
+            let word: String = chars[*from..*to].iter().collect();
+            word.chars().any(char::is_numeric) || !said_numbers(&word, lang).is_empty()
+        });
+        Some(weight)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,12 +287,12 @@ mod tests {
     #[test]
     fn a_space_that_the_model_put_inside_a_mark_is_not_lost() {
         let sent = Unsure { words: vec![[3, 8]], holes: vec![9] };
-        let read = read("We⟦ can't ⟧send⟦ … ⟧it", &sent);
+        let read = read("We⟦ can't ⟧send⟦ … ⟧it", &sent, "We can't send it", Some("en"), "en");
         assert_eq!((read.text.as_str(), read.all), ("We can't send … it", false));
         assert_eq!((read.words, read.holes), (vec![[3, 8]], vec![14]));
         // And one that it did not put anywhere is not invented.
-        let read = super::read("We⟦can't⟧send", &Unsure { words: vec![[3, 8]], holes: vec![] });
-        assert_eq!((read.text.as_str(), read.words), ("Wecan'tsend", vec![[2, 7]]));
+        let read = super::read("We⟦now⟧send", &Unsure { words: vec![[3, 6]], holes: vec![] }, "We now send it", Some("en"), "en");
+        assert_eq!((read.text.as_str(), read.words), ("Wenowsend", vec![[2, 5]]));
     }
 
     #[test]

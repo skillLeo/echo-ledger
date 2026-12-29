@@ -65,6 +65,8 @@ enum Mood {
     Uncounted,
     /// It makes the sentence smooth: no mark of the line is in its answer.
     Smooth,
+    /// It says as many marks as it got, but sets its one mark at another word than the unsure one.
+    Moves,
     Fails(u16),
 }
 
@@ -130,7 +132,13 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
     if is_wrong {
         return error(400);
     }
-    let text = if line_of(&body) == LINE { TEXT.to_owned() } else { format!("In English: {}", line_of(&body)) };
+    let text = if line_of(&body) == LINE {
+        TEXT.to_owned()
+    } else if line_of(&body).contains('⟦') {
+        word_by_word(line_of(&body))
+    } else {
+        format!("In English: {}", line_of(&body))
+    };
     let part = |text: &str| json!({"type": "text", "text": text});
     let (content, stop_reason) = match mood {
         Mood::Never => std::future::pending().await,
@@ -147,6 +155,10 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
         }
         Mood::Well | Mood::Broken | Mood::Uncounted => (json!([part(&format!("\"{text}\""))]), "end_turn"),
         Mood::Smooth => (json!([part(&text.replace(['⟦', '⟧', '…'], ""))]), "end_turn"),
+        Mood::Moves => {
+            let moved = text.replace(['⟦', '⟧'], "").replace(other("deliver"), &format!("⟦{}⟧", other("deliver")));
+            (json!([part(&moved)]), "end_turn")
+        }
     };
     sleep(Duration::from_millis(inside.takes_ms.load(Ordering::SeqCst))).await;
     let mut answer = json!({
@@ -1129,6 +1141,27 @@ const UNSURE: [(&str, &str, [&str; 2], &str); 3] = [
     ("ar", "ما نقدر نسلم خمسطعش قطعة قبل الجمعة", ["ما", "خمسطعش"], "قبل"),
 ];
 
+/// The words of the three lines in the language they are translated into here.
+const OTHER: [(&str, &str); 23] = [
+    ("we", "ہم"), ("can't", "نہیں"), ("deliver", "بھیجنا"), ("fifteen", "پندرہ"), ("units", "یونٹ"), ("before", "پہلے"), ("Friday", "جمعہ"),
+    ("ہم", "we"), ("جمعہ", "Friday"), ("سے", "from"), ("پہلے", "before"), ("پندرہ", "fifteen"), ("یونٹ", "units"), ("نہیں", "not"), ("بھیج", "send"), ("سکتے", "can"),
+    ("ما", "not"), ("نقدر", "can"), ("نسلم", "deliver"), ("خمسطعش", "fifteen"), ("قطعة", "pieces"), ("قبل", "before"), ("الجمعة", "Friday"),
+];
+
+fn other(word: &str) -> &str {
+    OTHER.iter().find(|(from, _)| *from == word).map_or(word, |(_, to)| to)
+}
+
+/// What a model that keeps every mark answers to a line with marks: the line word by word in the other language, each sign where it
+/// was. No sentence a person would say, but a "not" is a "not" in it and a number is a number.
+fn word_by_word(marked: &str) -> String {
+    let word = |token: &str| {
+        let bare = token.trim_start_matches('⟦').trim_end_matches('⟧');
+        token.replace(bare, other(bare))
+    };
+    marked.split_whitespace().map(word).collect::<Vec<_>>().join(" ")
+}
+
 /// Where a word stands in a text, as the app says it: in UTF-16 units.
 fn place(text: &str, word: &str) -> [usize; 2] {
     let byte = text.find(word).expect("the word is in the line");
@@ -1180,12 +1213,28 @@ async fn the_model_is_shown_the_unsure_words_and_they_stay_unsure_in_the_transla
         // This model says every mark again. Code reads where they stand, and no person ever reads a sign.
         assert!(!text.contains(['⟦', '⟧']), "{from}: {text}");
         assert!(!done.all_unsure, "{from}");
-        assert_eq!(words_at(&text, &done.unsure.words), words, "{from}: the unsure words are still the unsure ones");
+        assert_eq!(words_at(&text, &done.unsure.words), words.map(other), "{from}: the unsure words are still the unsure ones");
         let holes: Vec<[usize; 2]> = done.unsure.holes.iter().map(|at| [*at, at + 1]).collect();
         assert_eq!(words_at(&text, &holes), ["…"], "{from}: the hole is shown and nothing stands in it");
-        assert_eq!(text.replace('…', "").split_whitespace().skip(2).collect::<Vec<_>>(), line.split_whitespace().collect::<Vec<_>>(), "{from}: {text}");
+        assert_eq!(text.replace('…', "").split_whitespace().collect::<Vec<_>>(), line.split_whitespace().map(other).collect::<Vec<_>>(), "{from}: {text}");
     }
     assert_eq!(claude.times(), UNSURE.len());
+}
+
+#[tokio::test]
+async fn a_model_that_moves_a_mark_away_from_the_not_makes_all_of_it_unsure() {
+    // The pretend model answers word by word, so a mark at "deliver" comes back at its word. Here the app says that "can't" is the
+    // unsure word, and the model is one that answers the line as if "deliver" had been it: the mark count is right, the word is not.
+    let claude = Claude::start().await;
+    let mut call = Call::with(&claude, Money::of(1_000), shows_marks());
+    let (_, line, ..) = UNSURE[0];
+    claude.mood(Mood::Moves);
+    call.ask(Translate { unsure: vec![place(line, "can't")], missing: Vec::new(), ..unsure_job(1, UNSURE[0]) });
+    let done = call.next().await;
+    let text = done.answer.clone().expect("a translation");
+    assert!(question(&claude.asked()[0]).contains("⟦can't⟧"));
+    assert!(text.contains(other("can't")) && text.contains(other("deliver")) && !text.contains(['⟦', '⟧']), "{text}");
+    assert!(done.all_unsure && done.unsure.is_empty(), "the doubt about the not is not lost: all of it is unsure");
 }
 
 #[tokio::test]
@@ -1200,7 +1249,7 @@ async fn a_model_that_loses_the_marks_makes_no_word_sure() {
         let text = done.answer.clone().expect("a translation");
         assert!(done.all_unsure, "{from}: nobody knows where the unsure words are, so all of it is unsure");
         assert!(done.unsure.is_empty(), "{from}: and no place says anything else");
-        assert!(!text.contains(['⟦', '⟧']) && line.split_whitespace().all(|word| text.contains(word)), "{from}: {text}");
+        assert!(!text.contains(['⟦', '⟧']) && line.split_whitespace().all(|word| text.contains(other(word))), "{from}: {text}");
     }
 }
 
@@ -1244,11 +1293,11 @@ async fn a_kept_translation_says_its_unsure_words_again_and_other_words_are_anot
     assert_eq!(first.unsure.words.len(), 2);
 
     // The same line with one unsure word less is another question.
-    let other = Translate { unsure: vec![job.unsure[0]], missing: Vec::new(), ..job.clone() };
-    call.ask(other);
+    let fewer = Translate { unsure: vec![job.unsure[0]], missing: Vec::new(), ..job.clone() };
+    call.ask(fewer);
     let third = call.next().await;
     assert_eq!(claude.times(), 2);
-    assert_eq!(words_at(third.answer.as_deref().unwrap(), &third.unsure.words), ["can't"]);
+    assert_eq!(words_at(third.answer.as_deref().unwrap(), &third.unsure.words), [other("can't")]);
     assert!(third.unsure.holes.is_empty() && !third.all_unsure);
 }
 

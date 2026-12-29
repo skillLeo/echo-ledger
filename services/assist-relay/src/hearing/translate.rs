@@ -844,7 +844,7 @@ fn shown(job: &Translate, answer: Result<String, WhyNot>) -> (Result<String, Why
     let sent = marks_of(job);
     match answer {
         Ok(text) if !sent.is_empty() => {
-            let read = read_marks(&text, &sent);
+            let read = read_marks(&text, &sent, &job.text, job.from.as_deref(), &job.to);
             if read.text.is_empty() {
                 return (Err(WhyNot::Unreadable), Unsure::default(), false);
             }

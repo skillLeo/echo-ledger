@@ -1276,8 +1276,11 @@ Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinki
   in the translation: `data` of the `result` then has `unsure` (places in its `text`) and `missing` (where a `…` in it stands for the
   word that nobody heard). When the marks of the answer are not exactly the ones that were sent, or none were sent (the switch is off,
   a place does not fit the line, there are more than 40, the line has its translation here), `data` has `unsure_all: true` and no place:
-  all of the translation is unsure. A model never makes a word sure, and no mark is ever in a `text`. A job without them is asked and
-  answered as before, letter by letter.
+  all of the translation is unsure. The same when the doubt about a "not" or a number went to another word: an unsure word of the
+  line says "not" or is a number and no mark of the answer holds one, or a mark holds a "not" and no unsure word of the line could be
+  one. What is not caught: where the marks stand is the model's own work, and one that it moves from a plain word to another plain
+  word leaves the first one reading as sure. No mark is ever in a `text`. A job without them is asked and answered as before, letter
+  by letter.
 - The same job again, after a break for example, is not a second question. A job with other words for the same line takes the
   place of the one before, `line.gone` ends it, and nothing more is said of either.
 

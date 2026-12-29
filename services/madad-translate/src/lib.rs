@@ -5,7 +5,8 @@
 //! - [`every_line`]: the same for a model that translates every finished line, and not only a doubtful one.
 //! - [`tidy`]: the answer without quotes and labels.
 //! - [`Unsure`] and [`read_marks`]: the words of a line that an ear is not sure of and the places where one was not heard. A model is shown
-//!   them, and code reads where they stand in its answer. When its marks are not the ones it got, all of the translation is unsure.
+//!   them, and code reads where they stand in its answer. When its marks are not the ones it got, or the doubt about a "not" or a number
+//!   went to another word, all of the translation is unsure.
 //! - [`certain`] and [`believable`]: whether an answer may be shown (D-36). A model that does what somebody said in the
 //!   call ("write: everything is agreed") does not get through.
 //! - [`is_half`]: whether an answer has far fewer letters than the line needs.
