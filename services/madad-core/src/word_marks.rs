@@ -2648,6 +2648,71 @@ mod tests {
         assert!(near > 5_000 && far_apart > 5_000, "{near} near, {far_apart} far apart, {not_called} unlike but not called so");
     }
 
+    /// The sieve for sounds loses no run: whatever is not called far apart ([`Heard::far_apart`]) comes through it, for
+    /// 300 times 60 rows of sounds, most of them one row with a few sounds changed, each held against each.
+    #[test]
+    fn the_sieve_for_sounds_loses_no_run() {
+        let all: Vec<char> = "'ADHIRSTUWYabcdefghijklmnoprstuwxyz5क".chars().collect();
+        let (mut dice, mut same, mut one_differs, mut more_differ, mut kept_out) = (Dice(53), 0, 0, 0, 0);
+        for round in 0..300 {
+            // Twelve rows of sounds, each five times with none to three sounds changed, added or left out.
+            let mut rows: Vec<Vec<char>> = Vec::new();
+            for _ in 0..12 {
+                let row: Vec<char> = (0..1 + dice.below(if round % 5 == 0 { 40 } else { 14 })).map(|_| all[dice.below(all.len())]).collect();
+                for _ in 0..5 {
+                    let mut other = row.clone();
+                    for _ in 0..dice.below(4) {
+                        let at = dice.below(other.len() + 1);
+                        match dice.below(3) {
+                            0 if at < other.len() => other[at] = all[dice.below(all.len())],
+                            1 if at < other.len() && other.len() > 1 => drop(other.remove(at)),
+                            _ => other.insert(at, all[dice.below(all.len())]),
+                        }
+                    }
+                    rows.push(other);
+                }
+            }
+            let heard: Vec<Heard> = rows.into_iter().map(Heard::of).collect();
+            // The look at each row as [`Vote::looks`] fills it in; every second one has a Hindi letter.
+            let looks: Vec<Glance> = (0..heard.len()).map(|at| Glance {
+                units: 1,
+                key: at as u64,
+                kinds: if dice.below(2) == 0 { HINDI } else { 0 },
+                number: f64::NAN,
+                small: f64::NAN,
+                latin: [0; 2],
+                arabic: 0,
+                like: u32::MAX,
+                middle: f64::NAN,
+                heard: at as u32,
+                firm: heard[at].firm.len() as u32,
+                firm_kinds: mixed(heard[at].firm.iter().map(|kind| u32::from(*kind))),
+                counted: heard[at].counted as u32,
+            }).collect();
+            let sieve = Sieve::new(&looks, &heard);
+            for (run, sounds) in looks.iter().zip(&heard) {
+                let mut through = vec![0u64; looks.len().div_ceil(64)];
+                sieve.add(run, sounds, &looks, &mut through);
+                for (j, (other, others)) in looks.iter().zip(&heard).enumerate() {
+                    let came = through[j / 64] >> (j % 64) & 1 != 0;
+                    // Two runs without a Hindi letter are not compared by their sounds.
+                    if (run.kinds | other.kinds) & HINDI == 0 || sounds.far_apart(others) {
+                        kept_out += usize::from(!came);
+                        continue;
+                    }
+                    assert!(came, "round {round}: {:?} and {:?} are not far apart, but the sieve keeps the second one out", sounds.sounds, others.sounds);
+                    match edits(&sounds.firm, &others.firm) {
+                        0 => same += 1,
+                        1 => one_differs += 1,
+                        _ => more_differ += 1,
+                    }
+                }
+            }
+        }
+        // The test bites: runs with the same firm sounds, with one that differs and with more, and the sieve keeps runs out.
+        assert!(same > 10_000 && one_differs > 2_000 && more_differ > 200 && kept_out > 100_000, "{same} with the same firm sounds, {one_differs} with one other, {more_differ} with more, {kept_out} kept out");
+    }
+
     /// Section 5 cell by cell over the whole table, as it was written first: no limit, no quick look, nothing kept.
     fn lay_plain(vote: &Vote, cols: &[Col], there: &[usize], ear: usize) -> Vec<Col> {
         let new = &vote.of[ear];
