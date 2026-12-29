@@ -236,6 +236,7 @@ function twoWaysAnew(array $w, string $line, ?string $second, array $then): void
     $lines = readJobLines([['Me', $line], ...$then]);
     $second === null ?: $lines[0]['check'] = ['provider' => 'groq', 'label' => 'Groq', 'text' => $second];
     $new = $w['session']->transcripts()->create(['kind' => TranscriptKind::Alternate, 'provider' => 'groq', 'status' => 'completed', 'language' => 'en', 'text' => 'x', 'segments' => $lines]);
+    $w['session']->transcripts()->where('kind', TranscriptKind::Previous)->delete(); // a call keeps one
     $w['transcript']->update(['kind' => TranscriptKind::Previous]);
     $new->update(['kind' => TranscriptKind::Final, 'completed_at' => now()]);
     readJobNext($w);
@@ -281,6 +282,66 @@ it('keeps the answer about a price that waits beside a deal, and asks nothing tw
     }],
     'the call has a new transcript' => [fn (array $w, array $then) => twoWaysAnew($w, ...[...TWO_PRICES, $then])],
 ]);
+
+it('asks about two things of one line apart, and one tap answers for one of them', function (string $which, array $known) {
+    $w = twoWaysCall(readJobFile(), ['The website is five thousand riyals. The app is five thousand riyals.', 'The website is nine thousand riyals. The app is nine thousand riyals.'], 'Me', [['Client', 'I must think about it.']]);
+    $door = readJobDoor($w);
+    $slugs = array_column($door->topics(), 'slug', 'id');
+    $things = fn (): array => array_map(fn (array $fact): string => $slugs[$fact['topic_id']], $door->heardTwoWays());
+    expect($things())->toEqualCanonicalizing(['website-price', 'app-price']);
+
+    $app = array_find($door->heardTwoWays(), fn (array $fact): bool => $slugs[$fact['topic_id']] === 'app-price');
+    $door->heardRight($app['id'], $which);
+
+    expect($things())->toBe(['website-price'])->and(readJobFacts($w))->toBe($known);
+})->with([['first', ['app-price 5000 offered']], ['second', ['app-price 9000 offered']], ['neither', []]]);
+
+it('keeps every later answer about a reading that was taken', function (array $readings, string $which, Closure $answer, Closure $later) {
+    $then = [['Client', 'I must think about it.'], ['Client', 'Good.']];
+    $w = twoWaysCall(readJobFile(), $readings, 'Me', $then);
+    $door = readJobDoor($w);
+    [$row] = $door->heardTwoWays();
+    $door->heardRight($row['id'], $which);
+    $answer($door, $row['id'], $row['kind'] === 'price');
+    $before = twoWaysKnown($w);
+
+    foreach ([1, 2] as $_) {
+        $later($w, $readings, $then);
+        readJobRun();
+        expect(twoWaysAsked($w))->toBe([])->and(twoWaysKnown($w))->toBe($before)->and(twoWaysBeside($w))->toBe([]);
+    }
+})->with(['a day' => [TWO_DAYS], 'a price' => [TWO_PRICES]])->with(['first', 'second'])->with([
+    'nothing more' => [fn (ProjectFacts $door, string $id, bool $isPrice) => null],
+    'not important' => [fn (ProjectFacts $door, string $id, bool $isPrice) => $door->notImportant($id)],
+    'fixed' => [fn (ProjectFacts $door, string $id, bool $isPrice) => $isPrice ? $door->fix($id, '7,000 riyals', ['kind' => 'amount', 'value' => 7000, 'unit' => 'riyal'], 'en')
+        : $door->fix($id, '27 August', ['kind' => 'date', 'value' => '27-8', 'due' => '2027-08-27'], 'en')],
+])->with([
+    'another line is corrected' => [function (array $w): void {
+        static $n = 0;
+        app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [2 => 'Very good, number '.(++$n).'.']);
+    }],
+    'the call is read once more' => [function (array $w): void {
+        readJobSource($w)->update(['state' => 'waiting', 'reason' => 'asked', 'text_hash' => null, 'tries' => 0, 'parts' => 0, 'read_at' => null]);
+        readJobNext($w);
+    }],
+    'the call has a new transcript' => [function (array $w, array $readings, array $then): void {
+        $w['transcript'] = $w['session']->refresh()->finalTranscript;
+        twoWaysAnew($w, $readings[0], $readings[1], $then);
+    }],
+]);
+
+it('does not take the wrong reading for known when both engines hear it later', function (string $answer, array $known) {
+    $then = [['Client', 'I must think about it.']];
+    $w = twoWaysCall(readJobFile(), TWO_PRICES, 'Me', $then);
+    $door = readJobDoor($w);
+    $id = $door->heardTwoWays()[0]['id'];
+    $door->heardRight($id, 'second');
+    $answer === 'fixed' ? $door->fix($id, '7,000 riyals', ['kind' => 'amount', 'value' => 7000, 'unit' => 'riyal'], 'en') : $door->notImportant($id);
+    twoWaysAnew($w, TWO_PRICES[0], null, $then);
+    readJobRun();
+
+    expect(twoWaysAsked($w))->toBe([])->and(twoWaysKnown($w))->toBe($known)->and(twoWaysBeside($w))->toBe([]);
+})->with([['fixed', ['price 7000 offered']], ['not important', []]]);
 
 it('knows in a new transcript that the other price was wrong, also beside a deal', function () {
     $then = [['Client', 'I must think about it.']];

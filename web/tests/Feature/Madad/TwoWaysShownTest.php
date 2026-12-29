@@ -83,6 +83,16 @@ it('takes one press, says what it did, and the row is gone', function (string $w
     'neither' => ['neither', 'Left out', null],
 ]);
 
+it('asks once about a promise and its day, and one press answers for both', function (bool $hasTopic, string $which): void {
+    $promise = packTwoWays($this->calls['third'], $this->topics['logo'], 'en');
+    $day = $promise->replicate()->fill(['kind' => 'date', 'topic_id' => $hasTopic ? $promise->topic_id : null, 'fingerprint' => null]);
+    $day->save();
+    expect(twoWaysDoor()->heardTwoWays())->toHaveCount(1)->and(twoWaysDoor()->heardTwoWays()[0]['topic_id'])->toBe($promise->topic_id);
+
+    twoWaysDoor()->heardRight(twoWaysDoor()->heardTwoWays()[0]['id'], $which);
+    expect(twoWaysDoor()->heardTwoWays())->toBe([])->and($promise->refresh()->verdict)->toBe($which === 'neither' ? 'not_important' : 'right')->and($day->refresh()->verdict)->toBe($promise->verdict)->and($day->quote)->toBe($promise->quote);
+})->with(['the day is about the same thing' => [true], 'the day is about nothing' => [false]])->with(['first', 'second', 'neither']);
+
 it('shows a price with a yes to it together with that yes', function (): void {
     $fact = packTwoWays($this->calls['third'], $this->topics['app'], 'en', price: true);
     $row = twoWaysRow(Livewire::test(Person::class, ['project' => $this->file->id])->html());
