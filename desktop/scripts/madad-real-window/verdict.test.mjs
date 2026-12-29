@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -424,6 +424,25 @@ test("a long recording: a side of which only a part comes is counted too, with w
   const hole = whole.repeat(12) + "mmm.mmm.mmm.mmm.mmm.mmm.mmm.mmm." + whole.repeat(12);
   assert.match(judged(hole, []).words, /the other side was missing 1 times, together 3\.3 s/, "with the last letter before it");
   assert.doesNotMatch(judged(hole, []).words, /only a part/);
+});
+
+test("the long recording's call can be one file of many minutes, each like the first one", () => {
+  // A player that begins anew brings a broken tap back (real-60 to real-62): with a new one each minute the test never saw a long loss.
+  const folder = mkdtempSync(join(tmpdir(), "el-call-"));
+  try {
+    const made = (...more) => {
+      const file = join(folder, `${more.length}.wav`);
+      execFileSync(process.execPath, [join(import.meta.dirname, "..", "soak-audio.mjs"), file, ...more]);
+      return readFileSync(file);
+    };
+    const [one, three] = [made(), made("3")];
+    assert.equal(one.length, 44 + 60 * 96_000);
+    assert.equal(three.length, 44 + 3 * 60 * 96_000);
+    assert.deepEqual([4, 40].map((at) => three.readUInt32LE(at)), [three.length - 8, three.length - 44], "its header knows its length");
+    for (const minute of [0, 1, 2]) assert.ok(three.subarray(44 + minute * 60 * 96_000, 44 + (minute + 1) * 60 * 96_000).equals(one.subarray(44)));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("the app that people have today has no call window, and is judged by its recording", () => {
