@@ -34,6 +34,7 @@ it('takes no small word for a person of the page who is not in the line', functi
     'Huda and "this"' => ['Huda Nasser', 'ar', 'Send them to this shop', 'إرسالها إلى هذا المتجر'],
     'Kay and "of" behind the owner' => ['Kay Brown', 'ur', 'Photos for Omar', 'عمر کے لیے تصاویر'],
     'Main and "I"' => ['Main Khan', 'ur', 'I sent the photos', 'میں نے تصاویر بھیجیں'],
+    'Ali in Arabic letters and "on"' => ['علي', 'ar', 'Photos on the website', 'الصور على الموقع'],
     'Taha in Arabic letters and "the"' => ['طه', 'ar', 'Send them to the shop', 'إرسالها إلى المتجر'],
     'Zain in Arabic letters and "then"' => ['زين', 'ar', 'Photos, then the logo', 'الصور ثم الشعار'],
 ]);
@@ -49,6 +50,8 @@ it('sees another person, or nobody, where a small word only looks like the perso
     'the shop for Fay' => ['Fay Brown', 'ar', 'Photos of Fay', 'الصور في المتجر'],
     'the shop for Kay' => ['Kay Brown', 'ur', 'Send the photos to Kay', 'دکان کے لیے تصاویر بھیجنا'],
     'the shop for Zoe' => ['Zoe Brown', 'ur', 'Photos of Zoe', 'دکان سے تصاویر'],
+    'the shop for Ali in Arabic letters' => ['علي', 'ar', 'Send them to Ali', 'ضعها على المتجر'],
+    'behind the shop for Khalaf in Arabic letters' => ['خلف', 'ar', 'Send them to Khalaf', 'ضعها خلف المتجر'],
     'Taha for the shop' => ['طه', 'ar', 'Send them to the shop', 'إرسالها إلى طه'],
 ]);
 
@@ -67,6 +70,10 @@ it('finds the person who really is in the line, beside the small word', function
     'Joe, whose name is "who" in Urdu' => ['Joe Brown', 'ur', 'Send the photos to Joe', 'جو کو تصاویر بھیجنا'],
     'Lee, whose name is "for me" in Arabic' => ['Lee Brown', 'ar', 'Send them to Lee', 'إرسالها إلى لي'],
     'all of Bruce Lee' => ['Bruce Lee', 'ar', 'Photos of Bruce Lee', 'صور بروس لي'],
+    'Ali in Arabic letters' => ['علي', 'ar', 'Send them to Ali', 'إرسالها إلى علي'],
+    'Ali in Arabic letters, in Urdu' => ['علي', 'ur', 'Send the photos to Ali', 'علی کو تصاویر بھیجنا'],
+    'Khalaf in Arabic letters' => ['خلف', 'ar', 'Send the photos with Khalaf', 'إرسال الصور مع خلف'],
+    'Noor in Arabic letters' => ['نور', 'ar', 'Send them to Noor', 'إرسالها إلى نور'],
     'Taha in Arabic letters' => ['طه', 'ar', 'Send them to Taha', 'إرسالها إلى طه'],
     'in the same letters' => ['إلى', 'ar', 'Send the photos', 'إرسال الصور'],
 ]);

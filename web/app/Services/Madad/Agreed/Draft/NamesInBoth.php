@@ -95,8 +95,9 @@ final class NamesInBoth
     {
         $word = $words[$at];
         $is = array_map(static fn (string $form): ?bool => match (true) {
-            self::isLatin($name) === self::isLatin($form) => Text::fold($name) === Text::fold($form),
-            self::isLatin($name) ? SameName::is($name, $form) : SameName::is($form, $name) => SmallWords::isName($name, $words, $at, $form, $lang, $hasRest),
+            self::isLatin($name) && self::isLatin($form) => Text::fold($name) === Text::fold($form),
+            // Folded, "على" (on) is "علي" (Ali).
+            self::isLatin($name) === self::isLatin($form) ? Text::fold($name) === Text::fold($form) : (self::isLatin($name) ? SameName::is($name, $form) : SameName::is($form, $name)) => SmallWords::isName($name, $words, $at, $form, $lang, $hasRest),
             default => false,
         }, $word->latin || $asWritten ? [$word->text] : self::forms($word));
 
