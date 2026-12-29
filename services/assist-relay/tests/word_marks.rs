@@ -745,7 +745,8 @@ fn hears_the_end(line: &Line<'_>) -> Vec<Mark> {
     aimed(line, Way::End)
 }
 
-const WAYS: [(&str, fn(&Line<'_>) -> Vec<Mark>); 4] = [("hidden", hides), ("nothing", hears_nothing), ("the next word", hears_the_next_word), ("the end", hears_the_end)];
+type Votes = fn(&Line<'_>) -> Vec<Mark>;
+const WAYS: [(&str, Votes); 4] = [("hidden", hides), ("nothing", hears_nothing), ("the next word", hears_the_next_word), ("the end", hears_the_end)];
 
 /// An amount, a weekday, a name and a "not", each in a line that both ears wrote in the same way, so that today nothing is in doubt.
 const FACTS: [(&str, &str); 4] = [
@@ -1122,5 +1123,62 @@ async fn an_app_that_comes_back_has_the_mark_once() {
         assert_eq!(marks_of(app.now_shown()), [mark("blue", &["blue", "new"])], "ticket {n}");
         assert_eq!(clips(&on).len(), 1, "ticket {n}");
         no_word_changed(&app, ear1, "them-1");
+    }
+}
+
+/// Urdu talk that the second ear wrote wholly in Hindi letters, and the third ear heard another sum than the first one. The rule lays
+/// an ear in Hindi letters behind the others and never against them, so as a voter it would keep the line without a mark. It never
+/// votes: today's relay takes such an answer for none and asks the next engine, which is the third ear, and the vote gets it as an ear
+/// that is missing. So the third ear is asked, the sum is a question with both sums, a word that only the third ear wrote in another
+/// way has its mark, and no Hindi letter is in any message. With the rule of the product, a customer has the call of the switch "off".
+#[tokio::test(start_paused = true)]
+async fn urdu_talk_that_an_ear_wrote_in_hindi_letters_is_voted_by_the_other_ears() {
+    // Invented.
+    let ear1 = "میں نے پانچ سو روپے دیے تھے اور رسید بھی";
+    let (hindi, other) = ("मैं ने नौ सौ रुपये दिए थे और रसीद भी", "میں نے نو سو روپے دیے تھے اور رسیدیں بھی");
+    let (second, third) = (them("ur", ear1, Timed(400, hindi), Plain(300, other)), them("ur", ear1, Timed(400, other), Plain(300, hindi)));
+    let has_hindi = |app: &App| format!("{:?}{:?}", app.results, app.seen).chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c));
+    let sum = |app: &App| {
+        let facts = others(app.now_shown());
+        let values: Vec<Value> = facts[0]["readings"].as_array().expect("readings").iter().map(|reading| reading["value"].clone()).collect();
+        (facts.len(), facts[0]["kind"].clone(), facts[0]["state"].clone(), values)
+    };
+    let a_question = (1, json!("amount"), json!("ask"), vec![json!(500), json!(900)]);
+
+    // The rule of the product. Off, and both positions of the switch.
+    let off = relay(false, |_| {});
+    let before = one(&off, &second).await;
+    assert_eq!(&clips(&off)[..2], [(EAR2, 2_600), (EAR3, 2_600)], "today the third ear is asked when the second one wrote in Hindi letters");
+    assert_eq!(sum(&before), a_question);
+    assert!(!has_hindi(&before));
+    for position in [WordMarks::AsToday, WordMarks::EveryLine] {
+        let on = relay(false, |config| config.ears.word_marks = position);
+        let after = one(&on, &second).await;
+        assert_eq!((&after.results, &after.seen, clips(&on)), (&before.results, &before.seen, clips(&off)), "{position:?}");
+        heard_as_ever(&after, ear1, "them-1");
+
+        // The Hindi letters as the third ear beside a second one: the sum is a question, and nothing of the third ear is shown.
+        let on = relay(false, |config| config.ears.word_marks = position);
+        let after = one(&on, &third).await;
+        assert_eq!(sum(&after), a_question, "{position:?}");
+        assert!(!has_hindi(&after), "{position:?}");
+        heard_as_ever(&after, ear1, "them-1");
+    }
+
+    // A rule that marks every word that another ear wrote in another way. An ear in Hindi letters would mark every word of the line:
+    // it marks none. The one word that the other ear wrote in another way has its mark, with the two readings, each of one ear.
+    for position in [WordMarks::AsToday, WordMarks::EveryLine] {
+        for said in [&second, &third] {
+            let on = relay_on(position, false);
+            let after = one(&on, said).await;
+            assert_eq!(marks_of(after.now_shown()), [mark("رسید", &["رسید", "رسیدیں"])], "{position:?}");
+            let word = after.now_shown()["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "word").expect("the mark");
+            let ears: Vec<&Value> = word["readings"].as_array().expect("readings").iter().map(|reading| &reading["ears"]).collect();
+            assert_eq!(ears, [&json!(1), &json!(1)], "{position:?}");
+            assert_eq!(sum(&after), a_question, "{position:?}");
+            assert!(!has_hindi(&after), "{position:?}");
+            assert!(clips(&on).iter().any(|clip| clip.0 == EAR3), "{position:?}");
+            heard_as_ever(&after, ear1, "them-1");
+        }
     }
 }

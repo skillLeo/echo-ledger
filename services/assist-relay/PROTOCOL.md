@@ -1220,8 +1220,10 @@ what each ear wrote there as its readings (`…` for an ear that wrote nothing o
 it is that fact as `checking` with one more reading for each other ear, and then at once as `ask`. No word of the line changes, in no
 message. The relay never listens again by itself to a fact with such a mark, and never calls it clear: when the app says it back as
 open, the answer is at once that nobody solved it, and it costs nothing. Our user's own "Listen again" is heard as ever. A late ear
-only adds marks. A line of more than 300 words, a language without a table, an engine that is neither of the two, and a rule that
-needs more than half a second leave the line with today's marks. In the position `every_line` the third ear also hears a line of the
+only adds marks. An answer in the wrong letters (Urdu talk in Hindi ones) or with more than twice the words of the
+line and twenty is, for the rule, an ear that said nothing: the others vote, and nothing of it is shown. A line of more than 300
+words, a language without a table, an engine that is neither of the two, and a rule that needs more than half a second leave the
+line with today's marks. In the position `every_line` the third ear also hears a line of the
 other side when the second one has answered and the rule says that the two differ: the same clip, through the same limits of
 money, never more than two engines at once.
 

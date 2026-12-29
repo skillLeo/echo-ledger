@@ -12,6 +12,8 @@
 //! - **A mark that was sent stays.** The function has no memory, so this keeps what it sent for a line: a later ear only adds.
 //! - Only AssemblyAI (ear 2) and OpenAI (ear 3) vote: the weights of the rule were learnt with these two. Any other engine is left out like
 //!   an ear that gave no answer, and its marks of today stay as they are.
+//! - An answer in the wrong letters, or with very many more words than the line, is handed to the rule as an ear that is missing
+//!   ([`stays_out`]): the others vote.
 //!
 //! Nothing here writes a word, a name or a number into a log.
 
@@ -20,6 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use madad_core::difflib::{Opcode, SequenceMatcher};
+use madad_core::key_facts::wrong_script;
 use madad_core::word_marks::{self, Changed, Ear, Lang, Mark, Word};
 use madad_engines::Heard;
 use madad_record::input::{By, FactNews, HeardWord, Settled};
@@ -101,6 +104,29 @@ fn ear_of(engine: &str) -> Option<Ear> {
         EAR3 => Some(Ear::Three),
         _ => None,
     }
+}
+
+/// So many words more than twice the line's own may an ear write. One with more did not hear this line alone, or went on by itself.
+const FAR_MORE: usize = 20;
+
+/// The language as the reader of the letters names it.
+fn tag(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "en",
+        Lang::Ur => "ur",
+        Lang::Ar => "ar",
+    }
+}
+
+/// Whether an answer is handed to the rule as an ear that is missing. In the wrong letters (Urdu talk in Hindi ones): the rule lays
+/// such words behind those of another ear and never against them, so with it as the second ear the line got no mark whatever the third
+/// one heard, and the third one was not asked. With very many more words than the line: beside such an ear the rule's table grows to
+/// where it stops early and gives no mark at all. With the limit of a line it never does: (300 + 300 + 1) × (300 + 1) cells are fewer
+/// than its 250,000.
+fn stays_out(lang: Lang, ear1: usize, text: &str, words: &[Own]) -> bool {
+    const _: () = assert!((MOST_WORDS + MOST_WORDS + 1) * (MOST_WORDS + 1) < 250_000, "the rule would stop early");
+    let written = || words.iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ");
+    words.len() > MOST_WORDS || words.len() > 2 * ear1 + FAR_MORE || wrong_script(text, tag(lang)) || wrong_script(&written(), tag(lang))
 }
 
 /// A word of an ear, kept.
@@ -363,7 +389,8 @@ impl Line {
             return false;
         };
         let words = of_engine(&text, &words);
-        if words.len() > MOST_WORDS {
+        if stays_out(self.lang, self.ear1.len(), &text, &words) {
+            // As if it had said nothing: the other ears vote, and what today's rules made of this answer stays.
             return false;
         }
         match ear {
@@ -662,8 +689,12 @@ pub fn asks_ear3(
                 let needs = tokio::task::spawn_blocking(move || {
                     let _turn = turn;
                     let (text, words) = of_line(&answer);
-                    let ear2 = of_engine(&text, &words);
-                    ear2.len() <= MOST_WORDS && (rule.needs_ear3)(lang, &lent(&ear1), &lent(&ear2))
+                    let mut ear2 = of_engine(&text, &words);
+                    if stays_out(lang, ear1.len(), &text, &ear2) {
+                        // The second ear does not vote on this line. The rule says whether the third one is the only other ear then.
+                        ear2.clear();
+                    }
+                    (rule.needs_ear3)(lang, &lent(&ear1), &lent(&ear2))
                 });
                 needs.await.ok()
             };
@@ -731,7 +762,11 @@ mod tests {
     const EAR1: &str = "the green door of the long hall stays closed";
 
     fn answered(engine: &'static str, text: &str) -> Answered {
-        let line = json!({"line_id": "them-1", "made_from": EAR1, "shown": {"text": EAR1, "from": "ear1"}, "ears": 2, "facts": []});
+        answered_for(EAR1, engine, text)
+    }
+
+    fn answered_for(ear1: &str, engine: &'static str, text: &str) -> Answered {
+        let line = json!({"line_id": "them-1", "made_from": ear1, "shown": {"text": ear1, "from": "ear1"}, "ears": 2, "facts": []});
         Answered { engine, after_ms: 400, text: text.to_owned(), words: Vec::new(), line: serde_json::from_value(line).expect("a settled line") }
     }
 
@@ -842,7 +877,10 @@ mod tests {
         assert!(!ask(differ, "en").expect("a question")(heard_by("assemblyai-sync", EAR1)).await, "the two agree");
         assert!(!ask(differ, "en").expect("a question")(heard_by("gpt-transcribe", other)).await, "the third ear has answered itself");
         assert!(!ask(differ, "en").expect("a question")(heard_by("scribe-v3", other)).await, "an engine that does not vote");
-        assert!(!ask(differ, "en").expect("a question")(heard_by("assemblyai-sync", &words(301))).await, "too long to measure");
+        // A second ear with very many more words is handed to the rule as missing, and the rule says whether the third one is wanted.
+        let alone = |_: Lang, _: &[Word<'_>], ear2: &[Word<'_>]| ear2.is_empty();
+        assert!(ask(alone, "en").expect("a question")(heard_by("assemblyai-sync", &words(301))).await, "handed in as missing");
+        assert!(!ask(|_, _, _| false, "en").expect("a question")(heard_by("assemblyai-sync", &words(301))).await, "and the rule decides");
         assert!(ask(differ, "fr").is_none(), "a language without a table");
 
         let from = std::time::Instant::now();
@@ -857,5 +895,96 @@ mod tests {
 
     fn differ_marks() -> fn(&word_marks::Line<'_>) -> Vec<Mark> {
         differ
+    }
+
+    // Invented: the same sentence about a sum of money in Urdu letters, with another sum in Hindi letters, and with that sum in Urdu ones.
+    const URDU: &str = "میں نے پانچ سو روپے دیے تھے";
+    const HINDI: &str = "मैं ने नौ सौ रुपये दिए थे";
+    const OTHER: &str = "میں نے نو سو روپے دیے تھے";
+
+    fn has_hindi(news: &[Answer]) -> bool {
+        news.iter().any(|answer| answer.data.to_string().chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)))
+    }
+
+    /// Urdu talk that the second ear wrote in Hindi letters. The rule lays such an ear behind the others and never against them, so
+    /// with it the line got no mark whatever the third ear heard. It is handed in as missing: the first and the third ear vote, the sum
+    /// has its mark, and no Hindi letter is in any news. The same for the third ear, for one word in Hindi letters, and for Arabic talk
+    /// in other letters.
+    #[test]
+    fn an_ear_in_the_wrong_letters_is_handed_to_the_rule_as_missing() {
+        let mut line = Line::new(RULE, Lang::Ur, URDU, &[]).expect("a line");
+        assert!(!line.takes(answered_for(URDU, "assemblyai-sync", HINDI)), "nothing new to vote on");
+        assert!(line.ear2.is_none() && line.voted.is_empty());
+        assert_eq!(line.votes(400), (Vec::new(), Count { ears: 1, ..Count::default() }));
+        assert!(line.takes(answered_for(URDU, "gpt-transcribe", OTHER)));
+        let (news, count) = line.votes(900);
+        assert_eq!((count.ears, count.marks), (2, 1), "the first and the third ear vote");
+        assert_eq!(news.len(), 1);
+        let readings: Vec<&str> = news[0].data["fact"]["readings"].as_array().expect("readings").iter().filter_map(|reading| reading["text"].as_str()).collect();
+        assert_eq!(readings, ["پانچ", "نو"]);
+        assert!(!has_hindi(&news));
+
+        // As the third ear beside a second one.
+        let mut line = Line::new(RULE, Lang::Ur, URDU, &[]).expect("a line");
+        assert!(line.takes(answered_for(URDU, "assemblyai-sync", OTHER)));
+        let (first, _) = line.votes(400);
+        assert!(!line.takes(answered_for(URDU, "gpt-transcribe", HINDI)));
+        assert!(line.ear3.is_none());
+        let (late, count) = line.votes(900);
+        assert_eq!((first.len(), late.len(), count.ears), (1, 0, 2));
+        assert!(!has_hindi(&first));
+
+        // One word in Hindi letters is enough, in the text or in the list of words.
+        let mixed = "میں نے नौ سو روپے دیے تھے";
+        let mut line = Line::new(RULE, Lang::Ur, URDU, &[]).expect("a line");
+        assert!(!line.takes(answered_for(URDU, "assemblyai-sync", mixed)));
+        let listed: Vec<HeardWord> = mixed.split(' ').map(|word| serde_json::from_value(json!({"text": word})).expect("a word")).collect();
+        assert!(!line.takes(Answered { words: listed, ..answered_for(URDU, "assemblyai-sync", OTHER) }));
+        assert!(line.ear2.is_none());
+
+        // Arabic talk in Latin letters, and with letters that only Urdu has.
+        let arabic = "نرسل البضاعة يوم الخميس مع الفاتورة";
+        for wrong in ["nursil al bidaa yawm al khamis", "ہم سامان جمعرات کو بھیجیں گے"] {
+            let mut line = Line::new(RULE, Lang::Ar, arabic, &[]).expect("a line");
+            assert!(!line.takes(answered_for(arabic, "assemblyai-sync", wrong)), "{}", wrong.len());
+        }
+        let mut line = Line::new(RULE, Lang::Ar, arabic, &[]).expect("a line");
+        assert!(line.takes(answered_for(arabic, "assemblyai-sync", "نرسل البضاعة يوم الجمعة مع الفاتورة")));
+    }
+
+    /// An ear that went on by itself, or heard much more than this line: more than twice the line's words and twenty. Beside such an
+    /// ear the rule can stop early and take every new mark away, also those of the other ear. It is handed in as missing.
+    #[test]
+    fn an_ear_with_very_many_more_words_than_the_line_is_handed_to_the_rule_as_missing() {
+        let ear1 = EAR1.split(' ').count();
+        assert_eq!((ear1, FAR_MORE), (9, 20));
+        let grown = |n: usize| format!("{EAR1} {}", vec!["closed"; n - ear1].join(" "));
+        for engine in ["assemblyai-sync", "gpt-transcribe"] {
+            let mut line = Line::new(RULE, Lang::En, EAR1, &[]).expect("a line");
+            assert!(!line.takes(answered(engine, &grown(39))), "{engine}");
+            assert!(line.ear2.is_none() && line.ear3.is_none() && line.voted.is_empty());
+            assert!(line.takes(answered(engine, &grown(38))), "{engine}: twice and twenty more are still an ear");
+        }
+        // The other ear's marks stay when the third one has run away.
+        let mut line = Line::new(RULE, Lang::En, EAR1, &[]).expect("a line");
+        assert!(line.takes(answered("assemblyai-sync", "the grey door of the long hall stays closed")));
+        assert_eq!(on(&line.votes(400).0), ["green"]);
+        assert!(!line.takes(answered("gpt-transcribe", &grown(400))));
+        assert_eq!(line.votes(900), (Vec::new(), Count { ears: 2, ..Count::default() }));
+    }
+
+    /// The question about the third ear, when the second one is in the wrong letters: the rule gets no second ear at all, and says
+    /// (the rule of the product: yes) whether the third one is the only other ear then.
+    #[tokio::test]
+    async fn for_a_second_ear_in_the_wrong_letters_the_rule_is_asked_without_it() {
+        let alone = |_: Lang, ear1: &[Word<'_>], ear2: &[Word<'_>]| !ear1.is_empty() && ear2.is_empty();
+        let ask = |needs_ear3: fn(Lang, &[Word<'_>], &[Word<'_>]) -> bool| asks_ear3(Rule { marks: differ_marks(), needs_ear3 }, Some("ur"), URDU, &[], |heard: &Heard| (heard.text.clone(), Vec::new())).expect("a question");
+        assert!(ask(alone)(heard_by("assemblyai-sync", HINDI)).await, "handed in as missing");
+        assert!(!ask(alone)(heard_by("assemblyai-sync", OTHER)).await, "handed in with its words");
+        // The rule of the product itself: asked without a second ear, and when the two differ; not when they agree.
+        let own = word_marks::needs_ear3;
+        assert!(ask(own)(heard_by("assemblyai-sync", HINDI)).await);
+        assert!(ask(own)(heard_by("assemblyai-sync", OTHER)).await);
+        assert!(!ask(own)(heard_by("assemblyai-sync", URDU)).await);
     }
 }
