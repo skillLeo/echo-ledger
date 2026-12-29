@@ -18,6 +18,7 @@ use tokio::time::Instant;
 
 use super::again::{self, AROUND_MS, Chosen, Cleared, Known, Of, Open, Wrote};
 use super::compare::LineBefore;
+use super::marks::Marked;
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
@@ -673,6 +674,8 @@ struct Kept {
     early: Option<Box<record::Line>>,
     /// The numbers of it that our user has chosen.
     chosen: Vec<Chosen>,
+    /// Where the ears did not agree on a word of it ([`super::marks`]).
+    marked: Marked,
     /// When it came.
     since: Instant,
 }
@@ -685,7 +688,7 @@ impl Kept {
         };
         let early = self.early.as_deref().map_or(0, again::bytes);
         let chosen: usize = self.chosen.iter().map(Chosen::bytes).sum();
-        self.line.heard.len() + self.known.bytes() + results + early + chosen
+        self.line.heard.len() + self.known.bytes() + results + early + chosen + self.marked.bytes()
     }
 }
 
@@ -914,6 +917,22 @@ impl Lines {
         again::mornings_of_ear2(early, &Of::new(line, known))
     }
 
+    /// The ears do not agree on a word of this line, and the app hears it with `news`. False: the line is not here any more.
+    pub(super) fn marked(&mut self, id: &str, news: &Value) -> bool {
+        let is_here = |kept: &&mut Kept| matches!(kept.work, Work::Running | Work::Done { .. });
+        self.find(id).filter(is_here).map(|kept| kept.marked.takes(news)).is_some()
+    }
+
+    /// Whether this fact of the line wears such a mark. Then no engine listens to it again by itself: it is the person's to settle.
+    pub(super) fn wears_a_mark(&mut self, id: &str, fact: &record::Fact) -> bool {
+        self.find(id).is_some_and(|kept| kept.marked.has(fact))
+    }
+
+    /// Whether this fact of the app's own record of the line is a mark of the ears' vote ([`Marked::names`]).
+    pub(super) fn is_a_mark(&mut self, id: &str, fact: &record::Fact, brought: bool) -> bool {
+        self.find(id).is_some_and(|kept| kept.marked.names(fact, brought))
+    }
+
     /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line
     /// without it and still wants them checked.
     pub(super) fn both_heard(&mut self, id: &str, data: &Value) -> Vec<Open> {
@@ -965,6 +984,7 @@ impl Lines {
         if let Some(kept) = self.find(id) {
             (kept.work, kept.line.heard, kept.known, kept.early) =
                 (Work::Gone, String::new(), Known::default(), None);
+            kept.marked = Marked::default();
         }
     }
 
@@ -994,6 +1014,7 @@ impl Lines {
             known: Known::default(),
             early: None,
             chosen: Vec::new(),
+            marked: Marked::default(),
             since,
         });
         self.fit();

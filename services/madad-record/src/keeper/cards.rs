@@ -304,6 +304,13 @@ impl Keeper {
         entry.line.cut || entry.is_unsure || entry.line.facts.iter().any(is_line_open)
     }
 
+    /// A mark of the ears' vote on an ordinary word ([`crate::input::FactNews::vote`]). It is a hint beside the word, and today's rules
+    /// have never read one: nothing stands on it and nothing goes because of it, no proof, no card, no sentence and no point of a deal.
+    /// The relay reads the line without it too, so both come to the same deal.
+    pub(super) fn is_quiet(&self, fact: &Fact) -> bool {
+        fact.kind == "word" && self.voted.contains(&fact.id)
+    }
+
     /// Whether a proof from this call says what its line says, and a page of the web has a safe address.
     fn is_proof(&self, proof: &Proof) -> bool {
         if let Proof::Web { url, .. } = proof {
@@ -312,7 +319,7 @@ impl Keeper {
         let Proof::ThisCall { start_ms, end_ms, said_by, quote, quote_lang, .. } = proof else { return true };
         let Some(line) = in_this_call(proof).and_then(|ground| self.used(ground, false)) else { return false };
         let Some(place) = place_of_quote(&line.shown.text, quote) else { return false };
-        let is_open = line.facts.iter().any(|fact| fact.state != State::Clear && overlap(fact.in_shown, place));
+        let is_open = line.facts.iter().any(|fact| fact.state != State::Clear && !self.is_quiet(fact) && overlap(fact.in_shown, place));
         let is_inside = start_ms < end_ms && *start_ms >= line.start_ms && line.end_ms.is_some_and(|end| *end_ms <= end);
         *said_by == line.side && is_inside && line.lang.as_ref().is_none_or(|lang| lang == quote_lang) && !is_open
     }
@@ -510,7 +517,7 @@ impl Keeper {
     /// sentence carries more than points. A source could bring one of our user's own rules.
     fn missed(&self, say: &mut Say, made_from: &[MadeFrom]) -> bool {
         // Nobody can see any more that something was still open when the point was written.
-        let line_of = |id: &str| self.used(Ground { line_id: id, fact_id: None, quote: None }, false).filter(|line| line.facts.iter().all(|fact| fact.state == State::Clear));
+        let line_of = |id: &str| self.used(Ground { line_id: id, fact_id: None, quote: None }, false).filter(|line| line.facts.iter().all(|fact| fact.state == State::Clear || self.is_quiet(fact)));
         say.points.retain(|point| {
             let is_recent = |line: &Line| line.end_ms.is_some_and(|end| end + MISSED_MS >= self.at_ms);
             line_of(&point.line_id).is_some_and(is_recent) && made_from.iter().any(|made| made.line_id == point.line_id && self.is_unchanged(made))
@@ -738,7 +745,8 @@ impl Keeper {
     /// A line gets another record: what stands on something that changes goes first.
     pub(super) fn take_back(&mut self, i: usize, next: &Line, by: Option<By>) {
         let before = self.lines[i].line.clone();
-        let step = Step::new(&before, Some(next));
+        let mut step = Step::new(&before, Some(next));
+        step.changed.retain(|fact| !self.is_quiet(fact));
         if step.is_unsure || !step.changed.is_empty() || next.shown.text != before.shown.text {
             let is_answer = matches!(by, Some(By::Answer | By::Tap));
             self.take_back_for(&step, if is_answer { Reason::Answered } else { Reason::FactChanged });

@@ -391,6 +391,15 @@ pub struct FactNews {
     /// older round is dropped.
     pub round: u32,
     pub by: By,
+    /// The ears do not agree on a word there, and their vote put a mark on it. Only a person settles such a mark, and with it the
+    /// translation of the line is unsure as a whole. Missing, as in all other news and from an older relay: no such mark.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub vote: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde asks with a reference")]
+fn is_no(yes: &bool) -> bool {
+    !*yes
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
