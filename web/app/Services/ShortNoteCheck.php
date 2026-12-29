@@ -564,17 +564,18 @@ final class ShortNoteCheck
                 return false; // deleted or transcribed anew meanwhile
             }
             $before = $segments = $fresh->segments ?? [];
-            $isAsHeard = config('madad.open') === true || TranscriptEditor::plainText($segments) === TranscriptEditor::plainText($transcript->segments ?? []);
-            foreach ($isAsHeard ? $segments : [] as $i => $line) {
-                // A line corrected meanwhile keeps the person's words, unmarked.
-                if (! isset($marked[$i], $left['lines'][$i]) || self::textOf($line) !== $left['lines'][$i]) {
+            foreach ($segments as $i => $line) {
+                // A line corrected meanwhile keeps the person's words, unmarked. And what was compared with a correction says nothing about
+                // the first words, when they are back by now (TranscriptEditor::restoreOriginal).
+                if (! isset($marked[$i], $left['lines'][$i]) || self::textOf($line) !== $left['lines'][$i] || self::textOf($marked[$i]) !== $left['lines'][$i]) {
                     continue;
                 }
                 $segments[$i] = self::withMarks($line, $marked[$i], $heard[self::sideOf($line)] ?? null, $left['stats']['unreliable'], $wild);
             }
             $meta = array_diff_key($fresh->meta ?? [], [self::LEFT => true]);
             // A word gets a mark after its views were made or begun (a late answer, or a line corrected before the first one): they are made again (ShortNoteCheckJob).
-            if (config('madad.open') === true && isset($meta['views']) && DoubleCheck::withoutSecondReading($segments) != DoubleCheck::withoutSecondReading($before)) {
+            $isChanged = config('madad.open') === true || TranscriptEditor::plainText($segments) !== TranscriptEditor::plainText($transcript->segments ?? []);
+            if ($isChanged && isset($meta['views']) && DoubleCheck::withoutSecondReading($segments) != DoubleCheck::withoutSecondReading($before)) {
                 $meta['views'] = self::OLD_VIEWS;
             }
             $fresh->forceFill(['segments' => $segments, 'meta' => $wait === null ? [...$meta, 'short_check' => $summary] : [...$meta, self::LEFT => $left]])->save();

@@ -264,6 +264,39 @@ describe('a short recording', function () {
         expect(keepsRestore($call)->segments[1]['check']['text'])->toBe(KEEPS_OTHER)->and(keepsInDoubt($call))->toBe([0, 1, 2]);
     });
 
+    it('stays in doubt when the first words come back while the second engine is compared with a correction', function (Closure $back) {
+        keepsHears('Good morning, my friend. '.KEEPS_OTHER);
+        $call = keepsCall(['Good morning, my friend.', KEEPS_PRICE]);
+        keepsEdit($call, 1, KEEPS_OTHER);
+        $this->prep->during = function () use ($call, $back): void {
+            $this->prep->during = null;
+            $back($call);
+        };
+        keepsCheck($call);
+        expect($call->segments[1]['text'])->toBe(KEEPS_PRICE)->and($call->segments[0])->not->toHaveKeys(['check', 'not_heard_again']);
+
+        expect(keepsRestore($call)->segments[1]['text'])->toBe(KEEPS_PRICE)->and(keepsInDoubt($call))->toBe([1]);
+    })->with(['by the button' => [fn (Transcript $call) => keepsRestore($call)], 'by hand' => [fn (Transcript $call) => keepsEdit($call, 1, KEEPS_PRICE)]]);
+
+    it('keeps the marks of the other lines while Madad is shut, also when the words change while the second engine listens', function (Closure $change, string $first) {
+        config(['madad.open' => false]);
+        keepsHears('Welcome to EchoLedger, my friend. '.KEEPS_OTHER);
+        $call = keepsCall([KEEPS_NAME, KEEPS_PRICE]);
+        $this->prep->during = function () use ($call, $change): void {
+            $this->prep->during = null;
+            $change($call);
+            $call->refresh()->changeMeta(fn (array $meta): array => [...$meta, 'views' => ['fingerprint' => 'made meanwhile']]);
+        };
+        keepsCheck($call);
+
+        expect($call->segments[0]['text'])->toBe($first)->and($call->segments[1]['check']['text'] ?? null)->toBe(KEEPS_OTHER)->and($call->segments[1]['uncertain'])->toBeTrue()
+            // What was made of the words without their marks is made again.
+            ->and($call->meta['views'])->toBe(ShortNoteCheck::OLD_VIEWS)->and((string) json_encode($call->segments))->not->toContain('not_heard_again');
+    })->with([
+        'the button' => [fn (Transcript $call) => keepsRestore($call), KEEPS_NAME],
+        'an edit' => [fn (Transcript $call) => keepsEdit($call, 0, 'Good evening.'), 'Good evening.'],
+    ]);
+
     it('stays in doubt when the second engine never answered, or heard something else altogether', function (?string $answer) {
         keepsHears(fn (): ?string => $answer);
         $call = keepsCall([KEEPS_NAME, str_replace('five', '?five', KEEPS_PRICE)]);
