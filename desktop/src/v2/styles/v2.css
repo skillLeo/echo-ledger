@@ -2970,10 +2970,12 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 10); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
 .el-wizard__brand { margin: 0; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-accent-text); }
 .el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8) var(--el-space-12); margin: 0; padding: 0; list-style: none; }
-.el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
+.el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .el-wizard__step--current { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-wizard__step--done { color: var(--el-role-success-default); }
-.el-wizard__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
+/* The tick is as wide as the dot with its margins: the line keeps its length, and "Done" does not jump to a second line. */
+.el-wizard__step > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); flex: none; }
+.el-wizard__dot { margin-inline: 2px; inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
 .el-wizard__body { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
 .el-wizard__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }

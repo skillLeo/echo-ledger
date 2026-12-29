@@ -97,7 +97,9 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
   // A first day is one where nothing is set up and nothing recorded, the first time this is known for the account (after
   // the server's list has come: a new computer's own list is empty until then): an account already using the app keeps
   // Get started as it was, with no question and no sample.
-  const fresh = permissionsOk !== true && ready !== true && live.length === 0;
+  // Windows lets every app use the microphone from the start: there an allowed microphone says nothing about a setup.
+  const setUp = status.platform === "macos" && permissionsOk === true;
+  const fresh = !setUp && ready !== true && live.length === 0;
   useEffect(() => {
     if (known && synced) decideFirstDay(account, fresh);
   }, [known, synced, account, fresh]);

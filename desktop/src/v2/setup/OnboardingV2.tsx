@@ -217,7 +217,8 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
                 </p>
               )}
               {plan.showWhere && <p className="el-caption el-secondary">{t(PERMISSION_STEP[kind].where)}</p>}
-              {actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}
+              {/* One coloured button on a page: the permission's own while it is still to be given, then the way on. */}
+              {actions(<Button variant={plan.main ? "secondary" : "primary"} onClick={next}>{t("Continue")}</Button>)}
             </section>
           );
         })()}
@@ -243,9 +244,9 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
           <section className="el-wizard__body" aria-label={t("Test")}>
             {title(t("Try a 10-second test"))}
             <p className="el-secondary">{t("Say a few words and play something on this computer, so both sides of a call are checked.")}</p>
-            <Button icon={Icons.MicIcon} loading={testing} loadingLabel={t("Recording 10 seconds…")} onClick={() => void test()}>{result ? t("Test again") : t("Start the test")}</Button>
+            <Button variant={result ? "secondary" : "primary"} icon={Icons.MicIcon} loading={testing} loadingLabel={t("Recording 10 seconds…")} onClick={() => void test()}>{result ? t("Test again") : t("Start the test")}</Button>
             {result && <ul className="el-wizard__verdict" aria-label={t("Test result")}>{testVerdict(result).map((line) => <li key={line}>{line}</li>)}</ul>}
-            {actions(<Button variant="primary" onClick={next}>{result ? t("Continue") : t("Skip the test")}</Button>)}
+            {actions(<Button variant={result ? "primary" : "secondary"} onClick={next}>{result ? t("Continue") : t("Skip the test")}</Button>)}
           </section>
         )}
 

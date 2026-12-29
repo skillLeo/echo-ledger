@@ -43,6 +43,10 @@ const onRail = async (page, t, name) => {
   await page.getByTestId("rail-more").getByRole("button").first().click();
   await page.getByRole("menuitem", { name: t(name) }).first().click();
 };
+/** So many steps on in the setup guide: "Continue", and on its test page, where nothing was recorded, "Skip the test". */
+const onward = (times) => async (page, t) => {
+  for (let i = 0; i < times; i++) await page.getByRole("button", { name: t("Continue"), exact: true }).or(page.getByRole("button", { name: t("Skip the test"), exact: true })).first().click({ timeout: 8000 });
+};
 const settings = (group) => async (page, t) => {
   await page.locator(".settings-root, [data-v2=settings], .el-settings-page").first().waitFor();
   await page.waitForTimeout(400);
@@ -68,14 +72,13 @@ const STEPS = [
     await press(page, t("Continue"));
   }],
   ["03-setup-1", "onboarding", null],
-  ["03-setup-2", "onboarding", async (page, t) => { await press(page, t("Continue")); }],
-  ["03-setup-3", "onboarding", async (page, t) => { for (let i = 0; i < 2; i++) await press(page, t("Continue")); }],
-  ["03-setup-4", "onboarding", async (page, t) => { for (let i = 0; i < 3; i++) await press(page, t("Continue")); }],
-  ["03-setup-5", "onboarding", async (page, t) => { for (let i = 0; i < 4; i++) await press(page, t("Continue")).catch(() => undefined); }],
-  ["03-setup-6", "onboarding", async (page, t) => {
-    for (let i = 0; i < 6; i++) await press(page, t("Continue"), { timeout: 700 }).catch(() => undefined);
-    await press(page, t("Skip the test"), { timeout: 1500 }).catch(() => undefined);
-  }],
+  ["03-setup-2", "onboarding", onward(1)],
+  ["03-setup-3", "onboarding", onward(2)],
+  ["03-setup-4", "onboarding", onward(3)],
+  // A Mac has a page for each of its three permissions, and so three pages more than Windows.
+  ["03-setup-5", "onboarding", onward(4), "mac"],
+  ["03-setup-6", "onboarding", onward(5), "mac"],
+  ["03-setup-7", "onboarding", onward(6), "mac"],
   ["04-first-day", "library-empty&firstday=1&plan=pro&trial=5", async (page) => page.locator(".el-first-day").waitFor()],
   ["04-first-day-list", "library-empty&firstday=1&plan=pro&trial=5", async (page) => { await page.locator(".el-first-day__choice").first().click(); }],
   ["05-empty", "library-empty"],
@@ -170,7 +173,7 @@ const table = [];
 const known = Object.fromEntries(Object.entries(catalogue).filter(([en, ur]) => en !== ur && !en.includes(":") && /[a-z]{3}/.test(en)).map(([en]) => [en, true]));
 
 async function shot(browser, name, screen, act, lookName, look, lang) {
-  const page = await browser.newPage({ viewport: { width: look.width, height: look.height }, colorScheme: look.theme, reducedMotion: "reduce", deviceScaleFactor: 1.5 });
+  const page = await browser.newPage({ viewport: { width: look.width, height: look.height }, colorScheme: look.theme, reducedMotion: "reduce", deviceScaleFactor: look.platform === "macos" ? 2 : 1.5 });
   const wrong = [];
   page.on("pageerror", (e) => wrong.push(`error: ${e.message}`));
   const mac = look.platform === "macos";
