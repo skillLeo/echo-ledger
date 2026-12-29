@@ -348,7 +348,9 @@ final class PaperReader
         if (self::letters(array_slice($lines, $from)) > self::ON_PAGES) {
             return self::not('large');
         }
-        $doubt = self::doubt($lines, DocumentLines::inDoubt($upTo, $this->words->again($pdf, array_column($byModel, 'number'), $pay, $until)));
+        // A picture page without a letter is not read a second time, so nobody knows whether there is none.
+        $once = array_filter($upTo->pages, static fn (PdfPage $page): bool => $page->by === PdfPage::MODEL && in_array($page->number, $own, true) && ! in_array($page, $byModel, true));
+        $doubt = self::doubt($lines, [...array_values(array_map(static fn (PdfPage $page): string => "P{$page->number}", $once)), ...DocumentLines::inDoubt($upTo, $this->words->again($pdf, array_column($byModel, 'number'), $pay, $until))]);
 
         return ['why' => null, 'lines' => $lines, 'doubt' => $doubt, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => max($own) === max($filled),
             'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && ($page->state === PdfPage::BROKEN || self::hasGaps($page)))];
@@ -359,12 +361,12 @@ final class PaperReader
      * heading of the page or on the page before: when it was misread, the price is one of something else.
      *
      * @param  list<Line>  $lines
-     * @param  list<string>  $places  of the lines in doubt
+     * @param  list<string>  $places  of the lines in doubt, and of the pages that were read only once
      * @return list<string>
      */
     private static function doubt(array $lines, array $places): array
     {
-        return $places === [] ? [] : array_column($lines, 'ref');
+        return $places === [] ? [] : [...$places, ...array_column($lines, 'ref')];
     }
 
     /**

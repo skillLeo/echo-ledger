@@ -13,8 +13,8 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class TwoReadings
 {
-    /** Ticks, crosses and boxes: they say yes or no without a letter. */
-    private const MARKS = '\p{So}√×';
+    /** The only signs that say nothing. Every other one counts: a tick, a cross, an empty box, or what stands in the place of a word. */
+    private const SILENT = '\p{Z}\p{Cf}\t\r.,:;!\'"«»“”‘’،؛|\/\\\\\-–—−';
 
     /** Signs that a line cannot hold: a point inside a number, two numbers beside each other, and a minus. */
     private const POINT = "\x01";
@@ -68,10 +68,16 @@ final class TwoReadings
         }
     }
 
-    /** Whether a word or a number of it could not be read. The reader is told to write [?] there, and can write that sign in another way: "[؟]", "[ ... ]", "??". */
+    /**
+     * Whether a word or a number of it could not be read. The reader is told to write [?] there, and can write that in another way: a question mark
+     * that follows no word and has something behind it, or a cell of its own, asks nothing. "Who pays ?" does.
+     */
     public static function hasGap(string $text): bool
     {
-        return preg_match('/\[\h*[?؟.…_*-][\h?؟.…_*-]*\]|[?؟]{2,}|\x{FFFD}/u', $text) === 1;
+        $mark = '[?؟？]';
+        $free = '(?<![\p{L}\p{M}\p{N}%"\'”’»)?؟？])';
+
+        return preg_match("/{$free}{$mark}(?= *[^\\s])|{$free}{$mark}{2,}|^ *{$mark}+ *(?=\t|$)|\t *{$mark}+ *(?=\t|$)|\\[\\h*[.…_*-][\\h.…_*-]*\\]|\x{FFFD}/mu", (string) preg_replace('/\p{Cf}+/u', '', $text)) === 1;
     }
 
     /**
@@ -271,16 +277,14 @@ final class TwoReadings
     }
 
     /**
-     * What a line says: its letters and digits in one form, with the signs that change a number. The comma between thousands is
-     * none of them; a point is, and a minus, and so is what stands between two numbers. A tick and a cross say something too.
+     * What a line says: its letters and digits in one form, with every sign that can say something. The comma between thousands and a bullet are
+     * none of them; a point in a number is, and a minus, and so is what stands between two numbers. Dots or a line to write on can be of any length.
      */
     private static function letters(string $line): string
     {
-        $signs = self::POINT.self::MINUS;
-
         return (string) preg_replace(
-            ['/(?<=\d)[,٬](?=\d{3}(?!\d))/u', '/(?<=\d)[.,٫](?=\d)/u', '/(?<![\p{L}\p{N}])[-−–](?=\p{Sc}?\d)/u', '/(?<=\d)[^\p{L}\p{M}\d%\p{Sc}'.self::MARKS.$signs.']+(?=\d)/u', '/[^\p{L}\d%\p{Sc}'.self::MARKS.$signs.self::APART.']+/u'],
-            ['', self::POINT, self::MINUS, self::APART, ''],
+            ['/\.{2,}/u', '/([_=~*#])\1+/u', '/^[\p{Z}\p{Cf}\t]*[•·*]/u', '/(?<=\d)[,٬](?=\d{3}(?!\d))/u', '/(?<=\d)[.,٫](?=\d)/u', '/(?<![\p{L}\p{N}])[-−–](?=\p{Sc}?\d)/u', '/(?<=\d)['.self::SILENT.']+(?=\d)/u', '/['.self::SILENT.'\p{M}]+/u'],
+            ['_', '$1', '', '', self::POINT, self::MINUS, self::APART, ''],
             strtr(Text::fold($line), ['٪' => '%']),
         );
     }

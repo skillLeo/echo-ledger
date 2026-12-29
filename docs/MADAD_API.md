@@ -591,7 +591,7 @@ as their place. Nothing from a paper is ever "agreed": at most it was offered, a
 waits for the person's look (`check`).
 
 - **Words that a model read** (a scan, a photo, a PDF in Arabic or Urdu) are read a second time, from the two halves of the page,
-  drawn larger. When one line is not the same in both, letter by letter and in the same place, everything that was read with it (up to
+  drawn larger. When one line is not the same in both, letter by letter, sign by sign (a comma, a dash or a bullet says nothing) and in the same place, everything that was read with it (up to
   five pages) or stands behind it gives only facts that wait (`proof_state` `waiting`), also a name, a condition or a day: a misread name can stand far
   over its price. The same when one of these pages, or one half of it, could not be
   read, or not a second time, or when one of the readings has a word that it could not read. A line in which a stamp or a stain hides something gives nothing, and the reading

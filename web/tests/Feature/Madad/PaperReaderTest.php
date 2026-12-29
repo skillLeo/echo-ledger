@@ -433,6 +433,16 @@ describe('a PDF', function (): void {
         expect(paperState($paper, 'kept'))->toBe(['state' => 'read', 'reason' => 'pages', 'kept' => 5]);
     });
 
+    it('is sure of nothing that stands on or behind a picture page that was read only once, because nothing on it could be compared', function (string $first, ?string $reason) {
+        $rule = 'No work on the website without a deposit';
+        $paper = paperOf($this->w, pagePdf(array_map(static fn (int $n): string => $n === 1 ? "0 0 0 rg 72 600 200 40 re f\n" : paperSheet(in_array($n, [2, 6], true) ? "{$rule}." : 'Thank you.'), range(1, 6))));
+        $this->model->says = static fn (): array => [new Claim('P2:L2', $rule, 'condition', 'said'), new Claim('P6:L2', $rule, 'condition', 'said')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $first)]]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting', 'waiting'])->and(paperState($paper)['reason'])->toBe($reason);
+    })->with(['no words' => ['', null], 'only a cross' => ['✗', null], 'only a question mark' => ['?', 'pages']]);
+
     it('is sure of nothing on the pages behind one that was not read for certain, also when they come with the next part', function (string $fifth, array $again, string $state) {
         // The heading at the end of page 5 can be the one of page 6.
         $sheets = array_map(static fn (int $n): string => $n === 5 ? "0 0 0 rg 72 600 200 40 re f\n" : paperSheet($n === 6 ? 'No work on the website without a deposit.' : 'Thank you.'), range(1, 6));
