@@ -68,6 +68,12 @@ final class GiftWords
         return self::areIn($name, $lang) || array_any(['included', 'for_free', 'is_free', 'is_included'], static fn (string $list): bool => Words::has($list, $name, Said::language($name, $lang)));
     }
 
+    /** Whether a name says nothing but that: "Free", "In the price". "Free sample" names a thing. */
+    public static function areAll(string $name, string $lang): bool
+    {
+        return self::areInName($name, $lang) && Nearby::isOnly(['included', 'for_free', 'is_free', 'is_included', 'filler', 'is_words'], $name, Said::language($name, $lang));
+    }
+
     /** @param  list<string>  $sentences */
     public static function quoted(array $sentences): string
     {
@@ -183,9 +189,9 @@ final class GiftWords
     private static function otherQuestions(array $said, Line $gift, array $names): array
     {
         $answers = [];
-        foreach (array_slice($said, 1, preserve_keys: true) as $n => [$here]) {
+        foreach (array_slice($said, 1, preserve_keys: true) as $n => [$here, $isHereNear]) {
             [$before, $isNear] = $said[$n - 1];
-            if ($before->line !== $here->line && $before->line->side !== $here->line->side && Nearby::asksAnything($before->text(), $before->line->lang()) && ! self::asksBack($before, $isNear, $gift, $names)
+            if ($before->line !== $here->line && $before->line->side !== $here->line->side && ($isHereNear || Thing::places($names, $here->line) !== []) && Nearby::asksAnything($before->text(), $before->line->lang()) && ! self::asksBack($before, $isNear, $gift, $names)
                 && ! self::isNamed($before, $names)) {
                 $answers[] = $here->line;
             }
@@ -200,6 +206,10 @@ final class GiftWords
         [$line, $lang, $text] = [$here->line, $here->line->lang(), $here->text()];
         $stands = static fn (array $spans): bool => array_any($spans, static fn (array $words): bool => $here->holds($words[0], $words[1]));
         $isNamed = self::isNamed($here, $names);
+        // Far behind the gift and not a word of it: most of a long call, so this is asked first.
+        if (! $isNear && ! $isNamed) {
+            return false;
+        }
         $isBut = array_any(Words::spans('but', $line->text, $lang), static fn (array $but): bool => $here->holds(...$but) && ! Nearby::isInside($but[0], $but[1], Words::spans('only_there', $line->text, $lang))
             && (! in_array(mb_strtolower(mb_substr($line->text, $but[0], $but[1] - $but[0], 'UTF-8')), self::BUT_OR_ON, true) || trim(mb_substr($line->text, $here->from, $but[0] - $here->from, 'UTF-8')) === ''));
         $isSlip = $stands(Words::spans('slip', $line->text, $lang));
@@ -215,7 +225,7 @@ final class GiftWords
         if ($prices !== [] && ! $isNamed && array_all($prices, static fn (array $words): bool => ScopeGate::namesOwn(new Span($line, $words[0], $words[1])))) {
             return false;
         }
-        if ((! $isNear && ! $isNamed) || ($prices === [] && self::isPlainYes($here, $names))) {
+        if ($prices === [] && self::isPlainYes($here, $names)) {
             return false;
         }
         $yes = Answers::yes($line->text, $lang);
@@ -248,10 +258,14 @@ final class GiftWords
     private static function asksPrice(Span $here, bool $isNear, array $names): bool
     {
         $line = $here->line;
+        $isNamed = self::isNamed($here, $names);
+        if (! $isNear && ! $isNamed) {
+            return false;
+        }
         $prices = array_filter([...ScopeGate::given($line), ...ScopeGate::denied($line), ...ScopeGate::ownPrices($line)], static fn (array $words): bool => $here->holds($words[0], $words[1]));
 
         return $prices !== [] && Nearby::asksAnything($here->text(), $line->lang())
-            && (self::isNamed($here, $names) || ($isNear && ! array_any($prices, static fn (array $words): bool => ScopeGate::namesOwn(new Span($line, ...$words)))));
+            && ($isNamed || ! array_any($prices, static fn (array $words): bool => ScopeGate::namesOwn(new Span($line, ...$words))));
     }
 
     /**

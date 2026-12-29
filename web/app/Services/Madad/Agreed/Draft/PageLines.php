@@ -48,8 +48,8 @@ final class PageLines
     /** Questions that ask "is it agreed?" already: nobody is asked the same thing twice about one line. */
     private const ASKS_THE_SAME = [Problem::Agreed, Problem::Fits, Problem::Differs, Problem::OneSide, Problem::Maybe];
 
-    /** What the owner is asked about a gift. That it is agreed, or in the price, is never asked: only its name stands there. */
-    private const ASKS_OF_A_GIFT = [Problem::Red, Problem::Doubt, Problem::TwoAnswers, Problem::TwoDays, Problem::Time, Problem::MoreSaid];
+    /** What the owner is asked about a gift. Whether its words fit is never asked: only its name stands there. */
+    private const ASKS_OF_A_GIFT = [Problem::Red, Problem::Doubt, Problem::TwoAnswers, Problem::TwoDays, Problem::Time, Problem::OneSide, Problem::Agreed, Problem::MoreSaid];
 
     /** A weekday in the words of these is a day to tap, or stands for one: only a rule holds longer. */
     private const NO_RULES = ['price', 'payment', 'date', 'promise', 'place'];
@@ -171,7 +171,7 @@ final class PageLines
         // Each of the two reads one language only. What code cannot compare ("two doors and one window") a reader has to call the same.
         $isInOne = static fn (array $line): bool => ($line['label'] === [] ? count($languages) : count($line['label'])) < 2;
         $asked = array_map(static fn (array $line): array => $isInOne($line) || ($verdict['both'][$line['id']] ?? false) === true ? $line : [...$line, 'asks' => [...$line['asks'], Problem::BothLanguages->value]], $asked);
-        // A gift stands there with its name alone, and nobody has to say yes to a name.
+        // A gift stands there with its name alone, so nobody is asked whether the words are right. That the other side never said yes is told as before.
         $asked = array_map(static fn (array $line): array => ($line['gift'] ?? false) ? [...$line, 'asks' => array_values(array_intersect($line['asks'], array_column(self::ASKS_OF_A_GIFT, 'value')))] : $line, $asked);
         $byRef = [];
         foreach ($lines as $line) {
@@ -444,7 +444,7 @@ final class PageLines
      */
     private static function held(array $line, Point $point): array
     {
-        $isNoName = array_filter($line['text']) === [] && array_any($line['label'], GiftWords::areInName(...));
+        $isNoName = array_filter($line['text']) === [] && array_any($line['label'], GiftWords::areAll(...));
 
         return [...$line, 'label' => $isNoName ? [] : $line['label'], 'gift' => false, 'only_you' => self::whatWasSaid($point), 'asks' => array_values(array_unique([...$line['asks'], Problem::MoreSaid->value]))];
     }

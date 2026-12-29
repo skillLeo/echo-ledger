@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Draft\DraftWords;
+use App\Services\Madad\Agreed\Draft\GiftWords;
 use App\Services\Madad\Agreed\Draft\NamedYes;
 use App\Services\Madad\Agreed\Draft\PageLines;
 use App\Services\Madad\Agreed\Draft\Points;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Span;
 
 require_once __DIR__.'/Support/short_calls.php';
 
@@ -802,7 +804,7 @@ it('writes the name of a gift alone, shows what was said to our user alone, and 
         about: ['lang' => $lang, 'call' => ['topics' => ['it' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ'], ['en' => 'delivery', 'ar' => 'التوصيل', 'ur' => 'ڈلیوری'][$lang] => [$lang => $name]]]]);
     $line = array_find($draft['lines'], static fn (array $line): bool => str_starts_with($line['proof'][0][1], $quote));
 
-    expect(giftSeen($draft, $quote))->toBe([$name, [Problem::MoreSaid->value], $onlyYou])->and(goesOut($draft))->toHaveCount(1)->and($line['gift'])->toBeTrue()->and($line['group'])->toBe('price_dates')->and(saysInPrice($draft))->toBe([]);
+    expect(giftSeen($draft, $quote))->toBe([$name, [Problem::OneSide->value, Problem::MoreSaid->value], $onlyYou])->and(goesOut($draft))->toHaveCount(1)->and($line['gift'])->toBeTrue()->and($line['group'])->toBe('price_dates')->and(saysInPrice($draft))->toBe([]);
 })->with([
     'plain' => [[['me', 'The delivery is free.'], ['them', 'Okay, agreed.']], 'en', 'The delivery is free', 'Delivery', ['“The delivery is free.”']],
     'nobody said yes' => [[['me', 'The delivery is free.'], ['them', 'And how do we pay?']], 'en', 'The delivery is free', 'Delivery', ['“The delivery is free.”']],
@@ -817,7 +819,7 @@ it('writes the name of a gift alone, shows what was said to our user alone, and 
 it('shows our user what came later about the gift, and never puts it on the page', function (array $said, array $later) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The delivery is free.'], ...$said], [...DOUBT_READ, [7, 'The delivery is free', 'scope', null, null, 'delivery']]);
 
-    expect(giftSeen($draft, 'The delivery is free'))->toBe(['Delivery', [Problem::MoreSaid->value], ['“The delivery is free.”', ...$later]])->and(goesOut($draft))->toBe(['Website'])->and(saysInPrice($draft))->toBe([]);
+    expect(giftSeen($draft, 'The delivery is free'))->toBe(['Delivery', [Problem::OneSide->value, Problem::MoreSaid->value], ['“The delivery is free.”', ...$later]])->and(goesOut($draft))->toBe(['Website'])->and(saysInPrice($draft))->toBe([]);
 })->with([
     'a no to another question' => [[['them', 'Okay.'], ['them', 'Can you come at five?'], ['me', 'No, sorry.']], []],
     'a not about something else' => [[['them', 'Okay.'], ['me', 'We are not open on Friday.']], []],
@@ -884,13 +886,13 @@ it('lets no word that was said beside a gift out with it, whatever it is, and ne
 it('takes a name that the writer gave to a gift only when nothing more stands in it', function (string $label) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The delivery is free, my lowest is fifteen and my wife has cancer.'], ['them', 'Okay.']], [...DOUBT_READ, [7, 'The delivery is free', 'scope']], written: ['delivery' => ['label' => $label, 'text' => 'in the price']], about: ['topic' => false]);
 
-    expect($draft['lines'][1]['label'])->toBe([])->and($draft['lines'][1]['asks'])->toBe([Problem::MoreSaid->value])->and(goesOut($draft))->toBe(['It']);
+    expect($draft['lines'][1]['label'])->toBe([])->and($draft['lines'][1]['asks'])->toBe([Problem::OneSide->value, Problem::MoreSaid->value])->and(goesOut($draft))->toBe(['It']);
 })->with(['that it is free' => 'Free delivery', 'a number' => 'Delivery, lowest fifteen', 'an illness' => 'Delivery for my wife with cancer']);
 
 it('sends no name of a gift that the writer made before our user looked at it', function (string $label) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The delivery is free, my boss must agree and Khalid pays.'], ['them', 'Okay.']], [...DOUBT_READ, [7, 'The delivery is free', 'scope']], written: ['delivery' => ['label' => $label, 'text' => 'in the price']], about: ['topic' => false]);
 
-    expect($draft['lines'][1]['label'])->toBe(['en' => $label])->and($draft['lines'][1]['asks'])->toBe([Problem::MoreSaid->value])->and(goesOut($draft))->toBe(['It']);
+    expect($draft['lines'][1]['label'])->toBe(['en' => $label])->and($draft['lines'][1]['asks'])->toBe([Problem::OneSide->value, Problem::MoreSaid->value])->and(goesOut($draft))->toBe(['It']);
 })->with(['a plain name' => 'Delivery', 'more than a name' => 'Delivery, boss must agree', 'somebody else in it' => 'Delivery, Khalid pays']);
 
 it('leaves prices, days, amounts, places and what is not in the price as they are, also when a word like "free" or "cover" stands there', function (string $lang, string $said, string $kind, string $thing, string $text = '', string $name = '') {
@@ -906,6 +908,7 @@ it('leaves prices, days, amounts, places and what is not in the price as they ar
     'full service, Arabic' => ['ar', 'الصيانة الشاملة بخمسمية ريال', 'price', 'الصيانة الشاملة'], 'a phone cover, Urdu' => ['ur', 'موبائل کور 500 ریال کا ہے', 'price', 'موبائل کور'], 'a trial that begins' => ['en', 'The free trial starts on Thursday the 7th', 'date', 'free trial'],
     'not in the price' => ['en', 'Fitting costs extra', 'scope', 'fitting', 'Costs extra'],
     // The words of the price and of its rule stay as they are too, and what else goes with it is a matter of the reading.
+    'what goes with a price' => ['en', 'The website is 5,000 riyals, hosting included', 'price', 'website', 'Hosting included'],
     'a price with a rule' => ['en', 'The website is 5,000 riyals with free hosting, my boss must agree', 'price', 'website', 'The boss must agree'],
 ]);
 
@@ -946,7 +949,7 @@ it('writes the name of a gift in both languages of a page, and does not ask whet
     $gift = array_find($draft['lines'], static fn (array $line): bool => $line['value'] === []);
 
     expect($gift['text'])->toBe(['ar' => '', 'en' => ''])->and($gift['label'])->toBe(['ar' => 'الموقع', 'en' => 'Website'])->and($gift['asks'])->toBe($asks)->and($gift['only_you'])->toBe(["“{$said}.”"])->and(saysInPrice($draft))->toBe([]);
-})->with(['its own name' => ['The website is free', [Problem::MoreSaid->value]], 'more was said than the name' => ['The website hosting is free', [Problem::MoreSaid->value]]]);
+})->with(['its own name' => ['The website is free', [Problem::OneSide->value, Problem::MoreSaid->value]], 'more was said than the name' => ['The website hosting is free', [Problem::OneSide->value, Problem::MoreSaid->value]]]);
 
 it('asks our user when the name of a gift alone would promise more than was said', function (string $lang, string $said, string $thing) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', ['en' => 'Okay, agreed.', 'ar' => 'تمام، اتفقنا.', 'ur' => 'ٹھیک ہے، طے ہے۔'][$lang]]], [...DOUBT_READ, [7, $said, 'scope', null, null, $thing]], about: ['lang' => $lang]);
@@ -963,7 +966,7 @@ it('asks our user about the name that the memory has, whatever stands in it', fu
         about: ['call' => ['topics' => ['it' => ['en' => 'Website'], 'delivery' => ['en' => $name]]]]);
 
     expect(giftSeen($draft, 'The delivery is free'))->toBe([$name, $asks, ['“The delivery is free.”']]);
-})->with(['as it was said' => ['Delivery', [Problem::MoreSaid->value]], 'somebody else in it' => ['Khalid delivery', [Problem::MoreSaid->value]]]);
+})->with(['as it was said' => ['Delivery', [Problem::OneSide->value, Problem::MoreSaid->value]], 'somebody else in it' => ['Khalid delivery', [Problem::OneSide->value, Problem::MoreSaid->value]]]);
 
 it('keeps the words of a rule or a promise, for without them it says nothing', function (string $said, string $kind, string $thing, string $text, bool $waits) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, $said, $kind, 8, 'agreed', $thing]], written: [$said => ['label' => ucfirst($thing), 'text' => $text]]);
@@ -1052,6 +1055,36 @@ it('never loses something free that has no name: our user is asked for the words
     expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['label'])->toBe([])->and($draft['lines'][1]['text'])->toBe(['en' => ''])->and($draft['lines'][1]['asks'])->toContain(Problem::MoreSaid->value)
         ->and($draft['lines'][1]['only_you'])->toBe(["“{$said}.”"])->and(goesOut($draft))->toBe(['It'])->and(saysInPrice($draft))->toBe([]);
 })->with(['a gift' => ['The delivery is free', 'scope'], 'a rule' => ['First change is free', 'condition']]);
+
+it('still tells our user that only one side said that something is free, or that it may not be agreed', function (string $answer, ?string $yes, array $is, array $asks) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The delivery is free.'], ['them', $answer]], [...DOUBT_READ, [7, 'The delivery is free', 'scope', $yes === null ? null : 8, $yes, 'delivery']], is: $is);
+
+    expect(giftSeen($draft, 'The delivery is free'))->toBe(['Delivery', array_column($asks, 'value'), ['“The delivery is free.”']])->and(goesOut($draft))->toBe(['Website']);
+})->with([
+    'nobody said yes' => ['Let me think about that.', null, [], [Problem::OneSide, Problem::MoreSaid]],
+    'the second reader is not sure' => ['Okay, agreed.', 'agreed', ['delivery' => 'unsure'], [Problem::MoreSaid, Problem::Agreed]],
+    'both said it' => ['Okay, agreed.', 'agreed', [], [Problem::MoreSaid]],
+]);
+
+it('keeps the name of a rule or a promise that says "free" itself, when the writer has no words for it', function (string $said, string $kind, string $name) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, $said, $kind, 8, 'agreed']], written: [$said => ['label' => $name, 'text' => '']]);
+
+    expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['label'])->toBe(['en' => $name])->and($draft['lines'][1]['asks'])->toContain(Problem::MoreSaid->value)
+        ->and($draft['lines'][1]['only_you'])->toBe(["“{$said}.”"])->and(goesOut($draft))->toBe(['Website']);
+})->with(['a promise' => ['I will bring the free sample', 'promise', 'Free sample'], 'a rule' => ['First change is free', 'condition', 'Free first change']]);
+
+it('finds what was said about a gift at the end of a very long call, and reads only the lines that can be about it', function () {
+    $talk = ['So when do we start with the work on the second floor?', 'I think we can come early in the morning, but not on Friday.', 'Okay, that is fine for me, thank you.', 'The painter called and he said that the wall is not dry.', 'No, I do not know the price of it.'];
+    $said = [['me', 'The delivery is free.'], ...array_map(static fn (int $n): array => [$n % 2 === 0 ? 'them' : 'me', $talk[$n % 5]], range(0, 1999)), ['me', 'Sorry, the delivery is not free after all.']];
+    $lines = shortLines(['source' => 'call', 'recording' => 'two_channels', 'language' => 'en', 'start' => '2027-01-05T10:00', 'currency' => 'SAR', 'topics' => [], 'traps' => [],
+        'lines' => array_map(static fn (array $one, int $n): array => ['n' => $n + 1, 'at_ms' => $n * 5000, 'end_ms' => $n * 5000 + 4000, 'who' => $one[0], 'text' => $one[1]], $said, array_keys($said))]);
+    $later = GiftWords::later(new Span($lines[0], 0, 20), $lines, ['delivery']);
+    // A line keeps what was looked for in it, so it can tell whether anybody looked for a price there.
+    $known = new ReflectionProperty(Line::class, 'known');
+    $read = array_filter($lines, static fn (Line $line): bool => array_key_exists('own prices', $known->getValue($line)));
+
+    expect($lines)->toHaveCount(2002)->and(end($later))->toBe('Sorry, the delivery is not free after all.')->and(count($read))->toBeGreaterThan(0)->toBeLessThan(20);
+});
 
 it('keeps a gift that was taken back away, and one that the second reader calls wrong or that nobody answered', function (array $said, array $about, array $is) {
     $draft = doubtDraft([...DOUBT_DEAL, ...$said], [...DOUBT_READ, [7, 'The delivery is free', 'scope']], is: $is, about: $about);
