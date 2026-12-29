@@ -146,6 +146,20 @@ fn a_month_right_before_its_day_is_heard_in_whichever_ear() {
     ]);
 }
 
+/// An engine wrote a stray word between the day and its month: it has heard both, so nobody is asked, and the date is not sure. A month behind an "and", or
+/// one with a day of its own, says nothing about the first day.
+#[test]
+fn a_month_behind_a_stray_word_is_heard_too() {
+    all_end_so(&[
+        row("ur", "سامان 28 نومبر تک چاہیے", "سامان 28 آ نومبر تک چاہیے", &[], &["28"]),
+        row("ur", "سامان 28 آ نومبر تک چاہیے", "سامان 28 نومبر تک چاہیے", &[], &["28"]),
+        row("ur", "آخری دن سیونتھ آف ستمبر ہے", "آخری دن 7ت آف ستمبر ہے", &[], &["سیونتھ"]),
+        row("ar", "العرض يوم 3 يونيو ثابت", "العرض يوم 3لاث يونيو ثابت", &[], &["3"]),
+        row("ar", "نبدأ 16 مايو إن شاء الله", "نبدأ 16 وفي مايو إن شاء الله", &["16 مايو أو 16؟"], &["16"]),
+        row("ur", "17 مئی کو آنا ہے", "17 اور مئی کو آنا ہے", &["17 مئی یا 17؟"], &["17"]),
+    ]);
+}
+
 /// "يوم الأربعة وعشرين" is the 24th and no Wednesday, and "جمعہ کے روز آنا" is "come on Friday" and nothing that is daily: only beside the right word of
 /// ear 1 they are a wrong spelling of it.
 #[test]
