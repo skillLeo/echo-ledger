@@ -120,6 +120,12 @@ it('shows it for a number, a day and a "not", and for nothing that both heard', 
     'a not' => ['en', 'We will take the hosting.', 'We will not take the hosting.', 1],
     'a price in Arabic' => ['ar', 'الموقع بخمسة آلاف ريال.', 'الموقع بتسعة آلاف ريال.', 1],
     'a price in Urdu' => ['ur', 'ویب سائٹ پانچ ہزار ریال کی ہے۔', 'ویب سائٹ نو ہزار ریال کی ہے۔', 1],
+    'included' => ['en', 'The hosting is included.', 'The hosting is extra.', 1],
+    'included in Arabic' => ['ar', 'الاستضافة مشمولة.', 'الاستضافة منفصلة.', 1],
+    'included in Urdu' => ['ur', 'ہوسٹنگ شامل ہے۔', 'ہوسٹنگ الگ ہے۔', 1],
+    'free' => ['en', 'The delivery is free.', 'The delivery is a fee.', 1],
+    'cancelled' => ['en', 'We cancel the app.', 'We can sell the app.', 1],
+    'included, with other stops' => ['ar', 'والتوصيل علينا ولا عليكم؟', 'والتوصيل علينا ولا عليكم', 0],
     'the same price, written another way' => ['en', 'The website is five thousand riyals.', 'The website is 5,000 riyals.', 0],
     'the same price in Arabic' => ['ar', 'الموقع بخمسة آلاف ريال.', 'الموقع ب 5000 ريال.', 0],
     'the same price in Urdu' => ['ur', 'ویب سائٹ پانچ ہزار ریال کی ہے۔', 'ویب سائٹ 5000 ریال کی ہے۔', 0],
@@ -157,6 +163,14 @@ it('gives the apps the place and no word of it', function (): void {
 
     expect($answer)->toBe([['kind' => 'call', 'recording_id' => $this->calls['third']->id, 'start_ms' => 310_000, 'end_ms' => 313_000,
         'at' => $this->calls['third']->started_at->copy()->addMilliseconds(310_000)->setTimezone('Asia/Riyadh')->toIso8601String(), 'playable' => true]]);
+});
+
+it('shows the hour as every fact of the call does, also after a pause over midnight', function (): void {
+    $call = $this->calls['third'];
+    $call->forceFill(['started_at' => packTime('2026-12-15 22:30'), 'pauses' => [['at_ms' => 1000, 'paused_ms' => 7_200_000], ['at_ms' => 400_000, 'paused_ms' => 60_000]]])->save();
+    notHeard($call, ...[...NOT_HEARD_SAID['en'], 'en']);
+
+    expect(notHeardRows()[0]['at'])->toBe('2026-12-16T00:35:10+03:00')->and(notHeardWords(notHeardOnPage()[0]))->toContain('Wed 16 Dec 2026, 12:35 AM')->toContain('minute 5:10');
 });
 
 it('opens the words when there is no sound any more', function (): void {
@@ -251,6 +265,22 @@ it('shows the newest call first and never more than twenty', function (): void {
 
     expect($rows)->toHaveCount(20)->and(array_unique(array_column(array_slice($rows, 0, 15), 'recording_id')))->toBe([$this->calls['third']->id])
         ->and(array_column(array_slice($rows, 0, 3), 'start_ms'))->toBe([100_000, 110_000, 120_000])->and($rows[15]['recording_id'])->toBe($this->calls['first']->id);
+});
+
+it('finds an old line behind many newer calls in which both engines heard the same', function (): void {
+    notHeard($this->calls['first'], ...[...NOT_HEARD_SAID['en'], 'en']);
+    foreach (range(1, 25) as $n) {
+        notHeard(packCall($this->file, '2026-12-16 10:00:'.str_pad((string) $n, 2, '0', STR_PAD_LEFT)), 'I will send the photos tomorrow.', 'I will send the photo tomorrow.');
+    }
+
+    expect(array_column(notHeardRows(), 'recording_id'))->toBe([$this->calls['first']->id]);
+});
+
+it('reads nothing from a line that is longer than any line can be', function (): void {
+    $long = str_repeat('The website is five thousand riyals and the app is 300. ', 2000);
+    notHeard($this->calls['third'], $long, $long.'Or nine thousand.');
+
+    expect(notHeardRows())->toBe([]);
 });
 
 it('is one row where two people began in the same moment', function (): void {

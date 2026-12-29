@@ -842,6 +842,20 @@ final class ScopeGate
         return false;
     }
 
+    /**
+     * Whether a second engine did not hear what this line says of "included", "extra" or "cancelled", so nothing of that is kept. The same
+     * words with other stops are the same.
+     */
+    public static function isHeardInTwoWays(Line $line): bool
+    {
+        $words = static fn (string $text): array => array_column(Text::tokens($text, $line->lang()), 'word');
+        if ($line->second === null || $words($line->text) === $words($line->second)) {
+            return false;
+        }
+
+        return array_any(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8'))), static fn (array $said): bool => $said[0] !== null && ! self::isHeardTwice($line, $said[0]));
+    }
+
     /** A second engine heard other words in this line: it must say the same there. */
     private static function isHeardTwice(Line $line, string $says): bool
     {
