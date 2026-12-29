@@ -37,7 +37,7 @@
     <string name="md_pe_waits">Waits for your yes</string>
     <string name="md_pe_nothing_open">Nothing open</string>
 
-    <!-- What two engines heard differently -->
+    <!-- A line of a call in which two engines heard something else -->
     <string name="md_pe_not_heard">Not heard clearly</string>
 
     <!-- No answer -->

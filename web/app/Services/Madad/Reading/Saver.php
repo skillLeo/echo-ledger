@@ -6,7 +6,6 @@ namespace App\Services\Madad\Reading;
 
 use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Passed;
-use App\Services\Madad\Facts\TwoWays;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\SaidDay;
 use Carbon\CarbonInterface;
@@ -41,8 +40,7 @@ final class Saver
      */
     public function save(ProjectFacts $door, array $taken, Claims $claims, Passed $passed, Closure $source, ?Closure $same = null, bool $first = true, bool $last = true, ?Closure $then = null, ?string $reason = null): ?int
     {
-        $rows = [...array_map(static fn (Found $found): array => [$found, [...$found->columns(), ...$source($found)]], $passed->facts),
-            ...array_map(static fn (TwoWays $doubt): array => [$doubt->first, $doubt->columns($source)], $passed->doubts)];
+        $rows = array_map(static fn (Found $found): array => [$found, [...$found->columns(), ...$source($found)]], $passed->facts);
         // Of two values in one line the first one was said first. Lines of one moment stay as they came.
         $lines = array_unique(array_map(static fn (array $row): int => spl_object_id($row[0]->quote->line), $rows));
         $at = static fn (array $row): array => [$row[1]['happened_at'], array_search(spl_object_id($row[0]->quote->line), $lines, true), $row[0]->value?->fact?->start];
@@ -50,7 +48,7 @@ final class Saver
 
         try {
             return DB::transaction(function () use ($door, $taken, $claims, $passed, $same, $first, $last, $then, $reason, $rows): ?int {
-                if (! $door->wasRead($taken, $last ? 'read' : 'reading', ['reason' => $reason, 'kept' => count($passed->facts), 'dropped' => $passed->dropped], $first)) {
+                if (! $door->wasRead($taken, $last ? 'read' : 'reading', ['reason' => $reason, 'kept' => count($rows), 'dropped' => $passed->dropped], $first)) {
                     return null;
                 }
                 if ($same !== null && ! $same()) {

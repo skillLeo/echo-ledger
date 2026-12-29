@@ -5,7 +5,7 @@
 //     &only=try (as in the app, where a sentence can be tried: 4,000 a card, 4,200 a rule, 1 January a day off, "later" nobody could look)
 //     &old=price|part|little|dearer|going|held|failed|again (earlier calls nobody read: the offer, credits for some or for none, a price that rose,
 //      half read, waiting for credits, some that could not be read, one that is read again for a price when a voice is named)
-//     &two=dates|prices (two engines heard one statement differently: both readings)
+//     &unclear=1 (two lines that were not heard clearly, one of them without its sound)
 //     &paper=page|failed|offline (what "Open" beside a paper shows: its page, or why there is none)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
@@ -103,27 +103,12 @@ if (only === "try") {
     return triedFrom(cards.find(([words]) => said.includes(words))?.[1] ?? { answer: "quiet", card: null }, { name: "James", rules: ["1"] }, wordsOf(lang));
   };
 }
-const two = one("two", ["none", "dates", "prices"], "none");
-if (two !== "none") {
+if (one("unclear", ["0", "1"], "0") === "1") {
   const { person } = source;
-  const reading = (value: string, text: string) => ({ value, quote: { text: `“${text}”`, lang } });
-  const readings = {
-    dates: {
-      en: [reading("by Monday 21 December", "I will pay for the logo by 21 December."), reading("by Friday 25 December", "I will pay for the logo by 25 December.")],
-      ar: [reading("الموعد: الإثنين 21 ديسمبر", "سأدفع ثمن الشعار يوم 21 ديسمبر."), reading("الموعد: الجمعة 25 ديسمبر", "سأدفع ثمن الشعار يوم 25 ديسمبر.")],
-      ur: [reading("پیر 21 دسمبر تک", "میں لوگو کی رقم 21 دسمبر تک دے دوں گا۔"), reading("جمعہ 25 دسمبر تک", "میں لوگو کی رقم 25 دسمبر تک دے دوں گا۔")],
-    },
-    prices: {
-      en: [reading("5,000 SAR", "The website is 5,000 riyals."), reading("9,000 SAR", "The website is 9,000 riyals.")],
-      ar: [reading("5,000 ريال", "الموقع 5000 ريال."), reading("9,000 ريال", "الموقع 9000 ريال.")],
-      ur: [reading("5,000 ریال", "ویب سائٹ 5000 ریال کی ہے۔"), reading("9,000 ریال", "ویب سائٹ 9000 ریال کی ہے۔")],
-    },
-  }[two][lang];
   source.person = async (id) => {
     const answer = await person(id);
-    const at = answer.topics.find((t) => t.id === (two === "prices" ? "price" : "logo")) ?? answer.topics[0];
-    const [first, second] = readings;
-    return { ...answer, twoWays: [{ id: "two", name: at.name, at: at.id, first, second, yes: null, proofs: at.proofs.slice(0, 1) }] };
+    const [said] = answer.topics.flatMap(({ proofs }) => proofs).filter(({ recordingId }) => recordingId);
+    return { ...answer, notHeard: said && [{ ...said, ms: 310_000 }, { ...said, ms: 372_000, plays: false }] };
   };
 }
 const paper = one("paper", ["none", "page", "failed", "offline"], "none");

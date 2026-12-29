@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { People, type PeopleProps } from "./People";
-import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer, type TwoWays } from "./data";
+import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer } from "./data";
 import { WriteRule } from "./dialogs";
 import { SAMPLE_NOW, sampleSource, type SampleOptions } from "./sample";
 import { inOrder, proofsWords } from "./parts";
@@ -257,21 +257,30 @@ describe("one person", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it.each([["en", "Not heard clearly"], ["ar", "لم أسمع هذه الكلمة بوضوح"], ["ur", "یہ لفظ صاف سنائی نہیں دیا"]] as const)("shows in %s both readings of what two engines heard differently, with the way to the call and nothing to press on them", async (lang, mark) => {
+  it.each([["en", "Not heard clearly", "minute 5:10"], ["ar", "لم أسمع هذه الكلمة بوضوح", "الدقيقة 5:10"], ["ur", "یہ لفظ صاف سنائی نہیں دیا", "منٹ 5:10"]] as const)("shows in %s, below all that is known, the way to a line that was not heard clearly, and no word of it", async (lang, mark, minute) => {
     const source = sampleSource(lang);
     const read = source.person;
-    const [topic] = (await read("james")).topics;
-    const reading = (day: number) => ({ value: null, quote: { text: `“I will send it by ${day} December.”`, lang: "en" } });
-    const twoWays: TwoWays[] = [{ id: "w1", name: topic.name, at: topic.id, first: reading(21), second: reading(25), yes: null, proofs: topic.proofs }];
-    source.person = async (id) => ({ ...(await read(id)), twoWays });
+    const [said] = (await read("james")).topics.flatMap(({ proofs }) => proofs).filter(({ recordingId }) => recordingId);
+    source.person = async (id) => ({ ...(await read(id)), notHeard: [{ ...said, ms: 310_000 }, { ...said, ms: 320_000, plays: false }] });
     const onOpenRecording = vi.fn();
     open({ start: james, lang, source, onOpenRecording });
-    const row = (await screen.findByText(mark)).closest("li")!;
-    expect(plain(row.previousElementSibling!.textContent)).toContain(plain(topic.value));
-    expect(within(row).getAllByRole("listitem").map((one) => one.textContent)).toEqual([expect.stringContaining("21 December"), expect.stringContaining("25 December")]);
-    // The one button leads to the words of the call, where they are put right.
-    fireEvent.click(within(row).getByRole("button"));
-    expect(onOpenRecording.mock.calls).toEqual([[topic.proofs[0].recordingId, topic.proofs[0].ms]]);
+    const rows = (await screen.findAllByText(mark)).map((one) => one.closest("li")!);
+    expect(rows.map((row) => row.nextElementSibling)).toEqual([rows[1], null]);
+    expect(plain(rows[0].textContent)).toContain(minute);
+    for (const row of rows) fireEvent.click(within(row).getByRole("button"));
+    expect(onOpenRecording.mock.calls).toEqual([[said.recordingId, 310_000], [said.recordingId, 320_000]]);
+    expect(within(rows[0]).getByRole("button").textContent).not.toBe(within(rows[1]).getByRole("button").textContent);
+  });
+
+  it("shows such a line also where nothing else is known", async () => {
+    const source = sampleSource("en");
+    const read = source.person;
+    const known = await read("james");
+    const [said] = known.topics.flatMap(({ proofs }) => proofs).filter(({ recordingId }) => recordingId);
+    source.person = async () => ({ ...known, topics: [], notHeard: [said] });
+    open({ start: james, source });
+    expect(await screen.findByText("Not heard clearly")).toBeTruthy();
+    expect(screen.queryByText("Madad knows nothing here yet")).toBeNull();
   });
 
   it("corrects a fact, or takes it off the list, from its own menu", async () => {

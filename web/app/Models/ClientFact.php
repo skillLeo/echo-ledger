@@ -72,8 +72,7 @@ use LogicException;
  * @property string|null $agreement_id
  * @property string|null $fingerprint
  * @property string|null $reader the number reader's version that passed gate 2
- * @property array<int|string, mixed>|null $second a paper's fact that waits: the numbers only the page's second reader saw. One of a
- *                                                 call that two engines heard differently: the other reading (quote, value, status and more)
+ * @property list<int|float|string>|null $second a paper's fact that waits: the numbers only the page's second reader saw
  * @property Carbon $created_at
  */
 class ClientFact extends Model
@@ -96,10 +95,9 @@ class ClientFact extends Model
     /**
      * Only `ok` is used. `waiting`: its words were edited or read again and the gates have not run on them yet. `changed`: another
      * price than the one its thing has, and no word that says so; it waits for the person ("Which one is right?"). `gone`: such a
-     * one whose words were edited. `doubt`: two engines heard it differently. It is no fact, and only the page of its project shows
-     * both readings.
+     * one whose words were edited.
      */
-    public const PROOF_STATES = ['ok', 'waiting', 'changed', 'gone', 'doubt'];
+    public const PROOF_STATES = ['ok', 'waiting', 'changed', 'gone'];
 
     public const VERDICTS = ['right', 'fixed', 'not_important'];
 

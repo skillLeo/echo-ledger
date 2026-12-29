@@ -14,9 +14,6 @@ use Illuminate\Support\Carbon;
  * quote must stand in the line (QuoteGate), the number reader must find the value in it (ValueGate), and a yes must be the
  * other side's own answer to it (AgreedGate). What fails is thrown away and counted, never repaired.
  *
- * What only a second engine speaks against is thrown away like the others, and it is also given out beside the facts, with both
- * readings (TwoWays), for the page of the project.
- *
  * No source says "agreed" here. A call gives said, offered or accepted; a document, a voice note and a web page give said
  * or offered, whatever is written in them.
  */
@@ -36,9 +33,6 @@ final class Gates
     private const MAX_WORDS_ONLY = 20;
 
     private const MAX_FACTS = 200;
-
-    /** Of one call. Where two engines disagree more often, the sound was bad, and a page full of them helps nobody. */
-    private const MAX_DOUBTS = 20;
 
     /** Within so many of its own lines a side corrects itself: "Five thousand." – "Sorry, six thousand." */
     private const CORRECTS = 2;
@@ -72,7 +66,7 @@ final class Gates
                 $line->answers = $source === 'call' && $before?->side !== null && $line->side !== null && $before->side !== $line->side ? $before : null;
             }
         }
-        $facts = $dropped = $prices = $doubts = [];
+        $facts = $dropped = $prices = [];
         foreach ($claims as $claim) {
             if ($claim->kind === 'price' && $claim->topic !== null) {
                 $prices[$claim->ref][] = $claim->topic;
@@ -90,13 +84,11 @@ final class Gates
             }
             if ($found instanceof Refusal) {
                 $drop($found);
-                $doubt = $found === Refusal::Unclear ? self::heardTwoWays($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $prices, $on) : null;
-                $doubt === null ? null : $doubts[self::key($doubt->first)] ??= $doubt;
 
                 continue;
             }
             // The same value for the same topic in the same line, claimed twice: the stronger one stays.
-            $key = self::key($found);
+            $key = json_encode([$found->kind, $found->topic, $found->quote->line->ref, $found->value?->toArray(), $found->value === null || $found->topic === null ? $found->quote->text() : null], JSON_THROW_ON_ERROR);
             if (isset($facts[$key])) {
                 $drop(Refusal::Same);
                 $facts[$key] = self::CLAIMS[$found->status] > self::CLAIMS[$facts[$key]->status] ? $found : $facts[$key];
@@ -116,50 +108,8 @@ final class Gates
         for ($i = count($last); $i < count($facts); $i++) {
             $drop(Refusal::Use);
         }
-        $all = [...$facts, ...array_map(static fn (TwoWays $doubt): Found => $doubt->first, $doubts)];
-        $asked = array_filter(array_diff_key($doubts, $facts), static fn (TwoWays $doubt): bool => ! self::isCorrected($doubt->first, $all, $lines, $names[$doubt->first->topic ?? ''] ?? []));
 
-        return new Passed(array_values($last), $dropped, array_slice(array_values($asked), 0, self::MAX_DOUBTS));
-    }
-
-    /** What makes two facts of one source the same one. */
-    private static function key(Found $found): string
-    {
-        return json_encode([$found->kind, $found->topic, $found->quote->line->ref, $found->value?->toArray(), $found->value === null || $found->topic === null ? $found->quote->text() : null], JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * A claim that was refused in a line of which a second engine heard other words. With the words of the first one alone it goes through
-     * the same gates again: when they let it through now, only the second engine was against it. Then its own words go through them too.
-     *
-     * @param  list<Line>  $lines
-     * @param  array<string, bool>  $ordered
-     * @param  array<string, list<string>>  $prices
-     */
-    private static function heardTwoWays(string $source, array $lines, ?Line $line, Claim $claim, array $ordered, array $prices, ?Carbon $on): ?TwoWays
-    {
-        if ($line?->second === null || $line->written) {
-            return null;
-        }
-        $at = (int) array_search($line, $lines, true);
-        $read = static function (Line $as, Claim $claim) use ($source, $lines, $at, $ordered, $prices, $on): ?Found {
-            $yes = null;
-            $found = self::one($source, array_replace($lines, [$at => $as]), $as, $claim, $ordered, $prices, $on, $yes);
-
-            return $found instanceof Found ? $found : null;
-        };
-        $first = $read($line->heardAs(), $claim);
-        if ($first === null) {
-            return null;
-        }
-        $other = $line->heardAs($line->second);
-        $quote = QuoteGate::find($line, $claim->quote);
-        $words = TwoWays::beside($quote instanceof Span ? $quote : $first->quote, $other);
-        $second = $read($other, new Claim($claim->ref, $words->text(), $claim->kind, $claim->status, $claim->use, $claim->topic, $claim->topicWords, $claim->yesRef, $claim->yesQuote));
-
-        $two = new TwoWays($first->in($line), TwoWays::beside($first->quote, $other)->text(), $second?->kind === $first->kind ? $second->about($first->topic) : null);
-
-        return $two->differs() ? $two : null;
+        return new Passed(array_values($last), $dropped);
     }
 
     /**

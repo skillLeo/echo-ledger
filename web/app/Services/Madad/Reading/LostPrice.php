@@ -12,7 +12,6 @@ use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Steps;
-use App\Services\Madad\Facts\TwoWays;
 use App\Services\Madad\Facts\ValueGate;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
@@ -103,15 +102,7 @@ final readonly class LostPrice
                 ? new Found($found->source, $found->kind, $found->status, $this->isBeside($found, $passed->facts) ? $found->topic : null, $found->quote, $found->value, $found->yes, $found->reader) : $found;
         }
 
-        // What two engines heard differently proves nothing about another price; it is only put to its thing as a price would be.
-        $doubts = array_map(function (TwoWays $doubt) use ($facts): TwoWays {
-            $first = $doubt->first;
-            $isLost = $first->kind === 'price' && isset($this->back["{$first->quote->line->ref} {$first->topic}"]) && ! $this->isBeside($first, $facts);
-
-            return $isLost || ($first->topic !== null && $this->isOvertaken($first, [...$facts, $first])) ? $doubt->about(null) : $doubt;
-        }, $passed->doubts);
-
-        return new Passed(array_map(fn (Found $found): Found => $found->topic !== null && $this->isOvertaken($found, $facts) ? self::without($found) : $found, $facts), $passed->dropped, $doubts);
+        return new Passed(array_map(fn (Found $found): Found => $found->topic !== null && $this->isOvertaken($found, $facts) ? self::without($found) : $found, $facts), $passed->dropped);
     }
 
     /**

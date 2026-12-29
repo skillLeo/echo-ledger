@@ -34,14 +34,20 @@ class PeopleDataTest {
     }
 
     @Test
-    fun `what was heard in two ways stands apart from all that is known`() {
-        val two = PersonPage(PeopleSample.person(PeopleSample.TWO_WAYS))
-        assertEquals("one with a single reading is left out", listOf("w1", "w2"), two.twoWays.map { it.id })
-        val known = { of: PersonPage -> listOf(of.waits, of.counts, of.promises, of.asked, of.also).map { part -> part.map { it.id } } }
-        assertEquals(known(page), known(two))
-        val alone = PeopleSample.TWO_WAYS.replaceFirst(Regex(""""topics": \[.*], "calls""", RegexOption.DOT_MATCHES_ALL), "\"topics\": [], \"calls")
-        assertFalse("it is something to see", PersonPage(PeopleSample.person(alone)).isEmpty)
-        assertTrue(page.twoWays.isEmpty())
+    fun `lines that were not heard clearly stand apart from all that is known`() {
+        val unclear = PersonPage(PeopleSample.person(PeopleSample.NOT_HEARD))
+        assertEquals("a paper has no line to hear", listOf(310_000L, 372_000L), unclear.notHeard.map { it.startMs })
+        assertEquals(listOf("f1"), unclear.counts.map { it.id })
+        assertTrue(listOf(unclear.waits, unclear.promises, unclear.asked, unclear.also).all { it.isEmpty() })
+        assertTrue(page.notHeard.isEmpty())
+    }
+
+    @Test
+    fun `one line that was not heard clearly is something to see`() {
+        val topics = Regex(""""topics": \[.*], "calls""", RegexOption.DOT_MATCHES_ALL)
+        val alone = PeopleSample.person(PeopleSample.NOT_HEARD.replace(topics, "\"topics\": [], \"calls"))
+        assertTrue(alone.topics.isEmpty())
+        assertFalse(PersonPage(alone).isEmpty)
     }
 
     @Test

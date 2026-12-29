@@ -39,7 +39,6 @@ use App\Services\Madad\Facts\Change;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\SentenceCheck;
-use App\Services\Madad\Reading\NamedTopic;
 use App\Services\Madad\Reading\ReadPapers;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -79,7 +78,7 @@ use LogicException;
  * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, in_doubt: bool, two_ways: bool, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: array<int|string, mixed>|null, made_by: string, verdict: ?string, checked: bool, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, in_doubt: bool, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, checked: bool, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null, pages?: int|null}
  * @phpstan-type Taken array{id: string, text_hash: string, reader?: ?string, prompt?: ?string, try: int, part: int, lost: bool, my_speaker: ?string, pages: ?int, links: array<string, string>}
@@ -121,7 +120,7 @@ final class ProjectFacts
     private const SHOWN = ['ok', 'changed'];
 
     /** While the words of a fact are looked at again, and when they are gone. */
-    private const HIDES = ['ok' => 'waiting', 'changed' => 'gone', 'doubt' => 'waiting'];
+    private const HIDES = ['ok' => 'waiting', 'changed' => 'gone'];
 
     /** A source of which nothing was read yet. */
     private const UNREAD = ['text_hash' => null, 'tries' => 0, 'parts' => 0, 'kept' => 0, 'dropped' => null, 'read_at' => null];
@@ -352,73 +351,6 @@ final class ProjectFacts
     }
 
     /**
-     * What two engines heard differently, newest said first, with the first reading as the fact and the other one in `second`: the page
-     * of the project shows both and the place in the call. It is in no other list, no pack, no count, no comparison and no sentence, and
-     * nobody answers it here: when the person puts the words of the call right, or both engines hear the same, it is a fact like any
-     * other. What stands on the same words is shown once: a promise and its day.
-     *
-     * @return list<FactRow>
-     */
-    public function heardTwoWays(): array
-    {
-        $asked = $this->openFacts(['doubt'])->whereNull('verdict')->whereNull('replaced_at')->get()
-            // Whichever reading the yes belongs to.
-            ->each(static fn (ClientFact $fact) => $fact->answer ??= $fact->second['answer'] ?? null)
-            // Only what the page would show when it is right: about something, or with a yes to it.
-            ->filter(static fn (ClientFact $fact): bool => FactProof::isWhole($fact) && ($fact->topic_id !== null || $fact->answer !== null));
-        $things = $this->things();
-        $shown = [];
-        foreach ($asked->sortBy(static fn (ClientFact $fact): bool => $fact->topic_id === null) as $at => $fact) {
-            $same = array_find_key($shown, static fn (ClientFact $one): bool => self::isOneRow($one, $fact, $things));
-            if ($same === null) {
-                $shown[$at] = $fact;
-            } else {
-                $shown[$same]->answer ??= $fact->answer;
-            }
-        }
-        ksort($shown);
-
-        return array_values(array_map($this->factRow(...), $shown));
-    }
-
-    /**
-     * Without what two engines heard differently: it is no price beside another one, and an answer about others is none about it. Of a
-     * call nothing else has a second reading.
-     *
-     * @param  Builder<ClientFact>  $facts
-     * @return Builder<ClientFact>
-     */
-    private static function withoutTwoWays(Builder $facts): Builder
-    {
-        return $facts->where(static fn (Builder $q) => $q->whereNull('second')->orWhere('source_type', 'document'));
-    }
-
-    /**
-     * One row shows both: the same readings of the same place, about one thing, or one of the two is about none. A promise and its day
-     * have a topic each, with one name.
-     *
-     * @param  array<string, NamedTopic>  $things
-     */
-    private static function isOneRow(ClientFact $one, ClientFact $other, array $things): bool
-    {
-        [$thing, $same] = [$things[$one->topic_id ?? ''] ?? null, $things[$other->topic_id ?? ''] ?? null];
-
-        return self::readings($one) === self::readings($other) && ($one->topic_id === $other->topic_id || $thing === null || $same === null || $thing->isCalled($same));
-    }
-
-    /** @return array<string, NamedTopic> the topics of the project by their id */
-    private function things(): array
-    {
-        return array_map(NamedTopic::known(...), array_column($this->topics(), null, 'id'));
-    }
-
-    /** What two engines heard in one place: the same for a promise and for its day. */
-    private static function readings(ClientFact $fact): string
-    {
-        return (string) json_encode([$fact->transcript_id, $fact->segment_index, $fact->value['value'] ?? $fact->quote, $fact->second['value']['value'] ?? $fact->second['quote'] ?? null]);
-    }
-
-    /**
      * The promises that are "Not important" to the person, without their words: they are in no list, and an older one of the
      * same side about the same topic is settled with them. Only while their proof opens: a call that is in another project
      * now says nothing here.
@@ -513,8 +445,7 @@ final class ProjectFacts
             return $this->saving(function () use ($fact, $isInDoubt): string {
                 $new = new ClientFact([...$fact, ...$this->keys()]);
                 $new->fill(['fingerprint' => $fact['fingerprint'] ?? self::fingerprint($new)]);
-                // An answer about what was heard for sure is none about what is in doubt.
-                $place = $new->proof_state !== 'doubt' && in_array($new->source_type, ['call', 'voice_note', 'document'], true) ? $this->keepTheirWord($new) : null;
+                $place = in_array($new->source_type, ['call', 'voice_note', 'document'], true) ? $this->keepTheirWord($new) : null;
                 if ($place === null && $isInDoubt($new)) {
                     $new->proof_state = 'changed';
                 }
@@ -583,7 +514,7 @@ final class ProjectFacts
      */
     private function isLookedAt(Builder $facts, ?string $except = null): Builder
     {
-        return self::withoutTwoWays($facts->where('proof_state', 'waiting'))->whereIn('capture_session_id', $this->rows(ClientFactSource::class)->where(['state' => 'waiting', 'reason' => 'edited'])
+        return $facts->where('proof_state', 'waiting')->whereIn('capture_session_id', $this->rows(ClientFactSource::class)->where(['state' => 'waiting', 'reason' => 'edited'])
             ->when($except !== null, fn (Builder $q) => $q->where('capture_session_id', '!=', $except))->whereNotNull('capture_session_id')->select('capture_session_id'));
     }
 
@@ -743,7 +674,7 @@ final class ProjectFacts
                 return $own?->value == $picked->value ? $own?->id : null;
             }
             $right = ['verdict' => 'right', 'confirmed_at' => now(), 'proof_state' => 'ok'];
-            $prices = self::withoutTwoWays($this->rows(ClientFact::class)->important()->where('topic_id', $topicId))->whereNull('replaced_at')->lockForUpdate()->get();
+            $prices = $this->rows(ClientFact::class)->important()->where('topic_id', $topicId)->whereNull('replaced_at')->lockForUpdate()->get();
             $isOnlyOffered = ! $prices->contains($this->saidYes(...)) && ($picked->verdict === 'right' || $prices->contains('proof_state', 'changed'));
             if ($isOnlyOffered || $this->saidYes($picked)) {
                 $picked->update([...$right, ...($picked->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
@@ -766,7 +697,7 @@ final class ProjectFacts
      */
     private function putBehind(ClientFact $stands, bool $onlyBefore = false): void
     {
-        $others = self::withoutTwoWays($this->rows(ClientFact::class)->important()->where('topic_id', $stands->topic_id))->whereNull('replaced_at')->whereKeyNot($stands->id)->lockForUpdate()->get();
+        $others = $this->rows(ClientFact::class)->important()->where('topic_id', $stands->topic_id)->whereNull('replaced_at')->whereKeyNot($stands->id)->lockForUpdate()->get();
         foreach ($onlyBefore ? $others->reject(fn (ClientFact $other): bool => self::saidLater($other, $stands)) : $others as $other) {
             if ($this->saidYes($other) || (($other->value['kind'] ?? null) === ($stands->value['kind'] ?? null) && $other->value != $stands->value)) {
                 $other->update(['replaced_at' => now(), 'replaced_by' => $stands->id]);
@@ -1879,8 +1810,8 @@ final class ProjectFacts
             }
             $stands = $new = [];
             // Those the other side said yes to come first: the bare offer that stood in for one while its yes was gone hides
-            // again when the yes is back. What was in doubt until now is looked at beside all the others.
-            $facts = $this->readFrom($links)->orderBy('id')->lockForUpdate()->get()->sortBy(static fn (ClientFact $fact): array => [$fact->second !== null, $fact->answer === null]);
+            // again when the yes is back.
+            $facts = $this->readFrom($links)->orderBy('id')->lockForUpdate()->get()->sortBy(static fn (ClientFact $fact): bool => $fact->answer === null);
             foreach ($facts as $fact) {
                 $found = $now[$fact->id] ?? null;
                 if ($found !== null && ! in_array(self::says($found), $stands, true) && $this->takeNewWords($fact, $found)) {
@@ -1933,12 +1864,7 @@ final class ProjectFacts
         $isInDoubt = in_array($fact->proof_state, ['changed', 'gone'], true) && $found['proof_state'] === 'ok';
         $fact->fill(Arr::only($found, ['quote', 'quote_start', 'quote_end', 'answer', 'language', 'said_by', 'speaker', 'start_ms', 'end_ms', 'proof_state', 'reader']));
         $fact->proof_state = $isInDoubt ? 'changed' : $fact->proof_state;
-        $wasTwoWays = $fact->second !== null && $found['proof_state'] === 'ok';
-        $fact->second = $found['second'];
         $fact->status = $this->isAnswered($fact) ? $fact->status : $found['status'];
-        if ($wasTwoWays && $this->isInDoubt($fact, $found['changes'] ?? null)) {
-            $fact->proof_state = 'changed'; // Heard the same by now, so it is a price like any other: beside another one it waits.
-        }
         $fact->fingerprint = self::fingerprint($fact);
         // Two lines, or two facts of one line, may say the same by now: one of them is enough.
         if ($this->rows(ClientFact::class)->where('fingerprint', $fact->fingerprint)->whereKeyNot($fact->id)->exists()) {
@@ -2696,7 +2622,6 @@ final class ProjectFacts
             'language' => $fact->language,
             'happened_at' => $fact->happened_at,
             'in_doubt' => $fact->proof_state === 'changed',
-            'two_ways' => $fact->proof_state === 'doubt',
             'source' => [
                 'type' => $fact->source_type,
                 'recording_id' => $fact->capture_session_id,

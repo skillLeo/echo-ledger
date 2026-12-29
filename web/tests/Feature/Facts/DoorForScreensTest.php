@@ -734,7 +734,6 @@ it('locks before it reads in everything it saves, from the top down', function (
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     $reads[] = 'callOfPage'; // for the owner's screen of an answer: which call a page is about
     $reads[] = 'whyItWaits'; // for the answer after a call: its language can be closed
-    $reads[] = 'heardTwoWays'; // what two engines heard differently, for the page of the project
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 
     // Written as MariaDB gets it: SQLite has no locks. Nothing is sent, so the project is not found and it ends there.

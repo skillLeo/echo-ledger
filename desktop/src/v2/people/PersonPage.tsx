@@ -1,8 +1,8 @@
 // Everything about one person or project (design picture 23): what Madad reads and in which order, what it knows with
 // the proof of each fact, the calls, the documents, the person's own rules, and a sentence to try before the call.
-import { Fragment, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../components";
-import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Form, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer, type TwoWays } from "./data";
+import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Form, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
 import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
 import { callIcon, inOrder, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
@@ -91,32 +91,6 @@ function LookMark({ look, actions, here }: { look: Look; actions: FactActions; /
   );
 }
 
-/** Two engines heard it differently: both readings with their exact words, and the way to the call, where the words are put right. */
-function TwoWaysRow({ two, actions }: { two: TwoWays; actions: Pick<PersonActions, "openProof"> }) {
-  const words = useWords();
-  const { w } = words;
-  const proof = two.proofs.find((p) => actions.openProof(p));
-  const hear = !!proof && isHeard(proof);
-  return (
-    <li className="el-people-fact el-people-two">
-      <div className="el-people-two__head">
-        <div className="el-people-fact__what"><b dir="auto">{inOrder(two.name)}</b></div>
-        <span className="el-people-state" data-state="unsure"><Icon icon={Icons.HelpIcon} />{word("line.notHeard", words.lang)}</span>
-        {proof && <Button className="el-people-soft" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: two.name })} onClick={actions.openProof(proof)}>{w(hear ? "hear" : "open")}</Button>}
-      </div>
-      <ul className="el-people-two__readings">
-        {[two.first, two.second].map(({ value, quote }, n) => (
-          <li key={n}>
-            {value && <b>{inOrder(value)}</b>}
-            <Said text={quote.text} lang={quote.lang} />
-          </li>
-        ))}
-      </ul>
-      <p className="el-people-two__why">{two.yes && <Said text={two.yes.text} lang={two.yes.lang} />}<span className="el-caption">{proofsWords(two.proofs, words)}</span></p>
-    </li>
-  );
-}
-
 function FactRow({ topic, name, actions, lookAt }: { topic: Topic; name: string; actions: FactActions; lookAt?: string }) {
   const words = useWords();
   const { w } = words;
@@ -142,6 +116,22 @@ function FactRow({ topic, name, actions, lookAt }: { topic: Topic; name: string;
       {proof && <Button className="el-people-soft" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: topic.name })} onClick={actions.openProof(proof)}>{w(hear ? "hear" : "open")}</Button>}
       <Menu label={w("moreOf", { what: topic.name })} button={{ variant: "quiet", icon: Icons.MoreIcon }}
         items={[{ label: w("fix"), icon: Icons.RenameIcon, onPick: () => actions.fixFact(topic) }, { label: w("notImportant"), icon: Icons.CloseIcon, onPick: () => actions.dropFact(topic) }]} />
+    </li>
+  );
+}
+
+/** Two engines heard something else there. It is no fact: only the way to the line, where the words are put right. */
+function NotHeardRow({ place, actions }: { place: Proof; actions: Pick<PersonActions, "openProof"> }) {
+  const words = useWords();
+  const { w } = words;
+  const where = proofsWords([place], words);
+  const onOpen = actions.openProof(place);
+  const hear = isHeard(place);
+  return (
+    <li className="el-people-fact">
+      <div className="el-people-fact__what"><span className="el-people-state" data-state="unsure"><Icon icon={Icons.HelpIcon} />{word("line.notHeard", words.lang)}</span></div>
+      <div className="el-people-fact__why"><span className="el-caption">{where}</span></div>
+      {onOpen && <Button className="el-people-soft" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: where })} onClick={onOpen}>{w(hear ? "hear" : "open")}</Button>}
     </li>
   );
 }
@@ -311,9 +301,7 @@ export function PersonPage({ person, tab, onTab, actions, menu, lookAt }: { pers
   const { w, n } = words;
   const name = shortName(person.row.name);
   const topics = shownTopics(person.topics);
-  const twoWays = person.twoWays ?? [];
-  /** At its thing; what has no row there stands above them all. */
-  const twoAt = (id: string | null) => twoWays.filter(({ at }) => (id === null ? !topics.some((t) => t.id === at) : at === id)).map((two) => <TwoWaysRow key={two.id} two={two} actions={actions} />);
+  const notHeard = person.notHeard ?? [];
   const label = person.row.label;
   return (
     <>
@@ -346,8 +334,8 @@ export function PersonPage({ person, tab, onTab, actions, menu, lookAt }: { pers
           { value: "documents", label: w("documents"), count: person.documents.length, countLabel: n("files", person.documents.length) },
           ...(person.rules ? [{ value: "rules" as const, label: w("rules"), count: person.rules.length, countLabel: n("rules", person.rules.length) }] : []),
         ]}>
-          {tab === "facts" && (topics.length + twoWays.length > 0
-            ? <ul className="el-people-rows" aria-label={w("knows")}>{twoAt(null)}{topics.map((t) => <Fragment key={t.id}><FactRow topic={t} name={name} actions={actions} lookAt={lookAt} />{twoAt(t.id)}</Fragment>)}</ul>
+          {tab === "facts" && (topics.length + notHeard.length > 0
+            ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} actions={actions} lookAt={lookAt} />)}{notHeard.map((place, n) => <NotHeardRow key={n} place={place} actions={actions} />)}</ul>
             : <Quiet title={w("knowsNothing")} action={<Button variant="primary" onClick={actions.teach}>{w("teach")}</Button>}>{w("knowsNothingAbout")}</Quiet>)}
           {tab === "calls" && (person.calls.length > 0
             ? <ul className="el-people-rows" aria-label={w("calls")}>{person.calls.map((c) => <CallLine key={c.id} call={c} onOpen={actions.openCallRow && (() => actions.openCallRow!(c))} onPage={actions.openCallPage && (() => actions.openCallPage!(c))} />)}</ul>

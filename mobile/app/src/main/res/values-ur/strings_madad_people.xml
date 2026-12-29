@@ -37,7 +37,7 @@
     <string name="md_pe_waits">آپ کی ہاں کا انتظار</string>
     <string name="md_pe_nothing_open">کچھ باقی نہیں</string>
 
-    <!-- What two engines heard differently -->
+    <!-- A line of a call in which two engines heard something else -->
     <string name="md_pe_not_heard">یہ لفظ صاف سنائی نہیں دیا</string>
 
     <!-- No answer -->

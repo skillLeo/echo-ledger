@@ -106,8 +106,8 @@ class PeopleShotsTest : ScreenTest() {
     }
 
     @Test
-    fun twoWays() = take("two-ways", until = { it.of(R.string.md_pe_not_heard) }) {
-        PersonScreen("james", null, around(FakePeople { PeopleSample.person(PeopleSample.TWO_WAYS) }), onBack = {})
+    fun notHeard() = take("not-heard", until = { it.of(R.string.md_pe_not_heard) }) {
+        PersonScreen("james", null, around(FakePeople { PeopleSample.person(PeopleSample.NOT_HEARD) }), onBack = {})
     }
 
     @Test

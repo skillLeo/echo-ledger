@@ -55,7 +55,8 @@ class PersonAnswer(
     val read: ReadSoFar = ReadSoFar(),
     val counts: Counts = Counts(),
     val topics: List<Fact> = emptyList(),
-    @SerialName("two_ways") val twoWays: List<TwoWays> = emptyList()
+    /** Lines of calls in which two engines heard something else. They are no facts, only the way to each of them. */
+    @SerialName("not_heard") val notHeard: List<Proof> = emptyList()
 ) {
     @Serializable
     class Label(val id: String, val name: String, val kind: String? = null)
@@ -120,25 +121,6 @@ class Fact(
     }
 }
 
-/**
- * What two engines heard differently: "by 21 August", "by 25 August". It is no fact, and stands apart from all that is known
- * with both [readings] until the words of the call are clear.
- */
-@Serializable
-class TwoWays(
-    val id: String,
-    val topic: Topic? = null,
-    val readings: List<Reading> = emptyList(),
-    /** Where it was said, and then the yes to it, when there was one. */
-    val proof: List<Proof> = emptyList()
-) {
-    @Serializable
-    class Reading(val quote: String, val value: CallValue? = null, val tax: String? = null, val due: String? = null)
-
-    /** Two readings, and the place where they were said. */
-    val whole: Boolean get() = readings.size == 2 && readings.all { it.quote.isNotBlank() } && proof.isNotEmpty()
-}
-
 /** `/speak` of a file: how Arabic and Urdu speak of our user ([me]) and of each of its people. Null: not said. */
 @Serializable
 class SpeakAnswer(val me: String? = null, val people: List<Person> = emptyList()) {
@@ -160,9 +142,6 @@ class PersonPage(answer: PersonAnswer) {
 
     val waits: List<Fact> = points.filter { it.what == Fact.YES_WAITS }
 
-    /** Heard in two ways: no fact, so in no other part. */
-    val twoWays: List<TwoWays> = answer.twoWays.filter { it.whole }
-
     val counts: List<Fact> = answer.topics.filter { it.state in Fact.DEALS && it.proved }
 
     /** Over their day first, then by their day; those without one last. */
@@ -177,10 +156,14 @@ class PersonPage(answer: PersonAnswer) {
         row.state !in Fact.DEALS && row.proved && !(row.state == Fact.OPEN && row.open.any { it.proved })
     }
 
+    /** Not heard clearly: only the way to the line, so in no other part. */
+    val notHeard: List<Proof> = answer.notHeard.filter { it.kind in SPOKEN && it.recordingId != null && it.startMs != null }
+
     val isEmpty: Boolean
-        get() = twoWays.isEmpty() && waits.isEmpty() && counts.isEmpty() && promises.isEmpty() && asked.isEmpty() && also.isEmpty()
+        get() = waits.isEmpty() && counts.isEmpty() && promises.isEmpty() && asked.isEmpty() && also.isEmpty() && notHeard.isEmpty()
 
     private companion object {
+        val SPOKEN = setOf("call", "voice_note")
         const val LAST = "9999"
     }
 }

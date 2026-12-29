@@ -146,16 +146,6 @@
     /* The whole card leads to the person; the mark leads to its own fact there. */
     .el-pp .pp-point .pp-mark { position: relative; display: flex; width: fit-content; }
 
-    /* Two readings of one statement, side by side. */
-    .el-pp .pp-two { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); }
-    .el-pp .pp-two-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-    .el-pp .pp-two-head > .pp-what { flex-basis: 14rem; }
-    .el-pp .pp-two-head > a { margin-inline-start: auto; }
-    .el-pp .pp-two-readings { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin: 0; padding: 0; list-style: none; }
-    .el-pp .pp-two-readings > li { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-    .el-pp .pp-two-readings b { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
-    .el-pp .pp-two-proof { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-
     /* The tab Agreed (picture 63). */
     .el-pp .pp-deal { display: flex; flex-direction: column; gap: var(--space-6); max-width: 48rem; }
     .el-pp .pp-deal h2 { margin-bottom: var(--space-3); font-size: 1rem; font-weight: 600; }
@@ -189,6 +179,7 @@
         .el-pp .pp-fact { display: flex; flex-wrap: wrap; }
         .el-pp .pp-fact :is(.pp-what, .pp-proof) { flex: 1 1 100%; }
         .el-pp .pp-fact .pp-end { display: flex; width: 100%; margin: 0; justify-content: space-between; }
+        .el-pp .pp-fact[data-not-heard] .pp-end { justify-content: flex-end; }
     }
     @container el-pp (max-width: 34rem) {
         .el-pp .pp-titles { flex-basis: 12rem; }

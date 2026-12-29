@@ -49,19 +49,15 @@ describe("what the server says", () => {
     expect(topicOf(price({ proof: [told] }), words, "James")?.quote?.text).toBe("“James said yes on the stairs”");
   });
 
-  it("puts what two engines heard differently at its thing, with both readings, and among nothing that is known", () => {
-    const thing = { id: "website", names: names("Website price") };
-    const two = { id: "w1", topic: thing, readings: [{ quote: "It is 5,000.", value: sar(5000), tax: "plus" as const }, { quote: "It is 9,000.", value: sar(9000) }], proof: [call("It is 5,000."), call("Okay, agreed.", 875_000)] };
-    const person = personFrom(page({ topics: [price({ topic: thing })], two_ways: [two, { ...two, id: "w2", topic: null }, { ...two, id: "w3", readings: [two.readings[0]] }, { ...two, id: "w4", proof: [] }] }), null, null, words);
-    expect(person.topics).toEqual(personFrom(page({ topics: [price({ topic: thing })] }), null, null, words).topics);
-    expect(person.twoWays).toMatchObject([
-      { id: "w1", at: "t1", name: "Website price", first: { value: "5,000 SAR plus VAT", quote: { text: "“It is 5,000.”", lang: "en" } }, second: { value: "9,000 SAR" }, yes: { text: "“Okay, agreed.”" } },
-      { id: "w2", at: null },
+  it("takes the places that were not heard clearly apart from all that is known", () => {
+    const place = { kind: "call" as const, recording_id: "r1", start_ms: 310_000, end_ms: 313_000, at: "2026-12-01T15:05:10+03:00", playable: true };
+    const person = personFrom(page({ topics: [price()], not_heard: [place, { ...place, kind: "voice_note" as const, playable: false }] }), null, null, words);
+    expect(person.topics).toEqual(personFrom(page({ topics: [price()] }), null, null, words).topics);
+    expect(person.notHeard).toEqual([
+      { kind: "call", opens: true, at: place.at, ms: 310_000, page: null, name: null, recordingId: "r1", plays: true },
+      { kind: "voice_note", opens: true, at: place.at, ms: 310_000, page: null, name: null, recordingId: "r1", plays: false },
     ]);
-    // The same value twice, or none in one of them: only the words tell them apart.
-    const said = (first: object, second: object) => { const [one] = personFrom(page({ two_ways: [{ ...two, readings: [{ quote: "a", ...first }, { quote: "b", ...second }] }] }), null, null, words).twoWays!; return [one.first.value, one.second.value]; };
-    expect([said({ value: sar(5) }, { value: sar(5) }), said({ value: sar(5) }, {}), said({ due: "2026-12-21" }, { due: "2026-12-25" })]).toEqual([[null, null], [null, null], ["by Monday 21 December", "by Friday 25 December"]]);
-    expect(personFrom(page(), null, null, words)).not.toHaveProperty("twoWays");
+    expect(personFrom(page(), null, null, words)).not.toHaveProperty("notHeard");
   });
 
   it("keeps the old value beside the new one, and what of it is still open", () => {

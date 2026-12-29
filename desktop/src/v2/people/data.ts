@@ -100,21 +100,6 @@ export interface Topic {
   proofs: Proof[];
 }
 
-/** One of two readings: its value in words where both have one and they differ, and what was said. */
-export interface Reading { value: string | null; quote: Said }
-/** Two engines heard one statement differently. It is no fact: both readings are shown until the words of the call are clear. */
-export interface TwoWays {
-  id: string;
-  name: string;
-  /** The row of the same thing; without one it stands above them all. */
-  at: string | null;
-  first: Reading;
-  second: Reading;
-  /** Somebody said yes to it. */
-  yes: Said | null;
-  proofs: Proof[];
-}
-
 export type RuleOp = "at_least" | "at_most" | "never";
 export const RULE_OPS: readonly RuleOp[] = ["at_least", "at_most", "never"];
 export const RULE_KINDS = ["price", "payment", "date", "scope", "quantity", "person", "place", "promise", "condition", "other"] as const;
@@ -168,8 +153,8 @@ export interface Person {
   /** Its people, man, woman or not said. Left out: the source has no such part, and nothing about it is drawn. */
   forms?: Spoken[];
   topics: Topic[];
-  /** Left out: there is none, or the source knows of no such thing. */
-  twoWays?: TwoWays[];
+  /** Where two engines heard something else. They are no facts, only the way to each line. Left out: there is none. */
+  notHeard?: Proof[];
   calls: CallRow[];
   documents: DocumentRow[];
   /** Null: the source has none, and there is no tab for them. */

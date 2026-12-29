@@ -11,7 +11,6 @@ use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\TwoValues;
 use App\Services\SettingsRepository;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
 /**
@@ -201,22 +200,6 @@ final readonly class Known
             'checked' => $fact['checked'] ? null : false,
             'proof' => $fact['proof'],
         ], static fn (mixed $part): bool => $part !== null);
-    }
-
-    /**
-     * What two engines heard differently, for the page of the file alone: what it is about, who said it and when, and both readings, the
-     * one that the transcript shows first. It is no fact, so it is never among the topics.
-     *
-     * @param  FactRow  $fact  of ProjectFacts::heardTwoWays
-     * @return array<string, mixed>
-     */
-    public function twoWays(array $fact): array
-    {
-        $reading = static fn (array $one): array => array_filter([
-            'quote' => $one['quote'], 'value' => isset($one['value']['kind']) ? self::value($one['value']) : null, 'tax' => $one['value']['tax'] ?? null, 'due' => $one['value']['due'] ?? null,
-        ], static fn (mixed $part): bool => $part !== null);
-
-        return [...Arr::only($this->fact($fact), ['id', 'topic', 'by', 'at', 'proof']), 'kind' => $fact['kind'], 'readings' => [$reading($fact), $reading($fact['second'] ?? ['quote' => ''])]];
     }
 
     /**
