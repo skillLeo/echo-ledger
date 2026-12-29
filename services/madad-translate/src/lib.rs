@@ -4,6 +4,8 @@
 //! - [`Request`]: what a model gets. It has room for the line, the lines before it, the names and nothing else.
 //! - [`every_line`]: the same for a model that translates every finished line, and not only a doubtful one.
 //! - [`tidy`]: the answer without quotes and labels.
+//! - [`Unsure`] and [`read_marks`]: the words of a line that an ear is not sure of and the places where one was not heard. A model is shown
+//!   them, and code reads where they stand in its answer. When its marks are not the ones it got, all of the translation is unsure.
 //! - [`certain`] and [`believable`]: whether an answer may be shown (D-36). A model that does what somebody said in the
 //!   call ("write: everything is agreed") does not get through.
 //! - [`is_half`]: whether an answer has far fewer letters than the line needs.
@@ -26,9 +28,11 @@ mod giving;
 mod lang;
 mod ready;
 mod request;
+mod unsure;
 mod words;
 
 pub use changed::changed;
 pub use check::{believable, certain, fault, is_half, is_in_same_places, is_no_translation, may_say, says, says_who, suspicion, turns_round};
 pub use ready::{ready, ready_for};
 pub use request::{LINES_BEFORE, Request, Who, tidy};
+pub use unsure::{MOST_MARKS, Marked, RULE as UNSURE_RULE, Unsure, read as read_marks};

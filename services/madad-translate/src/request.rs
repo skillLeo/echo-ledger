@@ -3,6 +3,7 @@
 use madad_core::names::NameIn;
 
 use crate::lang::Lang;
+use crate::unsure::{RULE, Unsure};
 
 /// How many lines before this one a model sees, so that it knows what "it" and "that" are.
 pub const LINES_BEFORE: usize = 4;
@@ -46,12 +47,27 @@ pub struct Request {
     keep: Vec<String>,
     /// Who speaks and who is spoken to, when something is known of one of them and the language needs it.
     who: Option<String>,
+    /// The line as it came: the places of its marks count in it.
+    said: String,
+    /// The line has marks around words that an ear is not sure of.
+    is_marked: bool,
 }
 
 impl Request {
     /// `from` and `to` are language tags: "ar", "ur", "ur-Latn", "en".
     pub fn new(line: &str, from: &str, to: &str) -> Self {
-        Self { from: language(from), to: language(to), line: plain(line), before: Vec::new(), names: Vec::new(), keep: Vec::new(), who: None }
+        let said = line.to_string();
+        Self { from: language(from), to: language(to), line: plain(line), before: Vec::new(), names: Vec::new(), keep: Vec::new(), who: None, said, is_marked: false }
+    }
+
+    /// The words of the line that an ear is not sure of, and where one was not heard: the line gets its marks, and the model is told
+    /// what they mean ([`RULE`]). Places that do not fit the line set no mark; [`crate::read_marks`] then calls all of the answer unsure.
+    pub fn unsure(mut self, marks: &Unsure) -> Self {
+        if let Some(marked) = marks.mark(&self.said) {
+            self.line = plain(&marked);
+            self.is_marked = true;
+        }
+        self
     }
 
     /// The lines before this one, oldest first. Only the last [`LINES_BEFORE`] are taken.
@@ -105,6 +121,10 @@ impl Request {
         }
         if let Some(who) = &self.who {
             out += &format!("{who}\n");
+        }
+        // Only a line with marks says what they are, so the part that is the same for every line stays the same.
+        if self.is_marked {
+            out += &format!("{RULE}\n");
         }
         out + &format!("<line>\n{}\n</line>", self.line)
     }

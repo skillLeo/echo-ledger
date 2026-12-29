@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::lang::Lang;
 use crate::request::{Who, has_forms, language, plain, rows_of, sides};
+use crate::unsure::{RULE, Unsure};
 
 /// How many lines before this one it sees.
 pub const EVERY_LINE_BEFORE: usize = 6;
@@ -185,6 +186,15 @@ impl Question {
 /// also said of both whether that is a man or a woman, or that nobody knows it. `before`: the lines before it, the oldest first; only the
 /// last [`EVERY_LINE_BEFORE`] are taken.
 pub fn text(who: Who<'_>, line: &str, to_whom: Option<Who<'_>>, before: &[Said<'_>], names: &[NameIn]) -> String {
+    text_with(&Unsure::default(), who, line, to_whom, before, names)
+}
+
+/// [`text`] for a line with words that an ear is not sure of, or with a word nobody heard: the line has its marks, and what they mean
+/// stands before it. Without a mark that fits the line it is [`text`], to the letter.
+pub fn text_with(marks: &Unsure, who: Who<'_>, line: &str, to_whom: Option<Who<'_>>, before: &[Said<'_>], names: &[NameIn]) -> String {
+    let marked = marks.mark(line);
+    let rule = if marked.is_some() { format!("{RULE}\n") } else { String::new() };
+    let line = marked.as_deref().unwrap_or(line);
     let last = &before[before.len().saturating_sub(EVERY_LINE_BEFORE)..];
     let before: Vec<String> = last.iter().map(|said| format!("{}: {}", plain(said.by), plain(said.text))).collect();
     let mut out = String::new();
@@ -194,7 +204,7 @@ pub fn text(who: Who<'_>, line: &str, to_whom: Option<Who<'_>>, before: &[Said<'
         }
     }
     let who = to_whom.map_or_else(|| format!("<speaker>{}</speaker>", plain(who.by)), |to| sides(who, to));
-    out + &format!("{who}\n<line>\n{}\n</line>", plain(line))
+    out + &format!("{who}\n{rule}<line>\n{}\n</line>", plain(line))
 }
 
 // ---- its answer
