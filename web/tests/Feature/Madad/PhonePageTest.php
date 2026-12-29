@@ -217,14 +217,14 @@ it('marks nothing and asks about each line when only one side was recorded', fun
 });
 
 it('gives the phone a gift in the words that were said, with one press that says it is in the price', function (): void {
-    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => '“The delivery is free.” · “But my boss says no.”'], 'value' => [], 'gift' => true])]);
+    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => '“The delivery is free.”'], 'value' => [], 'gift' => true, 'only_you' => ['“But my boss says no.”']])]);
     $row = static fn (): array => array_column(array_merge(...array_column(phoneNow($w)->assertOk()->json('check.groups'), 'rows')), null, 'id')['l1'];
     $tap = static fn (array $press) => phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/change", ['do' => $press['do'], 'id' => $press['id'], ...$press['with']])->assertOk();
 
-    expect($row())->toMatchArray(['about' => 'Delivery', 'says' => '“The delivery is free.” · “But my boss says no.”', 'ready' => true])->and($row()['gift']['text'])->toBe('It is in the price')
-        ->and(phoneNow($w)->json('check.question'))->toBeNull()->and(array_column(phoneNow($w)->json('heard'), 'value'))->toContain('“The delivery is free.” · “But my boss says no.”');
+    expect($row())->toMatchArray(['about' => 'Delivery', 'says' => '“The delivery is free.”', 'only_you' => ['“But my boss says no.”'], 'ready' => true])->and($row()['gift']['text'])->toBe('It is in the price')
+        ->and(phoneNow($w)->json('check.question'))->toBeNull()->and(array_column(phoneNow($w)->json('heard'), 'value'))->toContain('“The delivery is free.”')->and(json_encode(phoneNow($w)->json('check.send'), JSON_UNESCAPED_UNICODE))->not->toContain('But my boss')->toContain('message');
     $tap($row()['gift']);
-    expect($row()['says'])->toBe('in the price')->and($row()['gift']['text'])->toBe('Back to what was said');
+    expect($row()['says'])->toBe('in the price')->and($row()['only_you'])->toBe(['“But my boss says no.”'])->and($row()['gift']['text'])->toBe('Back to what was said');
     $tap($row()['gift']);
     expect($row()['says'])->toStartWith('“The delivery is free.”')
         ->and(array_column(array_merge(...array_column(phoneNow($w)->json('check.groups'), 'rows')), 'gift', 'id')['l0'])->toBeNull();

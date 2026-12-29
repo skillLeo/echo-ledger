@@ -8,6 +8,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -149,10 +150,13 @@ class AfterPlaceTest : ScreenTest() {
     @Test
     fun `something free stands there as it was said until our user presses that it is in the price`() {
         after.call = AfterSample.call("gift")
-        val row = checkNotNull(after.call.check).groups.flatMap { it.rows }.first { "But I have to ask my boss" in it.says }
+        val row = checkNotNull(after.call.check).groups.flatMap { it.rows }.first { "The fitting is free too" in it.says }
+        assertEquals("not a word of it in what goes out", listOf("“But I have to ask my boss.”"), row.onlyYou)
+        assertFalse("But I have to ask" in row.says || "But I have to ask" in checkNotNull(after.call.check?.send).message)
         after.afterChange = { AfterSample.call("gift-in-price") }
         check()
-        assertTrue("both sentences stand there", sees("The fitting is free too.") && sees("But I have to ask my boss."))
+        assertTrue("both sentences stand there for our user", sees("The fitting is free too.") && sees("But I have to ask my boss."))
+        assertEquals("beside the name and over what only our user sees", 2, compose.onAllNodes(hasContentDescription("Only you")).fetchSemanticsNodes().size)
         assertFalse("nobody but our user says it", there(says("in the price", whole = true)))
         assertTrue("it can go out as it is", there(button("Open WhatsApp")))
 
@@ -165,7 +169,7 @@ class AfterPlaceTest : ScreenTest() {
         assertEquals("the press is for what stood there", row.gift?.with?.text("is"), after.last("change").text("is"))
         pumpUntil("the way back") { there(button("Back to what was said")) }
         assertTrue("and it stands there in our user's words", there(says("in the price", whole = true)))
-        assertFalse(sees("But I have to ask my boss."))
+        assertTrue("our user still sees what was said", sees("But I have to ask my boss."))
     }
 
     /** The page after the tick of [id]; with the last one it can go out. */

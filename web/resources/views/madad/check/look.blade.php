@@ -8,7 +8,7 @@
         :root { --back: #0A0A0B; --page: #111113; --card: #18181B; --raised: #222226; --line: #FFFFFF14; --line2: #FFFFFF70; --text: #EDEDED; --t2: #A1A1A6; --acc: #3FB8AF; --on: #0B1F1E; --tint: #1D2C2D; --panel: #141416; --ok: #4ADE80; --okl: #4ADE8070; --warn: #FDB022; --warnb: #231808; --warnl: #FDB02261; }
     }
     /* Paper is white for everybody: what is typed on it and asked in it has the light colours. */
-    .paper { --page2: #F6F5F2; --card: #FFFFFF; --raised: #EFEDE8; --line: #1A1A1C1C; --line2: #1A1A1C80; --text: #19191B; --t2: #5B5B62; --acc: #0C6B63; --on: #FFFFFF; --tint: #E7F0EF; --warn: #8A4B08; --warnb: #FFF5E1; --warnl: #B5650866; color-scheme: light; }
+    .paper { --page2: #F6F5F2; --card: #FFFFFF; --raised: #EFEDE8; --line: #1A1A1C1C; --line2: #1A1A1C80; --text: #19191B; --t2: #5B5B62; --acc: #0C6B63; --on: #FFFFFF; --tint: #E7F0EF; --ok: #14693A; --okl: #14693A80; --warn: #8A4B08; --warnb: #FFF5E1; --warnl: #B5650866; color-scheme: light; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Geeza Pro", sans-serif; -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; }
@@ -169,6 +169,11 @@
     .minute.mine { max-width: 84px; border: 0; padding: 4px 0; background: none; text-align: end; }
     .minute svg { width: .85rem; height: .85rem; color: var(--acc); }
     .tasks .held { padding-inline-start: 40px; }
+    .yours { margin: 0 0 10px; padding: 6px 12px; border: 1px dashed var(--okl); border-radius: 10px; font-size: .9375rem; }
+    .tasks .yours { margin-inline-start: 40px; }
+    .yours .eyes { display: flex; align-items: center; gap: 6px; color: var(--ok); font-size: .875rem; }
+    .yours svg { flex: none; width: 1rem; height: 1rem; }
+    .yours p { margin: 0; color: var(--t2); overflow-wrap: anywhere; }
     .held { padding: 0 0 10px; color: var(--warn); font-size: .9375rem; }
     .ask { padding: 14px; border: 1px solid var(--warnl); border-radius: 14px; background: var(--warnb); }
     .line .ask { margin: 2px 0 14px; }

@@ -2191,10 +2191,11 @@ What the first address gives:
   what is in doubt, and never a price that code read out of them. `heard_note` says that the owner has not looked at all of it yet (else empty);
   it stands above the lines.
 - `check`: the lines in the language of the other person (`means` in the owner's own), one `question` at a time with its `presses`, `seen` for `next`.
-  A line about something free or in the price stands in the words that were said, in quotation marks, with at most two later sentences about it
-  ("“The delivery is free.” · “But I have to ask my boss.”"). Our reading never writes that it is in the price and asks nothing about it. `gift` is
-  the press for it: `in_price` says that it is, `as_said` brings the words back. It is null on every other line, on one with an open question and
-  on one without a name.
+  A line about something free or in the price has the sentence that was said, in quotation marks ("“The delivery is free.”"), and nothing
+  else that was said. What was said about it later ("“But I have to ask my boss.”"), and the whole sentence where a part of it stays off the
+  page, are in `only_you`: for our user alone, on no page, in no message and in no file. Our reading never writes that something is in the
+  price and asks nothing about it. `gift` is the press for it: `in_price` says that it is, `as_said` brings the words back. It is null on
+  every other line, on one with an open question and on one without a name.
   `check.send` is the message as it will go out (`message`, `means`, `lock_text`), to be read before the press; null while no page can be made.
 - `call.is_call`: it was a call, not a file or a voice note that was brought in. Only after a call may the page open by itself.
 

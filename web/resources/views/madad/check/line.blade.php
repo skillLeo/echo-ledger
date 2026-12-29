@@ -26,6 +26,15 @@
                 <span class="minute mine">{{ $say('added_you') }}</span>
             @endif
         </span>
+        @if ($line['only_you'] !== [] && $may)
+            {{-- What else was said about it. The person who gets the page never sees this. --}}
+            <div class="yours" lang="{{ $language }}" dir="{{ $dir }}">
+                <span class="eyes">@include('madad.check.icon', ['icon' => 'lock'])<span>{{ $say('only') }}</span></span>
+                @foreach ($line['only_you'] as $said)
+                    <p dir="auto">{{ $said }}</p>
+                @endforeach
+            </div>
+        @endif
         @if ($isAsked)
             @include('madad.check.question')
         @elseif ($line['waits'])

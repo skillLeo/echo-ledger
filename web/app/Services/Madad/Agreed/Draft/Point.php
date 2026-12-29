@@ -27,7 +27,7 @@ final readonly class Point
      * @param  list<Value>  $options  the values to choose from
      * @param  bool  $accepted  the gate of the reading found that the yes in the proof is one to exactly this
      * @param  list<array{0: string, 1: bool}>  $gift  how its words say that something is free or in the price (GiftWords::sentences); empty: they do not
-     * @param  list<array{0: string, 1: list<string>}>  $later  what was said about that later (GiftWords::later)
+     * @param  list<string>  $later  what was said about that later, for the owner alone (GiftWords::later)
      */
     public function __construct(
         public string $id,

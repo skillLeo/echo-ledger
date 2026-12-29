@@ -17,6 +17,9 @@ use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\PageDrafts;
+use App\Services\Madad\PageLinks;
+use App\Services\Madad\Papers\PaperPdf;
+use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Workspaces\Workspaces;
@@ -29,6 +32,8 @@ use Livewire\Livewire;
 
 require_once __DIR__.'/Support/check_world.php';
 require_once __DIR__.'/Support/other_words.php';
+require_once __DIR__.'/Support/page_pdf.php';
+require_once __DIR__.'/Support/page_world.php';
 
 /*
 | "What now?" and "Check" of a page after a call (AG-05): from the recording to "Send", one question at a time, everything saved with
@@ -146,32 +151,34 @@ it('asks one question at a time and takes a tap for each kind', function (array 
     'a part of which price' => [checkLine('l1', ['label' => ['en' => 'First part'], 'value' => ['percent' => 50], 'asks' => ['ask a part of which price'], 'options' => [['percent' => 50, 'of' => 'l0']]]), 'A part of which price?', ['pick', ['n' => '0']], ['percent' => 50, 'of' => 'l0', 'money' => 150000, 'unit' => 'SAR'], null],
 ]);
 
-it('leaves a gift in the words that were said until its owner taps that it is in the price', function (string $lang, string $name, string $said, string $inPrice, string $button, string $back) {
-    $w = checkWorld([checkLine('l0', ['label' => [$lang => 'App']]), checkLine('l1', ['label' => [$lang => $name], 'text' => [$lang => $said], 'value' => [], 'gift' => true])], row: ['languages' => $lang]);
+it('leaves a gift in the words that were said until its owner taps that it is in the price', function (string $lang, string $name, string $said, string $later, string $onlyYou, string $inPrice, string $button, string $back) {
+    $w = checkWorld([checkLine('l0', ['label' => [$lang => 'App']]), checkLine('l1', ['label' => [$lang => $name], 'text' => [$lang => $said], 'value' => [], 'gift' => true, 'only_you' => [$later]])], row: ['languages' => $lang]);
     $look = fn (): TestResponse => checkOpen($w, '?lang='.$lang);
-    $made = function () use ($w): array {
+    $made = function () use ($w, $later): array {
         checkNext($w)->assertStatus(303);
+
+        expect(json_encode(checkMade($w), JSON_UNESCAPED_UNICODE))->not->toContain($later)->not->toContain('only_you');
 
         return array_column(checkMade($w)['points'], null, 'id')['l1']['text'];
     };
     $seen = fn (): string => Str::match('/value="(?:in_price|as_said)">.*?name="is" value="([0-9a-f]+)"/s', (string) $look()->getContent());
 
-    // Looking at it and sending it says nothing about the price.
-    $look()->assertOk()->assertSee($said, false)->assertSee($button)->assertDontSee($inPrice.'</span>', false);
+    // Looking at it and sending it says nothing about the price. What was said later stands there for our user alone.
+    $look()->assertOk()->assertSee($said, false)->assertSeeInOrder(['class="yours"', $onlyYou, $later, $button], false)->assertSee($button)->assertDontSee($inPrice.'</span>', false);
     expect((string) $look()->getContent())->not->toMatch('/<section[^>]* data-question/');
     expect($made())->toBe([$lang => $said]);
 
     checkPress($w, 'in_price', 'l1', ['is' => $seen()])->assertStatus(303);
-    $look()->assertSee($inPrice.'</span>', false)->assertDontSee($said, false)->assertSee($back)->assertDontSee($button);
+    $look()->assertSee($inPrice.'</span>', false)->assertDontSee($said, false)->assertSee($later, false)->assertSee($back)->assertDontSee($button);
     expect($made())->toBe([$lang => $inPrice]);
 
     checkPress($w, 'as_said', 'l1', ['is' => $seen()])->assertStatus(303);
     $look()->assertSee($said, false)->assertSee($button);
     expect($made())->toBe([$lang => $said]);
 })->with([
-    'English' => ['en', 'Delivery', '“The delivery is free.” · “But my boss says no.”', 'in the price', 'It is in the price', 'Back to what was said'],
-    'Arabic' => ['ar', 'التوصيل', '«التوصيل مجاني.» · «بس لازم أسأل المدير.»', 'ضمن السعر', 'هذا ضمن السعر', 'الرجوع إلى ما قيل'],
-    'Urdu' => ['ur', 'ڈلیوری', '“ڈلیوری مفت ہے۔” · “لیکن مجھے باس سے پوچھنا ہے۔”', 'قیمت میں شامل', 'یہ قیمت میں شامل ہے', 'کہے گئے الفاظ پر واپس'],
+    'English' => ['en', 'Delivery', '“The delivery is free.”', '“But my boss says no.”', 'Only you see this', 'in the price', 'It is in the price', 'Back to what was said'],
+    'Arabic' => ['ar', 'التوصيل', '«التوصيل مجاني.»', '«بس لازم أسأل المدير.»', 'لا يراها غيرك', 'ضمن السعر', 'هذا ضمن السعر', 'الرجوع إلى ما قيل'],
+    'Urdu' => ['ur', 'ڈلیوری', '“ڈلیوری مفت ہے۔”', '“لیکن مجھے باس سے پوچھنا ہے۔”', 'صرف آپ دیکھ سکتے ہیں', 'قیمت میں شامل', 'یہ قیمت میں شامل ہے', 'کہے گئے الفاظ پر واپس'],
 ]);
 
 it('takes no tap for "in the price" that its owner could not have seen', function (array $line, array $with) {
@@ -187,6 +194,55 @@ it('takes no tap for "in the price" that its owner could not have seen', functio
     'a gift with a question' => [['gift' => true, 'asks' => ['ask the words are not sure']], []],
 ]);
 
+it('sends the other person the sentence of the gift and nothing else that was said', function (bool $isTapped) {
+    $mine = ['“But LATERWORDS my boss says no.”', '“The delivery is free, my lowest is OWNWORDS twenty six.”'];
+    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => '“The delivery is free”'], 'value' => [], 'gift' => true, 'only_you' => $mine])]);
+    $page = (string) checkOpen($w)->assertOk()->assertSee($mine[0], false)->assertSee($mine[1], false)->getContent();
+    $isTapped && checkPress($w, 'in_price', 'l1', ['is' => Str::match('/value="in_price">.*?name="is" value="([0-9a-f]+)"/s', $page)])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $id = checkDid($w)['page']['id'];
+    $get = fn (string $end): string => (string) $this->actingAs($w['user'], 'web')->get("/madad/pages/{$id}{$end}")->assertOk()->getContent();
+    $word = static function (string $bytes): string {
+        file_put_contents($file = tempnam(sys_get_temp_dir(), 'page'), $bytes);
+        $zip = new ZipArchive;
+        $zip->open($file);
+        $all = implode(' ', array_map(static fn (int $n): string => (string) $zip->getFromIndex($n), range(0, $zip->numFiles - 1)));
+        unlink($file);
+
+        return $all;
+    };
+    $goesOut = ['the page' => json_encode($door->page($id)->body(), JSON_UNESCAPED_UNICODE), 'the PDF' => pdfReads($get('/file/pdf')), 'the Word file' => $word($get('/file/word')), '"Send", with its message' => $get('/send')];
+
+    $them = array_find(array_column($door->page($id)->body()['people'], 'id'), static fn (string $one): bool => $one !== 'me');
+    $door->press($id, static fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $token = basename(app(PageLinks::class)->make($id, $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id, $them, null)['url']);
+    app('auth')->forgetGuards();
+    $goesOut += ['the link' => (string) pageGet($token)->assertOk()->getContent(), 'the text to copy' => (string) pageGet($token, '/copy')->assertOk()->getContent(),
+        'the PDF at the link' => pdfReads((string) pageGet($token, '/pdf')->assertOk()->getContent())];
+    pagePress($token, ['answer' => 'yes', 'name' => 'Invented'])->assertOk();
+    $goesOut += ['the agreed PDF' => pdfReads(PaperPdf::make(PaperText::of($door->page($id), 'UTC'))), 'the agreed Word file' => $word((string) pageGet($token, '/word')->assertOk()->getContent()),
+        'the page after the yes' => (string) pageGet($token)->assertOk()->getContent()];
+
+    foreach ($goesOut as $where => $words) {
+        expect($words)->not->toMatch('/LATERWORDS|OWNWORDS|only_you|twenty six|says no/i', $where);
+    }
+    foreach (['the page', 'the PDF', 'the Word file', 'the link', 'the text to copy', 'the PDF at the link', 'the agreed PDF', 'the agreed Word file', 'the page after the yes'] as $where) {
+        expect($goesOut[$where])->toContain($isTapped ? 'in the price' : 'The delivery is free');
+    }
+})->with(['as it was said' => [false], 'after the tap' => [true]]);
+
+it('counts a tap only for the words that stood there for our user', function () {
+    $lines = [checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => '“The delivery is free.”'], 'value' => [], 'gift' => true])];
+    $w = checkWorld($lines);
+    $is = Str::match('/value="in_price">.*?name="is" value="([0-9a-f]+)"/s', (string) checkOpen($w)->getContent());
+    $lines[1]['only_you'] = ['“But my boss says no.”'];
+    $w['draft']->forceFill(['body' => ['lines' => $lines] + $w['draft']->body])->save();
+    checkPress($w, 'in_price', 'l1', ['is' => $is]);
+
+    expect(checkDid($w)['lines'] ?? [])->toBe([]);
+});
+
 it('lets nobody write in another language what was said', function () {
     $w = checkWorld([checkLine('l1', ['label' => ['en' => 'Delivery', 'ar' => 'التوصيل'], 'text' => ['en' => '“The delivery is free.”'], 'value' => [], 'gift' => true])], row: ['languages' => 'en,ar']);
     app(OtherWords::class)->says['“The delivery is free.”'] = ['«التوصيل مجاني.»'];
@@ -196,7 +252,7 @@ it('lets nobody write in another language what was said', function () {
 });
 
 it('shows the words of a gift in their own direction on a page of another language, and lets its owner change the name beside long ones', function () {
-    $said = '“The delivery is free, '.str_repeat('and we bring it up the stairs ', 9).'too.” · “But my boss says no.”';
+    $said = '“The delivery is free, '.str_repeat('and we bring it up the stairs ', 9).'too.”';
     $w = checkWorld([checkLine('l1', ['label' => ['en' => 'Delivery', 'ar' => 'التوصيل'], 'text' => ['en' => $said], 'value' => [], 'gift' => true])], row: ['languages' => 'en,ar']);
 
     checkOpen($w, '?see=ar')->assertOk()->assertSee("\u{2068}{$said}\u{2069}", false);

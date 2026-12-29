@@ -51,7 +51,7 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
  * @phpstan-import-type Month from PagesAMonth
  *
- * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>, gift: 'said'|'in_price'|null, quoted: bool}
+ * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>, gift: 'said'|'in_price'|null, quoted: bool, only_you: list<string>}
  * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
  */
 final class CheckPage
@@ -188,11 +188,11 @@ final class CheckPage
                 ...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : []),
                 'asked' => $asked, 'open' => array_values(array_diff($asked, $did['done'] ?? [])), 'quote' => $line['proof'][0][1], 'mark' => $mark,
                 'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? [],
-                'gift' => $this->gift($line, $did), 'quoted' => isset($line['gift']) && ! isset($did['text'])];
+                'gift' => $this->gift($line, $did), 'quoted' => isset($line['gift']) && ! isset($did['text']), 'only_you' => $line['only_you'] ?? []];
         }
         foreach ($this->work['added'] ?? [] as $line) {
             $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
-                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => [], 'gift' => null, 'quoted' => false];
+                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => [], 'gift' => null, 'quoted' => false, 'only_you' => []];
         }
         // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
         foreach ($lines as &$line) {
@@ -352,7 +352,7 @@ final class CheckPage
         $of = array_column([$line['value'], ...$line['options']], 'of');
         $prices = array_map(static fn (array $one): array => [$one['id'], $one['label'], $one['value'], $one['out']], array_filter($this->lines(), static fn (array $one): bool => in_array($one['id'], $of, true)));
 
-        return substr(hash('sha256', (string) json_encode([$this->them(), array_values($prices), $line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['open'], $this->parts($line)])), 0, 16);
+        return substr(hash('sha256', (string) json_encode([$this->them(), array_values($prices), $line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['only_you'], $line['open'], $this->parts($line)])), 0, 16);
     }
 
     /**
@@ -601,7 +601,7 @@ final class CheckPage
     }
 
     /**
-     * A line as PageLines takes it: what was asked about it, its quote and its minute are left behind here already.
+     * A line as PageLines takes it: what was asked about it, its quote, its minute and what only its owner sees are left behind here already.
      *
      * @param  Checked  $line
      * @return Draft

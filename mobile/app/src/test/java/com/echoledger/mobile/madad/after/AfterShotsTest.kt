@@ -154,9 +154,11 @@ class AfterShotsTest : ScreenTest() {
     fun checkOneSide() = checked("check-one-side", "one-side")
 
     @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
     fun gift() = checked("check-gift", "gift")
 
     @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
     fun giftInPrice() = checked("check-gift-in-price", "gift-in-price")
 
     private fun sending(name: String, sample: String) = take(name, until = { AfterSample.send(sample, it).title }) { language ->
