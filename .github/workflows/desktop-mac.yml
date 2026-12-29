@@ -231,19 +231,36 @@ jobs:
           echo "$(uname -m), $(sysctl -n machdep.cpu.brand_string)"
           echo "$(sw_vers -productVersion) on $(uname -m): tests, build and smoke test" >> "$GITHUB_STEP_SUMMARY"
 
-      # The macOS-only code (Core Audio tap, Touch ID, bundle-id detection, the ScreenCaptureKit screen moments) is
-      # compiled and checked only here. Native on both chips, so the tests run on the chip they are for.
-      # Every command runs and the step fails if any failed: a failing test is never hidden by a clean clippy.
-      - name: Rust tests and clippy (macOS code)
+      # On its own, as in desktop-tests.yml: the limits below are for a test that hangs, not for a machine that compiles
+      # slowly. On Intel this takes about 18 minutes.
+      - name: Compile the tests
+        id: compiled
         timeout-minutes: 45
         working-directory: desktop/src-tauri
-        run: |
-          failed=0
-          cargo test --no-fail-fast --target ${{ matrix.target }} || failed=1
-          # The core's tests again with every Call Assistant flag on (src/ui_flags.rs ca_flags_on_in_tests): the same build.
-          ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib --no-fail-fast --target ${{ matrix.target }} || failed=1
-          cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings || failed=1
-          exit $failed
+        run: cargo test --no-run --target ${{ matrix.target }}
+
+      # The macOS-only code (Core Audio tap, Touch ID, bundle-id detection, the ScreenCaptureKit screen moments) is
+      # compiled and checked only here. Native on both chips, so the tests run on the chip they are for.
+      # Both passes and clippy run, whatever the one before found: a failing test is never hidden by a clean clippy. On Intel
+      # the first pass takes about 27 minutes and the second 12.
+      - name: Rust tests (macOS code)
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
+        timeout-minutes: 45
+        working-directory: desktop/src-tauri
+        run: cargo test --no-fail-fast --target ${{ matrix.target }}
+
+      # The core's tests again with every Call Assistant flag on (src/ui_flags.rs ca_flags_on_in_tests): the same build.
+      - name: Rust tests with every Call Assistant flag on
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
+        timeout-minutes: 30
+        working-directory: desktop/src-tauri
+        run: ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib --no-fail-fast --target ${{ matrix.target }}
+
+      - name: Clippy (macOS code)
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
+        timeout-minutes: 30
+        working-directory: desktop/src-tauri
+        run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
 
       # The test ran above. Here it says its numbers: from the microphone to the engine and back, without the engine.
       - name: How long ear 1 needs
