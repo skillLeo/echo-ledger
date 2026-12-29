@@ -41,13 +41,13 @@ final class TranscriptStore
     {
         // The engine answered for the whole recording: the parts kept for a run that had to wait are not needed.
         app(PartCache::class)->forget($transcript->id);
-        if (isset(($transcript->meta ?? [])['first_result']) && ! self::readable($result) && $this->keepsFirst($transcript, $result)) {
-            return $transcript->refresh();
-        }
         // The right language every time: a result in a language the recording may not use, or in Hindi letters, is
         // run once more with the language forced (the billed first run stays in the usage ledger).
         if (($forced = $this->forcedLanguage($transcript, $result)) !== null) {
             return $this->rerunForced($transcript, $result, $forced[0], $forced[1]);
+        }
+        if (isset(($transcript->meta ?? [])['first_result']) && ! self::readable($result) && $this->keepsFirst($transcript, $result)) {
+            return $transcript->refresh();
         }
         // Since v1.5 (Phase 1C): Auto heard a language whose own engine is another one (Arabic → ElevenLabs Scribe):
         // run it there; this first run stays as the second opinion of the short-note check.
@@ -91,12 +91,12 @@ final class TranscriptStore
     /**
      * Stores a finished result as the transcript, and starts what follows one (vocabulary, checks, views, title, notes).
      * [$bill]: the run to bill, or null for one billed before (restoreFirst). [$before]: what is saved with it, only when
-     * nobody else went on with the transcript.
+     * nobody else went on with the transcript. [$quietInTrash]: nothing follows when the recording is in Trash by now.
      *
      * @param  list<array<string, mixed>>  $segments
      * @param  array<string, mixed>  $resultMeta
      */
-    private function store(Transcript $transcript, ?string $detected, string $text, array $segments, array $resultMeta, ?NormalizedTranscript $bill, ?Closure $before = null): Transcript
+    private function store(Transcript $transcript, ?string $detected, string $text, array $segments, array $resultMeta, ?NormalizedTranscript $bill, ?Closure $before = null, bool $quietInTrash = false): Transcript
     {
         // Hindi letters that are still there are marked, however the result came here, also a line or two in a long call.
         [$marked, $flagged] = $transcript->kind === TranscriptKind::Live ? [$segments, 0] : self::flagDevanagari($segments);
@@ -155,9 +155,9 @@ final class TranscriptStore
         $this->applyVocabulary($transcript->refresh());
         // A short recording's checks and views may ask an engine at once: never while the caller holds the transcript's row
         // (a second run that stopped, TranscribeFinalJob), and never before the words are saved.
-        DB::afterCommit(function () use ($transcript, $bill): void {
+        DB::afterCommit(function () use ($transcript, $quietInTrash): void {
             // A first text given back to a recording in Trash is only kept: no title, notes or second engine for what was deleted.
-            if ($bill === null && $transcript->captureSession()->first()?->trashed() !== false) {
+            if ($quietInTrash && $transcript->captureSession()->first()?->trashed() !== false) {
                 app(TranscriptImprover::class)->settle($transcript);
 
                 return;
@@ -315,10 +315,13 @@ final class TranscriptStore
             $meta['own_key'] = true;
         }
         $kept = self::keptFirst($meta, $first['provider'], (string) ($first['sent_to'] ?? $second?->value), $code);
-        if (($first['heard_again'] ?? false) === true) {
+        $heardAgain = ($first['heard_again'] ?? false) === true;
+        if ($heardAgain) {
             // The same engine was asked again: how the recording came to it is as it was before that.
-            $kept = [...$meta, 'kept_first' => ['engine' => $first['provider'], 'reason' => $code?->value, ...(($first['earlier'] ?? false) === true ? ['earlier' => true] : [])],
-                'route' => $first['route'] ?? null];
+            $kept = [...$meta, 'kept_first' => ['engine' => $first['provider'], 'reason' => $code?->value], 'route' => $first['route'] ?? null];
+        }
+        if (($first['earlier'] ?? false) === true) {
+            $kept['kept_first']['earlier'] = true;
         }
         $transcript->fill([
             'provider' => $first['provider'],
@@ -335,20 +338,20 @@ final class TranscriptStore
                     app(ProviderCopyEraser::class)->schedule($second, $job, $copy);
                 }
                 $transcript->captureSession->update(['final_provider' => $first['provider']]);
-            });
+            }, $heardAgain);
 
         return true;
     }
 
     /**
-     * Whether [$transcript] was heard again in a forced language and another engine may still write that, which is better than
-     * the first text: EngineFallbackJob asks them, and gives the first text back when there is none.
+     * Whether [$transcript] was heard again in a forced language, or started over by a person (`earlier`: the kept text is from
+     * before that, FinalTranscriptCoordinator::start), and another engine may still write that, which is better than the first text: EngineFallbackJob asks them, and gives the first text back when there is none.
      */
     public static function asksOthersFirst(Transcript $transcript): bool
     {
         $meta = $transcript->meta ?? [];
 
-        return ($meta['first_result']['heard_again'] ?? false) === true && ! (bool) ($meta['own_key'] ?? false);
+        return (($meta['first_result']['heard_again'] ?? false) === true || ($meta['first_result']['earlier'] ?? false) === true) && ! (bool) ($meta['own_key'] ?? false);
     }
 
     /**
@@ -364,7 +367,8 @@ final class TranscriptStore
             }
             $this->ledger->recordFinal($transcript, $result, kept: false);
 
-            return $this->restoreFirst($transcript, TranscriptErrorCode::NoAudio);
+            // Not "no audio": the first run heard words. The engine did not write them this time.
+            return $this->restoreFirst($transcript, TranscriptErrorCode::ProviderRejected);
         });
     }
 
@@ -397,8 +401,10 @@ final class TranscriptStore
     private function rerunForced(Transcript $transcript, NormalizedTranscript $result, string $language, string $reason): Transcript
     {
         $meta = $transcript->meta ?? [];
-        // The first text is kept until the second one is there (restoreFirst), as rerouteDetected does; one that is kept already stays.
-        $kept = $transcript->kind !== TranscriptKind::Final || isset($meta['first_result']) || trim($result->text) === '' ? [] : ['first_result' => [
+        // The first text is kept until the second one is there (restoreFirst), as rerouteDetected does. One that is kept already
+        // stays, unless it is from before a person started over and this newer one can be read.
+        $stays = isset($meta['first_result']) && (($meta['first_result']['earlier'] ?? false) !== true || ! self::readable($result));
+        $kept = $transcript->kind !== TranscriptKind::Final || $stays || trim($result->text) === '' ? [] : ['first_result' => [
             'heard_again' => true, 'provider' => $transcript->provider, 'picked' => $transcript->language, 'own_key' => (bool) ($meta['own_key'] ?? false),
             'route' => is_array($meta['route'] ?? null) ? EngineWait::cleared($meta['route']) : null,
             'language' => LanguageChoice::fromDetected($result->language), 'text' => $result->text,

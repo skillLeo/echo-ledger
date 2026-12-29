@@ -166,7 +166,7 @@ it('gives the first text back when the second run brings no words, and books wha
 
     expectFirstKept($transcript, $picked, $first);
     expect(UsageLedgerEntry::query()->count())->toBe(2)
-        ->and($transcript->meta['kept_first']['reason'])->toBe(TranscriptErrorCode::NoAudio->value);
+        ->and($transcript->meta['kept_first']['reason'])->toBe(TranscriptErrorCode::ProviderRejected->value);
 })->with('first texts');
 
 it('puts the second text in the place of the first one, as before', function (?string $picked, NormalizedTranscript $first) {
@@ -258,7 +258,7 @@ it('gives the first text back when the engine of its language brings no words', 
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
         ->and($transcript->provider)->toBe('soniox')
         ->and($transcript->segments)->toHaveCount(20)
-        ->and($transcript->meta['kept_first'])->toBe(['engine' => 'groq', 'reason' => TranscriptErrorCode::NoAudio->value]);
+        ->and($transcript->meta['kept_first'])->toBe(['engine' => 'groq', 'reason' => TranscriptErrorCode::ProviderRejected->value]);
 });
 
 it('gives the first text back when the second run brings no line that can be read', function (?string $picked, NormalizedTranscript $first, array $lines) {
@@ -341,3 +341,71 @@ it('makes nothing of a first text that comes back to a recording in the bin', fu
         Queue::assertPushed(MakeAutoTitleJob::class); // what a recording that is still there gets
     }
 })->with(['refused', 'switched off'])->with(['in the bin' => true, 'still there' => false]);
+
+it('still makes the Urdu run when the person picked a language and the engine writes Hindi letters again', function (?string $language, string $heard) {
+    $first = heardFirst($heard, array_fill(0, 6, [$heard, $heard === 'fa' ? HEARD_URDU : HEARD_HINDI]));
+    [$transcript, $job] = improvedMeanwhile($this, heardAgain($this, null, $first), $language, 503);
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-3']);
+
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', array_fill(0, 6, ['ur', HEARD_HINDI])));
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)
+        ->and($transcript->language)->toBe('ur')->and($transcript->meta['forced_language'])->toBe('ur')
+        ->and($transcript->meta['first_result']['text'])->toBe($first->text);
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-4']);
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', array_fill(0, 6, ['ur', HEARD_URDU])));
+
+    expect(array_column($transcript->refresh()->segments, 'text'))->toBe(array_fill(0, 6, HEARD_URDU))
+        ->and($transcript->meta)->not->toHaveKeys(['first_result', 'kept_first'])
+        ->and($job->refresh()->status)->toBe(RetranscribeStatus::Done);
+})->with(['Automatic' => null, 'Urdu' => 'ur', 'English' => 'en'])->with(['a first text in Hindi letters' => 'ur', 'a Persian first text' => 'fa']);
+
+/** Heard as Urdu by Groq on Auto, sent to Soniox for it, which writes [$lines]. */
+function sentToUrduEngine(object $test, array $lines): Transcript
+{
+    app(SettingsRepository::class)->set('routing.final', [...LanguageRouter::DEFAULT_FINAL_ROUTES, 'ur' => ['soniox'], 'auto' => ['groq']]);
+    $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['language' => null, 'final_provider' => 'groq', 'duration_ms' => 600_000], ['channels' => 1, 'duration_ms' => 600_000]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Processing, 'language' => null, 'attempts' => 1, 'meta' => []]);
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', array_fill(0, 20, ['ur', HEARD_URDU])));
+    expect($transcript->refresh()->provider)->toBe('soniox')->and($transcript->meta['rerouted_from'])->toBe('groq');
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-2']);
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', $lines));
+
+    return $transcript->refresh();
+}
+
+it('asks the engine of Urdu once more when it writes only Hindi letters, as before', function () {
+    $transcript = sentToUrduEngine($this, array_fill(0, 6, ['ur', HEARD_HINDI]));
+
+    expect($transcript->status)->toBe(TranscriptStatus::Pending)
+        ->and($transcript->provider)->toBe('soniox')
+        ->and($transcript->meta['forced_reason'])->toBe('devanagari')
+        ->and($transcript->meta['first_result']['segments'])->toHaveCount(20);
+});
+
+it('keeps the text of the engine before when the person picks a language while the Urdu run waits', function (?string $language) {
+    $transcript = sentToUrduEngine($this, [['ur', HEARD_URDU], ['ur', HEARD_HINDI], ['ur', HEARD_HINDI]]);
+    expect($transcript->meta['forced_language'])->toBe('ur');
+    [$transcript, $job] = improvedMeanwhile($this, $transcript, $language, 503);
+
+    heardAgainRuns($this, $transcript);
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->provider)->toBe('groq')
+        ->and(array_column($transcript->segments, 'text'))->toBe(array_fill(0, 20, HEARD_URDU))
+        ->and($job->refresh()->status)->toBe(RetranscribeStatus::Failed);
+})->with(['Automatic' => null, 'Urdu' => 'ur']);
+
+it('gives back the newer text when the person picked a language and that one is heard again too', function () {
+    [$transcript] = improvedMeanwhile($this, heardAgain($this, null, heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU]))), 'en', 503);
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-3']);
+    $english = ['Good morning.', 'The price is fine.', 'We sign on Friday.'];
+    app(TranscriptStore::class)->complete($transcript, heardFirst('en', [...array_map(fn (string $l): array => ['en', $l], $english), ['ur', HEARD_HINDI], ['ur', HEARD_HINDI]]));
+    expect($transcript->refresh()->meta['forced_reason'])->toBe('devanagari');
+
+    app(TranscriptStore::class)->failWith($transcript, TranscriptErrorCode::TurnedOff);
+
+    expect(array_column($transcript->refresh()->segments, 'text'))->toBe([...$english, TranscriptStore::WRONG_SCRIPT_TEXT, TranscriptStore::WRONG_SCRIPT_TEXT])
+        ->and($transcript->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->language)->toBe('en');
+});
