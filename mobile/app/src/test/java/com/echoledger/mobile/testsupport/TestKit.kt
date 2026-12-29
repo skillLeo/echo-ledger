@@ -2,6 +2,8 @@ package com.echoledger.mobile.testsupport
 
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.echoledger.mobile.AppGraph
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.data.ApiJson
@@ -17,7 +19,9 @@ import java.nio.channels.SeekableByteChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.SecureRandom
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -174,6 +178,17 @@ fun pumpUntil(what: String = "condition", timeoutMs: Long = 20_000, condition: (
         if (System.nanoTime() > deadline) throw AssertionError("Timed out after ${timeoutMs}ms waiting for $what\n${busyThreads()}")
         Thread.sleep(5)
     }
+}
+
+/**
+ * Waits until a job that already does its work is over. WorkManager writes the job's end first and looks for the next job
+ * after that; when the test's end closes the database between the two, the next test gets the exception. The second
+ * question stands in the same queue behind that last step.
+ */
+fun awaitJobOver(id: UUID) {
+    val jobs = WorkManager.getInstance(ApplicationProvider.getApplicationContext())
+    pumpUntil("the job to be over") { jobs.getWorkInfoById(id).get(10, TimeUnit.SECONDS)?.state != WorkInfo.State.RUNNING }
+    jobs.getWorkInfoById(id).get(10, TimeUnit.SECONDS)
 }
 
 /**

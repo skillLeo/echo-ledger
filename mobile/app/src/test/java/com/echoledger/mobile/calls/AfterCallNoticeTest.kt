@@ -13,6 +13,7 @@ import com.echoledger.mobile.overlay.FloatingWindow
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.installWhatsAppStandIn
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.peekRecording
@@ -153,6 +154,7 @@ class AfterCallNoticeTest : AppTest() {
         val keep = work(DecisionTimeoutWorker.workName("call-1")).single { it.state == WorkInfo.State.ENQUEUED }
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(keep.id)
         pumpUntil("kept as audio only") { app.peekRecording("call-1")?.let { it.state == "queued" && it.transcribe == false } == true }
+        awaitJobOver(keep.id)
         assertNull(noticeOf())
     }
 
@@ -175,6 +177,7 @@ class AfterCallNoticeTest : AppTest() {
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(keep.id)
         pumpUntil("kept as audio only") { app.peekRecording("call-1")?.let { it.state == "queued" && it.transcribe == false } == true }
         pumpUntil("and sent") { work("upload-call-1").isNotEmpty() }
+        awaitJobOver(keep.id)
     }
 
     @Test
@@ -203,6 +206,7 @@ class AfterCallNoticeTest : AppTest() {
         pumpUntil("Transcript ready in its place") { title(noticeOf()) == "Transcript ready" }
         assertEquals("one notification for the call", 1, notifications().size)
         pumpUntil("no longer watched") { !AfterCallNotice.isTranscribing(app, "call-1") }
+        awaitJobOver(watch.id)
     }
 
     /** Review of UX-13: Android sends the swipe's answer when the hour is over too; that is nobody choosing. */
@@ -308,6 +312,7 @@ class AfterCallNoticeTest : AppTest() {
             driver.setAllConstraintsMet(watch.id)
             driver.setInitialDelayMet(watch.id)
             pumpUntil("call-$i's transcript seen") { work("ready-watch:01JS$i").single().state == WorkInfo.State.SUCCEEDED }
+            awaitJobOver(watch.id)
             if (i < 3) {
                 assertEquals("still working on the rest", "Transcribing…", title(manager().getNotification(AfterCallNotice.GROUPED_ID)))
             }

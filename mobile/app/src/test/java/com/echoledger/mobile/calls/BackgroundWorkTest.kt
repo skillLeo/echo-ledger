@@ -10,6 +10,7 @@ import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.notify.Notifications
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.awaitAppIdle
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
@@ -256,6 +257,7 @@ class BackgroundWorkTest : AppTest() {
         val work = discardWork("call-1").single()
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(work.id)
         pumpUntil("the call to be deleted") { app.peekRecording("call-1") == null }
+        awaitJobOver(work.id)
         assertFalse(app.graph.recordings.encryptedFile("call-1").exists())
         assertTrue(infos("call-1").isEmpty())
     }

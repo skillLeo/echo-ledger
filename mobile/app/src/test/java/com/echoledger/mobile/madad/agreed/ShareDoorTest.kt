@@ -11,6 +11,7 @@ import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.V2Testing
@@ -66,6 +67,7 @@ class ShareDoorTest : AppTest() {
         root.listFiles()!!.single().setLastModified(System.currentTimeMillis() - ShareDoor.KEEP_MS - 1_000)
         driver.setInitialDelayMet(work.id)
         pumpUntil("the picture is deleted") { files().isEmpty() }
+        awaitJobOver(work.id)
     }
 
     @Test

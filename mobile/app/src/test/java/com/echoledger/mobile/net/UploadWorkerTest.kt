@@ -8,6 +8,7 @@ import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.DEFAULT_RECORDING_ID
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.bodyBytes
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
@@ -126,6 +127,7 @@ class UploadWorkerTest : AppTest() {
         server.on("DELETE", "/api/sessions/.+", FakeServer.empty(204))
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(discardWork().single().id)
         pumpUntil("the server delete to run") { discardWork().single().state == androidx.work.WorkInfo.State.SUCCEEDED }
+        awaitJobOver(discardWork().single().id)
         return server.requestsTo("DELETE", "/api/sessions/.+").single().url.encodedPath.substringAfterLast('/')
     }
 
@@ -246,6 +248,7 @@ class UploadWorkerTest : AppTest() {
         val delete = discardWork().single()
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(delete.id)
         pumpUntil("the server delete to run") { discardWork().single().state == androidx.work.WorkInfo.State.SUCCEEDED }
+        awaitJobOver(discardWork().single().id)
         assertEquals(1, server.requestsTo("DELETE", "/api/sessions/$serverSession").size)
         server.on("POST", "/api/sessions/$serverSession/restore", FakeServer.json(200, """{"data":{"id":"$serverSession"}}"""))
         // Restored, so the server has it again when the upload checks at the end.
@@ -271,6 +274,7 @@ class UploadWorkerTest : AppTest() {
         val delete = discardWork().single()
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(delete.id)
         pumpUntil("the server delete to run") { discardWork().single().state == androidx.work.WorkInfo.State.SUCCEEDED }
+        awaitJobOver(discardWork().single().id)
         server.on(
             "POST",
             "/api/sessions/$serverSession/restore",
