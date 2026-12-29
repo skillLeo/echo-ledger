@@ -441,7 +441,7 @@ describe('the minutes of the person', function () {
         azureAnswers(HINDI_LETTERS);
         $transcript = runCounted(countedFinal($this, 'azure_mai', language: 'ur'));
 
-        expect(runCounted($transcript)->meta['kept_first']['reason'])->toBe(TranscriptErrorCode::BudgetExceeded->value)
+        expect(runCounted($transcript)->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value)
             ->and(countedRows($transcript))->toHaveCount(1);
     });
 });
