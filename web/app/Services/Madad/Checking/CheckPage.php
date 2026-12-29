@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Draft\ClaudePageWriter;
+use App\Services\Madad\Agreed\Draft\GiftWords;
 use App\Services\Madad\Agreed\Draft\HeOrShe;
 use App\Services\Madad\Agreed\Draft\OwnerWords;
 use App\Services\Madad\Agreed\Draft\PageLines;
@@ -50,7 +51,7 @@ use Illuminate\Support\Facades\Cache;
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
  * @phpstan-import-type Month from PagesAMonth
  *
- * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>}
+ * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null, written: array<string, string>, suggests: array<string, string|true>, gift: 'said'|'in_price'|null, only_you: list<string>}
  * @phpstan-type Question array{id: string, ask: string, options: list<Value>, parts: array<string, Value|string|true>, n: int, of: int}
  */
 final class CheckPage
@@ -186,11 +187,12 @@ final class CheckPage
             $lines[] = [...array_intersect_key($line, array_flip(['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'options', 'start_ms', 'end_ms'])),
                 ...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : []),
                 'asked' => $asked, 'open' => array_values(array_diff($asked, $did['done'] ?? [])), 'quote' => $line['proof'][0][1], 'mark' => $mark,
-                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? []];
+                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null, 'written' => $did['written'] ?? [], 'suggests' => $line['suggests'] ?? [],
+                'gift' => $this->gift($line, $did), 'only_you' => $line['only_you'] ?? []];
         }
         foreach ($this->work['added'] ?? [] as $line) {
             $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
-                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => []];
+                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null, 'written' => $line['written'] ?? [], 'suggests' => [], 'gift' => null, 'only_you' => []];
         }
         // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
         foreach ($lines as &$line) {
@@ -213,6 +215,53 @@ final class CheckPage
         } while (! $isDone);
 
         return $this->lines = $lines;
+    }
+
+    /**
+     * Whether a line about something free has its name alone (said), or its owner tapped that it is in the price (in_price).
+     * Null: it is no such line, or its owner wrote other words.
+     *
+     * @param  Draft  $line
+     * @param  array<string, mixed>  $did
+     * @return 'said'|'in_price'|null
+     */
+    private function gift(array $line, array $did): ?string
+    {
+        return match (true) {
+            ($line['gift'] ?? false) !== true => null,
+            ! isset($did['text']) => 'said',
+            default => $did['text'] == $this->inPrice() ? 'in_price' : null,
+        };
+    }
+
+    /** @return array<string, string> "in the price" in the languages of this page: only a tap of its owner writes it */
+    public function inPrice(): array
+    {
+        return array_intersect_key(GiftWords::inPrice(), array_flip($this->languages()));
+    }
+
+    /**
+     * The words of a question. Of something free only the name goes out, and often nothing more was said with it: so its question says that.
+     *
+     * @param  array{gift: string|null, label: array<string, string>}|null  $line
+     */
+    public static function asks(string $ask, string $language, ?array $line = null): string
+    {
+        if ($ask === Problem::MoreSaid->value && ($line['gift'] ?? null) !== null && $line['label'] !== []) {
+            return CheckWords::say($language, 'ask_gift');
+        }
+
+        return Problem::tryFrom($ask)?->words()[$language] ?? CheckWords::say($language, in_array($ask, [self::LOOK, self::CHANGED, self::BROKEN], true) ? 'ask_'.$ask : 'ask_look');
+    }
+
+    /**
+     * Whether the owner can tap that this is in the price. Without a name nobody could read what is, and a thing with a price is not.
+     *
+     * @param  Checked  $line
+     */
+    public static function canBeInPrice(array $line): bool
+    {
+        return $line['gift'] === 'said' && $line['label'] !== [] && $line['value'] === [] && self::isReady($line);
     }
 
     /** @param  Checked  $line */
@@ -317,7 +366,7 @@ final class CheckPage
         $of = array_column([$line['value'], ...$line['options']], 'of');
         $prices = array_map(static fn (array $one): array => [$one['id'], $one['label'], $one['value'], $one['out']], array_filter($this->lines(), static fn (array $one): bool => in_array($one['id'], $of, true)));
 
-        return substr(hash('sha256', (string) json_encode([$this->them(), array_values($prices), $line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['open'], $this->parts($line)])), 0, 16);
+        return substr(hash('sha256', (string) json_encode([$this->them(), array_values($prices), $line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['only_you'], $line['open'], $this->parts($line)])), 0, 16);
     }
 
     /**
@@ -566,7 +615,7 @@ final class CheckPage
     }
 
     /**
-     * A line as PageLines takes it: what was asked about it, its quote and its minute are left behind here already.
+     * A line as PageLines takes it: what was asked about it, its quote, its minute and what only its owner sees are left behind here already.
      *
      * @param  Checked  $line
      * @return Draft
@@ -619,8 +668,9 @@ final class CheckPage
      */
     private function saysTwoThings(array $line): ?CannotCheck
     {
-        $field = $line['text'] === [] ? 'label' : 'text';
-        if (TwoLanguages::inLine($line['label'], $line['text'], $this->names()) !== []) {
+        $field = array_filter($line['text']) === [] ? 'label' : 'text';
+        // Our own "in the price" says the same in all languages, though ضمن can also be a limit: "within".
+        if (TwoLanguages::inLine($line['label'], $line['gift'] === 'in_price' ? [] : $line['text'], $this->names()) !== []) {
             return new CannotCheck('languages', $field);
         }
         foreach (['label', 'text'] as $part) {

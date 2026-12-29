@@ -600,6 +600,36 @@
    "layen"
   ]
  },
+ "for_nothing": {
+  "about": "Beside the lists \"is_free\", \"for_free\" and \"is_included\" of the reading: a promise or a rule with one of these in its sentence keeps its words and is asked about before it goes out. It never makes a gift and never changes what was read.",
+  "en": [
+   "we include",
+   "i include",
+   "do not charge",
+   "will not charge",
+   "pay nothing",
+   "do not pay for",
+   "don't pay for",
+   "do not have to pay",
+   "don't have to pay",
+   "waive",
+   "without cost",
+   "without any cost",
+   "at our own cost"
+  ],
+  "ar": [
+   "ما نحسب عليكم",
+   "ما نحسب عليك",
+   "لا نتقاضى",
+   "بدون أي تكلفة",
+   "على حسابنا"
+  ],
+  "ur": [
+   "بغیر کسی خرچ کے",
+   "فیس معاف",
+   "پیسے نہیں لیں گے"
+  ]
+ },
  "per": {
   "about": "What a price is paid for, written by code beside the thing: \"each month\". Without it 340 a month would be 340.",
   "hour": {

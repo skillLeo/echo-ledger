@@ -138,9 +138,9 @@ internal fun AfterFrame(
     }
 }
 
-/** The dashed sign beside the name: nobody else sees this page. With large letters the lock says it alone. */
+/** The dashed sign beside the name, or over a part of the page: nobody else sees this. With large letters the lock says it alone. */
 @Composable
-private fun OnlyYou(text: String) {
+internal fun OnlyYou(text: String) {
     val c = EchoV2.colors
     Row(
         Modifier

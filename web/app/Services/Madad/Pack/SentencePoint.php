@@ -59,6 +59,9 @@ final readonly class SentencePoint
             'promise' => static fn (string $id): bool => in_array($id, array_column($known->checkedPromises(), 'id'), true),
             'offer' => static fn (string $id, string $topic): bool => (array_find($words[$topic] ?? [], static fn (array $fact): bool => $fact['kind'] !== 'promise' && ($fact['value'] ?? []) !== [])['id'] ?? null) === $id,
         ];
+        // Nobody can tell from what was said whether a gift still holds, and "Right" only says that it was heard right. Only what the person
+        // wrote themselves is said to be in the price.
+        $typed = array_column(array_filter($known->facts, static fn (array $fact): bool => $fact['source']['type'] === 'user'), 'id');
         $points = [];
         foreach ([...($page['last_agreed'] === null ? [] : [['what' => 'agreed', ...$page['last_agreed']]]), ...$page['open']] as $shown) {
             $topic = $topics[$shown['topic']['id'] ?? ''] ?? null;
@@ -71,7 +74,8 @@ final readonly class SentencePoint
             if ($names === []) {
                 continue;
             }
-            $value = $shown['what'] === 'promise' ? null : self::value($shown);
+            $isOnlyHeard = ($shown['value']['kind'] ?? null) === 'scope' && $shown['value']['value'] === 'included' && ! in_array($shown['id'], $typed, true);
+            $value = $shown['what'] === 'promise' || $isOnlyHeard ? null : self::value($shown);
             $points[] = new self($shown['what'], $shown['by'] ?? null, $topic, $names, self::line($shown, $value), $value === null ? null : ($shown['tax'] ?? null));
         }
 
