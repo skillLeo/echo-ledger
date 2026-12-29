@@ -503,9 +503,15 @@ final class PageLines
             if ($stops !== [] || ! $fits(GiftWords::quoted([$said]))) {
                 continue;
             }
-            $all = [$said];
+            [$all, $later] = [[$said], []];
             foreach ($point->later as [$ref, $ways]) {
-                $way = isset($call['ordered'][$ref]) ? null : array_find($ways, static fn (string $way): bool => $fits(GiftWords::quoted([...$all, $way])));
+                if (isset($call['ordered'][$ref])) {
+                    continue;
+                }
+                // It goes through the gate of the first sentence, with its own line as its proof. The owner hears of one that cannot stand there.
+                $found = static fn (string $way): array => PointGate::problems(['lang' => Said::language($way, $call['lines'][$ref]['lang'] ?? null), 'text' => $way, 'value' => [], 'proof' => [[$ref, $ways[0]]]], $call);
+                $way = array_find($ways, static fn (string $way): bool => $fits(GiftWords::quoted([...$all, $way])) && ! array_any($found($way), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt()));
+                $later[] = $way === null ? Problem::MoreSaid : (in_array(Problem::Red, $found($way), true) ? Problem::Red : null);
                 $all = $way === null ? $all : [...$all, $way];
             }
             $line = $draft($point, GiftWords::quoted($all));
@@ -515,7 +521,9 @@ final class PageLines
             }
             $isAsked = array_intersect(array_column([Problem::MoreSaid, Problem::TwoDays, Problem::Time], 'value'), $line['asks']) !== [];
 
-            return $isCut && ! $isAsked ? [...$line, 'asks' => [...$line['asks'], Problem::MoreSaid->value]] : $line;
+            $asks = [...$line['asks'], ...$isCut && ! $isAsked ? [Problem::MoreSaid->value] : [], ...array_column(array_filter($later), 'value')];
+
+            return [...$line, 'asks' => array_values(array_unique($asks))];
         }
         if (! $isGift && $names !== [] && ($point->value !== [] || $point->options !== []) && $fits('')) {
             return $draft($point->with(asks: array_values(array_unique([...$point->asks, Problem::MoreSaid], SORT_REGULAR))), '');
