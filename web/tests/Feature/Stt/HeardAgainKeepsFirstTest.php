@@ -351,7 +351,7 @@ it('still makes the Urdu run when the person picked a language and the engine wr
 
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)
         ->and($transcript->language)->toBe('ur')->and($transcript->meta['forced_language'])->toBe('ur')
-        ->and($transcript->meta['first_result']['text'])->toBe($first->text);
+        ->and($transcript->meta['first_result']['text'] ?? null)->toBe($heard === 'fa' ? $first->text : null);
     $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-4']);
     app(TranscriptStore::class)->complete($transcript, heardFirst('ur', array_fill(0, 6, ['ur', HEARD_URDU])));
 
@@ -439,3 +439,20 @@ it('makes nothing of a text that went along with a new choice of language and co
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)->and($transcript->segments)->toHaveCount(20)
         ->and(array_sum(array_map(count(...), Queue::pushedJobs())))->toBe($before);
 });
+
+it('fails as before, with its reason and a Retry that takes no minutes again, when the first text has no line that can be read', function (string $why, string $code) {
+    $transcript = heardAgain($this, null, heardFirst('ur', array_fill(0, 9, ['ur', HEARD_HINDI])));
+    expect($transcript->meta)->not->toHaveKey('first_result');
+    Http::fake(fn () => Http::response(['error' => 'no'], 400));
+    $why === 'switch' ? app(TranscriptStore::class)->failWith($transcript, TranscriptErrorCode::TurnedOff) : heardAgainRuns($this, $transcript);
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)->and($transcript->error_code)->toBe($code)
+        ->and($transcript->meta)->not->toHaveKey('kept_first');
+
+    app(FinalTranscriptCoordinator::class)->start($transcript->captureSession()->firstOrFail(), $transcript, queued: true);
+    expect($transcript->refresh()->language)->toBe('ur')->and($transcript->meta['forced_reason'])->toBe('devanagari');
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-9']);
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', [['ur', HEARD_URDU]]));
+
+    expect(array_column($transcript->refresh()->segments, 'text'))->toBe([HEARD_URDU])
+        ->and((int) UsageLedgerEntry::query()->where('capture_session_id', $transcript->capture_session_id)->sum('billed_ms'))->toBe(600_000);
+})->with(['switched off' => ['switch', 'turned_off'], 'each engine refuses' => ['refused', 'provider_rejected']]);

@@ -383,16 +383,20 @@ final class TranscriptStore
         if (! isset($meta['first_result']) || trim($result->text) === '') {
             return isset($meta['first_result']);
         }
-        if (! isset($meta['forced_language']) && ! isset($meta['rerouted_from'])) {
-            return false;
-        }
+
+        return (isset($meta['forced_language']) || isset($meta['rerouted_from'])) && ! self::readable($result);
+    }
+
+    /** Whether [$result] has a line with words that is not one in Hindi letters (flagDevanagari). */
+    private static function readable(NormalizedTranscript $result): bool
+    {
         foreach (self::flagDevanagari($result->segmentsArray() ?: [['text' => $result->text]])[0] as $line) {
             if (! isset($line['flag']) && preg_match('/[\p{L}\p{N}]/u', (string) ($line['text'] ?? '')) === 1) {
-                return false;
+                return true;
             }
         }
 
-        return true;
+        return false;
     }
 
     /**
@@ -413,7 +417,8 @@ final class TranscriptStore
     {
         $meta = $transcript->meta ?? [];
         // The first text is kept until the second one is there (restoreFirst), as rerouteDetected does; one that is kept already stays.
-        $kept = $transcript->kind !== TranscriptKind::Final || isset($meta['first_result']) || trim($result->text) === '' ? [] : ['first_result' => [
+        // One without a line that can be read is no text to give back: the recording fails with its reason, and has a Retry.
+        $kept = $transcript->kind !== TranscriptKind::Final || isset($meta['first_result']) || ! self::readable($result) ? [] : ['first_result' => [
             'heard_again' => true, 'provider' => $transcript->provider, 'picked' => $transcript->language, 'own_key' => (bool) ($meta['own_key'] ?? false),
             'route' => is_array($meta['route'] ?? null) ? EngineWait::cleared($meta['route']) : null,
             'language' => LanguageChoice::fromDetected($result->language), 'text' => $result->text,
