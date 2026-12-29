@@ -36,7 +36,10 @@ use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Facts\Change;
+use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\SentenceCheck;
@@ -1072,7 +1075,7 @@ final class ProjectFacts
             return false;
         }
         // Which of two readings is right is said about one line only: the same may be said for sure a moment later.
-        if ((isset($old->second['quote']) || isset($new->second['quote'])) && ($old->transcript_id === $new->transcript_id ? $old->segment_index !== $new->segment_index : self::between($old, $new) > self::SAME_LINE_SECONDS)) {
+        if ((isset($old->second['quote']) || isset($new->second['quote'])) && $this->isOtherLine($old, $new)) {
             return false;
         }
 
@@ -1081,32 +1084,57 @@ final class ProjectFacts
     }
 
     /**
-     * The yes to [$old] in the newer words of the call, which say [$new] now: the same words at the same moment, or the yes to [$new] when
-     * it is one to both. "Agreed, five thousand" is a yes to that one alone.
+     * New words may have a line some seconds earlier or later. It is another one only when either of the two is still there beside it.
+     */
+    private function isOtherLine(ClientFact $old, ClientFact $new): bool
+    {
+        if ($old->transcript_id === $new->transcript_id) {
+            return $old->segment_index !== $new->segment_index;
+        }
+
+        return self::between($old, $new) > self::SAME_LINE_SECONDS && ($this->isIn($new->transcript_id, $old) || $this->isIn($old->transcript_id, $new));
+    }
+
+    /** Whether these words of a call have the line of [$fact], in one of its readings, where it was said. */
+    private function isIn(?string $transcriptId, ClientFact $fact): bool
+    {
+        $quotes = array_filter([$fact->quote, $fact->second['quote'] ?? null], static fn (?string $quote): bool => ($quote ?? '') !== '');
+        $has = static fn (array $line): bool => array_any($quotes, static fn (string $quote): bool => str_contains(($line['text'] ?? '')."\n".($line['check']['text'] ?? ''), $quote));
+
+        return array_any(Transcript::query()->whereKey($transcriptId)->first()->segments ?? [], static fn (array $line): bool => $has($line)
+            && self::between($fact, new ClientFact(['start_ms' => $line['start_ms'] ?? null, 'end_ms' => $line['end_ms'] ?? null, 'happened_at' => $fact->happened_at])) <= self::SAME_LINE_SECONDS);
+    }
+
+    /**
+     * The yes to [$old] in the newer words of the call, which have [$new] in its place now: the gates are asked whether it would be one had
+     * the old words still stood there. "Agreed, five thousand" is a yes to that one alone, and "agreed, see you on Monday" is one to both.
      *
      * @return array<string, mixed>|null null when nobody said yes to it, or these words are gone
      */
     private function yesAgain(ClientFact $old, ClientFact $new): ?array
     {
         $yes = $this->saidYes($old) ? $old->answer : null;
-        if ($yes === null || (string) $yes['quote'] === '') {
+        $lines = $yes === null ? [] : Lines::ofCall(Transcript::query()->whereKey($new->transcript_id)->first()->segments ?? [], $this->mySpeaker((string) $new->capture_session_id, (string) $new->transcript_id));
+        $here = $lines[$new->segment_index ?? -1] ?? null;
+        if ($yes === null || $here === null || (string) $old->quote === '') {
             return null;
         }
-        $lines = Transcript::query()->whereKey($new->transcript_id)->first()->segments ?? [];
-        if ($new->answer !== null) {
-            return (new Line(ref: '', text: (string) ($lines[$new->answer['segment_index']]['text'] ?? ''), language: $new->language))->facts() === [] ? $new->answer : null;
+        $lines[$new->segment_index] = $here->heardAs(str_replace((string) $new->quote, (string) $old->quote, $here->text));
+        $topic = array_find($this->topics(), static fn (array $topic): bool => $topic['id'] === $new->topic_id);
+        $words = $topic === null ? [] : NamedTopic::known($topic)->all();
+        $apart = static fn (Line $line): float => abs(($line->startMs ?? 0) - ($yes['start_ms'] ?? 0)) / 1000;
+        $there = $new->answer !== null ? [$new->answer['segment_index'] => (string) $new->answer['quote']]
+            : array_map(static fn (): string => (string) $yes['quote'], array_filter($lines, static fn (Line $line): bool => $apart($line) <= self::SAME_MOMENT_SECONDS && str_contains($line->text, (string) $yes['quote'])));
+        uksort($there, static fn (int $one, int $other): int => $apart($lines[$one]) <=> $apart($lines[$other]));
+        foreach ($there as $at => $quote) {
+            $claim = new Claim($here->ref, (string) $old->quote, $new->kind, 'offered', topicWords: $words, yesRef: $lines[$at]->ref, yesQuote: $quote);
+            $found = Gates::run('call', $lines, [$claim], $new->happened_at)->facts[0] ?? null;
+            if ($found?->yes !== null) {
+                return $found->columns()['answer'];
+            }
         }
-        $apart = static fn (array $line): float => abs(($line['start_ms'] ?? 0) - ($yes['start_ms'] ?? 0)) / 1000;
-        $there = array_filter($lines, static fn (array $line): bool => str_contains((string) ($line['text'] ?? ''), $yes['quote']) && $apart($line) <= self::SAME_MOMENT_SECONDS);
-        uasort($there, static fn (array $one, array $other): int => $apart($one) <=> $apart($other));
-        $at = array_key_first($there);
-        if ($at === null) {
-            return null;
-        }
-        $from = (int) mb_strpos($there[$at]['text'], $yes['quote']);
 
-        return [...$yes, 'segment_index' => $at, 'quote_start' => Text::utf16($there[$at]['text'], $from), 'quote_end' => Text::utf16($there[$at]['text'], $from + mb_strlen($yes['quote'])),
-            'start_ms' => $there[$at]['start_ms'] ?? null, 'end_ms' => $there[$at]['end_ms'] ?? null];
+        return null;
     }
 
     /** [$new] says what the other one of the two readings of [$old] says, with a yes to it or without one: they were asked what was said. */

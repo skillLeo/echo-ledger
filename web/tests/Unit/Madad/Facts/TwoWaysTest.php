@@ -193,8 +193,10 @@ it('is as quick as before in a call of three hours', function () {
         $lines[] = $n % 10 === 0 ? ['them: We will send it by 21 August.', 'second' => 'We will send it by 25 August.'] : 'me: Yes, and then we looked at the garden and at the wall behind it.';
         $n % 10 === 0 ? $claims[] = twoWaysClaim('We will send it by 21 August.', 'promise', ref: "L{$n}") : null;
     }
-    $began = hrtime(true);
+    // The time of the processor: what else the computer does meanwhile is not counted.
+    $seconds = static fn (array $used): float => $used['ru_utime.tv_sec'] + $used['ru_stime.tv_sec'] + ($used['ru_utime.tv_usec'] + $used['ru_stime.tv_usec']) / 1e6;
+    $began = $seconds(getrusage());
     twoWays('en', $lines, ...$claims);
 
-    expect((hrtime(true) - $began) / 1e9)->toBeLessThan(5.0);
+    expect($seconds(getrusage()) - $began)->toBeLessThan(5.0);
 });

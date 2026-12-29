@@ -18,6 +18,7 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\Claims;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NamedTopic;
+use App\Services\Madad\TwoValues;
 use App\Services\TranscriptEditor;
 use Illuminate\Support\Facades\Queue;
 
@@ -444,7 +445,7 @@ it('shows the yes of the older words once more, and it is a deal again', functio
     twoWaysOnce('new')($w, $new);
     [$row] = $door->heardTwoWays();
     expect($door->deal())->toBe([])->and($row['second']['value']['value'])->toBe($prices[$which])->and($row['second']['answer']['quote'] ?? null)->toBe($status === 'agreed' ? 'Okay, agreed' : null)
-        ->and($row['answer']['quote'] ?? null)->toBe($then === 'I must think about it.' ? null : 'Okay, agreed')->and($row['answer']['segment_index'] ?? 1)->toBe(1);
+        ->and($row['answer']['quote'] ?? null)->toBe(in_array($then, ['I must think about it.', 'Okay, agreed, six thousand.'], true) ? null : 'Okay, agreed')->and($row['answer']['segment_index'] ?? 1)->toBe(1);
 
     $door->heardRight($row['id'], 'second');
     $stands = array_values(array_filter($door->facts(), static fn (array $fact): bool => $fact['replaced_at'] === null));
@@ -455,6 +456,9 @@ it('shows the yes of the older words once more, and it is a deal again', functio
     'a yes to whatever it was' => ['second', 'Okay, agreed.', null, 'agreed'],
     'no yes is heard any more' => ['second', 'Okay, agreed, nine thousand.', 'I must think about it.', 'offered'],
     'the yes is one to the other price now' => ['second', 'Okay, agreed, nine thousand.', 'Okay, agreed, five thousand.', 'offered'],
+    'the yes names a third price now' => ['second', 'Okay, agreed.', 'Okay, agreed, six thousand.', 'offered'],
+    'a yes with a day in it' => ['second', 'Okay, agreed, see you on 12 August.', null, 'agreed'],
+    'a yes to the first with a day in it' => ['first', 'Okay, agreed, see you on 12 August.', null, 'agreed'],
 ]);
 
 it('keeps the answer to the question that came once more', function (array $readings, array $values, string $yes, string $which, Closure $later) {
@@ -607,6 +611,79 @@ it('takes no other line of the call away with an answer about one', function (ar
         expect($all())->toBe($before);
     }
 })->with(['a day' => [TWO_DAYS], 'a price' => [TWO_PRICES]])->with(['said again later' => [0], 'said before' => [1]])->with(['first', 'second', 'neither'])->with(['edit', 'again', 'new']);
+
+it('takes no thing from a sure price when a later one is in doubt, and asks about both after the answer', function (array $mark, string $yes, string $which, string $how) {
+    $lines = twoWaysTalk([['Me', 'The website is six thousand riyals.'], ['Client', $yes], ['Client', 'We looked at the garden.'], ['Me', ...TWO_PRICES], ['Client', 'Good.']]);
+    $w = readJobCall(readJobFile(), [['Me', 'x']]);
+    $lines[3] = [...$lines[3], ...$mark];
+    $w['transcript']->update(['segments' => $lines]);
+    readJobRun();
+    $this->travel(5)->minutes();
+    $door = readJobDoor($w);
+    $website = array_find($door->topics(), static fn (array $topic): bool => $topic['kind'] === 'price')['id'];
+    $all = static fn (): array => [array_map(static fn (array $fact): array => [$fact['value']['value'], $fact['topic_id']], readJobDoor($w)->facts()), array_map(static fn (array $fact): array => [$fact['value']['value'], $fact['topic_id']], readJobDoor($w)->doubts()), twoWaysAsked($w)];
+    $six = [6000, $website];
+    $isDeal = $yes === 'Okay, agreed.';
+    expect($all())->toBe([[$six], [], [TWO_PRICES]])->and($door->waiting())->toHaveCount($isDeal ? 1 : 0);
+
+    $door->heardRight($door->heardTwoWays()[0]['id'], $which);
+    $taken = ['first' => 5000, 'second' => 9000][$which] ?? null;
+    $after = $all();
+    // One of them is known and the other one waits beside it, or both wait: the person is asked, and none is lost.
+    expect($after[2])->toBe([])->and([...$after[0], ...$after[1]])->toEqualCanonicalizing($taken === null ? [$six] : [$six, [$taken, $website]])
+        ->and(TwoValues::ask(Known::of($w['client']->refresh()))['facts'] ?? [])->toHaveCount($taken === null ? 0 : 2);
+    foreach ([1, 2] as $_) {
+        $this->travel(5)->minutes();
+        twoWaysOnce($how)($w, $lines);
+        expect($all())->toBe($after);
+    }
+})->with([
+    'a word was not sure' => [['words' => [['text' => 'five', 'start_ms' => 60000, 'end_ms' => 60300, 'confidence' => 0.1]]]], 'the line was not sure' => [['uncertain' => true]],
+])->with(['nobody said yes' => ['I must think about it.'], 'with a yes' => ['Okay, agreed.']])->with(['first', 'second', 'neither'])->with(['edit', 'again', 'new']);
+
+it('still asks about a sure price beside an old deal when a later one is in doubt', function (string $which) {
+    $w = twoWaysDeal(readJobFile());
+    $w = readJobCall($w, [['Me', 'x']]);
+    $lines = twoWaysTalk([['Me', 'The website is six thousand riyals.'], ['Client', 'Okay, agreed.'], ['Client', 'We looked at the garden.'], ['Me', ...TWO_PRICES], ['Client', 'I must think about it.']]);
+    $w['transcript']->update(['segments' => [...array_slice($lines, 0, 3), [...$lines[3], 'uncertain' => true], $lines[4]]]);
+    readJobRun();
+    $door = readJobDoor($w);
+    $website = array_find($door->topics(), static fn (array $topic): bool => $topic['kind'] === 'price')['id'];
+    $says = static fn (array $facts): array => array_map(static fn (array $fact): array => [$fact['value']['value'], $fact['topic_id']], $facts);
+    // The old deal is known, and the 6,000 that got a yes waits beside it, as without the price in doubt.
+    expect($says($door->facts()))->toBe([[4000, $website]])->and($says($door->doubts()))->toBe([[6000, $website]])->and($says($door->waiting()))->toBe([[6000, $website]])->and(twoWaysAsked($w))->toBe([TWO_PRICES]);
+
+    $door->heardRight($door->heardTwoWays()[0]['id'], $which);
+    $taken = ['first' => [[5000, $website]], 'second' => [[9000, $website]], 'neither' => []][$which];
+    $door = readJobDoor($w);
+    expect($says($door->facts()))->toBe([[4000, $website]])->and($says($door->doubts()))->toEqualCanonicalizing([[6000, $website], ...$taken])->and($says($door->waiting()))->toBe([[6000, $website]])->and(twoWaysAsked($w))->toBe([]);
+})->with(['first', 'second', 'neither']);
+
+it('finds the line of an answer again when new words have it some seconds later or earlier', function (array $readings, array $values, int $by, bool $isSure, string $answer) {
+    $talk = [['Client', 'I must think about it.'], ['Client', 'Good.']];
+    $w = readJobCall(readJobFile(), [['Me', 'x']]);
+    $w['transcript']->update(['segments' => array_map(static fn (array $line): array => [...$line, 'start_ms' => $line['start_ms'] + 30000, 'end_ms' => $line['end_ms'] + 30000], twoWaysTalk([['Me', ...$readings], ...$talk]))]);
+    readJobRun();
+    $door = readJobDoor($w);
+    $row = $door->heardTwoWays()[0];
+    $door->heardRight($row['id'], $answer === 'typed' ? 'second' : $answer);
+    $answer !== 'typed' ?: twoWaysAnswer($door, $row['id'], 'fixed', $row['kind'] === 'price');
+    $this->travel(5)->minutes();
+
+    $lines = twoWaysTalk([['Me', ...($isSure ? [$readings[0]] : $readings)], ...$talk]);
+    $lines[0] = [...$lines[0], 'start_ms' => 30000 + $by * 1000, 'end_ms' => 34000 + $by * 1000];
+    twoWaysOnce('new')($w, $lines);
+    // What they took or typed stands, or both are asked about once more. It is never turned round without a word.
+    [$known, $asked] = match (true) {
+        $answer === 'neither' => [[], []],
+        $answer === 'second' && $isSure => [[], [$readings]],
+        default => [[$values[$answer]], []],
+    };
+    expect(array_map(static fn (string $row): string => str_replace(' right', '', $row), twoWaysSeen($w)[0]))->toBe($known)->and(twoWaysAsked($w))->toBe($asked)->and(twoWaysBeside($w))->toBe([]);
+})->with([
+    'a price' => [TWO_PRICES, ['first' => 'price 5000 offered', 'second' => 'price 9000 offered', 'typed' => 'price 7000 offered']],
+    'a day' => [TWO_DAYS, ['first' => 'promise 21-8 2027-08-21 said', 'second' => 'promise 25-8 2027-08-25 said', 'typed' => 'promise 27-8 2027-08-27 said']],
+])->with([3, 7, 20, 30, -7, -20])->with(['heard for sure now' => [true], 'heard differently again' => [false]])->with(['first', 'second', 'neither', 'typed']);
 
 it('still asks what two engines heard differently when the person chooses between two other prices', function (bool $isEdited) {
     $w = twoWaysDeal(readJobFile());

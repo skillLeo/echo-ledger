@@ -101,12 +101,21 @@ final class CallReader
             $from = $part * (self::PART - self::COMMON);
             $isLast = $from + self::PART >= count($lines);
             $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(), $this->paying->of($file, 'call_facts', $session->id)));
-            $read = array_map(static fn (Line $line): Line => $line->asAsked(), $lines);
-            $prices = LostPrice::find($claims, $claims->where($read), $read, $part === 0 ? [] : self::pricesOf($door, $session->id, $transcript->id));
-            $claims = $prices->claims;
+            $before = $part === 0 ? [] : self::pricesOf($door, $session->id, $transcript->id);
+            $on = $this->day($session, $person);
+            $through = static function (array $read) use ($claims, $before, $source, $lines, $on): Passed {
+                $prices = LostPrice::find($claims, $claims->where($read), $read, $before);
+
+                return $prices->asked(Gates::run($source['source_type'], $lines, $prices->claims->claims, $on));
+            };
+            $passed = $through($lines);
+            // What two engines heard differently is looked for by itself: it changes nothing about what was heard for sure.
+            if (array_any($lines, static fn (Line $line): bool => $line->second !== null)) {
+                $passed = new Passed($passed->facts, $passed->dropped, $through(array_map(static fn (Line $line): Line => $line->asAsked(), $lines))->doubts);
+            }
             // The gates see all it said about these lines, also about those of the part before or after: a price that is put
             // right behind the cut falls as in the middle of a call.
-            $passed = self::ofPart($prices->asked(Gates::run($source['source_type'], $lines, $claims->claims, $this->day($session, $person))), array_slice($lines, $from, self::PART), $part === 0, $isLast);
+            $passed = self::ofPart($passed, array_slice($lines, $from, self::PART), $part === 0, $isLast);
             $then = static function () use ($door, $file, $taken, $source, $isLast, $transcript): void {
                 // In the same transaction, when nobody can change the words any more. A line that was corrected since the call
                 // was taken is looked at by code, for nothing: this answer is paid, and it is not asked for again.
@@ -193,7 +202,7 @@ final class CallReader
             // Only what no words prove for sure can be in doubt.
             $now[$fact['id']] === null && $lines === $both ? $doubts[$fact['id']] = $read(true) : null;
         }
-        $now = array_replace(LostPrice::again($facts, $now, $topics, array_map(static fn (Line $line): Line => $line->asAsked(), $both)), array_filter($doubts));
+        $now = array_replace(LostPrice::again($facts, $now, $topics, $both), array_filter($doubts));
 
         return $door->lookedAgain($session->id, $transcript->id, $now, ['text_hash' => self::hash($segments), 'reason' => $me === null && self::voices($segments) !== [] ? 'who' : null],
             static fn (): bool => self::now($transcript) === self::hash($segments));
