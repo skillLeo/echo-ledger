@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptKind;
 use App\Http\Resources\TranscriptResource;
+use App\Jobs\MakeTranscriptViewsJob;
 use App\Jobs\ShortNoteCheckJob;
 use App\Models\AccountExport;
 use App\Models\ProviderRequest;
@@ -23,9 +25,13 @@ use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptExporter;
+use App\Services\TranscriptStore;
 use App\Services\Usage\AiOff;
 use App\Services\Views\TranscriptViews;
 use App\Stt\Audio\AudioPrep;
+use App\Stt\Data\NormalizedTranscript;
+use App\Stt\Data\Segment;
+use App\Stt\Data\Word;
 use App\Stt\GroqPacer;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -93,12 +99,13 @@ beforeEach(function () {
 });
 
 /** A finished call of a person's file of one minute, written by Soniox, which was not sure of the first word of each line. */
-function shortCall(array $said = SHORT_CALL, string $writer = 'soniox', array $call = []): array
+function shortCall(array $said = SHORT_CALL, string $writer = 'soniox', array $call = [], bool $isBegun = true): array
 {
     $w = readJobCall(readJobFile(), $said, ['duration_ms' => 60_000, ...$call]);
     $words = fn (string $text): array => array_map(fn (string $word, int $n): array => ['text' => $word, 'start_ms' => 0, 'end_ms' => 500, 'confidence' => $n === 0 ? 0.2 : 0.95], explode(' ', $text), array_keys(explode(' ', $text)));
     $w['transcript']->update(['provider' => $writer, 'segments' => array_map(fn (array $line): array => [...$line, 'words' => $words($line['text'])], $w['transcript']->segments)]);
     test()->makeReadyRecording($w['session'], Fixtures::audio(4000), ['channels' => 2]);
+    $isBegun ? app(ShortNoteCheck::class)->begin($w['transcript']) : null; // as TranscriptStore does when it queues the job
 
     return $w;
 }
@@ -280,6 +287,48 @@ it('keeps the lines in doubt when the worker is stopped in the middle, and pays 
     expect($seen)->toBe([[[0, 1], true], [[0, 1], true]])->and(shortSent())->toHaveCount(2);
 });
 
+it('keeps a price in doubt from the moment its words are stored, also when the worker comes late or never', function () {
+    $w = shortCall([['Me', SHORT_PRICE]], isBegun: false);
+    $words = array_map(fn (array $word): Word => new Word($word['text'], 0, 500, $word['confidence']), $w['transcript']->segments[0]['words']);
+    $w['transcript']->update(['status' => 'processing', 'segments' => [], 'text' => '', 'completed_at' => null]);
+    app(TranscriptStore::class)->complete($w['transcript'], new NormalizedTranscript('Me: '.SHORT_PRICE, [new Segment(1, 'Me', 0, 4500, SHORT_PRICE, $words)], 'en'));
+    expect(shortWaiting())->toHaveCount(1)->and(shortInDoubt($w))->toBe([0])->and(shortKnown($w))->toBe([]);
+
+    shortRun();
+    expect(shortInDoubt($w))->toBe([])->and(shortSent())->toBe([['groq', 1]]);
+});
+
+it('keeps a number in doubt that another engine heard with its point somewhere else', function (string $first, string $second) {
+    shortHears(fn (): string => "So the website is {$second} riyals.");
+    $w = shortCall([['Me', "So the website is {$first} riyals."]]);
+    shortFirst($w);
+    expect(shortGate($w, "the website is {$first} riyals")[0])->toBe(0);
+
+    shortHears(fn (): string => "So the website is {$first} riyals.");
+    $w = shortCall([['Me', "So the website is {$first} riyals."]]);
+    shortFirst($w);
+    expect(shortGate($w, "the website is {$first} riyals"))->toBe([1, []])->and($w['transcript']->segments[0])->not->toHaveKeys(['second_reading']);
+})->with([['1.5 thousand', '15 thousand'], ['12.50', '1250'], ['99.50', '9950'], ['500.00', '50000'], ['15 thousand', '1.5 thousand'], ['1500', '15.00'], ['5.5 thousand', '55']]);
+
+it('keeps money in doubt that another engine heard in another currency', function (string $first, string $second) {
+    shortHears(fn (): string => "So the website costs {$second} now.");
+    $w = shortCall([['Me', "So the website costs {$first} now."]]);
+    shortFirst($w);
+    expect(shortGate($w, "the website costs {$first} now")[0])->toBe(0);
+
+    shortHears(fn (): string => "So the website costs {$first} now.");
+    $w = shortCall([['Me', "So the website costs {$first} now."]]);
+    shortFirst($w);
+    expect(shortGate($w, "the website costs {$first} now"))->toBe([1, []]);
+})->with([['$500', '€500'], ['$ 500', '€ 500'], ['500 €', '500 $']]);
+
+it('knows a price that both engines heard and wrote in two ways', function (string $first, string $second) {
+    shortHears(fn (): string => "So the website is {$second} riyals.");
+    $w = shortCall([['Me', "So the website is {$first} riyals."]]);
+    shortFirst($w);
+    expect(shortGate($w, "the website is {$first} riyals"))->toBe([1, []]);
+})->with([['5,000', '5000'], ['12,500.50', '12500.50']]);
+
 /*
 | No room now: asked again a little later.
 */
@@ -350,7 +399,7 @@ it('keeps the side that was heard, asks only for the other one, and pays for eac
 it('keeps only the side in doubt that got no answer', function (Closure $side2, array $doubt, array $said) {
     shortHears(fn (int $side): string|array => $side === 1 ? SHORT_PRICE : $side2());
     // Of the last line the first engine was sure.
-    $w = shortCall([...SHORT_CALL, ['Client', 'I will send the photos.']]);
+    $w = shortCall([...SHORT_CALL, ['Client', 'I will send the photos.']], isBegun: false);
     $w['transcript']->update(['segments' => array_map(fn (array $line, int $n): array => $n === 2 ? array_diff_key($line, ['words' => true]) : $line, $w['transcript']->segments, range(0, 2))]);
     shortFirst($w);
 
@@ -424,6 +473,39 @@ it('leaves a line alone that a person corrected, and still marks the others', fu
         ->and($other['uncertain'])->toBeTrue()->and($other['words'][4]['alt'])->toBe('seven')->and(shortInDoubt($w))->toBe([2]);
 })->with(['while the engine listens' => [false], 'while it waits for room' => [true]]);
 
+it('leaves a line alone that a person corrected before the first try', function (Closure $hears) {
+    shortHears($hears);
+    $w = shortCall();
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [0 => 'So the website is four thousand riyals.']);
+    $before = $w['transcript']->refresh()->segments[0];
+    shortFirst($w);
+
+    expect($w['transcript']->segments[0])->toBe($before)->and(shortInDoubt($w))->not->toContain(0)->and(shortGate($w, 'the website is four thousand riyals'))->toBe([1, []]);
+})->with([
+    'the second engine hears what the first one heard' => [fn (int $side): string => $side === 1 ? SHORT_PRICE : 'So I must think about it.'],
+    'it hears nothing' => [fn (): string => ''],
+    'it hears something else' => [fn (): string => 'Thank you for watching this wonderful video about gardens, trees and birds.'],
+    'it has no room' => [fn (): array => shortFull(7200)],
+]);
+
+it('makes the views again when a late answer marks a word, and only then', function (string $hears, int $made) {
+    $line = 'اچھا نئی ویب سائٹ پانچ ہزار ریال کی ہے۔';
+    shortUsed(10, 20);
+    $w = shortCall([['Me', $line]], isBegun: false);
+    $w['transcript']->update(['language' => 'ur']);
+    app(ShortNoteCheck::class)->begin($w['transcript']);
+    shortHears(fn (): string => $hears);
+    shortFirst($w);
+    expect(Queue::pushed(MakeTranscriptViewsJob::class))->toHaveCount(1);
+    $first = $w['transcript']->refresh()->meta['views']['run'];
+
+    shortRun();
+    expect(Queue::pushed(MakeTranscriptViewsJob::class))->toHaveCount($made)->and($w['transcript']->refresh()->meta['views']['run'] === $first)->toBe($made === 1);
+})->with([
+    'another price' => ['اچھا نئی ویب سائٹ نو ہزار ریال کی ہے۔', 2],
+    'the same price' => ['اچھا نئی ویب سائٹ پانچ ہزار ریال کی ہے۔', 1],
+]);
+
 it('sends nothing of a recording that was deleted, or transcribed anew, while it waited', function (Closure $change) {
     shortUsed(10, 20);
     $w = shortCall();
@@ -435,6 +517,7 @@ it('sends nothing of a recording that was deleted, or transcribed anew, while it
 })->with([
     'in the bin' => [fn (array $w) => $w['session']->delete()],
     'deleted for good' => [fn (array $w) => $w['session']->forceDelete()],
+    'no longer the version that counts' => [fn (array $w) => $w['transcript']->refresh()->update(['kind' => TranscriptKind::Alternate])],
     'transcribed anew' => [fn (array $w) => $w['transcript']->refresh()->update(['provider' => 'assemblyai', 'completed_at' => now()->addSecond()])],
 ]);
 
@@ -445,7 +528,7 @@ it('begins no check of a recording that is in the bin', function () {
 });
 
 it('goes on with a job that was queued before it knew of a second try', function () {
-    $w = shortCall();
+    $w = shortCall(isBegun: false);
     $old = serialize(new ShortNoteCheckJob($w['transcript']->id));
     expect($old)->not->toContain('token');
     unserialize($old)->handle(app(ShortNoteCheck::class), app(TranscriptViews::class));
@@ -513,7 +596,7 @@ it('puts no price on the page of a short recording that nobody heard a second ti
     app()->instance(SecondReader::class, new PretendSecondReader);
     $said = [SHORT_PRICE, 'Okay, agreed.', 'I will send the photos.', 'Thank you.'];
     $page = function () use ($said): array {
-        $w = shortCall([['Me', $said[0]], ['Client', $said[1]], ['Me', $said[2]], ['Client', $said[3]]]);
+        $w = shortCall([['Me', $said[0]], ['Client', $said[1]], ['Me', $said[2]], ['Client', $said[3]]], isBegun: false);
         // Only of the line with the price the engine was not sure.
         $w['transcript']->update(['segments' => array_map(fn (array $line, int $n): array => $n === 0 ? $line : array_diff_key($line, ['words' => true]), $w['transcript']->segments, range(0, 3))]);
         shortFirst($w);
@@ -534,20 +617,36 @@ it('puts no price on the page of a short recording that nobody heard a second ti
 
 it('changes no line while Madad is shut', function (Closure $hears, array $said) {
     shortHears($hears);
-    $w = shortCall();
+    $w = shortCall(isBegun: false);
     config(['madad.open' => false]);
+    app(ShortNoteCheck::class)->begin($w['transcript']);
     $before = DB::table('transcripts')->where('id', $w['transcript']->id)->value('segments');
     shortFirst($w);
     shortRun();
 
     expect(DB::table('transcripts')->where('id', $w['transcript']->id)->value('segments'))->toBe($before)
-        ->and(array_keys($w['transcript']->refresh()->meta))->toBe(['short_check'])->and(shortSaid($w))->toMatchArray($said);
+        ->and(array_keys($w['transcript']->refresh()->meta))->toBe(['short_check'])->and(shortSaid($w))->toMatchArray($said)
+        ->and(shortWaiting())->toBe([])->and(shortBilled($w))->toBe(isset($said['skipped']) ? 0 : 60_000);
 })->with([
     'both heard the same' => [fn (int $side): string => $side === 1 ? SHORT_PRICE : 'So I must think about it.', ['provider' => 'groq', 'words' => 13, 'disputed' => 0]],
-    'no room' => [fn (): array => shortFull(7200), ['skipped' => 'no_room']],
+    'no room' => [fn (): array => shortFull(7200), ['skipped' => 'failed', 'provider' => 'groq']],
+    'no room for a moment' => [fn (): array => shortFull(40), ['skipped' => 'failed', 'provider' => 'groq']],
+    'another price on one side, no answer for the other' => [fn (int $side): string|array => $side === 1 ? 'So the website is nine thousand riyals.' : [['error' => 'down'], 503], ['skipped' => 'failed']],
+    'another price on one side, no room for the other' => [fn (int $side): string|array => $side === 1 ? 'So the website is nine thousand riyals.' : shortFull(40), ['skipped' => 'failed']],
+    'a number that only Madad compares' => [fn (int $side): string => $side === 1 ? 'So the website is five thousand riyals' : 'So I must think about it', ['disputed' => 0]],
     'no answer' => [fn (): array => [['error' => 'down'], 503], ['skipped' => 'failed']],
     'nothing heard' => [fn (): string => '', ['unreliable' => [1, 2]]],
 ]);
+
+it('marks another price as always while Madad is shut, and writes nothing for Madad', function () {
+    shortHears(fn (int $side): string => $side === 1 ? 'So the website is nine thousand riyals.' : '');
+    $w = shortCall(isBegun: false);
+    config(['madad.open' => false]);
+    shortFirst($w);
+    [$price, $other] = $w['transcript']->refresh()->segments;
+    expect($price['uncertain'])->toBeTrue()->and($price['words'][4]['alt'])->toBe('nine')->and($price)->not->toHaveKeys(['not_heard_again'])->not->toHaveKeys(['second_reading'])
+        ->and($other)->not->toHaveKeys(['not_heard_again'])->not->toHaveKeys(['uncertain']);
+});
 
 it('shows the mark and what waits to nobody', function () {
     shortHears(fn (): array => shortFull(90));

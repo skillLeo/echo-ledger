@@ -11,6 +11,8 @@ use App\Enums\TranscriptStatus;
 use App\Jobs\ShortNoteCheckJob;
 use App\Models\Recording;
 use App\Models\Transcript;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
@@ -39,10 +41,11 @@ use Throwable;
  *
  * Every engine run is billed as its own usage row, so Usage shows what the check costs per note and per language.
  *
- * What could not be checked is not sure: each line the first engine was not sure of is in doubt for Madad from the moment the
- * check begins (DoubleCheck::NOT_HEARD, which nobody else sees) until a second engine has heard its side. So it stays in doubt
- * whenever the check ends without an answer, also when its job dies. An engine without room (Groq's limits) is asked again for
- * the sides that are left, never later than DoubleCheck::WAIT_MINUTES after the first try; the job itself never waits for it.
+ * What could not be checked is not sure: each line the first engine was not sure of is in doubt for Madad from the moment its
+ * words are stored ([begin], DoubleCheck::NOT_HEARD, which nobody else sees) until a second engine has heard its side. So it stays
+ * in doubt whenever the check ends without an answer, also when its job dies or never begins. An engine without room (Groq's
+ * limits) is asked again for the sides that are left, never later than DoubleCheck::WAIT_MINUTES after the first try; the job
+ * itself never waits for it. While Madad is shut (`madad.open`) nothing of this happens.
  *
  * @phpstan-type Stats array{words: int, disputed: int, probably: int, kept: int, unreliable: list<int>}
  * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, sides: list<int>, spoke: list<int>, provider: string|null, reused: bool, tie_breaker: string|null, stats: Stats, cost: float}
@@ -68,6 +71,9 @@ final class ShortNoteCheck
      * (never its words). `token` names the job that goes on with it, and is null while one is at work.
      */
     public const LEFT = 'short_check_left';
+
+    /** The `token` of a check whose first job has not begun. */
+    private const FIRST = 'first';
 
     /** So often one check is queued again at most: a queue that knows no delay would go on without an end. */
     private const MAX_ROUNDS = 60;
@@ -157,6 +163,41 @@ final class ShortNoteCheck
     }
 
     /**
+     * The words were stored just now, and the job that checks them is queued next: from here on its unsure lines are in doubt,
+     * and a line that a person corrects before the job begins is theirs.
+     */
+    public function begin(Transcript $transcript): void
+    {
+        if (config('madad.open') !== true) {
+            return;
+        }
+        DB::transaction(function () use ($transcript): void {
+            $fresh = Transcript::query()->lockForUpdate()->find($transcript->id);
+            if ($fresh !== null && ($fresh->meta[self::LEFT]['run'] ?? null) !== self::runOf($fresh) && self::isToCheck($fresh)) {
+                [$segments, $left] = self::opened($fresh);
+                $fresh->forceFill(['segments' => $segments, 'meta' => [...($fresh->meta ?? []), self::LEFT => $left]])->save();
+            }
+        });
+        $transcript->refresh();
+    }
+
+    /** @return array{0: array<int, array<string, mixed>>, 1: Left} the lines with their marks, and a check in which nothing is done yet */
+    private static function opened(Transcript $transcript): array
+    {
+        $segments = $transcript->segments ?? [];
+        $left = ['run' => self::runOf($transcript), 'token' => self::FIRST, 'first_at' => now()->getTimestamp(), 'rounds' => 0, 'lines' => array_map(self::textOf(...), $segments),
+            'sides' => array_values(array_unique(array_map(self::sideOf(...), $segments))), 'spoke' => [], 'provider' => null, 'reused' => false, 'tie_breaker' => null,
+            'stats' => ['words' => 0, 'disputed' => 0, 'probably' => 0, 'kept' => 0, 'unreliable' => []], 'cost' => 0.0];
+        foreach (config('madad.open') === true ? $segments : [] as $i => $line) {
+            if (self::isUnsure($line)) {
+                $segments[$i][DoubleCheck::NOT_HEARD] = true;
+            }
+        }
+
+        return [$segments, $left];
+    }
+
+    /**
      * Hears the note again and marks the words the engines disagree on. Returns the summary (kept in `meta.short_check` when it is
      * over). [$token]: goes on with the sides that a check before it had to leave, and with nothing else.
      *
@@ -240,20 +281,14 @@ final class ShortNoteCheck
             $meta = $fresh->meta ?? [];
             /** @var Left|null $left */
             $left = $meta[self::LEFT] ?? null;
-            $isSame = $left !== null && $left['run'] === self::runOf($fresh) && $fresh->status === TranscriptStatus::Completed;
+            $isSame = $left !== null && $left['run'] === self::runOf($fresh) && $fresh->status === TranscriptStatus::Completed && $fresh->kind === TranscriptKind::Final;
             $segments = $fresh->segments ?? [];
             if ($token === null) {
-                if ($isSame || ! self::isToCheck($fresh)) {
+                if (($isSame && $left['token'] !== self::FIRST) || ! self::isToCheck($fresh)) {
                     return null;
                 }
-                $left = ['run' => self::runOf($fresh), 'token' => null, 'first_at' => now()->getTimestamp(), 'rounds' => 0, 'lines' => array_map(self::textOf(...), $segments),
-                    'sides' => array_values(array_unique(array_map(self::sideOf(...), $segments))), 'spoke' => [], 'provider' => null, 'reused' => false, 'tie_breaker' => null,
-                    'stats' => ['words' => 0, 'disputed' => 0, 'probably' => 0, 'kept' => 0, 'unreliable' => []], 'cost' => 0.0];
-                foreach (config('madad.open') === true ? $segments : [] as $i => $line) {
-                    if (self::isUnsure($line)) {
-                        $segments[$i][DoubleCheck::NOT_HEARD] = true;
-                    }
-                }
+                [$segments, $left] = $isSame ? [$segments, $left] : self::opened($fresh);
+                $left = [...$left, 'token' => null, 'first_at' => now()->getTimestamp()];
             } elseif ($left === null || $left['token'] !== $token) {
                 return null;
             } elseif (! $isSame) {
@@ -289,10 +324,13 @@ final class ShortNoteCheck
 
                 return [null, null];
             } catch (Throwable $e) {
-                $wait = self::noRoom($e);
+                $wait = config('madad.open') === true ? self::noRoom($e) : null;
                 if ($wait === null) {
                     // It may be billed, so it is not sent again.
                     Log::warning('Short-note check failed', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+                    if (config('madad.open') !== true) {
+                        [$heard, $billed] = [[], []]; // as it always was: one side that got no answer ends the whole check
+                    }
 
                     return [null, 'failed'];
                 }
@@ -336,7 +374,29 @@ final class ShortNoteCheck
             $left['spoke'][] = $channel;
         }
 
-        return $marked['segments'];
+        return self::withSecondReadings($marked['segments'], $marked['heard'], $engine);
+    }
+
+    /**
+     * Words that count as the same can still be another number or other money: "1.5" and "15", "$500" and "€500" are one word to
+     * WordAlign. Then what the second engine heard stays with the line for Madad (DoubleCheck::SECOND_READING), and its gates
+     * compare the two.
+     *
+     * @param  array<int, array<string, mixed>>  $segments
+     * @param  array<int, string>  $heard  what the second engine heard of each line
+     * @return array<int, array<string, mixed>>
+     */
+    private static function withSecondReadings(array $segments, array $heard, SttProviderKey $engine): array
+    {
+        foreach (config('madad.open') === true ? $heard : [] as $i => $text) {
+            $line = $segments[$i];
+            $first = new Line(ref: '', text: (string) ($line['text'] ?? ''), language: is_string($line['language'] ?? null) ? $line['language'] : null);
+            if (rescue(static fn (): bool => KeyFacts::notHeardTwice($first->text, RiyalWords::asMended($text, [$line]), $first->lang()) !== [], true)) {
+                $segments[$i][DoubleCheck::SECOND_READING] = ['provider' => $engine->value, 'text' => $text];
+            }
+        }
+
+        return $segments;
     }
 
     /**
@@ -374,23 +434,27 @@ final class ShortNoteCheck
         if ($wild) {
             $summary['unreliable'] = true;
         }
+        $isLate = $left['rounds'] > 0;
         if ($wait !== null) {
             $left = [...$left, 'token' => (string) Str::ulid(), 'rounds' => $left['rounds'] + 1];
         }
-        $isKept = DB::transaction(function () use ($transcript, $marked, $left, $heard, $summary, $wild, $wait): bool {
+        $isKept = DB::transaction(function () use ($transcript, $marked, $left, $heard, $summary, $wild, $wait, $isLate): bool {
             $fresh = Transcript::query()->lockForUpdate()->find($transcript->id);
             if ($fresh === null || self::runOf($fresh) !== $left['run']) {
                 return false; // deleted or transcribed anew meanwhile
             }
-            $segments = $fresh->segments ?? [];
-            foreach ($segments as $i => $line) {
+            $before = $segments = $fresh->segments ?? [];
+            $isAsHeard = config('madad.open') === true || TranscriptEditor::plainText($segments) === TranscriptEditor::plainText($transcript->segments ?? []);
+            foreach ($isAsHeard ? $segments : [] as $i => $line) {
                 // A line corrected meanwhile keeps the person's words, unmarked.
                 if (! isset($marked[$i], $left['lines'][$i]) || self::textOf($line) !== $left['lines'][$i]) {
                     continue;
                 }
                 $segments[$i] = self::withMarks($line, $marked[$i], $heard[self::sideOf($line)] ?? null, $left['stats']['unreliable'], $wild);
             }
-            $meta = array_diff_key($fresh->meta ?? [], [self::LEFT => true]);
+            // A late answer that marks a word: the views were made without the mark, so they are made again (ShortNoteCheckJob).
+            $isNew = $isLate && DoubleCheck::withoutSecondReading($segments) != DoubleCheck::withoutSecondReading($before);
+            $meta = array_diff_key($fresh->meta ?? [], [self::LEFT => true, ...($isNew ? ['views' => true] : [])]);
             $fresh->forceFill(['segments' => $segments, 'meta' => $wait === null ? [...$meta, 'short_check' => $summary] : [...$meta, self::LEFT => $left]])->save();
 
             return true;
@@ -428,7 +492,7 @@ final class ShortNoteCheck
     {
         $hasText = trim((string) ($line['text'] ?? '')) !== '';
         if ($answer !== null) {
-            $line = [...$line, ...array_intersect_key($marked, ['words' => true, 'uncertain' => true, 'check' => true])];
+            $line = [...$line, ...array_intersect_key($marked, ['words' => true, 'uncertain' => true, 'check' => true, DoubleCheck::SECOND_READING => true])];
         }
         if ($wild && $hasText) {
             $line['uncertain'] = true;
@@ -456,6 +520,29 @@ final class ShortNoteCheck
     {
         return trim((string) ($line['text'] ?? '')) !== '' && (($line['uncertain'] ?? false) === true
             || array_any((array) ($line['words'] ?? []), static fn (mixed $w): bool => is_array($w) && Word::isUncertain($w['confidence'] ?? null)));
+    }
+
+    /**
+     * The words of a text as WordAlign::tokens counts them, each with the signs that stand alone behind it: "50 %", "costs $ 500".
+     *
+     * @return list<string>
+     */
+    private static function withSigns(string $text): array
+    {
+        $words = [];
+        $before = '';
+        foreach (preg_split('/\s+/u', trim($text)) ?: [] as $word) {
+            if (WordAlign::key($word) !== '') {
+                $words[] = $before.$word;
+                $before = '';
+            } elseif ($words === []) {
+                $before .= $word.' ';
+            } else {
+                $words[array_key_last($words)] .= ' '.$word;
+            }
+        }
+
+        return $words;
     }
 
     /** @param  array<string, mixed>  $line */
@@ -514,11 +601,12 @@ final class ShortNoteCheck
      * @param  array<int, array<string, mixed>>  $segments
      * @param  array<int, string>  $heard
      * @param  array<int, string>  $tieHeard
-     * @return array{segments: array<int, array<string, mixed>>, stats: array{words: int, disputed: int, probably: int, kept: int, unreliable: list<int>, disputed_channels: list<int>}}
+     * @return array{segments: array<int, array<string, mixed>>, heard: array<int, string>, stats: array{words: int, disputed: int, probably: int, kept: int, unreliable: list<int>, disputed_channels: list<int>}}
      */
     public static function mark(array $segments, array $heard, SttProviderKey $checker, array $tieHeard = [], ?SttProviderKey $tie = null): array
     {
         $stats = ['words' => 0, 'disputed' => 0, 'probably' => 0, 'kept' => 0, 'unreliable' => [], 'disputed_channels' => []];
+        $heardOf = [];
         foreach ($heard as $channel => $text) {
             // The first engine's words on this side, each with where it lives (line, word or null for a line without words).
             $refs = [];
@@ -548,6 +636,7 @@ final class ShortNoteCheck
             $stats['words'] += count($mine);
             $disputedBefore = $stats['disputed'];
             $other = WordAlign::tokens($text);
+            $whole = self::withSigns($text);
             // Compared with its prices written like the mended ones of the first engine (RiyalWords); shown as it wrote them.
             $ops = WordAlign::align($mine, WordAlign::tokens(RiyalWords::asMended($text, $segments)));
             if ($other === [] || WordAlign::agreement($ops) < self::MIN_AGREEMENT) {
@@ -567,6 +656,7 @@ final class ShortNoteCheck
             }
             // The second engine's words per line (for `check`), and the words it disputes.
             $lineHeard = [];
+            $wholeHeard = [];
             $lastLine = $refs[0][0];
             $disputedLines = [];
             foreach ($ops as $o) {
@@ -574,6 +664,7 @@ final class ShortNoteCheck
                 $lastLine = $line;
                 if ($o['b'] !== null) {
                     $lineHeard[$line][] = $other[$o['b']];
+                    $wholeHeard[$line][] = $whole[$o['b']];
                 }
                 if ($o['op'] === 'same' || $o['op'] === 'ins') {
                     if ($o['op'] === 'ins') {
@@ -628,8 +719,9 @@ final class ShortNoteCheck
             if ($stats['disputed'] > $disputedBefore) {
                 $stats['disputed_channels'][] = $channel;
             }
+            $heardOf += array_map(static fn (array $words): string => implode(' ', $words), $wholeHeard);
         }
 
-        return ['segments' => $segments, 'stats' => $stats];
+        return ['segments' => $segments, 'heard' => $heardOf, 'stats' => $stats];
     }
 }

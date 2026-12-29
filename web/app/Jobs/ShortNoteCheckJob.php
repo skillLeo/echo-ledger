@@ -13,7 +13,8 @@ use Illuminate\Foundation\Queue\Queueable;
 /**
  * Double-check short notes (since v1.5, Phase 1C), then the views: they are made after the check, so a word the
  * engines disagree on reaches them marked unsure (they never translate a guess). Runs once: what was sent is billed. Sides for
- * which the engine had no room were not sent: another job, with a [$token], goes on with only them, and the views do not wait for it.
+ * which the engine had no room were not sent: another job, with a [$token], goes on with only them. The views do not wait for it, and
+ * are made again when it marks a word.
  */
 final class ShortNoteCheckJob implements ShouldQueue
 {
@@ -38,8 +39,9 @@ final class ShortNoteCheckJob implements ShouldQueue
             return;
         }
         $check->run($transcript, $this->token);
-        if ($this->token === null) {
-            $views->autoMake($transcript->refresh());
+        $transcript->refresh();
+        if ($this->token === null || TranscriptViews::storedStatus($transcript) === 'none') {
+            $views->autoMake($transcript);
         }
     }
 }
