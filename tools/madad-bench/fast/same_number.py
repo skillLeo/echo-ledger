@@ -57,6 +57,11 @@ def numbers_in(text: str, lang: str, ordinals: bool = False) -> tuple[list[float
             if have and not (cur == 0 and v < scale):
                 flush()
             cur, have = cur + v, True
+        elif bare in POINT and have and (digits := "".join(takewhile(bool, (x if x.isdigit() and len(x) == 1 else DIGITS.get(letters(x), "") for x in tokens[k: k + 6])))) and (lang != "ar" or digits[0] == "0" or len(digits) > 1):
+            cur += float(f"0.{digits}")                            # one point zero five
+            k += len(digits)
+            if k < len(tokens) and letters(tokens[k]) not in SCALES:
+                flush()
         elif bare in POINT and have and (tail := list(takewhile(lambda x: letters(x) not in SCALES, tokens[k: k + 3]))) and (part := numbers_in(" ".join(tail), lang)[0]):
             n = next(n for n in range(1, len(tail) + 1) if numbers_in(" ".join(tail[:n]), lang)[0] == part[:1])          # the words of the first number behind the point
             cur += float(f"0.{int(part[0])}")
@@ -67,6 +72,8 @@ def numbers_in(text: str, lang: str, ordinals: bool = False) -> tuple[list[float
             flush()
             plus = PART[bare]
         elif bare in SCALES or bare in TWO and TWO[bare] >= 1000 or number_of(bare, lang) in SCALES.values():
+            if plus and not have:
+                cur, plus = 1 + plus, 0.0
             v, two = (TWO[bare], True) if bare in TWO else (SCALES.get(bare) or number_of(bare, lang), False)
             if two:
                 if have and scale <= v:
@@ -78,6 +85,8 @@ def numbers_in(text: str, lang: str, ordinals: bool = False) -> tuple[list[float
                 total = total * v if total else v
             cur, have, scale = 0, True, v
         elif bare in HUNDRED or bare in TWO:
+            if plus and not have:                                  # سوا سو is 125, پونے سو 75
+                cur, plus = 1 + plus, 0.0
             if bare in TWO:
                 if cur:
                     flush()
@@ -136,11 +145,16 @@ def same_numbers(said: str, shown: str, lang: str) -> bool:
     """The same values in the same order, and every other word the same."""
     if (one := digit_by_digit(said)) and re.fullmatch(r"[\d,٬ .-]+", shown.strip()):
         return one == re.sub(r"\D", "", shown)
+    if " to " not in said:
+        shown = re.sub(r"(\d) to (?=\d)", r"\1 ", shown)          # 2-4 people, two four people
     if said.strip() and shown.strip() and re.search(r"\d", said + shown):
         a, b = (numbers_in(t, lang, ordinals=True) for t in (said, shown))
     else:
         a, b = (numbers_in(t, lang) for t in (said, shown))
     if not a[0] or a[1] != b[1]:
         return False
-    whole = lambda x: "".join(str(int(v)) for v in x) if len(x) > 1 and all(v < 100 and v == int(v) for v in x) else None          # noqa: E731
-    return a[0] == b[0] or len(b[0]) == 1 and b[0][0] == int(b[0][0]) and whole(a[0]) == str(int(b[0][0]))          # nineteen ninety, 1990
+    if a[0] == b[0]:
+        return True
+    x, year = a[0], b[0][0] if len(b[0]) == 1 else 0               # nineteen ninety is 1990, three fifty is 350; but two three is not 23, and fifteen twenty (people) not 1520
+    pair = lang == "en" and not set(map(letters, WORD.findall(said))) & AND and len(x) == 2 and all(v == int(v) and v < 100 for v in x) and x[1] >= 10
+    return pair and (x[0] < 10 or 1100 <= year < 2100 and x[0] >= 17) and year == 100 * x[0] + x[1]

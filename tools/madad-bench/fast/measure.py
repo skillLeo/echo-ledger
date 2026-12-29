@@ -56,11 +56,15 @@ FACTS_ONLY = "fast-facts"                           # chosen because a number or
 
 def rows_of(files: list[str]) -> list[dict]:
     """The pieces of a set. A piece without words cannot be counted."""
+    from judge import letters
     rows = [json.loads(line) for f in files for line in Path(f).read_text(encoding="utf-8").splitlines() if line.strip()]
     out = {i: x["out"] for f in {Path(f).with_name("eye-v2.json") for f in files} if f.exists() for i, x in json.loads(f.read_text(encoding="utf-8")).items()}
+    list_of = {letters(w) for f in {Path(f).with_name("english-ur.txt") for f in files} if f.exists() for line in f.read_text(encoding="utf-8").splitlines() if not line.startswith("#") for w in line.split()}
     if twice := [i for i, n in Counter(r["id"] for r in rows).items() if n > 1]:
         raise SystemExit(f"{len(twice)} pieces stand in the set two times")
     for r in rows:
+        if r["lang"] == "ur" and (more := {w for w in re.findall(r"[^\W\d_]+", r["transcript"]) if letters(w) in list_of} - set(r.get("english") or ())):
+            r["english"] = [*(r.get("english") or ()), *sorted(more)]          # the field stands only where two or more English words are
         r["said"] = r["transcript"]                        # all places of a piece are in this text
         if places := [place for i in {r["id"], r.get("of")} for place in (*out.get(i, ()), *NOBODY_KNOWS.get(i, ()))]:
             r["facts_out"] = places                                # places where the app's reader reads the true text wrong: no fact there for anybody
@@ -540,7 +544,7 @@ def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]], bare: dic
                 + ", ".join(f"{who} {in_100(n['word mistakes'], n['words'])} · {in_100(n['goal without'], n['goal said'])}" for who, n in with_all.items()) + "."]
     shared = [k for k in range(len(rows)) if all(js[k]["answered"] for js in ears.values())]
     if 0 < len(shared) < len(rows):
-        some = {who: add_up([js[k] for k in shared]) for who, js in ears.items()}
+        some = {who: add_up([js[k] for k in shared], unchecked_too=True) for who, js in ears.items()}
         out += ["", f"On the {len(shared)} pieces where every ear has an answer (wrong words in 100 · facts without a mark in 100): " + ", ".join(f"{who} {in_100(n['word mistakes'], n['words'])} · {in_100(n['goal without'], n['goal said'])}" for who, n in some.items()) + "."]
     if MADAD in ears and (n := sums[MADAD]["not checked"]):
         whole, checked = add_up(ears[MADAD], unchecked_too=True), [k for k, j in enumerate(ears[MADAD]) if j["checked"] and j["answered"]]
@@ -624,7 +628,8 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str
     to.mkdir(parents=True, exist_ok=True)
     (to / "table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (to / "table.json").write_text(json.dumps(numbers, ensure_ascii=False, indent=1), encoding="utf-8")
-    counts = {"pieces": {r["id"]: [r["lang"], r["kind"], r["who_speaks"], r["half"]] for r in both}, "places": {r["id"]: sorted(wrong.get(r["id"], [])) for r in both}, "ears": {who: {r["id"]: dict(add_up([J[r["id"], who]])) for r in both} for who in heard}}
+    true = {r["id"]: hashlib.sha256(json.dumps([r["said"], r["words_count"], *(r.get(k) for k in ("facts", "names", "meaning", "who", "pairs", "facts_out"))], ensure_ascii=False).encode()).hexdigest()[:12] for r in both}
+    counts = {"counter": code_version(), "true": true, "pieces": {r["id"]: [r["lang"], r["kind"], r["who_speaks"], r["half"]] for r in both}, "places": {r["id"]: sorted(wrong.get(r["id"], [])) for r in both}, "ears": {who: {r["id"]: dict(add_up([J[r["id"], who]])) for r in both} for who in heard}}
     (to / "counts.json").write_text(json.dumps(counts, ensure_ascii=False), encoding="utf-8")          # numbers of each piece and no words: for compare
     learn = {r["id"]: r for r in rows if r["half"] == "learn"}
     with open(to / "places-learn.jsonl", "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
@@ -643,10 +648,15 @@ def compare(before: Path, after: Path, who: str, draws: int = 10_000) -> list[st
     ids = [i for i in a["pieces"] if i in b["pieces"] and i in a["ears"].get(who, {}) and i in b["ears"].get(who, {})]
     if other := sum(a["places"][i] != b["places"][i] for i in ids):
         raise SystemExit(f"{other} pieces are counted against another true text. Make the later table with --places {before}")
+    if other := sum(a["true"][i] != b["true"][i] for i in ids):
+        raise SystemExit(f"{other} pieces have other true facts in the two tables: make both from the same lists")
+    if a["counter"] != b["counter"]:
+        raise SystemExit("the two tables were made by two versions of the counter: make both again")
     out = [f"{who}: {len(ids)} pieces that both tables have.", "", "| talk | what | before | after | difference (range) | |", "|---|---|---|---|---|---|"]
     groups = defaultdict(list)
     for i in ids:
         lang, kind, _, half = a["pieces"][i]
+        half = "whole" if kind == "gulf" else half                 # Gulf is judged as a whole, never by its halves (ADDED.md)
         groups[lang, kind, half].append(i)
         if kind in ("fast", FACTS_ONLY):
             groups[lang, "fast and fast-facts", half].append(i)
@@ -664,8 +674,8 @@ def compare(before: Path, after: Path, who: str, draws: int = 10_000) -> list[st
                 out.append(f"| {lang}, {kind}, {half} | {what} | – | – | no line is checked in both | cannot be said |")
             if not t[1] or not t[3] or what[0] == "w" and "facts" in kind:
                 continue
-            if len(n) < 2:
-                out.append(f"| {lang}, {kind}, {half} | {what} | {in_100(t[0], t[1])} | {in_100(t[2], t[3])} | only one speaker | cannot be said |")
+            if len(n) < 5:                                         # drawing two or three speakers again and again says nothing about others
+                out.append(f"| {lang}, {kind}, {half} | {what} | {in_100(t[0], t[1])} | {in_100(t[2], t[3])} | only {len(n)} speaker{'s' * (len(n) > 1)} | cannot be said |")
                 continue
             d = np.random.default_rng(99).multinomial(len(n), [1 / len(n)] * len(n), size=draws) @ n
             x = 100 * (d[:, 2] / np.maximum(d[:, 3], 1) - d[:, 0] / np.maximum(d[:, 1], 1))

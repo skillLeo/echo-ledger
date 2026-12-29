@@ -119,6 +119,51 @@ class APerfectEar(unittest.TestCase):
         self.assertEqual(wrong(r, "Nobody's done much work."), [])
         self.assertIn("not", {g for g, _, _ in wrong(r, "Somebody's done much work.")})
 
+    def test_a_number_put_before_a_unit_that_was_said(self):
+        for lang, said, heard, group in (("en", "we have minutes left", "We have 5 minutes left.", "number"), ("en", "it costs dollars", "It costs 90 dollars.", "number"), ("ar", "بعد دقائق نبدأ", "بعد 10 دقائق نبدأ", "number"),
+                                         ("ur", "منٹ لگیں گے", "15 منٹ لگیں گے", "number"), ("en", "we do it this week", "We do it next week.", "date")):
+            self.assertIn(group, {g for g, _, _ in wrong(row(lang, said), heard)}, heard)
+
+    def test_another_sign_beside_the_same_number(self):
+        for said, heard in (("we need five of them", "We need $5 of them."), ("we need five of them", "We need 5% of them."), ("it is fifty million", "It is $50 million."), ("it is five euros", "It is $5.")):
+            self.assertIn("number", {g for g, _, _ in wrong(row("en", said), heard)}, heard)
+        self.assertIn("number", {g for g, _, _ in wrong(row("ur", "مجھے پانچ چاہیے"), "مجھے 5% چاہیے")})
+        for said, heard in (("it is five dollars", "It is $5."), ("it is five percent", "It is 5%."), ("it is fifty million dollars", "It is $50 million."), ("it is five euros", "It is €5.")):
+            self.assertEqual(wrong(row("en", said), heard), [], heard)
+
+    def test_small_numbers_side_by_side_are_not_one_number(self):
+        for lang, said, heard in (("ur", "دو تین دن لگیں گے", "23 دن لگیں گے"), ("en", "two three people came", "23 people came."), ("ar", "ثلاثة اربعة ايام", "34 ايام"), ("en", "two and five of them", "25 of them"),
+                                  ("ur", "سوا سو روپے دیے", "100 روپے دیے"), ("ur", "پونے سو روپے دیے", "100 روپے دیے"), ("en", "it is one point zero five", "It is 1.5."), ("en", "it is one point five", "It is 1.05.")):
+            self.assertIn("number", {g for g, _, _ in wrong(row(lang, said), heard)}, heard)
+        for lang, said, heard in (("en", "in nineteen ninety", "In 1990."), ("en", "it is one point zero five", "It is 1.05."), ("en", "it is one point five", "It is 1.5."), ("en", "two four people came", "2-4 people came."), ("en", "in twenty twenty four", "In 2024."), ("ur", "سوا سو روپے دیے", "125 روپے دیے"), ("ur", "سوا لاکھ روپے دیے", "125,000 روپے دیے"), ("ur", "پونے دو سو روپے دیے", "175 روپے دیے"), ("en", "it was three fifty", "It was 350."), ("en", "at three fifteen", "At 3:15.")):
+            self.assertEqual(wrong(row(lang, said), heard), [], heard)
+
+    def test_a_not_is_no_part_of_another_word(self):
+        for said, heard in (("ما عاش هنا", "معاش هنا"), ("معاش هنا", "ما عاش هنا"), ("ما فتش البيت", "مفتش البيت")):
+            self.assertIn("not", {g for g, _, _ in wrong(row("ar", said), heard)}, heard)
+        self.assertEqual(wrong(row("ar", "هي ملهاش حل"), "هي ما لهاش حل"), [])
+
+    def test_a_day_is_no_english_word(self):
+        for said, heard in (("آج", "age"), ("جمعہ", "gym"), ("کل", "call"), ("پیر", "per"), ("بدھ", "bad"), ("پرسوں", "person")):
+            self.assertIn("date", {g for g, _, _ in wrong(row("ur", f"وہ {said} آئے گا"), f"وہ {heard} آئے گا")}, heard)
+        for said, heard in (("پچاس ڈالر دیے", "50 dollars دیے"), ("تیس جنوری کو", "30 January کو"), ("منگل کو آئے گا", "Tuesday کو آئے گا"), ("دس کلو دیں", "10 kilo دیں")):
+            j = judge(row("ur", said), heard)
+            self.assertEqual(([(m.group, m.what) for m in j.mistakes], j.all_right), ([], True), heard)
+
+    def test_a_place_that_does_not_count_does_not_make_a_line_wrong(self):
+        r = row("en", "we ship nine boxes on Monday")
+        self.assertFalse(judge(r, "we ship nine foxes on Monday").all_right)
+        self.assertTrue(judge(r, "we ship nine foxes on Monday", wrong_truth=[(13, 18)]).all_right)
+        self.assertFalse(judge(r, "we skip nine foxes on Monday", wrong_truth=[(13, 18)]).all_right)
+
+    def test_more_spellings_of_the_same_word(self):
+        for lang, said, heard in (("ar", "سافر الى سوريا وتركيا", "سافر إلى سورية وتركيه"), ("ur", "وہ موٹرس ہے", "وہ موٹرز ہے"), ("ur", "یہ ویرائٹی ہے", "یہ ورائٹی ہے"), ("ur", "یہ والیٹ ہے", "یہ والٹ ہے"), ("ur", "وہ وزٹ ہے", "وہ ویزٹ ہے"), ("ur", "یہ ویڈیو ہے", "یہ video ہے"),
+                                  ("ur", "یہ ویزا ہے", "یہ visa ہے"), ("ur", "یہ ووٹ ہے", "یہ vote ہے"), ("ur", "یہ پروجیکٹ ہے", "یہ پراجیکٹ ہے"), ("ur", "پندرہ اگست کو", "15 August کو"), ("ur", "یہ پچیس فیصد ہے", "یہ 25 percent ہے")):
+            english = [w for w in ("موٹرس", "ویرائٹی", "والیٹ", "وزٹ", "ویڈیو", "ویزا", "ووٹ", "پروجیکٹ") if w in said]
+            self.assertEqual(wrong(row(lang, said, english=english), heard), [], heard)
+        for said, heard in (("بل", "ball"), ("لائن", "Lana")):
+            self.assertTrue(wrong(row("ur", f"یہ {said} ہے", english=[said]), f"یہ {heard} ہے"), heard)
+
     def test_a_number_said_digit_by_digit_is_the_same_in_digits(self):
         ur, en = "ریسیپٹ کا نمبر ہوگا ٹو سکس ٹو ون ریسیپٹ ہوگی", "the number is two six two one okay"
         for lang, said, heard in (("ur", ur, "ریسیپٹ کا نمبر ہوگا 2621 ریسیپٹ ہوگی"), ("ur", ur, "ریسیپٹ کا نمبر ہوگا 2,621، ریسیپٹ ہوگی"), ("ur", "نمبر ہے زیرو تھری ڈبل فائیو سیون", "نمبر ہے 03557"), ("en", en, "The number is 2,621, okay."),

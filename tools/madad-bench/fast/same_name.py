@@ -28,7 +28,7 @@ WRITTEN = [("تش", "C"), ("چ", "C"), ("ش", "X"), ("خ", "K"), ("غ", "G"), ("
 
 def parts(name: str, v: str = "f") -> tuple[list[str], list[str]]:
     """Consonants, and the vowels before, between and behind them. v: what a v in the middle is (Stephen has an f, Volvo a و)."""
-    w = re.sub("[^a-z]", "", name)
+    w = re.sub("[^a-zH]", "", name)                                # H: an h that is heard between two vowels (across)
     for a, b in (("chae", "ke"), ("sch", "sh"), ("mps", "ms"), ("(?<=[^aeiouy])y(?=[aeiou])", "i"), (r"^wr", "r"), (r"^kn", "n"), ("^wh", "w"), ("igh", "i"), ("tch", "C"), ("ch", "C"), ("sh", "X"), ("kh", "K"), ("ph", "f"), ("th", "t"), ("ck", "k"), ("dg", "j"), ("qu", "k"), ("q", "k"), ("x", "ks"),
                  ("c(?=[eiy])", "s"), ("c", "k"), (r"(?<=[aeiouy])h(?![aeiouy])", ""), (r"(?<=.)gh", "g"), (r"(?<=[^aeiouy])h", ""), (r"^v", "w"), ("v", v), (r"([^aeiouy])\1+", r"\1")):
         w = re.sub(a, b, w)
@@ -69,6 +69,7 @@ def across(latin: str, other: str) -> bool:
     """Once in Latin and once in Arabic or Urdu letters."""
     consonants, vowels = parts(re.sub("(?<=[aeiouy])h(?=[aeiouy])", "", latin) if len(latin) > 3 else latin, "w")
     signs = sounds(other)
+    consonants = ["h" if c == "H" else c for c in consonants]
     if "h" not in consonants:                                      # دہلی and Delhi: an h in the middle is seldom heard
         signs = signs[:1] + signs[1:].replace("h", "")
     if signs[:1] == "a":
@@ -110,7 +111,7 @@ def vowels_fit(latin: str, other: str, short: bool = False) -> bool:
     a = plainest(other)
     if len(a) > 2 and a[0] == "ا" and b[:1] == "s":
         a = a[1:]                                                  # اسٹیشن
-    if a[:1] == {"w": "و", "y": "ي"}.get(b[:1]):
+    if a[:1] == {"w": "و", "v": "و", "y": "ي"}.get(b[:1]):
         a, b = a[1:], b[1:]                                        # ویب: the و is no vowel
     first = re.match("[aeiouy]*", b)[0], re.match("[اوعي]*", a)[0]
     if bool(first[0]) != bool(first[1]) and latin[:1] not in "wy":
@@ -121,8 +122,10 @@ def vowels_fit(latin: str, other: str, short: bool = False) -> bool:
     if not head_b or not head_a:
         return True
     heard, written = head_b[2], head_a[2]
+    if re.search("[aiou]$", latin) and a[-1:] not in tuple("اويهع"):
+        return False                                               # Lana is not لائن
     if not written:
-        return not (re.match("o", heard) and not re.match("[^aeiou]*o[mn]|book|good|look|foot|cook|took|double|month", latin)) and not (short and re.match("ee|ea|ai|oa", heard))
+        return not re.match("[^aeiou]*a(ll|lk)$", latin) and not (re.match("o", heard) and not re.match("[^aeiou]*o[mn]|book|good|look|foot|cook|took|double|month", latin)) and not (short and re.match("ee|ea|ai|oa", heard))
     kind = written[0]
     fits = {"ي": "ieay", "و": "ou", "ا": "aoiuy"}[kind if kind != "ع" else "ا"]
     return bool(heard) and heard[0] in fits and not (short and kind == "و" and heard == "u" and not latin.endswith("e"))
@@ -133,9 +136,12 @@ def one_spelling(a: str, b: str) -> bool:
     a, b = plainest(a), plainest(b)
     if a == b:
         return True
+    if a[:1] == b[:1] == "و":
+        a, b = "ف" + a[1:], "ف" + b[1:]                            # والیٹ, والٹ: at the start it is a v or a w
     bones = lambda w: re.sub(r"(.)\1+", r"\1", re.sub("[زس]$", "س", re.sub("[اويعه]", "", w)))          # noqa: E731
     slots = lambda w: re.split("[^اويع]+", w)                       # noqa: E731
-    return len(bones(a)) > 2 and bones(a) == bones(b) and (len(slots(a)) != len(slots(b)) or all(not x or not y or set(x) & set(y) for x, y in zip(slots(a), slots(b))) and bool(slots(a)[-1]) == bool(slots(b)[-1]))
+    o = lambda x, y: len(bones(a)) > 3 and {x, y} == {"ا", "و"}      # noqa: E731  (پروجیکٹ, پراجیکٹ)
+    return len(bones(a)) > 2 and bones(a) == bones(b) and (len(slots(a)) != len(slots(b)) or all(not x or not y or set(x) & set(y) or o(x, y) for x, y in zip(slots(a), slots(b))) and bool(slots(a)[-1]) == bool(slots(b)[-1]))
 
 
 def plainest(word: str) -> str:
@@ -171,7 +177,8 @@ def english_word(latin: str, other: str) -> bool:
 KNOWN = {letters(a): set(b.split()) for a, b in {"عمر": "omar umar omer umer amr", "عامر": "amir aamir amer aamer", "امیر": "amir ameer emir", "احمد": "ahmad ahmed", "حامد": "hamid hamed haamid", "حمید": "hameed hamid", "محمد": "mohammed muhammad mohamed mohammad muhammed",
          "محمود": "mahmoud mahmood mehmood", "اکرم": "akram", "کریم": "karim kareem", "کرم": "karam", "سعد": "saad sad", "سعید": "saeed said saied sayeed", "سید": "syed sayed sayyid sayyed", "حسن": "hassan hasan", "حسین": "hussain hussein husain hossein",
          "سلمان": "salman", "سلیمان": "suleiman sulaiman soliman", "جمال": "jamal gamal", "جمیل": "jamil jameel", "راشد": "rashid rashed raashid", "رشید": "rashid rasheed", "مصطفى": "mustafa mostafa mustapha", "موسى": "musa mousa moosa", "عيسى": "isa issa eisa",
-         "ليلى": "layla leila laila", "منى": "mona muna", "هدى": "huda hoda", "سلمى": "salma", "يحيى": "yahya yahia", "باريس": "paris", "بوريس": "boris"}.items()}          # one letter apart, and another person
+         "ليلى": "layla leila laila", "منى": "mona muna", "هدى": "huda hoda", "سلمى": "salma", "يحيى": "yahya yahia", "باريس": "paris", "بوريس": "boris", "colin": "colin collin", "colleen": "colleen coleen", "brighton": "brighton", "breton": "breton",
+         "عبداللہ": "abdullah abdallah abdulla abdalla", "القاهره": "cairo", "قاهره": "cairo"}.items()}          # one letter apart, and another person
 
 
 def parts_latin(w: str) -> tuple[list[str], list[str]]:
@@ -223,11 +230,12 @@ def same_name(said: str, shown: str, lang: str = "") -> bool:
     if known[0] and known[1]:
         return bool(known[0] & known[1])
     if ARABIC.search(a) and ARABIC.search(b):
-        if lang == "ar" and len(re.sub("[*aiu]", "", sounds(a))) < 4:          # ثامر, سامر and تامر are three people: in Arabic each letter has its own sound
+        if lang == "ar" and len(re.sub("[*aiu]", "", sounds(re.sub("^[وبفك]?ال(?=...)|^لل(?=...)", "", a)))) < 4:          # ثامر, سامر and تامر are three people: in Arabic each letter has its own sound
             return a == b or a.replace("غ", "ج") == b.replace("غ", "ج") and len(re.sub("[*aiu]", "", sounds(a))) == 3
         return sounds(a) == sounds(b) or free(a, lang) == free(b, lang)
     if ARABIC.search(a) or ARABIC.search(b):
-        return across(b, a) if ARABIC.search(a) else across(a, b)
+        latin, other = (b, a) if ARABIC.search(a) else (a, b)
+        return across(latin, other) or across(re.sub("(?<=[aeiouy])h(?=[aeiouy])", "H", latin), other)          # Shahid
     (c1, v1), (c2, v2) = (parts_latin(silent(x)) for x in (said, shown))
     first_letter = {silent(x)[:1] for x in (said, shown)}
     if first_letter == {"s", "z"} or silent_e(said) != silent_e(shown):

@@ -34,6 +34,9 @@ SMALL = {w: n for line in ("one two three four five six seven eight nine", "ای
 SPELLED = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "اے بی سی ڈی ای ایف جی ایچ آئی جے کے ایل ایم این او پی کیو آر ایس ٹی یو وی ڈبلیو ایکس وائی زیڈ".split(), strict=True))
 
 
+DAYS = {letters(w) for w in "آج کل پرسوں پیر سوموار منگل بدھ جمعرات جمعہ ہفتہ اتوار امس غدا بكرة بكره اليوم الاحد الاثنين الثلاثاء الاربعاء الخميس الجمعة السبت".split()}
+KILO = {letters(w) for w in "کلو کیلو كيلو کلوگرام کیلوگرام كيلوغرام كيلوجرام kilo kilos kilogram kilograms kg".split()}
+SIGN_WORDS = {"$": r"\$|dollar|buck|grand|ڈالر|دولار|cent", "€": "€|euro|یورو|يورو", "£": "£|pound|quid|پاؤنڈ|پونڈ|جنيه|باوند", "₹": "₹|rupee|روپ|روبي", **dict.fromkeys("%٪", "[%٪]|per ?cent|فیصد|فی صد|پرسینٹ|پرسنٹ|بالمئ|بالمائ|بالمي|في المئ|في المي|في المائ|نسبه")}
 TOMORROW = {"باشر", "باچر", "باكر"}            # one Gulf word in three writings; the reader of facts knows one of them
 
 
@@ -180,6 +183,10 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         """The same word, once in Latin and once in Arabic or Urdu letters; for a name also another spelling."""
         if name:
             return same_name(a, b, lang) or len(b) == 1 and b.upper() in SPELLED and letters(a) == letters(SPELLED[b.upper()])          # ایکس: X
+        if letters(a) in KILO and letters(b) in KILO:
+            return True
+        if letters(a) in DAYS:                                     # only a day is a day: کل is not "call" (the reader knows Monday for پیر)
+            return False
         if not foreign(a, b):                                      # an English word has no fixed spelling in Urdu letters
             return letters(a) in english and not re.search("[a-zA-Z]", b) and value_of(a, lang) == value_of(b, lang) and one_spelling(a, b)
         if value_of(a, lang) != value_of(b, "en"):                 # ایٹ is eight and not two
@@ -187,9 +194,10 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         bare = re.sub("^ال", "", letters(a).replace(" ", "")) if lang == "ar" else letters(a).replace(" ", "")
         latin = letters(b).replace(" ", "")                        # the ear itself says by its letters that the word is English
         return english_word(latin, bare) or len(bare_word(a)) > 2 and other_letters(letters(b), letters(a)) and vowels_fit(latin, bare)
+    as_said = {k for v in c.facts if v.verdict == "right" and v.said and v.said.kind != "not" for k, s in enumerate(steps) if s.said and s.said[0] < v.said.end and v.said.start < s.said[1]}          # فیصد, percent
     for k, s in enumerate(steps):
         a, b = said_at(s), shown_at(s)
-        if s.what == "right" and foreign(a, b) and not alike(a, b, in_name(s)):
+        if s.what == "right" and foreign(a, b) and k not in as_said and not alike(a, b, in_name(s)):
             right.discard(k)                                       # the counter takes any two words with the same consonants in two alphabets for one
         elif s.what == "more":
             w = "".join(x.word for x in words(b, lang))
@@ -225,7 +233,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         a, b = joined(steps[k: k + 2], said_at), joined(steps[k: k + 2], shown_at)
         if a == b and a and not {k, k + 1} <= right:
             right |= {k, k + 1}
-        if lang == "ar" and not {k, k + 1} <= right and a and b and a[0] == b[0] == "م" and a != b and {a, b} == {min(a, b, key=len), "ما" + min(a, b, key=len)[1:]} and min(a, b, key=len).endswith("ش"):
+        if lang == "ar" and not {k, k + 1} <= right and a and b and a[0] == b[0] == "م" and a != b and {a, b} == {min(a, b, key=len), "ما" + min(a, b, key=len)[1:]} and re.search("(ها|هو|هم|لو|ني|نا|كم|وا|لي|له)ش$", min(a, b, key=len)):          # not معاش (salary), مفتش (inspector)
             right |= {k, k + 1}
     for a, b in name_places:                                       # a name that was written as two words, or with another word before it
         here = [k for k, s in enumerate(steps) if s.said and inside(k, a, b)]
@@ -259,7 +267,6 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             out.under_red += 1
             out.right_under_red += k in right
     forgiven = right - by_rule
-    out.all_right = out.answered and len(right) == len(steps)
 
     # where three engines wrote the same other thing the truth is probably wrong
     heard_facts = read(screen.text, lang)
@@ -269,13 +276,26 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             out.votes.append((at[k], str(sorted(numbers, key=str)) if numbers else letters(shown_at(s))))          # 15% is not 15 euros
     out_of_count = {k for k in range(len(steps)) if skip(*at[k])}
     fine = right | out_of_count
+    out.all_right = out.answered and len(fine) == len(steps)       # a place that is taken out for all makes no line wrong
 
     counted = row.get("words_count", True)
     out.words = c.words if counted else 0
     if counted:
         for k, s in enumerate(steps):
             if k not in fine:
-                out.mistakes.append(Mistake(s.what, s.what, said_at(s), shown_at(s), s.shown and screen.back(*s.shown), at[k], mark(holes[k]), s.wrong or 1))
+                what = "other" if s.what == "right" else s.what
+                out.mistakes.append(Mistake(what, what, said_at(s), shown_at(s), s.shown and screen.back(*s.shown), at[k], mark(holes[k]), s.wrong or 1))
+
+    def new_sign(k: int) -> bool:
+        """Does a $ or % stand at this number on the screen, and nobody said it? "Fifty million" is not "$50 million"."""
+        if not steps[k].shown or not re.search(r"\d", shown_at(steps[k])):
+            return False
+        a, b = steps[k].shown
+        sign = re.search(r"([$€£₹])\s?$", screen.text[:a]) or re.match(r"[\d.,]*\s?([$€£₹%٪])", screen.text[b:]) or re.search(r"[$€£₹%٪]", screen.text[a:b])
+        if not sign:
+            return False
+        near = [s for s in steps[max(0, k - 2): k + 5] if s.said]
+        return not re.search(SIGN_WORDS[sign[0].strip(" .,0123456789")], truth.text[near[0].said[0]: near[-1].said[1]] if near else "", re.I)
 
     # numbers, dates and "not": the bench's own judgement of a fact
     found = []
@@ -295,18 +315,18 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             if which is not None and which not in fine and letters(said_at(steps[which])) in WHICH and truth.text[steps[which].said[1]:v.said.start].strip() == "":
                 found.append(Mistake(group, "wrong", f"{said_at(steps[which])} {v.said.text}", f"{shown_at(steps[which])} {v.text}", v.place and screen.back(*v.place), at[which], mark(holes[which])))          # last Friday, next Friday
             continue
-        if here and set(here) <= fine and set(here) & forgiven:
+        if here and set(here) <= fine and set(here) & forgiven and not any(map(new_sign, here)):
             continue
         as_words = lambda ks, at: " ".join(at(steps[k]) for k in ks)          # noqa: E731
-        if here and (same_words(here) or set(here) <= right and same_numbers(as_words(here, said_at), as_words(here, shown_at), lang)) and {i for i in (here[0] - 1, here[-1] + 1) if 0 <= i < len(steps)} <= right:
+        if here and not any(map(new_sign, here)) and (same_words(here) or set(here) <= right and same_numbers(as_words(here, said_at), as_words(here, shown_at), lang)) and {i for i in (here[0] - 1, here[-1] + 1) if 0 <= i < len(steps)} <= right:
             continue                                               # سو پیس, سوپیس: the same letters and nothing new beside them
         if v.said is None and any(set(there) & {k for k, s in enumerate(steps) if s.said and inside(k, a, b)} for a, b, *_ in row.get("facts_out", ())):
             continue                                               # FS-01 took this place out: the reader reads the true text wrong there
         if v.said is None and (same_words(there) or group == "not" and any(steps[i].said and is_not(said_at(steps[i])) and not any(f.kind == "not" and f.start < steps[i].said[1] and steps[i].said[0] < f.end for f in facts)
                                                                            for i in range(max(0, min(there, default=0) - 1), min(len(steps), max(there, default=-1) + 2)))):
             continue                                               # it was said: only the reader did not find it in the true text
-        if v.said is None and any(k in out_of_count or k in forgiven or k in right and group != "not" for k in there):
-            continue                                               # a "no" of a listener, "1" for one, a place that is not counted
+        if v.said is None and (set(there) & out_of_count or (set(there) & forgiven if group == "not" else there and set(there) <= right and not any(map(new_sign, there)))):
+            continue                                               # a "no" of a listener, "1" for one, a place that is not counted. But "5 minutes" is a number where only "minutes" was said
         found.append(Mistake(group, "never said" if v.said is None else "lost" if v.verdict in ("lost", "part lost") or group == "not" else "wrong", v.said.text if v.said else "", v.text,
                              v.place and screen.back(*v.place), old((v.said.start, v.said.end)) if real else at[there[0]] if there else None, mark(v.place)))
     lost, new = ([m for m in found if m.group == "not" and m.what == what] for what in ("lost", "never said"))

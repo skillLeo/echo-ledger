@@ -354,7 +354,7 @@ class TheTable(Case):
         self.assertIn("**worse**", next(x for x in measure.compare(self.at / "before", self.at / "after", "soniox") if "wrong words" in x))
 
     def test_one_speaker_and_two_halves_do_not_say_better(self):
-        rows = self.rows(*(self.piece(f"p-{n}", recording="r", half="learn") for n in range(4)), *(self.piece(f"q-{n}", half="locked") for n in range(4)))
+        rows = self.rows(*(self.piece(f"p-{n}", recording="r", half="learn") for n in range(4)), *(self.piece(f"q-{n}", half="locked") for n in range(6)))
         for folder, text in (("before", "we ship nine foxes"), ("after", "we ship nine boxes")):
             for r in rows:
                 measure.Kept("soniox").put(self.answer(r, text if r["half"] == "learn" else "we ship nine foxes"))
@@ -362,6 +362,41 @@ class TheTable(Case):
         learn, locked = (next(x for x in measure.compare(self.at / "before", self.at / "after", "soniox") if "wrong words" in x and f", {h} |" in x) for h in ("learn", "locked"))
         self.assertIn("cannot be said", learn)
         self.assertIn("no clear difference", locked)
+
+    def test_few_speakers_another_truth_and_gulf(self):
+        nine = {"facts": [["number", 9, None, 8, 12, "nine"]]}
+        def two(name, *pieces):
+            rows = self.rows(*pieces)
+            for folder, text in (("before", "we ship five foxes"), ("after", "we ship nine boxes")):
+                for r in rows:
+                    measure.Kept("soniox").put(self.answer(r, text))
+                quiet(measure.table, rows, self.at / f"{name}-{folder}", locked="a test")
+            return measure.compare(self.at / f"{name}-before", self.at / f"{name}-after", "soniox")
+        self.assertTrue(all("cannot be said" in x for x in two("four", *(self.piece(f"p-{n}", **nine) for n in range(4))) if "| wrong words" in x or "without a mark" in x))
+        self.assertTrue(any("**better**" in x for x in two("six", *(self.piece(f"p-{n}", **nine) for n in range(6)))))
+        gulf = two("gulf", *(self.piece(f"g-{n}", lang="ar", kind="gulf", marks=["word for word"], half="learn" if n % 2 else "locked", **nine) for n in range(6)))
+        self.assertEqual({x.split("|")[1].strip() for x in gulf if x.startswith("| ar")}, {"ar, gulf, whole"})
+        rows = self.rows(*(self.piece(f"p-{n}") for n in range(6)))          # the same pieces, and the list has lost their number
+        quiet(measure.table, rows, self.at / "other", locked="a test")
+        with self.assertRaisesRegex(SystemExit, "true facts"):
+            measure.compare(self.at / "six-after", self.at / "other", "soniox")
+        counts = json.loads((self.at / "six-after/counts.json").read_text(encoding="utf-8"))
+        (self.at / "six-after/counts.json").write_text(json.dumps({**counts, "counter": "another"}), encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "counter"):
+            measure.compare(self.at / "six-before", self.at / "six-after", "soniox")
+
+    def test_facts_of_lines_not_checked_stand_in_the_line_of_shared_pieces(self):
+        nine = {"facts": [["number", 9, None, 8, 12, "nine"]]}
+        rows = self.rows(self.piece("p-1", **nine), self.piece("p-2", **nine))
+        for ear in ("soniox", *measure.SECOND):
+            measure.Kept(ear).put(self.answer(rows[0], "we ship nine boxes"))
+            measure.Kept(ear).put(self.answer(rows[1], "we ship nine boxes" if ear == "soniox" else ""))
+        measure.Played(sys.executable).put(rows[0], {"red": [], "grey": [], "missing": [], "state": "not_checked", "text": "we ship five boxes"})
+        measure.Played(sys.executable).put(rows[1], {"red": [], "grey": [], "missing": [], "state": "clear", "text": "we ship nine boxes"})
+        quiet(measure.table, rows, self.at / "out", way=sys.executable)
+        line = next(x for x in (self.at / "out/table.md").read_text(encoding="utf-8").splitlines() if x.startswith("On the 1 pieces where every ear"))
+        self.assertIn("soniox 0.0 · 0.0", line)
+        self.assertIn("Madad 25.0 · 100.0", line)
 
     def test_an_ear_without_answers_is_also_compared_on_the_same_pieces(self):
         rows = self.rows(self.piece("p-1"), self.piece("p-2"))
