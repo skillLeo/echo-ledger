@@ -82,6 +82,22 @@ it('says when the second reading is no such fact at all', function (string $kind
     'two sums' => ['price', 'The website is 5,000 riyals.', 'The website is 5,000 or 6,000 riyals.'],
 ]);
 
+it('asks nothing where both engines heard the same, only written in another way', function (string $lang, string $kind, string $line, string $second) {
+    $heard = twoWays($lang, [["them: {$line}", 'second' => $second]], twoWaysClaim($line, $kind));
+
+    // The gates refuse it as before, but there are no two things to choose from.
+    expect($heard->doubts)->toBe([])->and($heard->facts)->toBe([])->and($heard->dropped)->toBe(['unclear' => 1]);
+})->with([
+    'marks of Arabic' => ['ar', 'quantity', 'طبعًا، اللغتين موجودة من أول يوم وبدون زيادة في السعر.', 'طبعاً، اللغتين موجودة من أول يوم وبدون زيادة في السعر.'],
+    'other stops' => ['ur', 'payment', 'کوئی مسئلہ نہیں، آدھا پہلے۔ اور آدھا مال ملنے کے بعد۔', 'کوئی مسئلہ نہیں آدھا پہلے اور آدھا مال ملنے کے بعد'],
+    'only how sure it was said' => ['en', 'payment', 'You pay about half first.', 'You pay half first.'],
+    'a number in words' => ['ur', 'quantity', '1 جوڑے کی قیمت 85 ریال ہے۔', 'ایک جوڑے کی قیمت پچاسی ریال ہے'],
+]);
+
+it('still asks where one sign makes another number', function () {
+    expect(twoWaysWords(twoWays('en', [['them: The deposit is 4.5 percent.', 'second' => 'The deposit is 45 percent.']], twoWaysClaim('The deposit is 4.5 percent.', 'payment'))))->toBe([['The deposit is 4.5 percent.', 'The deposit is 45 percent.']]);
+});
+
 it('shows of a long line only the sentence that is meant, of both readings', function (string $line, string $second, string $quote, array $words) {
     expect(twoWaysWords(twoWays('en', [["them: {$line}", 'second' => $second]], twoWaysClaim($quote, 'promise'))))->toBe([$words]);
 })->with([

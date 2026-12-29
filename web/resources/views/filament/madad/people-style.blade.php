@@ -149,6 +149,8 @@
     /* Two readings of one statement: two equal buttons, and "Neither" beside them. */
     .el-pp .pp-two { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); }
     .el-pp .pp-two-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+    .el-pp .pp-two-head > .pp-what { flex-basis: 14rem; }
+    .el-pp .pp-two-head > a { margin-inline-start: auto; }
     .el-pp .pp-two-choices { display: flex; flex-wrap: wrap; gap: var(--space-3); }
     .el-pp .pp-choice { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); min-height: 2.75rem; padding: var(--space-3) var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
     .el-pp .pp-choice b { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }

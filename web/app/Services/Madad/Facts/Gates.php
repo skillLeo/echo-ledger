@@ -157,7 +157,9 @@ final class Gates
         $words = TwoWays::beside($quote instanceof Span ? $quote : $first->quote, $other);
         $second = $read($other, new Claim($claim->ref, $words->text(), $claim->kind, $claim->status, $claim->use, $claim->topic, $claim->topicWords, $claim->yesRef, $claim->yesQuote));
 
-        return new TwoWays($first->in($line), TwoWays::beside($first->quote, $other)->text(), $second?->kind === $first->kind ? $second->about($first->topic) : null);
+        $two = new TwoWays($first->in($line), TwoWays::beside($first->quote, $other)->text(), $second?->kind === $first->kind ? $second->about($first->topic) : null);
+
+        return $two->isAQuestion() ? $two : null;
     }
 
     /**

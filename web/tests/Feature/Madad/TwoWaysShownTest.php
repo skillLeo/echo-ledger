@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Pages\Madad\Person;
 use App\Models\ClientFact;
 use App\Models\User;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\People;
 use App\Services\Madad\ProjectFacts;
 use Filament\Facades\Filament;
@@ -128,5 +129,17 @@ it('is an unknown address for everybody else', function (): void {
 
     twoWaysApi($stranger, 'POST', "facts/{$fact->id}/answer", ['answer' => 'first'])->assertNotFound();
     twoWaysApi($stranger, 'GET', "projects/{$this->file->id}")->assertNotFound();
+    expect($fact->refresh())->proof_state->toBe('doubt')->verdict->toBeNull();
+});
+
+it('is as before while it is switched off: no page, no answer, and nothing changes', function (): void {
+    $fact = packTwoWays($this->calls['third'], $this->topics['logo'], 'en');
+    foreach ([InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_WINDOW] as $flag) {
+        app(InterfaceFlags::class)->set($flag, false, 0, [], []);
+    }
+
+    $this->get("/app/people/{$this->file->id}")->assertNotFound();
+    twoWaysApi($this->person, 'GET', "projects/{$this->file->id}")->assertNotFound();
+    twoWaysApi($this->person, 'POST', "facts/{$fact->id}/answer", ['answer' => 'first'])->assertNotFound();
     expect($fact->refresh())->proof_state->toBe('doubt')->verdict->toBeNull();
 });

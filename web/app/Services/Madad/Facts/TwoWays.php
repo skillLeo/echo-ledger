@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Beside;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\KeyFacts\Token;
 use Closure;
@@ -29,6 +30,25 @@ final readonly class TwoWays
     public function about(?string $topic): self
     {
         return $topic === $this->first->topic ? $this : new self($this->first->about($topic), $this->words, $this->second?->about($topic));
+    }
+
+    /**
+     * Whether there are two things to choose from: other words, and with them another value, or another number, day or "not" in the line.
+     * The gates refuse a line for more than that, and nobody is asked which of two equal sentences is right.
+     */
+    public function isAQuestion(): bool
+    {
+        [$line, $lang] = [$this->first->quote->line, $this->first->quote->line->lang()];
+        $said = static fn (string $text): string => implode('', array_filter(array_map(static fn (Token $token): string => $token->word, Text::tokens($text, $lang)), static fn (string $word): bool => preg_match('/[\p{L}\p{N}]/u', $word) === 1));
+        if ($said($this->first->quote->text()) === $said($this->words)) {
+            return false;
+        }
+
+        // "About 50" and "50" are one value: how sure it was said is nothing to choose by.
+        $value = static fn (Found $found): array => array_diff_key($found->value?->toArray() ?? [], ['soft' => 0]);
+
+        return ($this->second !== null && $value($this->second) !== $value($this->first))
+            || KeyFacts::notHeardTwice($line->text, (string) $line->second, $lang) !== [];
     }
 
     /**
