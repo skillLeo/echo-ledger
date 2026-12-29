@@ -59,4 +59,9 @@
     <string name="v2_in_e_sign_up_limit">آج اس نیٹ ورک سے بہت زیادہ نئے اکاؤنٹ بنے ہیں۔ کل دوبارہ کوشش کریں۔</string>
     <string name="v2_in_e_email_not_allowed">یہ ای میل یہاں استعمال نہیں ہو سکتی۔ کوئی اور استعمال کریں۔</string>
     <string name="v2_in_e_invalid_otp">دو مرحلوں والا کوڈ درست نہیں۔</string>
+    <string name="v2_in_scan_title">سائن اِن کا QR کوڈ اسکین کریں</string>
+    <string name="v2_in_scan_help">EchoLedger کنسول میں اکاؤنٹ › ڈیوائسز › ڈیوائس سائن اِن کریں کھولیں اور کیمرہ کوڈ کے سامنے رکھیں۔</string>
+    <string name="v2_in_scan_busy">کیمرہ کسی اور ایپ میں استعمال ہو رہا ہے۔ اسے بند کر کے دوبارہ کوشش کریں۔</string>
+    <string name="v2_in_scan_other">یہ EchoLedger کا سائن اِن کوڈ نہیں ہے</string>
+    <string name="v2_in_scan_failed">کیمرہ شروع نہیں ہو سکا۔ اس کے بجائے سرور کا پتہ اور کوڈ خود لکھیں۔</string>
 </resources>

@@ -60,4 +60,9 @@ Recordings and transcripts from this phone will be sent only to this server.</st
     <string name="v2_in_e_sign_up_limit">Too many new accounts from this network today. Try again tomorrow.</string>
     <string name="v2_in_e_email_not_allowed">This email address can\'t be used here. Use another one.</string>
     <string name="v2_in_e_invalid_otp">That two-step code is not right.</string>
+    <string name="v2_in_scan_title">Scan the sign-in QR code</string>
+    <string name="v2_in_scan_help">In the EchoLedger console open Account → Devices → Sign in a device and point the camera at the code.</string>
+    <string name="v2_in_scan_busy">The camera is in use by another app. Close it and try again.</string>
+    <string name="v2_in_scan_other">That isn\'t an EchoLedger sign-in code</string>
+    <string name="v2_in_scan_failed">The camera could not be started. Enter the server address and code by hand instead.</string>
 </resources>
