@@ -59,8 +59,8 @@ describe("languages", () => {
     expect(transcribedIn({ final_language: null, final_status: "completed" })).toBeNull();
     // Only a finished transcript is "transcribed in" a language.
     for (const status of ["processing", "pending", "failed", null]) expect(transcribedIn({ final_language: "ur", final_status: status })).toBeNull();
-    expect(scriptWarning("devanagari")).toMatch(/Hindi letters came back/);
-    expect(scriptWarning(null)).toBeNull();
+    expect(scriptWarning("devanagari", null)).toMatch(/Hindi letters came back/);
+    expect(scriptWarning(null, "menu")).toBeNull();
   });
 });
 

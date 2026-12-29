@@ -9,10 +9,12 @@ import { resetTauriMock, respond } from "../../test/tauri";
 import { missingShort } from "../../lib/controls";
 import type { MissingPermission } from "../../lib/ipc";
 import { scriptWarning } from "../../lib/languages";
+import { PLACE_LINES } from "../../lib/placeNames";
 import { titleOf } from "../../lib/settingsRegistry";
 import { CommandPalette } from "../../views/main/CommandPalette";
 import { lostLine } from "../../views/main/Permissions";
 import { makeStatus } from "../../test/fixtures";
+import { StoragePageV2 } from "../settings/pages/StorageV2";
 import { RecordingPill, type PillActions, type PillModel } from "../controls/RecordingPill";
 import ur from "../../i18n/ur.json";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
@@ -72,18 +74,45 @@ describe("the warnings of a recording, in the window's language", () => {
 });
 
 describe("words a customer can follow", () => {
-  it("a wrong script names the menu on the same page, not the website's console, in both languages", async () => {
-    const both = () => ["latin", "devanagari"].map((kind) => scriptWarning(kind) ?? "");
-    const before = both();
-    for (const line of before) { expect(line).toContain("⋯"); expect(line).not.toMatch(/console|engine/i); }
+  it("a wrong script names the menu on the same page, not the website's console, and no way where there is none, in both languages", async () => {
+    const all = (way: "menu" | "button" | null) => ["latin", "devanagari"].map((kind) => scriptWarning(kind, way) ?? "");
+    for (const line of all("menu")) { expect(line).toContain("Re-transcribe… in the ⋯ menu"); expect(line).not.toMatch(/console|engine/i); }
+    for (const line of all("button")) { expect(line).toMatch(/Use Re-transcribe to try again\.$/); expect(line).not.toContain("⋯"); }
+    for (const line of all(null)) expect(line).not.toMatch(/Re-transcribe|⋯/);
     await urdu();
-    for (const line of both()) { expect(line).toContain("⋯"); expect(line).not.toMatch(/کنسول|انجن/); }
+    for (const line of all("menu")) { expect(line).toContain("⋯"); expect(line).not.toMatch(/کنسول|انجن/); expect(english(line)).toEqual([]); }
+    for (const line of all(null)) expect(line).not.toMatch(/دوبارہ|⋯/);
   });
 
   it("the app's own zoom is an Urdu word; the call app keeps its name", async () => {
     expect([titleOf("appearance.zoom"), titleOf("calls.app.zoom")]).toEqual(["Zoom", "Zoom"]);
     await urdu();
     expect([titleOf("appearance.zoom"), titleOf("calls.app.zoom")]).toEqual(["زوم", "Zoom"]);
+  });
+});
+
+describe("what reads wrong in Urdu", () => {
+  it("stopping a recording has another word than pausing it, on every button", () => {
+    const pause = lines["Pause recording"].split(" ")[1];
+    for (const stop of ["Stop recording", "Stop and save", "Stop and save voice note"]) expect(lines[stop].split(" "), stop).not.toContain(pause);
+  });
+
+  it("the storage row says how much of how much from the right, so the numbers do not change places", async () => {
+    respond("storage_info", { recordings_count: 3, recordings_bytes: 812_000_000, disk_free_bytes: null, disk_total_bytes: null, retention_days: 365 });
+    await urdu();
+    render(<StoragePageV2 limitBytes={10_737_418_240} />);
+    const row = await screen.findByText((_, el) => el?.className === "el-storage-value" && /10/.test(el.textContent ?? ""));
+    expect(row).toHaveAttribute("dir", "rtl");
+    expect(stripIsolates(row.textContent ?? "")).toMatch(/^10 GB میں سے 774/);
+  });
+
+  it("the list of shortcuts names the places in Urdu, under the name People & projects too", () => {
+    expect(lines[PLACE_LINES.keys.on]).toBe(PLACE_LINES.keys.ur);
+  });
+
+  it("the list of file types runs from left to right as one piece", () => {
+    const drop = Object.entries(lines).find(([key]) => key.startsWith("Drop voice notes, audio or video files anywhere"))![1];
+    expect(drop).toMatch(/\u2066\(OPUS, [A-Z0-9, ]+, WEBM\)\u2069/);
   });
 });
 
@@ -110,6 +139,22 @@ describe("the look", () => {
     const css = readFileSync(join(src, "v2/styles/v2.css"), "utf8");
     expect(css).toMatch(/\.el-pill-warning:lang\(ur\) \{[^}]*line-height: var\(--el-component-pill-text-urdu-line\)/);
     expect(css).toMatch(/\.el-pill-warning:lang\(ur\) \.el-button \{[^}]*block-size: var\(--el-component-pill-text-urdu-line\)/);
+  });
+
+  it("Urdu letters are not cut at the edge of a one-line text: it may draw above and below its line, and takes no more room", () => {
+    const sheets = readFileSync(join(src, "styles.css"), "utf8") + readFileSync(join(src, "v2/styles/v2.css"), "utf8");
+    for (const rule of [/:lang\(ur\) \.share-line > span:nth-child\(2\)[^{]*\{([^}]*)\}/, /:lang\(ur\) \.el-row__value-text \{([^}]*)\}/]) {
+      const body = sheets.match(rule)?.[1] ?? "";
+      expect(body).toMatch(/padding-block: /);
+      expect(body).toMatch(/margin-block: (-|calc\(-1)/);
+    }
+  });
+
+  it("\"Done\" stays in sight below the three permissions, however small the window is", () => {
+    const css = readFileSync(join(src, "styles.css"), "utf8");
+    expect(css).toMatch(/\.permission-step ~ \.sheet-actions \{ position: sticky; bottom: calc\(-1 \* var\(--space-5\)\);/);
+    // Inside a grid a sticky row could only move within its own row.
+    expect(css).toMatch(/\.sheet:has\(> \.permission-step\) \{ display: flex;/);
   });
 
   it("the setup guide fills the window, so its card stands in the middle on one background", () => {

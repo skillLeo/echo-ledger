@@ -30,7 +30,7 @@ const LOOKS = {
   "mac-dark-small": { platform: "macos", theme: "dark", width: 860, height: 620 },
   "win-light-small": { platform: "windows", theme: "light", width: 860, height: 620 },
 };
-const ON = [FLAGS, LAUNCH_FLAGS, "projects_v2,row_menu_v2,labels_v2,v21_win_titlebar,v21_zoom,call_rules,md_window,md_check,md_people,md_agreed,md_page,gt_captions,gt_doubt,v21_urdu"].join(",");
+const ON = `${FLAGS},${LAUNCH_FLAGS},projects_v2,row_menu_v2,labels_v2,v21_win_titlebar,v21_zoom,call_rules,md_window,md_check,md_people,md_agreed,md_page,gt_captions,gt_doubt,v21_urdu`;
 const catalogue = JSON.parse(await readFile(join(desktop, "src/i18n/ur.json"), "utf8"));
 /** The words as this language has them. */
 const words = (lang) => (text) => (lang === "ur" ? catalogue[text] ?? text : text);
@@ -85,7 +85,14 @@ const STEPS = [
   ["07-record-not-ready", "record-not-ready"],
   ["08-recording", "record-recording"],
   ["09-library", "library"],
-  ["15-help", "library", place("Help")],
+  // Help stands at the foot of the rail, not among the places; in a low window it is in the account's menu.
+  ["15-help", "library", async (page, t) => {
+    const icon = page.getByRole("button", { name: t("Help"), exact: true });
+    await page.locator('nav[data-nav="main"] button').first().waitFor();
+    if (await icon.count()) return icon.first().click();
+    await page.getByRole("button", { name: new RegExp(`^${t("Account")}`) }).first().click();
+    await page.getByRole("menuitem", { name: t("Help") }).first().click();
+  }],
   ["10-people", "projects"],
   ["10-people-none", "projects&people=none"],
   ["10-person", "projects", async (page) => { await page.locator("main").getByRole("button", { name: /James/ }).first().click(); }],

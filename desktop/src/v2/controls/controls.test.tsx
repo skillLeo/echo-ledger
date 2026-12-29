@@ -791,7 +791,7 @@ describe("the pill in an Urdu window (BA-07, the call menu's words)", () => {
     await setLanguage("ur", { root: false });
     render(<RecordingPill model={{ ...MODEL, assistHidden: true }} actions={{ ...actions(), onShowAssist: vi.fn(), onHideFromShares: vi.fn() }} />);
     fireEvent.click(screen.getByRole("button", { name: /^Recording 02:14/ }));
-    for (const name of ["ریکارڈنگ روکیں", "روکیں اور محفوظ کریں", "کیپشنز آن کریں", "ابھی اسکرین کیپچر کریں", "مزید"]) {
+    for (const name of ["ریکارڈنگ روکیں", "بند کریں اور محفوظ کریں", "کیپشنز آن کریں", "ابھی اسکرین کیپچر کریں", "مزید"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     fireEvent.click(screen.getByRole("button", { name: "مزید" }));

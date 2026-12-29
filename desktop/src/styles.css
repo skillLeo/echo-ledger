@@ -1109,6 +1109,11 @@ audio.player { display: none; }
 .permission-step { display: grid; gap: var(--space-2); }
 .permission-step + .permission-step { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .permission-step p { margin: 0; }
+:lang(ur) .permission-step { line-height: 2; }
+/* All three steps at once are higher than a small window: they scroll, and "Done" stays in sight below them. */
+.sheet:has(> .permission-step) { display: flex; flex-direction: column; }
+.sheet:has(> .permission-step) > * { flex-shrink: 0; }
+.permission-step ~ .sheet-actions { position: sticky; bottom: calc(-1 * var(--space-5)); margin-block-end: calc(-1 * var(--space-5)); padding-block: var(--space-3) var(--space-5); background: inherit; }
 .permission-state { display: flex; align-items: center; gap: var(--space-2); }
 .permission-actions { gap: var(--space-2); flex-wrap: wrap; }
 .permission-banner { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
@@ -1477,6 +1482,8 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .sign-in-alt .btn { flex: 1 1 0; min-width: 168px; padding: 0 var(--space-3); background: var(--google-bg); border-color: var(--google-border); color: var(--google-text); }
 .sign-in-alt .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--google-bg), var(--google-text) 8%); }
 .sign-in-alt .btn svg { flex: none; }
+/* "Continue with Google" is longer in Urdu: each button takes what its words need. */
+:lang(ur) .sign-in-alt .btn { flex: 1 1 auto; min-width: 0; }
 .sign-in-primary { margin-top: var(--space-3); }
 .sign-in-secondary { margin-top: var(--space-2); }
 .sign-in-email { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-3); }
@@ -2031,6 +2038,8 @@ span.window-share-badge.shown, span.window-share-badge.could_not_hide { color: v
 .share-toggle svg { flex: none; }
 .share-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .share-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+/* The high strokes and low bowls of Urdu stand outside of their line: they are drawn too, and the line stays as high as it is. */
+:lang(ur) .share-line > span:nth-child(2), :lang(ur) .share-line-reason { padding-block: 8px; margin-block: -8px; }
 /* The same gap as the line's own on both sides of each "·", so the dot sits between its words, never against the next
    one (it read as "Private ·.Set for your account"). */
 .share-line-reason { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

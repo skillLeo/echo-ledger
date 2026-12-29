@@ -15,7 +15,7 @@ import { ListRow } from "../../components";
 import { StorageSpaceRows } from "../../storage/StorageSpaceRows";
 import { Group } from "./rows";
 import { keptTime } from "../../../lib/storage";
-import { t, tc } from "../../../i18n";
+import { lineDir, t, tc } from "../../../i18n";
 
 /** "1 year", "2 years", "30 days". */
 export function retentionWords(days: number): string {
@@ -57,7 +57,7 @@ export function StoragePageV2({ limitBytes = null, retention = null }: { limitBy
       <>
         <Group footer={footer}>
           <ListRow compact anchor="storage.used" title={setting("storage.used").title}
-            value={<span className={tone ? `el-storage-value el-storage-value--${tone}` : "el-storage-value"}>{used}</span>}
+            value={<span className={tone ? `el-storage-value el-storage-value--${tone}` : "el-storage-value"} dir={lineDir(used)}>{used}</span>}
             meta={percent !== null ? (
               <span className={`el-meter el-meter--wide${tone ? ` el-meter--${tone}` : ""}`} role="meter" aria-label={t("Storage, :value used", { value: used })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
                 <span className="el-meter__fill" style={fillWidth(percent / 100)} />
