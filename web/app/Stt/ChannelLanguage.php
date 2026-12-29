@@ -81,12 +81,14 @@ final class ChannelLanguage
     /**
      * The language of a recording whose engine names one for every word (Soniox), from all its lines, both sides together.
      * Urdu or Arabic beside English is Urdu or Arabic: English's own engine would lose those words, while English inside
-     * Urdu loses nothing. But a few words can be a mistake of the engine, so a language is there only when its words that
-     * stand together are [FAIR_SHARE] of all words, or for Urdu and Arabic [MANY_WORDS]. A short side never counts by its own
-     * share: three words of a client do not outweigh an hour of the other side.
+     * Urdu loses nothing. But a few words can be a mistake of the engine, so Urdu or Arabic is there only when it is
+     * [FAIR_SHARE] of all words (short answers too), or [MANY_WORDS] that stand together; another language only when those
+     * that stand together are [FAIR_SHARE]. A short side never counts by its own share: three words of a client do not
+     * outweigh an hour of the other side.
      *
      * First a language Auto may not pick (the recording is asked again in the fallback) when it is there with more words than
-     * Urdu, unless Arabic is there too, which the fallback would lose; then Urdu or Arabic; then what most words are in.
+     * Urdu, unless Arabic is there too, which the fallback would lose; then Urdu or Arabic; then what most words are in. A
+     * call that is mostly in another language Auto may pick (French, when the settings allow it) stays in that one.
      *
      * @param  list<list<string>>  $lines  per line the language of each word (ours, or the engine's own name)
      * @param  list<string>  $allowed  what Auto may pick
@@ -102,8 +104,14 @@ final class ChannelLanguage
                 $together[$language] = ($together[$language] ?? 0) + $n;
             }
         }
+        arsort($all);
+        $most = array_key_first($all);
+        if ($most !== null && in_array($most, $allowed, true) && ! in_array($most, ['en', 'ur', 'ar'], true)) {
+            return $most;
+        }
         $fair = array_sum($all) * self::FAIR_SHARE;
-        $ours = array_filter(array_intersect_key($together, ['ur' => 0, 'ar' => 0]), fn (int $n): bool => $n >= min(self::MANY_WORDS, $fair));
+        $ours = array_filter(array_intersect_key($all, ['ur' => 0, 'ar' => 0]),
+            fn (int $n, string $language): bool => $n >= max(self::MIN_WORDS, $fair) || ($together[$language] ?? 0) >= min(self::MANY_WORDS, $fair), ARRAY_FILTER_USE_BOTH);
         $other = array_filter(array_diff_key($together, array_flip($allowed), ['ur' => 0, 'ar' => 0]), fn (int $n): bool => $n >= $fair);
         arsort($ours);
         arsort($other);
@@ -113,9 +121,8 @@ final class ChannelLanguage
         if ($ours !== []) {
             return array_key_first($ours);
         }
-        arsort($all);
 
-        return array_key_first($all);
+        return $most;
     }
 
     /**

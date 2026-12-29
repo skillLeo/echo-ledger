@@ -379,7 +379,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
      */
     private function heardIn(array $segments): ?string
     {
-        $lines = [];
+        $lines = $greeting = [];
         foreach ($segments as $segment) {
             $line = [];
             foreach ($segment->words as $word) {
@@ -388,7 +388,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                 }
                 $name = LanguageChoice::fromDetected($word->language) ?? $word->language;
                 if (ChannelLanguage::isGreeting($word->text)) {
-                    $lines[] = [$name]; // a line of one word counts among all words and proves nothing
+                    $greeting[] = $name; // counts only when nothing else was said
                 } else {
                     $line[] = $name;
                 }
@@ -396,7 +396,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             $lines[] = $line;
         }
 
-        return ChannelLanguage::overLines($lines, LanguageChoice::autoLanguages($this->settings));
+        $allowed = LanguageChoice::autoLanguages($this->settings);
+
+        return ChannelLanguage::overLines($lines, $allowed) ?? ChannelLanguage::overLines([$greeting], $allowed);
     }
 
     /**

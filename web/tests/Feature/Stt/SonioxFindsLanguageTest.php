@@ -104,11 +104,22 @@ it('decides the language over the whole recording, not by its first word', funct
     'the greeting, and an Arabic call' => [[[['ar', FINDS_GREETING], ['ar', FINDS_ARABIC]]], 'ar'],
     'the greeting, and a call taken for Persian' => [[[['ar', FINDS_GREETING], ...array_fill(0, 60, ['fa', FINDS_URDU])]], 'fa'],
     'nothing but the greeting' => [[[['ar', FINDS_GREETING]]], 'ar'],
+    'I speak English, and my client gives only short answers, in Urdu' => [[array_fill(0, 6, ['en', FINDS_ENGLISH]), array_fill(0, 8, ['ur', 'جی ہاں'])], 'ur'],
+    'the same in Arabic' => [[array_fill(0, 6, ['en', FINDS_ENGLISH]), array_fill(0, 8, ['ar', 'نعم صحيح'])], 'ar'],
+    'Urdu and English words by turns' => [[[...array_merge(...array_fill(0, 6, [['ur', 'یہ والا'], ['en', 'contract is ready']]))]], 'ur', 0],
+    'a short English note with two words taken for Urdu' => [[[['en', 'Please call me'], ['ur', 'جی ہاں']]], 'en'],
+    'the whole greeting, its answer, and a short English talk' => [[[['ar', FINDS_GREETING], ['en', 'Hello this is Adam']], [['ar', 'وعليكم السلام ورحمة الله وبركاته'], ['en', 'Hi Adam']]], 'en'],
     'only two words' => [[[['ur', 'جی ہاں']]], 'ur'],
     'Urdu with many English words' => [[[['en', FINDS_ENGLISH], ['en', FINDS_ENGLISH], ['ur', FINDS_URDU]]], 'ur'],
     'nothing named' => [[[[null, FINDS_ENGLISH]]], null],
     'nothing heard' => [[[]], null],
 ]);
+
+it('leaves a French call French when Auto may pick French, and one sentence in it is Urdu', function () {
+    app(SettingsRepository::class)->set('languages.auto_more', ['fr']);
+
+    expect(app(SonioxDriver::class)->normalize([sonioxSide([...array_fill(0, 60, ['fr', 'je vous envoie le contrat demain matin']), ['ur', FINDS_URDU]])])->language)->toBe('fr');
+});
 
 it('keeps the language that was chosen', function () {
     expect(app(SonioxDriver::class)->normalize([sonioxSide([['en', FINDS_ENGLISH]])], 'ur')->language)->toBe('ur');
