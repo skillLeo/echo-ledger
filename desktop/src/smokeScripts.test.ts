@@ -133,6 +133,24 @@ describe.runIf(process.platform !== "win32")("the release job", () => {
     expect(calls[2]).toContain("EchoLedger_1.5.0_x64.dmg");
   });
 
+  it("a page that a build makes is hidden: a tag never makes a public page, and no build makes one public", () => {
+    for (const [file, files] of [["desktop-mac.yml", MAC_DMGS], ["desktop-windows.yml", WINDOWS_FILES]] as const) {
+      for (const tag of ["v1.5.0", "v1.5.0-beta.1"]) {
+        for (const [exists, lostRace] of [[false, false], [false, true], [true, false]]) {
+          const { status, stderr, calls } = runReleaseStep(tag, exists, file, files, lostRace);
+          const which = `${file} ${tag} exists=${exists} lostRace=${lostRace}`;
+          expect(status, `${which}: ${stderr}`).toBe(0);
+          const creates = calls.filter((call) => call.startsWith("release create"));
+          expect(creates, which).toHaveLength(exists ? 0 : 1);
+          for (const call of creates) expect(call.split(" "), which).toContain("--draft");
+          // `gh release edit --draft=false` is how a hidden page becomes public: a person does that, never a build.
+          expect(calls.filter((call) => !/^release (view|create|upload) /.test(call)), which).toEqual([]);
+          expect(calls.join("\n"), which).not.toMatch(/--draft=|--latest/);
+        }
+      }
+    }
+  });
+
   it("a final version is not a pre-release", () => {
     expect(runReleaseStep("v1.5.0", false).calls[1]).not.toContain("--prerelease");
   });
