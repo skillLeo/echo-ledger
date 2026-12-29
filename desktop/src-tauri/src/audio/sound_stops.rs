@@ -40,6 +40,7 @@ const SMALL_MS: u64 = 3;
 const SETTLED_AFTER: Duration = Duration::from_millis(100);
 /// So much clear sound tells that the recording hears the other side now, and so much in all that it is whole. A side in pieces
 /// is whole only after so much of it since its last row in pieces: a seventh of the blocks of a broken tap were whole (real-46).
+/// Rows shorter than the first of them do not count: for 36 s a broken tap gave one block of 24, nearly whole (real-61, 143.1 min).
 pub(super) const HEARD_MS: u64 = 30;
 pub(super) const WHOLE_MS: u64 = 300;
 /// So many loud blocks in a row, and so much of them, all with the same part empty, at least a third of each: that is how the sound
@@ -119,6 +120,8 @@ pub struct Counts {
     /// The clear blocks in a row up to now, and those of all rows that were long enough.
     row: AtomicU64,
     lasting: AtomicU64,
+    /// Those of rows that were shorter than [`HEARD_MS`].
+    short: AtomicU64,
     /// All clear blocks but the first of each row, and all since the last row in pieces.
     sure: AtomicU64,
     since_pieces: AtomicU64,
@@ -162,8 +165,9 @@ pub struct Counted {
     /// The other side's blocks that are loud enough to be somebody, without and with a silent stretch inside.
     pub clear_ms: u64,
     pub in_pieces_ms: u64,
-    /// The clear ones that came in one piece of a tenth of a second or more.
+    /// The clear ones that came in one piece of a tenth of a second or more, and those that came in pieces shorter than [`HEARD_MS`].
     pub lasting_ms: u64,
+    pub short_ms: u64,
     /// The clear ones without the first of each row: so much every healthy tap has of the same sound, wherever its blocks begin.
     pub sure_ms: u64,
     /// The clear ones since the last row in pieces, or since the beginning.
@@ -193,6 +197,11 @@ impl Counted {
         self.stops + self.small
     }
 
+    /// How much of its clear sound tells that somebody is heard.
+    pub fn heard_ms(&self) -> u64 {
+        self.clear_ms.saturating_sub(self.short_ms)
+    }
+
     /// How much more of the other side the listener brought than this recording, since what both had counted at one moment. What
     /// the recording has not brought yet, silent or not, is not missing in it.
     pub fn behind_ms(&self, then: &Counted, theirs: &Counted, theirs_then: &Counted) -> u64 {
@@ -218,6 +227,7 @@ impl Counts {
             clear: zero(),
             row: zero(),
             lasting: zero(),
+            short: zero(),
             sure: zero(),
             since_pieces: zero(),
             in_pieces: zero(),
@@ -293,6 +303,9 @@ impl Counts {
         if row >= lasts {
             self.lasting.fetch_add(if before >= lasts { other.len() as u64 } else { row }, Ordering::Relaxed);
         }
+        if row == 0 && before * 1000 < HEARD_MS * u64::from(self.rate) {
+            self.short.fetch_add(before, Ordering::Relaxed);
+        }
         self.frames.fetch_add(frames as u64, Ordering::Relaxed);
         self.block.store(frames as u64, Ordering::Relaxed);
         let _ = self.first_ns.compare_exchange(0, ts_ns, Ordering::Relaxed, Ordering::Relaxed);
@@ -350,6 +363,7 @@ impl Counts {
             clear_ms: ms(&self.clear),
             in_pieces_ms: ms(&self.in_pieces),
             lasting_ms: ms(&self.lasting),
+            short_ms: ms(&self.short),
             sure_ms: ms(&self.sure),
             since_pieces_ms: ms(&self.since_pieces),
             first_ns: of(&self.first_ns),
@@ -578,7 +592,7 @@ impl Mending {
         }
         let (then, always) = (*from.get_or_insert(counted), *always);
         let watched = counted.brought_ms.saturating_sub(then.brought_ms) >= WATCHED_MS;
-        let clear = counted.clear_ms.saturating_sub(then.clear_ms);
+        let clear = counted.heard_ms().saturating_sub(then.heard_ms());
         if clear >= HEARD_MS {
             *from = Some(counted);
             self.is_heard(clear);
@@ -628,7 +642,7 @@ impl Mending {
     fn compare(&mut self, mut listening: Listening, counted: Counted, beside: Option<Counted>, now: Instant) -> Option<Broken> {
         let since = |at: Instant| now.saturating_duration_since(at);
         let hears = beside.filter(|theirs| theirs.first_ns > 0);
-        let ours = counted.clear_ms.saturating_sub(listening.ours.clear_ms);
+        let ours = counted.heard_ms().saturating_sub(listening.ours.heard_ms());
         // A side in pieces has whole moments as well, and they say nothing.
         let is_broken = counted.is_in_pieces();
         if ours >= HEARD_MS && !is_broken {
@@ -783,6 +797,29 @@ mod tests {
         assert_eq!((counted.stops, counted.small, counted.small_ms, counted.small_ns), (0, 1, 32, 968_000_000));
     }
 
+    #[test]
+    fn sound_in_rows_shorter_than_30_ms_is_clear_and_tells_nothing() {
+        // So many clear blocks in a row, and then a silent one.
+        for (row, heard) in [(1, false), (2, false), (3, true), (30, true)] {
+            let counts = Counts::new(RATE);
+            for n in 0..10 * (row + 1) {
+                counts.block(None, 1, BLOCK, &if n % (row + 1) < row { tone(0, BLOCK) } else { vec![0.0; BLOCK] });
+            }
+            let (counted, clear) = (counts.so_far(), (10 * row * BLOCK * 1_000 / RATE as usize) as u64);
+            assert_eq!((counted.clear_ms, counted.heard_ms()), (clear, if heard { clear } else { 0 }), "{row} in a row");
+        }
+    }
+
+    #[test]
+    fn a_side_of_which_one_block_of_24_comes_is_opened_anew_after_a_stop_and_after_a_small_jump() {
+        let mac = small_jumps(600, 1_000, OneOf24, |_| Speak);
+        assert!(matches!(mac.at()[..], [at] if (605..=618).contains(&at)), "{:?}", mac.at());
+        let mut mac = Mac::new();
+        mac.steps(600, Speak).step(Some(OneOf24), Speak);
+        mac.steps(400, Speak);
+        assert!(matches!(mac.at()[..], [at] if (605..=618).contains(&at)), "{:?}", mac.at());
+    }
+
     /// A pretend call in which the count jumps a little every so many tenths, and what that does to the open taps.
     fn small_jumps(every: u64, tenths: u64, tap: Tap, they: impl Fn(u64) -> They) -> Mac {
         let mut mac = Mac::new();
@@ -897,12 +934,13 @@ mod tests {
         assert_eq!((counts.so_far().first_ns, counts.so_far().last_ns), (5, 8));
     }
 
-    /// What a tap does with the sound: it gives it whole, zeros, or a piece of each block.
+    /// What a tap does with the sound: it gives it whole, zeros, a piece of each block, or one block of 24 (real-61).
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Tap {
         Whole,
         Zeros,
         Pieces,
+        OneOf24,
     }
 
     /// What the other person's side plays.
@@ -956,7 +994,9 @@ mod tests {
                 (Zeros, _) | (_, AreQuiet) => {}
                 (Whole, Speak) => [&mut counted.clear_ms, &mut counted.lasting_ms, &mut counted.sure_ms, &mut counted.since_pieces_ms].into_iter().for_each(|ms| *ms += 100),
                 (Pieces, Speak) => counted.in_pieces_ms += 100,
+                (OneOf24, Speak) => [&mut counted.clear_ms, &mut counted.short_ms].into_iter().for_each(|ms| *ms += 4),
                 (Whole | Pieces, Click) => counted.in_pieces_ms += 20,
+                (OneOf24, Click) => {}
             }
         }
 
@@ -1521,6 +1561,7 @@ mod tests {
                     _ if !(self.speaks)(tenth) => {}
                     Whole => [&mut counted.clear_ms, &mut counted.lasting_ms, &mut counted.sure_ms, &mut counted.since_pieces_ms].into_iter().for_each(|ms| *ms += 100),
                     Pieces => (counted.in_pieces_ms, counted.since_pieces_ms, counted.broken_to_ns) = (counted.in_pieces_ms + 100, 0, counted.last_ns),
+                    OneOf24 => (counted.clear_ms, counted.short_ms) = (counted.clear_ms + 4, counted.short_ms + 4),
                     Zeros => {}
                 }
             };
@@ -2340,6 +2381,8 @@ mod tests {
                 // No block comes meanwhile, on any device. One of more than four seconds was measured.
                 let is_small = small && stood.one_in(2);
                 let stands = if is_small { stood.between(1, 21) } else if stood.one_in(4) { stood.between(200, 5_000) } else { 64 };
+                // The shape came after a short jump. It has its own dice too.
+                let tap = if small && tap.is_some() && stood.one_in(3) { Some(OneOf24) } else { tap };
                 tell(ms, format!("a stop of {stands} ms, {tap:?}"));
                 still = still.max(ms + stands);
                 ours.begins = ours.begins.max(still);
@@ -2380,7 +2423,11 @@ mod tests {
                     gone.push(at);
                 }
                 if at >= ours.begins {
-                    let tap = if ours.tap == Pieces && dice.below(100) < whole_moments { Whole } else { ours.tap };
+                    let tap = match ours.tap {
+                        Pieces if dice.below(100) < whole_moments => Whole,
+                        OneOf24 => if (frame / FEW).is_multiple_of(24) { Whole } else { Zeros },
+                        tap => tap,
+                    };
                     let spoken = ours.brings(frame, &voice, tap);
                     // A block that somebody speaks in from its beginning to its end is a clear one.
                     if tap == Whole && spoken == FEW as u64 {

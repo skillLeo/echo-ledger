@@ -438,6 +438,8 @@ mod tests {
         Zeros,
         /// These frames of each block, the rest is zeros.
         Piece(usize, usize),
+        /// One block of so many, nearly whole, and nothing of the others.
+        OneOf(u64),
     }
     use Tap::*;
 
@@ -497,6 +499,8 @@ mod tests {
                 Whole => 0..self.frames as usize,
                 Zeros => 0..0,
                 Piece(from, to) => from..to,
+                OneOf(blocks) if (from_frame / self.frames).is_multiple_of(blocks) => 20..470,
+                OneOf(_) => 0..0,
             };
             let (mut block, mut n) = (vec![0.0; self.frames as usize], there.start);
             // What has one level is copied in one piece from the wave of that level: these tests are hours of sound.
@@ -613,6 +617,19 @@ mod tests {
             let came = Mac { speaks: &speaks, ours: &ours, stops: &[20_000], stands, ..HEALTHY }.records(60);
             assert!(matches!(came.anew[..], [at] if (24_100..=24_900).contains(&at)), "{stands} ms: {came:?}");
             assert_eq!(came.holes, [], "{stands} ms: {came:?}");
+        }
+    }
+
+    /// real-61, 29 December 2026, 143.1 min: a jump of 21 ms, and for 36 s one block of 24 came, 450 frames of it. Three such blocks
+    /// are as much clear sound as a short word has.
+    #[test]
+    fn a_side_of_which_one_block_comes_now_and_then_is_opened_anew_and_told() {
+        for blocks in [6, 12, 24, 40] {
+            for stands in [12, 21, 40] {
+                let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { OneOf(blocks) } else { Whole }, stops: &[20_000], stands, ..HEALTHY }.records(60);
+                assert_eq!(came.opened, 1, "one of {blocks}, {stands} ms: {came:?}");
+                one_hole(&came, 20_000, 21_300, 500);
+            }
         }
     }
 
