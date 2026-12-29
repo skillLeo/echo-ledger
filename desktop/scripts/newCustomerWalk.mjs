@@ -63,6 +63,14 @@ const settingsSearch = async (page, t, text) => {
   await page.locator('[data-testid="nav-panel"] input').first().fill(text);
 };
 const place = (name) => async (page, t) => onRail(page, t, name);
+/** Help stands at the foot of the rail, not among the places; in a low window it is in the account's menu. */
+const help = async (page, t) => {
+  const icon = page.getByRole("button", { name: t("Help"), exact: true });
+  await page.locator('nav[data-nav="main"] button').first().waitFor();
+  if (await icon.count()) return icon.first().click();
+  await page.getByRole("button", { name: new RegExp(`^${t("Account")}`) }).first().click();
+  await page.getByRole("menuitem", { name: t("Help") }).first().click();
+};
 
 /** name, the fixture's address, what to do. `mac` / `win`: only there. */
 const STEPS = [
@@ -88,14 +96,8 @@ const STEPS = [
   ["07-record-not-ready", "record-not-ready"],
   ["08-recording", "record-recording"],
   ["09-library", "library"],
-  // Help stands at the foot of the rail, not among the places; in a low window it is in the account's menu.
-  ["15-help", "library", async (page, t) => {
-    const icon = page.getByRole("button", { name: t("Help"), exact: true });
-    await page.locator('nav[data-nav="main"] button').first().waitFor();
-    if (await icon.count()) return icon.first().click();
-    await page.getByRole("button", { name: new RegExp(`^${t("Account")}`) }).first().click();
-    await page.getByRole("menuitem", { name: t("Help") }).first().click();
-  }],
+  ["15-help", "library", help],
+  ["15-help-keys", "library", async (page, t) => { await help(page, t); await page.getByRole("tab", { name: t("Shortcuts") }).click(); }],
   ["10-people", "projects"],
   ["10-people-none", "projects&people=none"],
   ["10-person", "projects", async (page) => { await page.locator("main").getByRole("button", { name: /James/ }).first().click(); }],
