@@ -2889,8 +2889,10 @@ body.el-resizing { cursor: col-resize; user-select: none; }
 
 /* Help › Shortcuts: each key beside what it does, then the screenshot and support tip. */
 .el-help-keys { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
-.el-keys { display: grid; gap: var(--el-space-8); margin: 0; inline-size: 100%; }
-.el-keys__row { display: grid; grid-template-columns: minmax(calc(var(--el-space-64) * 2), max-content) 1fr; gap: var(--el-space-12); align-items: baseline; }
+/* One column of keys for the whole list, as wide as its widest key: every line of text begins at the same place. */
+.el-keys { display: grid; grid-template-columns: minmax(calc(var(--el-space-64) * 2), max-content) minmax(0, 1fr); gap: var(--el-space-8) var(--el-space-12); margin: 0; inline-size: 100%; }
+.el-keys__row { display: contents; }
+.el-keys__row > * { align-self: baseline; }
 .el-keys__row > dd { margin: 0; }
 /* A key's line under what it does: the Call Assistant's "Works during calls only". */
 .el-keys__note { display: block; }

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import MainApp from "../../views/main/MainApp";
+import { runAction } from "../actions/registry";
 import { HelpV2, MESSAGE_MAX, helpError, reportLine, stripTitle } from "./HelpV2";
 import { MAX_BLOCKS, MAX_CELLS, MAX_INLINE, MAX_LINES, MAX_ROWS, Markdown, blocks, inline } from "./markdown";
 
@@ -332,6 +333,36 @@ describe("the app with ui_v2.settings", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Help" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Shortcuts" })).toHaveAttribute("aria-selected", "true");
     expect(document.querySelector(".sheet-title")).toBeNull();
+  });
+
+  it("the rail's Help and the menu bar's Help open the guides; the ? key and Keyboard shortcuts open the keys", async () => {
+    respond("app_status", makeStatus({ platform: "macos" }));
+    respond("library_list", [makeItem("a")]);
+    respond("library_refresh", [makeItem("a")]);
+    respond("get_settings", makeSettings());
+    respond("list_clients", { data: [] });
+    respond("mic_users", []);
+    respond("account_get", null);
+    respond("storage_info", null);
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.settings": true } });
+    render(<MainApp />);
+    await act(flushAsync);
+    await act(flushAsync);
+    const settled = async () => { await act(flushAsync); await act(flushAsync); };
+    const open = async (tab: "Guides" | "Shortcuts") => {
+      await settled();
+      expect(await screen.findByRole("heading", { level: 1, name: "Help" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+    };
+    const inRail = within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "Help" });
+    fireEvent.click(inRail);
+    await open("Guides");
+    fireEvent.keyDown(document.body, { key: "?" });
+    await open("Shortcuts");
+    act(() => void runAction("help.help", { platform: "macos" }));
+    await open("Guides");
+    act(() => void runAction("help.shortcuts", { platform: "macos" }));
+    await open("Shortcuts");
   });
 });
 

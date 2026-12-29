@@ -1257,7 +1257,8 @@ export default function MainApp() {
     }
   };
   const helpInV2 = ui.flags["ui_v2.shell"] && ui.flags["ui_v2.settings"] && helpV2Reachable(ui.flags);
-  // Help at a tab of its own (the avatar's Help: the guides; Keyboard shortcuts: the keys); elsewhere at the keys, as before.
+  // Help at a tab of its own: Help (the rail's, the avatar's, the menu bar's) at the guides; Keyboard shortcuts, ? and
+  // Help & shortcuts (the search's, the older sidebar's) at the keys. Elsewhere (classic) one sheet holds both.
   const openHelpAt = (start: "guides" | "shortcuts") => {
     if (!helpInV2) return setHelp(true);
     const seq = ++navigations.current;
@@ -1265,8 +1266,9 @@ export default function MainApp() {
     setTab("settings");
     setSettingsSection({ id: "help", seq });
   };
-  const openHelp = () => openHelpAt("shortcuts");
-  openHelpRef.current = openHelp;
+  const openGuides = () => openHelpAt("guides");
+  const openKeys = () => openHelpAt("shortcuts");
+  openHelpRef.current = openKeys;
   // Ctrl+, only in the app itself, where the avatar menu that shows it is (never on the lock screen, at sign-in or in setup).
   openSettingsRef.current = inApp ? () => openNavPlace("settings", false) : () => undefined;
   const newProject = () => {
@@ -1319,8 +1321,8 @@ export default function MainApp() {
     "live.pauseRecording": () => void run(status.paused ? api.resumeRecording : api.pauseRecording),
     "live.captions": () => void run(api.toggleCaptions),
     "window.pill": () => void run(() => api.setPillHidden(!status.pillHidden)),
-    "help.help": openHelp,
-    "help.shortcuts": openHelp,
+    "help.help": openGuides,
+    "help.shortcuts": openKeys,
     "help.setupHealth": () => openAccount(setupPage),
   };
   const signOut = async () => {
@@ -1372,7 +1374,7 @@ export default function MainApp() {
     ...(ui.flags["ui_v2.shell"] ? [...SHARED_PLACES, ...SHARED_TABS.filter(([id]) => id !== "with-me")] : SHARED_TABS).map(([id, label]) => ({ id: `shared-${id}`, ...named(label), group: t("Shared"), keywords: "share links shared request", open: () => openShared(id) })),
     ...(canRecord ? [{ id: "upload", ...named("Upload", "palette_context.upload"), keywords: "import files audio video", open: () => void pickImport() }] : []),
     ...palettePages(settingsAvailable, openAccount),
-    { id: "help", ...named("Help & shortcuts"), keywords: "keys keyboard", open: () => openHelp() },
+    { id: "help", ...named("Help & shortcuts"), keywords: "keys keyboard", open: openKeys },
   ];
   const pageWidth = windowWidth - (collapsed ? SIDEBAR_RAIL : sidebarWidth);
   // While the server holds the queue (v1.6, P2.7) the recordings wait; they are not on their way.
@@ -1625,7 +1627,7 @@ export default function MainApp() {
           folders={shownFolders(views?.folders, tab === "library" ? libraryFolder : null)} onFolder={openFolder}
           run={(fn, ok, target) => void run(fn, ok, target)} pages={pages}
           extra={{ upload: canRecord ? () => void pickImport() : undefined, newProject, requestLink: () => setRequestSheet({ projectId: null }),
-            invite: () => void api.openServerPage("app/workspace").catch((e) => notify(errorMessage(e), true)), account: openAccount, help: openHelp,
+            invite: () => void api.openServerPage("app/workspace").catch((e) => notify(errorMessage(e), true)), account: openAccount, help: openKeys,
             upgrade: entitlements && (upgradeOpen || plansAbove(entitlements).length > 0) ? { open: upgradeOpen, run: () => (upgradeOpen ? openUpgradeSheet(null, { step: "status" }) : openUpgradeSheet(null, { plan: plansAbove(entitlements)[0]?.key ?? null })) } : undefined }}
           settings={findSettings}
           onOpenRecording={(id, ms) => openRecording(id, ms)} />
@@ -1681,7 +1683,7 @@ export default function MainApp() {
             projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at,
               avatar: p.avatar, icon: p.icon, color_token: p.color_token }))}
             shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
-            onUpload={canRecord ? () => void pickImport() : undefined} onNewProject={newProject} onRequestLink={() => setRequestSheet({ projectId: null })} onSearch={(typed?: string) => { setPaletteFrom(typed ?? ""); setPalette(true); }} searchKeys={paletteKeys(status.platform)} onHelp={openHelp}
+            onUpload={canRecord ? () => void pickImport() : undefined} onNewProject={newProject} onRequestLink={() => setRequestSheet({ projectId: null })} onSearch={(typed?: string) => { setPaletteFrom(typed ?? ""); setPalette(true); }} searchKeys={paletteKeys(status.platform)} onHelp={ui.flags["ui_v2.library"] ? openGuides : openKeys}
             library={ui.flags["ui_v2.library"] ? (
               <Suspense fallback={null}>
                 <LibraryNavV2 current={tab === "library" ? scopeKey(libraryScope) : tab === "shared" ? `shared:${sharedTab}` : null}
@@ -1764,8 +1766,8 @@ export default function MainApp() {
                   theme: chooseTheme,
                   plan: () => openAccount("plan"),
                   settings: () => openNavPlace("settings", false),
-                  shortcuts: () => openHelpAt("shortcuts"),
-                  help: () => openHelpAt("guides"),
+                  shortcuts: openKeys,
+                  help: openGuides,
                   signOut: () => void signOut(),
                 },
               }) : undefined,
