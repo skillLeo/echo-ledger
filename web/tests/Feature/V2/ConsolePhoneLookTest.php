@@ -7,10 +7,12 @@ use App\Enums\TranscriptStatus;
 use App\Enums\UploadStatus;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\Upload;
+use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Models\CaptureSession;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
@@ -123,4 +125,15 @@ it('gives the name of the Library view a line of its own where it has no room be
 
 it('begins the hint of an empty question where the page begins to read', function (): void {
     expect(phoneLookRules('css/v2/console.css'))->toContain('.v2-po-ask-input:placeholder-shown { direction: inherit; text-overflow: ellipsis; }');
+});
+
+it('says the same of the sound beside the list of the Library as on the page of the call', function (): void {
+    $words = function (bool $sound): string {
+        $call = phoneLookFailed($this, null, $sound);
+        $this->actingAs($this->person->fresh(), 'web');
+
+        return (string) Livewire::test(ListCaptureSessions::class)->set('selected', $call->id)->html();
+    };
+    expect($words(false))->toContain('it is no longer stored')->not->toContain('Your audio is safe');
+    expect($words(true))->toContain('Your audio is safe');
 });
