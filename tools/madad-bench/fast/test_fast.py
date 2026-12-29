@@ -119,6 +119,24 @@ class APerfectEar(unittest.TestCase):
         self.assertEqual(wrong(r, "Nobody's done much work."), [])
         self.assertIn("not", {g for g, _, _ in wrong(r, "Somebody's done much work.")})
 
+    def test_a_place_that_is_left_out_is_no_fact_for_an_ear(self):
+        r = row("en", "we ship nine boxes")
+        r["facts"] = []
+        self.assertIn("number", {g for g, _, _ in wrong(r, "we ship five boxes")})          # without the list it is a number nobody said
+        r["facts_out"] = [[8, 12, "nine"]]
+        self.assertEqual(wrong(r, "we ship nine boxes"), [])
+        self.assertEqual({g for g, _, _ in wrong(r, "we ship five boxes")}, {"other"})
+        self.assertIn("number", {g for g, _, _ in wrong(r, "we ship nine boxes and 12 bags")})
+
+    def test_a_letter_written_with_two_signs(self):
+        one, two = "\u0622\u062c", "\u0627\u0653\u062c"           # today, in one sign and in two
+        for said, shown in ((one, two), (two, one), (two, two)):
+            r = row("ur", f"وہ {said} آئے گا")
+            self.assertEqual([f[:2] for f in r["facts"]], [["day", "today"]], ascii(said))
+            self.assertEqual(wrong(r, f"وہ {shown} آئے گا"), [])
+            self.assertIn("date", {g for g, _, _ in wrong(r, "وہ کل آئے گا")})
+        self.assertEqual(wrong(row("ur", "\u0627\u0653\u06c1 وہ آئے گا"), "وہ آئے گا"), [])          # a sigh in two signs is a sound too
+
     def test_a_small_number_said_twice_is_no_stumble(self):
         self.assertTrue(wrong(row("ur", "مجھے دو دو روپے دیں"), "مجھے دو روپے دیں"))
 

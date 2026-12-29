@@ -4,6 +4,7 @@ stood on the screen."""
 from __future__ import annotations
 
 import re
+import unicodedata
 import sys
 from pathlib import Path
 
@@ -57,6 +58,7 @@ ARABIC = [(word(a), b) for a, b in {
     "[اإأ]?حد[اع]+شر?|[اإأ]حد[ىي]? عشرة?": "احد عشر", "[اإأ]?[تطث]+ن[اع]+شر?|[اإأ]ثنت?[اي] عشرة?": "اثنا عشر", "[تثط]ل[ا]?[تثط]+[اع]*شر?|ثلاثة? عشرة?": "ثلاثة عشر",
     "[اأ]رب[عا]*[تط]+[اع]*شر?|[اأ]ربعة? عشرة?": "اربعة عشر", "خمس[تط]+[اع]*شر?|خمسة? عشرة?": "خمسة عشر", "س[تط]+[اع]+شر?|ستة? عشرة?": "ستة عشر", "سبع?[تط]+[اع]*شر?|سبعة? عشرة?": "سبعة عشر",
     "[تث]م[ا]?ن[ي]?[تط]+[اع]*شر?|ثمان[يى]?ة? عشرة?": "ثمانية عشر", "[تط]سع?[تط]+[اع]*شر?|تسعة? عشرة?": "تسعة عشر"}.items()]
+TWO_SIGNS = re.compile("[\u0600-\u06ff][\u0653-\u0655]")          # one letter written as a letter and its sign
 SIGNS = re.compile("[\u064b-\u0652\u0670\u06d6-\u06ed\u0640]")          # vowel signs, reading signs of the Koran, the long line inside a word
 URDU_NOT = word("نہی|نئیں|نئ|نہيں|نہین")
 URDU = [(word(a), b) for a, b in {"بلکل": "بالکل", "پتہ": "پتا", "اسپتال": "ہسپتال", "کیلئے|کیلیے": "کے لیے", "اوکے": "ok"}.items()] + [
@@ -145,6 +147,7 @@ def plain(text: str, lang: str, names: set[str] = frozenset(), book: dict[str, s
     t = Text(text)
     if nots:
         t.change(NEW, lambda m: "نہیں" if m.start() in nots else None)
+    t.change(TWO_SIGNS, lambda m: unicodedata.normalize("NFC", m[0]))
     t.change(SIGNS, "").change(NOTES, " ").change(FILLERS["en"], " ").change(STUMBLE, once(lang, names))
     if lang != "en":
         t.change(re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b"), lambda m: m[1]).change(FILLERS[lang], " ").change(HAMZA_STUMBLE, lambda m: m[1] + m[2])

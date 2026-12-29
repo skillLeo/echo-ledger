@@ -50,7 +50,7 @@ An answer is never paid twice. When the sound of a piece changes, its old answer
   When an ear has no answer to some pieces, a line below the table compares all ears on the pieces where each of them has one.
 - **Where the true text is wrong:** when three companies wrote the same other word at a place, it is taken out for all. This looks at every ear that is kept, also at
   those that `--ears` hides. A word that three ears all left out stays in the count: swallowed words are what is measured here.
-  `eye.json` beside the set names places where the app's reader reads the true text wrong: no fact there, for anybody.
+  `eye-v2.json` beside the set names places where the app's reader reads the true text wrong: no fact there, for anybody.
 - **Arabic words** count only in pieces with the mark `word for word`; a set without marks counts none.
 - **Ranges** come from drawing the speakers and recordings again 10,000 times. With no mistake in N the range goes up to 3 in N.
 

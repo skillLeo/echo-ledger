@@ -306,6 +306,16 @@ class TheTable(Case):
             self.assertEqual(measure.LAST["kept"], 0, "a changed counter judges everything again")
         measure.code_version.cache_clear()
 
+    def test_places_the_reader_reads_wrong_are_no_fact_for_a_copy_either(self):
+        (self.at / "eye-v2.json").write_text(json.dumps({"p-1": {"out": [[3, 7, "ship"]], "not": []}}), encoding="utf-8")
+        rows = self.rows(self.piece("p-1"), self.piece("p-1~noise", of="p-1"), self.piece("p-2"))
+        self.assertEqual([r.get("facts_out") for r in rows], [[[3, 7, "ship"]], [[3, 7, "ship"]], None])
+        nine = {"facts": [["number", 9, None, 8, 12, "nine"]], "kind": "fast-facts"}
+        measure.NOBODY_KNOWS["p-4"] = [(8, 12)]
+        self.addCleanup(measure.NOBODY_KNOWS.pop, "p-4")
+        rows = self.rows(self.piece("p-4", **nine), self.piece("p-4~noise", of="p-4", **nine), self.piece("p-5", **nine))
+        self.assertEqual([len(r["facts"]) for r in rows], [0, 0, 1])
+
     def test_words_of_a_caption_count_only_when_it_is_word_for_word(self):
         long = "caption only: the captions of this video are not word for word"
         rows = self.rows(self.piece("p-1", lang="ar", marks=["word for word"]), self.piece("p-2", lang="ar", marks=[long]), self.piece("p-3", lang="ar", marks=["caption only"]), self.piece("p-4", lang="ar", marks=["mixed"]),

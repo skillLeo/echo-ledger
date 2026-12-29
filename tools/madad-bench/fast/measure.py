@@ -50,19 +50,21 @@ USD = {"assemblyai-sync": 0.30, "gpt-transcribe": 0.27}
 HINDI = re.compile("[\u0900-\u097f\u1cd0-\u1cff\ua8e0-\ua8ff]")
 ENGLISH_INSIDE = re.compile("[A-Za-z]{2,}")
 PAIRS_ONLY = "pairs"                                # chosen because one of the dangerous pairs is in it: only for these
+NOBODY_KNOWS = {"ur-e9c07572-110078": [(120, 141)]}  # the text and its form in books give two different numbers
 FACTS_ONLY = "fast-facts"                           # chosen because a number or a date is in it: only for numbers, dates, names and "not"
 
 
 def rows_of(files: list[str]) -> list[dict]:
     """The pieces of a set. A piece without words cannot be counted."""
     rows = [json.loads(line) for f in files for line in Path(f).read_text(encoding="utf-8").splitlines() if line.strip()]
-    out = {i: x["out"] for f in {Path(f).with_name("eye.json") for f in files} if f.exists() for i, x in json.loads(f.read_text(encoding="utf-8")).items()}
+    out = {i: x["out"] for f in {Path(f).with_name("eye-v2.json") for f in files} if f.exists() for i, x in json.loads(f.read_text(encoding="utf-8")).items()}
     if twice := [i for i, n in Counter(r["id"] for r in rows).items() if n > 1]:
         raise SystemExit(f"{len(twice)} pieces stand in the set two times")
     for r in rows:
         r["said"] = r["transcript"]                        # all places of a piece are in this text
-        if places := out.get(r["id"]) or out.get(r.get("of")):
+        if places := [place for i in {r["id"], r.get("of")} for place in (*out.get(i, ()), *NOBODY_KNOWS.get(i, ()))]:
             r["facts_out"] = places                                # places where the app's reader reads the true text wrong: no fact there for anybody
+            r["facts"] = [f for f in r["facts"] if not any(f[3] < b and a < f[4] for a, b, *_ in places)]
         marked = lambda what, r=r: any(str(m).startswith(what) for m in r.get("marks", ()))          # noqa: E731  ("caption only: the captions of this video are ...")
         r["words_count"] = not marked("caption only") and (r["lang"] != "ar" or marked("word for word")) and r["kind"] not in (FACTS_ONLY, PAIRS_ONLY)
         for group in ("who", "meaning", "names", "facts") if r["kind"] == PAIRS_ONLY else () if r["words_count"] else ("who", "meaning"):
