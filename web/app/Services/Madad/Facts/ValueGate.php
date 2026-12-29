@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Reader;
@@ -445,6 +446,9 @@ final class ValueGate
             return Refusal::Doubt;
         }
         $time = in_array($kind, ['date', 'promise'], true) && $fact->kind !== 'time' ? self::time($quote) : null;
+        if ($time !== null && $line->second !== null && ! self::isHeardTwice($line->second, $time, $lang)) {
+            return Refusal::Unclear;
+        }
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
@@ -600,10 +604,81 @@ final class ValueGate
             && array_any($last->facts(), static fn (Fact $fact): bool => $fact->kind === 'percent' && Nearby::stands('share', new Span($last, $fact->start, $fact->end), 'clause'));
     }
 
-    /** A second engine heard other words in this line: the value counts only when it stands there too, and a year only when both have heard it. */
+    /**
+     * A second engine heard other words in this line: the value counts only when it stands there too. A month counts only when both have
+     * heard it, whichever of them has it, and a year that is kept too.
+     */
     private static function isHeardTwice(string $second, Fact $fact, string $lang): bool
     {
-        return array_filter(KeyFacts::read($second, $lang), static fn (Fact $other): bool => KeyFacts::same($fact, $other) && ($fact->unit === null || ! KeyFacts::isYearInOne($fact, $other))) !== [];
+        return array_any(KeyFacts::read($second, $lang), static fn (Fact $other): bool => KeyFacts::same($fact, $other)
+            && ! KeyFacts::isMonthInOne($fact, $other) && ($fact->unit === null || ! KeyFacts::isYearInOne($fact, $other)));
+    }
+
+    /**
+     * Whether the second engine of this line heard the same at the place of the quote, compared as the two ears of a call are. A fact that is
+     * only its words, and a promise, are shown and reckoned with as they stand: every number, day and "not" of the sentence counts. Of a value
+     * only what was heard otherwise at its own place does, with its hour, and a "not" and an "a month" of its part of the sentence. A quote
+     * that says the same value twice does not tell which of the two is meant, so both count. What only the second engine heard has no place
+     * in our line, so it counts wherever it is: "5,000 or 6,000" is no 5,000.
+     *
+     * @param  Value|null  $value  null: the fact is its words, or a promise
+     */
+    public static function isSaidTwice(Span $quote, ?Value $value): bool
+    {
+        $line = $quote->line;
+        if ($line->second === null) {
+            return true;
+        }
+        $around = $value === null ? $quote->sentence(PHP_INT_MAX) : $quote->clause();
+        $kinds = [...self::alike($value?->fact?->kind), ...($value?->time === null ? [] : ['time']), 'not', 'per'];
+        $itself = $value?->fact === null ? [] : [$value->fact, ...array_filter($line->facts(), static fn (Fact $fact): bool => $quote->touches($fact->start, $fact->end) && KeyFacts::same($fact, $value->fact))];
+        $isOf = static function (Doubt $doubt) use ($value, $itself, $around, $quote, $kinds): bool {
+            $first = $doubt->first;
+            if ($first === null) {
+                return $value === null || in_array($doubt->kind, $kinds, true);
+            }
+            $isItself = array_any($itself, static fn (Fact $fact): bool => self::isAt($first, $fact));
+            $isAround = match (true) {
+                $value === null, in_array($doubt->kind, ['not', 'per'], true) => $around->touches($first->start, $first->end),
+                default => $value->time !== null && $doubt->kind === 'time' && $quote->touches($first->start, $first->end),
+            };
+
+            return $isItself || $isAround;
+        };
+
+        return ! array_any(self::doubts($line), $isOf);
+    }
+
+    /** Whether the second engine of this line heard something else at the place of this fact. */
+    public static function isInDoubt(Line $line, Fact $fact): bool
+    {
+        return array_any(self::doubts($line), static fn (Doubt $doubt): bool => $doubt->first !== null && self::isAt($doubt->first, $fact));
+    }
+
+    private static function isAt(Fact $one, Fact $other): bool
+    {
+        return $one->start < $other->end && $one->end > $other->start;
+    }
+
+    /** @return list<Doubt> what the second engine of this line did not hear as the first one did */
+    private static function doubts(Line $line): array
+    {
+        return $line->second === null ? [] : $line->once('two ears', static fn (): array => KeyFacts::notHeardTwice($line->text, $line->second, $line->lang()));
+    }
+
+    /**
+     * The kinds that can be another reading of a value of this kind: a sum without its money is a number, and a day has four kinds.
+     *
+     * @return list<string>
+     */
+    private static function alike(?string $kind): array
+    {
+        return match (true) {
+            $kind === null => [],
+            in_array($kind, ['amount', 'number'], true) => ['amount', 'number'],
+            in_array($kind, self::DAYS, true) && $kind !== 'time' => ['date', 'day', 'weekday', 'month'],
+            default => [$kind],
+        };
     }
 
     /**

@@ -148,7 +148,9 @@ final class CallReader
     {
         $segments = $transcript->segments ?? [];
         $me = $door->mySpeaker($session->id, $transcript->id);
-        $lines = Lines::ofCall($segments, $me);
+        $both = Lines::ofCall($segments, $me);
+        // What the person has confirmed is not held against a second engine any more: they are the one who knows.
+        $own = Lines::ofCall(array_map(static fn (array $segment): array => Arr::except($segment, 'check'), $segments), $me);
         $type = self::source($session, $transcript)['source_type'];
         $on = $this->day($session, $person);
         $topics = array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id'));
@@ -157,6 +159,7 @@ final class CallReader
         $now = [];
         $facts = $door->toLookAt($session->id, $transcript->id);
         foreach ($facts as $fact) {
+            $lines = $fact['checked'] || $fact['outcome'] !== null ? $own : $both;
             $yes = $lines[$fact['answer']['segment_index'] ?? -1] ?? null;
             $now[$fact['id']] = $corrected->read($fact, $lines[$fact['source']['line']] ?? null, static function (Claim $claim) use ($type, $lines, $on, $columns, $fact, $yes): ?array {
                 $claim = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, topic: $claim->topic, topicWords: $claim->topicWords, yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);
@@ -172,7 +175,7 @@ final class CallReader
             });
         }
 
-        return $door->lookedAgain($session->id, $transcript->id, LostPrice::again($facts, $now, $topics, $lines), ['text_hash' => self::hash($segments), 'reason' => $me === null && self::voices($segments) !== [] ? 'who' : null],
+        return $door->lookedAgain($session->id, $transcript->id, LostPrice::again($facts, $now, $topics, $both), ['text_hash' => self::hash($segments), 'reason' => $me === null && self::voices($segments) !== [] ? 'who' : null],
             static fn (): bool => self::now($transcript) === self::hash($segments));
     }
 

@@ -318,6 +318,12 @@ final class KeyFacts
         return $a->kind === 'date' && $b->kind === 'date' && ($a->unit === null) !== ($b->unit === null) && self::same($a, $b);
     }
 
+    /** The same for the month, as in the call (is_month_in_one of madad-core): "21 August" and "the 21st". */
+    public static function isMonthInOne(Fact $a, Fact $b): bool
+    {
+        return $a->kind === 'date' && $b->kind === 'date' && str_contains((string) $a->value, '-') !== str_contains((string) $b->value, '-') && self::same($a, $b);
+    }
+
     /**
      * Two readings of the same sound (ear 1 and ear 2), or a line and its translation (give [$secondLang]). Everything that
      * does not say the same is a doubt; with [$odd] also what both have, written as nobody says it ("6-6,000 dollars"), and a year that
@@ -335,6 +341,32 @@ final class KeyFacts
         $ears = new TwoEars((new Reader($first, $lang))->line(), (new Reader($second, $lang))->line(), Book::for($lang));
 
         return [...$ears->doubts, ...($odd ? $ears->odd : [])];
+    }
+
+    /**
+     * What of the first reading is not sure once a second engine was asked: every doubt between the two, and a day whose month only one of
+     * them has, or whose year only the first one has. A year that only the second one heard is kept nowhere, so it takes nothing away.
+     * Of a text that is too long to compare every fact is a doubt already, and its days are not lined up either.
+     *
+     * @return list<Doubt>
+     */
+    public static function notHeardTwice(string $first, string $second, string $lang): array
+    {
+        $lang = Book::language($lang);
+        [$one, $two] = [(new Reader($first, $lang))->line(), (new Reader($second, $lang))->line()];
+        $doubts = (new TwoEars($one, $two, Book::for($lang)))->doubts;
+        if ($one->isTooLong() || $two->isTooLong()) {
+            return $doubts;
+        }
+        [$a, $b] = [$one->of(['date']), $two->of(['date'])];
+        $parts = [];
+        foreach ((new Pairs($a, $b, static fn (): bool => false))->same as [$i, $j]) { // the days that are the same, in their order
+            if (self::isMonthInOne($a[$i], $b[$j]) || ($a[$i]->unit !== null && self::isYearInOne($a[$i], $b[$j]))) {
+                $parts[] = new Doubt('date', $a[$i], $b[$j], 'differs');
+            }
+        }
+
+        return [...$doubts, ...$parts];
     }
 
     /**
