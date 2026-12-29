@@ -14,7 +14,7 @@ const EN: &str = "we can send the whole order before the end of the week";
 const UR: &str = "ہم پورا سامان اس ہفتے کے آخر سے پہلے بھیج سکتے ہیں";
 const AR: &str = "نقدر نرسل الطلب كامل قبل نهاية الاسبوع ان شاء الله";
 /// So long is a word of these lines when somebody speaks as people usually do, and so long when they are in a hurry.
-const USUAL: [(&str, u64, u64); 3] = [(EN, 320, 190), (UR, 270, 165), (AR, 420, 250)];
+const USUAL: [(&str, u64, u64); 3] = [(EN, 300, 200), (UR, 340, 270), (AR, 420, 330)];
 
 #[test]
 fn closed_nothing_is_hard_whatever_comes() {
@@ -107,6 +107,28 @@ fn a_pause_in_a_line_does_not_hide_that_it_was_fast_and_makes_no_line_fast() {
     };
     assert_eq!(HardToHear::open().line(&paused(190)), Hard { fast: true, ..NOTHING });
     assert_eq!(HardToHear::open().line(&paused(320)), NOTHING);
+}
+
+#[test]
+fn a_breath_before_the_first_word_does_not_hide_that_the_line_was_fast() {
+    // The engine puts the first word where the breath begins, a second before it is said.
+    let breath = |ms| {
+        let mut words = said(EN, ms, 0.99);
+        words[0].start_ms = Some(0);
+        words[0].end_ms = Some(60);
+        words
+    };
+    assert_eq!(HardToHear::open().line(&breath(200)), Hard { fast: true, ..NOTHING });
+    assert_eq!(HardToHear::open().line(&breath(300)), NOTHING);
+}
+
+#[test]
+fn two_people_at_once_in_one_line_are_hard() {
+    // The engine writes both down as one line: twice as many words in the same time.
+    let mut both = said(EN, 300, 0.99);
+    both.extend(said("no that is not what they said to us on the phone", 300, 0.99));
+    both.sort_by_key(|word| word.start_ms);
+    assert_eq!(HardToHear::open().line(&both), Hard { fast: true, ..NOTHING });
 }
 
 #[test]

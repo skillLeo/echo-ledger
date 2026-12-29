@@ -10,12 +10,14 @@ use std::collections::VecDeque;
 use crate::key_facts::guess_lang;
 use crate::settle::NOT_SURE;
 
-/// So many letters a second people usually say, without their pauses, by the words of ear 1. Arabic is written without its short
-/// vowels, so it has fewer. Urdu and what is written in Latin letters are alike.
-const USUAL: f64 = 13.0;
+/// So many letters a second people say when they talk freely and are not in a hurry, without their pauses, by the words of ear 1.
+/// Measured on meetings and talks, not on people who read aloud: they say more letters a second in Urdu. Arabic and Urdu are
+/// written without their short vowels, so they have fewer than English.
+const USUAL: f64 = 14.4;
+const USUAL_URDU: f64 = 10.5;
 const USUAL_ARABIC: f64 = 10.5;
 /// Faster than usual by this much is fast.
-const FAST: f64 = 1.2;
+const FAST: f64 = 1.15;
 /// Nobody says so many letters a second: then the times are wrong.
 const TOO_FAST: f64 = 40.0;
 /// Fewer letters or words than this say nothing about a speed.
@@ -91,7 +93,11 @@ impl HardToHear {
     /// Somebody who always hurries is as hard to follow as somebody who hurries now: what people usually do counts for both.
     fn usual(&self, words: &[Said]) -> f64 {
         let text = words.iter().map(|word| word.text).collect::<Vec<_>>().join(" ");
-        let people = if guess_lang(&text) == "ar" { USUAL_ARABIC } else { USUAL };
+        let people = match guess_lang(&text) {
+            "ar" => USUAL_ARABIC,
+            "ur" => USUAL_URDU,
+            _ => USUAL,
+        };
         if self.speeds.len() < FROM_LINES {
             return people;
         }
