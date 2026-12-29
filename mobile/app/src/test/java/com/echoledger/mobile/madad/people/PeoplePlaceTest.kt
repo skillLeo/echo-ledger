@@ -212,6 +212,16 @@ class PeoplePlaceTest : ScreenTest() {
     }
 
     @Test
+    fun `a line that was not heard clearly has only the way to it, and no tap answers it`() {
+        people.persons = { PeopleSample.person(PeopleSample.NOT_HEARD) }
+        james()
+        assertTrue(sees("Not heard clearly") && !there(row("Not heard clearly")))
+        tap(row("Hear it: "))
+        assertEquals(listOf("r1" to 310_000L), heard)
+        assertTrue(people.told.isEmpty())
+    }
+
+    @Test
     fun `Fix takes one value, and says in the field what is missing`() {
         james()
         people.refuses = ApiException(422, "words of the server with what was typed", "fix_needs_value")

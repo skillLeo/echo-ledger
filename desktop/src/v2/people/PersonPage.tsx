@@ -120,6 +120,22 @@ function FactRow({ topic, name, actions, lookAt }: { topic: Topic; name: string;
   );
 }
 
+/** Two engines heard something else there. It is no fact: only the way to the line, where the words are put right. */
+function NotHeardRow({ place, actions }: { place: Proof; actions: Pick<PersonActions, "openProof"> }) {
+  const words = useWords();
+  const { w } = words;
+  const where = proofsWords([place], words);
+  const onOpen = actions.openProof(place);
+  const hear = isHeard(place);
+  return (
+    <li className="el-people-fact">
+      <div className="el-people-fact__what"><span className="el-people-state" data-state="unsure"><Icon icon={Icons.HelpIcon} />{word("line.notHeard", words.lang)}</span></div>
+      <div className="el-people-fact__why"><span className="el-caption">{where}</span></div>
+      {onOpen && <Button className="el-people-soft" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: where })} onClick={onOpen}>{w(hear ? "hear" : "open")}</Button>}
+    </li>
+  );
+}
+
 function CallLine({ call, onOpen, onPage }: { call: CallRow; onOpen?: () => void; onPage?: () => void }) {
   const words = useWords();
   const { w, n, dots } = words;
@@ -285,6 +301,7 @@ export function PersonPage({ person, tab, onTab, actions, menu, lookAt }: { pers
   const { w, n } = words;
   const name = shortName(person.row.name);
   const topics = shownTopics(person.topics);
+  const notHeard = person.notHeard ?? [];
   const label = person.row.label;
   return (
     <>
@@ -317,8 +334,8 @@ export function PersonPage({ person, tab, onTab, actions, menu, lookAt }: { pers
           { value: "documents", label: w("documents"), count: person.documents.length, countLabel: n("files", person.documents.length) },
           ...(person.rules ? [{ value: "rules" as const, label: w("rules"), count: person.rules.length, countLabel: n("rules", person.rules.length) }] : []),
         ]}>
-          {tab === "facts" && (topics.length > 0
-            ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} actions={actions} lookAt={lookAt} />)}</ul>
+          {tab === "facts" && (topics.length + notHeard.length > 0
+            ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} actions={actions} lookAt={lookAt} />)}{notHeard.map((place, n) => <NotHeardRow key={n} place={place} actions={actions} />)}</ul>
             : <Quiet title={w("knowsNothing")} action={<Button variant="primary" onClick={actions.teach}>{w("teach")}</Button>}>{w("knowsNothingAbout")}</Quiet>)}
           {tab === "calls" && (person.calls.length > 0
             ? <ul className="el-people-rows" aria-label={w("calls")}>{person.calls.map((c) => <CallLine key={c.id} call={c} onOpen={actions.openCallRow && (() => actions.openCallRow!(c))} onPage={actions.openCallPage && (() => actions.openCallPage!(c))} />)}</ul>

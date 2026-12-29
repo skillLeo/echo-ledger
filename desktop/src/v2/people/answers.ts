@@ -39,6 +39,8 @@ export interface TopicRow {
   outcome?: "kept" | "broken";
   open?: Point[];
 }
+/** Where a line of a call stands, and nothing of what was said in it. */
+export type Place = Omit<Extract<Given, { recording_id: string }>, "said_by" | "quote" | "quote_lang">;
 export interface PageAnswer {
   project: { id: string; name: string; kind: PersonLabel | null };
   next_call_at: string | null;
@@ -46,6 +48,7 @@ export interface PageAnswer {
   read: { done: number; of: number };
   counts: { calls: number; voice_notes: number; documents: number; agreed: number; open: number };
   topics: TopicRow[];
+  not_heard?: Place[];
   calls: CallAnswer[];
   documents: { id: string; name: string; pages: number | null; status: "ready" | "extracting" | "failed"; added_at: string | null; facts: number }[];
 }
@@ -59,7 +62,7 @@ const entryOf = <P extends Point>(point: P) => ({ ...point, topic: point.topic ?
 const quoted = (text: string) => `“${text}”`;
 
 /** One proof, or nothing for a kind these pages do not know. */
-export function proofOf(given: Given): Proof | null {
+export function proofOf(given: Given | Place): Proof | null {
   const none = { opens: true, at: null, ms: null, page: null, name: null };
   switch (given.kind) {
     case "call":
@@ -166,6 +169,7 @@ const READ = { ready: "read", extracting: "reading", failed: "unread" } as const
 export function personFrom(answer: PageAnswer, where: PlaceAnswer | null, rules: RuleAnswer[] | null, words: Words, speak: SpeakAnswer | null = null): Person {
   const { project, counts } = answer;
   const name = calledName(project);
+  const notHeard = (answer.not_heard ?? []).flatMap((place) => proofOf(place) ?? []);
   return {
     row: {
       id: project.id, name: project.name, label: project.kind, calls: counts.calls, voiceNotes: counts.voice_notes, documents: counts.documents, next: answer.next_call_at, last: answer.last_call_at,
@@ -178,6 +182,7 @@ export function personFrom(answer: PageAnswer, where: PlaceAnswer | null, rules:
     }),
     ...(speak && { forms: speak.people.map((one): Spoken => ({ name: one.name, form: formOf(one.spoken_to_as) })) }),
     topics: answer.topics.flatMap((row) => topicOf(row, words, name) ?? []),
+    ...(notHeard.length > 0 && { notHeard }),
     calls: answer.calls.map((call): CallRow => ({ ...callOf(call, words), facts: call.facts ?? 0 })),
     documents: answer.documents.map((d): DocumentRow => ({ id: d.id, name: d.name, pages: d.pages, rows: null, addedAt: d.added_at, usedIn: 0, facts: d.facts, state: READ[d.status] ?? "read" })),
     rules: rules?.map((rule) => ruleOf(rule, words)) ?? null,

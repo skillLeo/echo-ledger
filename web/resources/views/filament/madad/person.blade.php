@@ -103,7 +103,7 @@
         </div>
 
         <div id="pp-panel" role="tabpanel" aria-labelledby="pp-tab-{{ $at }}" wire:key="panel-{{ $at }}">
-            @if ($at === 'facts' && $one['topics'] !== [])
+            @if ($at === 'facts' && ($one['topics'] !== [] || $one['not_heard'] !== []))
                 <ul class="pp-rows pp-facts" aria-label="{{ $words->w('knows') }}">
                     @foreach ($one['topics'] as $row)
                         <li class="pp-row pp-fact" wire:key="fact-{{ $row['id'] }}" @if ($row['look'] !== null) data-unchecked @endif>
@@ -133,6 +133,17 @@
                                 @elseif (isset($row['opens']['file']))
                                     <a class="pp-small pp-soft" href="{{ $project }}?tab=files" aria-label="{{ $words->w('openOf', ['what' => $row['topic']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
                                 @endif
+                            </div>
+                        </li>
+                    @endforeach
+                    {{-- Two engines heard something else there. It is no fact: only the way to the line, where the words are put right. --}}
+                    @foreach ($one['not_heard'] as $place)
+                        @php($hear = $place['opens']['hear'])
+                        <li class="pp-row pp-fact" wire:key="not-heard-{{ $place['opens']['recording'] }}-{{ $place['opens']['ms'] }}" data-not-heard>
+                            <div class="pp-what"><span class="pp-state" data-state="unsure">@svg($icons['unsure'], ['aria-hidden' => 'true']){{ $words->w('line.notHeard') }}</span></div>
+                            <div class="pp-proof"><p class="pp-quiet">{{ $place['proof'] }}</p></div>
+                            <div class="pp-end">
+                                <a class="pp-small pp-soft" href="{{ $recording($place['opens']['recording'], $place['opens']['ms']) }}" aria-label="{{ $words->w($hear ? 'hearOf' : 'openOf', ['what' => $place['proof']]) }}">@svg($hear ? 'heroicon-o-play' : 'heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w($hear ? 'hear' : 'open') }}</a>
                             </div>
                         </li>
                     @endforeach

@@ -34,6 +34,23 @@ class PeopleDataTest {
     }
 
     @Test
+    fun `lines that were not heard clearly stand apart from all that is known`() {
+        val unclear = PersonPage(PeopleSample.person(PeopleSample.NOT_HEARD))
+        assertEquals("a paper has no line to hear", listOf(310_000L, 372_000L), unclear.notHeard.map { it.startMs })
+        assertEquals(listOf("f1"), unclear.counts.map { it.id })
+        assertTrue(listOf(unclear.waits, unclear.promises, unclear.asked, unclear.also).all { it.isEmpty() })
+        assertTrue(page.notHeard.isEmpty())
+    }
+
+    @Test
+    fun `one line that was not heard clearly is something to see`() {
+        val topics = Regex(""""topics": \[.*], "calls""", RegexOption.DOT_MATCHES_ALL)
+        val alone = PeopleSample.person(PeopleSample.NOT_HEARD.replace(topics, "\"topics\": [], \"calls"))
+        assertTrue(alone.topics.isEmpty())
+        assertFalse(PersonPage(alone).isEmpty)
+    }
+
+    @Test
     fun `new fields and missing ones do not break the page`() {
         val row = PeopleSample.list("""{"projects": [{"id": "a", "name": "A", "mood": "good"}], "weather": 1}""").projects.single()
         assertEquals(0, row.calls)

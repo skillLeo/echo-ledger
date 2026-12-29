@@ -49,6 +49,17 @@ describe("what the server says", () => {
     expect(topicOf(price({ proof: [told] }), words, "James")?.quote?.text).toBe("“James said yes on the stairs”");
   });
 
+  it("takes the places that were not heard clearly apart from all that is known", () => {
+    const place = { kind: "call" as const, recording_id: "r1", start_ms: 310_000, end_ms: 313_000, at: "2026-12-01T15:05:10+03:00", playable: true };
+    const person = personFrom(page({ topics: [price()], not_heard: [place, { ...place, kind: "voice_note" as const, playable: false }] }), null, null, words);
+    expect(person.topics).toEqual(personFrom(page({ topics: [price()] }), null, null, words).topics);
+    expect(person.notHeard).toEqual([
+      { kind: "call", opens: true, at: place.at, ms: 310_000, page: null, name: null, recordingId: "r1", plays: true },
+      { kind: "voice_note", opens: true, at: place.at, ms: 310_000, page: null, name: null, recordingId: "r1", plays: false },
+    ]);
+    expect(personFrom(page(), null, null, words)).not.toHaveProperty("notHeard");
+  });
+
   it("keeps the old value beside the new one, and what of it is still open", () => {
     const topic = topicOf(price({ state: "changed", before: { value: sar(4800), at: "2026-11-20T09:00:00Z" }, open: [{ ...waits, topic: { names: names("Website price") } }] }), words, "James")!;
     expect([topic.value, topic.before]).toEqual(["5,000 SAR", { value: "4,800 SAR", at: "2026-11-20T09:00:00Z" }]);
