@@ -200,44 +200,46 @@ final class TranscriptEditor
      * Keeps the words of the engine before their first change. The lines that are about to change ([$segments]) forget what is known about
      * their words, so the original learns it first. There `not_heard_again` can also be false: a second engine has nothing more to say.
      *
+     * @param  list<array<string, mixed>>  $lines  as they are now
      * @param  list<array<string, mixed>>  $segments
      */
-    private static function keepOriginal(Transcript $transcript, array $segments): void
+    private static function keepOriginal(Transcript $transcript, array $lines, array $segments): void
     {
-        [$lines, $meta] = [$transcript->segments ?? [], $transcript->meta ?? []];
-        $original = self::originalOf($transcript)
-            ?? $transcript->revisions()->make(['source' => TranscriptRevision::ORIGINAL, 'segments' => $lines, 'text' => $transcript->text]);
+        $meta = $transcript->meta ?? [];
         $isGoingOn = isset($meta[ShortNoteCheck::LEFT]) || isset($meta[DoubleCheck::LEFT]);
-        if ($isGoingOn || isset($meta['short_check']) || isset($meta['double_check'])) {
-            $isOlder = self::isOlder($original, $meta);
-            $kept = $original->segments;
-            foreach ($lines as $i => $line) {
-                if (! isset($kept[$i]) || ($segments[$i]['text'] ?? null) === ($line['text'] ?? null)) {
-                    continue;
-                }
-                $kept[$i] = self::withKnown($kept[$i], $line, $meta, $isOlder);
-                if (config('madad.open') === true) {
-                    // A check that is going on leaves out a line that was changed before its answer.
-                    $kept[$i][DoubleCheck::NOT_HEARD] ??= $isGoingOn && ShortNoteCheck::wasToHear($kept[$i], $meta);
-                }
-            }
-            $original->segments = $kept;
+        $isChecked = $isGoingOn || isset($meta['short_check']) || isset($meta['double_check']);
+        $original = self::originalOf($transcript);
+        if ($original !== null && ! $isChecked) {
+            return;
         }
-        $original->save();
+        $isOlder = self::isOlder($original, $meta);
+        $kept = $original->segments ?? $lines;
+        foreach ($isChecked ? $lines : [] as $i => $line) {
+            if (! isset($kept[$i]) || ($segments[$i]['text'] ?? null) === ($line['text'] ?? null)) {
+                continue;
+            }
+            $kept[$i] = self::withKnown($kept[$i], $line, $meta, $isOlder);
+            if (config('madad.open') === true) {
+                // A check that is going on leaves out a line that was changed before its answer.
+                $kept[$i][DoubleCheck::NOT_HEARD] ??= $isGoingOn && ShortNoteCheck::wasToHear($kept[$i], $meta);
+            }
+        }
+        ($original ?? $transcript->revisions()->make(['source' => TranscriptRevision::ORIGINAL, 'text' => $transcript->text]))->fill(['segments' => $kept])->save();
     }
 
     /**
-     * Whether [$original] was kept before the check of its transcript was over, so that it cannot know what came out of it.
+     * Whether [$original] was kept before the check of its transcript was over, so that it cannot know what came out of it. Null: it is
+     * kept only now.
      *
      * @param  array<string, mixed>  $meta
      */
-    private static function isOlder(TranscriptRevision $original, array $meta): bool
+    private static function isOlder(?TranscriptRevision $original, array $meta): bool
     {
         if (isset($meta[ShortNoteCheck::LEFT]) || isset($meta[DoubleCheck::LEFT])) {
             return true;
         }
 
-        return $original->exists && array_any([$meta['short_check']['at'] ?? null, $meta['double_check']['at'] ?? null],
+        return $original !== null && array_any([$meta['short_check']['at'] ?? null, $meta['double_check']['at'] ?? null],
             static fn (mixed $at): bool => is_string($at) && $original->created_at->lte($at));
     }
 
@@ -358,12 +360,14 @@ final class TranscriptEditor
             if ($onlyFinished) {
                 $this->assertEditable($now);
             }
-            $segments = $make($now->segments ?? []);
-            if ($segments === ($now->segments ?? [])) {
+            $lines = $now->segments ?? [];
+            $segments = $make($lines);
+            if ($segments === $lines) {
                 return false;
             }
             $transcript->setRawAttributes($now->getAttributes(), true);
-            self::keepOriginal($transcript, $segments);
+            self::keepOriginal($transcript, $lines, $segments);
+            unset($lines);
             $text = self::plainText($segments);
             $transcript->update(['segments' => $segments, 'text' => $text, 'edited_at' => now()]);
             $transcript->revisions()->create(['source' => $source, 'segments' => $segments, 'text' => $text, 'author' => $author]);

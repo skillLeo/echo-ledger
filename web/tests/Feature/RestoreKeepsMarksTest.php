@@ -176,6 +176,15 @@ describe('a short recording', function () {
         'another name' => ['The plan of echo lecture is five thousand riyals.', false],
     ]);
 
+    it('has a short line in doubt of which nearly nothing was heard twice', function () {
+        keepsHears('Echo lecture. '.KEEPS_PRICE);
+        $call = keepsCall(['eco ledger.', KEEPS_PRICE]);
+        expect(keepsCheck($call)->segments[0]['check']['text'])->toBe('Echo lecture.');
+
+        expect(keepsRestore($call)->segments[0])->toMatchArray(['text' => 'eco ledger.', 'uncertain' => true])->and($call->segments[0]['check']['text'])->toBe('Echo lecture.')
+            ->and(keepsInDoubt($call))->toBe([0]);
+    });
+
     it('has a line in doubt whose first words nobody heard twice', function () {
         keepsHears('Welcome to EchoLedger, my friend. '.KEEPS_PRICE);
         $call = keepsCall([KEEPS_NAME, KEEPS_PRICE]);
