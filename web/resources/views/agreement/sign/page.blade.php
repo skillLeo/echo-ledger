@@ -27,6 +27,7 @@
     .part { margin-top: 14px; }
     #note, #by-code { scroll-margin-top: 16px; }
     .sheet .note { margin: 14px 0 0; }
+    .sheet .note + p { margin-top: 14px; }
     .there { display: block; margin-top: 4px; }
     .act .btn:disabled { opacity: .45; cursor: default; }
     .got { margin-top: 10px; padding: 11px 14px; border: 1px solid var(--okl); border-radius: 14px; background: var(--okb); color: var(--ok); font-weight: 600; }

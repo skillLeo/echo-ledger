@@ -12,6 +12,11 @@
     $backup = $final?->status === \App\Enums\TranscriptStatus::Completed ? \App\Services\EngineWait::fields($final) : null;
     // Since v1.5 members and viewers read the console only: the chips say what is set, and change nothing.
     $readOnly = \App\Services\Workspaces\ConsoleAccess::readOnly();
+    // "Your audio is safe: try again" only while it is there: the player below says so when it isn't.
+    $failedBecause = $final?->failureText();
+    if (str_contains((string) $failedBecause, 'Your audio is safe') && $session->primaryRecording?->isReady() !== true) {
+        $failedBecause = \App\Enums\TranscriptErrorCode::plainWords(\App\Enums\TranscriptErrorCode::RecordingMissing);
+    }
     // PIN-01: on the new console Pin and Keep forever say and draw what a press does, as the apps: Unpin with the pin
     // slashed while pinned, Delete with plan with the infinity slashed while kept. Classic keeps its pressed chips, Pin
     // drawn as the pin (never the star, which is important's) and lit while pinned.
@@ -79,7 +84,7 @@
     @elseif ($final?->status === \App\Enums\TranscriptStatus::Failed)
         <x-notice id="transcript-failed-{{ $session->id }}" :state="$final->id.':'.($final->updated_at?->getTimestamp() ?? '')" class="el-banner el-banner-danger" role="alert">
             @svg('heroicon-o-exclamation-circle', ['aria-hidden' => 'true'])
-            <p class="el-banner-body"><strong>{{ __('Transcription failed.') }}</strong> {{ __($final->failureText()) }}</p>
+            <p class="el-banner-body"><strong>{{ __('Transcription failed.') }}</strong> {{ __($failedBecause) }}</p>
             @if ($session->primaryRecording?->isReady() && ! $readOnly)
                 <button type="button" class="el-text-btn" wire:click="mountAction('retry')">{{ __('Transcribe again') }}</button>
             @endif
