@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\InterfaceFlags;
 use Dom\HTMLDocument;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 
@@ -70,6 +71,34 @@ it('opens where something is wrong, and says it beside that field', function (ar
     'no signature' => [['drawn' => ''], 'Please draw your signature', 'way'],
     'no tick' => [['tick' => ''], 'Please tick', 'tick'],
 ]);
+
+it('signs with the Enter key once the code is there, and never asks for a new code in its place', function (): void {
+    ['token' => $token] = signSent(signWorld());
+    // What a browser presses for the Enter key, and a phone for "Go": the first button of the form, when it is not switched off.
+    $enter = static fn (HTMLDocument $page): ?string => $page->querySelector('form button:not([type="button"])')?->getAttribute('value');
+
+    expect($enter(pageDocument(test()->get("/m/a/{$token}/sign?lang=en"))))->toBe('code');
+    $sent = pageDocument(signOther($token, ['do' => 'code', ...signSheet($token)])->assertOk());
+    $first = $sent->querySelector('form button:not([type="button"])');
+    expect($enter($sent))->toBe('sign')
+        // Nobody meets it on the way: there is one button to sign for the eye, the Tab key and a screen reader.
+        ->and($first->getAttribute('tabindex'))->toBe('-1')->and($first->getAttribute('aria-hidden'))->toBe('true')->and($first->classList->contains('hear'))->toBeTrue()
+        ->and($enter(pageDocument(signOther($token, signPress($token, '000000'))->assertStatus(422))))->toBe('sign');
+});
+
+it('does not say that a code was sent when the new one was not', function (): void {
+    ['token' => $token] = signSent(signWorld());
+    $sheet = signSheet($token);
+    signOther($token, ['do' => 'code', ...$sheet])->assertOk()->assertSee('A code was sent to');
+    // Within a minute the first email is the one, and no other goes out.
+    test()->travel(61)->seconds();
+    Exceptions::fake();
+    Mail::shouldReceive('to')->andThrow(new RuntimeException('no post today'));
+    $answer = signOther($token, ['do' => 'code', 'sent' => '1', ...$sheet])->assertStatus(422)->assertSee('The email did not go out.')->assertDontSee('A code was sent to');
+    // The field stays, and a code that is only wrong still says where it went.
+    expect(pageDocument($answer)->querySelector('#digits'))->not->toBeNull();
+    signOther($token, [...signPress($token, '000000'), 'sent' => '1'])->assertStatus(422)->assertSee('This code does not work')->assertSee('A code was sent to');
+});
 
 it('says at the top what belongs to no field', function (): void {
     ['token' => $token] = signSent(signWorld());
