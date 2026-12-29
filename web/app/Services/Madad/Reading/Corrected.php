@@ -60,15 +60,15 @@ final readonly class Corrected
         $sentence = $old instanceof Span ? $old->sentence(PHP_INT_MAX) : self::at($line, (int) $fact['source']['quote_start']);
         $named = $this->named($sentence);
         if ($old instanceof Span && ($topic === null || $named === [] || Words::places($topic->all(), $old->text(), $line->lang()) !== [] || $isAbout($old, $topic))) {
-            $pieces = self::pieces($old);
+            $pieces = $this->own($old, self::pieces($old), $fact, $topic);
 
-            return $this->first($pieces, static fn (Span $quote): ?array => $gates($claim($quote, $fact['topic_id'])), count($pieces) === 1 ? null : $fact['value']);
+            return $this->first($pieces, static fn (Span $quote): ?array => $gates($claim($quote, $fact['topic_id'])), count(self::pieces($old)) === 1 ? null : $fact['value']);
         }
         $was = new Line(ref: '', text: $fact['quote'], language: $line->language ?? $line->lang());
         $pieces = self::pieces($sentence);
         if (self::around($was, new Span($was, 0, mb_strlen($was->text, 'UTF-8'))) === self::around($line, $sentence)) {
             // Only numbers were put right: the one that stands where the old one stood.
-            $at = $this->place($was, $fact['kind'], $fact['value']['value'] ?? null, $topic);
+            $at = $this->place(new Span($was, 0, mb_strlen($was->text, 'UTF-8')), $fact['kind'], $fact['value']['value'] ?? null, $topic);
             $there = self::numbers($sentence);
 
             return $this->first(count($there) < 2 || $at === null ? [$sentence] : array_values(array_filter($pieces, static fn (Span $quote): bool => $quote->holds($there[$at]->start, $there[$at]->end))),
@@ -81,15 +81,16 @@ final readonly class Corrected
             ? static fn (Span $quote, bool $isNew = false): ?array => $gates($claim($quote, null))
             : fn (Span $quote, bool $isNew = false): ?array => ($isUnnamed ? ! in_array(false, $this->says($quote, $fact['kind'], $topic), true) : $isAbout($quote, $topic, $isNew)) ? $gates($claim($quote, $topic->id)) : null;
         $value = $fact['value'] ?? [];
+        $its = $this->own($sentence, $pieces, $fact, $topic);
 
-        return $this->first($pieces, $own, $value)
-            ?? ($topic === null ? null : $this->first($pieces, function (Span $quote) use ($named, $topic, $isAbout, $gates, $claim): ?array {
+        return $this->first($its, $own, $value)
+            ?? ($topic === null ? null : $this->first($its, function (Span $quote) use ($named, $topic, $isAbout, $gates, $claim): ?array {
                 $other = $this->other($named, $topic, static fn (NamedTopic $one): bool => $isAbout($quote, $one));
 
                 return $other === null ? null : $gates($claim($quote, $other->id));
             }, $value))
             ?? ($isOne || ($topic !== null && $named !== []) ? $this->only($pieces, static fn (Span $quote): ?array => $own($quote, true)) : null)
-            ?? $this->first($pieces, static fn (Span $quote): ?array => $gates($claim($quote, null)), $value);
+            ?? $this->first($its, static fn (Span $quote): ?array => $gates($claim($quote, null)), $value);
     }
 
     /**
@@ -159,14 +160,36 @@ final readonly class Corrected
      * Which number of the old words was that of the fact. Of two equal ones it is the one that is said for its thing: "the
      * website is 5,000 and the app is 5,000". Null when the words do not say which.
      */
-    private function place(Line $was, string $kind, mixed $value, ?NamedTopic $topic): ?int
+    private function place(Span $was, string $kind, mixed $value, ?NamedTopic $topic): ?int
     {
-        $these = array_filter(self::numbers(new Span($was, 0, mb_strlen($was->text, 'UTF-8'))), static fn (Fact $number): bool => $number->value == $value);
+        $these = array_filter(self::numbers($was), static fn (Fact $number): bool => $number->value == $value);
         if (count($these) > 1) {
-            $these = $topic === null ? [] : array_filter($these, fn (Fact $number): bool => $this->says(new Span($was, $number->start, $number->end), $kind, $topic) === [true]);
+            $these = $topic === null ? [] : array_filter($these, fn (Fact $number): bool => $this->says(new Span($was->line, $number->start, $number->end), $kind, $topic) === [true]);
         }
 
         return count($these) === 1 ? array_key_first($these) : null;
+    }
+
+    /**
+     * The pieces that may prove the value of the fact again. "The website is 50,000 and the app is 50,000", and a second engine heard
+     * 15,000 for the website: the 50,000 of the app never proves the website. So where one of two equal values is in doubt, only the piece
+     * with the one that is said for the thing of the fact counts, and none when the words do not say which that is.
+     *
+     * @param  list<Span>  $pieces
+     * @param  FactRow  $fact
+     * @return list<Span>
+     */
+    private function own(Span $sentence, array $pieces, array $fact, ?NamedTopic $topic): array
+    {
+        $value = $fact['value']['value'] ?? null;
+        $equal = array_filter(self::numbers($sentence), static fn (Fact $number): bool => $value !== null && $number->value == $value);
+        if (count($equal) < 2 || ! array_any($equal, static fn (Fact $number): bool => ValueGate::isInDoubt($sentence->line, $number))) {
+            return $pieces;
+        }
+        $at = $this->place($sentence, $fact['kind'], $value, $topic);
+
+        return $at === null ? [] : array_values(array_filter($pieces, static fn (Span $piece): bool => $piece->holds($equal[$at]->start, $equal[$at]->end)
+            && ! array_any($equal, static fn (Fact $number, int $i): bool => $i !== $at && $piece->touches($number->start, $number->end))));
     }
 
     /**

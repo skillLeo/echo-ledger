@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Lines;
+use App\Services\Madad\KeyFacts\KeyFacts;
 
 require_once __DIR__.'/Support/gate_world.php';
 
@@ -98,6 +99,29 @@ it('asks the second engine at the place of the fact, not anywhere in the line', 
     'en: the number of the other one' => ['en', 'quantity', 'We need 50 photos and 50 videos.', 'We need 15 photos and 50 videos.', 'We need 50 photos'],
     'en: the month of the other one, in a promise' => ['en', 'promise', 'We will deliver it by 21 August. The meeting is on 21 August.', 'We will deliver it by the 21st. The meeting is on 21 August.', 'We will deliver it by 21 August'],
 ]);
+
+it('holds every equal value of a longer quote against the second engine', function (string $lang, string $kind, string $line, string $second, string $same) {
+    foreach ([[], ['app', 'التطبيق', 'ایپ']] as $names) {
+        expect(heardTwice($lang, $line, null, $kind, $names))->toStartWith('offered')
+            ->and(heardTwice($lang, $line, $second, $kind, $names))->toBe('unclear')
+            ->and(heardTwice($lang, $line, $same, $kind, $names))->toBe(heardTwice($lang, $line, null, $kind, $names));
+    }
+})->with([
+    'en: the sum of the second thing' => ['en', 'price', 'The website is 50,000 riyals and the app is 50,000 riyals.', 'The website is 50,000 riyals and the app is 15,000 riyals.', 'Website 50,000 riyals and app 50,000 riyals.'],
+    'ar: the sum of the second thing' => ['ar', 'price', 'الموقع بـ 50000 ريال والتطبيق بـ 50000 ريال.', 'الموقع بـ 50000 ريال والتطبيق بـ 15000 ريال.', 'موقع 50000 ريال وتطبيق 50000 ريال.'],
+    'ur: the sum of the second thing' => ['ur', 'price', 'ویب سائٹ 50000 ریال کی ہے اور ایپ 50000 ریال کی ہے۔', 'ویب سائٹ 50000 ریال کی ہے اور ایپ 15000 ریال کی ہے۔', 'ویب سائٹ 50000 ریال اور ایپ 50000 ریال۔'],
+    'en: the second day' => ['en', 'date', 'Design is ready on 21 August and the app is ready on 21 August.', 'Design is ready on 21 August and the app is ready on 25 August.', 'Design ready on August 21 and app ready on August 21.'],
+]);
+
+it('lines up no days of a text that is too long to compare', function () {
+    [$first, $second] = [trim(str_repeat('on 21 August, ', 600)), trim(str_repeat('on the 21st, ', 600))];
+
+    // Every fact of it is a doubt already, each one once.
+    expect(count(KeyFacts::notHeardTwice($first, $second, 'en')))->toBe(600)
+        ->and(KeyFacts::notHeardTwice($first, $second, 'en') == KeyFacts::compare($first, $second, 'en'))->toBeTrue()
+        ->and(count(KeyFacts::notHeardTwice('on 21 August', $second, 'en')))->toBe(1)
+        ->and(count(KeyFacts::notHeardTwice('on 21 August', 'on the 21st', 'en')))->toBe(1);
+});
 
 it('keeps what both engines heard, however they wrote the rest', function (string $lang, string $kind, string $line, string $second, string $expected, array $names = [], ?string $quote = null) {
     expect(heardTwice($lang, $line, $second, $kind, $names, $quote))->toBe($expected);

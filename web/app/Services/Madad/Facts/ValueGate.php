@@ -617,8 +617,9 @@ final class ValueGate
     /**
      * Whether the second engine of this line heard the same at the place of the quote, compared as the two ears of a call are. A fact that is
      * only its words, and a promise, are shown and reckoned with as they stand: every number, day and "not" of the sentence counts. Of a value
-     * only what was heard otherwise at its own place does, with its hour, and a "not" and an "a month" of its part of the sentence. What only
-     * the second engine heard has no place in our line, so it counts wherever it is: "5,000 or 6,000" is no 5,000.
+     * only what was heard otherwise at its own place does, with its hour, and a "not" and an "a month" of its part of the sentence. A quote
+     * that says the same value twice does not tell which of the two is meant, so both count. What only the second engine heard has no place
+     * in our line, so it counts wherever it is: "5,000 or 6,000" is no 5,000.
      *
      * @param  Value|null  $value  null: the fact is its words, or a promise
      */
@@ -630,12 +631,13 @@ final class ValueGate
         }
         $around = $value === null ? $quote->sentence(PHP_INT_MAX) : $quote->clause();
         $kinds = [...self::alike($value?->fact?->kind), ...($value?->time === null ? [] : ['time']), 'not', 'per'];
-        $isOf = static function (Doubt $doubt) use ($value, $around, $quote, $kinds): bool {
+        $itself = $value?->fact === null ? [] : [$value->fact, ...array_filter($line->facts(), static fn (Fact $fact): bool => $quote->touches($fact->start, $fact->end) && KeyFacts::same($fact, $value->fact))];
+        $isOf = static function (Doubt $doubt) use ($value, $itself, $around, $quote, $kinds): bool {
             $first = $doubt->first;
             if ($first === null) {
                 return $value === null || in_array($doubt->kind, $kinds, true);
             }
-            $isItself = $value?->fact !== null && $first->start < $value->fact->end && $first->end > $value->fact->start;
+            $isItself = array_any($itself, static fn (Fact $fact): bool => self::isAt($first, $fact));
             $isAround = match (true) {
                 $value === null, in_array($doubt->kind, ['not', 'per'], true) => $around->touches($first->start, $first->end),
                 default => $value->time !== null && $doubt->kind === 'time' && $quote->touches($first->start, $first->end),
@@ -644,7 +646,24 @@ final class ValueGate
             return $isItself || $isAround;
         };
 
-        return ! array_any($line->once('two ears', static fn (): array => KeyFacts::notHeardTwice($line->text, $line->second, $line->lang())), $isOf);
+        return ! array_any(self::doubts($line), $isOf);
+    }
+
+    /** Whether the second engine of this line heard something else at the place of this fact. */
+    public static function isInDoubt(Line $line, Fact $fact): bool
+    {
+        return array_any(self::doubts($line), static fn (Doubt $doubt): bool => $doubt->first !== null && self::isAt($doubt->first, $fact));
+    }
+
+    private static function isAt(Fact $one, Fact $other): bool
+    {
+        return $one->start < $other->end && $one->end > $other->start;
+    }
+
+    /** @return list<Doubt> what the second engine of this line did not hear as the first one did */
+    private static function doubts(Line $line): array
+    {
+        return $line->second === null ? [] : $line->once('two ears', static fn (): array => KeyFacts::notHeardTwice($line->text, $line->second, $line->lang()));
     }
 
     /**

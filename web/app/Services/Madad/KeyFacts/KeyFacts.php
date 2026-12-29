@@ -346,12 +346,19 @@ final class KeyFacts
     /**
      * What of the first reading is not sure once a second engine was asked: every doubt between the two, and a day whose month only one of
      * them has, or whose year only the first one has. A year that only the second one heard is kept nowhere, so it takes nothing away.
+     * Of a text that is too long to compare every fact is a doubt already, and its days are not lined up either.
      *
      * @return list<Doubt>
      */
     public static function notHeardTwice(string $first, string $second, string $lang): array
     {
-        [$a, $b] = array_map(static fn (string $text): array => array_values(array_filter(self::read($text, $lang), static fn (Fact $fact): bool => $fact->kind === 'date')), [$first, $second]);
+        $lang = Book::language($lang);
+        [$one, $two] = [(new Reader($first, $lang))->line(), (new Reader($second, $lang))->line()];
+        $doubts = (new TwoEars($one, $two, Book::for($lang)))->doubts;
+        if ($one->isTooLong() || $two->isTooLong()) {
+            return $doubts;
+        }
+        [$a, $b] = [$one->of(['date']), $two->of(['date'])];
         $parts = [];
         foreach ((new Pairs($a, $b, static fn (): bool => false))->same as [$i, $j]) { // the days that are the same, in their order
             if (self::isMonthInOne($a[$i], $b[$j]) || ($a[$i]->unit !== null && self::isYearInOne($a[$i], $b[$j]))) {
@@ -359,7 +366,7 @@ final class KeyFacts
             }
         }
 
-        return [...self::compare($first, $second, $lang), ...$parts];
+        return [...$doubts, ...$parts];
     }
 
     /**
