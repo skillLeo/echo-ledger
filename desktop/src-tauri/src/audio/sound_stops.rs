@@ -17,13 +17,19 @@
 //! Only when it hears what the recording does not, the stream closes and opens anew, as it does when a device changes
 //! (`devices::Supervisor::mend`). A listener that does not answer says nothing: then the recording is never touched.
 //!
-//! A shorter jump is looked at too, and has its line: in three hours of version 99 the side was gone for 18 s, and the app had seen
-//! nothing (real-60, 28 December 2026). Whether a short jump broke it is not known. They are rare (12 in three hours of real-50, where
-//! none of them broke anything), so each may ask for a listener when the side is silent after it.
+//! A shorter jump is looked at too, and has its line. In three recordings of three hours (real-60 to real-62, 28 and 29 December
+//! 2026) six breaks had no stop. One began at a jump of 21 ms that the app had counted, and at one there was none in the app, only one
+//! of 15 ms in the recorder beside it, which broke in the same moment. Of the others the app's count is not known. Most short jumps
+//! break nothing (14 of 15 in real-62), so each may ask for a listener only when the side is silent after it.
+//!
+//! So the sound itself is a sign as well, without any jump: too much of it is torn ([`TORN_OF_TEN`]), or only scraps of it come
+//! ([`SCRAPS_FOR_MS`]). A listener that finds the side whole goes, and the next one takes its time ([`FOR_NOTHING`]).
+//!
+//! In the test nearly all breaks that nobody mended ended within a minute, at the moment in which its player begins anew. A call has no
+//! such moment. The next stop, which would have been answered, came 4 to 37 minutes later in five of the six.
 //!
 //! Not seen: a side that turns to nothing but zeros without any jump. It looks like a person who stopped speaking, and a listener at
-//! each pause would be hundreds of them in a long call. Every side that broke beside a second recorder had a jump of 23 ms or more
-//! about a second before, in one of the two (real-46, real-50).
+//! each pause would be hundreds of them in a long call.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -91,12 +97,17 @@ const ONE_MORE: Duration = Duration::from_secs(30);
 const TORN_OF_TEN: u64 = 4;
 const WHOLE_OF_TEN: u64 = 2;
 const TORN_OF_MS: u64 = 1_000;
-/// The same when next to nothing comes: for so long no sound of [`HEARD_MS`] in one piece, but so many shorter ones, and around them
-/// nothing but zeros for more than three quarters of the time (real-61, 143.1 min; real-62, 0.1 min, without any jump of ours).
+/// The same when next to nothing comes: for so long no sound of [`HEARD_MS`] in one piece, but shorter ones at moments that are so far
+/// apart, and around them nothing but zeros for more than three quarters of the time (real-61, 143.1 min; real-62, 0.1 min, without any
+/// jump of ours). One alone is the last sound of somebody who was cut off.
 const SCRAPS_FOR_MS: u64 = 2_000;
-const SCRAPS: u64 = 2;
+const SCRAPS_APART_MS: u64 = 300;
+/// The end of the last word is no scrap, and neither is the beginning of the next one: it goes on.
+const WORDS_EDGE_MS: u64 = 200;
 /// The listener of a torn side goes when it had so much of their sound and the recording was not behind, or after [`STAYS_MS`].
 const NOT_TORN_MS: u64 = 1_500;
+/// So long after one that came for nothing the next one may come, and from the third one on: some sounds always look torn.
+const FOR_NOTHING: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(120), Duration::from_secs(480)];
 /// How long after an opening the next one may come: after a new stop, when one did not help, and from then on. Each costs the
 /// microphone a moment. The same for one bad listener after the other, and from the second time on when it brings nothing.
 const APART: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
@@ -464,6 +475,17 @@ impl Listening {
     }
 }
 
+/// Sounds of the other side that are too short to be heard.
+#[derive(Clone, Copy, Debug)]
+struct Scraps {
+    /// What was counted when they were last heard.
+    heard: Counted,
+    /// How much was torn at the last look, and how much the stream had brought at the first scrap, and when there were enough.
+    torn_ms: u64,
+    first: Option<u64>,
+    enough: Option<u64>,
+}
+
 /// Decides when the stream is opened anew.
 #[derive(Debug, Default)]
 pub struct Mending {
@@ -489,9 +511,11 @@ pub struct Mending {
     heard_ms: u64,
     /// The end of the open stream's last row in pieces that was seen ([`Counted::broken_to_ns`]).
     broken_to_ns: u64,
-    /// What was counted when they were last heard, and when the second of sound began that is looked at now.
-    scraps_from: Option<Counted>,
+    /// The scraps since they were last heard, and what was counted when the second of sound began that is looked at now.
+    scraps: Option<Scraps>,
     torn_from: Option<Counted>,
+    /// How many listeners in a row came for a torn side that was whole, and when the last one went.
+    for_nothing: Option<(usize, Instant)>,
     /// Openings that did not help, since the last stop that begins anew.
     in_vain: usize,
     /// The last [`AN_HOUR`] openings that had no new stop before them.
@@ -622,14 +646,18 @@ impl Mending {
 
     /// Looked at all the time, so that a sign is never made of the sound of an older moment.
     fn is_torn(&mut self, counted: &Counted) -> bool {
-        let heard = self.scraps_from.get_or_insert(*counted);
-        let (brought, torn) = (counted.brought_ms.saturating_sub(heard.brought_ms), counted.torn_ms().saturating_sub(heard.torn_ms()));
+        let scraps = self.scraps.get_or_insert(Scraps { heard: *counted, torn_ms: counted.torn_ms(), first: None, enough: None });
+        let (now, brought) = (counted.brought_ms, counted.brought_ms.saturating_sub(scraps.heard.brought_ms));
+        if counted.torn_ms() > scraps.torn_ms && brought > WORDS_EDGE_MS && now >= *scraps.first.get_or_insert(now) + SCRAPS_APART_MS {
+            scraps.enough.get_or_insert(now);
+        }
+        scraps.torn_ms = counted.torn_ms();
         let mut is_torn = false;
-        if counted.heard_ms().saturating_sub(heard.heard_ms()) >= HEARD_MS {
-            *heard = *counted;
-        } else if brought >= SCRAPS_FOR_MS && torn >= SCRAPS * counted.block_ms.max(1) {
-            is_torn = counted.nothing_ms.saturating_sub(heard.nothing_ms) * 4 > brought * 3;
-            *heard = *counted;
+        if counted.heard_ms().saturating_sub(scraps.heard.heard_ms()) >= HEARD_MS {
+            self.scraps = None;
+        } else if brought >= SCRAPS_FOR_MS && scraps.enough.is_some_and(|at| now >= at + WORDS_EDGE_MS) {
+            is_torn = counted.nothing_ms.saturating_sub(scraps.heard.nothing_ms) * 4 > brought * 3;
+            self.scraps = None;
         }
         let then = self.torn_from.get_or_insert(*counted);
         let sound = (counted.clear_ms + counted.in_pieces_ms).saturating_sub(then.clear_ms + then.in_pieces_ms);
@@ -649,6 +677,9 @@ impl Mending {
             // It came for something else, and that has its own rules.
             State::Listening(_) => return,
         };
+        if self.for_nothing.is_some_and(|(row, at)| now.saturating_duration_since(at) < FOR_NOTHING[row.min(FOR_NOTHING.len()) - 1]) {
+            return;
+        }
         if always || self.has_one_more(now) {
             self.heard_ms = 0;
             self.listen(counted, now, now);
@@ -756,6 +787,7 @@ impl Mending {
                 if is_whole {
                     self.is_heard(WHOLE_MS);
                 }
+                self.for_nothing = Some((self.for_nothing.map_or(0, |(row, _)| row) + 1, now));
                 return None;
             }
         }
@@ -770,7 +802,7 @@ impl Mending {
                     self.by_itself.drain(..(self.by_itself.len() + 1).saturating_sub(AN_HOUR));
                     self.by_itself.push_back(now);
                 }
-                (self.full_at, self.listeners) = (None, 0);
+                (self.full_at, self.listeners, self.for_nothing) = (None, 0, None);
                 return Some(Broken { in_pieces });
             }
             if !is_broken {
@@ -809,7 +841,7 @@ impl Mending {
     pub fn new_stream(&mut self, quickly: bool, now: Instant) {
         (self.stops, self.stop_ms, self.small, self.small_ms) = (0, 0, 0, 0);
         (self.heard_ms, self.broken_to_ns, self.is_new, self.was_heard) = (0, 0, !quickly, false);
-        (self.scraps_from, self.torn_from) = (None, None);
+        (self.scraps, self.torn_from) = (None, None);
         self.opened_at = Some(now);
         self.state = State::Watching { begins: now, from: None, always: true };
     }
@@ -1027,6 +1059,8 @@ mod tests {
         Zeros,
         Pieces,
         OneOf24,
+        /// Four of ten blocks in pieces between whole ones. Only in the made-up calls.
+        Torn,
     }
 
     /// What the other person's side plays.
@@ -1082,7 +1116,7 @@ mod tests {
                 (Pieces, Speak) => counted.in_pieces_ms += 100,
                 (OneOf24, Speak) => [&mut counted.clear_ms, &mut counted.short_ms].into_iter().for_each(|ms| *ms += 4),
                 (Whole | Pieces, Click) => counted.in_pieces_ms += 20,
-                (OneOf24, Click) => {}
+                (OneOf24, Click) | (Torn, _) => {}
             }
         }
 
@@ -1648,6 +1682,7 @@ mod tests {
                     Whole => [&mut counted.clear_ms, &mut counted.lasting_ms, &mut counted.sure_ms, &mut counted.since_pieces_ms].into_iter().for_each(|ms| *ms += 100),
                     Pieces => (counted.in_pieces_ms, counted.since_pieces_ms, counted.broken_to_ns) = (counted.in_pieces_ms + 100, 0, counted.last_ns),
                     OneOf24 => (counted.clear_ms, counted.short_ms) = (counted.clear_ms + 4, counted.short_ms + 4),
+                    Torn => {}
                     Zeros => {}
                 }
             };
@@ -2347,10 +2382,12 @@ mod tests {
 
     /// A made-up call of so many minutes, where all that can go wrong does. What has to hold in it stands on the way. It gives back
     /// how often it was opened anew, and how many listeners there were. `small`: half of its stops are too short for one.
-    fn made_up_call(seed: u64, minutes: u64, small: bool) -> Result<[usize; 2], String> {
+    /// `small`: also short jumps. `torn`: also taps that go wrong without a jump and never come in rows of pieces.
+    fn made_up_call(seed: u64, minutes: u64, small: bool, torn: bool) -> Result<[usize; 2], String> {
         let (mut dice, all) = (Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)), minutes * 60_000);
         // How long a stop lasts has its own: the rest of the call stays as it is.
         let mut stood = Dice(seed.wrapping_mul(0x2545_f491_4f6c_dd1d));
+        let mut shape = Dice(seed.wrapping_mul(0xd6e8_feb8_6659_fd93));
         // Until then no device brings a block, also one that opens meanwhile.
         let mut still = 0;
         let mut voice = Vec::new();
@@ -2380,8 +2417,8 @@ mod tests {
         // Of the time since the side was heard whole: what they said and the recording has not, all of it and while an opening was
         // possible and the app could know; and what the listeners that went wrong in it cost.
         let (mut heard, mut lost, mut late, mut excuse, mut known) = (0, 0, 0, 0, true);
-        // Something else than the listener told of it.
-        let mut has_sign = true;
+        // Something else than the listener told of it. And whether only the shape of their sound did.
+        let (mut has_sign, mut by_shape) = (true, false);
         let (mut frame, mut broken_to, mut stopped) = (0, 0, false);
         // How much of them was heard since the last pieces, in frames. For half a minute of that a good listener is owed when there was
         // one, whatever happens to it: until it goes wrong itself.
@@ -2426,6 +2463,7 @@ mod tests {
                             at += dice.between(100, 3_000);
                         }
                     }
+                    4 | 5 if torn && shape.one_in(2) => script.push_back((ms, if shape.one_in(2) { OneOf24 } else { Torn })),
                     4 | 5 => script.push_back((ms, Pieces)),
                     6 if dice.one_in(2) => script.extend([(ms, Pieces), (ms + dice.between(200, 3_000), Zeros)]),
                     6 => {
@@ -2461,6 +2499,8 @@ mod tests {
             }
             while let Some((_, tap)) = script.pop_front_if(|(at, _)| *at <= ms) {
                 tell(ms, format!("the recording: {tap:?}"));
+                // What has healed before the app could know of it tells nothing later.
+                known &= !std::mem::take(&mut by_shape);
                 ours.tap = tap;
             }
             while let Some((_, tap)) = stops.pop_front_if(|(at, _)| *at <= ms) {
@@ -2499,7 +2539,8 @@ mod tests {
             }
             // When no listener is left, the next one may not be there yet. That excuses a late repair, and no missing mark.
             let none_left = mending.full_at.is_some_and(|at| at.saturating_duration_since(now) > ONE_MORE * (IN_STORE - 1));
-            let too_early = mending.is_too_early(now) || none_left;
+            let is_patient = mending.for_nothing.is_some_and(|(row, at)| now.saturating_duration_since(at) < FOR_NOTHING[row.min(FOR_NOTHING.len()) - 1]);
+            let too_early = mending.is_too_early(now) || none_left || is_patient;
             // A good listener that is there or on its way.
             let good = beside.as_ref().filter(|(_, side, _, _, dead)| side.tap == Whole && !dead && !is_spoilt).map(|(_, side, ..)| side.begins);
             is_owed |= had_pieces && good.is_some();
@@ -2512,6 +2553,7 @@ mod tests {
                     let tap = match ours.tap {
                         Pieces if dice.below(100) < whole_moments => Whole,
                         OneOf24 => if (frame / FEW).is_multiple_of(24) { Whole } else { Zeros },
+                        Torn => if ((frame / FEW) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) .rotate_left(24) % 10 < 4 { Pieces } else { Whole },
                         tap => tap,
                     };
                     let spoken = ours.brings(frame, &voice, tap);
@@ -2544,10 +2586,15 @@ mod tests {
                             // Nothing but the listener tells of it.
                             (known, excuse) = (true, excuse + 1_000);
                         }
+                        if !known && matches!(ours.tap, OneOf24 | Torn) {
+                            // Their own sound tells of it, after two seconds without them or one second of them.
+                            (known, by_shape, excuse) = (true, true, excuse + 3_000);
+                        }
                         (heard, lost) = (0, lost + spoken / 3);
                         // When the listener went silent without a sign and the recording is silent too, nobody can know.
                         let is_hidden = is_hidden && tap == Zeros;
-                        if !is_hidden && is_word[at.saturating_sub(ours.late) as usize] {
+                        // Of a torn side a part comes. It is opened anew before a second is missing, so there may be no mark.
+                        if !is_hidden && ours.tap != Torn && is_word[at.saturating_sub(ours.late) as usize] {
                             // One that is only on its way hears nothing yet: then it takes another sign.
                             let is_there = good.map_or(is_owed, |begins| begins <= at);
                             losses.has(at, spoken / 3, (known && (is_there || has_sign)).then_some(at), tap == Pieces);
@@ -2655,9 +2702,9 @@ mod tests {
     #[test]
     fn in_made_up_hours_the_other_side_is_never_lost_for_long_and_nothing_opens_for_nothing() {
         let (mut all, mut wrong) = ([0, 0], Vec::new());
-        let calls = (1..=MADE_UP_CALLS).chain(FOUND).map(|seed| (seed, false)).chain((1..=MADE_UP_CALLS).map(|seed| (seed, true))).collect::<Vec<_>>();
-        for &(seed, small) in &calls {
-            match made_up_call(seed, 30, small) {
+        let calls = (1..=MADE_UP_CALLS).chain(FOUND).map(|seed| (seed, false, false)).chain((1..=MADE_UP_CALLS).flat_map(|seed| [(seed, true, false), (seed, true, true)])).collect::<Vec<_>>();
+        for &(seed, small, torn) in &calls {
+            match made_up_call(seed, 30, small, torn) {
                 Ok(some) => all = [all[0] + some[0], all[1] + some[1]],
                 Err(what) => wrong.push(what),
             }

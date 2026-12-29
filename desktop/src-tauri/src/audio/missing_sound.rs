@@ -680,16 +680,31 @@ mod tests {
     }
 
     #[test]
+    fn a_side_that_only_looked_torn_for_long_is_opened_anew_all_the_same_when_it_breaks() {
+        // Clicks in the pauses for ten minutes, each time for nothing. Then they only speak, and the tap breaks.
+        let speaks = |ms: u64| if ms < 600_000 && ms % 9_000 >= 5_000 { if ms % 701 < 20 { 0.3 } else { 0.0 } } else { talks(ms) };
+        for tap in [OneOf(24), Torn] {
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 1_100_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records(1_140);
+            assert!(came.opened == 1 && came.anew[0] < 1_105_000, "{tap:?}: {came:?}");
+        }
+    }
+
+    #[test]
     fn a_healthy_side_with_hard_edges_asks_for_few_listeners_and_is_never_opened_or_told() {
         // Words that are cut out of nothing but zeros, as the test's voice and some calls have them: each has two torn blocks. The same
-        // with clicks of 5 to 25 ms in the pauses, and clicks alone.
+        // with clicks of 5 to 25 ms in the pauses, clicks alone, and a voice that has a gap every few milliseconds. The first listener is
+        // that of the new stream.
         let word = |ms: u64, long: u64, every: u64| ms % every < long;
-        let kinds: [(&str, &dyn Fn(u64) -> bool, u64); 5] = [
+        let kinds: [(&str, &dyn Fn(u64) -> bool, u64); 9] = [
+            ("somebody who is cut off after 20 ms of a word", &|ms| ms % 9_000 < 4_800 && word(ms, 300, 400) || (5_000..5_022).contains(&(ms % 9_000)), 1),
+            ("the end of a word, four quiet seconds and the next word", &|ms| ms % 9_000 < 5_000 && word(ms, 300, 400), 1),
+            ("the same with words that end anywhere", &|ms| ms % 9_013 < 5_007 && word(ms, 293, 397), 1),
+            ("a voice full of gaps", &|ms| word(ms, 300, 400) && (ms / 300 % 3 > 0 || ms % 13 > 2), 7),
             ("words of 300 ms", &|ms| word(ms, 300, 400), 1),
             ("words of 110 ms", &|ms| word(ms, 110, 237), 1),
-            ("words and pauses with clicks", &|ms| if ms % 9_000 < 5_000 { word(ms, 260, 353) } else { word(ms, 5 + ms / 9_000 % 20, 701) }, 40),
-            ("clicks alone", &|ms| word(ms, 5 + ms / 7_000 % 20, 331), 40),
-            ("beats of 40 ms", &|ms| word(ms, 40, 500), 40),
+            ("words and pauses with clicks", &|ms| if ms % 9_000 < 5_000 { word(ms, 260, 353) } else { word(ms, 5 + ms / 9_000 % 20, 701) }, 7),
+            ("clicks alone", &|ms| word(ms, 5 + ms / 7_000 % 20, 331), 7),
+            ("beats of 40 ms", &|ms| word(ms, 40, 500), 7),
         ];
         for (kind, is, most) in kinds {
             for later in [-200, 0, 200] {
