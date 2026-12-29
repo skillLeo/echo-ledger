@@ -43,7 +43,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OLD_FILES: https://github.com/${{ github.repository }}/releases/download/v2.3.1
+  OLD_FILES: https://github.com/${{ github.repository }}/releases/download/v2.3.2
 
 jobs:
   builds:
@@ -59,11 +59,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          # Without an input (a push): the commit and the files that are tried now.
-          COMMIT: ${{ inputs.commit || '39658444c8a7512126720846a6941876e5a013eb' }}
+          # The commit is always given by hand: without it the next step stops.
+          COMMIT: ${{ inputs.commit }}
           PARTS: ${{ inputs.parts || 'windows apple' }}
           # A tag's files are the ones people get. Other builds of the same commit can lie beside them, some without our signature.
-          REF: ${{ github.event_name == 'push' && 'v2.3.2' || inputs.ref }}
+          REF: ${{ github.event_name == 'push' && 'v2.3.3' || inputs.ref }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
@@ -103,9 +103,9 @@ jobs:
           # The old file of each Mac, with its SHA-256, and the run that holds the new one.
           macs=$(jq -cn --arg apple "$apple" --arg intel "$intel" '[
             {runner: "macos-15", label: "macOS 15 (Apple silicon)", artifact: "EchoLedger-mac-apple-silicon", run: $apple,
-             old: "EchoLedger-Mac-AppleSilicon.dmg", sum: "07e7695b913845116315a0f1715beea4c1cd084d7c4cf83ac4f2afca23578b2f"},
+             old: "EchoLedger-Mac-AppleSilicon.dmg", sum: "ab26c92873f364cd52e94fbb52912900723188fca7ee6aab3e96d5d5075e8806"},
             {runner: "macos-15-intel", label: "macOS 15 (Intel)", artifact: "EchoLedger-mac-intel", run: $intel,
-             old: "EchoLedger-Mac-Intel.dmg", sum: "ab105e38574412dc0f05b8570f5cc36941dcf4f4d04eb8f6565e1457e554f03b"}
+             old: "EchoLedger-Mac-Intel.dmg", sum: "ec3b7b5a0e03ba1fd31f79e223f4271cf2b8f05e7e0492c2d79da3be614ac395"}
           ] | map(select(.run != ""))')
           echo "macs=$macs" >> "$GITHUB_OUTPUT"
           echo "Commit $COMMIT${REF:+ of $REF}, runs: Windows ${windows:-not tried}, Mac Apple silicon ${apple:-not tried}, Mac Intel ${intel:-not tried}." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -148,7 +148,7 @@ jobs:
         run: |
           Invoke-WebRequest -Uri "$env:OLD_FILES/EchoLedger-Windows-Setup.exe" -OutFile old-setup.exe
           $sum = (Get-FileHash old-setup.exe -Algorithm SHA256).Hash
-          if ($sum -ne 'ff4f98ba14fa7fb28f894fc99a35c9bff0e6547a1d6cbbdeddf6b6b5e53f3148') { throw "Not the released file: $sum" }
+          if ($sum -ne '6eb8210014c8acf96484375f2c258844f663e8401c0bb21b50c25f7d76f2eb9f') { throw "Not the released file: $sum" }
 
       - name: A virtual sound card (VB-Cable)
         id: sound
