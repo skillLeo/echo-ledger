@@ -75,3 +75,15 @@ it('names no keys in the search field of a phone, and keeps them on a computer',
     expect(($this->page)('/app'))->toMatch('~fi-input-wrp-label">\s*(?:⌘K|Ctrl K)~u');
     expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 759.98px) { .v2-tb .fi-global-search-field .fi-input-wrp-suffix { display: none; } }');
 });
+
+it('leaves room for what was said above the player of a phone: one row of chips, one row of tools', function (): void {
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 640px) { .el-recording-chips > .el-chips, .fi-body .el-player .el-tools { flex-wrap: nowrap; overflow-x: auto;');
+});
+
+it('keeps a line of the call beside the person who said it, whichever way its letters run', function (): void {
+    expect(phoneLookRules('css/v2/console.css'))->toContain('.fi-body .el-player .el-line { width: fit-content;');
+});
+
+it('keeps the parts of the player inside its card on the narrowest screens', function (): void {
+    expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 359.98px) { .fi-body .el-player .el-dock { column-gap: var(--el-space-4); } }');
+});

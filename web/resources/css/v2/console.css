@@ -7233,3 +7233,38 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     flex-wrap: wrap;
     gap: var(--el-space-8);
 }
+
+/* A line of a call is as wide as its words, so it stands beside the person who said it, whichever way its letters run. */
+.fi-body .el-player .el-line {
+    width: fit-content;
+    max-width: calc(100% + var(--el-space-8));
+}
+
+/* A call on a small screen: its chips and its tools are one row each that slides sideways, and the parts stand closer. In
+   two rows, with the gaps of a wide screen, everything that was said stood under the player. */
+@media (max-width: 640px) {
+    .el-recording-chips > .el-chips,
+    .fi-body .el-player .el-tools {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin: calc(-1 * var(--el-space-4)) calc(-1 * var(--el-space-16));
+        padding: var(--el-space-4) var(--el-space-16);
+    }
+
+    .el-recording-chips > .el-chips > *,
+    .fi-body .el-player .el-tools > * {
+        flex: none;
+    }
+
+    .fi-sc:has(> * > .fi-sc-component > .el-recording-chips) {
+        row-gap: var(--el-space-8);
+    }
+}
+
+/* The narrowest screens: the player's parts stand closer, or its last button and the length stand outside the card. */
+@media (max-width: 359.98px) {
+    .fi-body .el-player .el-dock {
+        column-gap: var(--el-space-4);
+    }
+}
