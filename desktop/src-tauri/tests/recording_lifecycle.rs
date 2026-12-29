@@ -138,6 +138,8 @@ enum DeviceClock {
     RunsInSleep,
     /// Stops in sleep, like the awake clock (a Mac's host time).
     StopsInSleep,
+    /// Stops in sleep on a system whose devices are taken to run on in it. No such device is known.
+    StopsUnexpected,
 }
 
 /// A recorder on a hand-moved clock, fed 100 ms packets in time order: `sides(t)` says which channels speak at device
@@ -156,6 +158,7 @@ impl Feed {
         let dir = tempfile::tempdir().unwrap();
         let clock = HandClock::default();
         let recorder = Recorder::create(dir.path(), false).unwrap().with_sleep_clock(Box::new(clock.clone()));
+        let recorder = recorder.with_device_clock(device != DeviceClock::StopsInSleep);
         Self { recorder, clock, device, lag: 0.0, _dir: dir }
     }
 
@@ -270,6 +273,555 @@ fn a_device_clock_that_stops_in_sleep_loses_nothing() {
     let (output, mic, system) = feed.finish();
     near(output.duration_ms, 6_000, "all of it");
     assert!((0..59).all(|i| sounds_at(&mic, i as f64 * 0.1) && sounds_at(&system, i as f64 * 0.1)), "no hole anywhere");
+}
+
+/// `behind` packets of 100 ms of each side were still on their way when the computer fell asleep: they come after it.
+fn slept_with_packets_on_their_way(behind: usize, asleep: f64) -> (f64, usize) {
+    let mut feed = Feed::new(DeviceClock::RunsInSleep);
+    let both = |_: f64| vec![Channel::Mic, Channel::System];
+    let falls = 8.0 - behind as f64 * 0.1;
+    feed.run(1.0, falls, both);
+    feed.clock.set_awake(8.0);
+    feed.clock.sleep(asleep);
+    for i in 0..behind {
+        for channel in [Channel::Mic, Channel::System] {
+            feed.recorder.push(tone(channel, falls + i as f64 * 0.1, 0.1).remove(0)).unwrap();
+        }
+    }
+    feed.run(8.0 + asleep, 11.0 + asleep, both);
+    let (output, mic, system) = feed.finish();
+    let heard = |side: &[i16]| side.chunks(TARGET_RATE as usize / 10).filter(|piece| piece.iter().any(|&s| s.unsigned_abs() > 100)).count();
+    (output.duration_ms as f64 / 1000.0, heard(&mic).min(heard(&system)))
+}
+
+#[test]
+fn packets_from_before_a_sleep_that_come_after_it_do_not_bring_the_sleep_into_the_file() {
+    for behind in [0, 1, 2, 20] {
+        let (long, heard) = slept_with_packets_on_their_way(behind, 60.0);
+        assert!((long - 10.0).abs() < 0.3 && heard >= 99, "{behind} packets: {long} s, {heard}");
+    }
+}
+
+// ---- a sleep with sound on its way ---------------------------------------------------------------------------------
+
+/// How late the packets of a side reach the recorder.
+#[derive(Clone, Copy, Debug)]
+enum Late {
+    /// Always by this many milliseconds.
+    Always(i64),
+    /// In time. But the recorder stood still for this many milliseconds before each sleep, and what was captured then
+    /// comes in one go right after it.
+    Stood(i64),
+    /// By this many milliseconds until the first sleep, in time from then on.
+    Until(i64),
+}
+
+/// One side of a call: when it has sound (milliseconds awake, from and to) and how late it comes.
+struct Side {
+    channel: Channel,
+    sounds: Vec<(i64, i64)>,
+    late: Late,
+}
+
+fn side(channel: Channel, sounds: &[(i64, i64)], late: Late) -> Side {
+    Side { channel, sounds: sounds.to_vec(), late }
+}
+
+/// What became of the sound of a call.
+#[derive(Debug)]
+struct Kept {
+    /// Samples of each side ([microphone, this computer]) that are not in its file.
+    lost: [i64; 2],
+    /// How far from its moment a side's sound stands in its file, in milliseconds: the earliest and the latest.
+    off_ms: [(i64, i64); 2],
+    long_ms: i64,
+}
+
+impl Kept {
+    /// Nothing was cut away, every sound stands at its moment, and the file is as long as the call was awake and not paused.
+    fn whole(&self, long_ms: i64, why: &str) {
+        assert_eq!(self.lost, [0, 0], "{why}: sound was cut away, {self:?}");
+        assert!(self.off_ms.iter().all(|&(early, late)| early >= -20 && late <= 20), "{why}: sound at the wrong place, {self:?}");
+        assert!((self.long_ms - long_ms).abs() <= 120, "{why}: {long_ms} ms were recorded, {self:?}");
+    }
+}
+
+const PACKET_MS: i64 = 100;
+
+/// When something reaches the recorder, when it was captured, and which packet of which side it is. No side: a pause begins.
+type Comes = (i64, i64, Option<(usize, usize)>);
+
+/// A call on a hand-moved clock. Every side's 100 ms packets are captured at their moment (on the clock that stands still
+/// in a sleep), stamped by the device's clock and handed to the recorder as late as the side is, in that order. `sleeps`
+/// are (at which moment, how long). `pauses` are (from, to) with no sound in between: the pause is pressed 50 ms after the
+/// last sound, and as in the app nothing may reach the recorder from then until it goes on. Each packet has a level of its
+/// own, so the files show where every one of them went. `encoded` ends the recording as the app does; without it only the
+/// two files of the sides are read.
+fn kept(device: DeviceClock, sleeps: &[(i64, i64)], pauses: &[(i64, i64)], sides: &[Side], encoded: bool) -> Kept {
+    let asleep_at = |at: i64, with: bool| sleeps.iter().filter(|(when, _)| *when < at || with && *when == at).map(|(_, long)| long).sum::<i64>();
+    let paused_at = |at: i64| pauses.iter().filter(|(_, to)| *to <= at).map(|(from, to)| to - from).sum::<i64>();
+    let mut events: Vec<Comes> = pauses.iter().map(|&(from, _)| (from + 50, i64::MIN, None)).collect();
+    let mut captured: [Vec<i64>; 2] = [Vec::new(), Vec::new()];
+    for side in sides {
+        let index = if side.channel == Channel::Mic { 0 } else { 1 };
+        let mut last = i64::MIN;
+        for &(from, to) in &side.sounds {
+            for at in (from..to).step_by(PACKET_MS as usize) {
+                let end = at + PACKET_MS;
+                let reaches = match side.late {
+                    Late::Always(late) => end + late,
+                    Late::Stood(stood) => sleeps.iter().find(|(when, _)| end > when - stood && end <= *when).map_or(end, |(when, _)| when + 1),
+                    Late::Until(late) => end + if sleeps.first().is_some_and(|(when, _)| at < *when) { late } else { 0 },
+                };
+                last = last.max(reaches); // a side's packets keep their order
+                events.push((last, at, Some((index, captured[index].len()))));
+                captured[index].push(at);
+            }
+        }
+    }
+    events.sort();
+    let start = events.iter().find_map(|&(_, at, what)| what.map(|_| at)).unwrap();
+
+    let mut feed = Feed::new(device);
+    let per_ms = TARGET_RATE as i64 / 1000;
+    let mut asleep = 0;
+    for &(reaches, at, what) in &events {
+        let now = asleep_at(reaches, false);
+        feed.clock.sleep((now - asleep) as f64 / 1000.0);
+        asleep = now;
+        feed.clock.set_awake(reaches as f64 / 1000.0);
+        let Some((index, number)) = what else {
+            feed.recorder.mark_resume().unwrap();
+            continue;
+        };
+        assert!(!pauses.iter().any(|&(from, to)| reaches >= from + 50 && reaches < to), "the app records nothing in a pause");
+        let stamp = at + if device == DeviceClock::RunsInSleep { asleep_at(at, true) } else { 0 };
+        feed.recorder
+            .push(AudioChunk {
+                channel: if index == 0 { Channel::Mic } else { Channel::System },
+                samples: vec![0.02 + (number % 97) as f32 * 0.004; (PACKET_MS * per_ms) as usize],
+                ts_ns: Some(stamp as u64 * 1_000_000),
+                discontinuity: false,
+            })
+            .unwrap();
+    }
+
+    let (long_ms, files) = if encoded {
+        let (output, mic, system) = feed.finish();
+        (output.duration_ms as i64, [mic, system])
+    } else {
+        let (mic, system) = feed.recorder.frames();
+        let dir = feed._dir.path().to_path_buf();
+        drop(feed.recorder); // the files are closed
+        (mic.max(system) as i64 / per_ms, [read_mono_i16(&dir.join("mic.wav")).unwrap(), read_mono_i16(&dir.join("system.wav")).unwrap()])
+    };
+    let mut kept = Kept { lost: [0; 2], off_ms: [(0, 0); 2], long_ms };
+    for (index, file) in files.iter().enumerate() {
+        // Each stretch of one level: (which level, where it ends, how long it is).
+        let mut stretches = Vec::new();
+        let mut from = 0;
+        while from < file.len() {
+            let to = from + file[from..].iter().take_while(|&&sample| sample == file[from]).count();
+            if file[from] != 0 {
+                let level = ((file[from] as f32 / i16::MAX as f32 - 0.02) / 0.004).round() as usize;
+                stretches.push((level, to as i64, (to - from) as i64));
+            }
+            from = to;
+        }
+        let (mut next, mut heard, mut early, mut late) = (0, 0, i64::MAX, i64::MIN);
+        for (number, &at) in captured[index].iter().enumerate() {
+            if let Some(&(level, ends, long)) = stretches.get(next)
+                && level == number % 97
+            {
+                let off = ends / per_ms - (at + PACKET_MS - start - paused_at(at));
+                (next, heard, early, late) = (next + 1, heard + long, early.min(off), late.max(off));
+            }
+        }
+        kept.lost[index] = captured[index].len() as i64 * PACKET_MS * per_ms - heard;
+        kept.off_ms[index] = if early > late { (0, 0) } else { (early, late) };
+    }
+    kept
+}
+
+/// Both sides speak from second 2 to a sleep at second 8, and again for 3 s from `gap_ms` after it.
+fn over_a_sleep(device: DeviceClock, asleep_ms: i64, gap_ms: i64, late: [Late; 2], encoded: bool) -> Kept {
+    let sounds = [(2_000, 8_000), (8_000 + gap_ms, 11_000 + gap_ms)];
+    kept(device, &[(8_000, asleep_ms)], &[], &[side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])], encoded)
+}
+
+const IN_TIME: Late = Late::Always(0);
+
+#[test]
+fn a_call_without_a_sleep_stands_in_the_file_as_it_was_said() {
+    // The measure itself: a late side and a gap, then a pause, and nothing asleep.
+    let sounds = [(1_000, 4_000), (5_500, 7_000), (9_000, 10_000)];
+    let sides = [side(Channel::Mic, &sounds, IN_TIME), side(Channel::System, &sounds, Late::Always(650))];
+    kept(DeviceClock::RunsInSleep, &[], &[], &sides, true).whole(9_000, "a late side");
+    let sides = [side(Channel::Mic, &sounds, Late::Always(30)), side(Channel::System, &sounds, IN_TIME)];
+    kept(DeviceClock::StopsInSleep, &[], &[(7_000, 9_000)], &sides, true).whole(7_000, "a pause");
+}
+
+#[test]
+fn one_microphone_packet_on_its_way_over_a_sleep_brings_no_sleep_into_the_file() {
+    // MX-41, first case: 50 ms on its way, 60 s asleep, 16 s of call. The file was 75.95 s long.
+    let sounds = [(1_000, 17_000)];
+    let sides = [side(Channel::Mic, &sounds, Late::Always(50)), side(Channel::System, &sounds, IN_TIME)];
+    kept(DeviceClock::RunsInSleep, &[(8_000, 60_000)], &[], &sides, true).whole(16_000, "one packet on its way");
+}
+
+#[test]
+fn the_other_side_late_over_a_sleep_keeps_its_last_word_from_before_it() {
+    // MX-41, second case: only the other side is 0.6 s late. The microphone shows the sleep first, and the other side's
+    // word from just before it comes behind that. 380 of its 480 ms were not in the file.
+    let word = [(2_000, 7_300), (7_500, 8_000), (8_000, 11_000)];
+    let sides = [side(Channel::Mic, &[(2_000, 11_000)], IN_TIME), side(Channel::System, &word, Late::Always(600))];
+    kept(DeviceClock::RunsInSleep, &[(8_000, 60_000)], &[], &sides, true).whole(9_000, "a word behind the sleep");
+    // The word comes after a silence that is as long as the sleep or longer: it is still from before the sleep.
+    for (asleep_ms, silent_from) in [(3_000, 5_500), (3_000, 4_000), (1_200, 6_900), (60_000, 2_500)] {
+        let word = [(2_000, silent_from), (7_500, 8_000), (8_000, 11_000)];
+        let sides = [side(Channel::Mic, &[(2_000, 11_000)], IN_TIME), side(Channel::System, &word, Late::Always(600))];
+        kept(DeviceClock::RunsInSleep, &[(8_000, asleep_ms)], &[], &sides, false).whole(9_000, &format!("silent from {silent_from}, {asleep_ms} ms asleep"));
+    }
+    // The same when the other side spoke all the time, and when the late side is the microphone.
+    for late in [[IN_TIME, Late::Always(650)], [Late::Always(650), IN_TIME], [Late::Always(1_550), IN_TIME]] {
+        over_a_sleep(DeviceClock::RunsInSleep, 60_000, 0, late, true).whole(9_000, &format!("{late:?}"));
+    }
+}
+
+#[test]
+fn sound_on_its_way_over_a_sleep_is_kept_whole_and_at_its_place() {
+    // 0, 1, 5 and 50 packets on their way, on one side and on both, over a short and a long sleep.
+    for asleep_ms in [1_200, 3_000, 60_000] {
+        for stood in [0, 100, 500, 5_000] {
+            for late in [[Late::Stood(stood), IN_TIME], [IN_TIME, Late::Stood(stood)], [Late::Stood(stood); 2]] {
+                over_a_sleep(DeviceClock::RunsInSleep, asleep_ms, 0, late, false).whole(9_000, &format!("{asleep_ms} ms asleep, {late:?}"));
+            }
+        }
+    }
+    // Late for good: one side, and both by less than the recorder waits for sound on its way.
+    for late in [[Late::Always(2_500), IN_TIME], [IN_TIME, Late::Always(2_500)], [Late::Always(50), Late::Always(1_550)], [Late::Always(2_050); 2]] {
+        over_a_sleep(DeviceClock::RunsInSleep, 60_000, 0, late, false).whole(9_000, &format!("{late:?}"));
+    }
+}
+
+#[test]
+fn a_real_gap_right_after_a_sleep_stays_in_the_file_as_silence() {
+    for device in [DeviceClock::RunsInSleep, DeviceClock::StopsInSleep] {
+        for gap_ms in [1_000, 2_000, 3_000, 5_000] {
+            for late in [[IN_TIME; 2], [Late::Stood(100); 2], [IN_TIME, Late::Stood(500)], [Late::Stood(5_000); 2], [IN_TIME, Late::Always(650)]] {
+                over_a_sleep(device, 60_000, gap_ms, late, false).whole(9_000 + gap_ms, &format!("a gap of {gap_ms} ms, {late:?}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_device_clock_that_stands_still_in_a_sleep_keeps_a_gap_behind_late_sound() {
+    // A Mac: no packet ever shows a sleep. A recorder that was late before the sleep and is in time after it must not
+    // take its being late for the sleep, neither with a gap on both sides nor with one on the other side alone.
+    for asleep_ms in [2_000, 60_000] {
+        for gap_ms in [2_000, 5_000] {
+            for late in [[Late::Until(1_500); 2], [IN_TIME, Late::Until(1_500)], [Late::Until(1_500), IN_TIME]] {
+                let why = format!("{asleep_ms} ms asleep, a gap of {gap_ms} ms, {late:?}");
+                over_a_sleep(DeviceClock::StopsInSleep, asleep_ms, gap_ms, late, false).whole(9_000 + gap_ms, &why);
+            }
+            // Only the other side has the gap, the microphone goes on at once.
+            let sides = [
+                side(Channel::Mic, &[(2_000, 11_000 + gap_ms)], IN_TIME),
+                side(Channel::System, &[(2_000, 8_000), (8_000 + gap_ms, 11_000 + gap_ms)], Late::Until(1_500)),
+            ];
+            kept(DeviceClock::StopsInSleep, &[(8_000, asleep_ms)], &[], &sides, false).whole(9_000 + gap_ms, "the microphone goes on");
+        }
+    }
+}
+
+#[test]
+fn two_sleeps_in_one_minute_both_stay_out_of_the_file() {
+    let sounds = [(2_000, 26_000)];
+    for late in [[IN_TIME; 2], [Late::Stood(200); 2], [IN_TIME, Late::Always(650)], [Late::Always(50), Late::Stood(500)]] {
+        let sides = [side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])];
+        kept(DeviceClock::RunsInSleep, &[(8_000, 20_000), (14_000, 15_000)], &[], &sides, false).whole(24_000, &format!("{late:?}"));
+        // The second one right behind the first, before all sound of before the first is through.
+        let sides = [side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])];
+        kept(DeviceClock::RunsInSleep, &[(8_000, 20_000), (8_300, 15_000)], &[], &sides, false).whole(24_000, &format!("close, {late:?}"));
+        let sides = [side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])];
+        kept(DeviceClock::RunsInSleep, &[(8_000, 3_000), (8_300, 40_000)], &[], &sides, false).whole(24_000, &format!("a short one first, {late:?}"));
+    }
+}
+
+#[test]
+fn a_sleep_in_a_silence_takes_only_the_sleep_out() {
+    // Nobody speaks from second 6 to second 10, and the computer sleeps at second 8.
+    let sounds = [(2_000, 6_000), (10_000, 13_000)];
+    for device in [DeviceClock::RunsInSleep, DeviceClock::StopsInSleep] {
+        for late in [[IN_TIME; 2], [IN_TIME, Late::Always(650)], [Late::Always(1_550); 2]] {
+            let sides = [side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])];
+            kept(device, &[(8_000, 60_000)], &[], &sides, false).whole(11_000, &format!("{late:?}"));
+        }
+        // Only the other side is silent, the microphone goes on.
+        let sides = [side(Channel::Mic, &[(2_000, 13_000)], Late::Stood(100)), side(Channel::System, &sounds, IN_TIME)];
+        kept(device, &[(8_000, 60_000)], &[], &sides, false).whole(11_000, "the microphone goes on");
+    }
+}
+
+#[test]
+fn a_late_recorder_that_is_taken_for_a_sleep_cuts_no_sound_of_the_other_side() {
+    // A Mac's clock, a silence with a sleep in it, and the other side reached the recorder 3 s late before the silence and
+    // in time after it: the recorder takes that for 3 s of sleep (it measures a gap by when packets reach it). The
+    // microphone was silent for 2.3 s only. Its silence may come out shorter, its sound may not.
+    let sides = [
+        side(Channel::Mic, &[(2_000, 7_900), (10_200, 13_000)], IN_TIME),
+        side(Channel::System, &[(2_000, 5_000), (10_000, 13_000)], Late::Until(3_000)),
+    ];
+    let got = kept(DeviceClock::StopsInSleep, &[(8_000, 60_000)], &[], &sides, false);
+    assert_eq!(got.lost, [0, 0], "{got:?}");
+}
+
+#[test]
+fn two_hundred_calls_made_by_chance_lose_no_sound_to_a_sleep() {
+    // Always the same 200, from a fixed row of numbers: one to three sleeps of 1.2 s to a minute, each side with its own
+    // words and silences, on its own beat of packets, and late in its own way. Whatever the recorder makes of the sleeps,
+    // no sample of any packet may be missing.
+    let mut row = 0x2545_f491_4f6c_dd1d_u64;
+    let mut below = |limit: i64| {
+        row ^= row << 13;
+        row ^= row >> 7;
+        row ^= row << 17;
+        (row % limit as u64) as i64
+    };
+    for call in 0..200 {
+        let device = [DeviceClock::RunsInSleep, DeviceClock::RunsInSleep, DeviceClock::StopsInSleep, DeviceClock::StopsUnexpected][below(4) as usize];
+        let long = 6_000 + 100 * below(60);
+        let mut sleeps: Vec<(i64, i64)> = (0..1 + below(3)).map(|_| (1_500 + below(long - 2_000), [1_200, 2_000, 5_000, 20_000, 60_000][below(5) as usize])).collect();
+        sleeps.sort();
+        sleeps.dedup_by_key(|(when, _)| *when);
+        let mut sides = Vec::new();
+        for channel in [Channel::Mic, Channel::System] {
+            let late = match below(4) {
+                0 => Late::Always([30, 50, 650, 1_550, 2_400, 5_000][below(6) as usize]),
+                1 => Late::Stood(100 * below(30)),
+                2 => Late::Until(100 * below(30)),
+                _ => IN_TIME,
+            };
+            // Both begin in the same moment, so the first packet of the file is the first one that was said.
+            let (mut sounds, mut at) = (vec![(1_000, 1_300)], 1_300 + below(100));
+            while at < long {
+                let until = at + 100 * (3 + below(30));
+                sounds.push((at, until));
+                at = until + if below(3) == 0 { 100 * below(40) + below(100) } else { 0 };
+            }
+            sides.push(side(channel, &sounds, late));
+        }
+        let got = kept(device, &sleeps, &[], &sides, false);
+        let lates = [sides[0].late, sides[1].late];
+        assert_eq!(got.lost, [0, 0], "call {call}: {sleeps:?}, {lates:?}, {:?} and {:?}: {got:?}", sides[0].sounds, sides[1].sounds);
+    }
+}
+
+#[test]
+fn what_stays_as_it_was_loses_no_sound_either() {
+    // Both sides later for good than the recorder waits for sound on its way (3 s): the sleep stays in the file as silence.
+    let got = over_a_sleep(DeviceClock::RunsInSleep, 60_000, 0, [Late::Always(5_000); 2], false);
+    assert!(got.lost == [0, 0] && (9_000..=69_120).contains(&got.long_ms), "{got:?}");
+    // A device clock that stands still where the recorder waits for one that runs on, and a recorder that was late before
+    // the sleep: a real gap behind the sleep can come out shorter by that lateness, on one side or on both.
+    for asleep_ms in [2_000, 60_000] {
+        for gap_ms in [2_000, 5_000] {
+            for late in [[Late::Until(1_500); 2], [IN_TIME, Late::Until(1_500)], [Late::Until(1_500), IN_TIME]] {
+                let got = over_a_sleep(DeviceClock::StopsUnexpected, asleep_ms, gap_ms, late, false);
+                assert!(got.lost == [0, 0] && got.off_ms.iter().all(|&(early, late)| early >= -1_520 && late <= 20), "{late:?}: {got:?}");
+            }
+            let sides = [
+                side(Channel::Mic, &[(2_000, 11_000 + gap_ms)], IN_TIME),
+                side(Channel::System, &[(2_000, 8_000), (8_000 + gap_ms, 11_000 + gap_ms)], Late::Until(1_500)),
+            ];
+            let got = kept(DeviceClock::StopsUnexpected, &[(8_000, asleep_ms)], &[], &sides, false);
+            assert_eq!(got.lost, [0, 0], "the microphone goes on: {got:?}");
+        }
+    }
+}
+
+#[test]
+fn a_sleep_in_the_first_and_in_the_last_second_loses_nothing() {
+    for late in [[IN_TIME; 2], [Late::Stood(100); 2], [IN_TIME, Late::Always(650)], [Late::Always(50), IN_TIME]] {
+        let sides = |sounds: &[(i64, i64)]| [side(Channel::Mic, sounds, late[0]), side(Channel::System, sounds, late[1])];
+        // 0.3 s after the first sound.
+        kept(DeviceClock::RunsInSleep, &[(1_300, 60_000)], &[], &sides(&[(1_000, 5_000)]), false).whole(4_000, &format!("first, {late:?}"));
+        // 0.2 s before the last sound, and behind the very last one.
+        kept(DeviceClock::RunsInSleep, &[(4_800, 60_000)], &[], &sides(&[(1_000, 5_000)]), false).whole(4_000, &format!("last, {late:?}"));
+        kept(DeviceClock::RunsInSleep, &[(5_000, 60_000)], &[], &sides(&[(1_000, 5_000)]), false).whole(4_000, &format!("end, {late:?}"));
+    }
+}
+
+#[test]
+fn a_pause_behind_a_sleep_does_not_spoil_the_next_sleep() {
+    // Sound on its way over the first sleep, then a pause before anything else came. The second sleep, much later, has a
+    // packet on its way too.
+    let sounds = [(2_000, 8_000), (9_000, 17_000)];
+    for late in [[Late::Stood(200); 2], [Late::Always(30), IN_TIME], [Late::Stood(100), Late::Always(30)]] {
+        let sides = [side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])];
+        kept(DeviceClock::RunsInSleep, &[(8_000, 60_000), (14_000, 60_000)], &[(8_000, 9_000)], &sides, false).whole(14_000, &format!("{late:?}"));
+        // And a sleep inside the pause itself.
+        let sides = [side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])];
+        kept(DeviceClock::RunsInSleep, &[(8_500, 60_000), (14_000, 60_000)], &[(8_000, 9_000)], &sides, false).whole(14_000, &format!("in the pause, {late:?}"));
+    }
+}
+
+#[test]
+fn a_night_asleep_and_a_computer_that_ran_for_a_month_change_nothing() {
+    // Eight hours asleep, and device times of 30 days since the computer started.
+    let month = 30 * 24 * 3_600_000;
+    let sounds = [(month, month + 6_000)];
+    for late in [[Late::Stood(100); 2], [IN_TIME, Late::Always(650)]] {
+        let sides = [side(Channel::Mic, &sounds, late[0]), side(Channel::System, &sounds, late[1])];
+        kept(DeviceClock::RunsInSleep, &[(month + 3_000, 8 * 3_600_000)], &[], &sides, false).whole(6_000, &format!("{late:?}"));
+    }
+}
+
+// ---- the same bytes without a sleep --------------------------------------------------------------------------------
+
+/// Sound made of whole numbers only, so that every computer makes the same samples: `ms` long, stamped in microseconds.
+fn made(channel: Channel, stamp_us: Option<i64>, ms: i64, kind: u64) -> AudioChunk {
+    let samples = (0..ms as u64 * 16).map(|n| ((n * (kind * 7 + 3) + kind * 11) % 2001) as f32 / 4000.0 - 0.25).collect();
+    AudioChunk { channel, samples, ts_ns: stamp_us.map(|us| us as u64 * 1_000), discontinuity: false }
+}
+
+/// The sum of a file's bytes (FNV-1a).
+fn sum(path: &Path) -> u64 {
+    std::fs::read(path).unwrap().iter().fold(0xcbf2_9ce4_8422_2325, |sum, &byte| (sum ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// Ten calls without a sleep, each of another kind: the sums of the two files of each.
+fn calls_without_a_sleep() -> Vec<(u64, u64)> {
+    const BOTH: [Channel; 2] = [Channel::Mic, Channel::System];
+    fn push(feed: &mut Feed, reaches_ms: i64, chunk: AudioChunk) {
+        feed.clock.set_awake(reaches_ms as f64 / 1000.0);
+        feed.recorder.push(chunk).unwrap();
+    }
+    let calls: [&dyn Fn(&mut Feed); 10] = [
+        // Both sides, in time.
+        &|feed| {
+            for i in 0..60 {
+                for channel in BOTH {
+                    push(feed, 1_100 + i * 100, made(channel, Some(1_000_000 + i * 100_000), 100, i as u64));
+                }
+            }
+        },
+        // Packets of 10 ms as the capture sends them, the other side's clock 50 parts in a million fast, the microphone unsteady.
+        &|feed| {
+            for i in 0..300 {
+                let us = 1_000_000 + i * 10_000;
+                push(feed, 1_010 + i * 10, made(Channel::Mic, Some(us + (i * 7919 % 7) * 500), 10, i as u64));
+                push(feed, 1_010 + i * 10, made(Channel::System, Some(us + us / 20_000), 10, i as u64 + 1));
+            }
+        },
+        // The other side quiet for 2.5 s, where it sends nothing.
+        &|feed| {
+            for i in 0..60 {
+                push(feed, 1_100 + i * 100, made(Channel::Mic, Some(1_000_000 + i * 100_000), 100, 2));
+                if !(10..35).contains(&i) {
+                    push(feed, 1_100 + i * 100, made(Channel::System, Some(1_000_000 + i * 100_000), 100, 3));
+                }
+            }
+        },
+        // Only the microphone.
+        &|feed| {
+            for i in 0..40 {
+                push(feed, 1_100 + i * 100, made(Channel::Mic, Some(1_000_000 + i * 100_000), 100, 4 + i as u64 % 3));
+            }
+        },
+        // Only this computer's side, silent for 12 s.
+        &|feed| {
+            for i in (0..10).chain(130..140) {
+                push(feed, 1_100 + i * 100, made(Channel::System, Some(1_000_000 + i * 100_000), 100, 5));
+            }
+        },
+        // A recorder that is 5 s late, then a silence, then in time.
+        &|feed| {
+            for i in (0..30).chain(80..110) {
+                let late = if i < 30 { 5_000 } else { 0 };
+                for channel in BOTH {
+                    push(feed, 1_100 + i * 100 + late, made(channel, Some(1_000_000 + i * 100_000), 100, 6));
+                }
+            }
+        },
+        // The other side without a time for its first second.
+        &|feed| {
+            for i in 0..40 {
+                push(feed, 1_100 + i * 100, made(Channel::Mic, Some(1_000_000 + i * 100_000), 100, 7));
+                push(feed, 1_100 + i * 100, made(Channel::System, (i >= 10).then_some(1_000_000 + i * 100_000), 100, 8));
+            }
+        },
+        // A pause of 10 s.
+        &|feed| {
+            for i in (0..20).chain(120..140) {
+                if i == 120 {
+                    feed.recorder.mark_resume().unwrap();
+                }
+                for channel in BOTH {
+                    push(feed, 1_100 + i * 100, made(channel, Some(1_000_000 + i * 100_000), 100, 9));
+                }
+            }
+        },
+        // Times that are unsteady, with steps of 8 ms forward and back.
+        &|feed| {
+            for i in 0..40 {
+                let step = [0, 8_000, 0, -8_000, 3_000, -4_000, 0][i as usize % 7];
+                for channel in BOTH {
+                    push(feed, 1_100 + i * 100, made(channel, Some(1_000_000 + i * 100_000 + step), 100, 10 + i as u64));
+                }
+            }
+        },
+        // The other side 650 ms late for good, one of its packets 70 ms too early, one after a break of the device, its voice
+        // off for a while.
+        &|feed| {
+            let mut packets = Vec::new();
+            for i in 0..50 {
+                packets.push((1_100 + i * 100, made(Channel::Mic, Some(1_000_000 + i * 100_000), 100, 20)));
+                let mut other = made(Channel::System, Some(1_000_000 + i * 100_000 - if i == 20 { 70_000 } else { 0 }), 100, 21 + i as u64 % 2);
+                other.discontinuity = i == 30;
+                packets.push((1_750 + i * 100, other));
+            }
+            packets.sort_by_key(|(reaches, _)| *reaches);
+            for (reaches, chunk) in packets {
+                if reaches == 3_000 || reaches == 4_000 {
+                    feed.recorder.set_quiet(Channel::System, reaches == 3_000);
+                }
+                push(feed, reaches, chunk);
+            }
+        },
+    ];
+    calls
+        .iter()
+        .map(|call| {
+            let mut feed = Feed::new(DeviceClock::RunsInSleep);
+            call(&mut feed);
+            let output = feed.recorder.finish().unwrap();
+            (sum(&output.mic_wav), sum(&output.system_wav))
+        })
+        .collect()
+}
+
+/// What the two files of each of these calls summed to before the recorder waited for sound on its way over a sleep
+/// (a37228b8a). Whoever changes on purpose where a recording without a sleep puts its sound takes these sums anew.
+const AS_BEFORE: [(u64, u64); 10] = [
+    (0xec29_d7c1_f8ff_9e1e, 0xec29_d7c1_f8ff_9e1e),
+    (0xebee_04af_9e44_c9da, 0x8d39_ecfd_8083_fe63),
+    (0x36b1_e797_096b_1997, 0xcc21_8670_eee4_1bdf),
+    (0xb13f_e5d2_eb31_741c, 0x34d9_b1cc_1844_266f),
+    (0x9521_c875_8321_6b17, 0xa60d_a4df_79cf_9257),
+    (0x728e_2041_1274_acbf, 0x728e_2041_1274_acbf),
+    (0xf7fe_a2ed_2575_b01f, 0xb91a_bdff_5d41_cd1f),
+    (0x2a75_f261_b9c9_172f, 0x2a75_f261_b9c9_172f),
+    (0x3a4e_13a2_41c8_a728, 0x3a4e_13a2_41c8_a728),
+    (0xbbbb_52cf_7eac_f98b, 0xb2d6_c9ef_1395_99d4),
+];
+
+#[test]
+fn a_recording_without_a_sleep_has_the_same_bytes_as_before() {
+    let sums = calls_without_a_sleep();
+    assert!(sums.iter().collect::<std::collections::HashSet<_>>().len() == 10, "ten different calls");
+    assert_eq!(sums, AS_BEFORE, "{sums:#x?}");
 }
 
 // ---- the clock beside the file -------------------------------------------------------------------------------------
