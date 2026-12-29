@@ -83,15 +83,56 @@ What follows from it, for the person Madad is open for:
 | What | Where | How one sees it is done |
 |---|---|---|
 | The release commit is green: web, MariaDB, relay, crates | GitHub | all runs of that commit |
-| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` | written down; from b6ffbb7b6 (live since 26 December) to the joined version of 27 December there are 26 |
+| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` (on the server `php artisan migrate:status --pending` lists them only once the new code is in place, before `migrate`) | written down; from `321ab7c5f` (the live website on 29 December) to version 102 there are 13 |
 | The person's account is on Pro, Business or the trial | Admin › Customers | the plan's name; the feature is `call_translate`, which the migration `2027_02_11_000001` gives to these plans |
 | A database backup, made on the day, and its size looked at | `services/assist-relay/DEPLOY.md`, step 2 of section 12 | the file with its size |
 | The relay's release now, for the way back | `readlink /opt/assist-relay/current` | written down |
+| What Admin says today (the list below) | Admin › Settings, Admin › Plans, the price page | written down, to compare after the release |
+| "Last changed" on the privacy page and on the terms | `web/resources/views/legal/privacy.blade.php` (`$text`) and `terms.blade.php`, in the release commit | both are the day it goes live |
 
-The 26 migrations make new tables, and add columns that may be empty to `clients`. One gives the plans their new feature.
-One takes a foreign key away, from a table that this same release makes. No recording, transcript or account changes.
-The site is down for the swap of the code and the migrations. Keep it under a minute, in a quiet hour: the relay asks the
-website every 15 seconds.
+The 13 migrations (`2027_03_20_000002` to `2027_03_30_000001`) only add. No recording, transcript or account that is
+there changes, and nothing is removed.
+
+| Migration | What it adds | Used while Madad is shut |
+|---|---|---|
+| `2027_03_20_000002` | a table: what a person said about a page after a call | no |
+| `2027_03_21_000001` | three tables: signing an agreement, its codes and its signatures | no |
+| `2027_03_22_000001` | a table: the PDF of a signed agreement | no |
+| `2027_03_23_000001` | `workspaces.is_test`, off for every workspace | yes: the admin's numbers leave out a test workspace |
+| `2027_03_23_000002` | `clients.spoken_to_as`, empty | no |
+| `2027_03_24_000001` | `users.adult_confirmed_at`, empty for every account that is there | yes: sign-up writes it |
+| `2027_03_25_000001` | `users.spoken_to_as`, empty | no |
+| `2027_03_26_000001` | `plans.pages_a_month` (empty: no limit) and a table of the pages made | no |
+| `2027_03_26_000002` | five times on that table | no |
+| `2027_03_27_000001` | `client_keyterms.added_in_call_at`, empty | no |
+| `2027_03_28_000001` | `client_agreements.left_call`, empty | yes: **filing a recording under a client asks for it** |
+| `2027_03_29_000001` | `madad_calls.langs`, empty | no |
+| `2027_03_30_000001` | `madad_calls.translator_cents`, empty | no |
+
+So the new code must never answer before the migrations ran: filing a recording and sign-up would fail. The site is down
+for the swap of the code and the migrations. Keep it under a minute, in a quiet hour: the relay asks the website every 15
+seconds.
+
+**What to look at in Admin.** The live website of 29 December has only "Groq plan" of the switches below: write that one
+and the plans' sentences down before the day. The other switches appear with this release, and each has to be off.
+
+| Where | Has to be | Why |
+|---|---|---|
+| Settings, "ElevenLabs may hear customers" (new) | off | nothing of a customer goes to ElevenLabs |
+| Settings, "Move on before a speech engine is full" (new) | off | on, this server can give a new live session another engine or refuse it, also for the apps customers have today |
+| Settings, "Urdu chosen: Soniox hears live captions first" and the same for Arabic (new) | Off | on, live captions of those languages change their way for customers |
+| Settings, "Write “riyals” where an engine wrote “reals”" (new) | Off | on, it changes finished English transcripts |
+| Settings, "Groq plan" | the plan that our account at Groq has, as before the release | the server paces itself by it; more goes to the paid engines when it says too little |
+| The price page and Admin › Plans | each plan's sentence still reads well | the release changes these sentences: with no premium engine switched on, the words "premium engines" leave the sentences and the lists |
+
+**Four settings of the website stay unset** (no line in its `.env`, or an empty one):
+
+| Setting | What it would do |
+|---|---|
+| `MADAD_OPEN` | opens the door: Madad's addresses and pages answer. Unset, every one of them is a 404 |
+| `MADAD_ALL_ON` | only for the owner's own trial server: it gives tickets to a relay that shows cards no customer may see |
+| `ECHOLEDGER_SONIOX_STREAMS_AT_MOST` | only for a test server: live streams at Soniox are then always counted and capped at this number, whatever Admin says |
+| `DOUBLE_CHECK_ASSEMBLYAI` | AssemblyAI in Europe hears the unsure lines that Groq has no room for, when Soniox wrote the text |
 
 ## 3. Put it there, everything off
 
@@ -103,12 +144,21 @@ On the way back it is the website first, then the relay.
    - nginx: the four places `/v1/call`, `/v1/call/view`, `/v1/madad/try` and `/healthz` as in section 6, with the two zones
      `relay_try_conn` and `relay_try`. Without `/v1/call` no call is checked, without `/v1/call/view` the page of the
      website that follows a call stays empty, and without `/v1/madad/try` "Try a sentence" fails for everybody. Then
-     `sudo nginx -t` and a reload.
+     `sudo nginx -t` and a reload. (On 29 December the live nginx has all four places and both zones already.)
    - Leave `[calls] enabled = false`. Restart, then the health checks of section 12.
 2. **Web** (`web/DEPLOY.md`, "Updating"): the code with `public/build`, `vendor/` when `composer.lock` changed, backup, down,
-   swap, migrate, up. `MADAD_OPEN` is not set: every address of Madad answers 404 and no page of it is in the menu.
-3. **Look:** preflight says Ready, one ordinary recording is made and gets its transcript, the relay's journal shows
-   `providers_fetched`. Leave it like this until somebody wants to try it.
+   swap, migrate, optimize, up. **Code, then all 13 migrations, then up, in one go:** the site and the workers answer only
+   after the migrations. None of the four settings of section 2 is set: every address of Madad answers 404 and no page of
+   it is in the menu.
+3. **While the door is still shut**, once more: `php artisan config:cache && php artisan route:cache`, then
+   `php artisan queue:restart`. A worker that began before the swap ends and the next one has the new code.
+4. **Admin:** the list of section 2 again, line by line.
+5. **Look:** preflight says Ready, one ordinary recording each in English, Urdu and Arabic is made with the test account
+   and gets its transcript and its second hearing, the relay's journal shows `providers_fetched`. A second account sees
+   nothing of Madad, and `/api/madad/projects` answers 404. Leave it like this until somebody wants to try it.
+
+**The way back:** the website first, then the relay (`docs/runbooks/ROLLBACK.md`, `services/assist-relay/DEPLOY.md`). The
+older code knows none of the 13 new things.
 
 ## 4. Open it for one person
 

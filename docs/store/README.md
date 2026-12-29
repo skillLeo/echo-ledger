@@ -10,6 +10,7 @@ comes back for a missing item. The rules behind the answers, with their sources,
 | [review-account.md](review-account.md) | The reviewers' sign-in: how it is made, its sample content, the instructions to paste |
 | [ASSETS.md](ASSETS.md) | Icons, feature graphic and screenshots for every store |
 | [ai-answer-reports.md](ai-answer-reports.md) | How people report an AI answer (Play's AI-generated content policy) |
+| [release-notes-2.4.0.md](release-notes-2.4.0.md) | The notes of 2.4.0: Mac, Windows, phone and website, with the short texts for the stores |
 | [release-notes-2.3.1.md](release-notes-2.3.1.md) | The notes of 2.3.1: Mac and Windows only, repairs of recordings in which sound could be missing |
 | [release-notes-2.3.0.md](release-notes-2.3.0.md) | The notes of 2.3.0: only what every customer gets with these files, and how to install them |
 | [release-notes-next.md](release-notes-next.md) | The next release's notes: the store texts within their limits, the full list for GitHub and the website, and the release-day steps |
