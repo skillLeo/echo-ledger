@@ -111,6 +111,8 @@ pub struct Recorder {
     clock_runs_in_sleep: bool,
     /// Time awake when a packet first came behind a sleep that no gap has shown yet.
     behind_sleep_ns: Option<u64>,
+    /// Until when, on the devices' clock, the last packet of a side that had a time has sound.
+    stamped_until_ns: [Option<u64>; 2],
     /// The sleeps taken out of the file that a side has not come to yet, the oldest first: the other side showed them, and
     /// this side's sound from before them may still be on its way.
     to_come: [Vec<SleepToCome>; 2],
@@ -153,6 +155,7 @@ impl Recorder {
             asleep_seen_ns: 0,
             clock_runs_in_sleep: DEVICE_CLOCK_RUNS_IN_SLEEP,
             behind_sleep_ns: None,
+            stamped_until_ns: [None; 2],
             to_come: [Vec::new(), Vec::new()],
             last_awake_ns: [None, None],
         })
@@ -251,17 +254,14 @@ impl Recorder {
         if let (Some(t0), Some(ts), Some(last)) = (self.t0_ns, chunk.ts_ns, self.last_awake_ns[side])
             && (asleep >= MIN_SLEEP_NS || !self.to_come[side].is_empty())
         {
-            let (cursor, others) = match chunk.channel {
-                Channel::Mic => (self.mic_tl.cursor(), self.sys_tl.cursor()),
-                Channel::System => (self.sys_tl.cursor(), self.mic_tl.cursor()),
+            let cursor = match chunk.channel {
+                Channel::Mic => self.mic_tl.cursor(),
+                Channel::System => self.sys_tl.cursor(),
             };
             // How far the packet stands behind this side's last sound, by the time this side has come to.
             let own_t0 = t0.saturating_sub(self.to_come[side].iter().map(|sleep| sleep.left_ns).sum::<u64>());
             let sound_end = own_t0 + frames_to_nanos(cursor, TARGET_RATE);
             let mut gap = ts.saturating_sub(sound_end);
-            // Where the other side's sound ends, on the devices' clock, by the time that side has come to.
-            let others_end = t0.saturating_sub(self.to_come[1 - side].iter().map(|sleep| sleep.left_ns).sum::<u64>())
-                + frames_to_nanos(others, TARGET_RATE);
             // A sleep that the other side showed first goes out of this side at this side's own gap, and never out of its
             // sound: until that gap comes, its packets were on their way when the computer fell asleep, and they stand
             // where the time from before the sleep puts them. A gap of half the sleep is taken for it, because the
@@ -282,7 +282,9 @@ impl Recorder {
             if asleep >= MIN_SLEEP_NS {
                 let awake = now.awake_ns.saturating_sub(last).saturating_sub(frames_to_nanos(chunk.samples.len() as u64, TARGET_RATE));
                 // The computer was awake as long as either side had sound: a pause of this side in sound that came in one
-                // go is no sleep while the other side's sound goes on over it.
+                // go is no sleep while the other side's sound goes on over it. A side whose packets have no time says
+                // nothing of it.
+                let others_end = self.stamped_until_ns[1 - side].unwrap_or(0);
                 let slept = gap.saturating_sub(awake).min(ts.saturating_sub(others_end)).min(asleep);
                 if slept >= MIN_SLEEP_NS {
                     self.t0_ns = Some(t0 + slept); // the time of both sides moves on by it, so they stay aligned
@@ -312,6 +314,9 @@ impl Recorder {
             }
         }
         self.last_awake_ns[side] = Some(now.awake_ns);
+        if let Some(ts) = chunk.ts_ns {
+            self.stamped_until_ns[side] = Some(ts + frames_to_nanos(chunk.samples.len() as u64, TARGET_RATE));
+        }
         let (timeline, wav) = match chunk.channel {
             Channel::Mic => (&mut self.mic_tl, &mut self.mic),
             Channel::System => (&mut self.sys_tl, &mut self.sys),

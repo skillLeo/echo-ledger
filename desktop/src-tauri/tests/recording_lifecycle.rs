@@ -323,10 +323,12 @@ struct Side {
     channel: Channel,
     sounds: Vec<(i64, i64)>,
     late: Late,
+    /// Its packets have a time of the device's clock.
+    timed: bool,
 }
 
 fn side(channel: Channel, sounds: &[(i64, i64)], late: Late) -> Side {
-    Side { channel, sounds: sounds.to_vec(), late }
+    Side { channel, sounds: sounds.to_vec(), late, timed: true }
 }
 
 /// What became of the sound of a call.
@@ -364,8 +366,10 @@ fn kept(device: DeviceClock, sleeps: &[(i64, i64)], pauses: &[(i64, i64)], sides
     let paused_at = |at: i64| pauses.iter().filter(|(_, to)| *to <= at).map(|(from, to)| to - from).sum::<i64>();
     let mut events: Vec<Comes> = pauses.iter().map(|&(from, _)| (from + 50, i64::MIN, None)).collect();
     let mut captured: [Vec<i64>; 2] = [Vec::new(), Vec::new()];
+    let mut timed = [true; 2];
     for side in sides {
         let index = if side.channel == Channel::Mic { 0 } else { 1 };
+        timed[index] = side.timed;
         let mut last = i64::MIN;
         for &(from, to) in &side.sounds {
             for at in (from..to).step_by(PACKET_MS as usize) {
@@ -403,7 +407,7 @@ fn kept(device: DeviceClock, sleeps: &[(i64, i64)], pauses: &[(i64, i64)], sides
             .push(AudioChunk {
                 channel: if index == 0 { Channel::Mic } else { Channel::System },
                 samples: vec![0.02 + (number % 97) as f32 * 0.004; (PACKET_MS * per_ms) as usize],
-                ts_ns: Some(stamp as u64 * 1_000_000),
+                ts_ns: timed[index].then_some(stamp as u64 * 1_000_000),
                 discontinuity: false,
             })
             .unwrap();
@@ -576,6 +580,18 @@ fn sound_of_half_a_second_awake_between_two_sleeps_brings_neither_of_them_into_t
             let at_its_place = got.off_ms.iter().all(|&(early, late)| early >= -20 && late <= 520);
             assert!(got.lost == [0, 0] && at_its_place && (11_880..=12_520).contains(&got.long_ms), "{first} and {second} ms asleep, {late:?}: {got:?}");
         }
+    }
+}
+
+#[test]
+fn a_side_whose_packets_have_no_time_holds_no_sleep_back() {
+    // The other side's packets have no time, so they stand one behind the other and say nothing of when they were captured.
+    // The microphone, 650 ms late, shows the sleep after the other side has gone on behind it.
+    for late in [[Late::Always(650), IN_TIME], [IN_TIME; 2], [Late::Stood(500), IN_TIME]] {
+        let sounds = [(2_000, 11_000)];
+        let far = Side { timed: false, ..side(Channel::System, &sounds, late[1]) };
+        let got = kept(DeviceClock::RunsInSleep, &[(8_000, 60_000)], &[], &[side(Channel::Mic, &sounds, late[0]), far], false);
+        got.whole(9_000, &format!("{late:?}"));
     }
 }
 
