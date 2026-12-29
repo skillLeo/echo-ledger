@@ -30,7 +30,7 @@ class Mistake:
     said: str
     shown: str
     place: tuple[int, int] | None   # in the text on the screen
-    at: int                         # where in the true text
+    at: tuple[int, int] | None      # where in the true text
     mark: str = "none"
     n: int = 1
 
@@ -136,7 +136,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
     if counted:
         for k, s in enumerate(steps):
             if k not in right:
-                out.mistakes.append(Mistake(s.what, s.what, truth.text[slice(*s.said)] if s.said else "", screen.text[slice(*s.shown)] if s.shown else "", s.shown and screen.back(*s.shown), old(s.said)[0] if s.said else -1, mark(holes[k]), s.wrong))
+                out.mistakes.append(Mistake(s.what, s.what, truth.text[slice(*s.said)] if s.said else "", screen.text[slice(*s.shown)] if s.shown else "", s.shown and screen.back(*s.shown), old(s.said), mark(holes[k]), s.wrong))
 
     # numbers, dates and "not": the bench's own judgement of a fact
     for v in c.facts:
@@ -150,7 +150,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
             if v.said is None and v.place and any(k in right and s.shown == v.place for k, s in enumerate(steps)):
                 continue                                                      # a "no" of a listener
             out.mistakes.append(Mistake(group, "never said" if v.said is None else "lost" if v.verdict in ("lost", "part lost") or group == "not" else "wrong", v.said.text if v.said else "", v.text,
-                                        v.place and screen.back(*v.place), old((v.said.start, v.said.end))[0] if v.said else -1, mark(v.place)))
+                                        v.place and screen.back(*v.place), old((v.said.start, v.said.end)) if v.said and v.said.end else None, mark(v.place)))
 
     # what is said at a place of the true text, whole and right?
     def fault(a: int, b: int, name: bool = False) -> int | None:
@@ -161,7 +161,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         out.said[group] += 1
         if k is not None:
             s = steps[k]
-            out.mistakes.append(Mistake(group, "lost" if s.what == "gone" else "wrong", row["said"][a:b], screen.text[slice(*s.shown)] if s.shown else "", s.shown and screen.back(*s.shown), a, mark(holes[k])))
+            out.mistakes.append(Mistake(group, "lost" if s.what == "gone" else "wrong", row["said"][a:b], screen.text[slice(*s.shown)] if s.shown else "", s.shown and screen.back(*s.shown), (a, b), mark(holes[k])))
     for group in ("name", "meaning"):
         for a, b, *_ in row.get({"name": "names"}.get(group, group), ()):
             if not skip(a, b) and truth.place(a, b):

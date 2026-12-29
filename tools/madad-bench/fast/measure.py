@@ -1,0 +1,521 @@
+"""Fast and swallowed talk, measured: what each ear writes alone, what Madad shows, and which mistakes stand there without a mark.
+
+    export FAST=<work folder, outside the repository>   and what the bench wants (../README.md: MADAD_STARTER, MADAD_BENCH_WORK, MADAD_RULES)
+    python3 measure.py calls <set.jsonl> ...           the pieces as calls for the live ear, with pauses between them           -> $FAST/calls
+    python3 ../hearing/live.py soniox $FAST/calls $FAST/live --usd 0.20             ear 1, at the speed of speech, all calls once
+    python3 ../hearing/finished.py assemblyai-3.7 $FAST/calls $FAST/live --usd 0.20
+    python3 measure.py keep <set.jsonl> ...            what they wrote, piece by piece                                          -> $FAST/answers
+    python3 measure.py ask assemblyai-sync <set.jsonl> ... --clip <madad-clip> --usd 0.30 [--plan]     ear 2 and 3 through the product's own driver
+    python3 measure.py here <set.jsonl> ...            Whisper large-v3 on this computer: no internet, no money
+    python3 measure.py play <set.jsonl> ...            each piece as a line of a call through the product's relay and record ($MADAD_WAY)
+    python3 measure.py table <set.jsonl> ... [--out <folder>]      asks nobody: everything again from what is kept, in about a minute
+
+What is kept is never asked again, also after a stop in the middle. An answer belongs to one sound: when the piece has changed since, its answer is
+refused. A listen again wants a clip with more around the line. The first `play` writes down which ones ($FAST/wanted.jsonl), `ask --wanted` asks only
+those, and the second `play` has them. Until then the table says how many are missing.
+
+The counting rule stands in judge.py and same.py. Pieces of the half "locked" are in the numbers and never in a list of places."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import time
+import wave
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [p for p in (str(HERE), str(HERE.parent), str(HERE.parent / "hearing"), str(HERE.parent / "match")) if p not in sys.path]
+sys.dont_write_bytecode = True
+WORK = Path(os.environ.get("FAST", "~/madad-fast")).expanduser()
+RATE, EDGE_MS, AROUND_MS = 16, 300, 1800           # samples in a ms; what the relay takes around a line, and when it listens again
+PAUSE_MS, EACH = (1300, 2100), 22
+FAMILY = {"soniox": "soniox", "assemblyai-sync": "assemblyai", "assemblyai-3.7": "assemblyai", "gpt-transcribe": "openai", "whisper-here": "whisper"}
+LIVE = ("soniox", "assemblyai-3.7")                 # asked with whole calls
+SECOND = ("assemblyai-sync", "gpt-transcribe")      # the second ears of the product's row, in its order
+USD = {"assemblyai-sync": 0.30, "gpt-transcribe": 0.27}
+HINDI = re.compile("[\u0900-\u097f\u1cd0-\u1cff\ua8e0-\ua8ff]")
+ENGLISH_INSIDE = re.compile("[A-Za-z]{2,}")
+
+
+def rows_of(files: list[str]) -> list[dict]:
+    """The pieces of a set. A piece without words cannot be counted."""
+    rows = [json.loads(line) for f in files for line in Path(f).read_text(encoding="utf-8").splitlines() if line.strip()]
+    if twice := [i for i, n in Counter(r["id"] for r in rows).items() if n > 1]:
+        raise SystemExit(f"{len(twice)} pieces stand in the set two times")
+    for r in rows:
+        r["said"] = r.get("transcript_book") or r["transcript"]
+        r["words_count"] = not r.get("caption_only") and "caption only" not in r.get("marks", ())
+        r["talk_ms"] = [round(1000 * x) for x in r["talk"]] if r.get("talk") else [EDGE_MS, r["ms"] - EDGE_MS]
+        r["who_speaks"] = f"{r.get('recording', '')} {r.get('speaker', '')}" if r["lang"] == "en" else r.get("recording") if r["lang"] == "ar" else r.get("speaker") or r["id"]
+    return rows
+
+
+def samples(wav: str):
+    import numpy as np
+    with wave.open(wav) as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2):
+            raise SystemExit(f"{wav}: not 16,000 Hz, one channel, 16 bit")
+        return np.frombuffer(w.readframes(w.getnframes()), np.int16)
+
+
+def write_wav(path: Path, x) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    with wave.open(str(tmp), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+        w.writeframes(x.astype("int16").tobytes())
+    tmp.chmod(0o600)
+    tmp.rename(path)
+
+
+# ---------------------------------------------------------------- the sound
+def make_calls(rows: list[dict]) -> list[dict]:
+    """The pieces as they are, nothing cut off a quiet end, with silence between them. The same set makes the same calls."""
+    import numpy as np
+    out, groups = [], defaultdict(list)
+    for r in rows:
+        groups[r["lang"], r["kind"]].append(r)
+    for (lang, kind), some in sorted(groups.items()):
+        some.sort(key=lambda r: hashlib.sha256(r["id"].encode()).hexdigest())
+        for k in range(0, len(some), EACH):
+            part = some[k: k + EACH]
+            name = f"{lang}-{kind}-{k // EACH:02}-" + hashlib.sha256("".join(r["id"] + r["sha"] for r in part).encode()).hexdigest()[:6]
+            about = WORK / f"calls/{name}.json"
+            if not about.exists():
+                dice, at, sound, lines = random.Random(name), 1000, [np.zeros(1000 * RATE, "int16")], []
+                for r in part:
+                    x, pause = samples(r["wav"]), dice.randint(*PAUSE_MS)
+                    x = x[: len(x) // RATE * RATE]
+                    a, b = r["talk_ms"]
+                    lines.append({"id": r["id"], "sha": r["sha"], "lang": lang, "start_ms": at + a, "end_ms": min(at + b, at + len(x) // RATE), "text": r["said"], "facts": [], "words": []})
+                    sound += [x, np.zeros(pause * RATE, "int16")]
+                    at += len(x) // RATE + pause
+                sound.append(np.zeros(3000 * RATE, "int16"))
+                whole = np.concatenate(sound)
+                write_wav(about.with_suffix(".wav"), whole)
+                about.write_text(json.dumps({"call": name, "talk": lang, "sound": kind, "ms": len(whole) // RATE, "lines": lines}, ensure_ascii=False, indent=1), encoding="utf-8")
+                about.chmod(0o600)
+            out.append(json.loads(about.read_text(encoding="utf-8")))
+    return out
+
+
+def clip(line: dict, call: str, longer: bool) -> Path:
+    """What the relay cuts for a second ear: 300 ms around the line, 1,800 when it listens again."""
+    around, to = AROUND_MS if longer else EDGE_MS, WORK / f"clips/{line['id']}.{'longer' if longer else 'own'}.{line['sha'][:6]}.wav"
+    if not to.exists():
+        x = samples(str(WORK / f"calls/{call}.wav"))
+        write_wav(to, x[max(0, line["start_ms"] - around) * RATE: (line["end_ms"] + around) * RATE])
+    return to
+
+
+# ---------------------------------------------------------------- what is kept
+class Kept:
+    """$FAST/answers/<ear>.jsonl: one line for each answer, {id, sha, clip: own or longer, text, words [{text, start_ms, end_ms, conf}], ms, ...}."""
+
+    def __init__(self, ear: str):
+        self.file, self.all = WORK / f"answers/{ear}.jsonl", {}
+        if self.file.exists():
+            for line in self.file.read_text(encoding="utf-8").splitlines():
+                a = json.loads(line)
+                self.all[a["id"], a["clip"]] = a
+
+    def get(self, r: dict, longer: bool = False) -> dict | None:
+        """None: it was not asked, or it heard another sound than this one."""
+        a = self.all.get((r["id"], "longer" if longer else "own"))
+        return a if a and a["sha"] == r["sha"] else None
+
+    def put(self, a: dict) -> None:
+        self.all[a["id"], a["clip"]] = a
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.file, "a", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as out:
+            out.write(json.dumps(a, ensure_ascii=False) + "\n")
+
+
+def sure_words(name: str, e, kept: list[list], lines: list[dict]) -> list[list[dict]]:
+    """The final words of a live answer with their times and how sure the engine was, sentence by sentence, cut exactly where live.py cuts the text."""
+    import live
+    words = []
+    for _, m in e.tidy(kept):
+        if name == "soniox":
+            tokens = [(piece, t) for t in m.get("tokens", []) if t["text"] not in live.MARKS for piece in t["text"].split(" ") if piece]
+            for (text, start, end, final), (_, t) in zip(e.read(m), tokens, strict=True):
+                if final and text[0].isspace() or final and not words:
+                    words.append({"text": text.strip(), "start_ms": start, "end_ms": end, "conf": t.get("confidence")})
+                elif final:
+                    w = words[-1]
+                    w["text"], w["end_ms"] = w["text"] + text, end
+                    if any(c.isalnum() for c in text) and t.get("confidence") is not None:
+                        w["conf"] = min(w["conf"] or 1, t["confidence"])
+        else:
+            words += [{"text": w["text"], "start_ms": w["start"], "end_ms": w["end"], "conf": w.get("confidence")} for w in m.get("words") or []]
+    words.sort(key=lambda w: (w["start_ms"] + w["end_ms"]) / 2)
+    out, at = [], 0
+    for text in lines:
+        n = len(text.split())
+        out.append(words[at: at + n])
+        at += n
+    if [" ".join(w["text"] for w in part) for part in out] != lines:
+        raise SystemExit(f"{name}: words and text do not fit together")
+    return out
+
+
+def keep(rows: list[dict]) -> None:
+    import live
+    import finished
+    by = {r["id"]: r for r in rows}
+    for ear in LIVE:
+        kept, new = Kept(ear), 0
+        for file in sorted((WORK / f"live/{ear}").glob("*.json")):
+            a = json.loads(file.read_text(encoding="utf-8"))
+            call = json.loads((WORK / f"calls/{a['call']}.json").read_text(encoding="utf-8"))
+            if all((r := by.get(line["id"])) is None or kept.get(r) for line in call["lines"]):
+                continue
+            engine = {**live.ENGINES, **finished.ENGINES}[ear]
+            heard = live.by_sentence(engine(call["talk"], a["choice"]), a["said"], call["lines"])
+            words = sure_words(ear, engine(call["talk"], a["choice"]), a["said"], [h["text"] for h in heard])
+            for line, h, w in zip(call["lines"], heard, words, strict=True):
+                if (r := by.get(line["id"])) and r["sha"] == line["sha"] and not kept.get(r):
+                    own = [{**x, "start_ms": x["start_ms"] - line["start_ms"], "end_ms": x["end_ms"] - line["start_ms"]} for x in w]
+                    kept.put({"id": r["id"], "sha": r["sha"], "clip": "own", "text": h["text"], "words": own, "first_ms": h["first_ms"], "ms": h["settled_ms"], "model": a["model"], "asked": a["asked"]})
+                    new += 1
+        print(f"{ear}: {new} new, {sum(kept.get(r) is not None for r in rows)} of {len(rows)} pieces")
+
+
+# ---------------------------------------------------------------- the ears that get one clip
+def lines_of(rows: list[dict]) -> dict[str, tuple[dict, str]]:
+    return {line["id"]: (line, call["call"]) for call in make_calls(rows) for line in call["lines"]}
+
+
+def wanted() -> dict[str, set[str]]:
+    """What the last play had no answer for: ear -> pieces, always the longer clip."""
+    out, file = defaultdict(set), WORK / "wanted.jsonl"
+    for line in file.read_text(encoding="utf-8").splitlines() if file.exists() else ():
+        w = json.loads(line)
+        out[w["ear"]].add(w["id"])
+    return out
+
+
+def ask(ear: str, rows: list[dict], program: str, usd: float, plan: bool, only_wanted: bool, parallel: int = 3) -> int:
+    """As the relay asks: the language of the line, and English with it when ear 1 wrote English into it. No names."""
+    kept, one, where = Kept(ear), Kept("soniox"), lines_of(rows)
+    todo = [r for r in rows if not kept.get(r, only_wanted) and (not only_wanted or r["id"] in wanted()[ear])]
+    ms = lambda r: r["talk_ms"][1] - r["talk_ms"][0] + 2 * (AROUND_MS if only_wanted else EDGE_MS)          # noqa: E731
+    price = sum(map(ms, todo)) / 3.6e6 * USD[ear]
+    print(f"{ear}: {len(todo)} clips, {sum(map(ms, todo)) / 60000:.1f} minutes, US${price:.3f}", flush=True)
+    if plan or not todo:
+        return 0
+    if price > usd:
+        raise SystemExit("more than --usd: nothing was asked")
+    if no_first := [r for r in todo if r["lang"] != "en" and not one.get(r)]:
+        raise SystemExit(f"ear 1 has not heard {len(no_first)} of these pieces: it says whether English is in them")
+    p = subprocess.Popen([program, "--engine", ear, "--timeout-ms", "10000", "--parallel", str(parallel), *(["--opted-out", "--region", "eu"] if ear == "assemblyai-sync" else [])],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1)
+    hello = json.loads(p.stdout.readline())
+    if not hello.get("ready"):
+        raise SystemExit(f"not ready: {hello.get('error')}")
+    by, waiting, spent, bad, done = {r["id"]: r for r in todo}, iter(todo), 0.0, 0, 0
+
+    def put() -> bool:
+        if r := next(waiting, None):
+            mixed = r["lang"] != "en" and ENGLISH_INSIDE.search(one.get(r)["text"])
+            p.stdin.write(json.dumps({"id": r["id"], "wav": str(clip(*where[r["id"]], only_wanted)), "lang": r["lang"] + ("-mixed" if mixed else "")}) + "\n")
+            p.stdin.flush()
+        return bool(r)
+    running = sum(put() for _ in range(parallel))
+    while running:
+        a = json.loads(p.stdout.readline())
+        running, spent, r = running - 1, spent + (a.get("cost_usd") or 0), by[a["id"]]
+        bad = bad + 1 if a.get("error") else 0
+        if a.get("error") in (None, "timeout", "unsupported"):                # everything else is no answer of the engine: it is asked again another time
+            kept.put({"id": r["id"], "sha": r["sha"], "clip": "longer" if only_wanted else "own", "text": a.get("text", ""), "words": a.get("words", []), "ms": a.get("ms"), "usd": a.get("cost_usd"),
+                      "model": hello.get("settings", {}).get("model"), "asked": time.strftime("%FT%T%z"), **({"error": a["error"]} if a.get("error") else {})})
+            done += 1
+        if bad >= 3 or spent > usd:
+            print("three errors in a row: stopped" if bad >= 3 else "the money of this run is used up")
+            break
+        running += put()
+    p.stdin.close()
+    p.kill()
+    print(f"answered {done} of {len(todo)}, US${spent:.3f}")
+    return 0 if done == len(todo) else 1
+
+
+def here(rows: list[dict]) -> None:
+    """Whisper large-v3 on this computer, as the bench's ear asks it, with the product's rules for made-up parts (groq_whisper.rs)."""
+    from ear_whisper import Whisper
+    kept, where = Kept("whisper-here"), lines_of(rows)
+    todo = [r for r in rows if not kept.get(r)]
+    print(f"whisper-here: {len(todo)} clips", flush=True)
+    if not todo:
+        return
+    ear = Whisper()
+    ear.load()
+    for n, r in enumerate(todo, 1):
+        t = time.monotonic()
+        a = ear.lib.transcribe(ear.samples(clip(*where[r["id"]], False)), path_or_hf_repo=ear.path, language=r["lang"], temperature=0.0, condition_on_previous_text=False, fp16=True, verbose=None, word_timestamps=True)
+        real = [s for s in a["segments"] if not (s["no_speech_prob"] > 0.6 and s["avg_logprob"] < -1 or s["compression_ratio"] > 2.4)]
+        kept.put({"id": r["id"], "sha": r["sha"], "clip": "own", "text": "".join(s["text"] for s in real).strip(), "ms": None, "took_ms": round(1000 * (time.monotonic() - t)), "model": ear.name, "asked": time.strftime("%FT%T%z"),
+                  "words": [{"text": w["word"].strip(), "start_ms": round(1000 * w["start"]), "end_ms": round(1000 * w["end"]), "conf": round(float(w["probability"]), 3)} for s in real for w in s.get("words", [])]})
+        if n % 50 == 0:
+            print(n, "of", len(todo), flush=True)
+
+
+# ---------------------------------------------------------------- Madad as a whole
+def says(ear: str, a: dict | None) -> dict:
+    """An answer as the product's driver gives it on: Hindi letters are no answer of gpt-transcribe, and an error has no text."""
+    if a is None or a.get("error"):
+        return {"ms": int((a or {}).get("ms") or 4000)}
+    return {"text": "" if ear == "gpt-transcribe" and HINDI.search(a["text"]) else a["text"].replace("|", " "), "ms": int(a["ms"] or 700)}
+
+
+def on_line(got: dict) -> dict:
+    """What stands on the screen at the end of a played line."""
+    from record import on_screen, read_call
+    call = read_call([{**m, "seq": n} for n, m in enumerate(got["messages"], 1)])
+    out = {"text": [], "red": [], "grey": [], "asked": got["asked"]}
+    for line in sorted((x for x in call.lines.values() if x.rec["side"] == "them"), key=lambda x: x.rec["start_ms"]):
+        text, red, grey = on_screen(line.rec)
+        shift = sum(len(t) + 1 for t in out["text"])
+        out["red"] += [[a + shift, b + shift] for a, b in red]
+        out["grey"] += [[a + shift, b + shift] for a, b in grey]
+        out["text"].append(text)
+        out |= {"state": line.rec["state"], "line": line.rec, **{k: v - got["end_ms"] for k, v in (("final_ms", line.final_ms), ("settled_ms", line.settled_ms), ("done_ms", line.done_ms)) if v is not None}}
+    return {**out, "text": "\n".join(out["text"])}
+
+
+def play_one(player, r: dict, one: dict, ears: dict[str, tuple[dict | None, dict | None]]) -> tuple[dict, set[str]]:
+    """The line once, or again until every ear has said for each clip what it heard in exactly this one. ears: (its answer to the line, to the longer clip)."""
+    ms = r["talk_ms"][1] - r["talk_ms"][0]
+    words = [{**{k: w[k] for k in ("text", "conf")}, "start_ms": 500 + max(0, w["start_ms"]), "end_ms": 500 + max(0, w["end_ms"])} for w in one["words"]]
+    order, missing = {ear: [False, True] for ear in ears}, set()
+    for _ in range(6):
+        ask = {"lang": r["lang"], "ms": ms, "names": [], "live": "soniox", "ear1": {"text": one["text"], "words": words, "ms": int(one["ms"] or 700)},
+               "ears": {ear: [says(ear, ears[ear][longer]) for longer in order[ear]] for ear in ears}}
+        got = player.play(ask)
+        asked = {ear: [clip_ms > ms + 100 + 2 * EDGE_MS + 600 for e, clip_ms in got["asked"] if e == ear] for ear in ears}
+        missing = {ear for ear in ears if any(asked[ear]) and ears[ear][1] is None}
+        fits = lambda ear: all(order[ear][min(k, len(order[ear]) - 1)] == longer for k, longer in enumerate(asked[ear]))          # noqa: E731
+        if all(map(fits, ears)):
+            return on_line(got), missing
+        order = {ear: asked[ear] or order[ear] for ear in ears}
+    raise SystemExit(f"{r['id']}: the ears are asked in another order each time")
+
+
+def play(rows: list[dict], program: str, many: int = 4) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from real_way import Players
+    one, second = Kept("soniox"), {ear: Kept(ear) for ear in SECOND}
+    ready = [r for r in rows if one.get(r) and all(k.get(r) for k in second.values())]
+    out = WORK / "played.jsonl"
+    before = {(x := json.loads(line))["key"]: x for line in out.read_text(encoding="utf-8").splitlines()} if out.exists() else {}
+    made_by = hashlib.sha256(Path(program).read_bytes()).hexdigest()[:12]
+    key = lambda r: hashlib.sha256(json.dumps([made_by, one.get(r), {e: [k.get(r), k.get(r, True)] for e, k in second.items()}, r["talk_ms"]], sort_keys=True).encode()).hexdigest()[:20]          # noqa: E731
+    keys = {r["id"]: key(r) for r in ready}
+    todo, players = [r for r in ready if keys[r["id"]] not in before], Players(program, many)
+
+    def go(r: dict) -> dict:
+        if not one.get(r)["text"].strip():
+            return {"text": "", "red": [], "grey": [], "asked": [], "missing": []}
+        screen, missing = play_one(players, r, one.get(r), {e: (k.get(r), k.get(r, True)) for e, k in second.items()})
+        return {**screen, "missing": sorted(missing)}
+    with ThreadPoolExecutor(many) as pool:
+        for r, screen in zip(todo, pool.map(go, todo)):
+            before[keys[r["id"]]] = {"key": keys[r["id"]], "id": r["id"], "way": made_by, **screen}
+    players.close()
+    now = [before[keys[r["id"]]] for r in ready]
+    others = [x for x in before.values() if x["id"] not in keys]
+    with open(out, "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
+        file.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in [*others, *now])
+    (WORK / "wanted.jsonl").write_text("".join(json.dumps({"id": x["id"], "ear": ear}) + "\n" for x in now for ear in x["missing"]), encoding="utf-8")
+    print(f"played {len(todo)} new, {len(now)} of {len(rows)} pieces stand; longer clips not heard yet: {dict(Counter(ear for x in now for ear in x['missing']))}")
+
+
+# ---------------------------------------------------------------- the table
+def judged(job: tuple) -> tuple:
+    from dataclasses import asdict
+    from judge import judge
+    r, ear, screen, wrong_truth = job
+    return r["id"], ear, asdict(judge(r, screen["text"], screen["red"], screen["grey"], wrong_truth))
+
+
+def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str, dict[str, dict]]) -> tuple[dict, dict]:
+    """Two times: first each ear alone, to find where three companies wrote the same other thing and the true text is probably wrong."""
+    from counting import letters
+    by = {r["id"]: r for r in rows}
+    first = {(i, ear): j for i, ear, j in pool.map(judged, [(by[i], ear, s, ()) for ear in heard if ear in FAMILY for i, s in heard[ear].items()], chunksize=16)}
+    same = defaultdict(set)
+    for (i, ear), j in first.items():
+        for m in j["mistakes"]:
+            if m["group"] == "other" and m["at"]:
+                same[i, tuple(m["at"]), letters(m["shown"])].add(FAMILY[ear])
+    wrong = defaultdict(list)
+    for (i, at, _), who in same.items():
+        if len(who) >= 3:
+            wrong[i].append(at)
+    again = [(by[i], ear, s, wrong[i]) for ear in heard for i, s in heard[ear].items() if ear not in FAMILY or i in wrong]
+    return {**first, **{(i, ear): j for i, ear, j in pool.map(judged, again, chunksize=16)}}, wrong
+
+
+GROUPS = {"number": "numbers", "date": "dates", "name": "names", "not": "“not”", "who": "who does what", "meaning": "words that carry the meaning"}
+GOAL = ("number", "date", "name", "not")
+
+
+def add_up(js: list[dict]) -> Counter:
+    n = Counter(pieces=len(js))
+    for j in js:
+        if not j["answered"]:
+            n["no answer"] += 1
+            continue
+        n["words"] += j["words"]
+        for g, k in j["said"].items():
+            n[f"{g} said"] += k
+        for m in j["mistakes"]:
+            n[f"{m['group']} {m['mark']}"] += m["n"] if m["group"] in ("other", "gone", "more") else 1
+        for k in ("red", "grey"):
+            n[f"marks {k}"] += j["marks"].get(k, 0)
+            n[f"needless {k}"] += j["needless"].get(k, 0)
+    n["goal said"] = sum(n[f"{g} said"] for g in GOAL)
+    for mark in ("none", "red", "grey"):
+        n[f"goal {mark}"] = sum(n[f"{g} {mark}"] for g in GOAL)
+        n[f"word mistakes {mark}"] = sum(n[f"{w} {mark}"] for w in ("other", "gone", "more"))
+    n["word mistakes"] = sum(n[f"word mistakes {m}"] for m in ("none", "red", "grey"))
+    return n
+
+
+def spread(rows: list[dict], js: list[dict], top: str, under: str, draws: int = 10_000) -> tuple[float, float] | None:
+    """The 95% range of a share: the speakers and recordings are drawn again, not single pieces."""
+    import numpy as np
+    groups = defaultdict(list)
+    for r, j in zip(rows, js, strict=True):
+        groups[r["who_speaks"]].append(j)
+    a = np.array([[n[top], n[under]] for n in (add_up(g) for g in groups.values())], float)
+    if a[:, 1].sum() == 0 or len(a) < 2:
+        return None
+    pick = np.random.default_rng(99).multinomial(len(a), [1 / len(a)] * len(a), size=draws) @ a
+    x = 100 * pick[:, 0] / np.maximum(pick[:, 1], 1)
+    return round(float(np.percentile(x, 2.5)), 1), round(float(np.percentile(x, 97.5)), 1)
+
+
+def in_100(a: float, b: float) -> str:
+    return f"{100 * a / b:.1f}" if b else "–"
+
+
+def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]]) -> list[str]:
+    """ears: who -> the judgements of these rows, in their order."""
+    minutes = sum(r["ms"] for r in rows) / 60000
+    out = [f"### {name}: {len(rows)} pieces, {minutes:.1f} minutes, {len({r['who_speaks'] for r in rows})} speakers", "",
+           "| who hears | wrong words in 100 (range) | another word | missing | added | with a red mark | no answer |", "|---|---|---|---|---|---|---|"]
+    sums = {who: add_up(js) for who, js in ears.items()}
+    for who, n in sums.items():
+        r = spread(rows, ears[who], "word mistakes", "words")
+        kinds = [in_100(sum(n[f"{k} {m}"] for m in ("none", "red", "grey")), n["words"]) for k in ("other", "gone", "more")]
+        out.append(f"| {who} | {in_100(n['word mistakes'], n['words'])}{f' ({r[0]} to {r[1]})' if r else ''} | " + " | ".join(kinds) + f" | {n['word mistakes red']} of {n['word mistakes']} | {n['no answer']} |")
+    out += ["", "Wrong or lost **without a mark** of all that were said. In brackets: with a red mark or a question / only “not checked”.", "",
+            "| who hears | **numbers, dates, names, “not” together** (range) | " + " | ".join(GROUPS.values()) + " |", "|---" * (len(GROUPS) + 2) + "|"]
+    for who, n in sums.items():
+        r = spread(rows, ears[who], "goal none", "goal said")
+        cell = lambda g, n=n: f"{n[f'{g} none']} of {n[f'{g} said']}" + (f" ({n[f'{g} red']} / {n[f'{g} grey']})" if n["marks red"] + n["marks grey"] else "")          # noqa: E731
+        out.append(f"| {who} | **{in_100(n['goal none'], n['goal said'])}** in 100{f' ({r[0]} to {r[1]})' if r else ''}: {cell('goal')} | " + " | ".join(cell(g) for g in GROUPS) + " |")
+    return [*out, ""]
+
+
+def pairs_of(ears: dict[str, list[dict]]) -> list[str]:
+    said = Counter(p[0] for p in ([p for j in next(iter(ears.values()), []) for p in j["pairs"]]))
+    if not said:
+        return []
+    out = ["| said | partner | how often | " + " | ".join(ears) + " |", "|---" * (len(ears) + 3) + "|"]
+    partner = {p[0]: p[1] for js in ears.values() for j in js for p in j["pairs"]}
+    for word, _ in said.most_common():
+        cells = []
+        for js in ears.values():
+            n = Counter((p[2], p[3] != "none") for j in js if j["answered"] for p in j["pairs"] if p[0] == word)
+            swapped, marked = n["swapped", False] + n["swapped", True], n["swapped", True]
+            cells.append(f"right {n['right', False] + n['right', True]}, **partner {swapped}**" + (f" ({marked} marked)" if marked else "") + f", other {n['other', False] + n['other', True]}, gone {n['gone', False] + n['gone', True]}")
+        out.append(f"| {word} | {partner[word]} | {said[word]} | " + " | ".join(cells) + " |")
+    return [*out, ""]
+
+
+def table(rows: list[dict], to: Path) -> None:
+    began = time.monotonic()
+    kept = {ear: Kept(ear) for ear in FAMILY}
+    alone = lambda a: {"text": a["text"], "red": [], "grey": []}              # noqa: E731
+    heard = {ear: {r["id"]: alone(a) for r in rows if (a := k.get(r))} for ear, k in kept.items()}
+    played = {x["id"]: x for line in (WORK / "played.jsonl").read_text(encoding="utf-8").splitlines() if (x := json.loads(line))} if (WORK / "played.jsonl").exists() else {}
+    heard["Madad"] = {r["id"]: played[r["id"]] for r in rows if r["id"] in played}
+    heard = {who: h for who, h in heard.items() if h}
+    with ProcessPoolExecutor(6) as pool:
+        J, wrong = every_judgement(pool, rows, heard)
+    both = [r for r in rows if all(r["id"] in h for h in heard.values())]
+    lines = [f"Pieces: {len(rows)}, heard by every ear of this table: {len(both)}. Only these are counted. " + ", ".join(f"{who} {len(h)}" for who, h in heard.items()) + ".",
+             f"Places where three companies wrote the same other word, so that the true text is probably wrong (taken out for all): {sum(map(len, wrong.values()))}.",
+             f"Longer clips that Madad wanted and nobody has heard yet: {sum(len(x['missing']) for x in heard.get('Madad', {}).values())}.", ""]
+    numbers = {}
+    talks = sorted({r["lang"] for r in both}) + (["mixed"] if any("mixed" in r.get("marks", ()) for r in both) else [])
+    for lang in talks:
+        lines += [f"## {lang}", ""]
+        mine = [r for r in both if ("mixed" in r.get("marks", ()) if lang == "mixed" else r["lang"] == lang)]
+        for kind in sorted({r["kind"] for r in mine}, key=lambda k: (k != "fast", k != "normal", k)):
+            for half in ("locked", "learn", "both"):
+                some = [r for r in mine if r["kind"] == kind and half in ("both", r.get("half", "learn"))]
+                if not some or half == "both" and len({r.get("half") for r in some}) < 2:
+                    continue
+                ears = {who: [J[r["id"], who] for r in some] for who in heard}
+                lines += table_of(f"{lang}, {kind}, {'both halves' if half == 'both' else half}", some, ears)
+                numbers[f"{lang} {kind} {half}"] = {who: dict(add_up(js)) for who, js in ears.items()}
+                if half == "both" or len({r.get("half") for r in mine if r["kind"] == kind}) < 2:
+                    lines += pairs_of(ears)
+                    if n := numbers[f"{lang} {kind} {half}"].get("Madad"):
+                        some_ms = [sorted(x[k] for r in some if (x := heard["Madad"][r["id"]]).get(k) is not None) for k in ("final_ms", "done_ms")]
+                        at = lambda v, q: f"{v[min(len(v) - 1, int(q * len(v)))] / 1000:.1f}" if v else "–"          # noqa: E731
+                        lines += [f"Madad's marks: {n.get('marks red', 0)} red or a question, **{n.get('needless red', 0)} of them on words that were right**; {n.get('marks grey', 0)} “not checked”, {n.get('needless grey', 0)} on right words. "
+                                  f"Seconds after the last sound: the line is final {at(some_ms[0], .5)} (slowest 5 of 100: {at(some_ms[0], .95)}), nothing open any more {at(some_ms[1], .5)} ({at(some_ms[1], .95)}).", ""]
+    to.mkdir(parents=True, exist_ok=True)
+    (to / "table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (to / "table.json").write_text(json.dumps(numbers, ensure_ascii=False, indent=1), encoding="utf-8")
+    learn = {r["id"]: r for r in rows if r.get("half", "learn") == "learn"}
+    with open(to / "places-learn.jsonl", "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
+        for (i, who), j in sorted(J.items()):
+            if i in learn:
+                file.writelines(json.dumps({"id": i, "who": who, **m, "said_line": learn[i]["said"], "shown_line": heard[who][i]["text"]}, ensure_ascii=False) + "\n" for m in j["mistakes"])
+    print(f"{to / 'table.md'}: {len(both)} pieces, {time.monotonic() - began:.0f} s")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("do", choices=["calls", "keep", "ask", "here", "play", "table"])
+    ap.add_argument("sets", nargs="+", help="for ask: the ear first")
+    ap.add_argument("--clip", default=str(HERE.parents[2] / "services/madad-engines/target/release/madad-clip"))
+    ap.add_argument("--usd", type=float, default=0.0)
+    ap.add_argument("--plan", action="store_true")
+    ap.add_argument("--wanted", action="store_true", help="only the longer clips that the last play wanted")
+    ap.add_argument("--out", type=Path, default=WORK)
+    a = ap.parse_args(argv)
+    if a.do == "ask":
+        if a.sets[0] not in SECOND:
+            ap.error(f"the ear is one of {', '.join(SECOND)}")
+        return ask(a.sets[0], rows_of(a.sets[1:]), a.clip, a.usd, a.plan, a.wanted)
+    rows = rows_of(a.sets)
+    if a.do == "calls":
+        calls = make_calls(rows)
+        print(f"{len(calls)} calls, {sum(len(c['lines']) for c in calls)} pieces, {sum(c['ms'] for c in calls) / 60000:.1f} minutes")
+    elif a.do == "play":
+        if not os.environ.get("MADAD_WAY"):
+            ap.error("MADAD_WAY is not set: ../real_way.py builds the program")
+        play(rows, os.environ["MADAD_WAY"])
+    elif a.do == "table":
+        table(rows, a.out)
+    else:
+        {"keep": keep, "here": here}[a.do](rows)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
