@@ -2,13 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Services\InterfaceFlags;
 use Dom\HTMLDocument;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 
 /*
 | What the other person sees at once on their page after a call, without scrolling or guessing (docs/MADAD_API.md, AG-03b and AG-11):
-| the sheet to sign opens again where something is to be done. Invented people and words only.
+| the sheet to sign opens again where something is to be done, and a link that does not open any more says so in their own language.
+| Invented people and words only.
 */
 
 require_once __DIR__.'/Support/sign_world.php';
@@ -81,4 +83,30 @@ it('draws no empty paper behind the sheet to sign', function (): void {
     ['token' => $token] = signSent(signWorld());
 
     expect(pageDocument(test()->get("/m/a/{$token}/sign?lang=en")->assertOk())->querySelector('.behind main'))->toBeNull();
+});
+
+// ---- A link that does not open any more --------------------------------------------------------------------------------
+
+it('says in the reader\'s language that a link does not open any more, and names no other product', function (string $query, string $accept, string $language, string $says): void {
+    $answer = $this->get('/m/a/'.str_repeat('x', 22).$query, ['Accept-Language' => $accept])->assertNotFound();
+    $page = pageDocument($answer);
+
+    expect($page->documentElement->getAttribute('lang'))->toBe($language)->and($page->documentElement->getAttribute('dir'))->toBe($language === 'en' ? 'ltr' : 'rtl')
+        ->and(pageText($answer))->toContain($says)->not->toContain('view only')->not->toContain('EchoLedger');
+})->with([
+    'the link says Arabic' => ['?lang=ar', 'en-GB', 'ar', 'هذا الرابط لم يعد يعمل'],
+    'the link says Urdu' => ['?lang=ur', 'en-GB', 'ur', 'یہ لنک اب نہیں کھلتا'],
+    'the browser speaks Arabic' => ['', 'ar-SA,ar;q=0.9,en;q=0.5', 'ar', 'هذا الرابط لم يعد يعمل'],
+    'the browser speaks Urdu' => ['', 'ur-PK', 'ur', 'یہ لنک اب نہیں کھلتا'],
+    'English' => ['?lang=en', 'ar', 'en', 'This link does not open any more'],
+    'a language nobody wrote' => ['?lang=xx', 'fr-FR', 'en', 'This link does not open any more'],
+]);
+
+it('says the same for every link that does not open, whatever became of it', function (): void {
+    ['token' => $token] = signSent(signWorld());
+    madadFlag(InterfaceFlags::MD_PAGE, false);
+    pageSwitch(false);
+    $off = (string) $this->get("/m/a/{$token}?lang=ar")->assertNotFound()->getContent();
+
+    expect($off)->toBe((string) $this->get('/m/a/'.str_repeat('x', 22).'?lang=ar')->assertNotFound()->getContent());
 });

@@ -42,6 +42,9 @@ final class MadadPublicPage
     /** A form sent back, a text that changed meanwhile, no more answers today: a link that does not open gets 404. */
     private const OPENED = [409, 422, 429];
 
+    /** What the pages behind these links speak. The first one is for everybody else. */
+    private const LANGUAGES = ['en', 'ar', 'ur'];
+
     public const HEADERS = [
         'Cache-Control' => 'no-store, private',
         'X-Robots-Tag' => 'noindex, nofollow',
@@ -76,7 +79,15 @@ final class MadadPublicPage
             return $answer;
         }
 
-        return $this->limited($request, $tries, $limit, self::WINDOW) ?? ($status === 404 ? response()->view('share.gone', [], 404) : $answer);
+        return $this->limited($request, $tries, $limit, self::WINDOW) ?? ($status === 404 ? response()->view('madad.gone', ['language' => self::language($request)], 404) : $answer);
+    }
+
+    /** The language that the link itself asks for, else the reader's own, as far as these pages speak it. */
+    private static function language(Request $request): string
+    {
+        $asked = $request->query('lang');
+
+        return is_string($asked) && in_array($asked, self::LANGUAGES, true) ? $asked : (string) $request->getPreferredLanguage(self::LANGUAGES);
     }
 
     /** Counts one more under [$key]; past [$most] in [$seconds] the usual 429 page, with Retry-After. */
