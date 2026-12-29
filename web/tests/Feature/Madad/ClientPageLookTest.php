@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Models\ClientAgreementCode;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\Signing\SignCodes;
+use App\Services\Madad\Signing\SignWords;
 use Dom\HTMLDocument;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
@@ -95,9 +98,45 @@ it('does not say that a code was sent when the new one was not', function (): vo
     Exceptions::fake();
     Mail::shouldReceive('to')->andThrow(new RuntimeException('no post today'));
     $answer = signOther($token, ['do' => 'code', 'sent' => '1', ...$sheet])->assertStatus(422)->assertSee('The email did not go out.')->assertDontSee('A code was sent to');
-    // The field stays, and a code that is only wrong still says where it went.
-    expect(pageDocument($answer)->querySelector('#digits'))->not->toBeNull();
-    signOther($token, [...signPress($token, '000000'), 'sent' => '1'])->assertStatus(422)->assertSee('This code does not work')->assertSee('A code was sent to');
+    // The email that failed also ended the code before it. So the page is where it was before the first one, and does not say on the
+    // next press that there is a code either.
+    $page = pageDocument($answer);
+    expect($page->querySelector('#digits'))->toBeNull()->and($page->querySelector('input[name="sent"]')->getAttribute('value'))->toBe('0')
+        ->and($page->querySelector('#by-code')->textContent)->toContain('Send me the code')->toContain('The email did not go out.')
+        ->and($page->querySelector('.act button[value="sign"]')->hasAttribute('disabled'))->toBeTrue();
+});
+
+it('still says where the code went when it is only typed wrong, or when no more go out today', function (): void {
+    ['token' => $token] = signSent(signWorld());
+    signCode($token);
+    signOther($token, signPress($token, '000000'))->assertStatus(422)->assertSee('This code does not work')->assertSee('A code was sent to');
+    foreach (range(2, SignCodes::A_DAY) as $ignored) {
+        test()->travel(61)->seconds();
+        signOther($token, ['do' => 'code', ...signSheet($token)])->assertOk();
+    }
+    $code = signLastCode();
+    test()->travel(61)->seconds();
+    $full = signOther($token, ['do' => 'code', 'sent' => '1', ...signSheet($token)])->assertStatus(429)->assertSee('That is enough codes for today.')->assertDontSee('A code was sent to');
+    expect(pageDocument($full)->querySelector('#digits'))->not->toBeNull();
+    signOther($token, signPress($token, $code))->assertRedirect();
+});
+
+it('asks for the code when its field is empty, and that costs no try', function (string $language, string $says): void {
+    ['token' => $token] = signSent(signWorld());
+    $code = signCode($token);
+    foreach (range(0, SignCodes::TRIES) as $ignored) {
+        $answer = test()->call('POST', "/m/a/{$token}/sign?lang={$language}", signPress($token, ' '))->assertStatus(422)->assertSee($says);
+        expect(lookNext(pageDocument($answer)))->toBe('digits');
+    }
+    expect(ClientAgreementCode::acrossPeople()->sole()->tries)->toBe(0);
+    signOther($token, signPress($token, $code))->assertRedirect();
+})->with([
+    'English' => ['en', 'Please type the code from the email.'],
+    'Arabic' => ['ar', 'اكتب الرمز الذي وصلك بالبريد من فضلك.'],
+]);
+
+it('has the same sentence in Urdu', function (): void {
+    expect(SignWords::say('ur', 'no_digits', []))->toBe('براہ کرم ای میل والا کوڈ لکھیں۔');
 });
 
 it('says at the top what belongs to no field', function (): void {
