@@ -177,8 +177,8 @@ function linesInDoubt(string $text, ?array $again): array
     return DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $text)]), [1 => $again]);
 }
 
-it('finds a line that the two readings of a page do not have the same', function (string $first, string $second, bool $isSame) {
-    expect(linesInDoubt("Offer\n{$first}\nThank you", ["Offer\n{$second}\nThank you"]))->toBe($isSame ? [] : ['P1:L2', 'P1:L3']);
+it('finds a line that the two readings of a page do not have the same', function (string $first, string $second, bool $isSame, array $waits = ['P1:L2', 'P1:L3']) {
+    expect(linesInDoubt("Offer\n{$first}\nThank you", ["Offer\n{$second}\nThank you"]))->toBe($isSame ? [] : $waits);
 })->with([
     'the same' => ['Oak wood, without colour', 'Oak wood, without colour', true],
     'another sign, another space' => ['• Oak wood , without colour', '- Oak wood, without  colour.', true],
@@ -192,9 +192,20 @@ it('finds a line that the two readings of a page do not have the same', function
     'two numbers or one' => ['Rooms 10 20', 'Rooms 1020', false],
     'a percent sign' => ['Discount 10%', 'Discount 10', false],
     'a coin' => ['Door $500', 'Door 500', false],
+    'a tick or a cross' => ['The deposit is paid back ✓', 'The deposit is paid back ✗', false],
+    'a tick and a cross out of the signs for sums' => ['Delivery √', 'Delivery ×', false],
+    'boxes that count as signs for sums' => ['◼ The deposit is paid back', '◻ The deposit is paid back', false],
+    'a round box' => ['(•) The deposit is paid back', '( ) The deposit is paid back', false],
+    'a plus and a minus' => ['Delivery +', 'Delivery -', false],
+    'dots in the place of a word' => ['The deposit is paid back', 'The deposit is ... paid back', false],
+    'a line in the place of a word' => ['The deposit is paid back', 'The deposit is ____ paid back', false],
+    'an empty bracket in the place of a word' => ['The deposit is paid back', 'The deposit is [ ] paid back', false],
+    'dots and lines to write on, longer or shorter' => ['Name ........ Signature ________', 'Name ..... Signature _____', true],
+    'a box with a tick or without' => ['☑ The deposit is paid back', '☐ The deposit is paid back', false],
     'a day' => ['Delivery on 15 January', 'Delivery on 16 January', false],
     'a name' => ['Ask Mr. Aldous', 'Ask Mr. Aldons', false],
-    'a word nobody could read' => ['The door is [?] and white', 'The door is [?] and white', false],
+    // Strict since 29 December: all of its page waits, it was only the line and the one under it.
+    'a word nobody could read' => ['The door is [?] and white', 'The door is [?] and white', false, ['P1:L1', 'P1:L2', 'P1:L3']],
 ]);
 
 it('takes a line as the same when only one of the readings broke it, and not when a part of it is alone', function () {
@@ -216,10 +227,35 @@ it('lets every line wait that nobody read a second time', function () {
     $text = "Offer\nThe door is white\nIt is made of oak";
 
     expect(linesInDoubt($text, null))->toBe(['P1:L1', 'P1:L2', 'P1:L3'])
-        ->and(linesInDoubt($text, ["Offer\nThe door is white", null]))->toBe(['P1:L3'])
+        ->and(linesInDoubt($text, ["Offer\nThe door is white", null]))->toBe(['P1:L1', 'P1:L2', 'P1:L3'])
         ->and(linesInDoubt($text, ["Offer\nThe door is", "The door is white\nIt is made of oak"]))->toBe(['P1:L2', 'P1:L3'])
         ->and(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [paperPage($text)]), []))->toBe([]);
 });
+
+it('lets every line of a page wait when either reading could not read a word of it', function (string $first, array $again) {
+    expect(linesInDoubt($first, $again))->toBe(['P1:L1', 'P1:L2']);
+})->with([
+    'in the second one' => ["The delivery is part of the offer\nThe door is white", ["The delivery is [?] part of the offer\nThe door is white"]],
+    'at the end of a line' => ["The delivery is part of the offer\nThe door is white", ["The delivery is part of the offer [?]\nThe door is white"]],
+    'as a line between' => ["The delivery is part of the offer\nThe door is white", ["The delivery is part of the offer\n[?]\nThe door is white"]],
+    'as a whole half' => ["The delivery is part of the offer\nThe door is white", ["The delivery is part of the offer\nThe door is white", '[?]']],
+    'in the first one' => ["The delivery is [?] part of the offer\nThe door is white", ["The delivery is [?] part of the offer\nThe door is white"]],
+    'in Arabic' => ["التوصيل من العرض\nالباب أبيض", ["التوصيل [?] من العرض\nالباب أبيض"]],
+    'with an Arabic question mark' => ["التوصيل من العرض\nالباب أبيض", ["التوصيل [؟] من العرض\nالباب أبيض"]],
+    'with spaces' => ["The delivery is part of the offer\nThe door is white", ["The delivery is [ ? ] part of the offer\nThe door is white"]],
+    'with dots' => ["The delivery is part of the offer\nThe door is white", ["The delivery is [...] part of the offer\nThe door is white"]],
+    'in round brackets' => ["The deposit is paid back\nThe door is white", ["The deposit is (?) paid back\nThe door is white"]],
+    'in round brackets, in both readings' => ["The deposit is (?) paid back\nThe door is white", ["The deposit is (?) paid back\nThe door is white"]],
+    'one sign alone, in both readings' => ["The deposit is ? paid back\nThe door is white", ["The deposit is ? paid back\nThe door is white"]],
+    'one sign alone in Arabic' => ["العربون يعاد للعميل\nالباب أبيض", ["العربون ؟ يعاد للعميل\nالباب أبيض"]],
+    'with a sign for the direction in it' => ["العربون يعاد للعميل\nالباب أبيض", ["العربون [\u{200F}؟\u{200F}] يعاد للعميل\nالباب أبيض"]],
+    'a cell of its own' => ["Deposit\t?\nThe door is white", ["Deposit\t?\nThe door is white"]],
+    'without brackets' => ["The delivery is part of the offer\nThe door is white", ["The delivery is ??? part of the offer\nThe door is white"]],
+]);
+
+it('takes a question and a number in brackets for what they are', function (string $line) {
+    expect(linesInDoubt("{$line}\nThe door is white", ["{$line}\nThe door is white"]))->toBe([]);
+})->with(['Who pays for the delivery?', 'من يدفع التوصيل؟', 'من يدفع التوصيل ؟', 'Who pays??', '"Who pays"? The client.', 'Signature: ________', 'The delivery [1] is part of the offer', 'The delivery [of the door] is part of the offer', '[ ] The delivery is part of the offer']);
 
 it('leaves the lines of a page apart that its reader left apart, and still takes no number that goes on in the next one', function () {
     $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, "The kitchen comes on Monday 15 June if the marble is ready\nFive years of guarantee on the wood and on all the drawers\nMore work is 120 an hour")]));

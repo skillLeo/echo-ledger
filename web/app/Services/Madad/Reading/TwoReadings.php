@@ -13,8 +13,8 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class TwoReadings
 {
-    /** What a reader writes in the place of what it cannot read for certain (PageWords). */
-    public const UNREAD = '[?]';
+    /** The only signs that say nothing. Every other one counts: a tick, a cross, an empty box, or what stands in the place of a word. */
+    private const SILENT = '\p{Z}\p{Cf}\t\r.,:;!\'"«»“”‘’،؛|\/\\\\\-–—−';
 
     /** Signs that a line cannot hold: a point inside a number, two numbers beside each other, and a minus. */
     private const POINT = "\x01";
@@ -60,9 +60,24 @@ final class TwoReadings
                 $this->alike[$this->keys[$at]][] = $at;
             }
         }
-        foreach (array_values($again ?? []) as $part => $said) {
-            $this->look($part, array_values(array_filter(explode("\n", $said ?? ''), static fn (string $line): bool => self::letters($line) !== '')));
+        if ($again === null || array_any([$text, ...$again], static fn (?string $said): bool => $said === null || self::hasGap($said))) {
+            return; // What one of the two could not read can be another name or a "not", so nothing of the page was read twice.
         }
+        foreach ($again as $part => $said) {
+            $this->look($part, array_values(array_filter(explode("\n", (string) $said), static fn (string $line): bool => self::letters($line) !== '')));
+        }
+    }
+
+    /**
+     * Whether a word or a number of it could not be read. The reader is told to write [?] there, and can write that in another way: a question mark
+     * that follows no word and has something behind it, or a cell of its own, asks nothing. "Who pays ?" does.
+     */
+    public static function hasGap(string $text): bool
+    {
+        $mark = '[?؟？]';
+        $free = '(?<![\p{L}\p{M}\p{N}%"\'”’»)?؟？])';
+
+        return preg_match("/{$free}{$mark}(?= *[^\\s])|{$free}{$mark}{2,}|^ *{$mark}+ *(?=\t|$)|\t *{$mark}+ *(?=\t|$)|\\[\\h*[.…_*-][\\h.…_*-]*\\]|\x{FFFD}/mu", (string) preg_replace('/\p{Cf}+/u', '', $text)) === 1;
     }
 
     /**
@@ -88,7 +103,7 @@ final class TwoReadings
     /** Whether the second reading has this line in another way, in another place, or not at all. */
     private function isOther(int $at, ?int $head): bool
     {
-        if (isset($this->spoken[$at]) || str_contains($this->written[$at], self::UNREAD)) {
+        if (isset($this->spoken[$at])) {
             return true;
         }
         $isOneNumber = $head === null && count(array_filter(self::cells($this->written[$at]), static fn (string $cell): bool => preg_match('/\d/', $cell) === 1)) < 2;
@@ -262,16 +277,14 @@ final class TwoReadings
     }
 
     /**
-     * What a line says: its letters and digits in one form, with the signs that change a number. The comma between thousands is
-     * none of them; a point is, and a minus, and so is what stands between two numbers.
+     * What a line says: its letters and digits in one form, with every sign that can say something. The comma between thousands and a bullet are
+     * none of them; a point in a number is, and a minus, and so is what stands between two numbers. Dots or a line to write on can be of any length.
      */
     private static function letters(string $line): string
     {
-        $signs = self::POINT.self::MINUS;
-
         return (string) preg_replace(
-            ['/(?<=\d)[,٬](?=\d{3}(?!\d))/u', '/(?<=\d)[.,٫](?=\d)/u', '/(?<![\p{L}\p{N}])[-−–](?=\p{Sc}?\d)/u', '/(?<=\d)[^\p{L}\p{M}\d%\p{Sc}'.$signs.']+(?=\d)/u', '/[^\p{L}\d%\p{Sc}'.$signs.self::APART.']+/u'],
-            ['', self::POINT, self::MINUS, self::APART, ''],
+            ['/\.{2,}/u', '/([_=~*#])\1+/u', '/^[\p{Z}\p{Cf}\t]*[•·*]/u', '/(?<=\d)[,٬](?=\d{3}(?!\d))/u', '/(?<=\d)[.,٫](?=\d)/u', '/(?<![\p{L}\p{N}])[-−–](?=\p{Sc}?\d)/u', '/(?<=\d)['.self::SILENT.']+(?=\d)/u', '/['.self::SILENT.'\p{M}]+/u'],
+            ['_', '$1', '', '', self::POINT, self::MINUS, self::APART, ''],
             strtr(Text::fold($line), ['٪' => '%']),
         );
     }
