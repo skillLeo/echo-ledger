@@ -1,9 +1,11 @@
 # The phone's update, tried on a virtual phone before a release (mobile/scripts/update-trial.py, which says each step):
-# the public version is used, the new file is tried over it, then installed in its place, and no recording may be lost.
+# the public version is used, the new file is installed over it, also in the middle of a recording and by the app's own
+# offer, and no recording may be lost.
 # The server is a real one from this checkout on the runner, with invented customers (web/tests/e2e/support/seed.php);
 # the phone finds only this runner under every name (dnsmasq), so nothing reaches the live server or anyone else. The new
-# file is CI's own unsigned APK of the commit, signed here with a key that is thrown away: the release key is never in
-# CI. Nothing is published. Kept for 14 days: pictures of the screens, the summary and the crash log.
+# file is CI's own unsigned APK of the commit. Both versions carry the same release key for customers; that key is never in
+# CI, so here both get the same other key, which is thrown away. Nothing is published. Kept for 14 days: pictures of the
+# screens, the summary and the crash log.
 #
 # Runs by hand, or by a push to a release's own branch that changes the trial:
 # gh workflow run android-update-trial.yml --ref <branch> -f commit=<full sha>
@@ -37,7 +39,7 @@ jobs:
     timeout-minutes: 60
     env:
       SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
-      OLD_FILE: https://github.com/${{ github.repository }}/releases/download/v2.2.0/EchoLedger-Android.apk
+      OLD_FILE: https://github.com/${{ github.repository }}/releases/download/v2.3.0/EchoLedger-Android.apk
       IMAGE: system-images;android-33;google_apis;x86_64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -67,17 +69,25 @@ jobs:
           run-id: ${{ steps.find.outputs.run }}
           github-token: ${{ github.token }}
 
-      - name: The public version, checked, and the new file signed with a key for this run only
+      - name: The public version, checked, and both files signed with one key for this run only
         run: |
           curl -fsSL -o old.apk "$OLD_FILE"
-          echo "221b52b67e8e9c7d3a4b58f3957ecf3df55496f0bf8c3c3a9cdf05b2db972dfc  old.apk" | sha256sum -c -
+          echo "24a977cf73be6e74e43c4b3e392e306c55a8a76904121f25b79f899b5cee2bea  old.apk" | sha256sum -c -
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           pass=$(openssl rand -hex 16)
           keytool -genkeypair -keystore "$RUNNER_TEMP/trial.jks" -storepass "$pass" -alias trial -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Update trial" 2> /dev/null
           "$tools/zipalign" -P 16 -f 4 new/app-full-release-unsigned.apk new/aligned.apk
           PASS="$pass" "$tools/apksigner" sign --ks "$RUNNER_TEMP/trial.jks" --ks-pass env:PASS --out new/signed.apk new/aligned.apk
+          PASS="$pass" "$tools/apksigner" sign --ks "$RUNNER_TEMP/trial.jks" --ks-pass env:PASS --out old-signed.apk old.apk
           sha256sum new/app-full-release-unsigned.apk >> "$GITHUB_STEP_SUMMARY"
-          "$tools/aapt2" dump badging new/signed.apk | head -1 >> "$GITHUB_STEP_SUMMARY"
+          for file in old-signed.apk new/signed.apk; do
+            "$tools/aapt2" dump badging "$file" | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+            "$tools/apksigner" verify --print-certs "$file" | grep "certificate SHA-256" | sort -u | tee -a certificates.txt
+          done
+          [ "$(sed 's/.*digest: //' certificates.txt | sort -u | wc -l)" = 1 ] || { echo "::error::Both files must have the same key."; exit 1; }
+          badge=$("$tools/aapt2" dump badging new/signed.apk | head -1)
+          echo "NEW_CODE=$(sed -E "s/.*versionCode='([0-9]+)'.*/\1/" <<< "$badge")" >> "$GITHUB_ENV"
+          echo "NEW_NAME=$(sed -E "s/.*versionName='([^']+)'.*/\1/" <<< "$badge")" >> "$GITHUB_ENV"
 
       - name: Tools (a sound device, names, the emulator's libraries)
         timeout-minutes: 10
@@ -217,11 +227,36 @@ jobs:
           adb shell "cmd connectivity airplane-mode enable; sleep 3; cmd connectivity airplane-mode disable"
           sleep 10
 
+      # The new version on this server's downloads page, for the app's own offer. Not by echoledger:publish-release: that
+      # takes only a file with the release key, which is never here. What it writes is the same.
+      - name: What publishes the new version on this runner's server, when the trial asks for it
+        run: |
+          cat > "$RUNNER_TEMP/offer.php" <<'PHP'
+          <?php
+          [, $root, $file, $version, $code] = $argv;
+          require $root.'/vendor/autoload.php';
+          $app = require $root.'/bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $name = "EchoLedger-{$version}.apk";
+          $path = Illuminate\Support\Facades\Storage::disk('downloads')->putFileAs('android', new Illuminate\Http\File($file), $name);
+          App\Models\AppRelease::query()->create([
+              'platform' => 'android', 'version' => $version, 'code' => (int) $code, 'path' => $path, 'file_name' => $name,
+              'bytes' => (int) filesize($file), 'sha256' => (string) hash_file('sha256', $file), 'published_at' => now(),
+          ]);
+          echo App\Models\AppRelease::latest('android')?->version, PHP_EOL;
+          PHP
+          cat > "$RUNNER_TEMP/offer.sh" <<'SH'
+          set -eu
+          set -a; . "$RUNNER_TEMP/server.env"; set +a
+          php "$RUNNER_TEMP/offer.php" "$GITHUB_WORKSPACE/web" "$GITHUB_WORKSPACE/new/signed.apk" "$NEW_NAME" "$NEW_CODE"
+          SH
+
       - name: The trial
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          python3 mobile/scripts/update-trial.py --old old.apk --new new/signed.apk --email uploader.local@e2e.test \
-            --password e2e-customer-pass-123 --server "$SERVER" --db "$PWD/web/database/e2e.sqlite" --out "$RUNNER_TEMP/trial"
+          python3 mobile/scripts/update-trial.py --old old-signed.apk --new new/signed.apk --email uploader.local@e2e.test \
+            --password e2e-customer-pass-123 --server "$SERVER" --db "$PWD/web/database/e2e.sqlite" \
+            --offer "$RUNNER_TEMP/offer.sh" --out "$RUNNER_TEMP/trial"
 
       - name: The logs, with no secret in them
         if: always()

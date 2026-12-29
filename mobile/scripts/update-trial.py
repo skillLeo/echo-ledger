@@ -4,15 +4,18 @@ through their own screens as a person does, against a real EchoLedger server on 
 
   1. The old app: signed in, a voice note (A) recorded and uploaded.
   2. Without internet: a voice note (B), which waits on the phone.
-  3. The new app over the old one: Android must refuse it (another signature), and the old app, its sign-in and B stay.
-  4. Internet again: the old app sends B. Only now is it safe to uninstall.
-  5. The old app is uninstalled, the new one installed and signed in: A and B are in its Library.
+  3. The new app over the old one in the middle of a voice note (E): B's file stays as it is, and E's sound is kept.
+  4. The first start of the new app, still without internet: signed in as before, E saved, B untouched.
+  5. Internet again: the new app sends B and E, with their right lengths, and its Library shows all three.
   6. The new app records a voice note (C) of --minutes: on the server, the right length, and in the Library.
   7. The app is ended in the middle of a voice note (D): it is kept, and shows after the next start.
   8. The new app over itself, as the next update will be: still signed in.
+  9. As on the phone of another customer: the old app installed anew and signed in shows all five recordings. The new
+     version is put on the server's downloads page, the app offers it (Settings, About, Check for updates), and Update
+     and Android's own question install it. Still signed in, and all five recordings are there.
 
---new must already be signed (the workflow signs CI's unsigned file with a key it throws away; the release key never
-leaves its keeper). What the server has is read from its database. Only on a GitHub runner's emulator: it clears the app.
+--old and --new must already be signed with one key (the workflow signs both with a key it throws away; the release key
+never leaves its keeper). What the server has is read from its database. Only on a GitHub runner's emulator: it clears the app.
 Pictures and the screens' texts go to --out: invented people only. Plain Python, no packages.
 """
 import argparse
@@ -27,7 +30,7 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = "com.echoledger.mobile"
 args = argparse.ArgumentParser()
-for name in ("old", "new", "email", "password", "server", "db", "out"):
+for name in ("old", "new", "email", "password", "server", "db", "offer", "out"):
     args.add_argument(f"--{name}", required=True)
 args.add_argument("--minutes", type=float, default=2)
 args = args.parse_args()
@@ -151,7 +154,7 @@ ONWARD = ("Got it", "Get started", "Skip the test", "Start using EchoLedger", "C
 
 def home(screen):
     """The app's own frame: its tabs. (The first page has a "Get started" of its own, a heading.)"""
-    return find(screen, "Library") and find(screen, "Projects", "Activity", "Home") and not find(screen, "Got it") and not any(n["field"] for n in screen)
+    return find(screen, "Library") and find(screen, "Projects", "People", "Activity", "Home") and not find(screen, "Got it") and not any(n["field"] for n in screen)
 
 
 def not_ours(screen):
@@ -321,6 +324,60 @@ def library(name):
     return nodes()
 
 
+def seconds(recording):
+    return (recording["ms"] or 0) / 1000
+
+
+def settled(files):
+    """The saved recordings among these files: path and checksum."""
+    return {path: checksum for path, checksum in files.items() if path.endswith(".elr")}
+
+
+def shows(count):
+    """The Library's own count: the words "voice notes" stand on an empty one too."""
+    return until(90, lambda: find(nodes(), f"All · {count}"))
+
+
+def updated_by_offer(new):
+    """Settings, About, as a person does it: Check for updates, Update, and Android's own question. What the app said."""
+    said = []
+
+    def offer():
+        return next((n["text"] for n in nodes() if "is ready to install" in n["text"]), None)
+
+    shell(f"appops set {PACKAGE} REQUEST_INSTALL_PACKAGES allow")
+    shell(f"am start -W -a android.intent.action.VIEW -n {PACKAGE}/.MainActivity --es open settings:about")
+    time.sleep(4)
+    # The app also looks by itself now and then, so the offer may stand there already.
+    if not until(6, offer):
+        press("Check for updates")
+    offered = until(60, offer)
+    look("offer")
+    if not offered:
+        raise RuntimeError(f"The app does not offer {new}: {[n['text'] for n in nodes() if n['text']][:12]}")
+    said.append(offered)
+    press("Update")
+    end = time.time() + 300
+    asked = False
+    while time.time() < end and version() != new:
+        screen = nodes()
+        words = [n["text"] for n in screen if n["text"]]
+        android = [n for n in screen if "packageinstaller" in n["pkg"]]
+        button = find(android, "Update", "Install")
+        if button:
+            look("android-asks")
+            tap(button)
+            asked = True
+        else:
+            line = next((w for w in words if w.startswith(("Downloading the update", "Installing the update", "Android ", "The update", "The download", "Allow EchoLedger to install"))), None)
+            if line and line.split("…")[0] not in {s.split("…")[0] for s in said}:
+                said.append(line)
+        time.sleep(1)
+    said.append("Android asked the person" if asked else "Android did not ask")
+    look("after-the-offer")
+    return said
+
+
 try:
     # 1. The old version, signed in, one recording uploaded.
     say(adb("install", "-g", args.old, timeout=300).splitlines()[-1])
@@ -328,44 +385,60 @@ try:
     launch()
     if not check(settle(True, "old"), f"{old} is installed and signed in", f"{old} did not reach its first page after the sign-in."):
         raise RuntimeError("Without a sign-in there is nothing to try.")
-    voice_note("A", 20)
+    a = voice_note("A", 20)
     check(until(180, lambda: len(ready()) == 1), f"voice note A of {old} is on the server", f"Voice note A did not reach the server: {server()}")
+    first = [r["id"] for r in ready()]
 
     # 2. A recording that waits.
     internet(False)
     before = kept_files()
-    voice_note("B", 20)
+    b = voice_note("B", 20)
     time.sleep(10)
     # Only what B added: a copy of A may still be on the phone and proves nothing.
-    waiting = {path: checksum for path, checksum in kept_files().items() if path not in before}
-    check(len(ready()) == 1 and waiting, f"without internet voice note B waits on the phone ({len(waiting)} file(s))", f"Voice note B does not wait: {server()}, files {len(waiting)}")
+    waiting = {path: checksum for path, checksum in settled(kept_files()).items() if path not in before}
+    check(len(ready()) == 1 and len(waiting) == 1, "without internet voice note B waits on the phone", f"Voice note B does not wait: {server()}, files {len(waiting)}")
 
-    # 3. The new version over the old one is refused, and nothing is lost by the try.
-    said = adb("install", "-r", "-g", args.new, timeout=300)
-    refused = "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in said
-    check(refused, "Android refuses the new app over the old one (another signature)", f"The new app over the old one: {said[-300:]}")
-    check(version() == old and waiting and waiting.items() <= kept_files().items(), f"after the try {old} and its waiting recording are untouched", "The try to install changed the old app or its files.")
-
-    # 4. Internet again: the old app sends what waited.
-    launch()
-    internet(True)
-    check(until(300, lambda: len(ready()) == 2), f"with internet {old} sends voice note B: now nothing is only on the phone", f"Voice note B did not reach the server: {server()}")
-    library("old-library")
-
-    # 5. Uninstalled, the new one installed, signed in.
-    say(adb("uninstall", PACKAGE))
-    say(adb("install", "-g", args.new, timeout=300).splitlines()[-1])
+    # 3. The new version over the old one, in the middle of a recording. Without -g: a permission the new version adds is
+    # asked for as on a customer's phone.
+    e = voice_note("E", 45, stop=False)
+    running = {path for path in kept_files() if path.endswith(".ogg") and "recording-now" in path}
+    begun = time.time()
+    said = adb("install", "-r", args.new, timeout=300)
+    pause = time.time() - begun
     new = version()
+    after = kept_files()
+    check("Success" in said and new != old, f"{new} installs over {old} in the middle of a recording ({pause:.0f} s)", f"The new app over the old one: {said[-300:]}")
+    kept = {path for path in after if path in running or (path.endswith(".elr") and path not in before and path not in waiting)}
+    check(running and kept, "the running voice note E is still on the phone after the install", f"Voice note E: running before {sorted(running)}, after {sorted(after)}")
+    check(waiting.items() <= after.items(), "the waiting voice note B has the same checksum after the install", "The install changed the file of voice note B.")
+
+    # 4. The first start, still without internet.
     launch()
-    check(settle(True, "new"), f"{new} is installed after the old app was removed, and signed in", f"{new} did not reach its first page after the sign-in.")
-    # The Library's own count: the words "voice notes" stand on an empty one too.
-    library("new-library")
-    check(until(60, lambda: find(nodes(), "All · 2")), f"the Library of {new} shows both recordings made with {old}", f"The Library of {new} does not show 2 recordings.")
+    check(settle(False, "updated"), f"{new} starts signed in as before", f"{new} did not reach its first page after the update without a new sign-in.")
+
+    def rescued():
+        return {path for path in settled(kept_files()) if path not in before and path not in waiting}
+
+    check(until(90, rescued), f"{new} saves voice note E, which ran during the update", f"Voice note E was not saved: {sorted(kept_files())}")
+    check(waiting.items() <= kept_files().items(), "voice note B is untouched by the first start", "The first start changed or lost the file of voice note B.")
+    look("updated-without-internet")
+
+    # 5. Internet again: both go to the server, each with its whole length.
+    internet(True)
+    check(until(300, lambda: len(ready()) == 3), f"with internet {new} sends both", f"B and E did not reach the server: {server()}")
+    rest = sorted((r for r in ready() if r["id"] not in first), key=seconds)
+    lengths = [round(seconds(r), 1) for r in rest]
+    check(len(rest) == 2 and abs(seconds(rest[0]) - b) < 6, f"voice note B has its whole length on the server ({b:.0f} s, {lengths[:1]})", f"Voice note B of {b:.0f} s: {lengths}")
+    check(len(rest) == 2 and e - 6 < seconds(rest[1]) < e + pause + 6, f"voice note E has its length up to the update ({e:.0f} s, {lengths[1:]})", f"Voice note E of {e:.0f} s: {lengths}")
+    library("updated-library")
+    check(shows(3), f"the Library of {new} shows all three recordings", f"The Library of {new} does not show 3 recordings.")
 
     # 6. The new version records.
+    have = {r["id"] for r in ready()}
     took = voice_note("C", args.minutes * 60)
-    got = until(300, lambda: len(ready()) == 3 and ready()[-1])
-    check(got and abs((got["ms"] or 0) / 1000 - took) < 6, f"{new} recorded {took:.0f} s and the server has it ({(got or {}).get('ms', 0) or 0} ms)", f"Voice note C ({took:.0f} s): {got or server()}")
+    until(300, lambda: len(ready()) == 4)
+    got = next((r for r in ready() if r["id"] not in have), None)
+    check(got and abs(seconds(got) - took) < 6, f"{new} recorded {took:.0f} s and the server has it ({(got or {}).get('ms', 0) or 0} ms)", f"Voice note C ({took:.0f} s): {got or server()}")
     library("new-library-with-C")
 
     # 7. Ended in the middle of a recording.
@@ -377,14 +450,34 @@ try:
     launch()
     time.sleep(10)
     look("after-a-crash")
-    fourth = until(180, lambda: len(server()) >= 4)
+    fifth = until(180, lambda: len(ready()) >= 5)
     saved = [path for path in kept_files() if path.endswith(".elr") and path not in before]
-    check(kept and (fourth or saved), f"a recording is kept when the app is ended in the middle of it ({'sent to the server' if fourth else 'on the phone'})", "The recording was lost when the app was ended in the middle of it.")
+    check(kept and (fifth or saved), f"a recording is kept when the app is ended in the middle of it ({'sent to the server' if fifth else 'on the phone'})", "The recording was lost when the app was ended in the middle of it.")
 
     # 8. The next update, over this one.
-    said = adb("install", "-r", "-g", args.new, timeout=300)
+    said = adb("install", "-r", args.new, timeout=300)
     launch()
     check("Success" in said and settle(False, "again"), "a later version signed with the same key installs over this one and stays signed in", f"The new app over itself: {said[-200:]}")
+
+    # 9. Another customer's phone: the old version, and the update by the app's own offer. Only when nothing is left on
+    # this phone: what is not uploaded goes with the app.
+    if not check(until(120, lambda: len(ready()) == 5), "all five recordings are on the server before the app is removed", f"Not all five are on the server: {server()}"):
+        raise RuntimeError("The app is not removed while a recording is only on the phone.")
+    say(adb("uninstall", PACKAGE))
+    say(adb("install", "-g", args.old, timeout=300).splitlines()[-1])
+    launch()
+    check(settle(True, "old-again"), f"{old} is installed again and signed in", f"{old} did not reach its first page after the second sign-in.")
+    library("old-library")
+    check(shows(5), f"the Library of {old} shows all five recordings, also those of {new}", f"The Library of {old} does not show 5 recordings.")
+    offer = subprocess.run(["bash", args.offer], capture_output=True, text=True, timeout=120)
+    if offer.returncode != 0:
+        raise RuntimeError(f"The runner's server did not take the new version. A fault of the trial's machine: {(offer.stdout + offer.stderr)[-300:]}")
+    said = updated_by_offer(new)
+    check(version() == new, f"{old} updates itself to {new} by its own offer: {'; '.join(said)}", f"The app's own offer did not install {new}, the phone has {version()}: {'; '.join(said)}")
+    launch()
+    check(settle(False, "by-offer"), f"{new} from the app's own offer starts signed in as before", f"{new} did not reach its first page after the app's own update.")
+    library("by-offer-library")
+    check(shows(5), f"the Library of {new} shows all five recordings after the app's own update", f"The Library of {new} does not show 5 recordings after the app's own update.")
 except Exception as error:  # noqa: BLE001 (whatever stopped the trial is the finding)
     check(False, "", f"{type(error).__name__}: {error}")
 finally:
