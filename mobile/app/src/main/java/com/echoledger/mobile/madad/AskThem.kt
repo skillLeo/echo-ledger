@@ -2,6 +2,7 @@ package com.echoledger.mobile.madad
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.ui.asHighAsNote
@@ -167,28 +171,29 @@ internal fun LineNote?.takesActs() = this == null || this is LineNote.Ask || thi
 
 /**
  * Beside the note under the newest line, or together in the row under it. They look as small as the note, and grey as on the computer:
- * the note's "Ask" has the same sign, and is no button.
+ * the note's "Ask" has the same sign, and is no button. Without [inWords] they are signs, as in a narrow window of the computer.
  */
 @Composable
-internal fun QuietActs(acts: UnclearActs) {
+internal fun QuietActs(acts: UnclearActs, inWords: Boolean = true) {
     val words = CallLook.words
     val note = Letters.plain(words.code).of(EchoTokens.Phone.callNote, words.code)
     FlowRow(Modifier.asHighAsNote(note), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-        acts.hear?.let { QuietAct(words.word("again.ask"), EchoIcons.Refresh, it) }
-        acts.ask?.let { QuietAct(words.word("again.askThem"), SayThis, it) }
+        acts.hear?.let { QuietAct(words.word("again.ask"), EchoIcons.Refresh, inWords, it) }
+        acts.ask?.let { QuietAct(words.word("again.askThem"), SayThis, inWords, it) }
     }
 }
 
 @Composable
-private fun QuietAct(text: String, icon: ImageVector, onClick: () -> Unit) = Row(
+private fun QuietAct(text: String, icon: ImageVector, inWords: Boolean, onClick: () -> Unit) = Row(
     Modifier
         .sizeIn(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
-        .clickable(role = Role.Button, onClick = onClick),
-    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+        .clickable(role = Role.Button, onClick = onClick)
+        .semantics { if (!inWords) contentDescription = text },
+    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically
 ) {
     Sign(icon, CallLook.colors.app.textSecondary)
-    Word(text, EchoTokens.Phone.callNote, CallLook.colors.app.textSecondary)
+    if (inWords) Word(text, EchoTokens.Phone.callNote, CallLook.colors.app.textSecondary)
 }
 
 /** Under an older line, after a tap on it. */
@@ -201,7 +206,17 @@ internal fun OpenActs(acts: UnclearActs) {
     }
 }
 
-/** Under all lines, where nothing moves it: the sentence to read out or to copy. It keeps its words while the lines go on. */
+/** At most this part of the place that it has together with the lines, so that some of them stand above it also with large letters. */
+private fun Modifier.leavesRoom() = layout { measurable, constraints ->
+    val most = if (constraints.hasBoundedHeight) (constraints.maxHeight * OF_THE_PLACE).toInt() else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = most))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/**
+ * Under all lines, where nothing moves it: the sentence to read out or to copy. It keeps its words while the lines go on. What does
+ * not fit is reached by a swipe, and both buttons are always there.
+ */
 @Composable
 internal fun AskSentence(says: AskThem, modifier: Modifier = Modifier, close: () -> Unit) {
     val words = CallLook.words
@@ -214,10 +229,13 @@ internal fun AskSentence(says: AskThem, modifier: Modifier = Modifier, close: ()
         copied = false
     }
     val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
-    Column(modifier.fillMaxWidth().padding(vertical = EchoTokens.Space.s8), verticalArrangement = gap) {
-        val read = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-        Said(says.text, says.lang, EchoTokens.Phone.callAction, app.textPrimary, read)
-        says.meaning?.let { Said(it.text, it.lang, EchoTokens.Phone.callOriginal, app.textSecondary, Modifier.fillMaxWidth()) }
+    val scroll = remember(says) { ScrollState(0) }
+    Column(modifier.leavesRoom().fillMaxWidth().padding(vertical = EchoTokens.Space.s8), verticalArrangement = gap) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), verticalArrangement = gap) {
+            val read = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+            Said(says.text, says.lang, EchoTokens.Phone.callAction, app.textPrimary, read)
+            says.meaning?.let { Said(it.text, it.lang, EchoTokens.Phone.callOriginal, app.textSecondary, Modifier.fillMaxWidth()) }
+        }
         FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
             CallButton(words.word(if (copied) "strip.copied" else "strip.copy"), if (copied) EchoIcons.Check else null, ButtonLook.SOFT) {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(null, says.text))
@@ -229,4 +247,5 @@ internal fun AskSentence(says: AskThem, modifier: Modifier = Modifier, close: ()
 }
 
 private const val A_MOMENT = 50L
+private const val OF_THE_PLACE = 0.6f
 private const val COPIED_MS = 1_500L

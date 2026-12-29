@@ -5,15 +5,24 @@ import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import kotlinx.serialization.json.JsonElement
@@ -187,6 +196,8 @@ class AskThemTest {
     private var dark by mutableStateOf(true)
     private var lines by mutableStateOf(listOf(open))
     private var call by mutableStateOf(live)
+    private var letters by mutableFloatStateOf(1f)
+    private var place by mutableStateOf(Modifier.fillMaxSize())
     private var nowMs = 101_000L
     private val sent = mutableListOf<CallCommand>()
     private val says = LineSays({ sent += it }, { nowMs })
@@ -197,14 +208,18 @@ class AskThemTest {
         compose.setContent {
             key(language, dark) {
                 CallTheme(language, dark) {
-                    CaptionLines(lines, call, Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas), says)
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, letters)) {
+                        CaptionLines(lines, call, place.background(CallLook.colors.app.bgCanvas), says)
+                    }
                 }
             }
         }
     }
 
     private fun word(key: String) = SavedCall.words(language).word(key)
-    private fun button(key: String) = compose.onNode(hasText(word(key)) and hasClickAction())
+
+    /** By its name: in words, or for a screen reader when it is only a sign. */
+    private fun button(key: String) = compose.onNode((hasText(word(key)) or hasContentDescription(word(key))) and hasClickAction())
     private val copied get() = compose.activity.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
 
     @Test
@@ -242,6 +257,63 @@ class AskThemTest {
             }
             assertEquals(code, top[1], top[0], 1f)
             call = live
+        }
+    }
+
+    @Test
+    fun `two taps are one wish, and after a while without an answer it can be tapped again`() {
+        show(unclear)
+        repeat(2) { button("again.ask").performClick() }
+        assertEquals(listOf(CallCommand.hearAgain("them-1")), sent)
+        compose.mainClock.advanceTimeBy(5_100)
+        button("again.ask").performClick()
+        assertEquals(2, sent.size)
+        // It listens, and stays unclear: that is an answer, and the next tap is a new wish.
+        lines = listOf(line("them-1", "checking", fact("word", "checking", emptyList())))
+        compose.waitForIdle()
+        button("again.ask").assertDoesNotExist()
+        lines = listOf(unclear)
+        compose.waitForIdle()
+        button("again.ask").performClick()
+        assertEquals(3, sent.size)
+    }
+
+    @Test
+    fun `beside the word that was not heard clearly they move no word`() {
+        show(unclear)
+        for (code in listOf("en", "ur", "ar")) {
+            language = code
+            val top = listOf(line("them-1", "checking", fact("word", "checking", emptyList())), unclear).map {
+                lines = listOf(it)
+                compose.waitForIdle()
+                compose.onNode(hasText("I can pay", substring = true)).fetchSemanticsNode().boundsInRoot.top
+            }
+            button("again.ask").assertExists()
+            button("again.askThem").assertExists()
+            assertEquals(code, top[0], top[1], 1f)
+        }
+    }
+
+    @Test
+    fun `with the largest letters in little place the newest line and both buttons are still there`() {
+        val prices = listOf(15_000, 50_000).map { Fact.Reading(JsonPrimitive(it), "riyal", text = "%,d riyals".format(it), ears = 1) }
+        letters = 2f
+        place = Modifier.fillMaxWidth().height(300.dp)
+        show(line("them-1", "ask", fact("amount", "ask", prices)))
+        for (code in listOf("en", "ur", "ar")) {
+            language = code
+            compose.waitForIdle()
+            button("again.askThem").performClick()
+            val dp = compose.density.density
+            for (key in listOf("strip.copy", "again.close")) {
+                val node = button(key).assertIsDisplayed().fetchSemanticsNode()
+                assertTrue("$code $key is whole: ${node.boundsInRoot}", node.boundsInRoot.bottom <= 300 * dp + 1)
+                assertTrue("$code $key: ${node.boundsInRoot}", node.boundsInRoot.height >= 48 * dp - 1)
+                assertTrue("$code: the lines keep their part, ${node.boundsInRoot}", node.boundsInRoot.top >= 120 * dp)
+            }
+            val sentence = hasText("15,000", substring = true) and hasText("50,000", substring = true)
+            assertTrue(code, compose.onAllNodes(sentence).fetchSemanticsNodes().isNotEmpty())
+            button("again.close").performClick()
         }
     }
 

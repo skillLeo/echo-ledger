@@ -169,6 +169,19 @@ class CallBubbleTest {
     }
 
     @Test
+    fun `the sentence for the other side needs the whole screen, and the small window does not offer it`() {
+        fun offers() = has(word("again.askThem")) ||
+            compose.onAllNodes(hasContentDescription(word("again.askThem"))).fetchSemanticsNodes().isNotEmpty()
+        show(Look("asks", SavedCall.NOT_SURE, "ur"))
+        for (language in listOf("ur", "ar", "en")) {
+            turns(Look("asks", SavedCall.NOT_SURE, language))
+            assertEquals("$language, small", false, offers())
+            turns(Look("asks", SavedCall.NOT_SURE, language, full = true))
+            assertEquals("$language, the whole screen", true, offers())
+        }
+    }
+
+    @Test
     fun `it says why nothing comes, and one thing at a time`() {
         val notes = listOf("window.pausedStrip", "window.crashed", "strip.noChecks", "strip.checksUsedUp", "phone.notReady")
         fun says() = notes.filter { has(word(it)) }

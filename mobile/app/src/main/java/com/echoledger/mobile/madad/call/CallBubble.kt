@@ -150,7 +150,8 @@ internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, actions: CallActio
             now.state?.captions == "reconnecting" -> Warned(CallLook.words.word("window.crashed"))
             noChecks != null -> Warned(noChecksText(noChecks))
         }
-        CaptionLines(now.lines, now.state, Modifier.fillMaxWidth().height(window.captions))
+        // What needs a tap in the lines, and the sentence to read out, needs the whole screen: here it would cover the lines.
+        CaptionLines(now.lines, now.state, Modifier.fillMaxWidth().height(window.captions), asks = false)
         val name = now.state?.sides?.them?.name
         val card = now.card
         val about = card?.why?.let { why -> now.lines.lastOrNull { it.line.id == why.lineId }?.line }

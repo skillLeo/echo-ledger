@@ -55,6 +55,7 @@ import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * What both sides said, the newest at the bottom and big. It stays at the newest line, unless the person has gone back to
@@ -66,7 +67,9 @@ internal fun CaptionLines(
     call: CallState?,
     modifier: Modifier = Modifier,
     says: LineSays? = null,
-    names: NameAdds? = null
+    names: NameAdds? = null,
+    /** Whether there is room for the sentence that asks the other side again. */
+    asks: Boolean = true
 ) {
     val list = rememberLazyListState()
     val newest = lines.lastOrNull()?.line?.id
@@ -108,10 +111,10 @@ internal fun CaptionLines(
                     says = says,
                     names = names,
                     theirNewest = it.line.id == theirNewest,
-                    ask = { sentence ->
+                    ask = { sentence: AskThem ->
                         said = null
                         asked = sentence
-                    }
+                    }.takeIf { asks }
                 ) { word ->
                     asked = null
                     said = word
@@ -161,11 +164,21 @@ internal fun CaptionLine(
     var open by remember(line.id) { mutableStateOf(false) }
     val sentence = remember(stored, call, theirNewest, words) { askThem(stored, call, theirNewest, words) }
     val hears = hearsUnclear(stored, call, says)
+    // Two taps are one wish: until the line says that it listens, or for a while when nothing answers.
+    var wished by remember(line.id) { mutableStateOf(false) }
+    val listens = stored.line.facts.any { it.look == FactState.CHECKING }
+    LaunchedEffect(wished, listens) {
+        if (wished && !listens) delay(PRESS_AGAIN_MS)
+        wished = false
+    }
     val acts = UnclearActs(
         hear = if (hears && says != null) {
             {
                 // Asked at the moment of the tap: the sound may have gone since the line was drawn.
-                if (canHearUnclear(stored, call, says.nowMs())) says.send(CallCommand.hearAgain(line.id))
+                if (!wished && canHearUnclear(stored, call, says.nowMs())) {
+                    wished = true
+                    says.send(CallCommand.hearAgain(line.id))
+                }
                 open = false
             }
         } else {
@@ -308,7 +321,8 @@ private fun NoteRow(note: LineNote?, acts: UnclearActs?) {
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 note?.let { NoteWords(it) }
-                acts?.let { QuietActs(it) }
+                // Beside a note that names the word there is one row for all of it: the words above it never move.
+                acts?.let { QuietActs(it, inWords = note !is LineNote.NotHeard) }
             }
         }
     }
@@ -380,5 +394,8 @@ private fun Dots(color: Color) {
 }
 
 private const val BOTH = "both"
+
+/** So long nothing has answered a tap: then it can be tapped again, as on the computer. */
+private const val PRESS_AGAIN_MS = 5_000L
 private const val DOTS = 3
 private const val FAINT = 0.35f
