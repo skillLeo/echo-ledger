@@ -91,7 +91,7 @@ final class TranscriptResource extends JsonResource
 
     /**
      * The stored segments with `language` on each one (since 2.0.0-o): what the engine heard the line in, or null for
-     * a line it gave none (every line before 2.0.0-o). What only Madad reads of a line stays here (DoubleCheck::SECOND_READING).
+     * a line it gave none (every line before 2.0.0-o). What only Madad reads of a line stays here (DoubleCheck::SECOND_READING, NOT_HEARD).
      *
      * @param  array<int, mixed>  $segments
      * @return list<mixed>

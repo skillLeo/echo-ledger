@@ -210,6 +210,12 @@ return [
         'cache_store' => env('ERROR_ALERT_CACHE_STORE', 'alerts'),
     ],
 
+    // The second hearing of unsure lines (App\Services\DoubleCheck).
+    'double_check' => [
+        // AssemblyAI in Europe takes the lines that Groq has no room for, when Soniox wrote the text. Off until the owner says yes.
+        'assemblyai' => filter_var(env('DOUBLE_CHECK_ASSEMBLYAI', false), FILTER_VALIDATE_BOOL),
+    ],
+
     // The deploy preflight, `php artisan echoledger:preflight` (docs/ADMIN_GUIDE.md "Before turning on flags").
     'preflight' => [
         // The relay's prompt pack folder (services/assist-relay/DEPLOY.md): its own environment file (no secret in it)
