@@ -20,6 +20,7 @@ use App\Services\SettingsRepository;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
 use App\Services\Usage\AiOff;
+use App\Stt\Audio\AudioPrep;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use App\Stt\LanguageRouter;
@@ -41,6 +42,15 @@ beforeEach(function () {
     Queue::fake();
     Http::preventStrayRequests();
     [$this->device] = $this->enroll(platform: 'macos');
+    // No ffmpeg, wherever the tests run (a runner with /usr/bin/ffmpeg cannot open this made-up audio, and Groq would never
+    // be asked): each engine gets the whole recording in one request.
+    app()->instance(AudioPrep::class, new class(app(SettingsRepository::class)) extends AudioPrep
+    {
+        public function available(): bool
+        {
+            return false;
+        }
+    });
     foreach (['groq' => 'gsk_test_key_1234567890', 'soniox' => 'soniox-test-key-123456'] as $engine => $key) {
         app(CredentialVault::class)->put($engine, 'api_key', $key);
     }
@@ -445,6 +455,9 @@ it('fails as before, with its reason and a Retry that takes no minutes again, wh
     expect($transcript->meta)->not->toHaveKey('first_result');
     Http::fake(fn () => Http::response(['error' => 'no'], 400));
     $why === 'switch' ? app(TranscriptStore::class)->failWith($transcript, TranscriptErrorCode::TurnedOff) : heardAgainRuns($this, $transcript);
+    foreach (['api.soniox.com', 'api.groq.com'] as $engine) {
+        expect(Http::recorded(fn ($request) => str_contains($request->url(), $engine))->isNotEmpty())->toBe($why !== 'switch', $engine);
+    }
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)->and($transcript->error_code)->toBe($code)
         ->and($transcript->meta)->not->toHaveKey('kept_first');
 
