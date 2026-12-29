@@ -109,8 +109,8 @@ impl MissingSound {
         if ours.first_ns == 0 {
             return;
         }
-        if ours.block_ms > LONGEST_BLOCK_MS {
-            // Nothing is compared there, as for the repair. What went on is over, and what comes later begins here.
+        if ours.block_ms > LONGEST_BLOCK_MS || beside.is_some_and(|theirs| theirs.first_ns > 0 && ours.is_unlike(&theirs)) {
+            // The amounts are not compared there, and the repair answers only a stop. What went on is over, and what comes later begins here.
             self.ends();
             (self.clear_ns, self.whole_ns) = (ours.last_ns, ours.last_ns);
             return;
@@ -483,9 +483,11 @@ mod tests {
         mends: bool,
         /// So many frames are in a block of the recording and of the listener.
         frames: u64,
+        /// From here to there the recording's blocks are so many times as long, as with a headset in a call.
+        longer: (u64, u64, u64),
     }
 
-    const HEALTHY: Mac = Mac { speaks: &|_| 0.3, ours: &|_, _| Whole, theirs: &|_, _| Whole, stops: &[], stands: 40, alone: None, answers: Some(300), later: 0, mends: true, frames: BLOCK };
+    const HEALTHY: Mac = Mac { speaks: &|_| 0.3, ours: &|_, _| Whole, theirs: &|_, _| Whole, stops: &[], stands: 40, alone: None, answers: Some(300), later: 0, mends: true, frames: BLOCK, longer: (0, 0, 1) };
 
     /// Words of 300 ms and pauses of 100.
     fn talks(ms: u64) -> f32 {
@@ -569,6 +571,8 @@ mod tests {
             for look in 1..=seconds * 10 {
                 while frame < look * 4_800 {
                     let ms = frame / 48;
+                    let times = if (self.longer.0..self.longer.1).contains(&ms) { self.longer.2 } else { 1 };
+                    let long = Mac { frames: self.frames * times, ..*self };
                     if self.stops.iter().any(|stop| (ms.saturating_sub(self.frames / 48)..=ms).contains(stop)) && jumped + 100 < ms.max(100) {
                         (jumped, frame) = (ms, frame + self.stands * 48);
                     }
@@ -576,14 +580,16 @@ mod tests {
                     let (number, counts, from) = &stream;
                     if ms >= *from {
                         let late = frame.saturating_sub(self.later.max(0) as u64 * 48);
-                        counts.block(Some(frame as f64), frames_ns(frame), self.frames as usize, &self.block((self.ours)(ms, *number), late));
+                        counts.block(Some(frame as f64), frames_ns(frame), long.frames as usize, &long.block((self.ours)(ms, *number), late));
                     }
                     if let Some((number, counts, _)) = beside.as_ref().filter(|(.., from)| ms >= *from) {
-                        let late = frame.saturating_sub(self.later.min(0).unsigned_abs() * 48);
                         let alone = if *number == 1 && self.alone.is_some_and(|stop| ms >= stop) { 1_920 } else { 0 };
-                        counts.block(Some((frame + alone) as f64), frames_ns(frame), self.frames as usize, &self.block((self.theirs)(ms, *number), late));
+                        for frame in (frame..frame + long.frames).step_by(self.frames as usize) {
+                            let late = frame.saturating_sub(self.later.min(0).unsigned_abs() * 48);
+                            counts.block(Some((frame + alone) as f64), frames_ns(frame), self.frames as usize, &self.block((self.theirs)(ms, *number), late));
+                        }
                     }
-                    frame += self.frames;
+                    frame += long.frames;
                 }
                 let now = t0 + Duration::from_millis(look * 100);
                 let (ours, theirs) = (stream.1.so_far(), beside.as_ref().map(|(_, counts, _)| counts.so_far()).filter(|theirs| theirs.first_ns > 0));
@@ -739,6 +745,90 @@ mod tests {
             let speaks = |ms: u64| if ms < 20_000 || ms % 47_000 < 2_400 { talks(ms) } else { 0.0 };
             let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 47_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records(300);
             assert!(came.opened == 1 && came.anew[0] < 98_000, "{tap:?}: {came:?}");
+        }
+    }
+
+    /// People who speak in words of each length, with a soft beginning and gaps of nothing but zeros between and inside them.
+    fn chats(ms: u64) -> f32 {
+        let (word, at) = (ms / 370, ms % 370);
+        let long = 60 + (word.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56);
+        let is_gap = word.is_multiple_of(9) || at >= long || at % 47 > 38;
+        if is_gap { 0.0 } else { 0.05 + 0.2 * (at as f32 / 370.0) }
+    }
+
+    #[test]
+    fn a_healthy_side_in_longer_blocks_than_the_listener_is_never_opened_and_has_no_mark() {
+        // 16,000 a second in a headset: 512 frames are 32 ms, and the listener stays at 11. Also with short words in long pauses.
+        for times in [2, 3, 4, 6, 8] {
+            for speaks in [&chats as &dyn Fn(u64) -> f32, &talks, &|ms| if ms % 610 < 110 { 0.3 } else { 0.0 }] {
+                for later in [-250, -100, 0, 130, 250] {
+                    for stops in [&[][..], &[20_000, 31_250, 55_500, 90_070]] {
+                        let came = Mac { speaks, stops, stands: 200, later, longer: (0, u64::MAX, times), ..HEALTHY }.records(150);
+                        assert!(came.opened == 0 && came.holes.is_empty(), "{times} times as long, {later} ms, {} stops: {came:?}", stops.len());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn blocks_that_get_longer_in_a_call_and_short_again_open_no_healthy_side() {
+        // A headset comes in at a stop, soon after it and later, and goes again.
+        for times in [2, 3, 6, 8] {
+            for begins in [20_000, 20_300, 20_700, 21_100, 21_600, 24_000] {
+                for lasts in [200, 900, 3_000, 20_000] {
+                    for later in [-250, 0, 250] {
+                        let longer = (begins, begins + lasts, times);
+                        let came = Mac { speaks: &chats, stops: &[20_000, 45_000], stands: 200, later, longer, ..HEALTHY }.records(70);
+                        assert!(came.opened == 0 && came.holes.is_empty(), "{longer:?}, {later} ms: {came:?}");
+                        // And a side that broke at the stop is healed with them too.
+                        let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Zeros } else { Whole }, stops: &[20_000], stands: 200, later, longer, ..HEALTHY }.records(40);
+                        assert!(came.opened == 1 && came.anew[0] < 24_500, "{longer:?}, {later} ms: {came:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Blocks of an old headset in a call: 512 and 680 frames at 8,000 a second.
+    const LONG: [u64; 2] = [3_072, 4_096];
+
+    #[test]
+    fn a_side_that_breaks_at_a_stop_is_opened_anew_in_long_blocks_too() {
+        for frames in LONG {
+            for stop in [20_000, 20_110, 20_250, 20_370] {
+                for (later, answers) in [(-200, 300), (0, 300), (200, 300), (-200, 1_000), (0, 1_000), (200, 1_000)] {
+                    let came = Mac { speaks: &talks, ours: &|ms, stream| if ms >= stop && stream == 0 { Zeros } else { Whole }, stops: &[stop], stands: 200, later, answers: Some(answers), frames, ..HEALTHY }.records(60);
+                    assert!(came.opened == 1 && came.anew[0] < stop + 2_200 + answers, "blocks of {frames}, a stop at {stop}, {later} ms, answers after {answers}: {came:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_healthy_side_in_long_blocks_is_never_opened_after_a_stop() {
+        // Words of each length, cut out of nothing but zeros, so that a short one lies across two blocks. Also hardly loud enough.
+        for frames in LONG {
+            for (long, every) in [(30, 500), (70, 430), (100, 700), (110, 610), (130, 900), (300, 400), (2_000, 9_000)] {
+                for level in [0.3, 0.002_5] {
+                    for later in [-250, -100, 0, 130, 250] {
+                        let speaks = |ms: u64| if ms % every < long { level } else { 0.0 };
+                        let came = Mac { speaks: &speaks, stops: &[20_000, 31_250, 55_500, 90_070], stands: 200, later, frames, ..HEALTHY }.records(150);
+                        assert!(came.opened == 0 && came.holes.is_empty() && came.listeners <= 5, "blocks of {frames}, {long} of {every} ms, {level}, {later} ms: {came:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_quiet_after_a_stop_opens_nothing_in_long_blocks_until_they_speak_again() {
+        for frames in LONG {
+            for tap in [Whole, Zeros] {
+                let speaks = |ms: u64| if (19_500..320_000).contains(&ms) { 0.0 } else { talks(ms) };
+                let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { tap } else { Whole }, stops: &[20_000], stands: 200, frames, ..HEALTHY }.records(350);
+                assert!(came.anew.iter().all(|at| (320_000..322_000).contains(at)) && came.opened == usize::from(tap == Zeros), "blocks of {frames}, {tap:?}: {came:?}");
+            }
         }
     }
 
@@ -1079,7 +1169,8 @@ mod tests {
         for (frames, compared) in [(512, true), (1_024, true), (2_048, true), (4_096, false)] {
             for tap in [Zeros, Piece(0, frames as usize / 2)] {
                 let came = Mac { ours: &|ms, stream| if ms >= 20_000 && stream == 0 { tap } else { Whole }, stops: &[20_000], stands: 200, answers: Some(600), frames, ..HEALTHY }.records(60);
-                assert_eq!((came.opened, came.holes.is_empty()), (usize::from(compared), !compared), "{frames}, {tap:?}: {came:?}");
+                // After a stop it is healed there as well, only not told.
+                assert_eq!((came.opened, came.holes.is_empty()), (1, !compared), "{frames}, {tap:?}: {came:?}");
             }
         }
         // What went on before them is over, and what comes after them begins there: heard until the 10th second, a stop at the 12th, long
