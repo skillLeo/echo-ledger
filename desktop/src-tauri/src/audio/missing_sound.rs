@@ -1515,7 +1515,7 @@ mod tests {
         }
         // A noise that nobody hears goes on for five minutes after their last word, as a call app makes it, and only then nothing
         // but zeros come. The tap brought that noise: only the time since it ended may be missing.
-        let speaks = |ms| if ms < 60_000 || ms >= 500_000 { talks(ms) } else if ms < 360_000 { 0.001 } else { 0.0 };
+        let speaks = |ms| if !(60_000..500_000).contains(&ms) { talks(ms) } else if ms < 360_000 { 0.001 } else { 0.0 };
         let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 400_000 && stream == 0 { Zeros } else { Whole }, ..HEALTHY }.records(560);
         assert!(came.opened == 1 && came.anew[0] < 501_000 && came.maybe == [true], "{came:?}");
         one_hole(&came, 360_000, 375_300, 500);
