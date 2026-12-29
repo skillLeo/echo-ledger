@@ -474,8 +474,10 @@ final class TranscriptStore
      * Marks the transcript (and, for a final one, its session) failed with a readable reason and its error code.
      * Since v1.5 the final transcript of an Urdu or Auto recording whose engine failed for a reason that passes by
      * itself waits for that engine instead (EngineWait); [$response] is the provider's refusal, when there was one.
+     * [$mayWait] false: the engine hung until its time limit (EngineLimits), so the next one takes the recording at once.
+     * [$reached] false: that limit ran out before there was a connection, so the engine may be asked again (EngineWait).
      */
-    public function fail(Transcript $transcript, string $error, ?TranscriptErrorCode $code = null, ?Response $response = null): void
+    public function fail(Transcript $transcript, string $error, ?TranscriptErrorCode $code = null, ?Response $response = null, bool $mayWait = true, bool $reached = true): void
     {
         // A provider that found no speech at all: the recording is silent (every engine would say the same).
         if ($code === TranscriptErrorCode::ProviderRejected && TranscriptErrorCode::saysNoSpeech($error)) {
@@ -487,14 +489,15 @@ final class TranscriptStore
             ? ($response !== null ? EngineWait::fromResponse($response, $error) : EngineWait::transient($code, $error))
             : null;
         $this->tellOfTheCompany($transcript, $code, $error, $transient, $response);
-        if ($transient !== null && app(EngineWait::class)->hold($transcript, $transient, EngineWait::retryAfter($response))) {
+        if ($transient !== null && $mayWait && app(EngineWait::class)->hold($transcript, $transient, EngineWait::retryAfter($response))) {
             return;
         }
         // Since GT-01: the second run of a recording on Auto stopped; its finished first result is the transcript.
         if ($this->restoreFirst($transcript, $code)) {
             return;
         }
-        $failed = DB::transaction(function () use ($transcript, $error, $code, $final, $transient): bool {
+        $hung = ! $mayWait && $reached && $code !== TranscriptErrorCode::ProviderRejected; // and not an engine without room, which answered
+        $failed = DB::transaction(function () use ($transcript, $error, $code, $final, $transient, $hung): bool {
             $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
             if ($now === null || ($transcript->kind !== TranscriptKind::Live && $transcript->wentOn($now))) {
                 return false; // Finished, or running again: a late error does not take its words away.
@@ -509,7 +512,7 @@ final class TranscriptStore
             if ($final && ($stored !== null || $transient !== null)) {
                 // Not waiting any more. EngineFallbackJob reads whether the engine stayed unavailable or refused it.
                 $route = EngineWait::cleared($stored ?? [], keepSince: true);
-                $attributes['meta'] = [...$meta, 'route' => $transient !== null ? [...$route, 'transient' => $transient] : $route];
+                $attributes['meta'] = [...$meta, 'route' => $transient !== null ? [...$route, 'transient' => $transient, ...($hung ? ['hung' => true] : [])] : $route];
             }
             $transcript->update($attributes);
             if ($final) {

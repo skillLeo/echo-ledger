@@ -39,6 +39,9 @@ table: `web/app/Services/Health/AlarmKind.php`. A problem that the table does no
   credit or key, PHP, a disk that fills up and calls that go wrong. With no address set, nobody hears of the others.
 - **The mail settings** must also stand in the web server's `.env` (`MAIL_…`): the ones from Admin › Settings are in the
   database, so without the others nobody hears that the database is down.
+  Take a mailbox that is only for the alarms. `deploy/alarm-mail.sh` puts its account on both servers: whoever knows the
+  password types it, nobody else sees it, and each server sends one test mail. `php artisan echoledger:alarms --test-mail`
+  sends one again through the account of the `.env`, also while Admin › Settings has another one.
 - **A full disk** does not stop the mails: the open problems are kept in `storage/framework/alerts`, in a file whose room
   is taken beforehand. When not even that can be written, one mail goes each full hour until it can.
 - A deploy does not empty that folder. Leave
@@ -57,7 +60,7 @@ To set, once, on the servers (never in the repo or a chat):
 
 | Server | What | How to try it |
 |---|---|---|
-| Web | `ERROR_ALERT_EMAIL` and the `MAIL_…` lines in the `.env`; the cron with `schedule:run` | `php artisan schedule:list` shows `echoledger:alarms` and `assist:relay-check` every minute |
+| Web | `ERROR_ALERT_EMAIL` and the `MAIL_…` lines in the `.env`; the cron with `schedule:run` | `php artisan schedule:list` shows `echoledger:alarms` and `assist:relay-check` every minute; `php artisan echoledger:alarms --test-mail` |
 | Relay | `harden.sh` once more, then `ALERT_MAIL_URL`, `ALERT_MAIL_USER`, `ALERT_MAIL_PASSWORD`, `ALERT_MAIL_FROM` and `ALERT_MAIL_TO` in `/etc/echoledger-ops/alert.env` (deploy/vps/README.md, "The watch on the website") | `sudo /usr/local/lib/echoledger-ops/website-watch.sh --test-mail`, then `check.sh` |
 
 **Maintenance is an outage too:** `php artisan down` for more than 3 minutes sends the mail of the relay's server. Stop its

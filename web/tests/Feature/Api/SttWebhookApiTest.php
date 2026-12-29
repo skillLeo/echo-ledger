@@ -643,7 +643,7 @@ describe('reconciliation', function () {
             ->and($calls)->toBe(['GET /v2/transcript/job_1', 'DELETE /v2/transcript/job_1']);
     });
 
-    it('fails a job the provider never finishes after six hours', function () {
+    it('fails a job the provider never finishes', function () {
         // English: an Urdu or Auto recording waits for its engine instead (UrduRoutingTest).
         $stale = submittedTranscript('assemblyai', 'job_1', ['submitted_at' => now()->subHours(7), 'language' => 'en']);
         $calls = [];
@@ -651,7 +651,7 @@ describe('reconciliation', function () {
 
         $this->artisan('stt:reconcile')->assertSuccessful();
 
-        expect($stale->refresh()->status)->toBe(TranscriptStatus::Failed)->and($stale->error)->toContain('6 hours');
+        expect($stale->refresh()->status)->toBe(TranscriptStatus::Failed)->and($stale->error)->toContain('did not finish in time');
     });
 
     it('fails a job the provider reports as errored', function () {

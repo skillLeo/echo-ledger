@@ -117,6 +117,8 @@ Schedule::command('storage:recount')->dailyAt('02:30')->withoutOverlapping(60);
 // Since launch (2.3): a customer spending far above their usual day, the server's day past its budget, and the monthly
 // budget alert (no longer after every ledger row): told to the super admins, at most once a day each (SpendAlerts).
 Schedule::command('usage:spend-alerts')->hourly()->withoutOverlapping(30);
+// The prepaid money at AssemblyAI and Soniox gets low: told to the owner while there is still enough (CompanyBalances).
+Schedule::command('usage:balances')->hourlyAt(35)->withoutOverlapping(30);
 // Calls that lose translations, and facts that were wrong without a mark: told to the super admins (CallAlarms).
 Schedule::command('calls:alarm')->hourlyAt(25)->withoutOverlapping(30);
 // Since STO-D: storage add-ons whose period is over are written down as ended (they stop counting at their end).

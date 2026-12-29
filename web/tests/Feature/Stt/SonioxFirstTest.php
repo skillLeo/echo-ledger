@@ -263,6 +263,27 @@ describe('when Soniox can\'t take it, today\'s engine does, by itself', function
         expect(app(EngineRoom::class)->open('soniox'))->toBe(2);
     });
 
+    it('fails a call whose connection is lost again and again: ten starts a minute are enough, and past them Soniox takes the call', function () {
+        manyOpenGrants();
+        $call = $this->openSession();
+        sfAsk($this, session: $call)->assertJsonPath('provider', 'soniox');
+        // Lost before it began: today's engine at once, then the app waits 5, 15 and 30 seconds before it asks again.
+        foreach ([0, 5, 15, 30] as $waits) {
+            $this->travel($waits)->seconds();
+            sfAsk($this, session: $call)->assertOk()->assertJsonPath('provider', 'assemblyai')->assertJsonCount(2, 'grants');
+        }
+        // Another language in the same minute is one more start. What Soniox took does not count here: five starts, a session
+        // for each side, are all ten.
+        sfAsk($this, 'ar', session: $call)->assertOk()->assertJsonPath('provider', 'assemblyai');
+        expect(2 * sfAsked('assemblyai.com'))->toBe(StreamingStarts::share(200))->toBe(10);
+
+        // One more, by hand: not a no.
+        sfAsk($this, 'en', session: $call)->assertOk()->assertJsonPath('provider', 'soniox');
+        expect(sfAsked('assemblyai.com'))->toBe(5);
+        $this->travel(10)->seconds();
+        sfAsk($this, session: $call)->assertOk()->assertJsonPath('provider', 'assemblyai');
+    });
+
     it('has no key here', function () {
         app(CredentialVault::class)->forget('soniox', 'api_key');
 

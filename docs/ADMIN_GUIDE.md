@@ -44,7 +44,9 @@ never their recordings. A workspace always has one owner, so an owner who wants 
 1. **Email.** Admin panel → Settings → Email: the SMTP server, port, encryption, user, password and sender. **Send a test email**
    tries the values on the page before you save them. Then add the SPF, DKIM and DMARC records in
    [EMAIL_DNS.md](EMAIL_DNS.md) at your domain's DNS host. Invitations, confirmations, password resets and sign-in
-   alerts all need this. Every sign-in code goes through this server, so:
+   alerts all need this. No email goes to an address that can never have a mailbox (names kept for tests and examples:
+   `.test`, `.example`, `.invalid`, `.localhost`, `example.com`, `example.net`, `example.org`); the server's log has one
+   line about each, without the address. Every sign-in code goes through this server, so:
    - only the super admin and staff whose role has *Provider keys* can change the server, port, encryption, user,
      password or From address; other staff with *Server settings* see them locked, and their saves, imported settings
      files and test emails keep the saved ones;
@@ -740,6 +742,11 @@ its account, and every renewal after that would come to you.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
+- **Money left**: AssemblyAI and Soniox are paid in advance. Read the balance on the company's billing page and write it
+  down here with the time that you read it, also after you added money. What customers use is taken off by itself. At
+  US$20 (AssemblyAI) and US$8 (Soniox) the alarms send one mail (section 7d), and one more when a new balance above that
+  is written down. The mail says so when the last number is older than 14 days: the counted sum is an estimate, by the
+  prices in Settings. `BALANCE_WARN_ASSEMBLYAI_USD` and `BALANCE_WARN_SONIOX_USD` in `web/.env` move the two marks.
 - **Call Assistant budget alert:** when one person's Call Assistant spend this month passes 80% of their plan's budget (live
   calls, or Practice, each against its own), staff who see usage get a notice in the bell: who it is and how much of
   the budget they used. Once per person a month, whichever passed first. It only warns; the plan's allowance is what
@@ -887,7 +894,7 @@ AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free
   the next minute. Only a device whose start was just held back
   gets a Soniox key, and the key must open its stream within a minute.
 - Live captions open one session for each side of a call, so one start counts two. One device, or one person, may take
-  half of the minute, so nobody can shut the others out.
+  half of the minute and at most 10, so nobody can shut the others out.
 - The count is per clock minute and it is a soft queue, not a hard cap: a start past it waits its turn (the app shows
   "Connecting…" and asks again when the server says), and nothing fails. Sessions started outside this server, with the
   same AssemblyAI key, count only at AssemblyAI.
@@ -1029,6 +1036,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   mail, one more when another check fails later, and one when they pass again. The log gets only the failing checks' names.
 - `php artisan echoledger:alarms` every minute: sends the alarms' mails that wait and says what is over. By hand it lists
   the open problems with their technical words, for whoever repairs them (section 7d).
+- `php artisan usage:balances` every hour at :35: looks whether the money at AssemblyAI or Soniox gets low (section 5,
+  **Money left**). By hand it says what is left; `usage:balances assemblyai --is=39.76 --at="2026-12-28 09:08"` writes a
+  balance down, and `--tests=3.71` takes off what our own tests spent there since, all of them together. As long as nobody
+  wrote a balance down for a company in use, the log says so every hour and nobody can be warned.
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -1182,7 +1193,7 @@ go to:
   `ERROR_ALERT_WEBHOOK_URL=https://ntfy.sh/<that topic>`. A Discord or Slack channel's incoming webhook works too; any
   other address gets JSON (`title`, `text`, `lines`).
 - `ERROR_ALERT_EMAIL`: an email address, which gets every problem. Each super admin also gets those about the relay, a
-  company's credit or key, PHP, a disk that fills up and calls that go wrong; with no address set, nobody hears of the
+  company's credit or key, money that gets low, PHP, a disk that fills up and calls that go wrong; with no address set, nobody hears of the
   others. Keep the mail settings in `web/.env` too: those from Admin › Settings are in the database, and are gone when the
   database is.
 

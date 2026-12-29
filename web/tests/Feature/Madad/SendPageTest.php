@@ -23,6 +23,8 @@ use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Mail\MailManager;
+use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -495,6 +497,18 @@ it('tells the owner when the mail server refused the email', function () {
     Mail::queued(PageAfterCallMail::class)->last()->failed(new RuntimeException('550 no such user'));
     sendGet($w)->assertSee('You opened WhatsApp')->assertDontSee('did not go out');
 });
+
+it('tells the owner too when the address can have no mailbox, so that no email went out', function (string $email, bool $goes) {
+    $w = sendWorld();
+    sendPress($w, ['how' => 'email', 'email' => ['james' => $email], 'last4' => ['james' => '4711']])->assertRedirect();
+    // The queue's worker, with a mail server that takes everything.
+    $out = new ArrayTransport;
+    config(['mail.default' => 'pretend', 'mail.mailers.pretend' => ['transport' => 'pretend']]);
+    Mail::queued(PageAfterCallMail::class)->sole()->mailer('pretend')->send((new MailManager(app()))->extend('pretend', fn (): ArrayTransport => $out));
+
+    expect($out->messages())->toHaveCount($goes ? 1 : 0);
+    $goes ? sendGet($w)->assertSee('You sent the email')->assertDontSee('did not go out') : sendGet($w)->assertSee('The email did not go out')->assertDontSee('You sent the email');
+})->with([['james@example.com', false], ['james@shop.test', false], ['james@mailbox.internal', true]]);
 
 // ---- The link, the files, the lock -------------------------------------------------------------------------------------
 

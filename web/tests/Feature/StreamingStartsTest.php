@@ -21,7 +21,7 @@ use Laravel\Sanctum\Sanctum;
  * AssemblyAI refuses an account's new streaming sessions past its limit per minute (close 1008, "Too many concurrent
  * sessions"). The server counts the sessions each token starts, per device, per person and for the account, and holds
  * a start back (429 `streaming_busy` with Retry-After) before the provider would refuse it: no device or person past
- * their share (half the account's minute, at least two), checked first, then the account's limit. A grant that fails
+ * their share (half the account's minute, at least two and at most ten), checked first, then the account's limit. A grant that fails
  * gives its starts back. Counts only are logged. These tests run with a free account's limit (5 a minute, share 2).
  */
 beforeEach(function () {
@@ -149,8 +149,14 @@ it('starts again in the next minute', function () {
     askAs($device, $body)->assertOk();
 });
 
-it('gives each device and person half the account, never less than one start of captions', function () {
-    expect(StreamingStarts::share(200))->toBe(100)
+it('gives each device and person half the account, never less than one start of captions and never more than ten', function () {
+    expect(StreamingStarts::SHARE_MAX)->toBe(10)
+        ->and(StreamingStarts::share(10000))->toBe(10)
+        ->and(StreamingStarts::share(200))->toBe(10)
+        ->and(StreamingStarts::share(60))->toBe(10)
+        ->and(StreamingStarts::share(21))->toBe(10)
+        ->and(StreamingStarts::share(20))->toBe(10)
+        ->and(StreamingStarts::share(19))->toBe(9)
         ->and(StreamingStarts::share(5))->toBe(2)
         ->and(StreamingStarts::share(3))->toBe(2)
         ->and(StreamingStarts::share(2))->toBe(2)
@@ -162,23 +168,47 @@ it('throttles one device to thirty tokens a minute with Retry-After, whatever th
     manyOpenGrants();
     $device = Device::factory()->create();
     $body = ['use_case' => 'live_captions', 'session_id' => captionsFor($device)['session_id'], 'channels' => ['me']];
-    foreach (range(1, 30) as $_) {
-        askAs($device, $body)->assertOk();
+    foreach (range(1, 30) as $n) {
+        // Past the device's own share the start waits its turn; the request counts all the same.
+        $n <= StreamingStarts::SHARE_MAX ? askAs($device, $body)->assertOk() : askAs($device, $body)->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
     }
 
     $throttled = askAs($device, $body)->assertStatus(429)->assertJsonPath('code', 'rate_limited');
     expect((int) $throttled->headers->get('Retry-After'))->toBeGreaterThan(0)->toBeLessThanOrEqual(60);
 });
 
-it('lets a paid account start many sessions a minute, as one device may ask for thirty tokens', function () {
-    app(SettingsRepository::class)->set(StreamingStarts::SETTING, 200);
-    manyOpenGrants();
-    $device = Device::factory()->create();
-    $body = captionsFor($device);
-    foreach (range(1, 30) as $_) {
-        askAs($device, $body)->assertOk();
+it('lets a paid account start many sessions a minute, thirty calls of thirty people', function () {
+    app(SettingsRepository::class)->set(StreamingStarts::SETTING, 60);
+    foreach (Device::factory()->count(30)->create() as $device) {
+        askAs($device, captionsFor($device))->assertOk();
     }
+    $late = Device::factory()->create();
+    askAs($late, captionsFor($late))->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
 });
+
+it('gives one person on a bad connection ten sessions a minute, on all devices together, however much the account has', function (int $limit) {
+    app(SettingsRepository::class)->set(StreamingStarts::SETTING, $limit);
+    manyOpenGrants();
+    $computer = Device::factory()->create();
+    $phone = Device::factory()->create(['user_id' => $computer->user_id]);
+    // A call, three reconnects (the app waits 5, 15 and 30 seconds before them), and two dictations on the phone.
+    $call = captionsFor($computer);
+    foreach (range(1, 4) as $_) {
+        askAs($computer, $call)->assertOk();
+    }
+    foreach (range(1, 2) as $_) {
+        askAs($phone, ['use_case' => 'dictation'])->assertOk();
+    }
+
+    askAs($phone, ['use_case' => 'dictation'])->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+    askAs($computer, $call)->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+    // Everybody else has the rest of the minute.
+    foreach (Device::factory()->count(5)->create() as $other) {
+        askAs($other, captionsFor($other))->assertOk();
+    }
+    $this->travel(51)->seconds();
+    askAs($computer, $call)->assertOk();
+})->with([20, 60, 200]);
 
 it('counts nothing for a token that was refused', function () {
     app(SettingsRepository::class)->set('captions.channels', 'off');

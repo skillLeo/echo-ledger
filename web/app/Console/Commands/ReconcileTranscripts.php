@@ -12,15 +12,16 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
 use App\Services\Accuracy\EngineRuns;
 use App\Services\EngineWait;
+use App\Services\Health\ErrorAlerts;
 use App\Services\ProviderCopyEraser;
 use App\Services\TempFileSweeper;
 use App\Services\TranscriptStore;
+use App\Stt\EngineLimits;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\SttManager;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\RequestException;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -29,11 +30,8 @@ use Throwable;
  */
 final class ReconcileTranscripts extends Command
 {
-    /** A job without a usable result this long after it was sent has failed (TranscriptErrorCode::ProviderTimeout). */
-    public const GIVE_UP_HOURS = 6;
-
-    /** Answers to a read that stay the same however often it is asked: the key is refused, or knows no such job (it was replaced by another account's). */
-    private const REFUSED = [400, 401, 403, 404, 410];
+    /** Answers to a read that stay the same however often it is asked: the key is refused, its account is empty, or it knows no such job (it was replaced by another account's). */
+    private const REFUSED = [400, 401, 402, 403, 404, 410];
 
     protected $signature = 'stt:reconcile {--limit=50}';
 
@@ -64,14 +62,19 @@ final class ReconcileTranscripts extends Command
                         $store->complete($transcript, $result);
                         $this->info("Recovered transcript {$transcript->id}");
                     } elseif (self::overdue($transcript)) {
-                        $store->failWith($transcript, TranscriptErrorCode::ProviderTimeout);
+                        // It hangs: the next engine is asked at once, whatever an Urdu or Auto recording may wait for this one.
+                        $store->fail($transcript, TranscriptErrorCode::ProviderTimeout->message(), TranscriptErrorCode::ProviderTimeout, mayWait: false);
                     } else {
                         return; // still working on it
                     }
                 } catch (ProviderJobFailed $e) {
                     $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
                 } catch (Throwable $e) {
-                    if (! self::failUnread($transcript, $e, $store)) {
+                    $failed = self::failUnread($transcript, $e, $store);
+                    // After the recording went on: a mail takes as long as the mail server does. Not $e itself: its message can
+                    // repeat what the company answered.
+                    ErrorAlerts::companyRefused($provider->value, 'result', $e, "A result at {$provider->value} could not be read: ".ProviderCopyEraser::reason($e));
+                    if (! $failed) {
                         return; // asked again on the next run
                     }
                 }
@@ -134,9 +137,10 @@ final class ReconcileTranscripts extends Command
         return self::SUCCESS;
     }
 
+    /** No usable result after the time that a recording of this length may take (EngineLimits): its job has failed. */
     private static function overdue(Transcript $transcript): bool
     {
-        return $transcript->submitted_at?->lt(now()->subHours(self::GIVE_UP_HOURS)) === true;
+        return $transcript->submitted_at?->lt(now()->subMinutes(EngineLimits::finishMinutes(EngineLimits::soundMs($transcript->captureSession)))) === true;
     }
 
     /**
@@ -146,8 +150,6 @@ final class ReconcileTranscripts extends Command
      */
     private static function failUnread(Transcript $transcript, Throwable $e, TranscriptStore $store): bool
     {
-        // Not $e itself: its message can repeat what the company answered.
-        report(new RuntimeException("A result at {$transcript->provider} could not be read: ".ProviderCopyEraser::reason($e)));
         // As it is stored: the error may have come after its result was stored, or it was deleted meanwhile.
         $stored = $transcript->fresh();
         if ($stored === null || ! in_array($stored->status, [TranscriptStatus::Submitted, TranscriptStatus::Processing], true)) {
@@ -158,7 +160,7 @@ final class ReconcileTranscripts extends Command
         if ($e instanceof ProviderNotConfigured) {
             $store->fail($transcript, $e->getMessage(), TranscriptErrorCode::ProviderNotConfigured);
         } elseif (in_array($status, self::REFUSED, true)) {
-            $store->fail($transcript, TranscriptErrorCode::rejectedMessage("its result could not be read (HTTP {$status})"), TranscriptErrorCode::ProviderRejected);
+            $store->fail($transcript, TranscriptErrorCode::rejectedMessage("its result could not be read (HTTP {$status})"), TranscriptErrorCode::ProviderRejected, $e->response);
         } elseif (self::overdue($transcript)) {
             // An Urdu or Auto recording has waited for this engine since it was sent, not from now on.
             EngineWait::began($transcript, $transcript->submitted_at ?? now());

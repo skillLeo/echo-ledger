@@ -253,7 +253,8 @@ It branches on the driver's completion mode:
   3. deletes the provider-side copy, recording `provider_deleted_at`.
 
 If a webhook never arrives, `stt:reconcile` runs every 5 minutes and polls stuck jobs. A job has failed when it has no
-result after 6 hours, also because every read of it failed, and at once when the engine refuses the key or knows no such
+result after a time that grows with the recording (`config/engine_limits.php`: 50 minutes for ten minutes, 135 for three
+hours, at most 6 hours), also because every read of it failed, and at once when the engine refuses the key or knows no such
 job: then the next engine takes the recording over, or the person can try again. `stt:reconcile` also asks again for every
 provider-side copy that could not be deleted (`provider_deletions`: after 5 minutes, then less often, at least once a day
 until the company confirms it), for every engine whose driver says that the company keeps one (`SttProvider::keepsCopy`).

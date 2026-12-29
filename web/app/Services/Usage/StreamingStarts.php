@@ -45,6 +45,13 @@ final class StreamingStarts
     /** The least the setting takes: one start of captions opens a session for each side of the call. */
     public const ACCOUNT_MIN = 2;
 
+    /**
+     * The most new sessions a minute one device or one person takes, however many the account has: five starts of captions.
+     * A call that loses its connection again and again starts four times in a minute at most (the apps wait 5, 15, 30 and 60
+     * seconds), so two such people no longer take a small paid account's whole minute.
+     */
+    public const SHARE_MAX = 10;
+
     /** How long a start waits for the count's lock before it is held back for a moment instead. */
     public const LOCK_WAIT_SECONDS = 3;
 
@@ -86,11 +93,12 @@ final class StreamingStarts
 
     /**
      * One device's and one person's share of the account's new sessions a minute: half of them, so someone else can
-     * always start; never less than two (one start of captions opens a session for each side) nor more than the limit.
+     * always start, and at most SHARE_MAX; never less than two (one start of captions opens a session for each side) nor more
+     * than the limit.
      */
     public static function share(int $limit): int
     {
-        return min($limit, max(2, intdiv($limit, 2)));
+        return min($limit, self::SHARE_MAX, max(2, intdiv($limit, 2)));
     }
 
     /**

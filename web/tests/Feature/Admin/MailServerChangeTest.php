@@ -35,7 +35,8 @@ beforeEach(function () {
     Filament::setCurrentPanel('admin');
     app(CredentialVault::class)->put(...[...MailSettings::VAULT, MAIL_CHANGE_SECRET]);
     app(SettingsRepository::class)->setMany(['mail.host' => 'smtp.saved.test', 'mail.port' => 587, 'mail.encryption' => 'tls', 'mail.username' => 'mailer']);
-    $this->admins = [Fx::superAdmin(), Fx::superAdmin()];
+    // Addresses that a mail can go to: the factory's own (example.org) get none (ReservedAddressesTest).
+    $this->admins = [Fx::superAdmin(['email' => 'first@mailbox.internal']), Fx::superAdmin(['email' => 'second@mailbox.internal'])];
 });
 
 /** Signs in a member of staff whose role has only [$permissions] (with two-step sign-in, as /admin needs). */

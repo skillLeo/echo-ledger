@@ -171,7 +171,9 @@ it('gives each stream of a long recording that much, but never so much that noth
     $other = ctOpen($this);
     foreach (range(1, 16) as $_) {
         ctReport($this, $other, 0, ['grant_id' => ctCaptions($this, $other)]);
+        $this->travel(15)->seconds(); // one person starts at most ten sessions a minute (StreamingStartsTest)
     }
+    $this->travel(-4)->minutes();
     ctEnd($this, $other, 16);
     ctLines($this, $other, [[0, 16]]);
     expect(ctCounted($other))->toEqual(32.0);

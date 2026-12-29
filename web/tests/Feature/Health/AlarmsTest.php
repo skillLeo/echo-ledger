@@ -9,6 +9,7 @@ use App\Services\Health\Alarms;
 use App\Services\Health\DeployPreflight;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ReservedFileStore;
+use App\Services\MailSettings;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\StreamingStarts;
@@ -21,10 +22,12 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Response;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -50,7 +53,7 @@ function malaysiaAnswers(bool $up): void
 
 describe('the texts', function (): void {
     it('has three sentences and a subject for every kind, plain and whole', function (AlarmKind $kind): void {
-        $words = $kind->words(['company' => 'A company', 'does' => 'live captions', 'percent' => 81, 'language' => 'Urdu', 'lost' => 6, 'sent' => 240, 'wrong' => 1, 'checked' => 40]);
+        $words = $kind->words(['company' => 'A company', 'does' => 'live captions', 'left' => 'US$19.80', 'old' => '', 'percent' => 81, 'language' => 'Urdu', 'lost' => 6, 'sent' => 240, 'wrong' => 1, 'checked' => 40]);
 
         expect(array_keys($words))->toBe(['subject', 'broken', 'customer', 'we']);
         foreach ($words as $text) {
@@ -266,6 +269,12 @@ describe('what kind of problem it is', function (): void {
         'the key' => [401, 'Groq does not accept our key.', 'key'],
         'no room' => [429, 'Groq has no room for more from us', 'more room'],
     ]);
+
+    it('tells the owner of the monthly budget too: a company answers the same when that is reached', function (): void {
+        ErrorAlerts::company('soniox', AlarmKind::NoCredit, 'The text of a recording');
+        $this->artisan('echoledger:alarms');
+        expect(alarmMails()[0]['lines'][2])->toContain('add credit')->toContain('monthly budget');
+    });
 
     it('says it once when the AI company has no credit for us, and that it is over with the first answer', function (): void {
         AiRest::refused(AiRest::NO_CREDIT);
@@ -508,4 +517,55 @@ it('never breaks what it is told by', function (): void {
     $starts = app(StreamingStarts::class);
     expect($starts->admit(1, 'device-a', 'assemblyai', 2))->not->toBeInt()->and(app(Alarms::class))->toBeInstanceOf(Alarms::class);
     expect(Cache::get('nothing'))->toBeNull();
+});
+
+describe('the test mail', function (): void {
+    beforeEach(function (): void {
+        // The mail account of the .env, and another one in Settings → Email, as on the live server.
+        $this->env = fn (string $mailer) => config(['mail.default' => $mailer, 'mail.mailers.smtp' => ['transport' => 'array'], 'mail.from' => ['address' => 'alarms@example.test', 'name' => 'Alarms']]);
+        app(SettingsRepository::class)->setMany(['mail.host' => 'smtp.console.example.test', 'mail.port' => 465, 'mail.encryption' => 'ssl', 'mail.from_address' => 'console@example.test']);
+        app()->forgetInstance(MailSettings::class);
+        app()->forgetInstance('mail.manager');
+        Mail::clearResolvedInstances();
+        $this->sent = [];
+        Event::listen(MessageSent::class, function (MessageSent $event): void {
+            $this->sent[] = $event->message;
+        });
+    });
+
+    it('goes through the account of the .env, which is the one that is left when the database is away', function (): void {
+        ($this->env)('smtp');
+        $this->artisan('echoledger:alarms', ['--test-mail' => true])->expectsOutputToContain('The test mail was sent')->assertSuccessful();
+
+        $mail = $this->sent[0];
+        expect($mail->getFrom()[0]->getAddress())->toBe('alarms@example.test')->and($mail->getTo()[0]->getAddress())->toBe('owner@example.test')
+            ->and((string) $mail->getSubject())->toContain('Test')->and($this->sent)->toHaveCount(1);
+    });
+
+    it('fails when the .env has no account, or nobody to write to', function (string $mailer, string $to): void {
+        ($this->env)($mailer);
+        config(['echoledger.alerts.email' => $to]);
+        $this->artisan('echoledger:alarms', ['--test-mail' => true])->assertFailed();
+    })->with([['log', 'owner@example.test'], ['smtp', '']]);
+
+    it('knows whether the mails to customers have an account of their own, or would go through the alarms\' one', function (array $admin, bool $own): void {
+        app(SettingsRepository::class)->setMany($admin);
+        $run = $this->artisan('echoledger:alarms', ['--own-account' => true]);
+        $own ? $run->assertSuccessful() : $run->expectsOutputToContain('Admin, Settings, Email')->assertFailed();
+        $run->run();
+        expect($this->sent)->toBe([]);
+    })->with([[[], true], [['mail.host' => ''], false], [['mail.from_address' => null], false]]);
+
+    it('does not blame the settings when it is the database that is away', function (): void {
+        $before = config('database.default');
+        config(['database.connections.away' => ['driver' => 'sqlite', 'database' => '/no/such/folder/db.sqlite'], 'database.default' => 'away']);
+        $this->artisan('echoledger:alarms', ['--own-account' => true])->expectsOutputToContain('The database does not answer')->doesntExpectOutputToContain('Admin, Settings, Email')->assertFailed()->run();
+        config(['database.default' => $before]);
+    });
+
+    it('fails without the password in the answer when the mail server says no', function (): void {
+        ($this->env)('smtp');
+        Event::listen(MessageSending::class, fn () => throw new TransportException('Failed to authenticate with "Pa55-word" 535'));
+        $this->artisan('echoledger:alarms', ['--test-mail' => true])->doesntExpectOutputToContain('Pa55-word')->assertFailed();
+    });
 });

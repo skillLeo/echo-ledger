@@ -28,7 +28,7 @@ uses(InteractsWithDeviceApi::class);
 /*
  * Groq's rate limits (since v1.5, App\Stt\GroqPacer): every request is counted per API key, a request that would go
  * over the plan's limits (or the ones Groq reports) is not sent and the transcript waits for room, without a failure
- * or another engine, and goes on later where it stopped.
+ * or another engine, and goes on later where it stopped. When the room is too far away, another engine takes it: NoRoomTest.
  */
 
 const PACING_KEY = 'gsk_pacing_key_1234567890';
@@ -159,6 +159,8 @@ describe('pacing', function () {
     });
 
     it('holds a request back while this hour has no room for its audio', function () {
+        // Alone on its list: with another engine behind it, a recording does not wait half an hour (NoRoomTest).
+        app(SettingsRepository::class)->set('routing.final', ['en' => ['groq']]);
         pacingPrep();
         pacingUsed(14, 1800, 500); // 7,000 of the 7,200 audio seconds an hour, used half an hour ago
         $transcript = pacingTranscript($this);

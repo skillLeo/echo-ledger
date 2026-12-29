@@ -11,24 +11,32 @@ use App\Models\ProviderDeletion;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\EngineWait;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\Alarms;
+use App\Services\Health\ErrorAlerts;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Stt\EngineLimits;
 use App\Stt\LanguageRouter;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
+require_once __DIR__.'/../../Support/alarm_mails.php';
+
 uses(InteractsWithDeviceApi::class);
 
 /*
  * An engine took the recording, and its result cannot be read (stt:reconcile): the recording never stays "Transcribing".
- * A refused key fails that engine at once, anything else after six hours. Then the next engine takes the recording over,
- * or the person can try again, and the copy the engine kept stays on the list of deletes.
+ * A refused key fails that engine at once, anything else after the time limit for its length (EngineLimits). Then the
+ * next engine takes the recording over, or the person can try again, and the copy the engine kept stays on the list of
+ * deletes.
  */
 
 const ENGINES_THAT_ANSWER_LATER = ['assemblyai', 'soniox'];
@@ -68,8 +76,8 @@ beforeEach(function () {
     };
 });
 
-it('gives the recording to the next engine when no read worked for six hours', function (string $engine, int|string $answer) {
-    $transcript = ($this->taken)($engine, 5 * 60 + 50);
+it('gives the recording to the next engine when no read worked until its time limit', function (string $engine, int|string $answer) {
+    $transcript = ($this->taken)($engine, EngineLimits::finishMinutes(60_000) - 10);
     $this->answer = $answer;
 
     ($this->reconcile)();
@@ -93,7 +101,7 @@ it('gives the recording to the next engine when no read worked for six hours', f
     expect($this->deletes)->not->toBe([])->and(ProviderDeletion::query()->count())->toBe(0);
 })->with(ENGINES_THAT_ANSWER_LATER)->with([429, 500, 'silent']);
 
-it('does so at once when the engine refuses the key or knows no such job', function (string $engine, int $answer) {
+it('does so at once when the engine refuses the key, has no credit for us or knows no such job', function (string $engine, int $answer) {
     $transcript = ($this->taken)($engine, 11);
     $this->answer = $answer;
 
@@ -102,7 +110,68 @@ it('does so at once when the engine refuses the key or knows no such job', funct
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)->and($transcript->error_code)->toBe(TranscriptErrorCode::ProviderRejected->value);
     ($this->handOver)($transcript);
     expect($transcript->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq');
-})->with(ENGINES_THAT_ANSWER_LATER)->with([401, 403, 404]);
+})->with(ENGINES_THAT_ANSWER_LATER)->with([401, 402, 403, 404]);
+
+it('tells the owner once, in one mail, that an engine has no credit for us when it was met while a result was read', function (string $engine) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    ($this->taken)($engine, 11);
+    $this->answer = 402;
+
+    ($this->reconcile)();
+    expect(ErrorAlerts::isOpen(Alarms::companyKey($engine, AlarmKind::NoCredit)))->toBeTrue();
+    expect(alarmMails())->toBe([], 'no recording waits for a mail');
+
+    // The copy it keeps could not be deleted either: the same account, the same problem, no mail of its own.
+    $this->artisan('echoledger:alarms');
+    $this->artisan('echoledger:alarms');
+    expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toContain('takes nothing more from us');
+    expectThreeLines(alarmMails()[0]);
+})->with(ENGINES_THAT_ANSWER_LATER);
+
+it('tells of each thing that went wrong at an engine, not only of the first one', function (string $engine) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    ($this->taken)($engine, 361);
+    $this->answer = 500;
+
+    ($this->reconcile)();
+
+    // Its result could not be read, and its copy could not be deleted: two things to look at.
+    expect(ErrorAlerts::isOpen("refused:{$engine}:result"))->toBeTrue()->and(ErrorAlerts::isOpen("refused:{$engine}:copy"))->toBeTrue()
+        ->and(alarmMails())->toHaveCount(2);
+    foreach (alarmMails() as $mail) {
+        expectThreeLines($mail);
+    }
+    // The same at another engine is one more.
+    $other = $engine === 'soniox' ? 'assemblyai' : 'soniox';
+    ErrorAlerts::companyRefused($other, 'result', new RuntimeException('any'), "A result at {$other} could not be read.");
+    expect(alarmMails())->toHaveCount(3);
+})->with(ENGINES_THAT_ANSWER_LATER);
+
+it('says nothing of our account when an engine is only busy while a result is read', function (string $engine) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    ($this->taken)($engine, 11);
+    $this->answer = 429;
+
+    ($this->reconcile)();
+
+    foreach ([AlarmKind::NoRoom, AlarmKind::NoCredit, AlarmKind::BadKey] as $kind) {
+        expect(ErrorAlerts::isOpen(Alarms::companyKey($engine, $kind)))->toBeFalse($kind->value);
+    }
+})->with(ENGINES_THAT_ANSWER_LATER);
+
+it('lets the recording go on before anybody is told that a result could not be read', function (int $answer, int $minutes) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    $transcript = ($this->taken)('soniox', $minutes);
+    $this->answer = $answer;
+    $meanwhile = [];
+    Event::listen(MessageSending::class, function () use (&$meanwhile, $transcript): void {
+        $meanwhile[] = [Transcript::query()->findOrFail($transcript->id)->status, Queue::pushed(EngineFallbackJob::class)->count()];
+    });
+
+    ($this->reconcile)();
+
+    expect($meanwhile)->not->toBe([])->and($meanwhile[0])->toBe([TranscriptStatus::Failed, 1]);
+})->with([[404, 11], [500, 361]]);
 
 it('does so at once when the engine\'s key was taken away', function (string $engine) {
     $transcript = ($this->taken)($engine, 11);

@@ -80,7 +80,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 | Final transcript | Async API (`stt-async-v6`, `soniox.async_model`). One job per channel when the device uploaded separate Me and Client files, otherwise one stereo job with speaker diarization ("Speaker 1", "Speaker 2"). The language goes in `language_hints` (non-English first) with `language_hints_strict`; Automatic uses language identification. Keyterms go in `context.terms`. |
 | Credentials | `api_key`; a `webhook_secret` (press **Generate** on API Credentials). The webhook header `X-EchoLedger-Webhook-Token` is an HMAC of the recording, checked on arrival. |
 | Live captions | In AssemblyAI's place: when AssemblyAI is busy this minute, has no key here, or does not hear the language (`echoledger.stt_fallback`). |
-| Provider-side data | The transcriptions and the uploaded files are deleted at Soniox after the result is saved, or when the job failed. Without deletion they stay up to 30 days. |
+| Provider-side data | The transcriptions and the uploaded files are deleted at Soniox after the result is saved, or when the job failed. Each file carries a random mark of ours (`client_reference_id`): when Soniox took a file but its answer with the id was lost, the file is found by that mark and deleted. Without deletion they stay up to 30 days. |
 | Price | `prices.soniox.final_transcript` (default US$0.10 per hour per channel; check your plan). |
 
 ### whisper.cpp (self-hosted)

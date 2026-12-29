@@ -61,6 +61,7 @@ enum AlarmKind: string
     case Php = 'php';
     case Backup = 'backup';
     case Deletions = 'deletions';
+    case LowCredit = 'low_credit';
     case NoCredit = 'no_credit';
     case SpendLimit = 'spend_limit';
     case BadKey = 'bad_key';
@@ -108,10 +109,14 @@ enum AlarmKind: string
             'The list of deleted things does not reach the backup.',
             'Nothing. But if we had to go back to the backup, something they deleted could come back.',
             'We look for the cause and complete the list.'],
+        'low_credit' => ['the money at {company} is getting low',
+            'The money at {company} is getting low: about {left} is left.',
+            'Nothing yet. When it is used up, this can stand still: {does}. Recordings are safe.',
+            'Please add money at {company} and write the new balance down in Admin, Server usage, Money left. Only you can pay.{old}'],
         'no_credit' => ['{company} has no credit from us any more',
             '{company} takes nothing more from us: the credit is used up.',
             'This can stand still now: {does}. Recordings are safe.',
-            'Please add credit at {company}. Only you can pay. Then it works again by itself.'],
+            'Please add credit at {company}, or raise the monthly budget there if that is reached. Only you can pay. Then it works again by itself.'],
         'spend_limit' => ['the spending limit at {company} is reached',
             '{company} takes nothing more from us: the spending limit is reached.',
             'This can stand still now: {does}. Recordings are safe.',
@@ -249,7 +254,7 @@ enum AlarmKind: string
     /** A problem of the server that every super admin hears of, as before; the others go to the alarms' own address only. */
     public function forAdmins(): bool
     {
-        return in_array($this, [self::DiskFilling, self::Php, self::NoCredit, self::SpendLimit, self::BadKey, self::RelayDown, self::CallsLost, self::CallsUnmarked], true);
+        return in_array($this, [self::DiskFilling, self::Php, self::LowCredit, self::NoCredit, self::SpendLimit, self::BadKey, self::RelayDown, self::CallsLost, self::CallsUnmarked], true);
     }
 
     /** @param  string  $job  the job's class */

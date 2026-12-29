@@ -115,8 +115,11 @@ value stands in single quotes:
 | `ALERT_MAIL_FROM` | the address the mail comes from: the mail account's own |
 | `ALERT_MAIL_TO` | who gets the mails |
 
-`harden.sh` writes the empty lines into a new `alert.env` only; on a server that has the file already, add the five lines
-by hand. Then send a test mail and look at the check:
+`harden.sh` writes the empty lines into a new `alert.env` only. `deploy/alarm-mail.sh`, started on a computer that reaches both
+servers, asks for the password and writes the five lines here, and the `MAIL_` lines and
+`ERROR_ALERT_EMAIL` on the web server. It stops when Admin › Settings › Email there has no mail server or no From address of
+its own: every mail to a customer would then come from the mailbox of the alarms. By hand it works too.
+Then send a test mail and look at the check:
 
 ```
 sudo /usr/local/lib/echoledger-ops/website-watch.sh --test-mail

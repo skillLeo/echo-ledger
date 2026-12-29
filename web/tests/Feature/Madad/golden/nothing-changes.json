@@ -14732,6 +14732,7 @@
         "stt:reconcile": "*/5 * * * *",
         "stt:refusal-alert": "*/15 * * * *",
         "transcripts:prune-versions": "0 0 * * *",
+        "usage:balances": "35 * * * *",
         "usage:spend-alerts": "0 * * * *"
     },
     "pages for a customer": {
