@@ -25,7 +25,7 @@ Nothing here needs a sign-in. Do not look up who speaks.
 7. No piece is chosen or left out because of what an engine heard, with one exception: the changed copies in Arabic are drawn only from captions that two free engines found to be word for word.
 
 The reader of the app marks the numbers, dates and "not" in the true text. In quick talk it is wrong now and then, so these marks were read again one by one:
-all of them in Urdu and Arabic, the numbers and dates in English. A wrong mark is taken out for everybody (`eye.json` beside the lists), and no value is written in by hand.
+all of them in Urdu and Arabic, the numbers and dates in English. A wrong mark is taken out for everybody (the newest `eye` file beside the lists), and no value is written in by hand.
 Nobody whose own language is Urdu or Arabic has read them yet.
 
 A list that was handed over never changes under its name. A new state gets a new name (`-v2`, `-v3`), and no piece changes its text, its sound or its half. Saved answers are matched by the id and the checksum of the sound.
