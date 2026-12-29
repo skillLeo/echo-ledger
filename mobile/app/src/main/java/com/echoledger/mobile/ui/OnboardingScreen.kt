@@ -53,8 +53,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.echoledger.mobile.core.DeviceCheck
 import com.echoledger.mobile.core.OnboardingStep
 import com.echoledger.mobile.core.PhoneBrand
+import com.echoledger.mobile.core.PhoneFacts
 import com.echoledger.mobile.recording.CaptureHealth
 import com.echoledger.mobile.recording.MicTestResult
+import com.echoledger.mobile.recording.PermissionItem
 import com.echoledger.mobile.ui.design.TextButton
 import kotlinx.coroutines.launch
 
@@ -77,6 +79,13 @@ fun OnboardingScreen(vm: MainViewModel) {
     var newDesign by rememberSaveable { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(settings.paired) {
         if (settings.paired && newDesign == null) newDesign = com.echoledger.mobile.ui.v2.setup.WizardDesign.afterSignIn(vm)
+    }
+    // A phone in Urdu or Arabic starts in the new design: classic's wizard has only English words.
+    if (com.echoledger.mobile.ui.v2.setup.WizardDesign.fromTheStart(settings)) {
+        com.echoledger.mobile.ui.v2.shell.EchoV2Frame(vm, isDarkTheme(settings.themeMode)) {
+            com.echoledger.mobile.ui.v2.setup.V2Wizard(vm, step, onStep = { saved = it.name }, onFinish = { vm.finishOnboarding(it) })
+        }
+        return
     }
     val afterSignIn = settings.paired && (step == OnboardingStep.Test || step == OnboardingStep.Done)
     if (afterSignIn && newDesign == null) {
@@ -176,10 +185,22 @@ private fun ColumnScope.WelcomeStep(onNext: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
+/**
+ * What the permissions step asks for, whichever design draws it: the rows, those Android no longer asks about itself
+ * ([blocked]: their button opens the phone's settings), the tap on one, and what works on this phone.
+ */
+internal class WizardAsks(
+    val items: List<PermissionItem>,
+    val blocked: (String) -> Boolean,
+    val ask: (String) -> Unit,
+    val facts: PhoneFacts
+)
+
 @Composable
-private fun ColumnScope.PermissionsStep(vm: MainViewModel, onNext: () -> Unit, onSkip: () -> Unit) {
+internal fun rememberWizardAsks(vm: MainViewModel): WizardAsks {
     val context = LocalContext.current
     val helper by vm.helper.collectAsState()
+    val settings by vm.settings.collectAsState()
     var refresh by remember { mutableIntStateOf(0) }
     var micDenied by rememberSaveable { mutableStateOf(false) }
     var notificationsDenied by rememberSaveable { mutableStateOf(false) }
@@ -201,6 +222,27 @@ private fun ColumnScope.PermissionsStep(vm: MainViewModel, onNext: () -> Unit, o
             helper = helper.connected
         )
     }
+    // Since v1.5: what this phone can do, said before anyone counts on it.
+    val facts = remember(refresh, helper.connected, settings.plan) { context.phoneFacts(helper.connected, settings) }
+    val blocked = { key: String -> (key == "microphone" && micDenied) || (key == "notifications" && notificationsDenied) }
+    val ask: (String) -> Unit = { key ->
+        when {
+            blocked(key) -> permissionIntent(context, key)?.let { runCatching { context.startActivity(it) } }
+
+            key == "microphone" -> micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+
+            key == "notifications" && Build.VERSION.SDK_INT >= 33 ->
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+
+            else -> permissionIntent(context, key)?.let { runCatching { context.startActivity(it) } }
+        }
+    }
+    return WizardAsks(items, blocked, ask, facts)
+}
+
+@Composable
+private fun ColumnScope.PermissionsStep(vm: MainViewModel, onNext: () -> Unit, onSkip: () -> Unit) {
+    val asks = rememberWizardAsks(vm)
     StepLayout(
         title = "Allow what EchoLedger needs",
         body = "Only the microphone is required. You can change all of this later in Settings.",
@@ -208,7 +250,7 @@ private fun ColumnScope.PermissionsStep(vm: MainViewModel, onNext: () -> Unit, o
         onPrimary = onNext,
         onSkip = onSkip
     ) {
-        items.forEach { item ->
+        asks.items.forEach { item ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(item.title)
@@ -223,33 +265,18 @@ private fun ColumnScope.PermissionsStep(vm: MainViewModel, onNext: () -> Unit, o
                     )
                 }
                 if (!item.granted && item.key != "helper") {
-                    val blocked = (item.key == "microphone" && micDenied) || (item.key == "notifications" && notificationsDenied)
-                    OutlinedButton(onClick = {
-                        when {
-                            blocked -> permissionIntent(context, item.key)?.let { runCatching { context.startActivity(it) } }
-
-                            item.key == "microphone" -> micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-
-                            item.key == "notifications" && Build.VERSION.SDK_INT >= 33 ->
-                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-
-                            else -> permissionIntent(context, item.key)?.let { runCatching { context.startActivity(it) } }
-                        }
-                    }) { Text(if (blocked) "Open settings" else "Allow") }
+                    OutlinedButton(onClick = { asks.ask(item.key) }) { Text(if (asks.blocked(item.key)) "Open settings" else "Allow") }
                 }
             }
         }
-        // Since v1.5: what this phone can do, said before anyone counts on it.
-        val settings by vm.settings.collectAsState()
-        val facts = remember(refresh, helper.connected, settings.plan) { context.phoneFacts(helper.connected, settings) }
         Text(
             "What works on this phone",
             style = LocalEchoType.current.bodyL,
             color = Brand.Text,
             modifier = Modifier.padding(top = Space.s3)
         )
-        DeviceCheck.rows(facts).filter { it.key != "memory" }.forEach { CheckRowView(it) }
-        BrandStepsCard(PhoneBrand.of(facts.manufacturer, facts.brand))
+        DeviceCheck.rows(asks.facts).filter { it.key != "memory" }.forEach { CheckRowView(it) }
+        BrandStepsCard(PhoneBrand.of(asks.facts.manufacturer, asks.facts.brand))
     }
 }
 

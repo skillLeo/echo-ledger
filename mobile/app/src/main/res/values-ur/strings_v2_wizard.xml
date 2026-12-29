@@ -21,4 +21,12 @@
     <string name="v2_wiz_start_using">EchoLedger استعمال کرنا شروع کریں</string>
     <string name="v2_wiz_consent">مجھے سمجھ آ گئی، جہاں ضروری ہو وہاں اجازت لی جائے گی</string>
     <string name="v2_wiz_one_moment">ایک لمحہ…</string>
+    <string name="v2_wiz_welcome_title">EchoLedger میں خوش آمدید</string>
+    <string name="v2_wiz_welcome_body">EchoLedger اس فون پر آپ کی کالز، وائس نوٹس اور ڈکٹیشن ریکارڈ کرتا ہے اور انہیں آپ کی اپنی لائبریری میں رکھتا ہے۔ سیٹ اپ میں ایک منٹ لگتا ہے۔</string>
+    <string name="v2_wiz_get_started">شروع کریں</string>
+    <string name="v2_wiz_allow_title">EchoLedger کو ضروری اجازتیں دیں</string>
+    <string name="v2_wiz_allow_body">صرف مائیکروفون کی اجازت لازمی ہے۔ یہ سب آپ بعد میں ترتیبات میں بدل سکتے ہیں۔</string>
+    <string name="v2_wiz_helper_later">ضروری نہیں۔ بعد میں ترتیبات › معلومات › یہ فون › سیٹ اپ گائیڈ میں سیٹ اپ کریں۔</string>
+    <string name="v2_wiz_works_here">اس فون پر کیا کیا چلتا ہے</string>
+    <string name="v2_wiz_skip_for_now">ابھی کے لیے چھوڑیں</string>
 </resources>

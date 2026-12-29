@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The first-run wizard's steps after sign-in in the new design (parity.csv PH-OTH-039). values-ur/ has the same keys. -->
+<!-- The first-run wizard's steps in the new design: after sign-in for everyone, all of them on a phone in Urdu or Arabic
+     (parity.csv PH-OTH-039). values-ur/ has the same keys. -->
 <resources>
     <string name="v2_wiz_step">Step %1$d of %2$d</string>
     <string name="v2_wiz_progress">Setup progress, %1$s</string>
@@ -22,4 +23,12 @@
     <string name="v2_wiz_start_using">Start using EchoLedger</string>
     <string name="v2_wiz_consent">I understand and will get consent where required</string>
     <string name="v2_wiz_one_moment">One moment…</string>
+    <string name="v2_wiz_welcome_title">Welcome to EchoLedger</string>
+    <string name="v2_wiz_welcome_body">EchoLedger records your calls, voice notes and dictation on this phone and keeps them in your own library. Setup takes a minute.</string>
+    <string name="v2_wiz_get_started">Get started</string>
+    <string name="v2_wiz_allow_title">Allow what EchoLedger needs</string>
+    <string name="v2_wiz_allow_body">Only the microphone is required. You can change all of this later in Settings.</string>
+    <string name="v2_wiz_helper_later">Optional. Set it up later in Settings › About › This phone › Setup guide.</string>
+    <string name="v2_wiz_works_here">What works on this phone</string>
+    <string name="v2_wiz_skip_for_now">Skip for now</string>
 </resources>
