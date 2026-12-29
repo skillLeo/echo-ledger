@@ -37,6 +37,9 @@
     <string name="md_pe_waits">آپ کی ہاں کا انتظار</string>
     <string name="md_pe_nothing_open">کچھ باقی نہیں</string>
 
+    <!-- A line of a call in which two engines heard something else -->
+    <string name="md_pe_not_heard">یہ لفظ صاف سنائی نہیں دیا</string>
+
     <!-- No answer -->
     <string name="md_pe_failed">یہ صفحہ نہیں کھل سکا</string>
     <string name="md_pe_failed_about">کچھ ضائع نہیں ہوا۔ تھوڑی دیر میں دوبارہ کوشش کریں۔</string>

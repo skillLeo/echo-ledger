@@ -5,6 +5,7 @@
 //     &only=try (as in the app, where a sentence can be tried: 4,000 a card, 4,200 a rule, 1 January a day off, "later" nobody could look)
 //     &old=price|part|little|dearer|going|held|failed|again (earlier calls nobody read: the offer, credits for some or for none, a price that rose,
 //      half read, waiting for credits, some that could not be read, one that is read again for a price when a voice is named)
+//     &unclear=1 (two lines that were not heard clearly, one of them without its sound)
 //     &paper=page|failed|offline (what "Open" beside a paper shows: its page, or why there is none)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
@@ -100,6 +101,14 @@ if (only === "try") {
   source.tryIt = async (_, said) => {
     if (said.includes("later")) throw new PeopleError("not_checked");
     return triedFrom(cards.find(([words]) => said.includes(words))?.[1] ?? { answer: "quiet", card: null }, { name: "James", rules: ["1"] }, wordsOf(lang));
+  };
+}
+if (one("unclear", ["0", "1"], "0") === "1") {
+  const { person } = source;
+  source.person = async (id) => {
+    const answer = await person(id);
+    const [said] = answer.topics.flatMap(({ proofs }) => proofs).filter(({ recordingId }) => recordingId);
+    return { ...answer, notHeard: said && [{ ...said, ms: 310_000 }, { ...said, ms: 372_000, plays: false }] };
   };
 }
 const paper = one("paper", ["none", "page", "failed", "offline"], "none");

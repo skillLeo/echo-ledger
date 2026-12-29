@@ -176,6 +176,7 @@
   "first2": ["{assistant} reads them before your call.", "يقرؤها {assistant} قبل مكالمتك.", "{assistant} کال سے پہلے سب پڑھ لیتا ہے۔"],
   "first3": ["In the call, {assistant} reminds you, with proof.", "أثناء المكالمة يذكّرك {assistant}، ومعه الدليل.", "کال میں {assistant} ثبوت کے ساتھ یاد دلاتا ہے۔"],
   "brand.assistant": ["Madad", "Madad", "Madad"],
+  "line.notHeard": ["Not heard clearly", "لم أسمع هذه الكلمة بوضوح", "یہ لفظ صاف سنائی نہیں دیا"],
   "fact.notChecked": ["Not checked yet", "لم تتم مراجعته بعد", "ابھی چیک نہیں ہوا"],
   "L.right": ["Right", "صحيح", "درست"],
   "L.skip": ["Not important", "غير مهم", "ضروری نہیں"],
