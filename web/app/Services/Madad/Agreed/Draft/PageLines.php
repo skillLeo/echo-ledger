@@ -505,9 +505,6 @@ final class PageLines
             }
             [$all, $later] = [[$said], []];
             foreach ($point->later as [$ref, $ways]) {
-                if (isset($call['ordered'][$ref])) {
-                    continue;
-                }
                 // It goes through the gate of the first sentence, with its own line as its proof. The owner hears of one that cannot stand there.
                 $found = static fn (string $way): array => PointGate::problems(['lang' => Said::language($way, $call['lines'][$ref]['lang'] ?? null), 'text' => $way, 'value' => [], 'proof' => [[$ref, $ways[0]]]], $call);
                 $way = array_find($ways, static fn (string $way): bool => $fits(GiftWords::quoted([...$all, $way])) && ! array_any($found($way), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt()));
