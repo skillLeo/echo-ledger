@@ -12,7 +12,6 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\Agreed\Draft\PrivateSubject;
-use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\WhatNow;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageMoney;
@@ -226,7 +225,7 @@ final class CheckPageController extends Controller
             'units' => array_map(static fn (string|array $name): string => is_array($name) ? $name['other'] : $name, PageWords::table()['money'][$this->language($request)]),
             'amount' => static fn (int $coins, string $unit): string => PageMoney::isUnit($unit) ? PageFields::amount($coins, $unit) : '',
             'seen' => $check->isSent() ? null : $check->page()?->fingerprint(),
-            'asks' => static fn (string $ask, string $language): string => Problem::tryFrom($ask)?->words()[$language] ?? CheckWords::say($language, in_array($ask, [CheckPage::LOOK, CheckPage::CHANGED, CheckPage::BROKEN], true) ? 'ask_'.$ask : 'ask_look'),
+            'asks' => CheckPage::asks(...),
             'sound' => $this->sound($request, $check),
         ]);
     }

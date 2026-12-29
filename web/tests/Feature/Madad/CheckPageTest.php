@@ -180,6 +180,12 @@ it('has the name of a gift alone on the page until its owner taps that it is in 
     'Urdu' => ['ur', 'ڈلیوری', '“ڈلیوری مفت ہے۔”', '“لیکن مجھے باس سے پوچھنا ہے۔”', 'صرف آپ دیکھ سکتے ہیں', 'قیمت میں شامل', 'یہ قیمت میں شامل ہے', 'واپس کریں'],
 ]);
 
+it('says in the question about a gift that only its name goes out, not that more was said', function (string $lang, string $name, string $asks) {
+    $w = checkWorld([checkLine('l0', ['label' => [$lang => 'App']]), checkLine('l1', ['label' => [$lang => $name], 'text' => [$lang => ''], 'value' => [], 'gift' => true, 'only_you' => ['“…”'], 'asks' => [Problem::MoreSaid->value]])], row: ['languages' => $lang]);
+
+    checkOpen($w, '?lang='.$lang)->assertOk()->assertSee($asks)->assertDontSee(Problem::MoreSaid->words()[$lang]);
+})->with([['en', 'Delivery', 'Only the name goes on the page. Is it right like this?'], ['ar', 'التوصيل', 'لن يظهر في الصفحة إلا الاسم. هل هو صحيح هكذا؟'], ['ur', 'ڈلیوری', 'صفحے پر صرف نام جائے گا۔ کیا یہ ایسے ٹھیک ہے؟']]);
+
 it('asks about every gift first, then offers the tap, and sends the name alone when nobody taps', function (bool $isTapped) {
     $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => ''], 'value' => [], 'gift' => true, 'only_you' => ['“The delivery is free.”'], 'asks' => [Problem::MoreSaid->value]])]);
     checkOpen($w)->assertOk()->assertSee('“The delivery is free.”')->assertDontSee('It is in the price');

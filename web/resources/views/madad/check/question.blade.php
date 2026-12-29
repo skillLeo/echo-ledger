@@ -15,7 +15,7 @@
 @endphp
 <section class="ask" data-question lang="{{ $language }}" dir="{{ $dir }}">
     <p class="count">{{ $say('count', ['n' => $question['n'], 'of' => $question['of']]) }}</p>
-    <h4>{{ $isWhole ? $say('ask_whole') : $asks($ask, $language) }}</h4>
+    <h4>{{ $isWhole ? $say('ask_whole') : $asks($ask, $language, $line) }}</h4>
     @if ($line['quote'] !== '')<p class="heard-as" dir="auto">“{{ $line['quote'] }}”</p>@endif
     @if ($ask === \App\Services\Madad\Agreed\Draft\Problem::BothLanguages->value)
         {{-- The page shows one language at a time, and the tap lets both out: so both are read here. --}}
@@ -26,7 +26,7 @@
     @if ($isWhole)
         <dl class="parts">
             @foreach ($question['parts'] as $part => $is)
-                <dt>{{ $asks($part, $language) }}</dt>
+                <dt>{{ $asks($part, $language, $line) }}</dt>
                 <dd><mark dir="auto">{{ match (true) {
                     is_array($is) => $sheet->answer($is, $language),
                     is_string($is) => $is === 'me' ? $say('me') : $them,

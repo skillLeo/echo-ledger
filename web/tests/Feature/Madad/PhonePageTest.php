@@ -216,6 +216,12 @@ it('marks nothing and asks about each line when only one side was recorded', fun
     expect(phoneNow($w)->json('check.seen'))->toMatch('/^[0-9a-f]{64}$/')->and(phoneNow($w)->json('check.question'))->toBeNull();
 });
 
+it('asks on the phone about a gift with the same words as the website', function (): void {
+    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => ''], 'value' => [], 'gift' => true, 'only_you' => ['“The delivery is free.”'], 'asks' => ['ask what else was said with it']])]);
+
+    expect(phoneNow($w)->json('check.question.title'))->toBe('Only the name goes on the page. Is it right like this?');
+});
+
 it('gives the phone the name of a gift, what was said for our user alone, and one press that says it is in the price', function (): void {
     $said = ['“The delivery is free.”', '“But my boss says no.”'];
     $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App']]), checkLine('l1', ['label' => ['en' => 'Delivery'], 'text' => ['en' => ''], 'value' => [], 'gift' => true, 'only_you' => $said])]);

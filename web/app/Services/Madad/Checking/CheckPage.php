@@ -241,6 +241,20 @@ final class CheckPage
     }
 
     /**
+     * The words of a question. Of something free only the name goes out, and often nothing more was said with it: so its question says that.
+     *
+     * @param  array{gift: string|null, label: array<string, string>}|null  $line
+     */
+    public static function asks(string $ask, string $language, ?array $line = null): string
+    {
+        if ($ask === Problem::MoreSaid->value && ($line['gift'] ?? null) !== null && $line['label'] !== []) {
+            return CheckWords::say($language, 'ask_gift');
+        }
+
+        return Problem::tryFrom($ask)?->words()[$language] ?? CheckWords::say($language, in_array($ask, [self::LOOK, self::CHANGED, self::BROKEN], true) ? 'ask_'.$ask : 'ask_look');
+    }
+
+    /**
      * Whether the owner can tap that this is in the price. Without a name nobody could read what is, and a thing with a price is not.
      *
      * @param  Checked  $line
