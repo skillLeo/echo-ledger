@@ -359,7 +359,17 @@ it('leaves a line alone that a person corrected while it waited, and takes no th
 
     expect(array_column(laterSent(), 1))->toBe([...range(0, 9), 11])->and(laterSaid($w))->toMatchArray(['checked' => 11, 'failed' => 0])->not->toHaveKey('of');
     $line = $w['transcript']->refresh()->segments[10];
-    expect($line)->not->toHaveKey('second_reading')->not->toHaveKey('check')->not->toHaveKey('not_heard_again')->and(laterInDoubt($w))->toBe([]);
+    expect($line)->not->toHaveKey('second_reading')->not->toHaveKey('check')->not->toHaveKey('not_heard_again')->and(laterInDoubt($w))->toBe([12, 13, 14, 15]); // nobody hears those behind the twelfth
+});
+
+it('keeps an unsure line behind the twelfth in doubt, and says how many there are', function () {
+    app(SettingsRepository::class)->set('groq.plan', 'developer'); // room for all
+    laterHears(fn (int $n): string => $n < 12 ? 'Well, let us see.' : 'So the website is nine thousand riyals.');
+    $w = laterCall([...array_fill(0, 12, ['Me', 'Well, let us see.']), ['Me', LATER_PRICE]]);
+
+    expect(laterFirst($w))->toMatchArray(['checked' => 12, 'beyond' => 1])->and(laterSent())->toHaveCount(12)->and(laterInDoubt($w))->toBe([12]);
+    readJobRun();
+    expect(readJobDoor($w)->facts())->toBe([]);
 });
 
 it('sends nothing of a call that was deleted while its lines waited', function (Closure $delete) {
@@ -594,7 +604,7 @@ it('waits for nothing when a person has corrected all lines that were left', fun
 */
 
 /** AssemblyAI is there, in [$region]: it answers after [$asks] questions, and keeps what it got until it is told to delete it. */
-function laterAssembly(string $region = 'eu', int $asks = 1): void
+function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0): void
 {
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
     app(SettingsRepository::class)->set('assemblyai.region', $region);
@@ -602,7 +612,7 @@ function laterAssembly(string $region = 'eu', int $asks = 1): void
     test()->kept = new ArrayObject;
     test()->asked = new ArrayObject;
     test()->resetHttpFakes();
-    Http::fake(['api.eu.assemblyai.com/*' => function (HttpRequest $request) use ($asks) {
+    Http::fake(['api.eu.assemblyai.com/*' => function (HttpRequest $request) use ($asks, $broken) {
         $id = basename($request->url());
         if ($id === 'upload') {
             preg_match('/line-(\d+)-/', $request->body(), $m);
@@ -621,6 +631,10 @@ function laterAssembly(string $region = 'eu', int $asks = 1): void
             return Http::response([], 200);
         }
         test()->asked[$id] = (test()->asked[$id] ?? 0) + 1;
+
+        if (test()->asked[$id] <= $broken) {
+            return Http::response('Service Unavailable', 503);
+        }
 
         return test()->asked[$id] < $asks ? Http::response(['id' => $id, 'status' => 'processing'], 200)
             : Http::response(['id' => $id, 'status' => 'completed', 'text' => LATER_DAY[1], 'words' => [['text' => 'Well,', 'start' => 0, 'end' => 300, 'confidence' => 0.9]], 'audio_channels' => 1], 200);
@@ -671,6 +685,16 @@ it('leaves no copy at AssemblyAI of a call that was deleted before the answers c
     $this->artisan('stt:reconcile')->assertSuccessful();
 
     expect(test()->kept)->toHaveCount(0)->and(test()->asked)->toHaveCount(0);
+});
+
+it('asks AssemblyAI once more for an answer that it could not give at this moment', function () {
+    laterAssembly(broken: 1);
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(2));
+    laterFirst($w);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 2, 'failed' => 0])->and(laterSent())->toHaveCount(2)->and(laterInDoubt($w))->toBe([]);
 });
 
 it('gives up on AssemblyAI after the 15 minutes, and those lines stay in doubt', function () {

@@ -29,6 +29,7 @@ use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use App\Support\UrduText;
 use Closure;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -50,7 +51,7 @@ use Throwable;
  * longer than that, the next ready engine of CHECKERS takes them. The job itself never waits: its worker also makes everybody's
  * transcripts. `meta.double_check` says how many lines were heard, and a line that nobody heard again stays in doubt for Madad (NOT_HEARD).
  *
- * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string}>, of: int, provider: string|null, checked: int, disagreements: int, failed: int}
+ * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string}>, of: int, beyond: int, provider: string|null, checked: int, disagreements: int, failed: int}
  * @phpstan-type Note array{of: string, key: string|null, value: array<string, string>}
  */
 final class DoubleCheck
@@ -72,7 +73,7 @@ final class DoubleCheck
     /** The key of a line for what the second engine heard where only a number, a day, a time or a "not" is different. */
     public const SECOND_READING = 'second_reading';
 
-    /** The key of a line, for Madad only, that a second engine was to hear and has not heard: true. */
+    /** The key of an unsure line, for Madad only, that no second engine has heard, also of one behind the first MAX_LINES: true. */
     public const NOT_HEARD = 'not_heard_again';
 
     /**
@@ -161,13 +162,24 @@ final class DoubleCheck
     }
 
     /**
-     * The lines to hear again: marked uncertain, or with a word below the confidence threshold; never an empty, a
-     * flagged or a very short line. The first [MAX_LINES] in time order.
+     * The lines to hear again: the first [MAX_LINES] unsure ones in time order.
      *
      * @param  array<int, array<string, mixed>>  $segments
      * @return list<int>
      */
     public static function linesToCheck(array $segments): array
+    {
+        return array_slice(self::unsureLines($segments), 0, self::MAX_LINES);
+    }
+
+    /**
+     * All lines the engine was not sure of: marked uncertain, or with a word below the confidence threshold; never an empty, a
+     * flagged or a very short line.
+     *
+     * @param  array<int, array<string, mixed>>  $segments
+     * @return list<int>
+     */
+    private static function unsureLines(array $segments): array
     {
         $out = [];
         foreach ($segments as $i => $s) {
@@ -177,9 +189,6 @@ final class DoubleCheck
             $unsureWord = array_filter((array) ($s['words'] ?? []), fn ($w): bool => is_array($w) && Word::isUncertain($w['confidence'] ?? null)) !== [];
             if (($s['uncertain'] ?? false) === true || $unsureWord) {
                 $out[] = (int) $i;
-            }
-            if (count($out) >= self::MAX_LINES) {
-                break;
             }
         }
 
@@ -302,14 +311,16 @@ final class DoubleCheck
             $isSame = $left !== null && $left['run'] === self::runOf($fresh) && $fresh->status === TranscriptStatus::Completed;
             $segments = $fresh->segments ?? [];
             if ($token === null) {
-                $lines = $isSame ? [] : self::linesToCheck($segments);
+                $unsure = $isSame ? [] : self::unsureLines($segments);
+                $lines = array_slice($unsure, 0, self::MAX_LINES);
                 if ($lines === []) {
                     return null;
                 }
                 $left = ['run' => self::runOf($fresh), 'token' => null, 'first_at' => now()->getTimestamp(), 'rounds' => 0,
                     'lines' => array_combine($lines, array_map(static fn (int $i): string => self::textOf($segments[$i]), $lines)), 'asked' => [],
-                    'of' => count($lines), 'provider' => null, 'checked' => 0, 'disagreements' => 0, 'failed' => 0];
-                foreach (config('madad.open') === true ? $lines : [] as $i) {
+                    'of' => count($lines), 'beyond' => count($unsure) - count($lines), 'provider' => null, 'checked' => 0, 'disagreements' => 0, 'failed' => 0];
+                // Also those behind the most lines of a call: nobody hears them again.
+                foreach (config('madad.open') === true ? $unsure : [] as $i) {
                     $segments[$i][self::NOT_HEARD] = true;
                 }
             } elseif ($left === null || $left['token'] !== $token) {
@@ -431,6 +442,9 @@ final class DoubleCheck
             try {
                 $text = $this->clips->answer($clip['job']);
             } catch (Throwable $e) {
+                if ($e instanceof ConnectionException || ($e instanceof RequestException && ($e->response->serverError() || $e->response->status() === 429))) {
+                    continue; // it is paid, and may be there the next time
+                }
                 unset($left['asked'][$i]);
                 self::lost($transcript, SttProviderKey::AssemblyAi, $i, $left, $e);
 
@@ -565,7 +579,7 @@ final class DoubleCheck
     private function keep(Transcript $transcript, array $left, array $notes, array $billed, ?int $wait, ?string $skip): array
     {
         $isWhole = $left['checked'] === $left['of'];
-        $summary = $skip !== null && $left['rounds'] === 0 ? ['skipped' => $skip] : ['provider' => $left['provider'], 'checked' => $left['checked'], ...($isWhole ? [] : ['of' => $left['of']]),
+        $summary = $skip !== null && $left['rounds'] === 0 ? ['skipped' => $skip] : ['provider' => $left['provider'], 'checked' => $left['checked'], ...($isWhole ? [] : ['of' => $left['of']]), ...($left['beyond'] === 0 ? [] : ['beyond' => $left['beyond']]),
             'disagreements' => $left['disagreements'], 'failed' => $left['failed'], ...($skip === null ? [] : ['skipped' => $skip])];
         $summary['at'] = now()->toAtomString();
         if ($wait !== null) {

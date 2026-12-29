@@ -218,13 +218,13 @@ try. When it has no room for longer than that, the next ready engine of the list
 hear customers), never the one that wrote the text. The job never waits itself. A line that a person corrected meanwhile, a deleted
 recording and one that was transcribed anew are left out, and no line is sent twice. While lines wait, `meta.double_check_left` holds
 their places and a hash of each text; when the check is over, `meta.double_check` says how many lines were heard (`checked`), and `of`
-how many there were when some were not. AssemblyAI's European servers can take the lines nobody has room for when Soniox wrote the
+how many there were when some were not; `beyond` counts the unsure lines behind the first 12, which nobody hears. AssemblyAI's European servers can take the lines nobody has room for when Soniox wrote the
 text: `DOUBLE_CHECK_ASSEMBLYAI`, off by default.
 Two texts that agree can still have another number, amount, day, month, time or "not" in them. While `madad.open` is on, the
 second engine's words of such a line are kept too, as `second_reading` (`provider`, `text`), for the gates of Madad's facts only:
 the transcript in the API, the console, every export and the account's export leaves it out, editing the line removes it, and it is
 deleted with the transcript. Madad's answer page (web and phone) may quote it for a value that only the second engine heard, always
-marked as not sure. A line that was to be heard again and was not (no room, a lost clip, no second engine, nothing heard in it) has
+marked as not sure. An unsure line that was not heard again (no room, a lost clip, no second engine, nothing heard in it, behind the first 12) has
 `not_heard_again` instead: Madad takes nothing in it as known, and it is left out and removed in the same places. With `madad.open`
 off nothing of either is kept.
 
