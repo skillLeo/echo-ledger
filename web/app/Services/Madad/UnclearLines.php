@@ -83,9 +83,13 @@ final class UnclearLines
         return $lines;
     }
 
-    /** From a line that is longer than any line can be nothing is read, whatever was heard in it. */
+    /** Nothing is read from a line that is longer than any line can be, in one hearing or in the other. */
     private static function isHeardInTwoWays(Line $line): bool
     {
-        return $line->second !== null && ! $line->isTooLong() && (KeyFacts::notHeardTwice($line->text, $line->second, $line->lang()) !== [] || ScopeGate::isHeardInTwoWays($line));
+        if ($line->second === null || $line->isTooLong() || (new Line(ref: $line->ref, text: $line->second))->isTooLong()) {
+            return false;
+        }
+
+        return KeyFacts::notHeardTwice($line->text, $line->second, $line->lang()) !== [] || ScopeGate::isHeardInTwoWays($line);
     }
 }

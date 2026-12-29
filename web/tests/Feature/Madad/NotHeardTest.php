@@ -279,9 +279,29 @@ it('finds an old line behind many newer calls in which both engines heard the sa
 it('reads nothing from a line that is longer than any line can be', function (): void {
     $long = str_repeat('The website is five thousand riyals and the app is 300. ', 2000);
     notHeard($this->calls['third'], $long, $long.'Or nine thousand.');
+    notHeard($this->calls['third'], 'The delivery is free.', str_repeat('The delivery is a fee. ', 5000), ms: 320_000);
 
     expect(notHeardRows())->toBe([]);
 });
+
+it('is not held up by a line in which an engine wrote the same words over and over', function (string $lang, string $again, string $end): void {
+    foreach (range(0, 9) as $n) {
+        notHeard($this->calls['third'], str_repeat($again.' ', 200), str_repeat($again.' ', 200).$end, $lang, 320_000 + $n * 1000);
+        notHeard($this->calls['third'], $again, str_repeat($again.' ', 200).$end, $lang, 420_000 + $n * 1000);
+    }
+    // The time of the processor: what else the computer does meanwhile is not counted.
+    $seconds = static fn (array $used): float => $used['ru_utime.tv_sec'] + $used['ru_utime.tv_usec'] / 1e6;
+    $began = $seconds(getrusage());
+    notHeardRows();
+
+    expect($seconds(getrusage()) - $began)->toBeLessThan(5.0);
+})->with([
+    'en' => ['en', 'It is free and', 'gone'],
+    'en, cancelled' => ['en', 'We cancel it and', 'gone'],
+    'en, extra' => ['en', 'It costs extra and', 'gone'],
+    'ar' => ['ar', 'التوصيل مجاني و', 'شكرا'],
+    'ur' => ['ur', 'ڈیلیوری مفت ہے اور', 'شکریہ'],
+]);
 
 it('is one row where two people began in the same moment', function (): void {
     notHeard($this->calls['third'], ...[...NOT_HEARD_SAID['en'], 'en']);
