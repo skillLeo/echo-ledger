@@ -109,6 +109,7 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     }
     let is_yes = job.facts.iter().any(|fact| fact.kind == "yesno" && fact.value == Some(json!("yes")));
     ask_unclear(&mut pair.ones, &mut pair.twos, is_yes);
+    pair.days_beside_a_year();
     both_ears(job, ear2, &pair, heard, names)
 }
 
@@ -464,14 +465,16 @@ impl Pair<'_> {
             let (Side::Fact(i), Side::Fact(j)) = *pair else { return true };
             let (one, two) = (&self.ones[i], &self.twos[j]);
             if is_part_of_date(two, one) {
-                let month = if two.kind == "month" { Some(Some(j)) } else { self.month_before(true, j, one).filter(|k| k.is_none_or(|k| !paired.contains(&k))) };
+                let month = if two.kind == "month" { Some(Some(j)) } else { self.month_before(true, j, one).map(|(_, k)| k).filter(|k| k.is_none_or(|k| !paired.contains(&k))) };
                 let Some(month) = month else { return true };
-                month.into_iter().for_each(|k| right[k] = false);
+                if let Some(k) = month {
+                    right[k] = false;
+                }
             } else if is_part_of_date(one, two) {
-                let is_its_day = |d: &usize| left[*d] && self.ones[*d].kind != "month" && is_part_of_date(&self.ones[*d], two) && self.month_before(false, *d, two) == Some(Some(i));
-                let other = if one.kind == "month" { (0..left.len()).find(is_its_day).map(Some) } else { self.month_before(false, i, two).filter(|k| k.is_none_or(|k| left[k])) };
+                let is_its_day = |d: &usize| left[*d] && self.ones[*d].kind != "month" && is_part_of_date(&self.ones[*d], two) && self.month_before(false, *d, two).is_some_and(|(_, k)| k == Some(i));
+                let other = if one.kind == "month" { (0..left.len()).find(is_its_day).map(Some) } else { self.month_before(false, i, two).map(|(_, k)| k).filter(|k| k.is_none_or(|k| left[k])) };
                 let Some(other) = other else { return true };
-                for k in other {
+                if let Some(k) = other {
                     left[k] = false;
                     alone.push(k);
                 }
@@ -724,9 +727,45 @@ impl Pair<'_> {
         places.filter(|there| self.there.faces(here, *there)).find(|there| is_free(*there))
     }
 
-    /// The month of this date where one ear wrote it right before the day, with one word of [`BEFORE_ITS_DAY`] between them or none. The fact that it is,
-    /// or no fact: ماي is "my" and "water" too, and the reader takes it for a month only when the day behind it ends its part of the line.
-    fn month_before(&self, second: bool, day: usize, date: &Piece) -> Option<Option<usize>> {
+    /// "16 May 2026" in one ear, and "مايو 16" in the other, which the reader takes for two facts: they are that date without its year, or the line would
+    /// only wait, and nobody would ask for the year. Not when this ear has the year too, as a number of its own.
+    fn days_beside_a_year(&mut self) {
+        for second in [false, true] {
+            while let Some((day, word, month, value)) = self.day_beside_a_year(second) {
+                let text = if second { &self.two } else { &self.one };
+                let pieces = if second { &mut self.twos } else { &mut self.ones };
+                let old = &mut pieces[day];
+                let at = text.span_of((word, text.words_at(old.at).1)).unwrap_or(old.at);
+                (old.kind, old.value, old.unit, old.core, old.at) = ("date".into(), Some(value), None, None, at);
+                if let Some(month) = month {
+                    let gone = pieces.remove(month);
+                    pieces[day - usize::from(month < day)].covers.extend(gone.covers);
+                    for piece in pieces.iter_mut() {
+                        piece.range = piece.range.filter(|(k, _)| *k != month).map(|(k, end)| (k - usize::from(k > month), end));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The day in one ear, the word and the fact of the month before it, and the date without the year that only the other ear has.
+    fn day_beside_a_year(&self, second: bool) -> Option<(usize, usize, Option<usize>, Value)> {
+        let (pieces, others) = if second { (&self.twos, &self.ones) } else { (&self.ones, &self.twos) };
+        (0..pieces.len()).filter(|day| pieces[*day].kind != "month").find_map(|day| {
+            others.iter().filter(|date| is_part_of_date(&pieces[day], date)).find_map(|date| {
+                let mut value = date.value.clone()?;
+                let year = value.as_object_mut()?.remove("year")?.as_f64();
+                let (one, two) = if second { (date, &pieces[day]) } else { (&pieces[day], date) };
+                let faces = self.there.faces(self.one.words_at(one.at), self.two.words_at(two.at));
+                let (word, month) = self.month_before(second, day, date)?;
+                (faces && pieces.iter().all(|piece| piece.number() != year)).then_some((day, word, month, value))
+            })
+        })
+    }
+
+    /// The month of this date where one ear wrote it right before the day, with one word of [`BEFORE_ITS_DAY`] between them or none: its word, and the
+    /// fact that it is, or no fact: ماي is "my" and "water" too, and the reader takes it for a month only when the day behind it ends its part of the line.
+    fn month_before(&self, second: bool, day: usize, date: &Piece) -> Option<(usize, Option<usize>)> {
         let (text, pieces) = if second { (&self.two, &self.twos) } else { (&self.one, &self.ones) };
         let (from, to) = text.words_at(pieces[day].at);
         let before = |k: usize| k.checked_sub(1).filter(|k| !Text::stops(text.behind(*k)));
@@ -736,11 +775,11 @@ impl Pair<'_> {
         }
         // In "the 9th of August, 12th" the month belongs to the 9th.
         if let Some(k) = pieces.iter().position(|piece| overlap(text.words_at(piece.at), (at, at + 1))) {
-            return (pieces[k].kind == "month" && is_part_of_date(&pieces[k], date)).then_some(Some(k));
+            return (pieces[k].kind == "month" && is_part_of_date(&pieces[k], date)).then_some((at, Some(k)));
         }
         let words = format!("{} {}", text.words[at].text, text.slice(text.span_of((from, to))?));
         let is_date = |own: &Core| own.kind == "date" && value::of_core(own).is_some_and(|own| ["day", "month"].iter().all(|part| own.get(part) == date.value.as_ref().and_then(|date| date.get(part))));
-        key_facts::read(&words, Some(text.lang)).iter().any(is_date).then_some(None)
+        key_facts::read(&words, Some(text.lang)).iter().any(is_date).then_some((at, None))
     }
 
     /// "Fifteen. One five." and "15.15": ear 1 has one bare number two times, somebody says it again, and ear 2 wrote the same digits with a point

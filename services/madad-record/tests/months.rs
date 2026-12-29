@@ -367,6 +367,29 @@ fn a_year_that_only_one_ear_heard_is_asked() {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), YEAR_IN_ONE.len() * 4, wrong.join("\n"));
 }
 
+/// The other ear has the month right before its day, and the reader takes the two for two facts. The year is asked all the same, and the line has one date.
+#[test]
+fn a_year_is_asked_also_where_the_other_ear_has_the_month_before_its_day() {
+    let mut wrong = Vec::new();
+    for (lang, year, turned, wanted) in [
+        ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص مايو 16 ونبي تجديد.", "هل قلت 16 مايو 2026؟"),
+        ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص مايو يوم 16 ونبي تجديد.", "هل قلت 16 مايو 2026؟"),
+        ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص ماي 16 ونبي تجديد.", "هل قلت 16 مايو 2026؟"),
+        ("ur", "معاہدہ 16 مئی 2026 کو ختم ہے۔", "معاہدہ مئی کی 16 کو ختم ہے۔", "کیا آپ نے 16 مئی 2026 کہا؟"),
+    ] {
+        for (one, two) in [(year, turned), (turned, year)] {
+            for (when, hears) in WHEN {
+                let facts = both(lang, one, two, hears);
+                let asked: Vec<Option<String>> = facts.iter().map(|fact| question(&fact.kind, &fact.readings, lang, "en").map(|asked| asked.text)).collect();
+                if facts.len() != 1 || facts[0].state != State::Checking || asked != [Some(wanted.to_owned())] {
+                    wrong.push(format!("{when}: {one} / {two}: {} {asked:?}", told(&facts)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 16:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The other side: both ears have the year, or none of them has one. Then the year asks nothing.
 #[test]
 fn a_year_that_both_ears_heard_or_none_is_no_question() {
