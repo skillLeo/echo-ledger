@@ -54,6 +54,7 @@ import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.ViewCheckDto
+import com.echoledger.mobile.ui.LocalListenAgain
 import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.RecordingPlayerState
@@ -159,7 +160,10 @@ fun V2RecordingScreen(
     val scope = rememberCoroutineScope()
     val deletedWords = stringResource(R.string.v2_screens_deleted)
     // A picture whose signed link ran out while the page was open is loaded again from its new link.
-    CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) { page.freshScreenLink(link) } }) {
+    CompositionLocalProvider(
+        LocalScreenPictures provides { link -> vm.screenImage(link) { page.freshScreenLink(link) } },
+        LocalListenAgain provides { line -> page.player.listenAgain(line.startMs, line.endMs) }
+    ) {
         viewing?.let { start ->
             V2ScreenViewer(
                 // P-145: the speakers as the transcript names them (the server's names first, then You / Other side).

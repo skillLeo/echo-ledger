@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,21 +47,23 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
 import com.echoledger.mobile.R
 import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.Speakers
-import com.echoledger.mobile.core.TranscriptText
 import com.echoledger.mobile.core.Uncertain
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.ViewCheckDto
+import com.echoledger.mobile.ui.LocalListenAgain
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.TranscriptVersion
+import com.echoledger.mobile.ui.UnclearNote
 import com.echoledger.mobile.ui.continuesTurn
 import com.echoledger.mobile.ui.previousVersionId
+import com.echoledger.mobile.ui.unsureParts
+import com.echoledger.mobile.ui.unsureWaves
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -197,7 +199,7 @@ fun lines(
 /**
  * One transcript line: the speaker and time at a new turn, then the words. A tap plays from the line (a tap on an unsure
  * word, from that word). The line being played is tinted and the word being spoken marked; a find match is tinted in the
- * warning colour. Unsure words are underlined with dots.
+ * warning colour. Unsure words have the wave of a live call ([UnclearNote]).
  *
  * With [words] (UX-23): a long press on the words selects them, with the text toolbar's Copy · Share · Ask about this ·
  * Play from here · Select all; a long press on the speaker or the time, or the turn's ⋮, opens the line's menu
@@ -287,29 +289,36 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
 private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
     val c = EchoV2.colors
     val s = line.segment
-    // A view's line: its "[?word]" marks shown underlined, without brackets (classic's withUnsureMarks).
-    line.words?.let { words ->
-        val doubts = remember(words, line.checks) { ViewChecks.places(line.checks, words) }
+    val again = LocalListenAgain.current?.takeIf { canPlay }?.let { hear -> { hear(s) } }
+    val red = c.danger
+    // A view's line: its "[?word]" marks shown as unsure words, without brackets.
+    line.words?.let { view ->
+        val (words, asked) = remember(view) { unsureParts(view) }
+        val doubts = remember(view, line.checks) { ViewChecks.places(line.checks, view) }
         var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
         val thick = EchoTokens.Border.strong
         Text(
-            viewLine(words),
+            words,
             style = EchoV2.type.content(words, EchoV2.type.body),
             color = c.textPrimary,
-            onTextLayout = { if (doubts.isNotEmpty()) laidOut = it },
-            modifier = if (doubts.isEmpty()) {
+            onTextLayout = { if (doubts.isNotEmpty() || asked.isNotEmpty()) laidOut = it },
+            modifier = if (doubts.isEmpty() && asked.isEmpty()) {
                 Modifier
             } else {
-                Modifier.drawBehind { laidOut?.let { l -> doubts.forEach { underline(l, it, c.warning, thick.toPx()) } } }
+                Modifier.drawBehind {
+                    laidOut?.let { l -> doubts.forEach { underline(l, it, c.warning, thick.toPx()) } }
+                    unsureWaves(laidOut, asked, red)
+                }
             }
         )
         if (line.keptOriginal) Text(stringResource(R.string.v2_rec_kept_original), style = EchoV2.type.meta, color = c.textSecondary)
+        DisableSelection { UnclearNote(s, view, EchoV2.type.meta, c.textSecondary, again) }
         return
     }
     val unsure = remember(s) { s.words.indices.filter { Uncertain.word(s.words[it]) } }
     val useWords = s.words.isNotEmpty() && (line.spoken >= 0 || unsure.isNotEmpty())
     val (words, ranges) = remember(s, useWords) { if (useWords) Uncertain.layout(s.words) else s.text to emptyList() }
-    val marked = if (s.uncertain && words.isNotEmpty()) listOf(words.indices) else unsure.map { ranges[it] }
+    val marked = unsure.map { ranges[it] }
     val described = when {
         s.uncertain -> stringResource(R.string.v2_rec_unsure_line)
         unsure.size == 1 -> stringResource(R.string.v2_rec_unsure_one)
@@ -318,8 +327,6 @@ private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val press = LocalWordsPress.current
-    val dot = EchoTokens.Border.strong
-    val gap = EchoTokens.Space.s4
     Text(
         buildAnnotatedString {
             append(words)
@@ -343,7 +350,7 @@ private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
                     }
                 } ?: Modifier
             )
-            .drawBehind { layout?.let { l -> marked.forEach { dottedUnderline(l, it, c.warning, dot.toPx(), gap.toPx()) } } }
+            .drawBehind { unsureWaves(layout, marked, red) }
             .then(
                 if (canPlay && unsure.isNotEmpty()) {
                     // A tap on the words plays from the word under it (classic's Uncertain.playFrom).
@@ -358,6 +365,7 @@ private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
                 }
             )
     )
+    DisableSelection { UnclearNote(s, null, EchoV2.type.meta, c.textSecondary, again) }
 }
 
 /**
@@ -394,39 +402,21 @@ private fun CheckMark(checks: List<ViewCheckDto>) {
     }
 }
 
-/** "[?word]" marks shown underlined without their brackets. */
-fun viewLine(text: String) = buildAnnotatedString {
-    var at = 0
-    for (m in TranscriptText.MARKED.findAll(text)) {
-        append(text.substring(at, m.range.first))
-        pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
-        append(m.groupValues[1])
-        pop()
-        at = m.range.last + 1
-    }
-    append(text.substring(at))
-}
-
-/** A dotted line under [range] of the laid-out text; classic's drawing. */
-private fun DrawScope.dottedUnderline(layout: TextLayoutResult, range: IntRange, colour: Color, dot: Float, gap: Float) =
-    underline(layout, range, colour, dot, PathEffect.dashPathEffect(floatArrayOf(dot, gap)))
-
-/** A line under [range] of the laid-out text, on every line it spans (right to left too): solid, or in [dots]. */
-private fun DrawScope.underline(layout: TextLayoutResult, range: IntRange, colour: Color, dot: Float, dots: PathEffect? = null) {
+/** A line under [range] of the laid-out text, on every line it spans (right to left too). */
+private fun DrawScope.underline(layout: TextLayoutResult, range: IntRange, colour: Color, thick: Float) {
     if (range.isEmpty() || range.last >= layout.layoutInput.text.length) return
     val first = layout.getLineForOffset(range.first)
     val last = layout.getLineForOffset(range.last)
     for (l in first..last) {
         val start = if (l == first) layout.getHorizontalPosition(range.first, true) else layout.getLineLeft(l)
         val end = if (l == last) layout.getHorizontalPosition(range.last + 1, true) else layout.getLineRight(l)
-        val y = layout.getLineBottom(l) - dot / 2
+        val y = layout.getLineBottom(l) - thick / 2
         drawLine(
             colour,
             Offset(min(start, end), y),
             Offset(max(start, end), y),
-            strokeWidth = if (dots == null) dot else dot * 0.75f,
-            cap = StrokeCap.Round,
-            pathEffect = dots
+            strokeWidth = thick,
+            cap = StrokeCap.Round
         )
     }
 }

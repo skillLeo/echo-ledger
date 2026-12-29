@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.WordDto
+import com.echoledger.mobile.ui.LocalListenAgain
 import com.echoledger.mobile.ui.v2.library.LineUi
 import com.echoledger.mobile.ui.v2.library.TranscriptRow
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -99,8 +101,10 @@ class UnclearShotsTest {
             key(look, isSaved) {
                 if (isSaved) {
                     EchoV2Theme(darkTheme = dark, language = if (language == "ur") EchoLanguage.Urdu else EchoLanguage.English) {
-                        Column(Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-                            for (line in saved(language)) TranscriptRow(line, canPlay = true, onPlay = { }, onActions = { })
+                        CompositionLocalProvider(LocalListenAgain provides { }) {
+                            Column(Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
+                                for (line in saved(language)) TranscriptRow(line, canPlay = true, onPlay = { }, onActions = { })
+                            }
                         }
                     }
                 } else {

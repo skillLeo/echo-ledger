@@ -1,5 +1,10 @@
 package com.echoledger.mobile.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,6 +13,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.WordDto
+import com.echoledger.mobile.ui.v2.library.LineUi
+import com.echoledger.mobile.ui.v2.library.TranscriptRow
+import com.echoledger.mobile.ui.v2.theme.EchoLanguage
+import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,7 +106,7 @@ class UnclearLineTest {
         )
         compose.setContent {
             EchoLedgerTheme("light") {
-                androidx.compose.foundation.layout.Column {
+                Column {
                     for ((line, view) in lines) TranscriptLine(line, -1, true, override = view, onAgain = { heard++ }) { }
                 }
             }
@@ -110,5 +119,41 @@ class UnclearLineTest {
         }
         compose.onAllNodesWithText("Listen again")[0].performClick()
         compose.runOnIdle { assertEquals(1, heard) }
+    }
+
+    @Test
+    fun `the new page offers the same, and nothing while it cannot play`() {
+        var plays by mutableStateOf(true)
+        val heard = mutableListOf<String>()
+        val lines = listOf(
+            line("proforma", 0.4) to null,
+            line("forty", uncertain = true) to null,
+            line("Good") to null,
+            line("Yes") to "[?Yes] sir"
+        )
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalListenAgain provides { heard += it.text }) {
+                    Column {
+                        lines.forEachIndexed { i, (line, view) ->
+                            val row = LineUi(i, line, "Sana", true, view, keptOriginal = false, active = false, found = false, spoken = -1)
+                            TranscriptRow(row, canPlay = plays, onPlay = { }, onActions = { })
+                        }
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithText("Listen again").assertCountEquals(3)
+        compose.onAllNodesWithText("Not heard clearly").assertCountEquals(1)
+        compose.onNodeWithText("Yes sir", substring = true).assertExists()
+        val finger = 48 * compose.density.density - 1
+        for (node in compose.onAllNodesWithText("Listen again").fetchSemanticsNodes()) {
+            assertTrue("${node.size}", node.size.width >= finger && node.size.height >= finger)
+        }
+        compose.onAllNodesWithText("Listen again")[1].performClick()
+        compose.runOnIdle { assertEquals(listOf("forty"), heard) }
+        plays = false
+        compose.onAllNodesWithText("Listen again").assertCountEquals(0)
+        compose.onAllNodesWithText("Not heard clearly").assertCountEquals(1)
     }
 }
