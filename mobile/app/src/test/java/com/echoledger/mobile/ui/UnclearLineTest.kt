@@ -1,10 +1,13 @@
 package com.echoledger.mobile.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -134,7 +137,8 @@ class UnclearLineTest {
         compose.setContent {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
                 CompositionLocalProvider(LocalListenAgain provides { heard += it.text }) {
-                    Column {
+                    // As in the list of the page: a line has all the height it wants.
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         lines.forEachIndexed { i, (line, view) ->
                             val row = LineUi(i, line, "Sana", true, view, keptOriginal = false, active = false, found = false, spoken = -1)
                             TranscriptRow(row, canPlay = plays, onPlay = { }, onActions = { })

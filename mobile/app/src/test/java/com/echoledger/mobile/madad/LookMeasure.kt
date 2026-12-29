@@ -39,6 +39,9 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     /** Whether [words] stand on the screen. */
     fun reads(words: String): Boolean = texts().any { words.bare() in it.words() }
 
+    /** Whether [words] stand there as a text of their own: "Ask", and not the one in "Ask again". */
+    fun readsAlone(words: String): Boolean = texts().any { it.words() == words.bare() }
+
     /** A line on the screen: how high it is with everything that belongs to it, and where its words stand. */
     class Place(val height: Int, val words: Map<String, Offset>)
 
