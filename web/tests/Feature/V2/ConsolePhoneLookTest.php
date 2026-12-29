@@ -96,7 +96,11 @@ it('leaves room for what was said above the player of a phone: one row of chips,
 });
 
 it('keeps a line of the call beside the person who said it, whichever way its letters run', function (): void {
-    expect(phoneLookRules('css/v2/console.css'))->toContain('.fi-body .el-player .el-line { width: fit-content;');
+    // The row stays as wide as it was, so a press beside a short word still plays it; only its text stands at the speaker's side.
+    expect(phoneLookRules('css/v2/console.css'))->toContain('.fi-body .el-player .el-line { text-align: match-parent; text-align: -webkit-match-parent; }')
+        ->toContain('.fi-body .el-player .el-line > span { display: inline-block; max-width: 100%; text-align: start; unicode-bidi: plaintext; }')
+        ->not->toMatch('/\.el-line \{[^}]*width: fit-content/');
+    expect(phoneLookRules('css/filament/admin/theme.css'))->toContain("[dir='rtl'] .el-player .el-line[data-hit] { box-shadow: inset -3px 0 0 var(--el-unsure); }");
 });
 
 it('gives a new customer the first step on an empty Home, and only there', function (): void {

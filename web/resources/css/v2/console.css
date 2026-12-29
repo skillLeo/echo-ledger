@@ -7251,10 +7251,18 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     gap: var(--el-space-8);
 }
 
-/* A line of a call is as wide as its words, so it stands beside the person who said it, whichever way its letters run. */
+/* The words of a line stand beside the person who said them, whichever way their letters run. The row keeps its whole width: a
+   press anywhere in it plays the line. */
 .fi-body .el-player .el-line {
-    width: fit-content;
-    max-width: calc(100% + var(--el-space-8));
+    text-align: match-parent;
+    text-align: -webkit-match-parent;
+}
+
+.fi-body .el-player .el-line > span {
+    display: inline-block;
+    max-width: 100%;
+    text-align: start;
+    unicode-bidi: plaintext;
 }
 
 /* A call on a small screen: its chips and its tools are one row each that slides sideways, and the parts stand closer. In

@@ -1711,6 +1711,11 @@ html[lang='ur'] .el-banner-body {
     line-height: var(--el-text-urdu-body-line);
 }
 
+/* The bar of a line that Find found (the player's own rule), on the side where the words of the line stand. */
+[dir='rtl'] .el-player .el-line[data-hit] {
+    box-shadow: inset -3px 0 0 var(--el-unsure);
+}
+
 .el-banner-danger {
     background-color: var(--danger-soft);
 }
