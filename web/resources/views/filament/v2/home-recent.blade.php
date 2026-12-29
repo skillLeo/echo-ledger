@@ -11,6 +11,13 @@
         </div>
         @if ($rows === [])
             <p class="v2-help" data-home-recent-empty>{{ __('Your recordings appear here once you record a call or import a file.') }}</p>
+            {{-- The first page of a new account is all zeros: here is the first step. --}}
+            <div class="v2-home-first" data-home-first>
+                <a href="{{ \App\Filament\Pages\GetTheApps::getUrl() }}" class="v2-btn v2-btn-primary">{{ __('Get the apps') }}</a>
+                @if (\App\Filament\Pages\Upload::canAccess())
+                    <a href="{{ \App\Filament\Pages\Upload::getUrl() }}" class="v2-btn v2-btn-secondary">{{ __('Upload') }}</a>
+                @endif
+            </div>
         @else
             <ul class="v2-list">
                 @foreach ($rows as $row)

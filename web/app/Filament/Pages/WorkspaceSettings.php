@@ -116,7 +116,10 @@ class WorkspaceSettings extends Page implements HasTable
             ? __('You are an :role', ['role' => Str::lower(__($role->label()))])
             : __('You are a :role', ['role' => Str::lower(__($role->label()))]);
 
-        return $workspace->name.' · '.$you
+        // Right to left a name in other letters is held together, or the line would start with it and read backwards.
+        $name = ConsoleV2::rtl() ? "\u{2068}{$workspace->name}\u{2069}" : $workspace->name;
+
+        return $name.' · '.$you
             .($this->can('manage') ? ' · '.__('Plan :plan', ['plan' => $workspace->plan->name]) : '');
     }
 
