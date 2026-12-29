@@ -161,10 +161,15 @@ pub fn marks(line: &Line) -> Vec<Mark> {
 /// Whether ear 3 has to be asked (section 2).
 ///
 /// - No, when ear 1 has no word, only sounds of thinking, or wrote in the wrong letters: no new mark is possible then.
-/// - Yes, when ear 2 gave no answer, an empty one, only a sound of thinking, or wrote in the wrong letters: ear 3 is the
-///   only other ear then.
+/// - Yes, when ear 2 gave no answer, an empty one, only a sound of thinking, or wrote in the wrong letters and is left
+///   out: ear 3 is the only other ear then.
 /// - Else: the line-up of ears 1 and 2 has a place where they differ. (No, when it is a long line and they are too far
 ///   apart: see [`marks`].)
+///
+/// Urdu talk that ear 2 wrote in Hindi letters is not left out (section 2): its words stand behind the words of other
+/// ears and never against them, so where it heard another word than ear 1, nothing differs. Such a line can get the
+/// answer no, and no mark from [`marks`], although ear 3 heard another word than ear 1. Handed in without that ear, the
+/// line is voted by ears 1 and 3.
 pub fn needs_ear3(lang: Lang, ear1: &[Word], ear2: &[Word]) -> bool {
     let vote = Vote::new(lang, [ear1, ear2, &[]]);
     if vote.of[0].is_empty() || wrong_script(&said(ear1), vote.tag()) {

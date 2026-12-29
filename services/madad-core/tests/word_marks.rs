@@ -838,6 +838,27 @@ fn ear_3_is_asked_without_ear_2_and_never_without_ear_1() {
     assert!(without_ear_2 > 500 && without_ear_1 > 500, "{without_ear_2} lines without ear 2, {without_ear_1} without ear 1");
 }
 
+/// Urdu talk that one ear wrote in Hindi letters, with another sum of money than ear 1. Such an ear is not left out
+/// (section 2): it stands behind the words of other ears and never against them. A caller that leaves it out gets the
+/// vote of ears 1 and 3: ear 3 is asked, and the number has its mark. Handed in as the third ear beside a second one,
+/// the Hindi letters stand behind the second ear's reading and are not shown.
+#[test]
+fn urdu_talk_in_hindi_letters_left_out_by_the_caller_is_voted_by_the_other_ears() {
+    let said = |words: &str| -> Option<Heard> { Some(words.split(' ').map(bare).collect()) };
+    let (first, hindi, other) = (said("میں نے پانچ سو روپے دیے تھے"), said("मैं ने नौ सौ रुपये दिए थे"), said("میں نے نو سو روپے دیے تھے"));
+    let line = |ear2: Option<Heard>, ear3: Option<Heard>| Case { id: "ur-hindi-2".into(), lang: "ur".into(), ears: [first.clone(), ear2, ear3], changed: Vec::new(), marked: Vec::new() };
+    let asked = |case: &Case| case.line(|line| needs_ear3(line.lang, line.ear(Ear::One), line.ear(Ear::Two)));
+    assert!(asked(&line(None, None)), "without ear 2, ear 3 is asked");
+    let found = checked(&line(None, other.clone()));
+    assert!(found.iter().any(|mark| mark.hard.contains(&Hard::Number)), "with ears 1 and 3 the number has a mark: {found:?}");
+    assert!(asked(&line(other.clone(), None)), "ears 1 and 2 differ in the number: ear 3 is asked");
+    let found = checked(&line(other.clone(), hindi.clone()));
+    assert!(found.iter().any(|mark| mark.hard.contains(&Hard::Number) && mark.readings.iter().any(|reading| reading.ears == [Ear::Two, Ear::Three])), "the number has a mark, the ear in Hindi letters stands behind ear 2: {found:?}");
+    // With the Hindi letters as ear 2 the rule is that of the reference; whatever it marks, no Hindi letter is shown
+    // ([`sound`]).
+    checked(&line(hindi, other));
+}
+
 /// Urdu talk, ear 3 in Hindi letters, and today's line shows another word than ear 1 wrote. The mark stays, but what a tap
 /// shows never holds a Hindi letter: ear 3 is hidden, also where the reference showed its words as a reading of its own.
 #[test]
