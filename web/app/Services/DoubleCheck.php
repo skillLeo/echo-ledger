@@ -51,7 +51,7 @@ use Throwable;
  * longer than that, the next ready engine of CHECKERS takes them. The job itself never waits: its worker also makes everybody's
  * transcripts. `meta.double_check` says how many lines were heard, and a line that nobody heard again stays in doubt for Madad (NOT_HEARD).
  *
- * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string}>, of: int, beyond: int, provider: string|null, checked: int, disagreements: int, failed: int}
+ * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string, until: int}>, of: int, beyond: int, provider: string|null, checked: int, disagreements: int, failed: int}
  * @phpstan-type Note array{of: string, key: string|null, value: array<string, string>}
  */
 final class DoubleCheck
@@ -410,7 +410,8 @@ final class DoubleCheck
                 if ($clip === null) {
                     return null;
                 }
-                $left['asked'][$i] = ['of' => $text, 'job' => $this->clips->send($transcript, $clip[0])];
+                $until = now()->getTimestamp() + AssemblyAiClips::ANSWER_SECONDS; // from before it was sent: never later than its deletion
+                $left['asked'][$i] = ['of' => $text, 'job' => $this->clips->send($transcript, $clip[0]), 'until' => $until];
             } catch (Throwable $e) {
                 $wait = self::noRoom($e);
                 if ($wait !== null) {
@@ -439,6 +440,12 @@ final class DoubleCheck
     private function collect(Transcript $transcript, array &$left, array &$notes): void
     {
         foreach ($left['asked'] as $i => $clip) {
+            if (now()->getTimestamp() >= $clip['until']) {
+                unset($left['asked'][$i]);
+                $left['failed']++;
+
+                continue;
+            }
             try {
                 $text = $this->clips->answer($clip['job']);
             } catch (Throwable $e) {

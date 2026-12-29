@@ -631,6 +631,9 @@ function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0): v
             return Http::response([], 200);
         }
         test()->asked[$id] = (test()->asked[$id] ?? 0) + 1;
+        if (! isset(test()->kept[$id])) {
+            return Http::response(['id' => $id, 'status' => 'completed', 'text' => 'Deleted by user.', 'words' => null, 'audio_channels' => 1], 200);
+        }
 
         if (test()->asked[$id] <= $broken) {
             return Http::response('Service Unavailable', 503);
@@ -697,7 +700,20 @@ it('asks AssemblyAI once more for an answer that it could not give at this momen
     expect(laterSaid($w))->toMatchArray(['checked' => 2, 'failed' => 0])->and(laterSent())->toHaveCount(2)->and(laterInDoubt($w))->toBe([]);
 });
 
-it('gives up on AssemblyAI after the 15 minutes, and those lines stay in doubt', function () {
+it('takes nothing for an answer once the copy at AssemblyAI may be deleted', function () {
+    laterAssembly();
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(2));
+    laterFirst($w);
+    $this->travel(6)->minutes(); // the worker is late, and the copies went first
+    $this->artisan('stt:reconcile')->assertSuccessful();
+    expect(test()->kept)->toHaveCount(0);
+    laterRun();
+
+    expect(test()->asked)->toHaveCount(0)->and(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 2, 'failed' => 2])->and(laterHeard($w))->toBe([])->and(laterInDoubt($w))->toBe([0, 1])->and(laterWaiting())->toBe([]);
+});
+
+it('gives up on AssemblyAI in time, and those lines stay in doubt', function () {
     laterAssembly(asks: 1000);
     config(['echoledger.double_check.assemblyai' => true]);
     $w = laterCall(laterLines(2));

@@ -19,6 +19,9 @@ use App\Stt\Drivers\AssemblyAiDriver;
  */
 final class AssemblyAiClips
 {
+    /** An answer is asked for so long and no longer: then the copy may be deleted, and what comes for it are not the words of the call. */
+    public const ANSWER_SECONDS = ProviderCopyEraser::FIRST_RETRY_MINUTES * 60 - 30;
+
     public function __construct(
         private readonly AssemblyAiDriver $driver,
         private readonly SettingsRepository $settings,
