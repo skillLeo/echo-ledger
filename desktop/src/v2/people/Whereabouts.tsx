@@ -47,9 +47,12 @@ export function Whereabouts({ name, person, setWhere, openWhere }: WhereActions 
       {guess ? (
         <>
           <b>{w("isIt", { place: guess.name })}</b>
-          <Button size="sm" className="el-people-soft" aria-label={`${w("yes")}: ${guess.name}`} onClick={() => setWhere(guess.id)}>{w("yes")}</Button>
-          <Button size="sm" onClick={openWhere}>{w("otherPlace")}</Button>
-          <Button size="sm" variant="quiet" aria-label={`${w("no")}: ${guess.name}`} onClick={() => setWhere(null)}>{w("no")}</Button>
+          {/* The answers stay together: in a narrow window they go to the next line as one. */}
+          <span className="el-people-where__answers">
+            <Button size="sm" className="el-people-soft" aria-label={`${w("yes")}: ${guess.name}`} onClick={() => setWhere(guess.id)}>{w("yes")}</Button>
+            <Button size="sm" onClick={openWhere}>{w("otherPlace")}</Button>
+            <Button size="sm" variant="quiet" aria-label={`${w("no")}: ${guess.name}`} onClick={() => setWhere(null)}>{w("no")}</Button>
+          </span>
         </>
       ) : <Button size="sm" onClick={openWhere}>{w("whereIs", { name })}</Button>}
       <span className="el-caption">{w("whereWhy")}</span>

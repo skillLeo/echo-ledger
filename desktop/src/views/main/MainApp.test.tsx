@@ -572,7 +572,7 @@ describe("MainApp sidebar and keys", () => {
       await renderPaired({ recording: makeRecording({ mode: "mic_note", sourceApp: "other" }) });
       fireEvent.keyDown(document.body, { key: "n" });
       expect(callsOf("toggle_mic_note")).toHaveLength(0);
-      expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toContain("ایک ریکارڈنگ چل رہی ہے۔ وائس نوٹ شروع کرنے سے پہلے اسے روکیں۔");
+      expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toContain("ایک ریکارڈنگ چل رہی ہے۔ وائس نوٹ شروع کرنے سے پہلے اسے بند کریں۔");
     } finally {
       resetLanguageForTests();
     }

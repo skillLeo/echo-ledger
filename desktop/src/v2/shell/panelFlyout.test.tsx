@@ -5,9 +5,9 @@
 // page header. ⌃⌘S and ⌘\ (Ctrl+\) toggle it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { DOCK_FROM, NavShell } from "./NavShell";
-import { PanelToggle, type Place } from "./NavRail";
+import { PanelShownContext, PanelToggle, type Place } from "./NavRail";
 import { SelectionBar } from "../components/SelectionBar";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -54,6 +54,11 @@ function Selecting() {
     : <p>No selection</p>;
 }
 const toggle = () => screen.queryByRole("button", { name: /^Show the .* panel$/ });
+/** What a page knows of the panel: whether it stands beside it (Settings shows its groups itself while it does not). */
+function Beside() {
+  const panel = useContext(PanelShownContext);
+  return <p>{panel === "over" ? "The panel lies over me" : panel ? "The panel is beside me" : "I stand alone"}</p>;
+}
 
 describe("the panel can always be opened (UX-02)", () => {
   afterEach(() => {
@@ -83,6 +88,18 @@ describe("the panel can always be opened (UX-02)", () => {
     // Another place: one click on it in the rail opens its panel, the second picks.
     fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Projects" }));
     expect(within(panel()!).getByRole("button", { name: "Second Projects view" })).toBeInTheDocument();
+  });
+
+  it("a page is told whether the panel stands beside it or lies over it", () => {
+    setWidth(860);
+    render(<App page={<Beside />} />);
+    expect(screen.getByText("I stand alone")).toBeInTheDocument();
+    fireEvent.click(toggle()!);
+    expect(panel()).toHaveClass("el-panel--flyout");
+    expect(screen.getByText("The panel lies over me")).toBeInTheDocument();
+    act(() => setWidth(1200));
+    expect(panel()).not.toHaveClass("el-panel--flyout");
+    expect(screen.getByText("The panel is beside me")).toBeInTheDocument();
   });
 
   it("the flyout has a scrim; a press on it, Esc or a choice closes it", async () => {

@@ -14,7 +14,7 @@ import { initials } from "../settings/initials";
 import { FirstRunTips, tipDone } from "./FirstRunTips";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
-import { accountTip, entryName, type RailEntry, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, keyedPlaces, railPlaces, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
+import { accountTip, entryName, type RailEntry, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelShownContext, PanelToggleContext, PlacePanel, placeList, placeName, keyedPlaces, railPlaces, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
 import { TitleRow } from "./TitleRow";
 import { readKept, writeKept } from "./kept";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
@@ -432,7 +432,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     setScrolledAt(place);
     setScrolled(false);
   }
-  // A page asks for its panel (Settings' home: Show groups).
+  // A page asks for its panel (now only the checks that measure it: scripts/settingsPanelRoom.mjs).
   const showPanel = useRef<() => void>(() => undefined);
   showPanel.current = () => {
     if (!place || !panels[place]) return;
@@ -755,7 +755,9 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
         {/* The page's own ⊟ (PanelToggle) is the title row's now: none in its header. */}
         <PanelToggleContext.Provider value={null}>
           <PageTitleSlot.Provider value={titleSlot}>
-            <PageHistoryContext.Provider value={historySlot}>{children}</PageHistoryContext.Provider>
+            <PageHistoryContext.Provider value={historySlot}>
+              <PanelShownContext.Provider value={shown && narrow ? "over" : shown}>{children}</PanelShownContext.Provider>
+            </PageHistoryContext.Provider>
           </PageTitleSlot.Provider>
         </PanelToggleContext.Provider>
       </main>

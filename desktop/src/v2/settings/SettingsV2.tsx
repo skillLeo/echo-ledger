@@ -3,20 +3,19 @@
 // (lib/settingsIndex.ts) and jumps to it; a page opens today's page for that feature (its one home), scrolled to the
 // setting and highlighted. In two levels (UX-11, with the panel) the panel has the search and the groups, and a page is
 // a group's page (SettingsPagesV2): no inner list.
-import { PanelToggle } from "../shell/NavRail";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PanelShownContext, PanelToggle } from "../shell/NavRail";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Settings } from "../../lib/ipc";
 import { useStorageSummary } from "../../lib/storage";
 import { searchSettings } from "../../lib/settingsIndex";
 import { SETTINGS, breadcrumbOf, titleOf, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
-import { GOAL_GROUPS, sectionFor } from "./groups";
+import { GOAL_GROUPS, entryOf, sectionFor, type GoalGroup } from "./groups";
 import { StartupRowV2, STARTUP_IDS } from "./pages/StartupV2";
 import { ROOT_ICONS } from "../../components/Icons";
 import { getThemeChoice } from "../../lib/theme";
 import { useEntitlements } from "../../lib/entitlements";
 import { Button, Card, Chip, EmptyState, Icon, Icons, List, ListRow, ListSection, SearchField, type IconType } from "../components";
 import { AccountCard } from "./AccountCard";
-import { SHOW_PANEL_EVENT } from "../shell/NavRail";
 import { t } from "../../i18n";
 
 export { GOAL_GROUPS, entryOf, groupOf, sectionFor, ungrouped } from "./groups";
@@ -47,15 +46,18 @@ export type SettingsV2Props = {
    * and a page is its group's whole page (no inner list).
    */
   inPanel?: boolean;
+  /** Opens a section as the panel does, so the panel and the rail know it too; without it, here alone. */
+  onOpen?: (id: string) => void;
 };
 
-export function SettingsV2({ available, section = null, renderPage, onSignOut, setupHealth = false, footer, inPanel = false }: SettingsV2Props) {
+export function SettingsV2({ available, section = null, renderPage, onSignOut, setupHealth = false, footer, inPanel = false, onOpen }: SettingsV2Props) {
   const [opened, setOpened] = useState<{ id: string; seq: number } | null>(null);
   const [query, setQuery] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
   const storage = useStorageSummary();
   const entitlements = useEntitlements();
   const seq = useRef(1000);
+  const panelShown = useContext(PanelShownContext);
 
   useEffect(() => {
     api.settings().then(setSettings, () => undefined);
@@ -67,14 +69,25 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
   const open = (id: string) => setOpened({ id, seq: ++seq.current });
   if (opened) return <div className="el-settings-page">{renderPage(opened, () => setOpened(null))}</div>;
   if (inPanel) {
+    // The panel's own rule (PlacePanels.tsx): a group with nothing in it here is not offered.
+    const offered = (g: GoalGroup) => g.ids.some((id) => (id === "setup_health" ? setupHealth : SETTINGS.some((e) => e.id === id && available(e))));
     return (
       <div className="el-page el-page--narrow" data-v2="settings">
         <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Settings")}</h1></header>
         <AccountCard />
-        <div className="el-settings-home__groups">
-          <p className="el-secondary">{t("Choose a group in the panel, or search there for any setting.")}</p>
-          <Button onClick={() => window.dispatchEvent(new Event(SHOW_PANEL_EVENT))}>{t("Show groups")}</Button>
-        </div>
+        {panelShown === true ? <p className="el-secondary">{t("Choose a group in the panel, or search there for any setting.")}</p> : (
+          // A narrow window has no panel beside the page: the groups stand here, one press away (the search is the title row's).
+          // While the panel lies over the page its list is the one to hear, reach and press: each name once.
+          <div inert={panelShown === "over" || undefined} aria-hidden={panelShown === "over" || undefined}>
+            <Card>
+              <List label={t("Settings")} className="el-group__rows">
+                {GOAL_GROUPS.filter(offered).map((g) => (
+                  <ListRow key={g.title} compact icon={g.icon} iconStyle="plain" title={t(g.title)} meta={t(g.description)} metaLines={2} chevron onClick={() => (onOpen ?? open)(entryOf(g))} />
+                ))}
+              </List>
+            </Card>
+          </div>
+        )}
         {onSignOut && (
           <Card>
             <List label={t("Sign out")} className="el-group__rows">

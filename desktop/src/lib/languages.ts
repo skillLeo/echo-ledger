@@ -218,14 +218,16 @@ export function retryLine(transcript: { provider?: string | null; retry_at?: str
   return t("Waiting to transcribe — retrying :day at :time", { day, time });
 }
 
-/** The wrong-script warning: "devanagari" means Hindi letters came back (lines are flagged, never shown as Hindi). */
-export function scriptWarning(code: string | null | undefined, lang?: Lang): string | null {
+/**
+ * The wrong-script warning: "devanagari" means Hindi letters came back (lines are flagged, never shown as Hindi). `way` says how to
+ * transcribe again on this page: in its ⋯ menu, with the old look's button, or not at all (somebody else's recording, no audio).
+ */
+export function scriptWarning(code: string | null | undefined, way: "menu" | "button" | null, lang?: Lang): string | null {
   const { t } = wordsIn(lang);
-  switch (code) {
-    case "devanagari": return t("Wrong script detected: Hindi letters came back. Those lines are marked unclear; use Re-transcribe in the console.");
-    case "latin": return t("Wrong script detected: Urdu written in English letters. Use Re-transcribe in the console to try the next engine.");
-    default: return null;
-  }
+  const wrong = code === "devanagari" ? t("Wrong script detected: Hindi letters came back. Those lines are marked unclear.")
+    : code === "latin" ? t("Wrong script detected: Urdu written in English letters.") : null;
+  if (!wrong || !way) return wrong;
+  return `${wrong} ${way === "menu" ? t("Use Re-transcribe… in the ⋯ menu to try again.") : t("Use Re-transcribe to try again.")}`;
 }
 
 /** The learn prompt after a chip change: ask only when the recording has a client and the client uses another language. */

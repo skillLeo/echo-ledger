@@ -769,7 +769,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // "Better transcript ready" only over the transcript it made (the one on screen).
   const line = improveOwn ? improveLine(improve, quick, improveWatched, version === "final" ? tDetail?.id ?? item.transcript?.final_transcript_id : null) : null;
   const improveBanner = line && <ImproveBanner line={line} onImprove={() => setLanguageOpen(true)} onCancel={cancelImprove} onTryAgain={improveAgain} cancelProblem={cancelProblem} />;
-  const warning = scriptWarning(item.transcript?.script_warning);
+  // Classic offers Re-transcribe only on a recording that has a final transcript and some audio (LibraryView 1452).
+  const canChangeLanguage = item.transcript?.final_error_code !== "no_audio" && !!item.transcript?.final_status;
+  // The way out is named only while the ⋯ menu has it.
+  const warning = scriptWarning(item.transcript?.script_warning, canChangeLanguage && improveOwn && !improving ? "menu" : null);
   const bookmarks = detail.state === "ready" ? detail.value.bookmarks : [];
 
   // Copy: the lines in the view on screen, with unsure words marked as the console says; Copy for AI starts with a short
@@ -836,8 +839,6 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (aiTranscript) await exportForAi(aiTranscript, format, onMessage);
   };
   const canExport = !!tDetail && tDetail.segments.length > 0;
-  // Classic offers Re-transcribe only on a recording that has a final transcript and some audio (LibraryView 1452).
-  const canChangeLanguage = item.transcript?.final_error_code !== "no_audio" && !!item.transcript?.final_status;
   const [whatsApp, setWhatsApp] = useState(false);
   // The menus are made once per recording, view and transcript: never on the player's position.
   const exportsRef = useRef({ exportAs, packAs, aiAs });

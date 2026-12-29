@@ -430,6 +430,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     : filtered.find((i) => i.id === selected) ?? (hitSelected !== null && hitSelected === selected ? items.find((i) => i.id === selected && !i.deleted) : undefined) ?? null;
   // A recording a teammate sent can be played and read, not changed.
   const readOnly = !!current && current === sharedSession;
+  // The way out is named only where the button Re-transcribe stands beside it.
+  const wrongScript = scriptWarning(current?.transcript?.script_warning, !readOnly && current?.transcript?.final_error_code !== "no_audio" && current?.transcript?.final_status ? "button" : null, "en");
   // A panel belongs to the recording it was opened for (D-166): another recording opens without it, and re-reading the
   // same recording's transcript closes only the panels that work on that transcript (below), never Share.
   const panel = panelState.recording !== null && panelState.recording === (current?.id ?? null) ? panelState.name : null;
@@ -1614,7 +1616,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                       This recording has Urdu in it. English only makes the engine translate the Urdu into English. Choose Urdu (with English words) to keep every word, or click Re-transcribe anyway.
                     </div>
                   )}
-                  {scriptWarning(current.transcript?.script_warning, "en") && <div className="notice" role="status">{scriptWarning(current.transcript?.script_warning, "en")}</div>}
+                  {wrongScript && <div className="notice" role="status">{wrongScript}</div>}
                 </div>
                 {panel === "share" && !readOnly && (
                   <ShareDialog target={{ kind: "session", id: current.id, title: current.title ?? null, hasAudio: !!playbackUrl }} view={exportView} notify={notify} onClose={() => setPanel(null)} />

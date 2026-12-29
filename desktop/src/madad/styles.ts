@@ -8,6 +8,8 @@ const FACES: [face: string, letters: string, weights: number[]][] = [
   ["Inter", "a", [400]],
   ["IBM Plex Sans Arabic", "ا", [400, 500, 600, 700]],
   ["EL Nastaliq", "ا", [400]],
+  // The signs around a name inside an Urdu line have a file of their own under the same name.
+  ["EL Nastaliq", "\u2068", [400]],
   ["Caption Signs", "\u2068", [400]],
 ];
 /** The first row with a picture beside Arabic letters makes WebKit stop: 20 ms on a quiet Mac, over 100 on a busy one, once for

@@ -481,7 +481,8 @@ describe("a shared recording, open read-only", () => {
     respond("transcript_detail", makeTranscript({ status: "pending", segments: [], retry_at: new Date(2026, 9, 28, 16, 30).toISOString() }));
     await openReader({ transcript: { final_status: "pending", final_transcript_id: "tr-s-a", live_available: false, preview: null, script_warning: "latin" } as never });
     expect(screen.getByText("Waiting to transcribe — retrying at 4:30 PM")).toBeInTheDocument();
-    expect(screen.getByText(/^Wrong script detected: Urdu written in English letters/)).toBeInTheDocument();
+    // Its ⋯ menu has only Remove: no way is named that is not there.
+    expect(screen.getByText(/^Wrong script detected/)).toHaveTextContent(/^Wrong script detected: Urdu written in English letters\.$/);
     expect(within(screen.getByRole("region", { name: "Transcribing" })).getByRole("heading", { name: "Transcribing" })).toBeInTheDocument();
   });
 

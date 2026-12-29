@@ -101,13 +101,17 @@ export const prep = steps(place("coach"), async (page) => {
  */
 export const settings = (group, { section, open, press } = {}) => async (page) => {
   const inPanel = page.locator(".el-panel").getByRole("button", { name: group, exact: true }).first();
-  if (!(await inPanel.isVisible().catch(() => false))) {
-    const show = page.locator(".el-shell__main").getByRole("button", { name: "Show groups", exact: true }).first();
-    const toggle = page.locator(".el-root").getByRole("button", { name: /^Show the .* panel$|پینل دکھائیں/ }).first();
-    await ((await show.isVisible().catch(() => false)) ? show : toggle).click();
-    await page.waitForTimeout(500);
+  // A narrow window has the groups on Settings' own page; on any other page its panel is opened for them.
+  const onPage = page.locator("[data-v2=settings]").getByRole("button", { name: group, exact: true }).first();
+  const beside = await inPanel.isVisible().catch(() => false);
+  if (!beside && (await onPage.isVisible().catch(() => false))) await onPage.click();
+  else {
+    if (!beside) {
+      await page.locator(".el-root").getByRole("button", { name: /^Show the .* panel$|پینل دکھائیں/ }).first().click();
+      await page.waitForTimeout(500);
+    }
+    await inPanel.click();
   }
-  await inPanel.click();
   await page.getByRole("heading", { name: group, exact: true }).first().waitFor();
   const close = page.locator(".el-panel--flyout").getByRole("button", { name: "Close panel", exact: true }).first();
   if (await close.isVisible().catch(() => false)) await close.click();

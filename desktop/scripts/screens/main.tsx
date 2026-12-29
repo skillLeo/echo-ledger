@@ -124,7 +124,7 @@ const bluetooth = screen.endsWith("-bluetooth");
 // app is told of the computer says so too, so the keys it takes from it are a Mac's (the search's ⌘K, Record's menu).
 const mac = screen.includes("-mac") || params.get("computer") === "macos";
 const windows10 = screen.endsWith("-windows10");
-const onboarding = screen === "onboarding-mac";
+const onboarding = screen === "onboarding-mac" || screen === "onboarding-windows";
 // "&firstday=1": a computer on its first day (PR-H06): the microphone not asked yet and no Ready check passed.
 const freshDay = params.get("firstday") === "1";
 const NO_SYSTEM_AUDIO = { kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." };
@@ -733,7 +733,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     ? {
         // "&older=1": the microphone was allowed before on this Mac and reads "not asked" now (D-120); "&reopen=1": Screen
         // Recording was switched on in System Settings while EchoLedger ran; "&reopen=2": and a reopen did not apply it.
-        microphone: onboarding || older || freshDay ? "unknown" : "allowed",
+        microphone: screen === "library-lost-mac" ? "denied" : onboarding || older || freshDay ? "unknown" : "allowed",
         // "&untold=1": this macOS lacks the privacy call, so system audio and Screen Recording read unknown (D-136).
         systemAudio: screen === "record-permission-mac" || onboarding ? "denied" : params.get("untold") === "1" ? "unknown" : "allowed",
         screen: onboarding ? "denied" : params.get("reopen") ? "reopen" : params.get("untold") === "1" ? "unknown" : "allowed",

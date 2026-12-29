@@ -269,7 +269,7 @@ describe("the recording page in Urdu", () => {
     const retry = screen.getByText(/ٹرانسکرپشن کا انتظار/);
     expect(retry.textContent).toBe(`ٹرانسکرپشن کا انتظار — ${iso(whenParts(at, NOW)!.time)} پر دوبارہ کوشش ہو گی`);
     expect(retry).toHaveAttribute("dir", "rtl");
-    expect(screen.getByText(/غلط رسم الخط ملا/)).toHaveTextContent("غلط رسم الخط ملا: اردو انگریزی حروف میں لکھی گئی۔ اگلا انجن آزمانے کے لیے کنسول میں “دوبارہ ٹرانسکرائب کریں” استعمال کریں۔");
+    expect(screen.getByText(/غلط رسم الخط ملا/)).toHaveTextContent("غلط رسم الخط ملا: اردو انگریزی حروف میں لکھی گئی۔ دوبارہ کوشش کے لیے ⋯ مینو میں “دوبارہ ٹرانسکرائب کریں…” استعمال کریں۔");
   });
 
   it("live captions say the parts whole", async () => {

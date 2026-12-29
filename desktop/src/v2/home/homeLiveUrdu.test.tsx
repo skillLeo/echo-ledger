@@ -153,7 +153,7 @@ describe("the Record page in Urdu", () => {
     // The time in its own left-to-right span (no isolates needed), beside the words said aloud.
     expect(strip).toHaveTextContent("ریکارڈنگ · 2:14");
     expect(within(strip).getByRole("status")).toHaveTextContent(/^ریکارڈنگ$/);
-    expect(within(strip).getByRole("button", { name: "روکیں اور محفوظ کریں" })).toBeInTheDocument();
+    expect(within(strip).getByRole("button", { name: "بند کریں اور محفوظ کریں" })).toBeInTheDocument();
     const now = within(screen.getByRole("region", { name: "موجودہ ریکارڈنگ" }));
     expect(now.getByRole("status")).toHaveTextContent(`ریکارڈنگ · ${iso("Zoom")}`);
     const controls = within(now.getByRole("group", { name: "ریکارڈنگ کنٹرولز" }));
@@ -173,7 +173,7 @@ describe("the Record page in Urdu", () => {
     view.rerender(<HomeV2 status={makeStatus({ platform: "macos", recording: NOTE, paused: true })} {...homeProps()} />);
     expect(screen.getByRole("region", { name: "موجودہ ریکارڈنگ" })).toHaveTextContent(`رکی ہوئی · ${iso("وائس نوٹ")}`);
     expect(screen.getByRole("button", { name: "ریکارڈنگ جاری رکھیں" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "وائس نوٹ روکیں اور محفوظ کریں" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "وائس نوٹ بند کریں اور محفوظ کریں" })).toBeInTheDocument();
     expect(latinLines(HOME_KEPT)).toEqual([]);
   });
 
@@ -262,7 +262,7 @@ describe("Live in Urdu", () => {
     await urdu();
     render(<LiveV2 status={makeStatus({ recording: CALL, elapsedMs: 5_000, captionsLive: true, callsReady: false })} assistOn={false} projects={[]} {...liveProps()} />);
     await act(flushAsync);
-    expect(screen.queryByRole("button", { name: "روکیں اور محفوظ کریں" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "بند کریں اور محفوظ کریں" })).toBeNull();
     expect(screen.getByRole("button", { name: "کیپشنز آف کریں" })).toBeInTheDocument();
     expect(screen.getByText("اس ریکارڈنگ کے لیے آن")).toBeInTheDocument();
     expect(screen.getByTestId("live-auto-record")).toHaveTextContent("کالز اور میٹنگز کی خودکار ریکارڈنگ: سیٹ اپ باقی ہے · ٹھیک کریں");

@@ -724,19 +724,19 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </div>
       )}
       {model.warning && (
-        <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang="en" data-hit data-material role="alert" data-testid="missing-permission">
+        <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang={urduText(t(model.warning.text)) ? "ur" : "en"} data-hit data-material role="alert" data-testid="missing-permission">
           <span className="el-pill-warning__line">
             <Icons.WarningIcon />
-            <span className="el-pill-warning__text" dir="auto" {...tipFor(model.warning.sentence)}>{model.warning.text}</span>
+            <span className="el-pill-warning__text" dir="auto" {...tipFor(t(model.warning.sentence))}>{t(model.warning.text)}</span>
           </span>
           {model.warning.waits ? null : model.warning.notRecorded ? (
             // The sentence keeps its own line, whole; the two buttons go under it.
             <span className="el-pill-warning__buttons">
-              <Button size="sm" variant="quiet" {...tipFor(model.warning.sentence)} onClick={actions.onOpenSettings}>Open System Settings</Button>
-              <Button size="sm" variant="quiet" onClick={actions.onRetrySystem}>Try again</Button>
+              <Button size="sm" variant="quiet" {...tipFor(t(model.warning.sentence))} onClick={actions.onOpenSettings}>{t("Open System Settings")}</Button>
+              <Button size="sm" variant="quiet" onClick={actions.onRetrySystem}>{t("Try again")}</Button>
             </span>
           ) : (
-            <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label="Dismiss warning" {...tipFor("Dismiss")} onClick={actions.onDismissWarning} />
+            <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Dismiss warning")} {...tipFor(t("Dismiss"))} onClick={actions.onDismissWarning} />
           )}
         </div>
       )}

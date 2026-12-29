@@ -267,7 +267,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const sent = sentLine(item) + (item.note ? " · " + quoted(item.note) : "");
   const finalStatus = session.transcript?.final_status ?? null;
   const retrying = tDetail && isTranscribing(tDetail.status) ? retryLine(tDetail) : null;
-  const warning = scriptWarning(session.transcript?.script_warning);
+  // Only its owner can transcribe it again.
+  const warning = scriptWarning(session.transcript?.script_warning, null);
   const parts = partsText(session.transcript?.final_progress);
   const kindLine = tDetail?.kind === "final" ? (tDetail.edited_at ? t("Final transcript · edited") : t("Final transcript"))
     : parts ? t("Live captions (final transcript pending · :parts)", { parts }) : t("Live captions (final transcript pending)");

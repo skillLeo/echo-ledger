@@ -412,7 +412,7 @@ export default function OverlayApp() {
       ...state.lines.map((line) => ({ key: `l${line.id}`, channel: line.channel === 2 ? 2 : 1, text: line.text, at: line.at })),
       ...partials.map(([channel, text]) => ({ key: `p${channel}`, channel: channel === "2" ? 2 : 1, text, partial: true })),
     ];
-    const notes = [languageError, assistError, missing].filter((note): note is string => !!note);
+    const notes = [languageError, assistError, missing && t(missing)].filter((note): note is string => !!note);
     // Auto-hide fades it out as it does the full window, and its clicks go through meanwhile.
     return (
       <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}${idle ? " el-fcap-root--idle" : ""}`} data-faded={idle || undefined} data-testid="caption-card">
@@ -483,7 +483,7 @@ export default function OverlayApp() {
         >
           {languageError && <div className="caption-line small caption-message">{languageError}</div>}
           {assistError && <div className="caption-line small caption-message" role="alert" data-testid="caption-assist" dir="auto">{assistError}</div>}
-          {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
+          {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{t(missing)}</div>}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">{t("Listening…")}</div>}
           {/* The words in their own direction (dir="auto"): an English line in an Urdu window ends with its own "?", on the
               right, and an Urdu line in an English one reads right to left; the speaker stays where the window puts it. */}

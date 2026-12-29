@@ -150,13 +150,7 @@ const settingsCases = GROUPS.flatMap((group) => ["top", "middle", "end"].map((at
     await page.locator(".el-rail").getByRole("button", { name: lang === "ur" ? ur.Settings : "Settings", exact: true }).first().click();
     await page.waitForTimeout(900);
     const word = (en) => (lang === "ur" ? ur[en] ?? en : en);
-    const inPanel = page.locator(".el-panel").getByRole("button", { name: word(group), exact: true }).first();
-    if (!(await inPanel.isVisible().catch(() => false))) {
-      // A narrow window folds the panel away: the page's own "Show groups" opens it.
-      const groups = page.locator(".el-shell__main").getByRole("button", { name: word("Show groups"), exact: true }).first();
-      if (await groups.count()) await groups.click();
-      await page.waitForTimeout(500);
-    }
+    // Beside the page in the panel; in a narrow window on the page itself.
     await page.getByRole("button", { name: word(group), exact: true }).first().click();
     await page.waitForTimeout(900);
     const close = page.locator(".el-panel--flyout").getByRole("button", { name: lang === "ur" ? ur["Close panel"] : "Close panel" }).first();
