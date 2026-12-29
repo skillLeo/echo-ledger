@@ -81,6 +81,8 @@
 .el-title-l { font-size: var(--el-text-title-l-size); line-height: var(--el-text-title-l-line); font-weight: var(--el-text-title-l-weight); }
 .el-title-m { font-size: var(--el-text-title-m-size); line-height: var(--el-text-title-m-line); font-weight: var(--el-text-title-m-weight); }
 .el-title-s { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
+/* A heading in this role is as large as the text around it, not the browser's one and a half times (larger than a page's title). */
+:where(h2, h3, h4).el-body-strong { font-size: inherit; line-height: inherit; }
 .el-body-strong { font-weight: var(--el-text-body-strong-weight); }
 .el-caption { font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); color: var(--el-role-text-secondary); }
 .el-secondary { color: var(--el-role-text-secondary); }
@@ -2735,6 +2737,14 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--el-border-hairline);
   background: var(--split-divider, var(--el-role-border-strong)); pointer-events: none;
 }
+/* In the main window it stands in one row with normal buttons: drawn as high and as plain as they are, and still 44 high to
+   click (the ::after reaches over the drawn edge on both sides). */
+.el-shell--nav .el-split > :is(.el-split__main, .el-split__more) { position: relative; min-block-size: var(--el-component-button-height); }
+.el-shell--nav .el-split > :is(.el-split__main, .el-split__more)::after {
+  content: ""; position: absolute; inset-inline: 0;
+  inset-block: calc((var(--el-component-button-height) - var(--el-space-40) - var(--el-space-4)) / 2);
+}
+.el-shell--nav .el-split--secondary > :is(.el-split__main, .el-split__more):not(:disabled) { background: transparent; border-color: var(--el-role-border-control); }
 .el-split--secondary > :is(.el-split__main, .el-split__more):hover:not(:disabled),
 .el-split--secondary > .el-split__more[aria-expanded="true"] { background: var(--el-role-bg-subtle); }
 .el-split--primary > :is(.el-split__main, .el-split__more) { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
@@ -2969,7 +2979,7 @@ span.el-projects__fold { cursor: default; }
 .el-wizard { box-sizing: border-box; min-block-size: 100%; display: flex; align-items: center; justify-content: center; padding: var(--el-space-32) var(--el-space-16); background: var(--el-role-bg-canvas); }
 .el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 10); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
 .el-wizard__brand { margin: 0; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-accent-text); }
-.el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8) var(--el-space-12); margin: 0; padding: 0; list-style: none; }
+.el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin: 0; padding: 0; list-style: none; }
 .el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .el-wizard__step--current { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-wizard__step--done { color: var(--el-role-success-default); }
@@ -2978,10 +2988,13 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__dot { margin-inline: 2px; inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
 .el-wizard__body { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
+.el-wizard__body > :is(h2, .el-wizard__group):not(:first-child) { margin-block-start: var(--el-space-12); }
 .el-wizard__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }
 .el-wizard__consent { padding: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); align-self: stretch; }
 .el-wizard__consent > p { margin: 0; }
 .el-wizard__consent > .el-wizard__legal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-start: var(--el-space-8); }
+/* The two links stay together; their words, not their padding, stand at the text's edge. */
+.el-wizard__links { display: inline-flex; margin-inline-start: calc(-1 * var(--el-space-8)); }
 .el-wizard__group { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; align-self: stretch; }
 .el-wizard__verdict { margin: 0; padding-inline-start: var(--el-space-20); }
 .el-wizard__actions { display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); align-self: stretch; margin-block-start: var(--el-space-8); }

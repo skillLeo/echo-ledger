@@ -27,8 +27,10 @@ function Consent({ legal }: { legal: boolean }) {
       {legal && (
         <p className="el-caption el-secondary el-wizard__legal">
           <span>{t(LEGAL_HINT)}</span>
-          <Button size="sm" variant="quiet" onClick={() => void api.openServerPage("terms").catch(() => undefined)}>{t("Terms")}</Button>
-          <Button size="sm" variant="quiet" onClick={() => void api.openServerPage("privacy").catch(() => undefined)}>{t("Privacy")}</Button>
+          <span className="el-wizard__links">
+            <Button size="sm" variant="quiet" onClick={() => void api.openServerPage("terms").catch(() => undefined)}>{t("Terms")}</Button>
+            <Button size="sm" variant="quiet" onClick={() => void api.openServerPage("privacy").catch(() => undefined)}>{t("Privacy")}</Button>
+          </span>
         </p>
       )}
     </div>
