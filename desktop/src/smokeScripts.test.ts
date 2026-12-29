@@ -322,6 +322,13 @@ describe("the workflows run the smoke test", () => {
     const free = script.slice(script.indexOf("function Free-Place"), script.indexOf("\n}\n", script.indexOf("function Free-Place")));
     expect(free.indexOf("if ($env:GITHUB_ACTIONS -ne 'true') { return }")).toBeGreaterThan(-1);
     expect(free.indexOf("if ($env:GITHUB_ACTIONS -ne 'true') { return }")).toBeLessThan(free.indexOf("Stop-Process"));
+    // The first sign-in screen of Windows 11 on Arm is two windows, the page and explorer's frame behind it. With only the page
+    // taken away the frame still covered every place, in all four tries. Any other window stays; explorer is never ended.
+    expect(free).toMatch(/\$signIn = 'Windows\.UI\.Core\.CoreWindow', 'UserOOBEWindowClass'\r?\n/);
+    expect(free).toContain("if ($class -notin $signIn) { return }");
+    expect(free).toContain("Get-Process -Name WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force");
+    expect(free.match(/Stop-Process/g)).toHaveLength(2);
+    expect(free).toMatch(/\$owner\.ProcessName -notin 'explorer', 'dwm'\) \{ \$owner \| Stop-Process/);
   });
 
   it("a branch push builds Windows x64 only; main, v1.1, v* tags and runs by hand build native Arm64 too, tested on Arm", () => {
