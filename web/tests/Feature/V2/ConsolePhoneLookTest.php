@@ -70,7 +70,9 @@ it('has the list of Settings in the page, and shows it on a phone in place of a 
     expect($html)->toMatch('~<nav class="el-settings-nav"[^>]* hidden>~')->toContain('data-nav="notifications"')->toContain('data-nav="appearance"');
 
     $rules = phoneLookRules('css/filament/admin/settings.css');
-    expect($rules)->toContain("@layer base { @media (max-width: 720px) { .el-settings.is-framed[data-mode='overview'] .el-settings-nav[hidden] { display: block !important; } } }");
+    expect($rules)->toContain("@layer base { @media (max-width: 720px) { .el-settings.is-framed:not([data-mode='page']) .el-settings-nav[hidden] { display: block !important; } } }")
+        // While somebody searches, the field stays and only the groups make room for what was found.
+        ->toContain("@media (max-width: 720px) { .el-settings.is-framed[data-mode='search'] .el-settings-nav > :not(.el-set-search) { display: none; } }");
     expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 720px) { .el-set-show-groups { display: none; } }');
 });
 
