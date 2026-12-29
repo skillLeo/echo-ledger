@@ -88,7 +88,7 @@ it('cannot be sent before Khalid signed, nor signed by James before that', funct
 it('needs the code: without one, with a wrong one and with a yes nothing is signed', function () {
     $w = signWorld();
     ['agreement' => $id, 'token' => $token] = signSent($w);
-    signOther($token, signPress($token, ''))->assertStatus(422)->assertSee('This code does not work.');
+    signOther($token, signPress($token, ''))->assertStatus(422)->assertSee('Please type the code from the email.');
     signOther($token, signPress($token, '123456'))->assertStatus(422)->assertSee('This code does not work.');
     pagePress($token, ['answer' => 'yes', 'name' => 'James Carter'])->assertStatus(422);
     expect(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent'])->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);

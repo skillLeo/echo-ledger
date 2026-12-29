@@ -61,6 +61,8 @@ final class AgreementSignController extends Controller
             if (preg_match_all('/\p{L}/u', $name) < 2 || mb_strlen($name) > 80) {
                 throw new CannotSign('no_name', 'name');
             }
+            // Nothing typed is no guess: it costs none of the tries.
+            trim(self::text($request, 'digits')) !== '' || throw new CannotSign('no_digits', 'digits');
             $signs->sign(self::text($request, 'code'), self::text($request, 'fingerprint'), $name, $hand, self::text($request, 'digits'), $request->ip());
         } catch (CannotSign $no) {
             return $this->sheet($request, $token, $signs, $no->word, $no->word === 'codes_many' ? 429 : 422, field: $no->field);
@@ -149,7 +151,8 @@ final class AgreementSignController extends Controller
             'note' => $note,
             'field' => $field,
             'pressed' => self::text($request, 'do'),
-            'isSent' => $isSent || ($request->isMethod('POST') && $note !== null && self::text($request, 'sent') === '1'),
+            // An email that did not go out ended the code before it too: there is none, and the page asks for the first one again.
+            'isSent' => $isSent || ($request->isMethod('POST') && $note !== null && $note !== 'mail_failed' && self::text($request, 'sent') === '1'),
             'way' => self::text($request, 'way') === 'type' ? 'type' : 'draw',
             'drawn' => Handwriting::drawn($drawn) === null ? '' : $drawn,
             'letters' => mb_substr(mb_scrub(self::text($request, 'letters')), 0, Handwriting::MOST_LETTERS),
