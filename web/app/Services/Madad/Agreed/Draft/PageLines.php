@@ -496,9 +496,17 @@ final class PageLines
         $empty = array_fill_keys($languages, ['label' => '', 'text' => '']);
         $draft = static fn (Point $point, string $text): array => [...self::line($point, $empty, $languages), 'label' => $names, 'text' => $text === '' ? [] : [$as => $text], 'gift' => $isGift];
         $fits = static fn (string $text): bool => self::isOnPage($draft($point->value === [] && $point->options !== [] ? $point->with($point->options[0]) : $point, $text), $lines);
+        // "The health check is free" is no private matter: the thing itself is called so.
+        $ways = $point->gift ?: [[$point->beside[0], false]];
+        $isCalledSo = GiftWords::isPrivateSubject(array_last($ways)[0], $lang);
+        $isOwn = static fn (string $text, ?string $lang): bool => GiftWords::hasPrivateNumber($text, $lang, $call['private'] ?? []) || (! $isCalledSo && GiftWords::isPrivateSubject($text, $lang));
         $why = null;
-        foreach ($point->gift ?: [[$point->beside[0], false]] as [$said, $isCut]) {
-            $stops = array_filter(PointGate::problems($point->asked($said, $lang), $call), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt());
+        $wasOwn = false;
+        foreach ($ways as [$said, $isCut]) {
+            $isPrivate = $isOwn($said, $lang);
+            $wasOwn = $wasOwn || $isPrivate;
+            $isCut = $isCut || $wasOwn;
+            $stops = $isPrivate ? [Problem::Private] : array_filter(PointGate::problems($point->asked($said, $lang), $call), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt());
             $why ??= array_first($stops);
             if ($stops !== [] || ! $fits(GiftWords::quoted([$said]))) {
                 continue;
@@ -507,8 +515,10 @@ final class PageLines
             foreach ($point->later as [$ref, $ways]) {
                 // It goes through the gate of the first sentence, with its own line as its proof. The owner hears of one that cannot stand there.
                 $found = static fn (string $way): array => PointGate::problems(['lang' => Said::language($way, $call['lines'][$ref]['lang'] ?? null), 'text' => $way, 'value' => [], 'proof' => [[$ref, $ways[0]]]], $call);
-                $way = array_find($ways, static fn (string $way): bool => $fits(GiftWords::quoted([...$all, $way])) && ! array_any($found($way), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt()));
-                $later[] = $way === null ? Problem::MoreSaid : (in_array(Problem::Red, $found($way), true) ? Problem::Red : null);
+                $way = array_find($ways, static fn (string $way): bool => $fits(GiftWords::quoted([...$all, $way])) && ! $isOwn($way, $call['lines'][$ref]['lang'] ?? null) && ! array_any($found($way), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt()));
+                // What is cut out of it, or cannot stand there at all, is asked about like what is cut out of the gift itself.
+                $later[] = $way === null || $way !== $ways[0] ? Problem::MoreSaid : null;
+                $later[] = $way !== null && in_array(Problem::Red, $found($way), true) ? Problem::Red : null;
                 $all = $way === null ? $all : [...$all, $way];
             }
             $line = $draft($point, GiftWords::quoted($all));

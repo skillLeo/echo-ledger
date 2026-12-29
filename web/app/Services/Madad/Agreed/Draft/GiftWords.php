@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Agreed\Draft;
 
+use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Facts\Answers;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Nearby;
@@ -13,6 +14,7 @@ use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Thing;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -51,8 +53,8 @@ final class GiftWords
     /** With one of these a yes is not a whole one: "yes, for now", "yes, if you take two". */
     private const LIMITS = ['but', 'slip', 'condition', 'hesitates', 'maybe', 'usual', 'roughly', 'for_the_moment', 'only_there'];
 
-    /** So many lines behind it any "but" is about it, whatever comes with it. */
-    private const CLOSE = 3;
+    /** A "but" with one of these is about what something costs, or when it holds: "but only with the big package", "but we charge for it". */
+    private const ABOUT_A_PRICE = ['condition', 'only_there', 'usual', 'for_the_moment', 'fee', 'i_said', 'told', 'asks_again', 'decides', 'rejected', 'pays', 'limit_before'];
 
     /** These say "but", and "on" or "only": the first only where a sentence begins. */
     private const BUT_OR_ON = ['پر', 'par', 'only', 'بس'];
@@ -85,11 +87,37 @@ final class GiftWords
         }, $sentences));
     }
 
+    /** Whether these words are about health, a family matter, a court or a bank code. */
+    public static function isPrivateSubject(string $text, ?string $lang): bool
+    {
+        return ! in_array(PrivateSubject::of([['text' => $text, 'lang' => $lang]]), [null, PrivateSubject::UNREAD], true);
+    }
+
+    /**
+     * Whether one of the owner's private numbers stands in these words, also without its money and as "twenty six" for twenty six
+     * thousand.
+     *
+     * @param  list<array{0: int, 1: string}>  $private  in the smallest money, each with its money
+     */
+    public static function hasPrivateNumber(string $text, ?string $lang, array $private): bool
+    {
+        foreach ($private === [] ? [] : KeyFacts::read($text, Said::language($text, $lang)) as $fact) {
+            foreach ([$fact->value, $fact->withOne ?? null, ...array_column($fact->also, 1)] as $value) {
+                $values = is_numeric($value) ? [(float) $value, ...(float) $value < 1000 ? [$value * 1000] : []] : [];
+                if (array_any($private, static fn (array $one): bool => array_any($values, static fn (float $said): bool => (int) round($said * 10 ** PageMoney::places($one[1])) === $one[0]))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /**
      * How the gift can stand in its words: its whole sentence first, then the same with a "…" for each amount and each day, which stand
-     * in no words of a page.
+     * in no words of a page. At last only the part that says it.
      *
-     * @return list<array{0: string, 1: bool}> the best first; true: what is left out belongs to the gift ("free above 500 riyals")
+     * @return non-empty-list<array{0: string, 1: bool}> the best first; true: what is left out belongs to the gift ("free above 500 riyals")
      */
     public static function sentences(Span $quote): array
     {
@@ -98,7 +126,9 @@ final class GiftWords
         $clause = (new Span($quote->line, ...$gift))->clause();
         $isIf = Said::isIf($whole->text(), $quote->line->lang());
 
-        return array_map(static fn (array $one): array => [$one[0], array_any($one[1], static fn (Fact $fact): bool => $isIf || $clause->touches($fact->start, $fact->end))], self::ways($whole));
+        $ways = array_map(static fn (array $one): array => [$one[0], array_any($one[1], static fn (Fact $fact): bool => $isIf || $clause->touches($fact->start, $fact->end))], self::ways($whole));
+
+        return [...$ways, [$clause->text(), true]];
     }
 
     /** @return list<array{0: string, 1: list<Fact>}> the words, and what is left out of them */
@@ -115,7 +145,7 @@ final class GiftWords
                 }
             }
             $text .= mb_substr($here->line->text, $at, $here->to - $at, 'UTF-8');
-            if ($out !== []) {
+            if ($out !== [] && preg_match('/\pL/u', $text) === 1) {
                 $ways[] = [(string) preg_replace('/…[\s….۔]*…|…[.۔]+/u', '…', $text), $out];
             }
         }
@@ -128,7 +158,7 @@ final class GiftWords
      *
      * @param  list<Line>  $lines  the whole call
      * @param  list<string>  $names  what the thing is called
-     * @return list<array{0: string, 1: list<string>}> the line and how its words can stand, in the order of the call
+     * @return list<array{0: string, 1: list<string>}> the line and how its words can stand, the whole sentence first, in the order of the call
      */
     public static function later(Span $quote, array $lines, array $names): array
     {
@@ -147,12 +177,12 @@ final class GiftWords
             $behind += $line === $quote->line || $isFiller ? 0 : 1;
             foreach (self::sentencesOf($line) as $here) {
                 if ($line !== $quote->line || $here->from >= $first->to) {
-                    $said[] = [$here, $behind <= self::NEAR, $behind <= self::CLOSE];
+                    $said[] = [$here, $behind <= self::NEAR];
                 }
             }
         }
         $asked = self::otherQuestions($said, $quote->line, $names);
-        $isDoubt = array_map(static fn (array $one): bool => self::isDoubt($one[0], $one[1], $one[2], in_array($one[0]->line, $asked, true), $names), $said);
+        $isDoubt = array_map(static fn (array $one): bool => self::isDoubt($one[0], $one[1], in_array($one[0]->line, $asked, true), $names), $said);
         $doubts = array_keys(array_filter($isDoubt));
         $show = count($doubts) > self::MOST_LATER ? [$doubts[0], end($doubts)] : $doubts;
         foreach ($said as $n => [$here, $isNear]) {
@@ -185,7 +215,7 @@ final class GiftWords
     /**
      * The lines that answer a question about something else: the "no" to "Can you come at five?" says nothing about the delivery.
      *
-     * @param  list<array{0: Span, 1: bool, 2: bool}>  $said
+     * @param  list<array{0: Span, 1: bool}>  $said
      * @param  list<string>  $names
      * @return list<Line>
      */
@@ -204,7 +234,7 @@ final class GiftWords
     }
 
     /** @param  list<string>  $names */
-    private static function isDoubt(Span $here, bool $isNear, bool $isClose, bool $isAnswer, array $names): bool
+    private static function isDoubt(Span $here, bool $isNear, bool $isAnswer, array $names): bool
     {
         [$line, $lang, $text] = [$here->line, $here->line->lang(), $here->text()];
         $stands = static fn (array $spans): bool => array_any($spans, static fn (array $words): bool => $here->holds($words[0], $words[1]));
@@ -229,11 +259,15 @@ final class GiftWords
         }
         $yes = Answers::yes($line->text, $lang);
         $nots = array_filter([...Answers::no($line->text, $lang), ...self::notsIn($here)], static fn (array $not): bool => $here->holds($not[0], $not[1]) && ! Nearby::isInside($not[0], $not[1], $yes));
-        // "We are not open on Friday" is about something else; "no", "that was not right" and "I can't promise" are about what was said.
-        $isAboutIt = $isNamed || array_any(['this_one', 'hesitates', 'maybe'], static fn (string $list): bool => Words::has($list, $text, $lang));
-        $isShort = count(Text::tokens($text, $lang)) <= self::SHORT;
+        // "We are not open on Friday" and "but my wife is ill" are about something else; "no", "that was not right" and "I can't promise"
+        // are about what was said.
+        $has = static fn (string $list): bool => Words::has($list, $text, $lang);
+        $isAboutIt = $isNamed || $prices !== [] || count(Text::tokens($text, $lang)) <= self::SHORT || array_any(['this_one', 'hesitates', 'maybe'], $has);
+        if (! $isNamed && $prices === [] && self::isPrivateSubject($text, $lang)) {
+            return false;
+        }
 
-        return $prices !== [] || (($isBut || $isSlip) && ($isClose || $isAboutIt || $nots !== [])) || (($nots !== [] || Nearby::isRefusal($text, $lang)) && ($isAboutIt || $isShort));
+        return $prices !== [] || (($isBut || $isSlip) && ($isAboutIt || array_any(self::ABOUT_A_PRICE, $has) || array_any($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'percent'], true) && $here->holds($fact->start, $fact->end)))) || (($nots !== [] || Nearby::isRefusal($text, $lang)) && $isAboutIt);
     }
 
     /** @return list<array{0: int, 1: int}> each "not" of the whole sentence: [Nearby::nots] sees only one part of it */
