@@ -100,14 +100,19 @@ impl<'a> Line<'a> {
     }
 
     /// A clear fact of the same kind with the same value. "The 15th" answers "15 or 16 January?", and never "the 14th or 14 August?": that asks for
-    /// the month, and only who says it has answered.
+    /// the month, and only who says it has answered. "Did you say 14 August 2026?" asks for the year in the same way.
     fn says_value(&self, kind: &str, reading: &Reading, open: &Fact) -> bool {
         let asks_for_month = open.readings.iter().any(|other| value::is_month_in_one(&open.kind, reading, other));
+        let asks_for_year = open.readings.iter().any(|other| value::is_year_in_one(&open.kind, reading, other));
         self.facts.iter().filter(|f| f.kind == kind && sure(f)).any(|f| {
             let own = Reading { kind: None, value: f.value.clone(), unit: f.unit.clone(), text: String::new(), ears: 2 };
             let wanted = Reading { kind: None, ..reading.clone() };
             let is_same = value::same_reading(kind, &wanted, &own);
-            let says_it = if asks_for_month { is_same && value::has_month(&own) } else { is_same || value::is_month_in_one(kind, &wanted, &own) };
+            let says_it = if asks_for_month || asks_for_year {
+                is_same && (value::has_month(&own) || !asks_for_month) && (value::has_year(&own) || !asks_for_year)
+            } else {
+                is_same || value::is_month_in_one(kind, &wanted, &own) || value::is_year_in_one(kind, &wanted, &own)
+            };
             let same = f.value.is_some() && says_it;
             same && self.part_of(f).is_some_and(|p| !p.asks_or_denies)
         })
