@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -278,26 +279,35 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
                 }
             }
         }
-        if (words != null) SelectableWords(s, words) { LineOnItsSide(line, canPlay, onPlay) } else LineOnItsSide(line, canPlay, onPlay)
-        // Under the words and part of the line: a tap on it plays the line, screen readers read it with the line.
-        if (line.checks.isNotEmpty()) CheckMark(line.checks)
-        s.check?.let { check ->
-            Text(stringResource(R.string.v2_rec_second_engine, check.text), style = EchoV2.type.meta, color = c.textSecondary)
+        OnItsSide(line.words ?: s.text) {
+            if (words != null) {
+                SelectableWords(s, words) { OnItsSide(line.words ?: s.text) { LineWords(line, canPlay, onPlay) } }
+            } else {
+                LineWords(line, canPlay, onPlay)
+            }
+            // Under the words and part of the line: a tap on it plays the line, screen readers read it with the line.
+            if (line.checks.isNotEmpty()) CheckMark(line.checks)
+            s.check?.let { check ->
+                Text(stringResource(R.string.v2_rec_second_engine, check.text), style = EchoV2.type.meta, color = c.textSecondary)
+            }
         }
     }
 }
 
 /**
- * The words on the side their own language starts from, on every screen: English on the left, Urdu on the right, as on the
- * computer. A short line used to stand on the screen's side and a long one on its own, so lines jumped from side to side.
+ * A line's words, and the marks under them, on the side the language of [words] starts from, on every screen: English on
+ * the left, Urdu on the right, as on the computer. A short line used to stand on the screen's side and a long one on its
+ * own, so lines jumped from side to side.
  */
 @Composable
-private fun LineOnItsSide(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
-    val side = Markdown.firstStrong(line.words ?: line.segment.text) ?: LocalLayoutDirection.current
+private fun OnItsSide(words: String, content: @Composable ColumnScope.() -> Unit) {
+    val side = Markdown.firstStrong(words) ?: LocalLayoutDirection.current
     Column(
         Modifier.fillMaxWidth(),
-        horizontalAlignment = if (side == LayoutDirection.Rtl) AbsoluteAlignment.Right else AbsoluteAlignment.Left
-    ) { LineWords(line, canPlay, onPlay) }
+        horizontalAlignment = if (side == LayoutDirection.Rtl) AbsoluteAlignment.Right else AbsoluteAlignment.Left,
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+        content = content
+    )
 }
 
 @Composable

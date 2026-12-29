@@ -3,10 +3,14 @@ package com.echoledger.mobile.ui.v2
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.data.SegmentCheckDto
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.library.TranscriptState
+import com.echoledger.mobile.ui.v2.library.TranscriptTools
 import com.echoledger.mobile.ui.v2.library.V2RecordingContent
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -25,9 +29,10 @@ class TranscriptSideTest : ScreenTest() {
     private val shortUrdu = "جی ہاں۔"
     private val longUrdu =
         "کاغذات تیار ہیں، اور اگر موسم نے جہاز کو بندرگاہ سے نکلنے دیا تو سامان اگلے منگل کو سمندر کے راستے پہنچ جائے گا۔"
+    private val secondEngine = "Yes, sir."
     private val title = "Bilal Traders · shipment, prices and the papers for the harbour"
 
-    private fun page(language: EchoLanguage) = show {
+    private fun page(language: EchoLanguage, tools: TranscriptTools = TranscriptTools()) = show {
         EchoV2Theme(darkTheme = false, language = language) {
             V2RecordingContent(
                 item = LibraryItem(
@@ -48,7 +53,8 @@ class TranscriptSideTest : ScreenTest() {
                             speaker = if (i % 2 == 0) "Me" else "Client",
                             startMs = 12_000L * i,
                             endMs = 12_000L * i + 10_000,
-                            text = words
+                            text = words,
+                            check = if (words == shortEnglish) SegmentCheckDto(text = secondEngine) else null
                         )
                     }
                 ),
@@ -64,13 +70,14 @@ class TranscriptSideTest : ScreenTest() {
                 onRetry = {},
                 onBack = {},
                 onCopy = {},
-                onMore = {}
+                onMore = {},
+                tools = tools
             )
         }
     }
 
     private fun box(words: String) =
-        compose.onAllNodes(hasText(words), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
+        compose.onAllNodes(hasText(words, substring = true), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
 
     private fun eachOnItsSide() {
         assertEquals("a short and a long English line start on the same side", box(longEnglish).left, box(shortEnglish).left, 1f)
@@ -88,5 +95,28 @@ class TranscriptSideTest : ScreenTest() {
     fun onAnEnglishPage() {
         page(EchoLanguage.English)
         eachOnItsSide()
+    }
+
+    @Test
+    fun whatASecondEngineHeardStandsUnderItsWords() {
+        page(EchoLanguage.Urdu)
+        assertEquals(box(shortEnglish).left, box(secondEngine).left, 1f)
+    }
+
+    /** A translation's "check amount" belongs to its line: on an Urdu page it stands under the English words, not across. */
+    @Test
+    fun aMarkToCheckStandsUnderItsWords() {
+        val said = "پندرہ ہزار روپے"
+        val shown = listOf("The price is 50,000 rupees", longEnglish, shortEnglish, longEnglish)
+        page(
+            EchoLanguage.Urdu,
+            TranscriptTools(
+                available = listOf("english"),
+                showAs = ShowAs.ENGLISH,
+                shown = shown,
+                checks = mapOf(0 to listOf(ViewCheckDto("amount", said, "50,000 rupees", listOf(13, 26))))
+            )
+        )
+        assertEquals(box(shown[0]).left, box(said).left, 1f)
     }
 }
