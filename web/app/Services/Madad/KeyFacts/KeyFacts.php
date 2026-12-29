@@ -344,6 +344,20 @@ final class KeyFacts
     }
 
     /**
+     * What of the first reading is not sure once a second engine was asked: every doubt between the two, and a day whose month only one of
+     * them has, or whose year only the first one has. A year that only the second one heard is kept nowhere, so it takes nothing away.
+     *
+     * @return list<Doubt>
+     */
+    public static function notHeardTwice(string $first, string $second, string $lang): array
+    {
+        $lang = Book::language($lang);
+        $ears = new TwoEars((new Reader($first, $lang))->line(), (new Reader($second, $lang))->line(), Book::for($lang));
+
+        return [...$ears->doubts, ...$ears->parts];
+    }
+
+    /**
      * A line and its translation: every key fact of the one is in the other, wherever it stands.
      *
      * @return list<Doubt>

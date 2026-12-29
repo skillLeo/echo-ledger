@@ -615,26 +615,51 @@ final class ValueGate
     }
 
     /**
-     * Whether the second engine of this line heard the same around the quote, compared as the two ears of a call are. A fact that is only
-     * its words, and a promise, are shown and reckoned with as they stand: every number, day and "not" of the sentence counts. Of a value,
-     * which was looked for there already, only a "not" and an "a month" of its own part of the sentence do. What only the second engine
-     * heard has no place in our line, so it counts wherever it is.
+     * Whether the second engine of this line heard the same at the place of the quote, compared as the two ears of a call are. A fact that is
+     * only its words, and a promise, are shown and reckoned with as they stand: every number, day and "not" of the sentence counts. Of a value
+     * only what was heard otherwise at its own place does, with its hour, and a "not" and an "a month" of its part of the sentence. What only
+     * the second engine heard has no place in our line, so it counts wherever it is: "5,000 or 6,000" is no 5,000.
      *
-     * @param  bool  $isValue  the fact is a value, and no promise
+     * @param  Value|null  $value  null: the fact is its words, or a promise
      */
-    public static function isSaidTwice(Span $quote, bool $isValue): bool
+    public static function isSaidTwice(Span $quote, ?Value $value): bool
     {
-        [$line, $lang] = [$quote->line, $quote->line->lang()];
+        $line = $quote->line;
         if ($line->second === null) {
             return true;
         }
-        $around = $isValue ? $quote->clause() : $quote->sentence(PHP_INT_MAX);
-        $doubts = $line->once('two ears', static fn (): array => KeyFacts::compare($line->text, $line->second, $lang));
-        $isDate = static fn (Fact $fact): bool => ! $isValue && $fact->kind === 'date' && $around->touches($fact->start, $fact->end);
+        $around = $value === null ? $quote->sentence(PHP_INT_MAX) : $quote->clause();
+        $kinds = [...self::alike($value?->fact?->kind), ...($value?->time === null ? [] : ['time']), 'not', 'per'];
+        $isOf = static function (Doubt $doubt) use ($value, $around, $quote, $kinds): bool {
+            $first = $doubt->first;
+            if ($first === null) {
+                return $value === null || in_array($doubt->kind, $kinds, true);
+            }
+            $isItself = $value?->fact !== null && $first->start < $value->fact->end && $first->end > $value->fact->start;
+            $isAround = match (true) {
+                $value === null, in_array($doubt->kind, ['not', 'per'], true) => $around->touches($first->start, $first->end),
+                default => $value->time !== null && $doubt->kind === 'time' && $quote->touches($first->start, $first->end),
+            };
 
-        return ! array_any($doubts, static fn (Doubt $doubt): bool => (! $isValue || in_array($doubt->kind, ['not', 'per'], true))
-                && ($doubt->first === null || $around->touches($doubt->first->start, $doubt->first->end)))
-            && ! array_any($line->facts(), static fn (Fact $fact): bool => $isDate($fact) && ! self::isHeardTwice($line->second, $fact, $lang));
+            return $isItself || $isAround;
+        };
+
+        return ! array_any($line->once('two ears', static fn (): array => KeyFacts::notHeardTwice($line->text, $line->second, $line->lang())), $isOf);
+    }
+
+    /**
+     * The kinds that can be another reading of a value of this kind: a sum without its money is a number, and a day has four kinds.
+     *
+     * @return list<string>
+     */
+    private static function alike(?string $kind): array
+    {
+        return match (true) {
+            $kind === null => [],
+            in_array($kind, ['amount', 'number'], true) => ['amount', 'number'],
+            in_array($kind, self::DAYS, true) && $kind !== 'time' => ['date', 'day', 'weekday', 'month'],
+            default => [$kind],
+        };
     }
 
     /**

@@ -19,6 +19,9 @@ final class TwoEars
     /** @var list<Doubt> what both have, written as nobody says it ("6-6,000 dollars"): never sure, and no doubt between the two */
     public array $odd = [];
 
+    /** @var list<Doubt> the same day at the same place, and only one of the two has its month, or only the first one its year */
+    public array $parts = [];
+
     private readonly Beside $beside;
 
     /** @var array<int, true> words of the first text that a fact explains */
@@ -130,6 +133,9 @@ final class TwoEars
             $this->pairs[] = [$a[$i], $b[$j]];
             if ($a[$i]->odd || $b[$j]->odd || KeyFacts::isYearInOne($a[$i], $b[$j])) {
                 $this->odd[] = new Doubt($a[$i]->kind, $a[$i], $b[$j], 'odd');
+            }
+            if (KeyFacts::isMonthInOne($a[$i], $b[$j]) || ($a[$i]->unit !== null && KeyFacts::isYearInOne($a[$i], $b[$j]))) {
+                $this->parts[] = new Doubt($a[$i]->kind, $a[$i], $b[$j], 'differs');
             }
         }
         foreach ($pairs->left as [$i, $j]) {
