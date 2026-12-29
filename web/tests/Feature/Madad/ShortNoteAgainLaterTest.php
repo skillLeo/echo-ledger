@@ -584,7 +584,28 @@ it('knows a price beside a number that both engines heard and wrote in two ways'
     'behind it, 300' => ['The website is 5000 dollars.', 'Three hundred is too much, so call me.', 'The website is 5000 dollars. 300 is too much, so call me.', 'The website is 5000 dollars', 'L1'],
     'behind it, 1' => ['The website is 5000 dollars.', 'One moment please, so call me.', 'The website is 5000 dollars. 1 moment please, so call me.', 'The website is 5000 dollars', 'L1'],
     'before it, 500' => ['The logo costs 500.', 'The website is 5000 dollars, so call me.', 'The logo costs five hundred. The website is 5000 dollars, so call me.', 'The website is 5000 dollars', 'L2'],
+    'before it, a no that only answers, said twice' => ['So is it late? No.', 'The website is 5000 dollars.', 'So is it late? No, no. The website is 5000 dollars.', 'The website is 5000 dollars', 'L2'],
+    'before it, a not of its own' => ['So we don\'t know.', 'The website is 5000 dollars.', 'So we do not know. The website is 5000 dollars.', 'The website is 5000 dollars', 'L2'],
+    'before it, in another language' => ['کمرے بیس ہیں۔', 'Five thousand riyals is what the website costs, so call me.', 'کمرے 20 ہیں۔ Five thousand riyals is what the website costs, so call me.', 'Five thousand riyals is what the website costs', 'L2'],
     'before it, 25' => ['There are twenty five.', 'The website is 5000 dollars, so call me.', 'There are 25. The website is 5000 dollars, so call me.', 'The website is 5000 dollars', 'L2'],
+]);
+
+it('keeps a line in doubt that a not at the border of two lines turns round', function (string $before, string $line, string $heard, string $quote) {
+    shortHears(fn (): string => $heard);
+    $w = shortTwoLines($before, $line);
+    shortFirst($w);
+    expect(shortGate($w, $quote, line: 'L2')[0])->toBe(0);
+
+    shortHears(fn (): string => $before.' '.$line);
+    $w = shortTwoLines($before, $line);
+    shortFirst($w);
+    expect(shortGate($w, $quote, line: 'L2'))->toBe([1, []]);
+})->with([
+    'English, no' => ['So is it late? No.', 'Hosting is included in the price of 5000 dollars.', 'So is it late? No. No hosting is included in the price of 5000 dollars.', 'Hosting is included in the price of 5000 dollars'],
+    'English, don\'t' => ['So no, please don\'t.', 'Send the money, 5000 dollars, today.', 'So no, please don\'t. Don\'t send the money, 5000 dollars, today.', 'Send the money, 5000 dollars'],
+    'Arabic' => ['طيب متأخر؟ لا.', 'نرسل المبلغ 5000 ريال يوم الاثنين', 'طيب متأخر؟ لا. لا نرسل المبلغ 5000 ريال يوم الاثنين', 'نرسل المبلغ 5000 ريال'],
+    'Urdu' => ['نہیں۔', 'ہوسٹنگ 5000 روپے میں شامل ہے', 'نہیں۔ نہیں ہوسٹنگ 5000 روپے میں شامل ہے', 'ہوسٹنگ 5000 روپے میں شامل ہے'],
+    'only the first engine heard it' => ['So is it late? No.', 'No hosting is included in the price of 5000 dollars.', 'So is it late? No. Hosting is included in the price of 5000 dollars.', 'No hosting is included in the price of 5000 dollars'],
 ]);
 
 it('keeps a price in doubt that the first engine cut in two between its lines', function () {

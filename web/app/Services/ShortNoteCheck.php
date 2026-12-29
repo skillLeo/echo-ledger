@@ -12,6 +12,7 @@ use App\Jobs\ShortNoteCheckJob;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
@@ -452,12 +453,16 @@ final class ShortNoteCheck
             $second .= $word.' ';
         }
         $wordAt = static fn (int $place): int => max(0, count(array_filter($starts, static fn (int $start): bool => $start <= $place)) - 1);
-        $readings = [];
+        // Whether a line of another language says the same in its own: a number that only that language knows ("بیس" beside "20") is no news.
+        $isSame = static fn (int $i): bool => $own[$i][1] - $own[$i][0] < count(WordAlign::tokens((string) $segments[$i]['text']))
+            && KeyFacts::notHeardTwice((string) $segments[$i]['text'], implode(' ', array_slice($heard, $own[$i][0], $own[$i][1] - $own[$i][0] + 1)), $languages[$i]) === [];
+        $readings = self::turnedAtBorders($first, $second, $places, $languages, $own, $wordAt);
         foreach (array_unique($languages) as $language) {
             foreach (KeyFacts::notHeardTwice(rtrim($first), rtrim($second), $language) as $doubt) {
                 $words = $doubt->second === null ? null : [$wordAt($doubt->second->start), $wordAt(max($doubt->second->start, $doubt->second->end - 1))];
                 // Words that only the second engine heard: "twenty um" beside nothing, "20 sixty um" beside "20".
                 $isMore = $words !== null && $words[1] - $words[0] >= ($doubt->first === null ? 0 : count(WordAlign::tokens($doubt->first->text)));
+                $isMore = $isMore && ! array_any(array_intersect_key($own, $languages), static fn (array $at, int $i): bool => $languages[$i] !== $language && $at[0] <= $words[0] && $words[1] <= $at[1] && $isSame($i));
                 foreach (array_keys($languages, $language, true) as $i) {
                     $mine = $own[$i] ?? $words;
                     $isIts = ($doubt->first !== null && $doubt->first->start < $places[$i][1] && $doubt->first->end > $places[$i][0])
@@ -473,6 +478,46 @@ final class ShortNoteCheck
         }
 
         return $segments;
+    }
+
+    /**
+     * The lines that the second engine turned round with a "not" at their beginning, or the first one did: "Is it late? No. | Hosting is
+     * included" and "No. No hosting is included". Inside a sentence a "not" that is said twice says the same as one, and so [KeyFacts]
+     * takes it; between two lines the second one belongs to the line behind it. A "no" that only answers turns nothing round.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $places  where each line stands in [$first]
+     * @param  array<int, string>  $languages
+     * @param  array<int, array{0: int, 1: int}>  $own  the first and the last word of [$second] that each line has
+     * @param  Closure(int): int  $wordAt
+     * @return array<int, array{0: int, 1: int}> the words of [$second] that are the second reading of such a line
+     */
+    private static function turnedAtBorders(string $first, string $second, array $places, array $languages, array $own, Closure $wordAt): array
+    {
+        $readings = [];
+        foreach (array_unique($languages) as $language) {
+            $nots = static fn (string $text): array => array_filter(KeyFacts::read(rtrim($text), $language), static fn (Fact $fact): bool => $fact->kind === 'not');
+            [$mine, $theirs] = [$nots($first), $nots($second)];
+            foreach (array_keys($languages, $language, true) as $i) {
+                if (! isset($own[$i])) {
+                    continue;
+                }
+                // The two words on each side of the border.
+                $wordsBetween = static fn (int $from, int $to): int => count(WordAlign::tokens(mb_substr($first, $from, max(0, $to - $from))));
+                $isHere = static fn (Fact $not): bool => $not->start < $places[$i][0] ? $wordsBetween($not->end, $places[$i][0]) < 2 : $wordsBetween($places[$i][0], $not->start) < 2;
+                $isThere = static fn (Fact $not): bool => $wordAt($not->start) < $own[$i][0] + 2 && $wordAt($not->end - 1) >= $own[$i][0] - 2;
+                $turns = static fn (Fact $not): bool => ! $not->reply;
+                $heard = array_filter(array_filter($theirs, $isThere), $turns);
+                $more = count($heard) - count(array_filter(array_filter($mine, $isHere), $turns));
+                if ($more > 0) {
+                    $readings[$i] = [min($own[$i][0], $wordAt(array_last($heard)->start)), $own[$i][1]];
+                } elseif ($more < 0) { // without the "no" that only answers, which would look like the "not" of this line
+                    $answers = array_filter(array_filter($theirs, $isThere), static fn (Fact $not): bool => $not->reply);
+                    $readings[$i] = [min($own[$i][1], max([$own[$i][0], ...array_map(static fn (Fact $not): int => $wordAt($not->end - 1) + 1, $answers)])), $own[$i][1]];
+                }
+            }
+        }
+
+        return $readings;
     }
 
     /**
