@@ -1,4 +1,4 @@
-import type { CDPSession, Page, Route, TestInfo } from '@playwright/test';
+import type { CDPSession, Page, Request, Route, TestInfo } from '@playwright/test';
 import { appears, blankList, checkScreen, expect, mailedCode, mailMark, seedCommand, settle, test } from '../support/fixtures';
 import { signInWithPassword, step } from '../support/sign-in';
 
@@ -83,8 +83,21 @@ test('five wrong passwords lock the email for a while', async ({ page, language 
 /** The list of signed-in browsers on the security page. */
 const BROWSERS = '[data-setting="security.browsers"] .el-set-box';
 
+/** The page's own requests that have no whole answer yet, watched from now on. */
+function requestsOnTheWay(page: Page): () => string[] {
+    const open = new Map<Request, string>();
+    page.on('request', (request) => {
+        if (['fetch', 'xhr', 'document'].includes(request.resourceType())) open.set(request, `${request.method()} ${request.url()}`);
+    });
+    page.on('requestfinished', (request) => open.delete(request));
+    page.on('requestfailed', (request) => open.delete(request));
+
+    return () => [...open.values()];
+}
+
 /** Signs [person] in with the password and adds a passkey on a virtual authenticator (Touch ID or a security key). */
 async function addPasskey(page: Page, person: { email: string; password: string }, testInfo: TestInfo, picture = false): Promise<void> {
+    const onTheWay = requestsOnTheWay(page);
     const cdp: CDPSession = await page.context().newCDPSession(page);
     await cdp.send('WebAuthn.enable');
     await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -111,6 +124,9 @@ async function addPasskey(page: Page, person: { email: string; password: string 
         await add.click();
     }
     await expect(page.locator('.fi-main').getByText(keyName)).toBeVisible({ timeout: 20_000 });
+    // The page fetches its message about the new key with a request of its own, sent once the key is in the list: that
+    // one's answer is in when the message shows.
+    await expect(page.locator('.fi-no-notification').first()).toBeVisible();
     // The new key's row and its pop-up carry its name of this run. The page scrolls to its passkeys as it loads, and
     // where that lands depends on when the parts above finish: the picture puts the name box in the middle.
     // The signed-in browsers below: how many there are and how long ago each was active change from run to run.
@@ -123,7 +139,9 @@ async function addPasskey(page: Page, person: { email: string; password: string 
             hide: ['.fi-no-notification'],
         });
     }
-    // Off the page first: an answer still on its way from Settings would set the session cookie again.
+    // Off the page with nothing on its way: each answer from Settings sets the session cookie, and one that comes after
+    // the cookies are gone would sign the person in again (leaving the page does not stop it).
+    await expect.poll(onTheWay, { message: 'every request of the page has ended' }).toEqual([]);
     await page.goto('about:blank');
     await page.context().clearCookies();
 }
