@@ -6726,8 +6726,8 @@ button.v2-row-tile:focus-visible,
     display: none;
 }
 
-/* A small screen shows the list itself (settings.css). */
-@media (max-width: 720px) {
+/* Without room for the panel the page shows the list itself (settings.css). */
+@media not all and (min-width: 1024px) {
     .el-set-show-groups {
         display: none;
     }
