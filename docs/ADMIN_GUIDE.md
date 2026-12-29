@@ -361,8 +361,9 @@ reports.
   | Pro | Rs 2,999 / US$ 12 a month; Rs 29,990 / US$ 108 a year | 600 | 1 | 5 hours, $3 | $1 |
   | Business | Rs 12,499 a month per team ("Contact us" outside Pakistan) | 3,000, shared by the team | up to 5 | 3 hours per person, $3 | $1 |
 
-  A new server starts with these values (Free's 120 minutes are made on the server's Groq engine, with **Transcription
-  on EchoLedger** on), and Free's description says so: "Record, organise, search and share. Transcription on
+  A new server starts with these values (**Transcription on EchoLedger** is on for Free. Free's 120 minutes are made by
+  the first engine on the language's list that is ready (Settings, Recording); a plan leaves out only ElevenLabs and
+  Google Gemini there), and Free's description says so: "Record, organise, search and share. Transcription on
   EchoLedger: 120 minutes a month." (In the box it reads `{brand}` where the product's name goes; the apps and the
   website show the name.) A plan you set by hand keeps its values when the server is updated. Live Assist's
   minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the costs need to go

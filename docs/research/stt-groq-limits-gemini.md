@@ -8,8 +8,8 @@ each fact comes from.
 
 | Fact | Source | Where it is used |
 |---|---|---|
-| Free plan, whisper-large-v3 and -turbo: 20 requests a minute, 2,000 a day, 7,200 audio seconds an hour, 28,800 a day. | [Rate limits](https://console.groq.com/docs/rate-limits) (the table readable as text) | `GroqPacer::PLANS['free']` |
-| Developer plan, whisper-large-v3: 300 requests a minute, 200,000 a day, 200,000 audio seconds an hour, 4,000,000 a day. | Groq's page puts these on a "Developer Plan Limits" tab that is not readable as text; the figures are the ones third-party tables quote from it (for example [apio.sh](https://apio.sh/apis/groq-speech-to-text)). **Not verified on Groq's own page.** | `GroqPacer::PLANS['developer']` (the default here) |
+| Free plan, whisper-large-v3 and -turbo: 10 requests a minute, 100 a day, 1,800 audio seconds an hour, 7,200 a day (read again 2026-12-29; on 2026-11-04 it was 20, 2,000, 7,200 and 28,800). | [Rate limits](https://console.groq.com/docs/rate-limits) (the table readable as text) | `GroqPacer::PLANS['free']` |
+| Developer plan, whisper-large-v3: 300 requests a minute, 200,000 a day, 200,000 audio seconds an hour, 4,000,000 a day. | The same page, its Developer tab (read 2026-12-29). | `GroqPacer::PLANS['developer']`. The default is Free since 2026-12-29: Groq answers our account with 100 requests a day |
 | Headers on every answer: `x-ratelimit-limit-requests` / `-remaining-requests` / `-reset-requests` are the requests **per day**; `-tokens` are tokens per minute. No audio-seconds headers are listed. Resets read like `2m59.56s` or `7.66s`. | Rate limits | `GroqPacer::observe()`: the reported requests a day win over the plan's; a used-up bucket waits for its reset |
 | A 429 carries `retry-after` in seconds. | Rate limits | Nothing is sent with that key before it; an Urdu or Auto transcript waits that long |
 | Limits are per organisation, not per key: keys of one organisation share them. | Rate limits | Requests are still counted per key (a hash of it): two keys of one organisation can together go over a limit, and Groq's 429 then paces them |

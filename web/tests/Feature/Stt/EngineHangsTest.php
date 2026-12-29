@@ -43,6 +43,7 @@ beforeEach(function () {
     app(SettingsRepository::class)->setMany([
         'routing.final' => ['ur' => ['soniox', 'groq', 'assemblyai'], 'en' => ['groq', 'assemblyai']],
         'routing.urdu_wait_hours' => 0,
+        'groq.plan' => 'developer', // these recordings are longer than Groq's Free plan takes in an hour (GroqPacingTest)
     ]);
     $this->engine = null;
     $this->groq = null;

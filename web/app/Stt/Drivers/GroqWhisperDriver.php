@@ -406,7 +406,7 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         $key = $this->ownKey ?? $this->vault->require('groq', 'api_key');
         $keyId = GroqPacer::keyId($key);
         $billedMs = max(self::MIN_BILLED_MS, (int) round(max(0.0, $chunk['end'] - $chunk['start']) * 1000));
-        $wait = $this->pacer->waitFor($keyId, $billedMs);
+        $wait = $this->pacer->waitFor($keyId, $billedMs, $this->ownKey === null);
         if ($wait > 0) {
             throw new ProviderBusy("Groq's rate limit leaves no room for this part for {$wait} s.", $wait);
         }

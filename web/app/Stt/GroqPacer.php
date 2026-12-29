@@ -12,7 +12,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Groq's rate limits per API key (since v1.5; console.groq.com/docs/rate-limits, checked 2026-11-04): requests per
+ * Groq's rate limits per API key (since v1.5; console.groq.com/docs/rate-limits, checked 2026-12-29): requests per
  * minute and per day, audio seconds per hour and per day, counted over rolling windows from the requests we sent
  * (`provider_requests`; Whisper bills at least 10 s per request). The limits are the plan's (Settings → Groq plan)
  * until Groq's answers say otherwise: `x-ratelimit-limit-requests` is the requests per day, a `x-ratelimit-remaining-*`
@@ -27,20 +27,20 @@ final class GroqPacer
     public const PROVIDER = 'groq';
 
     /**
-     * Limits of Whisper large-v3 per plan: requests per minute and day, audio seconds per hour and day. Free: Groq's
-     * rate-limit table. Developer: the figures third-party tables quote from Groq's Developer tab (300 RPM, 200K RPD,
-     * 200K audio seconds an hour, 4M a day), which Groq's page did not show in plain text when checked.
+     * Limits of Whisper large-v3 per plan: requests per minute and day, audio seconds per hour and day, both from the
+     * table on Groq's page (its Free and Developer tabs).
      *
      * @var array<string, array{rpm: int, rpd: int, ash: int, asd: int}>
      */
     public const PLANS = [
-        'free' => ['rpm' => 20, 'rpd' => 2_000, 'ash' => 7_200, 'asd' => 28_800],
+        'free' => ['rpm' => 10, 'rpd' => 100, 'ash' => 1_800, 'asd' => 7_200],
         'developer' => ['rpm' => 300, 'rpd' => 200_000, 'ash' => 200_000, 'asd' => 4_000_000],
     ];
 
     public const PLAN_LABELS = ['free' => 'Free', 'developer' => 'Developer'];
 
-    public const DEFAULT_PLAN = 'developer';
+    /** Free: Groq answers our account with 100 requests a day. */
+    public const DEFAULT_PLAN = 'free';
 
     /** Request rows are kept this long (model:prune); the longest window is a day. */
     public const KEEP_HOURS = 48;
@@ -67,27 +67,29 @@ final class GroqPacer
     }
 
     /**
-     * The limits in force for [$keyId]: the plan's, with the requests per day Groq last reported.
+     * The limits in force for [$keyId]: the plan's, with the requests per day Groq last reported. The plan is our account's:
+     * a person's own key ([$ours] false) may be on any plan, so only the widest limits and Groq's own answers hold it.
      *
      * @return array{rpm: int, rpd: int, ash: int, asd: int, plan: string, from_groq: bool}
      */
-    public function limits(string $keyId): array
+    public function limits(string $keyId, bool $ours = true): array
     {
-        $limits = self::PLANS[$this->plan()];
+        $plan = $ours ? $this->plan() : 'developer';
+        $limits = self::PLANS[$plan];
         $reported = $this->observed($keyId)['buckets']['requests']['limit'] ?? null;
         $fromGroq = is_int($reported) && $reported > 0;
         if ($fromGroq) {
             $limits['rpd'] = $reported;
         }
 
-        return [...$limits, 'plan' => $this->plan(), 'from_groq' => $fromGroq];
+        return [...$limits, 'plan' => $plan, 'from_groq' => $fromGroq];
     }
 
     /** Seconds until a request billed for [$audioMs] fits every limit of [$keyId]; 0 when it can be sent now. */
-    public function waitFor(string $keyId, int $audioMs): int
+    public function waitFor(string $keyId, int $audioMs, bool $ours = true): int
     {
         $need = max(GroqWhisperDriver::MIN_BILLED_MS, $audioMs) / 1000;
-        $limits = $this->limits($keyId);
+        $limits = $this->limits($keyId, $ours);
         $waits = [
             $this->windowWait($keyId, 60, $limits['rpm'], 1.0, true),
             $this->windowWait($keyId, 86_400, $limits['rpd'], 1.0, true),
