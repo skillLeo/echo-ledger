@@ -14,6 +14,7 @@ use App\Services\ActivityFeed;
 use App\Services\EngineWait;
 use App\Services\ProviderCopyEraser;
 use App\Services\TranscriptImprover;
+use App\Services\TranscriptStore;
 use App\Stt\LanguageRouter;
 use App\Stt\Support\PartCache;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\DB;
  * that can do its language and has a key (EngineWait::listed), never to one it already tried. Every attempt
  * is kept in `meta.route.tried` (engine, error code, reason, time) and `meta.route.fallback` turns true. When no engine
  * is left the transcript stays failed and its reason names the engines tried, so the apps can say why and offer Retry.
+ * One that was heard again in a forced language gets its finished first text back instead (TranscriptStore::restoreFirst).
  *
  * Since v1.5 an Urdu or Auto recording gets here only when its engine refused it or stayed unavailable for the whole
  * wait (App\Services\EngineWait), and the next engine is marked a backup (`meta.route.backup`, `backup_reason`).
@@ -52,6 +54,10 @@ final class EngineFallbackJob implements ShouldQueue
         // Since 2.1 (RTX-01): an Improve of this transcript, which ran on while it could go to the next engine, ends now
         // when it will not (a deleted recording, a code no engine retries, the person's own key).
         if ($code === null || ! $code->retryable() || $session === null || $session->trashed()) {
+            // Nobody else is asked: the finished first text of a recording that was heard again is the transcript.
+            if ($session !== null && app(TranscriptStore::class)->restoreFirst($transcript, $code)) {
+                return;
+            }
             app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
 
             return;
@@ -94,6 +100,10 @@ final class EngineFallbackJob implements ShouldQueue
         }
         $next ??= EngineWait::onceMore($router, $transcript, $session, $tried, $route['room'] ?? null);
         if ($next === null) {
+            // A recording that was heard again as Urdu has a finished first text: it is the transcript when nobody writes that.
+            if (app(TranscriptStore::class)->restoreFirst($transcript, $code)) {
+                return;
+            }
             $names = implode(', ', array_map(fn (string $e): string => SttProviderKey::tryFrom($e)?->getLabel() ?? $e, $done));
             $error = (string) $transcript->error;
             if (! str_contains($error, '(Tried:')) {
