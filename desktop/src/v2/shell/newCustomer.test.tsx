@@ -92,9 +92,18 @@ describe("words a customer can follow", () => {
 });
 
 describe("what reads wrong in Urdu", () => {
+  it("a warning that names EchoLedger begins with an Urdu word, so its order does not turn around", () => {
+    expect(lines["Can't hear your computer's sound"]).toMatch(/^\p{Script=Arabic}.*EchoLedger/u);
+  });
+
   it("stopping a recording has another word than pausing it, on every button", () => {
     const pause = lines["Pause recording"].split(" ")[1];
-    for (const stop of ["Stop recording", "Stop and save", "Stop and save voice note"]) expect(lines[stop].split(" "), stop).not.toContain(pause);
+    for (const stop of ["Stop recording", "Stop and save", "Stop and save voice note", "Stop and delete"]) expect(lines[stop].split(" "), stop).not.toContain(pause);
+    // And no sentence that asks for a stop names the button Pause.
+    const asks = Object.keys(lines).filter((key) => /Stop the recording first|recording is running\. Stop it/.test(key));
+    expect(asks.length).toBeGreaterThan(3);
+    for (const ask of asks) expect(lines[ask], ask).toContain("بند کریں");
+    for (const ask of asks) expect(lines[ask], ask).not.toContain(pause);
   });
 
   it("the storage row says how much of how much from the right, so the numbers do not change places", async () => {
@@ -145,9 +154,13 @@ describe("the look", () => {
     const sheets = readFileSync(join(src, "styles.css"), "utf8") + readFileSync(join(src, "v2/styles/v2.css"), "utf8");
     for (const rule of [/:lang\(ur\) \.share-line > span:nth-child\(2\)[^{]*\{([^}]*)\}/, /:lang\(ur\) \.el-row__value-text \{([^}]*)\}/]) {
       const body = sheets.match(rule)?.[1] ?? "";
-      expect(body).toMatch(/padding-block: /);
-      expect(body).toMatch(/margin-block: (-|calc\(-1)/);
+      expect(body).toMatch(/padding: /);
+      expect(body).toMatch(/margin: (-|calc\(-1)/);
     }
+  });
+
+  it("a long list of matches does not squeeze the search field above it", () => {
+    expect(readFileSync(join(src, "v2/styles/v2.css"), "utf8")).toMatch(/\.el-panel__search \{ flex: none;/);
   });
 
   it("\"Done\" stays in sight below the three permissions, however small the window is", () => {

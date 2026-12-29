@@ -122,7 +122,7 @@ describe("Setup & health in Urdu", () => {
     for (let i = 0; i < 4; i++) await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "بند کر کے دوبارہ کھولیں" }));
     for (let i = 0; i < 2; i++) await act(flushAsync);
-    expect(stripIsolates(screen.getByRole("alert").textContent ?? "").trim()).toBe("پہلے ریکارڈنگ روکیں: مکمل کرنے کے لیے EchoLedger بند ہو کر دوبارہ کھلتا ہے۔");
+    expect(stripIsolates(screen.getByRole("alert").textContent ?? "").trim()).toBe("پہلے ریکارڈنگ بند کریں: مکمل کرنے کے لیے EchoLedger بند ہو کر دوبارہ کھلتا ہے۔");
   });
 
   it("keeps the core's English in English", async () => {

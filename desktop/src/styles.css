@@ -1113,7 +1113,7 @@ audio.player { display: none; }
 /* All three steps at once are higher than a small window: they scroll, and "Done" stays in sight below them. */
 .sheet:has(> .permission-step) { display: flex; flex-direction: column; }
 .sheet:has(> .permission-step) > * { flex-shrink: 0; }
-.permission-step ~ .sheet-actions { position: sticky; bottom: calc(-1 * var(--space-5)); margin-block-end: calc(-1 * var(--space-5)); padding-block: var(--space-3) var(--space-5); background: inherit; }
+.permission-step ~ .sheet-actions { position: sticky; bottom: calc(-1 * var(--space-5)); margin-block-end: calc(-1 * var(--space-5)); padding-block: var(--space-3) var(--space-5); border-top: 1px solid var(--border); background: inherit; }
 .permission-state { display: flex; align-items: center; gap: var(--space-2); }
 .permission-actions { gap: var(--space-2); flex-wrap: wrap; }
 .permission-banner { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
@@ -2039,7 +2039,7 @@ span.window-share-badge.shown, span.window-share-badge.could_not_hide { color: v
 .share-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .share-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
 /* The high strokes and low bowls of Urdu stand outside of their line: they are drawn too, and the line stays as high as it is. */
-:lang(ur) .share-line > span:nth-child(2), :lang(ur) .share-line-reason { padding-block: 8px; margin-block: -8px; }
+:lang(ur) .share-line > span:nth-child(2), :lang(ur) .share-line-reason { padding: 8px 4px; margin: -8px -4px; }
 /* The same gap as the line's own on both sides of each "·", so the dot sits between its words, never against the next
    one (it read as "Private ·.Set for your account"). */
 .share-line-reason { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

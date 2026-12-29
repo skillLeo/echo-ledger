@@ -487,8 +487,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 }
 .el-row__value { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); flex: none; max-inline-size: 45%; }
 .el-row__value-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The high strokes of Urdu letters stand outside of their line: they are drawn too, and the row stays as high as it is. */
-:lang(ur) .el-row__value-text { padding-block: var(--el-space-8); margin-block: calc(-1 * var(--el-space-8)); }
+/* The strokes of Urdu letters stand outside of their line, a first ک also before it: they are drawn too, and the row keeps its size. */
+:lang(ur) .el-row__value-text { padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); }
 .el-row__control { position: relative; flex: none; display: flex; align-items: center; }
 .el-row__error { color: var(--el-role-danger-default); white-space: normal; }
 .el-row__chevron { display: flex; color: var(--el-role-text-secondary); }
@@ -3757,7 +3757,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 :lang(ur) .el-panel__title { font-size: var(--el-text-urdu-title-s-size); line-height: var(--el-text-urdu-title-s-line); }
 :lang(ur) .el-panel__body { padding-block-start: var(--el-space-8); margin-block-start: calc(-1 * var(--el-space-8)); }
 .el-panel__foot { flex: none; display: flex; flex-direction: column; gap: var(--el-space-2); padding: var(--el-space-4) var(--el-space-8) var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
-.el-panel__search { margin-inline: var(--el-space-4); }
+/* A long list below never squeezes the field. */
+.el-panel__search { flex: none; margin-inline: var(--el-space-4); }
 .el-panel__none { margin: var(--el-space-4) var(--el-space-8); }
 .el-panel .el-nav-section__title, .el-panel .el-nav-section__link { text-transform: none; letter-spacing: normal; color: var(--el-role-text-secondary); }
 .el-panel .el-nav-item__count--quiet { background: transparent; color: var(--el-role-text-secondary); }

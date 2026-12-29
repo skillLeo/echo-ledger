@@ -800,7 +800,7 @@ describe("the pill in an Urdu window (BA-07, the call menu's words)", () => {
     // The card's line in the name the app says now (with ca_names, "Show the assistant card").
     expect(menuItems(menu)).toEqual([
       "اس کال کو ٹرانسکرائب کریں", "صرف آڈیو محفوظ کریں", "کیپشنز دکھائیں", t("Show Live Assist card"), "ابھی اسکرین کیپچر کریں",
-      "سلائیڈز خود بخود کیپچر کریں", "اسکرین شیئرز سے چھپائیں ›", "روکیں اور حذف کریں",
+      "سلائیڈز خود بخود کیپچر کریں", "اسکرین شیئرز سے چھپائیں ›", "بند کریں اور حذف کریں",
     ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /اسکرین شیئرز سے چھپائیں/ }));
     const shares = screen.getByRole("menu", { name: "اسکرین شیئرز سے چھپائیں" });
