@@ -423,7 +423,10 @@ describe('the minutes of the person', function () {
         $result = fn (string $text, string $language): NormalizedTranscript => new NormalizedTranscript($text, [new Segment(1, 'Me', 0, 1000, $text)], $language, ['billed_audio_ms' => 60_000]);
         app(TranscriptStore::class)->complete($transcript, $result('Bonjour, comment allez-vous aujourd\'hui ?', 'fr'));
         expect($transcript->refresh()->meta['forced_reason'])->toBe('not_allowed:fr');
+        // One from before the first text was kept beside the second run (HeardAgainKeepsFirstTest): it failed, and has a Retry.
+        $transcript->update(['meta' => array_diff_key($transcript->meta, ['first_result' => true])]);
         app(TranscriptStore::class)->failWith($transcript, TranscriptErrorCode::TurnedOff);
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed);
 
         app(FinalTranscriptCoordinator::class)->start($transcript->captureSession->refresh(), $transcript->refresh());
         $transcript->refresh()->update(['status' => TranscriptStatus::Processing, 'attempts' => 1]);
@@ -438,7 +441,8 @@ describe('the minutes of the person', function () {
         azureAnswers(HINDI_LETTERS);
         $transcript = runCounted(countedFinal($this, 'azure_mai', language: 'ur'));
 
-        expect(runCounted($transcript)->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value);
+        expect(runCounted($transcript)->meta['kept_first']['reason'])->toBe(TranscriptErrorCode::BudgetExceeded->value)
+            ->and(countedRows($transcript))->toHaveCount(1);
     });
 });
 

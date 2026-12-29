@@ -1,0 +1,259 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\SessionStatus;
+use App\Enums\SttProviderKey;
+use App\Enums\TranscriptErrorCode;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Jobs\EngineFallbackJob;
+use App\Jobs\TranscribeFinalJob;
+use App\Models\Transcript;
+use App\Models\UsageLedgerEntry;
+use App\Services\ChunkedUploadService;
+use App\Services\CredentialVault;
+use App\Services\FinalTranscriptCoordinator;
+use App\Services\SettingsRepository;
+use App\Services\TranscriptStore;
+use App\Services\Usage\AiOff;
+use App\Stt\Data\NormalizedTranscript;
+use App\Stt\Data\Segment;
+use App\Stt\LanguageRouter;
+use App\Stt\SttManager;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\Fixtures;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+uses(InteractsWithDeviceApi::class);
+
+/*
+ * A recording that is heard again as Urdu (its engine named a language Auto may not pick, or wrote Hindi letters) has a
+ * finished text already. That text is kept until the second run is really there: when no engine writes it, when it is
+ * stopped or crashes, or when it brings no words, the first text is the transcript, whole and with its marks.
+ */
+
+beforeEach(function () {
+    Queue::fake();
+    Http::preventStrayRequests();
+    [$this->device] = $this->enroll(platform: 'macos');
+    foreach (['groq' => 'gsk_test_key_1234567890', 'soniox' => 'soniox-test-key-123456'] as $engine => $key) {
+        app(CredentialVault::class)->put($engine, 'api_key', $key);
+    }
+    app(SettingsRepository::class)->set('routing.final', [...LanguageRouter::DEFAULT_FINAL_ROUTES, 'ur' => ['soniox', 'groq'], 'auto' => ['soniox', 'groq']]);
+});
+
+const HEARD_URDU = 'میں کل صبح آپ کو قیمت بتا دوں گا';
+const HEARD_HINDI = 'मैं कल सुबह आपको कीमत बता दूंगा और फिर हम समझौते पर दस्तखत करेंगे';
+
+/** @param  list<array{0: string, 1: string}>  $lines  [language of the line, its words] */
+function heardFirst(string $language, array $lines): NormalizedTranscript
+{
+    $segments = array_map(fn (int $i): Segment => new Segment(1, 'Me', $i * 5000, $i * 5000 + 4000, $lines[$i][1], [], false, $lines[$i][0]), array_keys($lines));
+
+    return new NormalizedTranscript(implode("\n", array_map(fn (Segment $s): string => 'Me: '.$s->text, $segments)), $segments, $language, ['model' => 'stt-async-v6', 'audio_channels' => 1]);
+}
+
+/** A finished first run that sends the recording to a second one: the picked language, and what the engine wrote. */
+dataset('first texts', [
+    '"Okay", then a language Auto may not pick' => [null, fn (): NormalizedTranscript => heardFirst('fa', [['en', 'Okay'], ...array_fill(0, 20, ['fa', HEARD_URDU])])],
+    'that language from the first word on' => [null, fn (): NormalizedTranscript => heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU]))],
+    'Hindi letters' => [null, fn (): NormalizedTranscript => heardFirst('ur', [...array_fill(0, 4, ['ur', HEARD_URDU]), ['ur', HEARD_HINDI], ['ur', HEARD_HINDI]])],
+    'Hindi letters, and Urdu was picked' => ['ur', fn (): NormalizedTranscript => heardFirst('ur', [...array_fill(0, 4, ['ur', HEARD_URDU]), ['ur', HEARD_HINDI], ['ur', HEARD_HINDI]])],
+]);
+
+/** The recording after its first run: waiting for the second one, forced to Urdu. */
+function heardAgain(object $test, ?string $picked, NormalizedTranscript $first): Transcript
+{
+    $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['language' => $picked, 'final_provider' => 'soniox', 'duration_ms' => 600_000], ['channels' => 1, 'duration_ms' => 600_000]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'soniox', 'status' => TranscriptStatus::Processing, 'language' => $picked, 'attempts' => 1,
+        'meta' => ['route' => ['used' => 'soniox', 'wanted' => 'soniox', 'language' => $picked, 'fallback' => false]]]);
+    app(TranscriptStore::class)->complete($transcript, $first);
+
+    $transcript->refresh();
+    expect($transcript->status)->toBe(TranscriptStatus::Pending)->and($transcript->language)->toBe('ur')->and($transcript->meta['forced_language'])->toBe('ur');
+
+    return $transcript;
+}
+
+/** Runs what the queue would run, until the transcript is finished or nothing goes on; hours pass between the tries. */
+function heardAgainRuns(object $test, Transcript $transcript): Transcript
+{
+    for ($i = 0; $i < 12; $i++) {
+        $transcript->refresh();
+        if ($transcript->status === TranscriptStatus::Pending) {
+            $token = $transcript->meta['route']['retry_at'] ?? null;
+            (new TranscribeFinalJob($transcript->id, $token))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+        } elseif ($transcript->status === TranscriptStatus::Failed && Queue::pushed(EngineFallbackJob::class)->isNotEmpty()) {
+            (new EngineFallbackJob($transcript->id))->handle(app(LanguageRouter::class));
+        } else {
+            break;
+        }
+        $test->travel(7)->hours();
+    }
+
+    return $transcript->refresh();
+}
+
+/** The transcript is the first one again: its lines, its engine, the language as it was picked, and each Hindi line marked. */
+function expectFirstKept(Transcript $transcript, ?string $picked, NormalizedTranscript $first): void
+{
+    $transcript->refresh();
+    $lines = array_map(fn (Segment $s): string => $s->text === HEARD_HINDI ? TranscriptStore::WRONG_SCRIPT_TEXT : $s->text, $first->segments);
+    $session = $transcript->captureSession()->firstOrFail();
+    expect($transcript->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->error)->toBeNull()->and($transcript->error_code)->toBeNull()
+        ->and($transcript->provider)->toBe('soniox')
+        ->and(array_column($transcript->segments, 'text'))->toBe($lines)
+        ->and(array_column($transcript->segments, 'start_ms'))->toBe(array_map(fn (Segment $s): int => $s->startMs, $first->segments))
+        ->and($transcript->text)->not->toMatch('/\p{Devanagari}/u')
+        ->and($transcript->language)->toBe($picked ?? ($first->language === 'ur' ? 'ur' : null))
+        ->and($transcript->meta['kept_first']['engine'])->toBe('soniox')
+        ->and($transcript->meta['route'])->toMatchArray(['used' => 'soniox', 'wanted' => 'soniox', 'fallback' => false])
+        ->and($transcript->meta['route'])->not->toHaveKeys(['backup', 'retry_at', 'transient'])
+        ->and($transcript->meta)->not->toHaveKeys(['first_result', 'forced_language', 'forced_reason'])
+        ->and($session->status)->toBe(SessionStatus::Completed)
+        ->and($session->final_provider)->toBe('soniox')
+        // The person's minutes are taken once, by the run they see.
+        ->and((int) UsageLedgerEntry::query()->where('capture_session_id', $session->id)->sum('billed_ms'))->toBe(600_000);
+}
+
+it('gives the first text back when the second run is stopped', function (?string $picked, NormalizedTranscript $first, string $why, TranscriptErrorCode $code) {
+    $transcript = heardAgain($this, $picked, $first);
+    match ($why) {
+        'money' => app(SettingsRepository::class)->set('budget.monthly_usd', 0.01),
+        'switch' => app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::TRANSCRIPTION]),
+    };
+
+    heardAgainRuns($this, $transcript);
+
+    expectFirstKept($transcript, $picked, $first);
+    expect($transcript->meta['kept_first']['reason'])->toBe($code->value);
+})->with('first texts')->with([
+    'the server\'s money' => ['money', TranscriptErrorCode::BudgetExceeded],
+    'the admin\'s switch' => ['switch', TranscriptErrorCode::TurnedOff],
+]);
+
+it('gives the first text back when no engine writes the second one', function (?string $picked, NormalizedTranscript $first, int $answer) {
+    Http::fake(fn () => $answer === 0 ? Http::failedConnection() : Http::response(['error' => 'no'], $answer));
+    $transcript = heardAgain($this, $picked, $first);
+
+    heardAgainRuns($this, $transcript);
+
+    expectFirstKept($transcript, $picked, $first);
+})->with('first texts')->with(['each refuses the recording' => [400], 'each is down' => [503], 'none can be reached' => [0]]);
+
+it('gives the first text back when the run crashes until nobody is left', function (?string $picked, NormalizedTranscript $first) {
+    Http::fake(fn () => Http::response(['error' => 'no'], 400));
+    $transcript = heardAgain($this, $picked, $first);
+    $this->travel(1)->minutes();
+
+    (new TranscribeFinalJob($transcript->id))->failed(new RuntimeException('Maximum execution time exceeded'));
+    heardAgainRuns($this, $transcript);
+
+    expectFirstKept($transcript, $picked, $first);
+})->with('first texts');
+
+it('gives the first text back when the second run brings no words, and books what it cost without minutes', function (?string $picked, NormalizedTranscript $first) {
+    $transcript = heardAgain($this, $picked, $first);
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-2']);
+
+    app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript('', [], 'ur', ['model' => 'stt-async-v6', 'audio_channels' => 1]));
+
+    expectFirstKept($transcript, $picked, $first);
+    expect(UsageLedgerEntry::query()->count())->toBe(2)
+        ->and($transcript->meta['kept_first']['reason'])->toBe(TranscriptErrorCode::NoAudio->value);
+})->with('first texts');
+
+it('puts the second text in the place of the first one, as before', function (?string $picked, NormalizedTranscript $first) {
+    $transcript = heardAgain($this, $picked, $first);
+    $transcript->update(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-2']);
+
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', array_fill(0, 7, ['ur', HEARD_URDU])));
+
+    $transcript->refresh();
+    expect($transcript->status)->toBe(TranscriptStatus::Completed)
+        ->and(array_column($transcript->segments, 'text'))->toBe(array_fill(0, 7, HEARD_URDU))
+        ->and($transcript->language)->toBe('ur')
+        ->and($transcript->meta['forced_language'])->toBe('ur')
+        ->and($transcript->meta)->not->toHaveKeys(['first_result', 'kept_first']);
+})->with('first texts');
+
+it('still asks the next engine for the Urdu before the first text comes back', function (?string $picked, NormalizedTranscript $first) {
+    Http::fake([
+        'api.soniox.com/*' => Http::response(['error' => 'no'], 400),
+        'api.groq.com/*' => Http::response(['language' => 'urdu', 'duration' => 120, 'text' => HEARD_URDU, 'segments' => [['start' => 0, 'end' => 4, 'text' => HEARD_URDU, 'avg_logprob' => -0.1, 'no_speech_prob' => 0.01, 'compression_ratio' => 1.2]]]),
+    ]);
+    $transcript = heardAgain($this, $picked, $first);
+    $transcript->update(['provider_job_id' => null]);
+
+    (new TranscribeFinalJob($transcript->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)
+        ->and($transcript->meta['first_result']['segments'])->toHaveCount(count($first->segments));
+    Queue::assertPushed(EngineFallbackJob::class);
+    (new EngineFallbackJob($transcript->id))->handle(app(LanguageRouter::class));
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)
+        ->and($transcript->provider)->toBe(SttProviderKey::Groq->value)
+        ->and($transcript->language)->toBe('ur');
+})->with('first texts');
+
+it('gives the first text back when the recording went to the bin while the second run failed', function () {
+    Http::fake(fn () => Http::response(['error' => 'no'], 400));
+    $first = heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU]));
+    $transcript = heardAgain($this, null, $first);
+    (new TranscribeFinalJob($transcript->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed);
+    $transcript->captureSession()->firstOrFail()->delete();
+
+    (new EngineFallbackJob($transcript->id))->handle(app(LanguageRouter::class));
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->segments)->toHaveCount(20);
+});
+
+it('keeps the first text also through a Retry that comes before the next engine was asked', function () {
+    Http::fake(fn () => Http::response(['error' => 'no'], 400));
+    $first = heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU]));
+    $transcript = heardAgain($this, null, $first);
+    (new TranscribeFinalJob($transcript->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed);
+
+    app(FinalTranscriptCoordinator::class)->start($transcript->captureSession()->firstOrFail(), $transcript, queued: true);
+    heardAgainRuns($this, $transcript);
+
+    expectFirstKept($transcript, null, $first);
+});
+
+it('gives the first text of the person\'s own key back at once: no engine of the server is asked', function () {
+    $first = heardFirst('fa', array_fill(0, 20, ['fa', HEARD_URDU]));
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => null, 'final_provider' => 'groq', 'duration_ms' => 600_000], ['channels' => 1, 'duration_ms' => 600_000]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Processing, 'language' => null, 'attempts' => 1, 'meta' => ['own_key' => true]]);
+    app(TranscriptStore::class)->complete($transcript, $first);
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending);
+
+    app(TranscriptStore::class)->fail($transcript, 'refused', TranscriptErrorCode::ProviderRejected);
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->segments)->toHaveCount(20)
+        ->and($transcript->provider)->toBe('groq')
+        ->and($transcript->meta['own_key'])->toBeTrue();
+    Queue::assertNotPushed(EngineFallbackJob::class);
+});
+
+it('gives the first text back when the engine of its language brings no words', function () {
+    app(SettingsRepository::class)->set('routing.final', [...LanguageRouter::DEFAULT_FINAL_ROUTES, 'ur' => ['groq'], 'auto' => ['soniox']]);
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => null, 'final_provider' => 'soniox', 'duration_ms' => 600_000], ['channels' => 1, 'duration_ms' => 600_000]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'soniox', 'status' => TranscriptStatus::Processing, 'language' => null, 'attempts' => 1, 'meta' => []]);
+    app(TranscriptStore::class)->complete($transcript, heardFirst('ur', array_fill(0, 20, ['ur', HEARD_URDU])));
+    expect($transcript->refresh()->provider)->toBe('groq')->and($transcript->meta['rerouted_from'])->toBe('soniox');
+    $transcript->update(['status' => TranscriptStatus::Processing, 'attempts' => 1]);
+
+    app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript('', [], 'ur', ['billed_audio_ms' => 600_000]));
+
+    expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->provider)->toBe('soniox')
+        ->and($transcript->segments)->toHaveCount(20)
+        ->and($transcript->meta['kept_first'])->toBe(['engine' => 'groq', 'reason' => TranscriptErrorCode::NoAudio->value]);
+});

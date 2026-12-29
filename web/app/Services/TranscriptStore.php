@@ -41,6 +41,9 @@ final class TranscriptStore
     {
         // The engine answered for the whole recording: the parts kept for a run that had to wait are not needed.
         app(PartCache::class)->forget($transcript->id);
+        if (trim($result->text) === '' && $this->keepsFirst($transcript, $result)) {
+            return $transcript->refresh();
+        }
         // The right language every time: a result in a language the recording may not use, or in Hindi letters, is
         // run once more with the language forced (the billed first run stays in the usage ledger).
         if (($forced = $this->forcedLanguage($transcript, $result)) !== null) {
@@ -285,6 +288,8 @@ final class TranscriptStore
      * language's own engine, rerouteDetected) stops for [$code], whatever it is, the first result is the transcript again,
      * whole and with its times: it was billed when it finished, and nothing is billed now. False when there is none. When
      * somebody else went on with it since it was read (the second run answered after all), theirs stays as it is.
+     * The same for a recording that was heard again in a forced language (rerunForced), also with a picked language or on
+     * the person's own key: once no other engine is left to write it ([asksOthersFirst], EngineFallbackJob).
      */
     public function restoreFirst(Transcript $transcript, ?TranscriptErrorCode $code): bool
     {
@@ -296,15 +301,23 @@ final class TranscriptStore
         }
         $second = $transcript->providerKey();
         [$job, $copy, $erased] = [(string) $transcript->provider_job_id, $transcript->provider_transcript_id, $transcript->provider_deleted_at !== null];
-        // What describes the second run goes: this is the first one, made with the server's key in the language it heard.
+        // What describes the second run goes: this is the first one, made with the key it had in the language it heard.
         unset($meta['first_run'], $meta['rerouted_from'], $meta['first_detected_language'], $meta['forced_language'], $meta['forced_reason'], $meta['own_key']);
+        if (($first['own_key'] ?? false) === true) {
+            $meta['own_key'] = true;
+        }
+        $kept = self::keptFirst($meta, $first['provider'], (string) ($first['sent_to'] ?? $second?->value), $code);
+        if (($first['heard_again'] ?? false) === true) {
+            // The same engine was asked again: how the recording came to it is as it was before that.
+            $kept = [...$meta, 'kept_first' => ['engine' => $first['provider'], 'reason' => $code?->value], 'route' => $first['route'] ?? null];
+        }
         $transcript->fill([
             'provider' => $first['provider'],
             'provider_job_id' => null,
             'provider_transcript_id' => null,
             'provider_deleted_at' => null,
-            'language' => null,
-            'meta' => self::keptFirst($meta, $first['provider'], (string) ($first['sent_to'] ?? $second?->value), $code),
+            'language' => $first['picked'] ?? null,
+            'meta' => $kept,
         ]);
         $this->store($transcript, $first['language'] ?? null, (string) ($first['text'] ?? ''), array_values($first['segments']),
             is_array($first['meta'] ?? null) ? $first['meta'] : [], null, function () use ($transcript, $first, $second, $job, $copy, $erased): void {
@@ -316,6 +329,34 @@ final class TranscriptStore
             });
 
         return true;
+    }
+
+    /**
+     * Whether [$transcript] was heard again in a forced language and another engine may still write that, which is better than
+     * the first text: EngineFallbackJob asks them, and gives the first text back when there is none.
+     */
+    public static function asksOthersFirst(Transcript $transcript): bool
+    {
+        $meta = $transcript->meta ?? [];
+
+        return ($meta['first_result']['heard_again'] ?? false) === true && ! (bool) ($meta['own_key'] ?? false);
+    }
+
+    /**
+     * A second run that brought no words does not take the place of a first one that has some: its cost is booked, without
+     * minutes, and the first result is the transcript. False when there is none, or somebody else went on with it.
+     */
+    private function keepsFirst(Transcript $transcript, NormalizedTranscript $result): bool
+    {
+        return DB::transaction(function () use ($transcript, $result): bool {
+            $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
+            if ($now === null || $transcript->wentOn($now) || trim((string) ($transcript->meta['first_result']['text'] ?? '')) === '') {
+                return false;
+            }
+            $this->ledger->recordFinal($transcript, $result, kept: false);
+
+            return $this->restoreFirst($transcript, TranscriptErrorCode::NoAudio);
+        });
     }
 
     /**
@@ -334,10 +375,19 @@ final class TranscriptStore
     /** Bills the finished run, erases the provider's copy and queues the same engine again in [$language]. */
     private function rerunForced(Transcript $transcript, NormalizedTranscript $result, string $language, string $reason): Transcript
     {
+        $meta = $transcript->meta ?? [];
+        // The first text is kept until the second one is there (restoreFirst), as rerouteDetected does; one that is kept already stays.
+        $kept = $transcript->kind !== TranscriptKind::Final || isset($meta['first_result']) || trim($result->text) === '' ? [] : ['first_result' => [
+            'heard_again' => true, 'provider' => $transcript->provider, 'picked' => $transcript->language, 'own_key' => (bool) ($meta['own_key'] ?? false),
+            'route' => is_array($meta['route'] ?? null) ? EngineWait::cleared($meta['route']) : null,
+            'language' => LanguageChoice::fromDetected($result->language), 'text' => $result->text,
+            'segments' => $result->segmentsArray(), 'meta' => array_merge($result->meta, ['detected_language' => $result->language]),
+        ]];
         $again = $this->startAgain($transcript, $result, ['language' => $language], [
             'forced_language' => $language,
             'forced_reason' => $reason,
             'first_detected_language' => $result->language,
+            ...$kept,
         ]);
         if (! $again) {
             return $this->tooLate($transcript, $result);
@@ -527,7 +577,7 @@ final class TranscriptStore
             return;
         }
         // Since GT-01: the second run of a recording on Auto stopped; its finished first result is the transcript.
-        if ($this->restoreFirst($transcript, $code)) {
+        if (! ($code?->retryable() === true && self::asksOthersFirst($transcript)) && $this->restoreFirst($transcript, $code)) {
             return;
         }
         $hung = ! $mayWait && $reached && $code !== TranscriptErrorCode::ProviderRejected; // and not an engine without room, which answered
