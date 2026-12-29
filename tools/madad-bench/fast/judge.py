@@ -313,6 +313,7 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
         return not re.search(SIGN_WORDS[sign[0].strip(" .,0123456789")], truth.text[near[0].said[0]: near[-1].said[1]] if near else "", re.I)
 
     # numbers, dates and "not": the bench's own judgement of a fact
+    moved = {k for k, (x, y) in enumerate(zip(c.steps, steps, strict=True)) if (x.what, x.shown) != (y.what, y.shown) and y.what == "more"}          # left over when straight() laid a word at its place again
     found = []
     for v in c.facts:
         group = group_of(v.said or v.shown) if v.said or v.shown else ""
@@ -331,6 +332,11 @@ def judge(row: dict, heard: str, red: list = (), grey: list = (), wrong_truth: l
                 found.append(Mistake(group, "wrong", f"{said_at(steps[which])} {v.said.text}", f"{shown_at(steps[which])} {v.text}", v.place and screen.back(*v.place), at[which], mark(holes[which])))          # last Friday, next Friday
             continue
         if here and set(here) <= fine and set(here) & forgiven and not any(map(new_sign, here)):
+            for k in sorted((moved & {here[0] - 1, here[-1] + 1} | {k for k in there if steps[k].what == "more"}) - fine):          # "two never models", "two seven hundred models": what is left over is a fact nobody said
+                left = shown_at(steps[k])
+                what = "not" if is_not(left) else next(filter(None, map(group_of, read(left, lang))), "") or ("number" if numbers_in(left, lang, ordinals=True)[0] else "")
+                if what in ("number", "date", "not") and not (what != "not" and k in nobody) and k not in out_of_count and not any(x.said is None and x.place and x.place[0] < steps[k].shown[1] and steps[k].shown[0] < x.place[1] for x in c.facts):
+                    found.append(Mistake(what, "never said", "", left, screen.back(*steps[k].shown), at[k], mark(steps[k].shown)))
             continue
         as_words = lambda ks, at: " ".join(at(steps[k]) for k in ks)          # noqa: E731
         if here and not any(map(new_sign, here)) and (same_words(here) or set(here) <= right and same_numbers(as_words(here, said_at), as_words(here, shown_at), lang)) and {i for i in (here[0] - 1, here[-1] + 1) if 0 <= i < len(steps)} <= right:

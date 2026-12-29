@@ -157,6 +157,17 @@ class APerfectEar(unittest.TestCase):
             j = judge(row("ur", said), heard)
             self.assertEqual(([(m.group, m.what) for m in j.mistakes], j.all_right), ([], True), heard)
 
+    def test_an_added_word_behind_a_small_number_is_judged_too(self):
+        for lang, said, heard, group in (("en", "We have two models here", "We have two never models here", "not"), ("en", "we have two models here", "we have two seven hundred models here", "number"),
+                                         ("en", "we saw three people here", "we saw three $50 people here", "number"), ("en", "we saw ten people here", "we saw ten not people here", "not"),
+                                         ("en", "we saw three people here", "we saw three Monday people here", "date"), ("ur", "وہاں دو لوگ تھے", "وہاں دو نہیں لوگ تھے", "not"), ("ur", "وہاں دو لوگ تھے", "وہاں دو 50 لوگ تھے", "number")):
+            for facts_only in (False, True):
+                r = row(lang, said)
+                r = {**r, "words_count": False} if facts_only else r
+                self.assertEqual([(g, w) for g, w, _ in wrong(r, heard) if g != "more"], [(group, "never said")], heard)
+        for said, heard in (("we have two models here", "we have 2 models here"), ("we have two models here", "we have two um models here"), ("we have two models here", "we have two new models here")):
+            self.assertFalse({"number", "date", "not"} & {g for g, _, _ in wrong(row("en", said), heard)}, heard)
+
     def test_an_english_day_in_urdu_letters_is_only_that_day(self):
         for said, heard in (("سنڈے", "سینڈ"), ("سنڈے", "send"), ("سنڈے", "منڈے"), ("سنڈے", "Monday"), ("مارچ", "مرچ"), ("مئی", "مے")):
             self.assertTrue(wrong(row("ur", f"آپ {said} کو آؤ", english=[said]), f"آپ {heard} کو آؤ"), heard)
