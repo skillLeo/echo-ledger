@@ -16,6 +16,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.account.V2SignInScreen
+import com.echoledger.mobile.ui.v2.shell.AppLook
 import com.echoledger.mobile.ui.v2.shell.EchoV2Frame
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -104,15 +105,50 @@ class FirstStartTest : ScreenTest() {
         assertTrue(seen("Allow what EchoLedger needs") && seen("What works on this phone"))
     }
 
-    /** The server starts every account in English: one made in Urdu goes on in Urdu, on this phone and on the others. */
+    /**
+     * The server starts every account in English: one made in Urdu goes on in Urdu, on this phone and on the others, with
+     * no English in between while the account is still being read.
+     */
     @Test
     @Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
     fun anAccountMadeInUrduStaysInUrdu() {
+        val saved = java.util.concurrent.atomic.AtomicReference("en")
+        val slow = server.hold()
+        server.on("GET", "/api/account") {
+            // What the account said when it was asked, in English perhaps, reaches the phone after the change.
+            val then = saved.get()
+            slow.await()
+            FakeServer.json(200, account(then))
+        }
+        server.on("PATCH", "/api/account") {
+            saved.set("ur")
+            FakeServer.json(200, account("ur"))
+        }
         createAccount(email = "ای میل", next = "جاری رکھیں", code = "6 ہندسوں کا کوڈ", name = "آپ کا نام", create = "اکاؤنٹ بنائیں")
-        pumpUntil("the account's language") { server.requestsTo("PATCH", "/api/account").isNotEmpty() }
+        pumpUntil("signed in on the screen") { vm.settings.value.paired }
+        assertEquals("before the account is read", "ur", AppLook.choice(vm.settings.value))
+        pumpUntil("the account is asked for") { server.requestsTo("GET", "/api/account").isNotEmpty() }
+        assertEquals("while the account is read", "ur", AppLook.choice(vm.settings.value))
+        pumpUntil("the account is told") { server.requestsTo("PATCH", "/api/account").isNotEmpty() }
         assertEquals("""{"language":"ur"}""", server.requestsTo("PATCH", "/api/account").single().bodyText())
-        pumpUntil("Urdu on this phone") { vm.settings.value.accountLanguage == "ur" }
+        slow.open()
+        pumpUntil("whose account it is") { vm.settings.value.account != null }
+        assertEquals("after the account is read", "ur", AppLook.choice(vm.settings.value))
     }
+
+    /** When the server does not take the language, the sign-up is over all the same and the page does not jump. */
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
+    fun aRefusedLanguageDoesNotStopTheSignUp() {
+        server.on("GET", "/api/account", FakeServer.json(200, account("en")))
+        server.on("PATCH", "/api/account", FakeServer.json(500, """{"message":"x"}"""))
+        createAccount(email = "ای میل", next = "جاری رکھیں", code = "6 ہندسوں کا کوڈ", name = "آپ کا نام", create = "اکاؤنٹ بنائیں")
+        pumpUntil("whose account it is") { vm.settings.value.account != null }
+        pumpUntil("the account is told") { server.requestsTo("PATCH", "/api/account").isNotEmpty() }
+        assertEquals("ur", AppLook.choice(vm.settings.value))
+    }
+
+    private fun account(language: String) = """{"email":"new@example.com","language":"$language"}"""
 
     @Test
     fun anAccountMadeInEnglishAsksForNoLanguage() {
@@ -132,7 +168,6 @@ class FirstStartTest : ScreenTest() {
         )
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
         server.on("GET", "/api/clients", FakeServer.json(200, ServerFixtures.clients()))
-        server.on("PATCH", "/api/account", FakeServer.json(200, """{"data":{"email":"new@example.com","language":"ur"}}"""))
         show { EchoV2Frame(vm, darkTheme = false) { V2SignInScreen(vm) } }
         field(email).performTextInput("new@example.com")
         press(next)
