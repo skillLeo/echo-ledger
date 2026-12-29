@@ -333,6 +333,7 @@ it('keeps what came when another clip gets lost, and goes by the last reading of
 });
 
 it('listens to no more lines of a long call than before', function () {
+    app(SettingsRepository::class)->set('groq.plan', 'developer'); // Groq's Free plan takes 10 a minute (GroqPacingTest), fewer than the most lines
     $w = secondCall($this, array_fill(0, 40, ['Me', SECOND_DAY[0]]));
     secondHears($w, ...array_fill(0, 40, SECOND_DAY[1]));
 
