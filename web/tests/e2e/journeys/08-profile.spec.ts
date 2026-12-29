@@ -34,6 +34,26 @@ test('profile: the language switch turns the console to Urdu (right to left) and
     await expect(page.locator('html')).toHaveAttribute('dir', language === 'ur' ? 'rtl' : 'ltr', { timeout: 15_000 });
 });
 
+test('settings on a phone: the list is in the page, and its search keeps the field while one types', async ({ page, language }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('phone'), 'a computer has the list in the panel');
+    await page.goto('/app/settings');
+    await settle(page);
+    const field = page.locator('[data-settings-search]:visible');
+    await expect(page.locator('.el-settings-nav [data-nav]:visible').first()).toBeVisible();
+
+    const word = language === 'ur' ? 'زبان' : 'password';
+    await field.tap();
+    await page.keyboard.type(word, { delay: 110 });
+    await expect(page.locator('.el-settings')).toHaveAttribute('data-mode', 'search');
+    await expect(field).toHaveValue(word);
+    await expect(field).toBeFocused();
+    await expect(page.locator('#el-set-results a').first()).toBeVisible();
+
+    await page.locator('.el-set-clear').tap();
+    await expect(field).toHaveValue('');
+    await expect(page.locator('.el-settings-nav [data-nav]:visible').first()).toBeVisible();
+});
+
 /** The colour in the middle of a canvas or picture on the page, or null when there is none or it has not loaded. */
 async function middle(target: Locator): Promise<[number, number, number] | null> {
     if ((await target.count()) === 0) return null;

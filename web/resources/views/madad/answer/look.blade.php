@@ -39,7 +39,7 @@
     .steps li { display: flex; align-items: center; gap: 9px; color: var(--t2); }
     .steps li + li::before { content: ""; width: 14px; height: 1px; margin-inline-start: 9px; background: var(--line2); }
     .steps li span { display: none; }
-    .steps i { display: grid; place-content: center; width: 28px; height: 28px; border: 1px solid var(--line2); border-radius: 50%; font-style: normal; font-weight: 600; font-size: .875rem; }
+    .steps i { flex: none; display: grid; place-content: center; width: 28px; height: 28px; border: 1px solid var(--line2); border-radius: 50%; font-style: normal; font-weight: 600; font-size: .875rem; }
     .steps .was i { border-color: transparent; background: var(--tint); color: var(--acc); }
     .steps .is i { border-color: var(--acc); background: var(--acc); color: var(--on); }
     .steps .is span { display: inline; color: var(--text); font-weight: 600; }

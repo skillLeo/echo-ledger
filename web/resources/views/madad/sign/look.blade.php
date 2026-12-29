@@ -4,7 +4,7 @@
     .who2 legend { float: left; width: 100%; font-size: 1.0625rem; }
     [dir="rtl"] .who2 legend { float: right; }
     .who2 legend + * { clear: both; }
-    .who2 .ask:first-of-type { margin-top: 0; padding-top: 10px; }
+    .who2 > .ask:first-of-type { margin-top: 0; padding-top: 10px; }
     .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
     .sw { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); cursor: pointer; }
     .sw + .sw { margin-top: 8px; }

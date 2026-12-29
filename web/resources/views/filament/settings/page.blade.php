@@ -18,6 +18,8 @@
     $frameClass = $framed ? ' is-framed' : '';
     $openPart = $framed && $mode === 'page' ? $this->openPart() : null;
     $partAttribute = $openPart !== null ? ' data-open-part="'.e($openPart).'"' : '';
+    // The field names its results only once they are there. Classic keeps its HTML.
+    $resultsAttribute = $framed && ! $searching ? '' : ' aria-controls="el-set-results"';
     // Setup & health (Devices here, a group of Settings since DES-07): its pages are its tabs, not sections of one page.
     $setupTabs = $mode === 'page' && \App\Filament\Support\NavFrame::isSetupPage($this->subpage)
         ? view('filament.v2.setup-tabs', ['tabs' => \App\Filament\Support\NavFrame::setupTabs($this), 'steps' => \App\Filament\Support\NavFrame::setupOpenSteps()])->render() : '';
@@ -35,7 +37,7 @@
                     x-on:keydown.enter.prevent="window.elSettings?.open()">
                     @svg('heroicon-o-magnifying-glass', ['aria-hidden' => 'true'])
                     <input type="search" x-ref="q" wire:model.live.debounce.120ms="settingsQuery" placeholder="{{ __('Search settings') }}" aria-label="{{ __('Search settings') }}"
-                        autocomplete="off" spellcheck="false" aria-controls="el-set-results" data-settings-search>
+                        autocomplete="off" spellcheck="false"{!! $resultsAttribute !!} data-settings-search>
                     @if ($this->settingsQuery !== '')
                         <button type="button" class="el-set-clear" wire:click="clearSettingsSearch" aria-label="{{ __('Clear') }}">@svg('heroicon-o-x-mark', ['aria-hidden' => 'true'])</button>
                     @endif
