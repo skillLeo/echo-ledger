@@ -4,7 +4,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 
 const root = resolve(__dirname, "../..");
@@ -21,6 +21,12 @@ const scratch = (prefix: string) => {
   dirs.push(dir);
   return dir;
 };
+/**
+ * bash as every test here starts it. Node hands a program its input through a socket, which bash takes for somebody who
+ * signed in over the network: it then reads the machine's own ~/.bashrc first, unless it is told not to. On GitHub's Intel
+ * Macs that file puts the real `gh` before the test's own (29 December 2026).
+ */
+const bash = (args: string[], options: SpawnSyncOptionsWithStringEncoding) => spawnSync("bash", ["--norc", ...args], options);
 
 /** A workflow's steps, every job's, each with its name or action and its own `if:`. */
 function steps(workflow: string) {
@@ -202,7 +208,7 @@ describe("a change to either side's Urdu runs the desktop's tests that read the 
     const verdict = (env: Record<string, string> = {}) => {
       const output = join(repo, "..", `${repo.split("/").pop()}.out`);
       writeFileSync(output, "");
-      const done = spawnSync("bash", ["-e", "-o", "pipefail", "-c", script], {
+      const done = bash(["-e", "-o", "pipefail", "-c", script], {
         cwd: repo,
         encoding: "utf8",
         env: { ...process.env, BY_HAND: "false", SHARED: "false", BEFORE: "", ...env, GITHUB_OUTPUT: output },
@@ -541,7 +547,7 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
       const verdict = (always = "false") => {
         const output = join(repo, "..", `${repo.split("/").pop()}.out`);
         writeFileSync(output, "");
-        const done = spawnSync("bash", ["-e", "-c", script], {
+        const done = bash(["-e", "-c", script], {
           cwd: repo,
           encoding: "utf8",
           env: { ...process.env, ALWAYS: always, WORKFLOW_FILE: `.github/workflows/${name}`, GITHUB_OUTPUT: output },
@@ -599,7 +605,7 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
     const pushed = (branch: string, always = "false") => {
       const output = join(repo, "..", `${repo.split("/").pop()}.out`);
       writeFileSync(output, "");
-      const done = spawnSync("bash", ["-e", "-c", script], {
+      const done = bash(["-e", "-c", script], {
         cwd: repo,
         encoding: "utf8",
         env: { ...process.env, ALWAYS: always, BRANCH: branch, WORKFLOW_FILE: ".github/workflows/web.yml", GITHUB_OUTPUT: output },
@@ -669,7 +675,7 @@ describe("a push tests only the Madad crates it changes, several on one machine 
     };
     /** The crates of each machine for the commit checked out. */
     const groups = (all = "") => {
-      const done = spawnSync("bash", [join(github, "scripts/madad-crates.sh")], { cwd: repo, encoding: "utf8", env: { ...process.env, ALL: all } });
+      const done = bash([join(github, "scripts/madad-crates.sh")], { cwd: repo, encoding: "utf8", env: { ...process.env, ALL: all } });
       expect(done.status, `${done.stdout}${done.stderr}`).toBe(0);
       return (JSON.parse(done.stdout) as { name: string; crates: string }[]).map((group) => {
         expect(group.name).toBe(group.crates.split(" ").join(", "));
@@ -726,7 +732,7 @@ describe("a push tests only the Madad crates it changes, several on one machine 
 
   it.runIf(process.platform !== "win32")("a command goes on after a crate where it fails, names that crate and is red", () => {
     const { repo } = world();
-    const each = (...args: string[]) => spawnSync("bash", [join(github, "scripts/each-crate.sh"), ...args], { cwd: repo, encoding: "utf8", env: { ...process.env, CRATES: "madad-core services/madad-days madad-file" } });
+    const each = (...args: string[]) => bash([join(github, "scripts/each-crate.sh"), ...args], { cwd: repo, encoding: "utf8", env: { ...process.env, CRATES: "madad-core services/madad-days madad-file" } });
     const all = each("grep", "-q", "serde", "Cargo.toml");
     expect(all.status, all.stdout + all.stderr).toBe(0);
     const some = each("sh", "-c", "pwd; grep -q madad-core Cargo.toml");
@@ -807,11 +813,29 @@ describe("a test that never ends gives its machine back after minutes and is nam
       expect(pass.text, "a fault before the pipe counts").toContain("\n        shell: bash\n");
     }
     for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
-      expect(minutes(step(name, "Rust tests and clippy").text), name).toBeLessThanOrEqual(45);
+      const all = steps(read(`workflows/${name}`)).map((one) => one.name);
+      const first = all.findIndex((one) => one.startsWith("Rust tests"));
+      expect(all[first - 1], name).toBe("Compile the tests");
+      expect(minutes(step(name, "Compile the tests").text), name).toBeLessThanOrEqual(45);
+      expect(minutes(step(name, "Rust tests").text), name).toBeLessThanOrEqual(45);
       const limit = (job: string) => minutes(read(`workflows/${name}`).split(`\n  ${job}:\n`)[1].split("\n    steps:\n")[0]);
       expect(limit("build"), name).toBeLessThanOrEqual(150);
       expect(limit("front"), name).toBeLessThanOrEqual(70);
     }
+    // On an Intel Mac the first pass takes 27 minutes and the second 12, so both and clippy have a step and a limit of their
+    // own there. Each of them runs whatever the one before it found.
+    const mac = steps(read("workflows/desktop-mac.yml")).filter((one) => /^(Compile the tests|Rust tests|Clippy)/.test(one.name));
+    expect(mac.map((one) => [one.name, minutes(one.text)])).toEqual([
+      ["Compile the tests", 45], ["Rust tests (macOS code)", 45], ["Rust tests with every Call Assistant flag on", 30], ["Clippy (macOS code)", 30],
+    ]);
+    expect(mac[0].text).toContain("\n        id: compiled\n");
+    expect(mac.slice(1).map((one) => one.guard)).toEqual(Array(3).fill("${{ !cancelled() && steps.compiled.outcome == 'success' }}"));
+    expect(mac.map((one) => one.text.match(/^ {8}run: (.+)$/m)?.[1])).toEqual([
+      "cargo test --no-run --target ${{ matrix.target }}",
+      "cargo test --no-fail-fast --target ${{ matrix.target }}",
+      "ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib --no-fail-fast --target ${{ matrix.target }}",
+      "cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings",
+    ]);
   });
 
   it.runIf(process.platform !== "win32")("a test without a result is named with the failed ones", () => {
@@ -820,13 +844,13 @@ describe("a test that never ends gives its machine back after minutes and is nam
     const dir = scratch("ci-hang-");
     const log = ["test quick::one ... ok", "test slow::one has been running for over 60 seconds", "test hangs::one has been running for over 60 seconds", "test slow::one ... ok", "test red::one ... FAILED"];
     writeFileSync(join(dir, "core.log"), `${log.join("\n")}\n`);
-    const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
+    const run = bash(["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.trim().split("\n")).toEqual(["RUST red::one", "RUST hangs::one"]);
     // Cut in the first pass, and done in the second: still named, once, and one that was only slow is not.
     const second = ["running 2 tests", "test hangs::one ... ok", "test slow::one ... ok"];
     writeFileSync(join(dir, "core.log"), `${["running 2 tests", ...log.slice(0, 4), ...second].join("\n")}\n`);
-    const both = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
+    const both = bash(["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
     expect(both.stdout.trim().split("\n"), both.stderr).toEqual(["RUST hangs::one"]);
   });
 });
@@ -988,7 +1012,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     // Without names it takes the packages that the branch has tests of: here the call screens, and no caption rules yet.
     mkdirSync(join(dir, "app/src/test/java/com/echoledger/mobile/madad"), { recursive: true });
     const ask = (classes: string) => {
-      const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, CLASSES: classes, RUNNER_TEMP: dir, JAVA_HOME_17_X64: dir } });
+      const run = bash(["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, CLASSES: classes, RUNNER_TEMP: dir, JAVA_HOME_17_X64: dir } });
       return { status: run.status, tests: run.stdout.split("\n").filter((_, at, all) => all[at - 1] === "--tests") };
     };
     expect(ask("")).toEqual({ status: 0, tests: ["com.echoledger.mobile.madad.*"] });
@@ -1052,6 +1076,20 @@ describe("the phone's release file knows its server, as the desktop's does (ANDR
   });
 });
 
+describe.runIf(process.platform !== "win32")("a test's own programs come first, whatever the machine has", () => {
+  it("bash does not read the machine's ~/.bashrc, in which GitHub's Intel Macs put the real `gh` first", () => {
+    const home = scratch("own-first-");
+    for (const whose of ["test", "machine"]) {
+      mkdirSync(join(home, whose));
+      writeFileSync(join(home, whose, "gh"), `#!/bin/sh\necho "the ${whose}'s"\n`);
+      chmodSync(join(home, whose, "gh"), 0o755);
+    }
+    writeFileSync(join(home, ".bashrc"), `export PATH="${home}/machine:$PATH"\n`);
+    const env = { HOME: home, PATH: `${home}/test:${process.env.PATH}` };
+    expect(bash(["-c", "gh"], { encoding: "utf8", env }).stdout).toBe("the test's\n");
+  });
+});
+
 describe("a build never makes, publishes or changes a public page (28 December 2026: one did, and the public download links were broken for 26 minutes)", () => {
   /** A page on GitHub: its tag, whether it is hidden (a draft) and whether it is a pre-release. */
   type Page = [tag: string, hidden: boolean, beta: boolean];
@@ -1074,7 +1112,7 @@ describe("a build never makes, publishes or changes a public page (28 December 2
     chmodSync(join(dir, "gh"), 0o755);
     writeFileSync(join(dir, "asked"), "");
     const env = { PATH: `${dir}:${process.env.PATH}`, TAG: tag, GH_REPO: "someone/app", GITHUB_STEP_SUMMARY: join(dir, "summary") };
-    const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env });
+    const run = bash(["-e", "-c", script], { cwd: dir, encoding: "utf8", env });
     return { status: run.status, said: run.stdout, errors: run.stderr, asked: readFileSync(join(dir, "asked"), "utf8").split("\n").filter(Boolean) };
   };
 
@@ -1197,7 +1235,7 @@ describe("a build never makes, publishes or changes a public page (28 December 2
       const run = (there: string[]) => {
         writeFileSync(join(dir, "gh"), `#!/bin/sh\nprintf '%s\\n' ${there.map((name) => `'${name}'`).join(" ")}\n`);
         chmodSync(join(dir, "gh"), 0o755);
-        return spawnSync("bash", ["-c", script], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, v: "1.9.0" } }).stdout.split("\n").filter(Boolean);
+        return bash(["-c", script], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, v: "1.9.0" } }).stdout.split("\n").filter(Boolean);
       };
       const all = ["EchoLedger_1.9.0_aarch64.dmg", "EchoLedger_1.9.0_x64.dmg", "EchoLedger_1.9.0_x64-setup.exe", ...SHORT, "SHA256SUMS.txt"];
       expect(run(all)).toEqual([]);
