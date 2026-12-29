@@ -9,6 +9,13 @@
 //!
 //! An ear without a text gives no answer. `longer` is what ear 2 hears in a clip with more around the line; `asked` tells whether somebody
 //! wanted that. `real_way.py` puts this file beside the relay's tests, whose stage it uses, and builds it.
+//!
+//! With `ears` in place of `ear2` and `longer` the relay has the companies of its own row, in the order of its settings, and each of them says
+//! its answers one after the other, the last one for every clip after it (`fast/measure.py`). `live` is the company that wrote the line:
+//!
+//! ```text
+//! {"lang": "ar", "ms": 3200, "live": "soniox", "ear1": {...}, "ears": {"assemblyai-sync": [{"text", "ms"}, ...], "gpt-transcribe": [...]}}
+//! ```
 #[path = "../tests/stage/mod.rs"]
 mod stage;
 
@@ -19,11 +26,13 @@ use std::time::Duration;
 use madad_engines::EngineError;
 use madad_sound::{Encoder, Format, Side};
 use serde_json::{Value, json};
-use stage::{AGAIN, App, Does, fails, relay_without_keys, says, voice};
+use stage::{AGAIN, App, Does, Relay, fails, relay_of, relay_without_keys, says, voice};
 use tokio::time::Instant;
 
 /// The only engine with a key: ear 2 of every language.
 const EAR2: &str = "mai-2.5";
+/// The second ears that a line with `ears` can name, and whose key each of them needs.
+const ROW: [(&str, &str); 2] = [("assemblyai-sync", "assemblyai"), ("gpt-transcribe", "openai")];
 /// Nobody speaks in the first half second of a call.
 const START: u64 = 500;
 const PIECE: u64 = 100;
@@ -46,10 +55,32 @@ fn silence() -> Vec<Vec<u8>> {
     (0..5).map(|_| encoder.encode(&[0; 320]).expect("a packet").as_ref().to_vec()).collect()
 }
 
+/// The relay with the ears of this line. A name that is not in the row is a mistake of whoever asks, never an ear that says nothing.
+fn relay_for(line: &Value) -> Relay {
+    let Some(ears) = line["ears"].as_object() else {
+        let relay = relay_without_keys();
+        relay.keys(&["azure_mai"]);
+        relay.stage.does_first(EAR2, &[does(&line["ear2"]), does(&line["longer"])]);
+        return relay;
+    };
+    let relay = relay_of(|config| {
+        // As on the day it is opened for customers.
+        config.ears.engines.get_mut("assemblyai-sync").expect("its settings").opted_out = true;
+    });
+    let mut companies = Vec::new();
+    for (name, answers) in ears {
+        let (engine, company) = ROW.into_iter().find(|(engine, _)| *engine == name.as_str()).expect("an ear of the row");
+        let answers: Vec<Does> = answers.as_array().expect("its answers").iter().map(does).collect();
+        assert!(!answers.is_empty(), "an ear without an answer");
+        relay.stage.does_first(engine, &answers);
+        companies.push(company);
+    }
+    relay.keys(&companies);
+    relay
+}
+
 async fn play(line: &Value, silence: &[Vec<u8>]) -> Value {
-    let relay = relay_without_keys();
-    relay.keys(&["azure_mai"]);
-    relay.stage.does_first(EAR2, &[does(&line["ear2"]), does(&line["longer"])]);
+    let relay = relay_for(line);
     let mut app = App::new(&relay, AGAIN).await;
     let names = &line["names"];
     if names.as_array().is_some_and(|names| !names.is_empty()) {
@@ -70,7 +101,10 @@ async fn play(line: &Value, silence: &[Vec<u8>]) -> Value {
         if at == is_final {
             app.line_ended = Instant::now() - Duration::from_millis(is_final - end);
             let ear1 = &line["ear1"];
-            let said = json!({"side": "them", "ear_line": START, "start_ms": START, "end_ms": end, "text": ear1["text"], "words": ear1["words"], "lang": lang});
+            let mut said = json!({"side": "them", "ear_line": START, "start_ms": START, "end_ms": end, "text": ear1["text"], "words": ear1["words"], "lang": lang});
+            if let Some(live) = line["live"].as_str() {
+                said["ear1"] = json!(live);
+            }
             app.put("end", said).await;
         }
     }

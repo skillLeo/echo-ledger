@@ -214,11 +214,21 @@ class Verdict:
 
 
 @dataclass
+class Step:
+    """What became of some words that belong together: one word, or all words of a fact."""
+    what: str                                # right, other (something else stands there), gone, more (nobody said it)
+    said: tuple[int, int] | None             # where in the truth
+    shown: tuple[int, int] | None            # where in the shown text
+    wrong: int = 0                           # so many wrong words. All steps together: Count.wrong_words
+
+
+@dataclass
 class Count:
     words: int = 0
     wrong_words: int = 0
     other_letters: int = 0                   # English words that were shown in Arabic or Urdu letters. They count as right
     facts: list[Verdict] = field(default_factory=list)
+    steps: list[Step] = field(default_factory=list)
 
 
 def bare(text: str) -> str:
@@ -470,10 +480,13 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, nam
     steps, i, j = [], n, m
     while (i, j) != (0, 0):
         cost, (a, b, what, more) = best[i][j]
-        out.wrong_words += round((cost - best[a][b][0]) / WORD)
+        wrong = round((cost - best[a][b][0]) / WORD)
+        out.wrong_words += wrong
+        out.steps.append(Step("more" if a == i else "gone" if b == j else "other" if wrong else "right", (T[a].start, T[i - 1].end) if i > a else None, (H[b].start, H[j - 1].end) if j > b else None, wrong))
         out.other_letters += what == "letters"
         steps.append((what, a, i, b, j, more))
         i, j = a, b
+    out.steps.reverse()
     said_words = {x for what, _, _, b, e, _ in steps if what in ("word", "joined", "letters") for x in range(b, e)}
     answers = {x for what, _, _, b, e, _ in steps if what == "fact" for x in range(b, e)}
     red_at = lambda a, b: any(x < b and a < y for x, y in marked)

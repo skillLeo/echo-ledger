@@ -49,6 +49,30 @@ class WholeCall(unittest.TestCase):
         self.assertEqual(self.verdicts(("ar", twice, [no("لا"), no("لا")], twice)), [right * 2])
 
 
+class WhichWordWentWhere(unittest.TestCase):
+    """Count.steps: what became of every word, for a table that tells missing, added and other words apart (fast/measure.py)."""
+
+    def steps(self, lang, truth, facts, heard):
+        c = line(lang, truth, facts, heard)[2]
+        cut = lambda text, place: place and text[place[0]:place[1]]  # noqa: E731
+        self.assertEqual(sum(s.wrong for s in c.steps), c.wrong_words)
+        return [(s.what, cut(truth, s.said), cut(heard, s.shown), s.wrong) for s in c.steps]
+
+    def test_missing_added_and_other_words(self):
+        self.assertEqual(self.steps("en", "we can send it on Monday", [], "we send it all on Sunday"),
+                         [("right", "we", "we", 0), ("gone", "can", None, 1), ("right", "send", "send", 0), ("right", "it", "it", 0), ("more", None, "all", 1), ("right", "on", "on", 0), ("other", "Monday", "Sunday", 1)])
+
+    def test_a_fact_is_one_step_with_all_its_words(self):
+        truth = "it costs five thousand riyals today"
+        self.assertIn(("right", "five thousand riyals", "5,000 riyals", 0), self.steps("en", truth, [FIVE], "it costs 5,000 riyals today"))
+        self.assertIn(("other", "five thousand riyals", "9,000 riyals", 1), self.steps("en", truth, [FIVE], "it costs 9,000 riyals today"))
+        self.assertIn(("gone", "five thousand riyals", None, 1), self.steps("en", truth, [FIVE], "it costs today"))
+
+    def test_nothing_heard_and_nothing_said(self):
+        self.assertEqual([s[0] for s in self.steps("ur", "ہم کل آئیں گے", [], "")], ["gone"] * 4)
+        self.assertEqual(self.steps("en", "", [], "thank you"), [("more", None, "thank", 1), ("more", None, "you", 1)])
+
+
 class Lines(unittest.TestCase):
     def verdicts(self, *args, **more):
         return line(*args, **more)[0]
