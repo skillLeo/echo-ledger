@@ -30,9 +30,9 @@
 //!
 //! A side that turns to nothing but zeros without any jump looks like a person who stopped speaking, and a listener at each pause
 //! would be hundreds of them in a long call. So only a long one asks, in a stream that heard the other side ([`ZEROS_MS`]): one
-//! listener from the store, which stays while nothing else comes, and a fresh one in its place now and then. Three hours on macOS
-//! 26.7.3 (real-69, 29 December 2026) lost 502 s of the other side like that, from 7 s after a stop that had broken nothing, and 224 s
-//! with no jump at all in the seven minutes before.
+//! listener from a store of their own, which stays while nothing else comes, and a fresh one in its place now and then. Three
+//! hours on macOS 26.7.3 (real-69, 29 December 2026) lost 502 s of the other side like that, from 7 s after a stop that had broken
+//! nothing, and 224 s with no jump at all in the seven minutes before.
 //!
 //! Not seen: such a side in blocks that are long, or of another length than the listener's ([`LONGEST_BLOCK_MS`]).
 
@@ -127,11 +127,12 @@ const WORDS_EDGE_MS: u64 = 200;
 const NOT_TORN_MS: u64 = 3_000;
 const WHOLE_AGAIN_MS: u64 = 1_000;
 /// The stream heard the other side, and now its blocks are nothing but zeros for so much of its own sound, without any jump: a tap
-/// that broke in silence, or a person who says nothing. One listener from the store tells which. It stays while nothing else comes,
-/// as the one after a stop does, and only what it hears and the recording does not opens the stream anew, as ever. A listener may go
-/// deaf in silence too (the second tap of real-69 did, twice in three hours), so a fresh one takes its place after each time of
-/// [`FOR_NOTHING`]. After [`WHOLE_MS`] of them in the recording all of it begins anew. 15 s and the listener's time make a hole of
-/// 16 s where 502 s were lost, and a pause in which our user speaks for a quarter of a minute asks nobody.
+/// that broke in silence, or a person who says nothing. One listener tells which, from a store of their own that is as large as
+/// the one of the signs ([`IN_STORE`], [`ONE_MORE`]). It stays while nothing else comes, as the one after a stop does, and only what
+/// it hears and the recording does not opens the stream anew, as ever. A listener may go deaf in silence too (the second tap of
+/// real-69 did, twice in three hours), so a fresh one takes its place after each time of [`FOR_NOTHING`]. After [`WHOLE_MS`] of them
+/// in the recording all of it begins anew. 15 s and the listener's time make a hole of 16 s where 502 s were lost, and a pause in
+/// which our user speaks for a quarter of a minute asks nobody.
 const ZEROS_MS: u64 = 15_000;
 /// So long after one that came for nothing the next one may come for the same sign, and from the third one on: some sounds always look
 /// torn.
@@ -606,8 +607,10 @@ pub struct Mending {
     for_nothing: [Option<(usize, Instant)>; 2],
     /// What the stream had counted when it last brought something else than zeros. And the listeners that were asked in a row because
     /// nothing else came ([`ZEROS_MS`]): how many, when the last one, and how much of the other side the stream had heard at the first.
+    /// They come from a store of their own, and this is when it is full again.
     sounded: Option<Counted>,
     for_zeros: Option<(usize, Instant, u64)>,
+    zeros_full_at: Option<Instant>,
     /// Openings that did not help, since the last stop that begins anew.
     in_vain: usize,
     /// The last [`AN_HOUR`] openings that had no new stop before them.
@@ -721,6 +724,17 @@ impl Mending {
         let has = full_at.saturating_duration_since(now) <= ONE_MORE * (IN_STORE - 1);
         if has {
             self.full_at = Some(full_at + ONE_MORE);
+        }
+        has
+    }
+
+    /// The same for a listener that nothing but zeros ask for. Their store is as large and fills as slowly, and it is another one: a
+    /// talk with a long pause in every turn would else leave no listener for a small jump, for pieces or for a torn side.
+    fn has_one_more_for_zeros(&mut self, now: Instant) -> bool {
+        let full_at = self.zeros_full_at.map_or(now, |at| at.max(now));
+        let has = full_at.saturating_duration_since(now) <= ONE_MORE * (IN_STORE - 1);
+        if has {
+            self.zeros_full_at = Some(full_at + ONE_MORE);
         }
         has
     }
@@ -860,7 +874,7 @@ impl Mending {
         };
         let (row, heard_ms) = self.for_zeros.map_or((0, counted.heard_ms()), |(row, _, heard_ms)| (row, heard_ms));
         let is_due = self.for_zeros.is_none_or(|(row, at, _)| now.saturating_duration_since(at) >= FOR_NOTHING[row.min(FOR_NOTHING.len()) - 1]);
-        if !waits || !is_due || zeros_ms < ZEROS_MS || counted.heard_ms() < WHOLE_MS || !self.has_one_more(now) {
+        if !waits || !is_due || zeros_ms < ZEROS_MS || counted.heard_ms() < WHOLE_MS || !self.has_one_more_for_zeros(now) {
             return false;
         }
         (self.for_zeros, self.heard_ms, self.was_heard) = (Some((row + 1, now, heard_ms)), 0, true);
@@ -999,6 +1013,7 @@ impl Mending {
                     self.by_itself.push_back(now);
                 }
                 (self.full_at, self.listeners, self.for_nothing) = (None, 0, [None; 2]);
+                self.zeros_full_at = None;
                 return Some(Broken { in_pieces });
             }
             if !is_broken {
@@ -1011,7 +1026,8 @@ impl Mending {
             Some(at) => listening.doubtful && since(at) >= APART[self.listeners.min(2)],
         };
         let is_silent = self.heard_ms < WHOLE_MS || since(listening.silent_from) >= QUIET;
-        if is_silent && has_had && self.has_one_more(now) {
+        // In the place of one that came for zeros: from their store.
+        if is_silent && has_had && if listening.for_zeros { self.has_one_more_for_zeros(now) } else { self.has_one_more(now) } {
             self.listeners += 1;
             self.listen(counted, listening.silent_from, now);
         }
@@ -2991,8 +3007,10 @@ mod tests {
         /// Whether the recording's tap gives nothing but zeros at this ms, in its stream with this number: 0 is the first one, and each
         /// opening makes the next.
         zeros: &'a dyn Fn(u64, usize) -> bool,
-        /// The system's sound stands still for 41 ms at these ms, under every device. It breaks no tap.
+        /// The system's sound stands still for 41 ms at these ms, under every device. It breaks no tap. Or for another time: 3 frames
+        /// are a millisecond.
         stops: &'a [u64],
+        jump: u64,
         listens: Listens,
         /// The listeners' taps give nothing but zeros as well.
         deaf: bool,
@@ -3023,7 +3041,7 @@ mod tests {
     impl<'a> Quiet<'a> {
         /// A healthy call of so many seconds in which they are this loud.
         fn of(seconds: u64, they: &'a dyn Fn(u64) -> f32) -> Self {
-            Self { seconds, they, zeros: &whole, stops: &[], listens: Listens::Well, deaf: false, late: 0, block: FEW }
+            Self { seconds, they, zeros: &whole, stops: &[], jump: 123, listens: Listens::Well, deaf: false, late: 0, block: FEW }
         }
 
         fn runs(&self, mut mending: Mending) -> Ran {
@@ -3033,7 +3051,7 @@ mod tests {
                 Listens::NeverAnswers | Listens::IsMute => u64::MAX,
             });
             // The frames by which the devices' counts have jumped at this ms.
-            let jumped = |ms: u64| self.stops.iter().filter(|at| **at <= ms).count() as u64 * 123;
+            let jumped = |ms: u64| self.stops.iter().filter(|at| **at <= ms).count() as u64 * self.jump;
             let (mut ours, mut stream, mut frame, mut beside_frame) = (Counts::new(3_000), 0, 0, 0);
             // The listener: its number, the look at which it was asked, and what it counted.
             let mut beside: Option<(u64, u64, Counts)> = None;
@@ -3255,11 +3273,26 @@ mod tests {
     #[test]
     fn a_listener_for_zeros_waits_until_one_is_in_store() {
         let (mut mending, t0) = (Mending::default(), Instant::now());
-        (0..IN_STORE).for_each(|_| assert!(mending.has_one_more(t0)));
-        assert!(!mending.has_one_more(t0));
+        (0..IN_STORE).for_each(|_| assert!(mending.has_one_more_for_zeros(t0)));
+        assert!(!mending.has_one_more_for_zeros(t0) && mending.has_one_more(t0), "the listeners for the signs are another store");
         // The store was emptied in the moment in which the call began: one is back after 30 s, although the zeros were 15 s old at 25 s.
         let ran = Quiet { zeros: &|ms, stream| stream == 0 && ms >= 10_000, ..Quiet::of(60, &voice) }.runs(mending);
         assert!(ran.opened.len() == 1 && (30_000..=32_000).contains(&ran.opened[0]), "{:?} {:?}", ran.opened, ran.lines);
+    }
+
+    #[test]
+    fn after_many_pauses_a_small_jump_that_breaks_the_tap_finds_its_listener_as_fast_as_before() {
+        // They pause for 16 s in every 20 s, for ten minutes: each pause had its listener. Then a jump of 5 ms, too short for a stop,
+        // breaks the tap. Before there were listeners for zeros it was opened anew within a second of their next word, at each of
+        // these moments.
+        let they = |ms: u64| if ms % 20_000 < 4_000 { voice(ms) } else { 0.0 };
+        for after in [500_u64, 4_500, 5_000, 6_000, 8_000, 10_000, 12_000, 14_000, 17_000, 19_000, 25_000, 33_000, 41_000, 47_000, 55_000] {
+            let at = 600_000 + after;
+            let word = (at + 300..).find(|ms| they(*ms) > 0.0).unwrap();
+            let ran = Quiet { stops: &[at], jump: 15, zeros: &|ms, stream| stream == 0 && ms >= at, ..Quiet::of(at / 1_000 + 90, &they) }.runs(Mending::default());
+            let opened = ran.opened.iter().find(|opened| **opened >= at).map(|opened| opened.saturating_sub(word));
+            assert!(opened.is_some_and(|ms| ms <= 1_000), "a jump {after} ms after the tenth minute: opened {opened:?} ms after their word");
+        }
     }
 
     #[test]
