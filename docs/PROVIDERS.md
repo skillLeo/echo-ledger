@@ -212,6 +212,11 @@ of the words match, after folding case, punctuation and Urdu spelling), the seco
 line (`check`) and every app shows them under it. Nothing is merged. The clips are one usage row (`check/…`, model
 `double-check`); Groq bills at least 10 s per clip. Nothing is sent once the monthly limit is reached, and without ffmpeg on
 the server or a key for the second engine the check is skipped (`meta.double_check.skipped`).
+Two texts that agree can still have another number, amount, day, month, time or "not" in them. While `madad.open` is on, the
+second engine's words of such a line are kept too, as `second_reading` (`provider`, `text`), for the gates of Madad's facts only:
+the transcript in the API, the console, every export and the account's export leaves it out, editing the line removes it, and it is
+deleted with the transcript. Madad's answer page (web and phone) may quote it for a value that only the second engine heard, always
+marked as not sure. With `madad.open` off nothing of it is kept.
 
 ## Show as: Roman Urdu and English views (since v1.2)
 

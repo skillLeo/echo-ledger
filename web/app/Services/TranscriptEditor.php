@@ -61,7 +61,7 @@ final class TranscriptEditor
             $segment = $segments[$index];
             $segment['text'] = $clean;
             // The word timings no longer match the text, and the user's words are not unsure.
-            unset($segment['words'], $segment['uncertain'], $segment['check']);
+            unset($segment['words'], $segment['uncertain'], $segment['check'], $segment[DoubleCheck::SECOND_READING]);
             // What the engine wrote stays beside a mended price (RiyalWords) while the price stands in the line.
             $mended = array_values(array_filter(RiyalWords::mendedIn($segment), fn (array $m): bool => str_contains($clean, $m['shown'])));
             unset($segment['mended']);

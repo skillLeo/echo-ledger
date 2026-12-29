@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\DoubleCheck;
 use App\Stt\Data\Word;
 
 /** A source as the gates read it: its lines, each with who said it, when, and how sure we are of it. */
@@ -26,7 +27,7 @@ final class Lines
             $label = (string) ($segment['speaker'] ?? '');
             $text = (string) ($segment['text'] ?? '');
             $words = array_filter((array) ($segment['words'] ?? []), 'is_array');
-            $second = $segment['check']['text'] ?? null;
+            $second = $segment[DoubleCheck::SECOND_READING]['text'] ?? $segment['check']['text'] ?? null; // beside a check it is the later one
             $lines[] = new Line(
                 ref: 'L'.($index + 1),
                 text: $text,
