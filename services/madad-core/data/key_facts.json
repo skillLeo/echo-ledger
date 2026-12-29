@@ -28984,6 +28984,114 @@
     ]
    ],
    "note": "the same word written longer"
+  },
+  {
+   "id": "R2064",
+   "lang": "ar",
+   "text": "الاشتراك 1 يناير سنة 2000 ريال",
+   "facts": [
+    [
+     "date",
+     "1-1",
+     null
+    ],
+    [
+     "amount",
+     2000,
+     "riyal"
+    ]
+   ],
+   "note": "a price behind the word for the year is no year"
+  },
+  {
+   "id": "R2065",
+   "lang": "ur",
+   "text": "فیس 1 جنوری سال 2000 روپے ہے",
+   "facts": [
+    [
+     "date",
+     "1-1",
+     null
+    ],
+    [
+     "amount",
+     2000,
+     "rupee"
+    ]
+   ],
+   "note": "the same in Urdu"
+  },
+  {
+   "id": "R2066",
+   "lang": "ur-Latn",
+   "text": "Fees 1 January saal 2000 rupay hai",
+   "facts": [
+    [
+     "date",
+     "1-1",
+     null
+    ],
+    [
+     "amount",
+     2000,
+     "rupee"
+    ]
+   ],
+   "note": "the same in Latin letters"
+  },
+  {
+   "id": "R2067",
+   "lang": "ar",
+   "text": "الاشتراك 1 يناير 2000 ريال",
+   "facts": [
+    [
+     "date",
+     "1-1",
+     null
+    ],
+    [
+     "amount",
+     2000,
+     "riyal"
+    ]
+   ],
+   "note": "a price right behind a date"
+  },
+  {
+   "id": "R2068",
+   "lang": "en",
+   "text": "The fee on 1 January 2000 dollars",
+   "facts": [
+    [
+     "date",
+     "1-1",
+     null
+    ],
+    [
+     "amount",
+     2000,
+     "dollar"
+    ]
+   ],
+   "note": "a price right behind a date"
+  },
+  {
+   "id": "R2069",
+   "lang": "ar",
+   "text": "الخصم من 1 يناير سنة 2000 وندفع 300 ريال",
+   "facts": [
+    [
+     "date",
+     "1-1",
+     "2000"
+    ],
+    [
+     "amount",
+     300,
+     "riyal"
+    ]
+   ],
+   "note": "the money belongs to another number"
   }
  ],
  "compare": [

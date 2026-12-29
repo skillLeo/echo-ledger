@@ -184,6 +184,27 @@ it('asks for the year of a date when only one of the two has it, and counts noth
     'ur, with the word for the year' => ['ur', 'کام 21 اگست سن 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے', '21 اگست سن 2026', '21 اگست'],
 ]);
 
+it('puts a year that only one has behind every real difference', function () {
+    $days = ['21 August', '3 May', '15 January', '9 June', '11 March'];
+    $rows = static fn (string $year, string $weeks, string $pay): array => toConfirmRows([
+        ...array_map(static fn (string $day, int $n): array => [2, 20_000 * $n, "We finish on {$day}{$year} for good"], $days, array_keys($days)),
+        [2, 200_000, "It takes {$weeks} weeks"], [2, 220_000, "We {$pay} pay for that"],
+    ]);
+
+    $short = toConfirmShort($rows(' 2026', 'three', "can't"), $rows('', 'two', 'can'));
+    expect($short)->toHaveCount(5)
+        ->and(array_column($short, 0))->toBe(['duration', 'not', 'date', 'date', 'date'])
+        ->and($short[2])->toBe(['date', '21 August', '21 August 2026', 'differs']);
+});
+
+it('asks for no year that the transcript itself was not sure of, where the captions were clear', function () {
+    $best = toConfirmRows([[2, 0, 'We finish on 21 August 2026 for good']]);
+    $best[0]['words'][5]['confidence'] = 0.1;
+
+    expect(ToConfirm::points($best, [toConfirmRecord('them', 0, 'We finish on 21 August for good', [['date', '21 August', 'clear']])]))->toBe([])
+        ->and(ToConfirm::points($best, [toConfirmRecord('them', 0, 'We finish on 21 August for good', [['date', '21 August', 'not_checked']])]))->toHaveCount(1);
+});
+
 it('says when a price stands on one side only', function () {
     $with = toConfirmRows([[2, 0, 'The website is 500 riyals for you.']]);
     $without = toConfirmRows([[2, 0, 'The website is a good deal for you.']]);

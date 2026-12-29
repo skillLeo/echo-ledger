@@ -403,6 +403,28 @@ fn a_year_is_asked_also_where_the_other_ear_has_the_month_before_its_day() {
     assert!(wrong.is_empty(), "{} of 24:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Both ears have the year, and one of them has it behind a turned date with its word, or behind a stray letter. Nobody has to say it again.
+#[test]
+fn a_year_behind_a_turned_or_a_torn_date_is_heard_too() {
+    let mut wrong = Vec::new();
+    for (lang, year, other) in [
+        ("ur", "معاہدہ 16 مئی 2026 کو ختم ہے۔", "معاہدہ مئی کی 16 سن 2026 کو ختم ہے۔"),
+        ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص مايو 16 2026 ونبي تجديد."),
+        ("ur", "سامان 28 نومبر 2026 تک چاہیے۔", "سامان 28 آ نومبر 2026 تک چاہیے۔"),
+    ] {
+        for (one, two) in [(year, other), (other, year)] {
+            for (when, hears) in WHEN {
+                let facts = both(lang, one, two, hears);
+                let asked = facts.iter().filter(|fact| fact.state == State::Checking && fact.readings.len() > 1).count();
+                if asked > 0 {
+                    wrong.push(format!("{when}: {one} / {two}: {}", told(&facts)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 12:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The other side: both ears have the year, or none of them has one. Then the year asks nothing.
 #[test]
 fn a_year_that_both_ears_heard_or_none_is_no_question() {

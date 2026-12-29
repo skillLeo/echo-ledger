@@ -1152,6 +1152,11 @@ pub fn book(lang: &str) -> &'static Book {
     l.books.get(language(lang)).unwrap_or_else(|| &l.books["en"])
 }
 
+/// "سنة", "سن", "san": what may stand between a date and its year.
+pub fn is_year_word(word: &str, lang: &str) -> bool {
+    book(lang).year_word.contains(&fold(word, language(lang)))
+}
+
 /// "ten fifteen", "thirty forty": two ends of a range, and not one number.
 fn is_range(first: f64, second: f64) -> bool {
     first < second && second <= 2.0 * first
@@ -3674,7 +3679,7 @@ impl<'a> Reader<'a> {
         self.is_in_this_part(n) && !clock.contains(self.word(n)) && (verb(n) || self.is_in_this_part(n + 1) && !is_done(n) && verb(n + 1))
     }
 
-    /// 15 January 2027: the year goes in `unit`.
+    /// 15 January 2027: the year goes in `unit`. With its money right behind it the number is a price: "1 January, 2000 riyals".
     fn with_year(&self, day: f64, month: &str, j: usize) -> (Option<Fact>, usize) {
         let value = format!("{}-{}", num_str(day), month);
         let has_word = j + 1 < self.toks.len() && self.b.year_word.contains(self.word(j)) && (j..=j + 1).all(|k| strip(&self.toks[k].gap).is_empty());
@@ -3683,10 +3688,17 @@ impl<'a> Reader<'a> {
             && let Some(n) = self.number(at)
             && is_int(n.value)
             && (1990.0..=2100.0).contains(&n.value)
+            && !self.is_priced(n.next)
         {
             return (Some(Fact::new("date", value, Some(&num_str(n.value)))), n.next);
         }
         (Some(Fact::new("date", value, None)), j)
+    }
+
+    /// Money or percent right behind a number, in the same part of the sentence.
+    fn is_priced(&self, j: usize) -> bool {
+        let is_here = self.toks.get(j).is_some_and(|t| strip(&t.gap).is_empty());
+        is_here && [&self.b.percent, &self.b.currency].iter().any(|p| p.at(&self.toks, j, false).is_some())
     }
 
     /// One digit of a code, also "double five" and "triple zero": what it writes, and the next word.

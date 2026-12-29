@@ -746,12 +746,16 @@ impl Pair<'_> {
         self.month_before(second, day, date).or_else(|| self.month_behind(second, day, date).map(Some))
     }
 
-    /// Whether this date has a year that the other ear has not: there it stands right behind the day or the month. Another 2026 of that line is of a budget
-    /// or a price.
+    /// Whether this date has a year that the other ear has not: there it stands right behind the day or the month, or behind a word for the year. Another
+    /// 2026 of that line is of a budget or a price.
     fn lacks_year(&self, second: bool, beside: [Option<usize>; 2], date: &Piece) -> bool {
         let (text, pieces) = if second { (&self.two, &self.twos) } else { (&self.one, &self.ones) };
         let Some(year) = date.value.as_ref().and_then(|value| value.get("year")).and_then(Value::as_f64) else { return false };
-        let is_year = |piece: &Piece, at: usize| piece.kind == "number" && piece.number() == Some(year) && text.words_at(piece.at).0 == at && !Text::stops(text.behind(at - 1));
+        let is_year = |piece: &Piece, at: usize| {
+            let from = text.words_at(piece.at).0;
+            let is_beside = from == at || from == at + 1 && key_facts::is_year_word(&text.words[at].word, text.lang);
+            piece.kind == "number" && piece.number() == Some(year) && is_beside && !(at..=from).any(|w| Text::stops(text.behind(w - 1)))
+        };
         !beside.into_iter().flatten().map(|k| text.words_at(pieces[k].at).1).any(|at| pieces.iter().any(|piece| is_year(piece, at)))
     }
 
@@ -768,7 +772,8 @@ impl Pair<'_> {
             let says_nothing = word.chars().count() == 1 && word != "و" || BEHIND_ITS_DAY.iter().any(|of| fold(of, text.lang) == word);
             says_nothing && !pieces.iter().any(|piece| overlap(text.words_at(piece.at), (w, w + 1)))
         };
-        let has_its_own = (0..pieces.len()).any(|other| other != day && pieces[other].kind != "month" && self.month_before(second, other, date) == Some(Some(k)));
+        let is_a_day = |piece: &Piece| piece.kind != "month" && piece.number().is_none_or(|n| n <= 31.0);
+        let has_its_own = (0..pieces.len()).any(|other| other != day && is_a_day(&pieces[other]) && self.month_before(second, other, date) == Some(Some(k)));
         ((to..from).all(is_stray) && (to - 1..from).all(|w| !Text::stops(text.behind(w))) && !has_its_own).then_some(k)
     }
 
