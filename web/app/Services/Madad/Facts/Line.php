@@ -145,6 +145,15 @@ final class Line
         return ! $this->isTooLong() ? $this : new self($this->ref, '', $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: false, written: $this->written);
     }
 
+    /** This line as one engine alone heard it: the first one, or with [$words] another one. */
+    public function heardAs(?string $words = null): self
+    {
+        $line = new self($this->ref, $words ?? $this->text, $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, $this->clear, $words === null ? $this->unsure : [], $this->written);
+        [$line->sells, $line->answers, $line->isNote] = [$this->sells, $this->answers, $this->isNote];
+
+        return $line;
+    }
+
     /**
      * Found out once for this line: only what hangs on its words and its facts, not on who sells.
      *

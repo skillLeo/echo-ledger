@@ -40,7 +40,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * One person or project on the website (design picture 23): what is known, each with its proof and the way to it, the calls,
  * the papers and the person's own rules. It reads what the apps read (PeopleView); the rules are a part of their own
  * (App\Livewire\Madad\OwnRules), so their words are in nothing that this page sends. What nobody has looked at says so at its
- * value, and is answered here: Right, Fix or Not important.
+ * value, and is answered here: Right, Fix or Not important. What two engines heard differently is no fact: both readings stand at
+ * their thing, and one press takes one of them or neither.
  */
 class Person extends Page
 {
@@ -156,6 +157,21 @@ class Person extends Page
     public function notImportant(string $fact): void
     {
         $this->answer('after.leftOut', $fact, 'not_important');
+    }
+
+    /** Of what two engines heard differently: which reading is right, or that neither is. */
+    public function heard(string $fact, string $which): void
+    {
+        abort_unless(in_array($which, ['first', 'second', 'neither'], true), 404);
+        $this->change(static function (Client $file) use ($fact, $which): void {
+            $said = Known::heardRight($file, $fact, $which);
+            $notice = Notification::make()->title(self::words()->w(match ($said) {
+                'stands' => 'after.savedRight',
+                'out' => 'after.leftOut',
+                default => 'after.notSaved',
+            }));
+            ($said === null ? $notice->warning() : $notice->success())->send();
+        });
     }
 
     /** "Fix": what the person types stands in its place, read as strictly as a call (Correction). */

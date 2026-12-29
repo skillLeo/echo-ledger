@@ -25,6 +25,7 @@ use App\Services\TranscriptExporter;
  * @phpstan-type Words array{text: string, lang: string, dir: 'ltr'|'rtl'}
  * @phpstan-type Opens array{recording: string, ms: int, hear: bool}|array{file: string, page: int|null}
  * @phpstan-type Look array{id: string, about: string, opens: Opens|null}
+ * @phpstan-type TwoWays array{id: string, at: string|null, topic: Words, asks: string, choices: array{first: array{label: string|null, words: Words}, second: array{label: string|null, words: Words}}, yes: Words|null, proof: string, opens: Opens|null}
  */
 final readonly class PeopleView
 {
@@ -118,12 +119,18 @@ final readonly class PeopleView
     {
         $answer = People::one($file);
         $name = self::called($file->name, $file->kind);
+        $topics = array_values(array_filter(array_map(function (array $row) use ($name): ?array {
+            $fact = $this->fact($row, $name);
+
+            return $fact === null ? null : [...$fact, 'about' => $row['topic']['id'] ?? null];
+        }, $answer['topics'])));
 
         return [
             'name' => $name,
             'short' => self::short($file->name),
             'kind' => $file->kind,
-            'topics' => array_values(array_filter(array_map(fn (array $row): ?array => $this->fact($row, $name), $answer['topics']))),
+            'topics' => $topics,
+            'two_ways' => array_map(fn (array $row): array => $this->twoWays($row, array_column($topics, 'id', 'about')), $answer['two_ways'] ?? []),
             'calls' => array_map(fn (array $call): array => [...$this->call($call), 'facts' => $this->words->n('facts', $call['facts'])], $answer['calls']),
             'documents' => array_map($this->paper(...), $answer['documents']),
             'counts' => ['calls' => $answer['counts']['calls'] + $answer['counts']['voice_notes'], 'documents' => $answer['counts']['documents'], 'rules' => $answer['counts']['rules']],
@@ -223,6 +230,35 @@ final readonly class PeopleView
             'before' => $before === null ? null : $words->w('before', ['value' => $before, 'day' => $this->clock->short($row['before']['at'])]),
             'quote' => $quote === null || $quote['text'] === $value ? null : $quote, 'proof' => $this->proofs($proofs),
             'state' => $row['state'], 'says' => $this->state($row, $name), 'opens' => self::opens($proofs),
+        ];
+    }
+
+    /**
+     * What two engines heard differently: the question, and both readings with their exact words. The value stands above the words only
+     * where both have one and the two are not the same. A yes to it stands there too: it is the deal when they say which one is right.
+     *
+     * @param  array<string, mixed>  $row  of People::one
+     * @param  array<string, string>  $topics  the rows of the page: their id by what they are about
+     * @return TwoWays
+     */
+    private function twoWays(array $row, array $topics): array
+    {
+        $labels = array_map(fn (array $one): ?string => isset($one['due']) ? $this->words->w('before.due', ['day' => (string) ValueWords::day($one['due'], $this->words->lang)]) : $this->value($one), $row['readings']);
+        $labels = in_array(null, $labels, true) || $labels[0] === $labels[1] ? [null, null] : $labels;
+        $are = static fn (string ...$kinds): bool => array_all($row['readings'], static fn (array $one): bool => in_array($one['value']['kind'] ?? null, $kinds, true));
+        $lang = $row['proof'][0]['quote_lang'] ?? null;
+        $choice = static fn (int $n): array => ['label' => $labels[$n], 'words' => self::said('“'.$row['readings'][$n]['quote'].'”', $lang)];
+
+        return [
+            'id' => $row['id'], 'at' => $topics[$row['topic']['id'] ?? ''] ?? null, 'topic' => self::said($this->topic($row)),
+            'asks' => $this->words->w(match (true) {
+                in_array($row['kind'], ['price', 'payment'], true) && $are('amount', 'number') => 'before.twoPrices',
+                $are('date', 'day', 'weekday', 'month') => 'before.twoDates',
+                default => 'before.twoAnswers',
+            }),
+            'choices' => ['first' => $choice(0), 'second' => $choice(1)],
+            'yes' => isset($row['proof'][1]) ? $this->quote($row['proof'][1]) : null,
+            'proof' => $row['proof'] === [] ? '' : $this->proofs($row['proof']), 'opens' => self::opens($row['proof']),
         ];
     }
 

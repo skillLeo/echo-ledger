@@ -1,0 +1,344 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\TranscriptKind;
+use App\Models\ClientFact;
+use App\Models\User;
+use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\KnownForExport;
+use App\Services\Madad\Pack\BeforeCall;
+use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\Pack\Known;
+use App\Services\Madad\People;
+use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Reading\Claims;
+use App\Services\Madad\Reading\FactModel;
+use App\Services\Madad\Reading\NamedTopic;
+use App\Services\TranscriptEditor;
+use Illuminate\Support\Facades\Queue;
+
+require_once __DIR__.'/Support/reading_world.php';
+
+/*
+| What two engines heard differently waits in its project with both readings, on the whole way from the finished words to the file. It
+| is known nowhere: not before the next call, not in it, not after it, not on the page of an agreement. The person takes one reading,
+| or neither, and that holds. All people, days and prices are invented.
+*/
+
+beforeEach(function () {
+    config(['madad.open' => true]);
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $this->model = new ReadCallJobModel;
+    app()->instance(FactModel::class, new TwoWaysModel($this->model));
+    Queue::fake();
+    $this->freezeSecond();
+    $this->travelTo('2027-08-03 10:00:00');
+});
+
+/** Says of every promise what it is about, as the real one does: the photos. */
+final class TwoWaysModel implements FactModel
+{
+    public function __construct(private readonly ReadCallJobModel $model) {}
+
+    public function read(string $source, array $lines, array $topics, Closure $pay): Claims
+    {
+        $said = $this->model->read($source, $lines, $topics, $pay);
+        $about = static fn (Claim $claim): Claim => $claim->kind !== 'promise' || preg_match('/photos|الصور|تصویریں/u', $claim->quote) !== 1 ? $claim : new Claim($claim->ref, $claim->quote, 'promise', 'said', topic: 'Photos', topicWords: ['photos', 'الصور', 'تصویریں']);
+
+        return new Claims(array_map($about, $said->claims), array_filter([...$said->topics, 'Photos' => NamedTopic::fresh('promise', ['en' => 'photos', 'ar' => 'الصور', 'ur' => 'تصویریں'], [], $lines)]));
+    }
+
+    public function version(): string
+    {
+        return $this->model->version();
+    }
+}
+
+const TWO_DAYS = ['I will send the photos by 21 August.', 'I will send the photos by 25 August.'];
+
+const TWO_PRICES = ['The website is five thousand riyals.', 'The website is nine thousand riyals.'];
+
+/** The second engine has heard other words in a line, or is no longer asked about it (null). */
+function twoWaysSays(array $w, ?string $second, int $line = 0): array
+{
+    $segments = $w['transcript']->refresh()->segments;
+    unset($segments[$line]['check']);
+    $segments[$line] = $second === null ? $segments[$line] : [...$segments[$line], 'check' => ['provider' => 'groq', 'label' => 'Groq', 'text' => $second]];
+    $w['transcript']->update(['segments' => $segments]);
+
+    return $w;
+}
+
+/** A call that was read, whose first line two engines heard differently. */
+function twoWaysCall(array $w, array $readings = TWO_DAYS, string $by = 'Me', array $then = [['Client', 'Good.']], array $call = []): array
+{
+    $w = twoWaysSays(readJobCall($w, [[$by, $readings[0]], ...$then], $call), $readings[1]);
+    readJobRun();
+
+    return $w;
+}
+
+/** @return list<string> what is known in the file: its kind, its value, the last day that keeps it, how it stands */
+function twoWaysKnown(array $w): array
+{
+    $rows = array_map(fn (array $fact): string => preg_replace('/ +/', ' ', trim($fact['kind'].' '.($fact['value']['value'] ?? '').' '.($fact['value']['due'] ?? '').' '.$fact['status'].' '.$fact['verdict'])), readJobDoor($w)->facts());
+    sort($rows);
+
+    return $rows;
+}
+
+/** @return list<array{0: string, 1: string|null}> the words of both readings of all that waits */
+function twoWaysAsked(array $w): array
+{
+    return array_map(static fn (array $fact): array => [$fact['quote'], $fact['second']['quote'] ?? null], readJobDoor($w)->heardTwoWays());
+}
+
+/** Everything that is told or shown as known: the pack of the next call, the page before it, the lists of the file. */
+function twoWaysTold(array $w): string
+{
+    $file = $w['client']->refresh();
+    $door = readJobDoor($w);
+    $known = Known::of($file);
+
+    return (string) json_encode([CallPack::of($file), BeforeCall::of($file), $door->facts(), $door->waiting(), $door->doubts(), $door->deal(), $door->counts(), $known->facts, $known->deals, $door->heardIn($w['session']->id),
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+}
+
+it('keeps a promise with two days as in doubt, with both readings, and never as known', function (string $line, string $second, string $first, string $other) {
+    $w = twoWaysCall(readJobFile(), [$line, $second]);
+
+    expect(twoWaysKnown($w))->toBe([])->and(twoWaysAsked($w))->toBe([[$line, $second]])
+        ->and(readJobDoor($w)->heardTwoWays()[0])->kind->toBe('promise')->said_by->toBe('me')->value->toMatchArray(['due' => $first])->two_ways->toBeTrue()
+        ->and(readJobDoor($w)->heardTwoWays()[0]['second']['value']['due'] ?? null)->toBe($other)
+        ->and(readJobSource($w))->state->toBe('read')->kept->toBe(0)->dropped->toBe(['unclear' => 1]);
+})->with([
+    'en' => [...TWO_DAYS, '2027-08-21', '2027-08-25'],
+    'ar' => ['سأرسل الصور يوم 21 أغسطس.', 'سأرسل الصور يوم 25 أغسطس.', '2027-08-21', '2027-08-25'],
+    'ur' => ['میں 21 اگست تک تصویریں بھیج دوں گا۔', 'میں 25 اگست تک تصویریں بھیج دوں گا۔', '2027-08-21', '2027-08-25'],
+]);
+
+it('tells the next call and every page exactly what they were told without it', function (array $readings, string $by, array $then) {
+    $said = [['Client', 'The app is three thousand riyals.'], ['Me', 'I must think about it.']];
+    $told = [];
+    foreach ([$readings, ['We looked at the garden for a while.', null]] as $n => [$first, $second]) {
+        $w = readJobFile();
+        $w = twoWaysCall($w, [$first, $second ?? 'We looked at the garden for a time.'], $by, [...$then, ...$said]);
+        expect(readJobDoor($w)->heardTwoWays())->toHaveCount($n === 0 ? 1 : 0);
+        // The same file but for ids, and for the one line that is read.
+        $told[] = preg_replace(['/01[0-9a-hjkmnp-tv-z]{24}/i', '/"(line|start_ms|end_ms|segment_index|workspace_id|user_id)":\d+/', '/Invented Trading \w+/'], '-', twoWaysTold($w));
+        expect($told[$n])->not->toContain($readings[1])->not->toContain($readings[0]);
+    }
+
+    expect($told[0])->toBe($told[1]);
+})->with([
+    'a promise' => [TWO_DAYS, 'Me', []],
+    'a price with a yes' => [TWO_PRICES, 'Me', [['Client', 'Okay, agreed.']]],
+]);
+
+it('takes the reading that the person taps, and it is a fact like any other', function (string $which, array $fact, string $words) {
+    $w = twoWaysCall(readJobFile());
+    $door = readJobDoor($w);
+    $id = $door->heardTwoWays()[0]['id'];
+
+    expect($door->heardRight($id, $which))->toBe('stands')->and(twoWaysAsked($w))->toBe([])->and(twoWaysKnown($w))->toBe($fact)
+        ->and($door->fact($id))->quote->toBe($words)->checked->toBeTrue()->two_ways->toBeFalse()
+        ->and($door->fact($id)['proof'][0])->toMatchArray(['kind' => 'call', 'recording_id' => $w['session']->id, 'start_ms' => 0, 'said_by' => 'me', 'quote' => $words]);
+    // The same press once more changes nothing, and another one comes too late.
+    expect($door->heardRight($id, $which))->toBe('stands')->and($door->heardRight($id, $which === 'first' ? 'second' : 'first'))->toBeNull()
+        ->and($door->heardRight($id, 'neither'))->toBeNull()->and(twoWaysKnown($w))->toBe($fact);
+})->with([
+    'the first' => ['first', ['promise 21-8 2027-08-21 said right'], TWO_DAYS[0]],
+    'the second' => ['second', ['promise 25-8 2027-08-25 said right'], TWO_DAYS[1]],
+]);
+
+it('leaves it out when neither is right, and asks no more', function () {
+    $w = twoWaysCall(readJobFile());
+    $door = readJobDoor($w);
+    $id = $door->heardTwoWays()[0]['id'];
+
+    expect($door->heardRight($id, 'neither'))->toBe('out')->and(twoWaysAsked($w))->toBe([])->and(twoWaysKnown($w))->toBe([])
+        ->and($door->heardRight($id, 'neither'))->toBe('out')->and($door->heardRight($id, 'first'))->toBeNull()->and($door->confirm($id))->toBeFalse()->and($door->fact($id))->toBeNull();
+});
+
+it('leaves it out when the right reading is no such fact', function () {
+    $w = twoWaysCall(readJobFile(), ['The website is five thousand riyals.', 'The website is not five thousand riyals.']);
+    $door = readJobDoor($w);
+    $id = $door->heardTwoWays()[0]['id'];
+
+    expect($door->heardTwoWays()[0]['second'])->toBe(['quote' => 'The website is not five thousand riyals.'])->and($door->heardRight($id, 'second'))->toBe('out')
+        ->and($door->heardRight($id, 'second'))->toBe('out')->and($door->heardRight($id, 'first'))->toBeNull()->and(twoWaysKnown($w))->toBe([])->and(twoWaysAsked($w))->toBe([]);
+});
+
+it('has the old answers do nothing to it', function () {
+    $w = twoWaysCall(readJobFile());
+    $door = readJobDoor($w);
+    $id = $door->heardTwoWays()[0]['id'];
+
+    expect($door->confirm($id))->toBeFalse()->and($door->notImportant($id))->toBeFalse()->and($door->fix($id, 'by 23 August', ['kind' => 'date', 'value' => '23-8']))->toBeNull()
+        ->and($door->heardRight(ClientFact::query()->withoutGlobalScopes()->whereKey($id)->value('id'), 'first'))->toBe('stands');
+    // Nor does this answer reach a fact that both engines heard.
+    $sure = readJobCall($w, [['Me', 'I will send the plan by 30 August.'], ['Client', 'Good.']]);
+    readJobRun();
+    $plain = array_find($door->facts(), fn (array $fact): bool => $fact['source']['recording_id'] === $sure['session']->id);
+    foreach (['first', 'second', 'neither'] as $which) {
+        expect($door->heardRight($plain['id'], $which))->toBeNull();
+    }
+    expect($door->fact($plain['id']))->verdict->toBeNull();
+});
+
+it('makes a yes in the call the deal with the reading that is right', function (string $which, int $price) {
+    $w = twoWaysCall(readJobFile(), TWO_PRICES, 'Me', [['Client', 'Okay, agreed.']]);
+    $door = readJobDoor($w);
+    expect($door->waiting())->toBe([])->and($door->deal())->toBe([])->and($door->heardTwoWays()[0]['proof'])->toHaveCount(2);
+
+    expect($door->heardRight($door->heardTwoWays()[0]['id'], $which))->toBe('stands');
+
+    expect(array_values($door->deal()))->toHaveCount(1)->and(array_first($door->deal()))->status->toBe('agreed')->closed_by->toBe('user')->and(array_first($door->deal())['value']['value'])->toBe($price);
+})->with(['the first' => ['first', 5000], 'the second' => ['second', 9000]]);
+
+it('never touches a deal by itself, and asks which of two prices is right after the tap', function () {
+    $w = readJobCall(readJobFile(), [['Me', 'The website is four thousand riyals.'], ['Client', 'Okay, agreed.']], ['started_at' => now()->subDay(), 'ended_at' => now()->subDay()->addMinutes(10)]);
+    readJobRun();
+    $door = readJobDoor($w);
+    expect($door->confirm($door->waiting()[0]['id']))->toBeTrue()->and(array_first($door->deal())['value']['value'])->toBe(4000);
+
+    twoWaysCall($w, TWO_PRICES, 'Me', [['Client', 'I must think about it.']]);
+    expect(array_first($door->deal())['value']['value'])->toBe(4000)->and($door->doubts())->toBe([])->and($door->heardTwoWays())->toHaveCount(1);
+
+    expect($door->heardRight($door->heardTwoWays()[0]['id'], 'second'))->toBe('stands');
+    expect(array_first($door->deal())['value']['value'])->toBe(4000)->and(array_map(fn (array $fact): mixed => $fact['value']['value'], $door->doubts()))->toBe([9000])
+        ->and(Known::of($w['client'])->topics)->not->toBe([])->and($door->heardTwoWays())->toBe([]);
+});
+
+it('puts a sure fact in doubt when the second engine comes late, and brings it back when both hear the same', function () {
+    $w = readJobCall(readJobFile(), [['Me', TWO_DAYS[0]], ['Client', 'Good.']]);
+    readJobRun();
+    $id = readJobDoor($w)->facts()[0]['id'];
+    expect(twoWaysKnown($w))->toBe(['promise 21-8 2027-08-21 said'])->and(twoWaysAsked($w))->toBe([]);
+
+    twoWaysSays($w, TWO_DAYS[1]);
+    readJobRun();
+    expect(twoWaysKnown($w))->toBe([])->and(twoWaysAsked($w))->toBe([TWO_DAYS])->and(readJobDoor($w)->heardTwoWays()[0]['id'])->toBe($id)->and(readJobSource($w)->kept)->toBe(0);
+
+    twoWaysSays($w, 'I will send photos by August 21.');
+    readJobRun();
+    expect(twoWaysKnown($w))->toBe(['promise 21-8 2027-08-21 said'])->and(twoWaysAsked($w))->toBe([])->and(readJobDoor($w)->facts()[0])->id->toBe($id)->second->toBeNull()->and($this->model->asked)->toBe(1);
+});
+
+it('shows nothing of it while its words are looked at again', function () {
+    $w = twoWaysCall(readJobFile());
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [1 => 'Very good.']);
+
+    expect(twoWaysAsked($w))->toBe([])->and(twoWaysKnown($w))->toBe([]);
+    readJobRun();
+    expect(twoWaysAsked($w))->toBe([TWO_DAYS])->and(twoWaysKnown($w))->toBe([]);
+});
+
+it('lets the words that the person puts right settle it', function (int $day, ?string $before) {
+    $w = twoWaysCall(readJobFile());
+    $before === null ?: readJobDoor($w)->heardRight(readJobDoor($w)->heardTwoWays()[0]['id'], $before);
+
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [0 => "I will send all the photos by {$day} August."]);
+    readJobRun();
+
+    expect(twoWaysAsked($w))->toBe([])->and(array_map(fn (array $fact): string => $fact['value']['due'], readJobDoor($w)->facts()))->toBe(["2027-08-{$day}"])->and($this->model->asked)->toBe(1);
+})->with([
+    'to the first' => [21, null], 'to the second' => [25, null], 'to another day' => [27, null],
+    'after the first' => [25, 'first'], 'after the second' => [21, 'second'], 'after the second, to the same' => [25, 'second'], 'after the second, to another day' => [27, 'second'], 'after neither, to another day' => [27, 'neither'],
+]);
+
+it('keeps the answer whatever comes later', function (string $which, array $fact, Closure $later) {
+    $w = twoWaysCall(readJobFile());
+    readJobDoor($w)->heardRight(readJobDoor($w)->heardTwoWays()[0]['id'], $which);
+    expect(twoWaysKnown($w))->toBe($fact);
+
+    $later($w);
+    readJobRun();
+
+    expect(twoWaysKnown($w))->toBe($fact)->and(twoWaysAsked($w))->toBe([]);
+})->with([
+    'the first' => ['first', ['promise 21-8 2027-08-21 said right']],
+    'the second' => ['second', ['promise 25-8 2027-08-25 said right']],
+    'neither' => ['neither', []],
+])->with([
+    'another line is corrected' => [fn (array $w) => app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [1 => 'Very good.'])],
+    'the call is read once more' => [function (array $w): void {
+        readJobSource($w)->update(['state' => 'waiting', 'reason' => 'asked', 'text_hash' => null, 'tries' => 0, 'parts' => 0, 'read_at' => null]);
+        readJobNext($w);
+    }],
+]);
+
+it('knows the answer in a new transcript of the same call', function (string $which, array $said, array $fact) {
+    $w = twoWaysCall(readJobFile());
+    readJobDoor($w)->heardRight(readJobDoor($w)->heardTwoWays()[0]['id'], $which);
+    [$line, $second] = $said;
+    $new = $w['session']->transcripts()->create(['kind' => TranscriptKind::Alternate, 'provider' => 'groq', 'status' => 'completed', 'language' => 'en', 'text' => 'x', 'segments' => array_map(fn (array $one, int $n): array => $n === 0 && $second !== null ? [...$one, 'check' => ['provider' => 'groq', 'label' => 'Groq', 'text' => $second]] : $one,
+        readJobLines([['Me', $line], ['Client', 'Good.']]), [0, 1])]);
+    $w['transcript']->update(['kind' => TranscriptKind::Previous]);
+    $new->update(['kind' => TranscriptKind::Final, 'completed_at' => now()]);
+    readJobNext($w);
+    readJobRun();
+
+    expect(twoWaysKnown($w))->toBe($fact)->and(twoWaysAsked($w))->toBe([]);
+})->with([
+    'the first, heard two ways again' => ['first', TWO_DAYS, ['promise 21-8 2027-08-21 said right']],
+    'the first, heard by both' => ['first', [TWO_DAYS[0], null], ['promise 21-8 2027-08-21 said right']],
+    'the second, heard two ways again' => ['second', TWO_DAYS, ['promise 25-8 2027-08-25 said right']],
+    'the second, and both hear the wrong one' => ['second', [TWO_DAYS[0], null], []],
+    'neither, heard two ways again' => ['neither', TWO_DAYS, []],
+    'neither, and both hear the first' => ['neither', [TWO_DAYS[0], null], []],
+]);
+
+it('settles no older promise while it is in doubt, nor when neither was right', function () {
+    $w = readJobCall(readJobFile(), [['Me', 'I will send the photos by 10 August.'], ['Client', 'Good.']], ['started_at' => now()->subDay(), 'ended_at' => now()->subDay()->addMinutes(10)]);
+    readJobRun();
+    $open = fn (): array => array_column(array_filter(array_merge(...array_column(People::one($w['client']->refresh())['topics'], 'open')), fn (array $point): bool => $point['what'] === 'promise'), 'due');
+    expect($open())->toBe(['2027-08-10']);
+    twoWaysCall($w);
+    expect(readJobDoor($w)->dismissedPromises())->toBe([])->and(twoWaysKnown($w))->toBe(['promise 10-8 2027-08-10 said']);
+
+    readJobDoor($w)->heardRight(readJobDoor($w)->heardTwoWays()[0]['id'], 'neither');
+
+    expect(readJobDoor($w)->dismissedPromises())->toBe([])->and(twoWaysKnown($w))->toBe(['promise 10-8 2027-08-10 said'])->and($open())->toBe(['2027-08-10']);
+});
+
+it('goes with its call: into Trash, back from it, and for good', function () {
+    $w = twoWaysCall(readJobFile());
+    $w['session']->delete();
+    expect(twoWaysAsked($w))->toBe([]);
+    $w['session']->restore();
+    expect(twoWaysAsked($w))->toBe([TWO_DAYS]);
+
+    $w['session']->forceDelete();
+    expect(twoWaysAsked($w))->toBe([])->and(ClientFact::query()->withoutGlobalScopes()->where('client_id', $w['client']->id)->count())->toBe(0);
+});
+
+it('belongs to the one who has the file, and to nobody else', function () {
+    $w = twoWaysCall(readJobFile());
+    $id = readJobDoor($w)->heardTwoWays()[0]['id'];
+    $other = User::factory()->create();
+
+    expect(ProjectFacts::ofFact($id, (int) $other->current_workspace_id, (int) $other->id))->toBeNull()
+        ->and(ProjectFacts::ofFact($id, (int) $w['client']->workspace_id, (int) $other->id))->toBeNull();
+    // Another file of the same person does not know it either.
+    $second = readJobFile();
+    expect(twoWaysAsked($second))->toBe([])->and(fn () => readJobDoor($second)->heardRight($id, 'first'))->toThrow(LogicException::class);
+});
+
+it('is in the export of the person as what it is', function () {
+    $w = twoWaysCall(readJobFile());
+    $facts = KnownForExport::of($w['client'])['files']['facts.json']['facts'];
+
+    expect($facts)->toHaveCount(1)->and($facts[0])->proof->toBe('doubt')->checked->toBeFalse()->quote->toBe(TWO_DAYS[0])->and($facts[0]['other_reading']['quote'])->toBe(TWO_DAYS[1]);
+});
+
+it('adds nothing where the second engine heard the same, or was not asked', function (?string $second) {
+    $w = twoWaysSays(readJobCall(readJobFile(), [['Me', TWO_DAYS[0]], ['Client', 'Good.']]), $second);
+    readJobRun();
+
+    expect(twoWaysAsked($w))->toBe([])->and(twoWaysKnown($w))->toBe(['promise 21-8 2027-08-21 said'])->and(People::one($w['client']))->not->toHaveKey('two_ways');
+})->with(['not asked' => [null], 'the same day in other words' => ['I will send photos by August 21.']]);

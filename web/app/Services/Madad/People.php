@@ -193,6 +193,8 @@ final readonly class People
             'read' => $counts['read'],
             'counts' => [...Arr::only($counts, ['calls', 'voice_notes', 'documents', 'knows', 'agreed', 'open']), 'rules' => $counts['private']['rules']],
             'topics' => $people->topics($known),
+            // No facts: the person is asked which of two readings is right. Nothing else tells of them, and without one it is not there.
+            ...array_filter(['two_ways' => array_map($known->twoWays(...), $known->door->heardTwoWays())]),
             'calls' => array_values($people->calls($file->id)->limit(self::MAX_ROWS)->get(self::CALL_COLUMNS)
                 ->map(fn (CaptureSession $call): array => [...$people->call($call), 'facts' => $usedIn[$call->id] ?? 0])->all()),
             'documents' => array_values(ClientFile::query()->where(['workspace_id' => $file->workspace_id, 'user_id' => $file->user_id, 'client_id' => $file->id])->whereNotNull('path')
@@ -334,6 +336,19 @@ final readonly class People
         $read = self::typed($file, $now, $text);
 
         return $door->fix($fact, trim($text), $read['value'], $read['language'], $read['value'] === null ? null : $read['reader']) !== null;
+    }
+
+    /**
+     * Which of two readings of [$fact] is right, or that neither is.
+     *
+     * @param  'first'|'second'|'neither'  $which
+     * @return 'stands'|'out'|null null when it was answered another way meanwhile, is of another file or is gone
+     */
+    public static function heardRight(Client $file, string $fact, string $which): ?string
+    {
+        $door = self::door($file);
+
+        return $door->isAsked($fact) ? $door->heardRight($fact, $which) : null;
     }
 
     /** @throws ApiError the words in [$text] are no value that can stand in place of [$fact] */

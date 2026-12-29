@@ -146,6 +146,17 @@
     /* The whole card leads to the person; the mark leads to its own fact there. */
     .el-pp .pp-point .pp-mark { position: relative; display: flex; width: fit-content; }
 
+    /* Two readings of one statement: two equal buttons, and "Neither" beside them. */
+    .el-pp .pp-two { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); }
+    .el-pp .pp-two-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+    .el-pp .pp-two-choices { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+    .el-pp .pp-choice { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); min-height: 2.75rem; padding: var(--space-3) var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+    .el-pp .pp-choice b { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+    .el-pp .pp-choice:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .el-pp .pp-choice[disabled] { opacity: .6; cursor: default; }
+    .el-pp .pp-choice.pp-neither { flex: 0 0 auto; color: var(--text-muted); }
+    .el-pp .pp-two-proof { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+
     /* The tab Agreed (picture 63). */
     .el-pp .pp-deal { display: flex; flex-direction: column; gap: var(--space-6); max-width: 48rem; }
     .el-pp .pp-deal h2 { margin-bottom: var(--space-3); font-size: 1rem; font-weight: 600; }
@@ -179,6 +190,7 @@
         .el-pp .pp-fact { display: flex; flex-wrap: wrap; }
         .el-pp .pp-fact :is(.pp-what, .pp-proof) { flex: 1 1 100%; }
         .el-pp .pp-fact .pp-end { display: flex; width: 100%; margin: 0; justify-content: space-between; }
+        .el-pp .pp-choice.pp-neither { flex-basis: 100%; }
     }
     @container el-pp (max-width: 34rem) {
         .el-pp .pp-titles { flex-basis: 12rem; }

@@ -34,6 +34,18 @@ final readonly class Found
         return new self($this->source, $this->kind, $this->status, $this->topic, $this->quote, $this->value, $this->yes, $this->reader, $this->changes, look: true);
     }
 
+    /** The same fact about another thing, or about none. */
+    public function about(?string $topic): self
+    {
+        return new self($this->source, $this->kind, $this->status, $topic, $this->quote, $this->value, $this->yes, $this->reader, $this->changes, $this->look);
+    }
+
+    /** The same fact, cut out of [$line], which has the same words. */
+    public function in(Line $line): self
+    {
+        return new self($this->source, $this->kind, $this->status, $this->topic, new Span($line, $this->quote->from, $this->quote->to), $this->value, $this->yes, $this->reader, $this->changes, $this->look);
+    }
+
     /**
      * Whether its words hold a number or a day that not every reader of the paper saw. A rule has no value of its own, so nothing else
      * asks: "five years of guarantee" is as wrong as a price when it was fifteen.
