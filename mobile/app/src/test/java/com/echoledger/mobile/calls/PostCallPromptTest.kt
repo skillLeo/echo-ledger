@@ -340,9 +340,9 @@ class PostCallPromptTest : AppTest() {
         // A notification's Delete keeps its Undo in the shade, which outlives the process: it is applied.
         call("call-2")
         runBlocking { Decisions.discardLater(app, "call-2") }
-        val job = runDiscardWork("call-2")
+        val second = runDiscardWork("call-2")
         pumpUntil("call-2 deleted") { app.graph.recordings.get("call-2") == null }
-        awaitJobOver(job)
+        awaitJobOver(second)
         // And the hourly check follows the same rule.
         call("call-3")
         runBlocking { Decisions.discardLater(app, "call-3", afterMs = 60_000, undoHere = true) }
