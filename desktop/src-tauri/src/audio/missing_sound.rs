@@ -718,6 +718,31 @@ mod tests {
     }
 
     #[test]
+    fn a_quiet_of_theirs_does_not_send_the_listener_of_a_torn_side_away() {
+        // They say a short sentence into the broken tap, listen to our user for a while, and speak again.
+        for tap in [OneOf(24), Torn(4)] {
+            for turn in [2_100, 2_400, 3_000] {
+                for quiet in [10_000, 29_000, 31_000, 60_000, 600_000] {
+                    let speaks = |ms: u64| if ms < 20_000 + turn || ms >= 20_000 + turn + quiet { talks(ms) } else { 0.0 };
+                    let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records((20_000 + turn + quiet) / 1_000 + 30);
+                    // The opening may still fall into the first sentence.
+                    let spoken = came.anew.first().map(|at| at.saturating_sub(20_000).min(turn) + at.saturating_sub(20_000 + turn + quiet));
+                    assert!(came.opened == 1 && spoken.is_some_and(|ms| ms < 5_000), "{tap:?}, {turn} ms and a quiet of {quiet}: {spoken:?}, {came:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_sentences_with_long_quiets_between_them_do_not_keep_a_broken_side() {
+        for tap in [OneOf(24), Torn(4)] {
+            let speaks = |ms: u64| if ms < 20_000 || ms % 47_000 < 2_400 { talks(ms) } else { 0.0 };
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 47_000 && stream == 0 { tap } else { Whole }, ..HEALTHY }.records(300);
+            assert!(came.opened == 1 && came.anew[0] < 98_000, "{tap:?}: {came:?}");
+        }
+    }
+
+    #[test]
     fn a_torn_side_that_heals_by_itself_is_not_opened_any_more() {
         for heals in (21_000..24_000).step_by(130) {
             let came = Mac { speaks: &talks, ours: &|ms, _| if (20_000..heals).contains(&ms) { Torn(4) } else { Whole }, ..HEALTHY }.records(40);
