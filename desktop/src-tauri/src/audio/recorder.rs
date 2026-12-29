@@ -24,6 +24,10 @@ pub const MIN_SLEEP_NS: u64 = 1_000_000_000;
 /// threads had not handed over when the computer fell asleep (2 s of room on Windows, and some time to read it).
 const ON_THEIR_WAY_NS: u64 = 3_000_000_000;
 
+/// From this much on, a gap that the time awake does not explain is no chance of the delivery: the packet stands behind
+/// the sleep.
+const BEHIND_FOR_SURE_NS: u64 = 100_000_000;
+
 /// Windows stamps its packets with a clock that runs on while the computer sleeps, a Mac with one that stands still.
 const DEVICE_CLOCK_RUNS_IN_SLEEP: bool = cfg!(windows);
 
@@ -247,14 +251,17 @@ impl Recorder {
         if let (Some(t0), Some(ts), Some(last)) = (self.t0_ns, chunk.ts_ns, self.last_awake_ns[side])
             && (asleep >= MIN_SLEEP_NS || !self.to_come[side].is_empty())
         {
-            let cursor = match chunk.channel {
-                Channel::Mic => self.mic_tl.cursor(),
-                Channel::System => self.sys_tl.cursor(),
+            let (cursor, others) = match chunk.channel {
+                Channel::Mic => (self.mic_tl.cursor(), self.sys_tl.cursor()),
+                Channel::System => (self.sys_tl.cursor(), self.mic_tl.cursor()),
             };
             // How far the packet stands behind this side's last sound, by the time this side has come to.
             let own_t0 = t0.saturating_sub(self.to_come[side].iter().map(|sleep| sleep.left_ns).sum::<u64>());
             let sound_end = own_t0 + frames_to_nanos(cursor, TARGET_RATE);
             let mut gap = ts.saturating_sub(sound_end);
+            // Where the other side's sound ends, on the devices' clock, by the time that side has come to.
+            let others_end = t0.saturating_sub(self.to_come[1 - side].iter().map(|sleep| sleep.left_ns).sum::<u64>())
+                + frames_to_nanos(others, TARGET_RATE);
             // A sleep that the other side showed first goes out of this side at this side's own gap, and never out of its
             // sound: until that gap comes, its packets were on their way when the computer fell asleep, and they stand
             // where the time from before the sleep puts them. A gap of half the sleep is taken for it, because the
@@ -274,7 +281,9 @@ impl Recorder {
             }
             if asleep >= MIN_SLEEP_NS {
                 let awake = now.awake_ns.saturating_sub(last).saturating_sub(frames_to_nanos(chunk.samples.len() as u64, TARGET_RATE));
-                let slept = gap.saturating_sub(awake).min(asleep);
+                // The computer was awake as long as either side had sound: a pause of this side in sound that came in one
+                // go is no sleep while the other side's sound goes on over it.
+                let slept = gap.saturating_sub(awake).min(ts.saturating_sub(others_end)).min(asleep);
                 if slept >= MIN_SLEEP_NS {
                     self.t0_ns = Some(t0 + slept); // the time of both sides moves on by it, so they stay aligned
                     self.to_come[1 - side].push(SleepToCome { left_ns: slept, not_before_ns: sound_end });
@@ -282,7 +291,21 @@ impl Recorder {
                 // Where the devices' clock runs on in a sleep, a packet without the gap may be from before the sleep: the
                 // one that shows it comes right after. A clock that stands still shows none, so nothing waits for one.
                 let since = now.awake_ns.saturating_sub(*self.behind_sleep_ns.get_or_insert(now.awake_ns));
-                if slept >= MIN_SLEEP_NS || !self.clock_runs_in_sleep || since >= ON_THEIR_WAY_NS {
+                if slept >= MIN_SLEEP_NS && self.clock_runs_in_sleep && asleep.saturating_sub(gap) >= MIN_SLEEP_NS {
+                    // The gap is too short for all the time asleep: the computer slept again, and what it captured in
+                    // between came behind the last sleep. What does not fit into this gap is waited for as before, from
+                    // this packet on. A gap that has room for all of it holds all of it, however late the packet came:
+                    // nothing of a sleep that one side has passed stays open for the other side to take alone.
+                    self.asleep_seen_ns += gap;
+                    self.behind_sleep_ns = Some(now.awake_ns);
+                } else if slept >= MIN_SLEEP_NS
+                    || !self.clock_runs_in_sleep
+                    || since >= ON_THEIR_WAY_NS
+                    // This packet stands behind the sleep, but it came so much later than the ones before it that less
+                    // than a second of its gap is told from that delay. The sleep stays in the file as silence, as it
+                    // always did, and it is ticked off, so that the other side keeps it too and both stand together.
+                    || (slept >= BEHIND_FOR_SURE_NS && gap >= asleep / 2)
+                {
                     self.asleep_seen_ns = now.asleep_ns;
                     self.behind_sleep_ns = None;
                 }

@@ -314,6 +314,8 @@ enum Late {
     Stood(i64),
     /// By this many milliseconds until the first sleep, in time from then on.
     Until(i64),
+    /// In time until the first sleep, by this many milliseconds from then on.
+    After(i64),
 }
 
 /// One side of a call: when it has sound (milliseconds awake, from and to) and how late it comes.
@@ -372,6 +374,7 @@ fn kept(device: DeviceClock, sleeps: &[(i64, i64)], pauses: &[(i64, i64)], sides
                     Late::Always(late) => end + late,
                     Late::Stood(stood) => sleeps.iter().find(|(when, _)| end > when - stood && end <= *when).map_or(end, |(when, _)| when + 1),
                     Late::Until(late) => end + if sleeps.first().is_some_and(|(when, _)| at < *when) { late } else { 0 },
+                    Late::After(late) => end + if sleeps.first().is_some_and(|(when, _)| at >= *when) { late } else { 0 },
                 };
                 last = last.max(reaches); // a side's packets keep their order
                 events.push((last, at, Some((index, captured[index].len()))));
@@ -550,6 +553,50 @@ fn two_sleeps_in_one_minute_both_stay_out_of_the_file() {
 }
 
 #[test]
+fn a_pause_in_sound_that_is_on_its_way_is_not_taken_for_the_sleep() {
+    // The recorder stood still for the last 1.6 s before the sleep, and the other side paused for a second inside that
+    // sound. All of it comes in one go behind the sleep: the pause shows a gap too, and it is not the sleep.
+    let paused = [(2_000, 6_500), (7_500, 8_000), (8_000, 11_000)];
+    for asleep_ms in [3_000, 60_000] {
+        for late in [[Late::Stood(1_600); 2], [IN_TIME, Late::Stood(1_600)]] {
+            let sides = [side(Channel::Mic, &[(2_000, 11_000)], late[0]), side(Channel::System, &paused, late[1])];
+            kept(DeviceClock::RunsInSleep, &[(8_000, asleep_ms)], &[], &sides, false).whole(9_000, &format!("{asleep_ms} ms asleep, {late:?}"));
+        }
+    }
+}
+
+#[test]
+fn sound_of_half_a_second_awake_between_two_sleeps_brings_neither_of_them_into_the_file() {
+    // What was said between the sleeps reaches the recorder only behind the second one. It shows the first sleep, and the
+    // second one is still to come. The file may be too long by the half second that sound waited, and by no more.
+    for (first, second) in [(20_000, 15_000), (60_000, 60_000), (3_000, 120_000)] {
+        for late in [[Late::Stood(500); 2], [IN_TIME, Late::Stood(500)], [Late::Always(450); 2]] {
+            let sides = [side(Channel::Mic, &[(2_000, 14_000)], late[0]), side(Channel::System, &[(2_000, 14_000)], late[1])];
+            let got = kept(DeviceClock::RunsInSleep, &[(8_000, first), (8_500, second)], &[], &sides, false);
+            let at_its_place = got.off_ms.iter().all(|&(early, late)| early >= -20 && late <= 520);
+            assert!(got.lost == [0, 0] && at_its_place && (11_880..=12_520).contains(&got.long_ms), "{first} and {second} ms asleep, {late:?}: {got:?}");
+        }
+    }
+}
+
+#[test]
+fn a_short_sleep_behind_a_first_packet_that_comes_late_does_not_part_the_two_sides() {
+    // The microphone's first packet behind the sleep comes later than its packets did before, so less than a second of
+    // the sleep can be told from that delay, and the other side is silent when the computer wakes. Such a sleep may stay
+    // in the file as silence, as it always did, but then in both sides: they stand together.
+    for (asleep_ms, later) in [(3_000, 2_100), (3_000, 1_100), (1_500, 600), (1_200, 300)] {
+        for back in [2_500, 4_000] {
+            let far = [(2_000, 7_000), (8_000 + back, 14_000)];
+            let sides = [side(Channel::Mic, &[(2_000, 14_000)], Late::After(later)), side(Channel::System, &far, IN_TIME)];
+            let got = kept(DeviceClock::RunsInSleep, &[(8_000, asleep_ms)], &[], &sides, false);
+            let apart = (got.off_ms[0].1 - got.off_ms[1].1).abs();
+            let at_its_place = got.off_ms.iter().all(|&(early, late)| early >= -20 && late <= asleep_ms + 20);
+            assert!(got.lost == [0, 0] && apart <= 20 && at_its_place, "{asleep_ms} ms asleep, {later} ms later, back after {back} ms: {got:?}");
+        }
+    }
+}
+
+#[test]
 fn a_sleep_in_a_silence_takes_only_the_sleep_out() {
     // Nobody speaks from second 6 to second 10, and the computer sleeps at second 8.
     let sounds = [(2_000, 6_000), (10_000, 13_000)];
@@ -639,6 +686,12 @@ fn what_stays_as_it_was_loses_no_sound_either() {
             assert_eq!(got.lost, [0, 0], "the microphone goes on: {got:?}");
         }
     }
+    // A first packet behind a short sleep that comes later than the sleep was long cannot be told from a silence. When the
+    // other side is silent at waking, the two sides can stand apart by that sleep until the first side's next silence.
+    let far = [(2_000, 7_000), (12_000, 14_000)];
+    let sides = [side(Channel::Mic, &[(2_000, 14_000)], Late::After(1_300)), side(Channel::System, &far, IN_TIME)];
+    let got = kept(DeviceClock::RunsInSleep, &[(8_000, 1_200)], &[], &sides, false);
+    assert!(got.lost == [0, 0] && got.off_ms.iter().all(|&(early, late)| early >= -20 && late <= 1_220), "{got:?}");
 }
 
 #[test]
