@@ -3,9 +3,10 @@
 # Windows.Graphics.Capture and DXGI Desktop Duplication, and the colours are counted. Passes when the test window's
 # pattern is not in the captures and the green control is; fails when the pattern is, at once and without another try.
 # A run that measured nothing is no answer. The app looks at three places of the screen itself; when a window lies over
-# all of them (Windows 11 on Arm's image shows a full-screen one of its own, Windows.UI.Core.CoreWindow), the place is
-# freed here (Free-Place) and the check runs again, $Tries times in all. Still nothing measured: the step is red, for
-# whatever reason (covered, not drawn, no control in the picture, no capture session). A skip is never green.
+# all of them (Windows 11 on Arm's image shows its first sign-in screen about a minute after it started: two full-screen
+# windows, one behind the other), the place is freed here (Free-Place) and the check runs again, $Tries times in all.
+# Still nothing measured: the step is red, for whatever reason (covered, not drawn, no control in the picture, no capture
+# session). A skip is never green.
 #   pwsh -File desktop/scripts/share-check-windows.ps1 path\to\echoledger-desktop.exe [seconds] [tries]
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
@@ -57,6 +58,9 @@ public static class ElCover {
 # machine of GitHub, which is thrown away after the run: nothing of a person's PC is ever closed or hidden, there the
 # check only waits and runs again.
 function Free-Place([string]$told) {
+  # The first sign-in screen of Windows: the page itself, a window of WWAHost, and behind it a frame of explorer's own,
+  # which stays on the screen when only the page is taken away.
+  $signIn = 'Windows.UI.Core.CoreWindow', 'UserOOBEWindowClass'
   if ($told -notmatch 'at (-?\d+),(-?\d+) the screen has') { return }
   $x, $y = [int]$Matches[1], [int]$Matches[2]
   if ($env:GITHUB_ACTIONS -ne 'true') { return }
@@ -68,16 +72,18 @@ function Free-Place([string]$told) {
     $owner = Get-Process -Id ([ElCover]::Pid($window)) -ErrorAction SilentlyContinue
     "  over ${x},${y}: $class of $($owner.ProcessName) at $([ElCover]::Place($window))"
     # The desktop itself is a free place, and a window of a normal program (the runner's own console) is left alone.
-    if ($class -ne 'Windows.UI.Core.CoreWindow') { return }
+    if ($class -notin $signIn) { return }
     "  the place is freed: $way"
     switch ($way) {
       'Escape' { [ElCover]::Escape() }
       'hide it' { [ElCover]::Hide($window) }
-      # Its first sign-in screen (WWAHost) would come back without this.
+      # Without this the page would come back. The page is ended by its name: when it is hidden already, the window here is
+      # the frame, and explorer itself is never ended.
       'end its program' {
         $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
         if (-not (Test-Path $oobe)) { $null = New-Item -Path $oobe -Force -ErrorAction SilentlyContinue }
         Set-ItemProperty -Path $oobe -Name DisablePrivacyExperience -Value 1 -Type DWord -ErrorAction SilentlyContinue
+        Get-Process -Name WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         if ($owner -and $owner.ProcessName -notin 'explorer', 'dwm') { $owner | Stop-Process -Force -ErrorAction SilentlyContinue }
       }
     }
