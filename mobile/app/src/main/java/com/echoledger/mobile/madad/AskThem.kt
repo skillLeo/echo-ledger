@@ -162,6 +162,9 @@ internal class UnclearActs(val hear: (() -> Unit)?, val ask: (() -> Unit)?) {
     val any: Boolean get() = hear != null || ask != null
 }
 
+/** As on the computer (rule.ts). A note about the translation, or that something is clear now, is about another word than they are. */
+internal fun LineNote?.takesActs() = this == null || this is LineNote.Ask || this is LineNote.NotHeard || this == LineNote.NotChecked
+
 /**
  * Beside the note under the newest line, or together in the row under it. They look as small as the note, and grey as on the computer:
  * the note's "Ask" has the same sign, and is no button.

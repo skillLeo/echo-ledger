@@ -218,7 +218,7 @@ internal fun CaptionLine(
     Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0)) {
         val name = named.takeIf { adds != null }
         // After a tap on a word they stand under the line with it, and never twice.
-        val beside = acts.takeIf { it.any && rights.isEmpty() && !line.gone && !(open && name != null) }
+        val beside = acts.takeIf { it.any && line.note.takesActs() && rights.isEmpty() && !line.gone && !(open && name != null) }
         LineWords(line, stored, call, newest, seen.then(opens), press, beside)
         if (open && opensActs) {
             OpenActs(acts)

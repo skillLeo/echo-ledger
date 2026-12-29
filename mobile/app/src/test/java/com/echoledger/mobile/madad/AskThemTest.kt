@@ -272,6 +272,24 @@ class AskThemTest {
     }
 
     @Test
+    fun `beside a note about the translation there is none, and an older line has them after a tap`() {
+        val price = fact("amount", "clear", emptyList()).copy(id = "f1", inShown = listOf(2, 5))
+        val mixed = line("them-1", "unsure", price, fact("word", "unsure", emptyList()))
+        val doubted = mixed.line.translation!!.copy(doubt = listOf(CallLine.Doubt(listOf(0, 3), "f1")))
+        val wrong = mixed.copy(line = mixed.line.copy(translation = doubted))
+        show(mixed)
+        button("again.askThem").assertExists()
+        lines = listOf(wrong)
+        compose.waitForIdle()
+        button("again.askThem").assertDoesNotExist()
+        button("again.ask").assertDoesNotExist()
+        lines = listOf(wrong, said)
+        compose.waitForIdle()
+        compose.onNode(hasText("I can pay", substring = true) and hasClickAction()).performClick()
+        button("again.askThem").assertExists()
+    }
+
+    @Test
     fun `a clear line has neither, and the sound that is gone is not asked for`() {
         show(theirs)
         button("again.ask").assertDoesNotExist()
