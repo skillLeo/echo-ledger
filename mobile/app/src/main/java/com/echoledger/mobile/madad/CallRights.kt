@@ -78,6 +78,8 @@ internal fun SayRight(
     rights: List<Right>,
     call: CallState?,
     says: LineSays,
+    /** Sends the wish to hear the line again, and the same one never twice. */
+    hearOnce: () -> Unit,
     /** "Ask again", where the line has a sentence for it. */
     ask: (() -> Unit)? = null,
     close: () -> Unit
@@ -94,7 +96,7 @@ internal fun SayRight(
         if (canHearAgain(stored, call, says.nowMs())) {
             CallButton(words.word("again.ask"), EchoIcons.Refresh, ButtonLook.QUIET) {
                 // Asked at the moment of the tap: the sound may have gone since the line was drawn.
-                if (canHearAgain(stored, call, says.nowMs())) says.send(CallCommand.hearAgain(line))
+                if (canHearAgain(stored, call, says.nowMs())) hearOnce()
                 close()
             }
         }

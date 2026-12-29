@@ -4,9 +4,11 @@ import android.app.Application
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -279,37 +281,68 @@ class AskThemTest {
     }
 
     @Test
-    fun `beside the word that was not heard clearly they move no word`() {
+    fun `under a line with a value to say yes to, two taps are one wish too`() {
+        val price = Fact.Reading(JsonPrimitive(15_000), "riyal", text = "15,000", ears = 1)
+        show(line("them-1", "not_checked", fact("amount", "not_checked", listOf(price)), cut = true))
+        repeat(2) {
+            compose.onNode(hasText("I can pay", substring = true) and hasClickAction()).performClick()
+            button("again.ask").performClick()
+        }
+        assertEquals(listOf(CallCommand.hearAgain("them-1")), sent)
+    }
+
+    @Test
+    fun `beside the word that was not heard clearly they move no word, also a long one on a small phone`() {
         show(unclear)
         for (code in listOf("en", "ur", "ar")) {
             language = code
-            val top = listOf(line("them-1", "checking", fact("word", "checking", emptyList())), unclear).map {
-                lines = listOf(it)
-                compose.waitForIdle()
-                compose.onNode(hasText("I can pay", substring = true)).fetchSemanticsNode().boundsInRoot.top
+            for ((wide, letters) in listOf(390 to listOf(10, 13), 390 to listOf(0, 21), 360 to listOf(10, 13), 360 to listOf(0, 21))) {
+                place = Modifier.width(wide.dp).fillMaxHeight()
+                val top = listOf("checking", "unsure").map { state ->
+                    lines = listOf(line("them-1", state, fact("word", state, emptyList()).copy(inShown = letters)))
+                    compose.waitForIdle()
+                    compose.onNode(hasText("میں", substring = true)).fetchSemanticsNode().boundsInRoot.top
+                }
+                button("again.ask").assertExists()
+                button("again.askThem").assertExists()
+                assertEquals("$code, $wide, $letters", top[0], top[1], 1f)
             }
-            button("again.ask").assertExists()
-            button("again.askThem").assertExists()
-            assertEquals(code, top[0], top[1], 1f)
         }
     }
 
     @Test
-    fun `with the largest letters in little place the newest line and both buttons are still there`() {
+    fun `with the phone on its side the sentence is not offered, and an open one waits`() {
+        show(open)
+        val sentence = hasText("Sorry, did you say 15% or 50%? One-five or five-zero?")
+        button("again.askThem").performClick()
+        compose.onNode(sentence).assertIsDisplayed()
+        place = Modifier.fillMaxWidth().height(100.dp)
+        compose.waitForIdle()
+        compose.onNode(sentence).assertDoesNotExist()
+        button("again.askThem").assertDoesNotExist()
+        place = Modifier.fillMaxSize()
+        compose.waitForIdle()
+        compose.onNode(sentence).assertIsDisplayed()
+        button("again.askThem").assertExists()
+    }
+
+    @Test
+    fun `with the largest letters in little place the lines keep their part, and both buttons are whole`() {
         val prices = listOf(15_000, 50_000).map { Fact.Reading(JsonPrimitive(it), "riyal", text = "%,d riyals".format(it), ears = 1) }
         letters = 2f
-        place = Modifier.fillMaxWidth().height(300.dp)
         show(line("them-1", "ask", fact("amount", "ask", prices)))
-        for (code in listOf("en", "ur", "ar")) {
+        // 200: a small phone with a card over the call.
+        for ((code, high) in listOf("en", "ur", "ar").flatMap { listOf(it to 300, it to 200) }) {
             language = code
+            place = Modifier.width(360.dp).height(high.dp)
             compose.waitForIdle()
             button("again.askThem").performClick()
             val dp = compose.density.density
             for (key in listOf("strip.copy", "again.close")) {
                 val node = button(key).assertIsDisplayed().fetchSemanticsNode()
-                assertTrue("$code $key is whole: ${node.boundsInRoot}", node.boundsInRoot.bottom <= 300 * dp + 1)
-                assertTrue("$code $key: ${node.boundsInRoot}", node.boundsInRoot.height >= 48 * dp - 1)
-                assertTrue("$code: the lines keep their part, ${node.boundsInRoot}", node.boundsInRoot.top >= 120 * dp)
+                val at = "$code $high $key: ${node.boundsInRoot}"
+                assertTrue("whole, $at", node.boundsInRoot.bottom <= high * dp + 1 && node.boundsInRoot.height >= 48 * dp - 1)
+                assertTrue("the lines keep their part, $at", node.boundsInRoot.top >= high * 0.4f * dp)
             }
             val sentence = hasText("15,000", substring = true) and hasText("50,000", substring = true)
             assertTrue(code, compose.onAllNodes(sentence).fetchSemanticsNodes().isNotEmpty())

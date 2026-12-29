@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,7 +52,10 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -68,7 +73,7 @@ internal fun CaptionLines(
     modifier: Modifier = Modifier,
     says: LineSays? = null,
     names: NameAdds? = null,
-    /** Whether there is room for the sentence that asks the other side again. */
+    /** Whether this window has a place for the sentence that asks the other side again. */
     asks: Boolean = true
 ) {
     val list = rememberLazyListState()
@@ -94,7 +99,13 @@ internal fun CaptionLines(
     val density = LocalDensity.current
     var under by remember { mutableIntStateOf(0) }
     val covered = if (adds != null && said != null) (WindowInsets.ime.getBottom(density) - under).coerceAtLeast(0) else 0
-    val place = Modifier.onGloballyPositioned { under = it.findRootCoordinates().size.height - it.boundsInRoot().bottom.roundToInt() }
+    var high by remember { mutableIntStateOf(0) }
+    val place = Modifier.onGloballyPositioned {
+        under = it.findRootCoordinates().size.height - it.boundsInRoot().bottom.roundToInt()
+        high = it.size.height
+    }
+    // With the phone on its side there is hardly a place for the lines. An open sentence waits until there is one again.
+    val hasRoom = asks && high >= with(density) { ROOM_TO_ASK.roundToPx() }
     Column(modifier.then(place).padding(bottom = with(density) { covered.toDp() })) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -114,14 +125,14 @@ internal fun CaptionLines(
                     ask = { sentence: AskThem ->
                         said = null
                         asked = sentence
-                    }.takeIf { asks }
+                    }.takeIf { hasRoom }
                 ) { word ->
                     asked = null
                     said = word
                 }
             }
         }
-        asked?.takeIf { goesOn }?.let { AskSentence(it, Modifier.padding(horizontal = EchoTokens.Space.s16)) { asked = null } }
+        asked?.takeIf { goesOn && hasRoom }?.let { AskSentence(it, Modifier.padding(horizontal = EchoTokens.Space.s16)) { asked = null } }
         val word = said
         if (adds != null && word != null) {
             key(word) {
@@ -164,21 +175,24 @@ internal fun CaptionLine(
     var open by remember(line.id) { mutableStateOf(false) }
     val sentence = remember(stored, call, theirNewest, words) { askThem(stored, call, theirNewest, words) }
     val hears = hearsUnclear(stored, call, says)
-    // Two taps are one wish: until the line says that it listens, or for a while when nothing answers.
+    // Two taps are one wish, wherever they are: until the line says that it listens, or for a while when nothing answers.
     var wished by remember(line.id) { mutableStateOf(false) }
     val listens = stored.line.facts.any { it.look == FactState.CHECKING }
     LaunchedEffect(wished, listens) {
         if (wished && !listens) delay(PRESS_AGAIN_MS)
         wished = false
     }
+    val hearOnce = {
+        if (!wished) {
+            wished = true
+            says?.send?.invoke(CallCommand.hearAgain(line.id))
+        }
+    }
     val acts = UnclearActs(
         hear = if (hears && says != null) {
             {
                 // Asked at the moment of the tap: the sound may have gone since the line was drawn.
-                if (!wished && canHearUnclear(stored, call, says.nowMs())) {
-                    wished = true
-                    says.send(CallCommand.hearAgain(line.id))
-                }
+                if (canHearUnclear(stored, call, says.nowMs())) hearOnce()
                 open = false
             }
         } else {
@@ -236,7 +250,7 @@ internal fun CaptionLine(
         if (open && opensActs) {
             OpenActs(acts)
         } else if (says != null && open && (offers || name != null)) {
-            SayRight(stored, rights, call, says, acts.ask) { open = false }
+            SayRight(stored, rights, call, says, hearOnce, acts.ask) { open = false }
         }
         if (open && name != null) {
             OfferName(name) {
@@ -307,29 +321,70 @@ private fun SmallRow(line: PaintedLine, onPress: ((Int?) -> Unit)?) {
     Said(row, style, CallLook.colors.app.textSecondary, Modifier.fillMaxWidth(), align = side, fine = true, onPress = onPress)
 }
 
+/** How the note and the two buttons stand in one row. */
+private class NoteFit(
+    /** The buttons have their words. Else they are signs, as in a narrow window of the computer. */
+    val inWords: Boolean,
+    /** The room for the word that was not heard clearly. It stands whole in the line above. Null: as much as it wants. */
+    val word: Dp?
+)
+
+@Composable
+private fun noteFit(note: LineNote?, acts: UnclearActs?, room: Dp): NoteFit {
+    val words = CallLook.words
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labels = listOfNotNull("again.ask".takeIf { acts?.hear != null }, "again.askThem".takeIf { acts?.ask != null })
+    return remember(note, labels, room, words, density) {
+        if (note == null || labels.isEmpty()) return@remember NoteFit(inWords = true, word = null)
+        val letters = Letters.plain(words.code)
+        val style = letters.of(EchoTokens.Phone.callNote, words.code)
+        fun wide(text: String): Dp {
+            val drawn = drawnRow(text, letters.rtl).inItsLetters(letters)
+            return with(density) { measurer.measure(drawn, style, softWrap = false, maxLines = 1).size.width.toDp() }
+        }
+        val gap = EchoTokens.Space.s8
+        val sign = EchoTokens.Icon.md
+        val finger = EchoTokens.Layout.controlTouchMin
+        val said = when (note) {
+            is LineNote.Ask -> sign + gap + wide(words.word("line.ask")) + gap + wide(own(note.question)) + gap
+            is LineNote.NotHeard -> wide(words.word("line.notHeard")) + gap
+            else -> wide(words.word("line.notChecked")) + gap
+        }
+        val value = if (note is LineNote.NotHeard) wide(own(note.value)) + gap else EchoTokens.Space.s0
+        val between = gap * (labels.size - 1)
+        val inWords = labels.fold(between) { all, label -> all + maxOf(finger, sign + EchoTokens.Space.s4 + wide(words.word(label))) }
+        // Each width is rounded up to whole points when it is drawn.
+        val free = room - EchoTokens.Space.s4 - said
+        if (value + inWords <= free) return@remember NoteFit(inWords = true, word = null)
+        val left = free - gap - between - finger * labels.size
+        NoteFit(inWords = false, word = left.takeIf { note is LineNote.NotHeard && it >= EchoTokens.Space.s32 })
+    }
+}
+
 /**
  * The small words under the newest line. Their place is always there, so they come and go without moving a word. With the
  * largest letters a question may need a second row: it is read whole, never cut.
  */
 @Composable
 private fun NoteRow(note: LineNote?, acts: UnclearActs?) {
-    Box(Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callNoteRoom), contentAlignment = Alignment.CenterStart) {
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callNoteRoom), contentAlignment = Alignment.CenterStart) {
+        val fit = noteFit(note, acts, maxWidth)
         Word("", EchoTokens.Phone.callNote, Color.Transparent)
         if (note != null || acts != null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                note?.let { NoteWords(it) }
-                // Beside a note that names the word there is one row for all of it: the words above it never move.
-                acts?.let { QuietActs(it, inWords = note !is LineNote.NotHeard) }
+                note?.let { NoteWords(it, fit.word) }
+                acts?.let { QuietActs(it, fit.inWords) }
             }
         }
     }
 }
 
 @Composable
-private fun NoteWords(note: LineNote) {
+private fun NoteWords(note: LineNote, room: Dp?) {
     val words = CallLook.words
     val app = CallLook.colors.app
     when (note) {
@@ -351,7 +406,11 @@ private fun NoteWords(note: LineNote) {
 
         is LineNote.NotHeard -> {
             NoteWord(words.word("line.notHeard"), app.danger)
-            NoteWord(own(note.value), app.textPrimary)
+            if (room == null) {
+                NoteWord(own(note.value), app.textPrimary)
+            } else {
+                Word(own(note.value), EchoTokens.Phone.callNote, app.textPrimary, Modifier.widthIn(max = room), maxLines = 1)
+            }
         }
 
         LineNote.NotChecked -> NoteWord(words.word("line.notChecked"), app.textSecondary)
@@ -397,5 +456,8 @@ private const val BOTH = "both"
 
 /** So long nothing has answered a tap: then it can be tapped again, as on the computer. */
 private const val PRESS_AGAIN_MS = 5_000L
+
+/** Lower than this the lines and the sentence that asks again do not both fit. */
+private val ROOM_TO_ASK = 160.dp
 private const val DOTS = 3
 private const val FAINT = 0.35f
