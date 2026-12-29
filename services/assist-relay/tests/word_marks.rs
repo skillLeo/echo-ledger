@@ -543,7 +543,7 @@ async fn without_a_difference_or_without_a_second_ear_the_call_is_the_call_of_be
 /// first: the line is settled with it at the moment of today, and the marks of ear 1 and ear 3 come. Then the second one answers: the vote
 /// of all three only adds. The mark that is there stays as it is and is not sent again, and the three marks are one state of the line.
 #[tokio::test(start_paused = true)]
-async fn the_late_ear_only_adds_to_the_marks_that_are_there() {
+async fn the_marks_of_a_line_come_when_its_last_ear_has_answered_and_none_before() {
     let ear1 = "The green door at the end of the long hall stays closed all week.";
     let slow = Timed(1_300, "The green floor at the end of the long wall stays closed all week.");
     let said = them("en", ear1, slow, Plain(200, "The grey door at the end of the long hall stays closed all week."));
@@ -553,10 +553,11 @@ async fn the_late_ear_only_adds_to_the_marks_that_are_there() {
     for kind in ["line.final", "line.settled"] {
         assert_eq!(seen(&after, kind), seen(&before, kind), "{kind}: no later than today");
     }
-    // In the order in which they came: first what ears 1 and 3 do not agree on, then what the late ear heard in another way.
+    // While the second ear may still answer, nothing is marked: what it brings to today's rules must find no mark in its way. With
+    // its answer no engine hears the line any more, and the marks of all three ears come, one after the other.
     let unsure = seen(&after, "fact.unsure");
     let came: Vec<_> = unsure.iter().map(|(after_ms, message)| (*after_ms, marks_of(&message["data"]["line"]).len())).collect();
-    assert_eq!(came, [(1_100, 1), (1_300, 2), (1_300, 3)]);
+    assert_eq!(came, [(1_300, 1), (1_300, 2), (1_300, 3)]);
     assert_eq!(marks_of(&unsure[0].1["data"]["line"]), [mark("green", &["green", "grey"])]);
     let all = [mark("green", &["green", "grey"]), mark("door", &["door", "floor"]), mark("hall", &["hall", "wall"])];
     assert_eq!(marks_of(after.now_shown()), all);
@@ -587,12 +588,14 @@ async fn a_mark_says_how_many_ears_stand_behind_each_reading() {
     assert_eq!(seen(&after, "fact.unsure").iter().map(|(after_ms, _)| *after_ms).collect::<Vec<_>>(), [1_300]);
 }
 
-/// An ear that fails or stays silent is left out, and the two that are there vote. With ear 1 alone there is no mark.
+/// An ear that fails is left out, and the two that are there vote. With ear 1 alone there is no mark. And while an engine says nothing
+/// at all, it may still answer: the line waits for it, and when it has not answered in the time in which today's keeper takes a mark,
+/// the line is the line of the switch "off", to the last message.
 #[tokio::test(start_paused = true)]
-async fn an_ear_that_fails_or_says_nothing_is_left_out() {
+async fn an_ear_that_fails_is_left_out_and_one_that_says_nothing_is_waited_for() {
     let ear1 = "We can deliver the blue chairs on Monday morning.";
     let other = "We can deliver the new chairs on Monday morning.";
-    for (ear2, ear3, heard) in [(Fails, Plain(300, other), true), (Silent, Plain(300, other), true), (Timed(400, other), Fails, true), (Fails, Silent, false), (Silent, Fails, false)] {
+    for (ear2, ear3, heard) in [(Fails, Plain(300, other), true), (Timed(400, other), Fails, true), (Silent, Plain(300, other), false), (Fails, Silent, false), (Silent, Fails, false)] {
         let said = them("en", ear1, ear2, ear3);
         let (off, on) = (relay(false, |_| {}), relay_on(WordMarks::AsToday, false));
         let (before, after) = (one(&off, &said).await, one(&on, &said).await);
@@ -768,76 +771,71 @@ async fn with_names(relay: &Relay, said: &Said, of_today: bool) -> App {
     app
 }
 
-/// The lead's decision B, and the trap behind it. A mark on an amount, a weekday, a name or a "not" that today calls clear (or grey) goes
-/// red with what the ears heard, and its end is today's end of a doubt that nobody solved: a question. It is never clear again by itself,
-/// also when the other reading cannot be shown or is no word at all, in an app of today and in one that knows the marks. Nobody listens
-/// again because of it, so it costs what the call costs today.
+/// A number, a day, a name and a "not" are today's alone. Whatever a rule says about such a fact (another ear heard something that may
+/// not be shown, no word, the next word, another value of the same kind), the vote never touches it, in an app of today and in one that
+/// knows the marks: the call is the call of the switch "off", to the last message and the last clip, also a minute later. So every
+/// check that today's rules make of it, and every answer they get, is what it is today.
 #[tokio::test(start_paused = true)]
-async fn a_number_a_day_a_name_and_a_not_under_a_mark_end_as_a_question_and_never_clear() {
+async fn a_number_a_day_a_name_and_a_not_are_todays_alone_whatever_the_rule_says() {
     for (kind, ear1) in FACTS {
         let said = them("en", ear1, Timed(400, ear1), Silent);
-        let off = relay(false, |_| {});
-        let before = with_names(&off, &said, false).await;
-        let first = |app: &App| app.now_shown()["facts"][0].clone();
-        assert_eq!(first(&before)["kind"], kind);
-        assert!(["clear", "not_checked"].contains(&first(&before)["state"].as_str().expect("a state")), "{kind}: today nothing is in doubt");
-
-        for (way, rule) in WAYS {
-            for of_today in [true, false] {
+        for of_today in [true, false] {
+            let off = relay(false, |_| {});
+            let mut before = with_names(&off, &said, of_today).await;
+            assert_eq!(before.now_shown()["facts"][0]["kind"], kind);
+            before.pass(60_000).await;
+            for (way, rule) in WAYS {
                 let on = relay(false, |config| config.ears.word_marks = WordMarks::AsToday);
                 on.ears.vote_by(Rule { marks: rule, needs_ear3: two_differ });
                 let mut after = with_names(&on, &said, of_today).await;
-                let what = format!("{kind}, {way}, an app of today: {of_today}");
-
-                let fact = first(&after);
-                assert_eq!((&fact["id"], &fact["kind"], &fact["state"]), (&first(&before)["id"], &json!(kind), &json!("ask")), "{what}");
-                assert_eq!(fact["value"], first(&before)["value"], "{what}: its value is the one of the screen");
-                let readings = texts(&fact["readings"]);
-                assert_eq!(readings.len(), 2, "{what}: {readings:?}");
-                assert_eq!(readings[0], texts(&first(&before)["readings"])[0], "{what}");
-                assert!(readings[1] != readings[0], "{what}: the other reading is never the word of the screen once more");
-                // It was never clear on the way, and nothing else of the line is another thing than today.
-                let states: Vec<&str> = after.seen.iter().filter_map(|(_, message)| message["data"]["line"]["facts"][0]["state"].as_str()).collect();
-                let red = states.iter().position(|state| *state == "checking").expect("it went red");
-                assert!(states[red..].iter().all(|state| ["checking", "ask"].contains(state)), "{what}: {states:?}");
-                // The question on the screen moves the places behind it, and nothing else.
-                let rest = |app: &App| {
-                    let mut facts = app.now_shown()["facts"].as_array().expect("facts")[1..].to_vec();
-                    facts.iter_mut().for_each(|fact| drop(fact.as_object_mut().expect("a fact").remove("in_shown")));
-                    facts
-                };
-                assert_eq!(rest(&after), rest(&before), "{what}");
-                assert_eq!(seen(&after, "line.settled"), seen(&before, "line.settled"), "{what}");
-                heard_as_ever(&after, ear1, "them-1");
-                assert_eq!(clips(&on), clips(&off), "{what}: nobody listens again for it");
-
-                // A minute later it still stands there, and the quiet checks of the relay have not cleared it.
                 after.pass(60_000).await;
-                let late = first(&after);
-                assert!(["ask", "not_checked"].contains(&late["state"].as_str().expect("a state")), "{what}: {}", late["state"]);
-                assert_eq!(clips(&on), clips(&off), "{what}");
+                let what = format!("{kind}, {way}, an app of today: {of_today}");
+                assert_eq!((&after.results, &after.seen, clips(&on)), (&before.results, &before.seen, clips(&off)), "{what}");
             }
         }
     }
 }
 
-/// Where the other ear heard another value of the same kind, the question is today's question about two values, and what the ear wrote
-/// is read by today's reader: "fifteen" in the place of "fifty" in "fifty riyals" is fifteen riyals.
+/// What a later ear brings is today's, as with the switch "off". The first answer differs from ear 1 in an ordinary word beside a fact
+/// or where a fact will be; then another engine answers with another number, a new number or a "not". The ears vote only when no
+/// engine hears the line any more, and never on a fact of today: today's question with both readings comes as it comes with the switch
+/// off, with today's checks and today's clips. Both ways round, with a rule that marks every word that differs and with the rule of
+/// the product.
 #[tokio::test(start_paused = true)]
-async fn another_value_under_a_mark_is_read_by_the_reader_of_today() {
+async fn what_a_later_ear_brings_is_todays_as_with_the_switch_off() {
+    // ear 1, the answer that comes first, the answer that comes later, and a word that the question of today must show.
     let cases = [
-        ("The price is fifty riyals and the deposit is ninety riyals.", ["50 riyals", "ninety riyals"], "The price is 50 or 90 riyals? and the deposit is ninety riyals."),
-        ("We deliver on Monday and they pay on Friday.", ["Monday", "Friday"], "We deliver on Monday or Friday? and they pay on Friday."),
-        ("Please ask Karim and then call Salma.", ["Karim", "Salma"], "Please ask Karim or Salma? and then call Salma."),
+        ("It costs fifty riyals for each box.", "It costs fifty royals for each box.", "It costs fifteen riyals for each box.", "15"),
+        ("It costs a lot for each box.", "It costs a lots for each box.", "It costs a 100 riyals for each box.", "100"),
+        ("We meet at nine in the morning.", "We meet at nine in the mornings.", "We meet at five in the morning.", "five"),
+        ("They will open the shop before noon.", "They will reopen the shop before noon.", "They will not open the shop before noon.", "not"),
     ];
-    for (ear1, readings, shown) in cases {
-        let said = them("en", ear1, Timed(400, ear1), Silent);
-        let on = relay(false, |config| config.ears.word_marks = WordMarks::AsToday);
-        on.ears.vote_by(Rule { marks: hears_the_end, needs_ear3: two_differ });
-        let after = with_names(&on, &said, true).await;
-        assert_eq!(texts(&after.now_shown()["facts"][0]["readings"]), readings);
-        assert_eq!(after.now_shown()["shown"]["text"], shown);
-        assert_eq!(after.now_shown()["heard"]["text"], ear1);
+    for (ear1, first, later, must_show) in cases {
+        // The third ear at 200 ms and a late second one, and the second ear at 1,000 ms with the third one 2.5 s behind it.
+        for said in [them("en", ear1, Timed(1_300, later), Plain(200, first)), them("en", ear1, Timed(1_000, first), Plain(3_500, later))] {
+            let off = relay(false, |_| {});
+            let mut before = one(&off, &said).await;
+            before.pass(20_000).await;
+            let shown = before.now_shown()["shown"]["text"].as_str().expect("words").to_owned();
+            assert!(shown.contains(must_show), "today: {shown}");
+            for own in [false, true] {
+                let on = if own { relay(false, |config| config.ears.word_marks = WordMarks::AsToday) } else { relay_on(WordMarks::AsToday, false) };
+                let mut after = one(&on, &said).await;
+                after.pass(20_000).await;
+                let what = format!("{ear1}, the rule of the product: {own}");
+                assert_eq!(after.now_shown()["shown"]["text"], shown.as_str(), "{what}");
+                assert_eq!(others(after.now_shown()), others(before.now_shown()), "{what}");
+                assert_eq!(clips(&on), clips(&off), "{what}");
+                heard_as_ever(&after, ear1, "them-1");
+            }
+            // In the position "every line" the third ear is asked by the relay itself: the same question, and never fewer checks.
+            let all = relay_on(WordMarks::EveryLine, false);
+            let mut after = one(&all, &said).await;
+            after.pass(20_000).await;
+            assert_eq!(after.now_shown()["shown"]["text"], shown.as_str(), "{ear1}, every line");
+            assert_eq!(others(after.now_shown()), others(before.now_shown()), "{ear1}, every line");
+            assert!(clips(&all).len() >= clips(&off).len(), "{ear1}, every line");
+        }
     }
 }
 
@@ -1005,7 +1003,7 @@ async fn a_whole_call_with_the_switch_on_has_all_of_before_and_the_marks_that_th
 
         let all = marks_are_those_of_the_rule(&after, CALL, &ids(), &returned, &what);
         if !is_own {
-            assert_eq!(all, 6, "{what}");
+            assert_eq!(all, 5, "{what}");
         }
 
         // The money.
@@ -1042,38 +1040,29 @@ async fn a_whole_call_with_the_switch_on_has_all_of_before_and_the_marks_that_th
 }
 
 /// Today's rules hold some words for a quiet check of their own, "morning" against "evening" in Urdu: grey, and clear when the check
-/// hears the word of the screen. The ears did not agree there, so with the switch on the word is marked and stays marked, whatever the
-/// quiet check heard, and no more is paid than before.
+/// hears the word of the screen. Such a word is a fact of today, and its check is today's: the vote does not touch it, and the call is
+/// the call of the switch "off", to the last message and the last clip.
 #[tokio::test(start_paused = true)]
-async fn a_word_that_today_holds_for_a_quiet_check_is_marked_and_stays_marked() {
+async fn a_word_that_today_holds_for_a_quiet_check_is_todays_alone() {
     let ear1 = "ہم کل صبح سامان بھیج دیں گے";
     let said = them("ur", ear1, Timed(400, "ہم کل شام سامان بھیج دیں گے"), Plain(300, ear1));
     let word = |message: &Value| message.pointer("/data/line/facts")?.as_array()?.iter().find(|fact| fact["kind"] == "word").cloned();
     let states = |app: &App| app.seen.iter().filter_map(|(_, message)| word(message)).map(|fact| fact["state"].as_str().expect("a state").to_owned()).collect::<Vec<_>>();
-    let off = relay(false, |_| {});
-    let before = one(&off, &said).await;
-    assert_eq!(states(&before).last().map(String::as_str), Some("clear"), "today: {:?}", states(&before));
-
     for of_today in [true, false] {
-        let on = relay_on(WordMarks::AsToday, false);
-        let mut after = App::new(&on, RIGHTS).await;
-        after.of_today = of_today;
-        on.stage.does(EAR2, does(said.ear2));
-        on.stage.does(EAR3, does(said.ear3));
-        after.said = word_times(ear1);
-        after.line_of(Side::Them, ear1, "ur", "").await;
-        after.pass(60_000).await;
-        let seen = states(&after);
-        assert_eq!(seen.last().map(String::as_str), Some("unsure"), "an app of today: {of_today}, {seen:?}");
-        assert!(!seen.contains(&"clear".to_owned()), "an app of today: {of_today}, {seen:?}");
-        assert_eq!(marks_of(after.now_shown()), [mark("صبح", &["صبح", "شام"])]);
-        heard_as_ever(&after, ear1, "them-1");
-        // Not a clip more than before.
-        let mut paid = clips(&off);
-        for clip in clips(&on) {
-            let at = paid.iter().position(|was| *was == clip).expect("a clip that the call of before did not have");
-            paid.remove(at);
-        }
+        let play = |relay: Relay| async move {
+            let mut app = App::new(&relay, RIGHTS).await;
+            app.of_today = of_today;
+            relay.stage.does(EAR2, does(said.ear2));
+            relay.stage.does(EAR3, does(said.ear3));
+            app.said = word_times(ear1);
+            app.line_of(Side::Them, ear1, "ur", "").await;
+            app.pass(60_000).await;
+            let clips = clips(&relay);
+            (app, clips)
+        };
+        let ((before, was), (after, is)) = (play(relay(false, |_| {})).await, play(relay_on(WordMarks::AsToday, false)).await);
+        assert_eq!(states(&before).last().map(String::as_str), Some("clear"), "today: {:?}", states(&before));
+        assert_eq!((&after.results, &after.seen, is), (&before.results, &before.seen, was), "an app of today: {of_today}");
     }
 }
 

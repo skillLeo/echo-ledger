@@ -12,13 +12,11 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use futures_util::stream::{AbortHandle, FuturesUnordered, abortable};
 use madad_core::names::NameIn;
-use madad_record::input::{FactNews, Name};
-use madad_record::record;
+use madad_record::input::Name;
 use madad_record::output::Translate;
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use madad_translate::LINES_BEFORE;
 use madad_translate::every_line::{EVERY_LINE_BEFORE, is_off_style};
-use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -572,8 +570,7 @@ impl Call {
                 if said.no_money {
                     self.say_no_money().await;
                 }
-                let answer = said.answer.map(|answer| self.of_a_mark(&said.line_id, answer));
-                self.say_fact(&said.line_id, answer).await;
+                self.say_fact(&said.line_id, said.answer).await;
                 self.older_is_over("heard");
             }
             Some(brought) = self.file.next() => {
@@ -1421,9 +1418,10 @@ impl Call {
         let mut sound = LineSound::NotCut(if is_word { ClipFor::Words } else { ClipFor::Again });
         for mut open in open {
             if open.round <= 1 && self.lines.wears_a_mark(&open.line_id, &open.fact) {
-                // The ears do not agree there ([`super::marks`]). No engine settles that by listening once more by itself: the doubt ends
-                // here, as one that nobody could solve, and it costs nothing. When our user asks for it (a later round), it is heard again
-                // as every other fact.
+                // The mark of a word on which the ears do not agree ([`super::marks`]), said back by the app. No engine settles that by
+                // listening once more by itself: the doubt ends here, as one that nobody could solve, and it costs nothing. When our user
+                // asks for it (a later round), it is heard again as every other word. A number, a day, a name or a "not" never wears
+                // such a mark, so today's checks of those are not in here.
                 self.again.left(&open);
                 let answer = open.stays_open().map(as_a_mark);
                 self.say_fact(&open.line_id, answer).await;
@@ -2110,25 +2108,6 @@ impl Call {
             self.listening.push(next);
         } else {
             self.ends.retain(|one| one.line_id != heard.line_id);
-        }
-    }
-
-    /// What somebody heard who listened by themselves to a fact that wears a mark of the ears ([`super::marks`]): the check had begun
-    /// before the mark was there. Only a person settles such a fact, so whatever was heard, the app is told that nobody solved it.
-    fn of_a_mark(&mut self, line_id: &str, answer: Answer) -> Answer {
-        let Ok(mut news) = FactNews::deserialize(&answer.data) else { return answer };
-        if news.round > 1 || !self.lines.wears_a_mark(line_id, &news.fact) {
-            return answer;
-        }
-        news.fact.state = match news.fact.kind.as_str() {
-            "word" => record::State::Unsure,
-            _ if news.fact.readings.len() > 1 => record::State::Ask,
-            _ => record::State::NotChecked,
-        };
-        (news.words, news.vote) = (None, true);
-        match serde_json::to_value(&news) {
-            Ok(data) => Answer { data, ..answer },
-            Err(_) => answer,
         }
     }
 

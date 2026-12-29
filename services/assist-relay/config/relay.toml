@@ -139,6 +139,8 @@ sound = "customers"
 # Where the three ears do not agree on a word, the word gets a quiet mark (rule M1). No word of a line is ever changed by it.
 # "off": nothing of it runs. "as_today": the ears vote on the lines that they hear today. "every_line": the third engine also
 # hears every line of the other side in which the first two differ, which costs more. Off until the owner says yes.
+# Turn it on only when the apps in use are built with the keeper of this version: an older app shows the mark on the word, but the
+# translation of that line as sure.
 word_marks = "off"
 [ears.row]
 # The third place is OpenAI's: AssemblyAI stands before it, and both are asked only once they may be (their own rows, and the server).

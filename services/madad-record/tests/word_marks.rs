@@ -169,3 +169,46 @@ fn a_fact_with_a_mark_of_the_vote_is_never_clear_again_by_itself() {
         assert_eq!((&before["state"], &after["state"]), (&json!("clear"), &json!("clear")), "{kind}: news of before");
     }
 }
+
+/// A price, a day and a name that are all of their line, with a translation of one or two words: the place of the fact in the
+/// translation is the whole translation, and today's rules lay their own mark for the fact in doubt there. That mark is today's. When
+/// the news about the fact carries the word `vote`, the translation has the mark that the same news brings without the word: a
+/// translated price never stands there as sure. In both orders, the mark first and the translation first.
+#[test]
+fn todays_mark_over_a_whole_translation_stays_when_the_news_about_its_fact_is_of_the_vote() {
+    for (kind, line, arabic) in [("amount", "Fifty riyals", "خمسون ريالا"), ("weekday", "Monday", "الاثنين"), ("name", "Karim", "كريم")] {
+        for mark_first in [false, true] {
+            let ends = |vote: bool| {
+                let mut call = Call::new("en", "ar", &[vec!["Karim"]]);
+                call.end_sure(line, "en");
+                call.heard(2_400, line);
+                let before = call.now()["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == kind).expect("the fact").clone();
+                if !mark_first {
+                    call.answer(2_500, line, arabic);
+                }
+                for (at, state) in [(2_600, "checking"), (2_601, "ask")] {
+                    let mut fact = before.clone();
+                    fact["state"] = json!(state);
+                    fact["readings"].as_array_mut().expect("readings").push(json!({"value": null, "text": "…", "ears": 1}));
+                    let mut news = json!({"line_id": "them-1", "made_from": line, "round": 1, "by": "ears", "fact": fact});
+                    if vote {
+                        news["vote"] = json!(true);
+                    }
+                    call.put(at, "fact", news);
+                }
+                if mark_first {
+                    call.answer(2_900, line, arabic);
+                }
+                call.until(60_000);
+                let now = call.now().clone();
+                let fact = now["facts"].as_array().expect("facts").iter().find(|fact| fact["id"] == before["id"]).expect("the fact").clone();
+                (fact["state"].clone(), now["translation"].clone())
+            };
+            let (with, without) = (ends(true), ends(false));
+            let what = format!("{kind}, the mark first: {mark_first}");
+            assert_eq!(with, without, "{what}");
+            assert_eq!(with.0, "ask", "{what}");
+            assert_eq!(with.1["doubt"].as_array().map(Vec::len), Some(1), "{what}: {}", with.1);
+        }
+    }
+}

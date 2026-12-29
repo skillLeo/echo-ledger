@@ -1213,19 +1213,21 @@ again, one that is being heard gets them when they are there, and one that is go
 
 **The marks of the ears' vote** (`word_marks` under `[ears]` in `config/relay.toml`: `"off"`, and so it stays until the owner says
 yes; `"as_today"`; `"every_line"`). With the switch on, the words that the second ear (AssemblyAI) and the third one (OpenAI) wrote
-for a line are compared with the live engine's by one rule (`madad_core::word_marks`), after today's rules and never in their way:
-the answer for the line goes out first and is what it is today. Each place that the rule names and that has no red mark of today comes
-as a `result` of `fact` with `"vote": true`. On an ordinary word it is a new fact without `id`, of the kind `word` and `unsure`, with
-what each ear wrote there as its readings (`…` for an ear that wrote nothing or letters that may not be shown). On a fact of the line
-it is that fact as `checking` with one more reading for each other ear, and then at once as `ask`. No word of the line changes, in no
-message. The relay never listens again by itself to a fact with such a mark, and never calls it clear: when the app says it back as
-open, the answer is at once that nobody solved it, and it costs nothing. Our user's own "Listen again" is heard as ever. A late ear
-only adds marks. An answer in the wrong letters (Urdu talk in Hindi ones) or with more than twice the words of the
-line and twenty is, for the rule, an ear that said nothing: the others vote, and nothing of it is shown. A line of more than 300
-words, a language without a table, an engine that is neither of the two, and a rule that needs more than half a second leave the
-line with today's marks. In the position `every_line` the third ear also hears a line of the
-other side when the second one has answered and the rule says that the two differ: the same clip, through the same limits of
-money, never more than two engines at once.
+for a line are compared with the live engine's by one rule (`madad_core::word_marks`). Today's rules come first and keep all they
+have: every answer goes out as it does today, and the ears vote once, when no engine hears the line any more, so that what a
+later ear brings (another number, a new number, a "not") finds no mark in its way. The vote never touches a fact of the line, in
+whatever state it is: a number, a day, a name and a "not" are today's alone, with today's checks. Each other place that the rule
+names comes as a `result` of `fact` with `"vote": true`: a new fact without `id`, of the kind `word` and `unsure`, with what each
+ear wrote there as its readings (`…` for an ear that wrote nothing or letters that may not be shown). No word of the line changes,
+in no message. The relay never listens again by itself to such a word: when the app says it back as open, the answer is at once
+that nobody solved it, and it costs nothing. Our user's own "Listen again" is heard as ever. An answer in the wrong letters (Urdu
+talk in Hindi ones) or with more than twice the words of the line and twenty is, for the rule, an ear that said nothing: the
+others vote, and nothing of it is shown. A line of more than 300 words, a language without a table, an engine that is neither of
+the two, a rule that needs more than half a second, and a line whose engines are not through while the app's keeper still takes
+a mark (5.95 s after its end) keep today's marks and get no other. In the position `every_line` the third ear also hears a line
+of the other side when the second one has answered and the rule says that the two differ: the same clip, through the same limits
+of money, never more than two engines at once. An app of before shows the mark on the word and the translation of that line as
+sure: the switch is for apps that are built with the keeper of this version.
 
 **Listening again.** A fact that two ears heard differently (`checking`) is listened to up to three more times within
 six seconds, on the sound of its line: by the second engine with 1.8 s around the line, by an engine of another company,

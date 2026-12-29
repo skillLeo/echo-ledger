@@ -862,20 +862,18 @@ async fn price(position: WordMarks, marks: fn(&Line<'_>) -> Vec<Mark>, ear2: &'s
     (has_offer, card, fact, state(&app), server.saved().len())
 }
 
-/// The lead's decision for the marks of the ears' vote (the switch `word_marks`, off until the owner says yes): a number under a new mark
-/// is treated exactly like one under the red line of before, also for Madad's cards and for what is saved. The price that both ears wrote
-/// in the same way and that the vote marked comes to what a price comes to that two ears heard in two ways: Madad's card asks for it,
-/// the deal has no offer made of it, a yes agrees on nothing, and the server gets nothing. Without the mark the same price is agreed
-/// and saved.
+/// The marks of the ears' vote (the switch `word_marks`, off until the owner says yes) never touch a price: a number is today's alone.
+/// A rule that names the price both ears wrote in the same way changes nothing of what was agreed: the offer, the yes, the deal and
+/// what the server gets are those of the switch "off". And a price that two ears heard in two ways is the doubt it always was.
 #[tokio::test]
-async fn a_price_with_a_mark_of_the_ears_vote_is_a_price_in_doubt() {
+async fn a_rule_of_the_marks_that_names_a_price_changes_nothing_of_what_was_agreed() {
     let in_doubt = price(WordMarks::Off, finds_nothing, LESS).await;
     assert_eq!((in_doubt.0, &in_doubt.2, in_doubt.4), (false, &json!("ask"), 0), "a doubt of before: {in_doubt:?}");
     assert!(in_doubt.1.is_some() && in_doubt.3 != "agreed", "a doubt of before: {in_doubt:?}");
+    assert_eq!(price(WordMarks::AsToday, on_the_price, LESS).await, in_doubt, "and with the switch on");
 
-    let marked = price(WordMarks::AsToday, on_the_price, OFFER).await;
-    assert_eq!(marked, in_doubt);
-
-    let sure = price(WordMarks::AsToday, finds_nothing, OFFER).await;
-    assert_eq!(sure, (true, None, json!("clear"), "agreed".to_owned(), 1), "the same price without a mark");
+    let sure = price(WordMarks::Off, finds_nothing, OFFER).await;
+    assert_eq!(sure, (true, None, json!("clear"), "agreed".to_owned(), 1), "the price that both ears wrote alike, today");
+    assert_eq!(price(WordMarks::AsToday, on_the_price, OFFER).await, sure, "a rule that names the price");
+    assert_eq!(price(WordMarks::AsToday, finds_nothing, OFFER).await, sure);
 }

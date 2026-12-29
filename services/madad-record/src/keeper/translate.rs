@@ -340,6 +340,13 @@ struct Fit {
     is_alone: bool,
 }
 
+/// Whether this is an ordinary word with a mark of the ears' vote. Only for such a word a mark is laid over the whole translation here.
+/// A number, a day or a name has the mark that today's rules lay on its own place, also when that place is all of the translation, and
+/// that one is never touched here, whatever the news about the fact said.
+fn is_voted_word(facts: &[Fact], voted: &HashSet<String>, id: &str) -> bool {
+    voted.contains(id) && facts.iter().any(|fact| fact.id == id && fact.kind == "word")
+}
+
 /// The ears do not agree on a word of this line, and it has a mark of their vote. The word is somewhere in the translation, and nobody
 /// knows where: a finished translation is unsure as a whole for as long as the mark is. The text stays as it was made, and nobody is asked
 /// for another one.
@@ -347,9 +354,9 @@ pub(super) fn unsure_as_a_whole(line: &mut Line, voted: &HashSet<String>) {
     let is_made = |now: &&mut Translation| now.state == TranslationState::Settled && !now.text.is_empty();
     let Some(now) = line.translation.as_mut().filter(is_made) else { return };
     let whole = [0, units(&now.text)];
-    let is_open = |id: &String| line.facts.iter().any(|fact| fact.id == *id && fact.kind == "word" && fact.state == State::Unsure);
-    // A mark that a person has settled since says nothing any more.
-    now.doubt.retain(|doubt| !(doubt.at == whole && doubt.fact_id.as_ref().is_some_and(|id| voted.contains(id) && !is_open(id))));
+    let is_open = |id: &str| line.facts.iter().any(|fact| fact.id == id && fact.kind == "word" && fact.state == State::Unsure);
+    // A mark that a person has settled since says nothing any more. Only a mark that was laid here is taken away.
+    now.doubt.retain(|doubt| !(doubt.at == whole && doubt.fact_id.as_deref().is_some_and(|id| is_voted_word(&line.facts, voted, id) && !is_open(id))));
     for fact in line.facts.iter().filter(|fact| voted.contains(&fact.id) && is_open(&fact.id)) {
         let mark = TranslationDoubt { at: whole, fact_id: Some(fact.id.clone()) };
         if !now.doubt.contains(&mark) {
@@ -360,8 +367,8 @@ pub(super) fn unsure_as_a_whole(line: &mut Line, voted: &HashSet<String>) {
 
 /// Whether all of a translation carries a mark for what it says. The mark of a word that the ears do not agree on
 /// ([`unsure_as_a_whole`]) says nothing about its words, so it does not count.
-fn is_marked_as_a_whole(now: &Translation, voted: &HashSet<String>) -> bool {
-    let is_of_a_vote = |doubt: &TranslationDoubt| doubt.fact_id.as_ref().is_some_and(|id| voted.contains(id));
+fn is_marked_as_a_whole(now: &Translation, facts: &[Fact], voted: &HashSet<String>) -> bool {
+    let is_of_a_vote = |doubt: &TranslationDoubt| doubt.fact_id.as_deref().is_some_and(|id| is_voted_word(facts, voted, id));
     now.doubt.iter().any(|doubt| doubt.at == [0, units(&now.text)] && !is_of_a_vote(doubt))
 }
 
@@ -1650,7 +1657,7 @@ impl Keeper {
         for i in self.lines.len().saturating_sub(MOST)..self.lines.len() {
             let entry = &self.lines[i];
             // A name that is wrong marks the whole text.
-            let is_marked = |now: &Translation| is_marked_as_a_whole(now, &self.voted);
+            let is_marked = |now: &Translation| is_marked_as_a_whole(now, &entry.line.facts, &self.voted);
             // One that keeps its mark says nothing by it about the name.
             let is_kept = entry.trust == Trust::Kept;
             let has_wrong_name = |now: &Translation| self.compare_old(i, &Entry::plain_line(&entry.line, &entry.asked), &now.lang).1.words == Words::Wrong;
@@ -1660,7 +1667,8 @@ impl Keeper {
             let marks = before.doubt.clone();
             let (mut line, asked, plain) = (entry.line.clone(), entry.asked.clone(), entry.plain.clone());
             self.translate_same(i, &mut line, &asked);
-            let Some(now) = line.translation.as_mut().filter(|now| is_marked_as_a_whole(now, &self.voted)) else {
+            let facts = &line.facts;
+            let Some(now) = line.translation.as_mut().filter(|now| is_marked_as_a_whole(now, facts, &self.voted)) else {
                 self.lines[i].plain = plain;
                 continue;
             };
