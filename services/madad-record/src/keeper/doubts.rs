@@ -551,13 +551,7 @@ impl Keeper {
                 self.counts.old_text += 1;
                 return;
             };
-            let known: Vec<String> = line.facts.iter().map(|fact| fact.id.clone()).collect();
-            self.new_doubt(i, Fact { id: "#0".to_string(), ..fact }, None);
-            if news.vote {
-                // The fact that came into the line with this is the mark of the vote.
-                let new = self.lines[i].line.facts.iter().filter(|fact| !known.contains(&fact.id));
-                self.voted.extend(new.map(|fact| fact.id.clone()));
-            }
+            self.new_doubt_of(i, Fact { id: "#0".to_string(), ..fact }, None, news.vote);
             return;
         }
         let Some(old) = entry.fact(&news.fact.id).cloned() else {
@@ -740,6 +734,11 @@ impl Keeper {
 
     /// Something only a later ear heard, for example a "not". It comes into the record as a doubt.
     fn new_doubt(&mut self, i: usize, fact: Fact, heard_by: Option<(u32, Option<Ear2>)>) {
+        self.new_doubt_of(i, fact, heard_by, false);
+    }
+
+    /// `vote`: it is a mark of the ears' vote (`FactNews::vote`), and the keeper knows it as one before anybody sees it.
+    fn new_doubt_of(&mut self, i: usize, fact: Fact, heard_by: Option<(u32, Option<Ear2>)>, vote: bool) {
         let entry = &self.lines[i];
         let line = &entry.line;
         let is_late = self.now.steady_ms > self.ended(i) + limit::HELD;
@@ -769,6 +768,9 @@ impl Keeper {
         fact.id = format!("{}/f{}", line.id, entry.highest + 1);
         fact.tries = Some(fact.tries.unwrap_or(0).max(1));
         let id = fact.id.clone();
+        if vote {
+            self.voted.insert(id.clone());
+        }
         self.put_new(i, Change { heard_by, ..Change::new(fact, State::Checking, By::Ears) });
         if wanted == State::Unsure {
             self.give_up(i, &id);

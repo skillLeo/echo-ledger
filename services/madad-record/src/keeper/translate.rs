@@ -347,7 +347,10 @@ pub(super) fn unsure_as_a_whole(line: &mut Line, voted: &HashSet<String>) {
     let is_made = |now: &&mut Translation| now.state == TranslationState::Settled && !now.text.is_empty();
     let Some(now) = line.translation.as_mut().filter(is_made) else { return };
     let whole = [0, units(&now.text)];
-    for fact in line.facts.iter().filter(|fact| fact.kind == "word" && fact.state == State::Unsure && voted.contains(&fact.id)) {
+    let is_open = |id: &String| line.facts.iter().any(|fact| fact.id == *id && fact.kind == "word" && fact.state == State::Unsure);
+    // A mark that a person has settled since says nothing any more.
+    now.doubt.retain(|doubt| !(doubt.at == whole && doubt.fact_id.as_ref().is_some_and(|id| voted.contains(id) && !is_open(id))));
+    for fact in line.facts.iter().filter(|fact| voted.contains(&fact.id) && is_open(&fact.id)) {
         let mark = TranslationDoubt { at: whole, fact_id: Some(fact.id.clone()) };
         if !now.doubt.contains(&mark) {
             now.doubt.push(mark);

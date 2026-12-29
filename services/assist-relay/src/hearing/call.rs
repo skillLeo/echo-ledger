@@ -1412,9 +1412,10 @@ impl Call {
         let is_word = open.iter().all(|open| open.fact.kind == "word");
         let mut sound = LineSound::NotCut(if is_word { ClipFor::Words } else { ClipFor::Again });
         for mut open in open {
-            if self.lines.wears_a_mark(&open.line_id, &open.fact) {
-                // The ears do not agree there ([`super::marks`]). No engine settles that by listening once more: the doubt ends here, as one
-                // that nobody could solve, and it costs nothing.
+            if open.round <= 1 && self.lines.wears_a_mark(&open.line_id, &open.fact) {
+                // The ears do not agree there ([`super::marks`]). No engine settles that by listening once more by itself: the doubt ends
+                // here, as one that nobody could solve, and it costs nothing. When our user asks for it (a later round), it is heard again
+                // as every other fact.
                 if open.fact.state == record::State::Checking {
                     self.stays_open(&open, None).await;
                 }

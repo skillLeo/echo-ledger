@@ -208,6 +208,11 @@ fn is_sign(c: char) -> bool {
     )
 }
 
+/// Whether two readings are the same words, whatever signs and capitals they have.
+fn is_same(a: &str, b: &str) -> bool {
+    bare(a).to_lowercase() == bare(b).to_lowercase()
+}
+
 /// Words without the signs at their ends, for showing them and for knowing two readings as one.
 fn bare(words: &str) -> &str {
     let inner = words.trim_matches(|c: char| is_sign(c) || c.is_whitespace());
@@ -432,7 +437,7 @@ impl Line {
                     if self.doubted.contains(&fact.id) || doubted.contains(&fact.id) {
                         continue;
                     }
-                    let red = self.doubt(fact, &readings);
+                    let red = self.doubt(fact, &screen, (stands, in_shown), &readings);
                     // Red with the readings, and then at once the end of a doubt that nobody could solve.
                     let end = if red.kind == "word" { State::Unsure } else { State::Ask };
                     news.extend(said(screen.text, Fact { state: State::Checking, ..red.clone() }));
@@ -451,66 +456,92 @@ impl Line {
         (news, count)
     }
 
-    /// A fact of the line with what the ears wrote at a mark on it. Each of them is one more reading: a value when today's reader
-    /// finds one of the fact's kind in its words, else an ear that did not hear the fact, with what it heard instead.
-    fn doubt(&self, fact: &Fact, readings: &[(String, u32)]) -> Fact {
+    /// A fact of the line with what the other ears wrote at a mark on it. Each of them is one more reading. `stands`: the words of the
+    /// screen under the mark, and where they are.
+    fn doubt(&self, fact: &Fact, screen: &Text<'_>, (stands, in_shown): (&str, Place), readings: &[Wrote]) -> Fact {
         let lang = match self.lang {
             Lang::En => "en",
             Lang::Ur => "ur",
             Lang::Ar => "ar",
         };
+        // The words of the fact with an ear's words in the place of those under the mark: "fifteen" for "fifty" in "fifty riyals".
+        let shown: Vec<u16> = screen.text.encode_utf16().collect();
+        let part = |from: usize, to: usize| shown.get(from..to).and_then(|units| String::from_utf16(units).ok());
+        let inside = fact.in_shown[0] <= in_shown[0] && in_shown[1] <= fact.in_shown[1];
+        let around = part(fact.in_shown[0], in_shown[0]).zip(part(in_shown[1], fact.in_shown[1])).filter(|_| inside);
+        let whole = |words: &str| around.as_ref().map_or_else(|| words.to_owned(), |(before, after)| format!("{before}{words}{after}"));
+        let never = |words: &str| Reading { kind: None, value: Some(Value::Null), unit: None, text: if words.is_empty() { NO_WORDS.to_owned() } else { words.to_owned() }, ears: 1 };
         let mut red = fact.clone();
-        for (text, ears) in readings {
-            let said = madad_record::facts::values(text, lang).into_iter().find(|said| said.kind == fact.kind && said.value.as_ref().is_some_and(|value| !value.is_null()));
-            let reading = match said {
-                Some(said) => Reading { kind: None, value: said.value, unit: said.unit, text: text.clone(), ears: *ears },
-                None => Reading { kind: None, value: Some(Value::Null), unit: None, text: if text.is_empty() { NO_WORDS.to_owned() } else { text.clone() }, ears: *ears },
+        for wrote in readings.iter().filter(|wrote| !wrote.own && !is_same(&wrote.words, stands)) {
+            let mut reading = match fact.kind.as_str() {
+                _ if wrote.words.is_empty() => never(""),
+                // A name and a word are what was written.
+                "name" | "word" | "code" => Reading { kind: None, value: Some(json!(wrote.words)), unit: None, text: wrote.words.clone(), ears: 1 },
+                _ => {
+                    // Today's reader says which value these words are. Where it finds none of the fact's kind, that ear did not hear the fact.
+                    let read = |text: String| {
+                        let said = madad_record::facts::values(&text, lang).into_iter().find(|said| said.kind == fact.kind && said.value.as_ref().is_some_and(|value| !value.is_null()))?;
+                        Some(Reading { kind: None, value: said.value, unit: said.unit, text, ears: 1 })
+                    };
+                    read(wrote.words.clone()).or_else(|| read(whole(&wrote.words))).unwrap_or_else(|| never(&wrote.words))
+                }
             };
-            let is_it = |known: &Reading| match (&known.value, &reading.value) {
+            reading.ears = wrote.ears;
+            let is_it = |known: &&mut Reading| match (&known.value, &reading.value) {
                 (Some(Value::Null), Some(Value::Null)) => true,
                 (known_value, value) => known_value == value && known.unit == reading.unit,
             };
-            if !red.readings.iter().any(is_it) {
-                red.readings.push(reading);
+            match red.readings.iter_mut().find(is_it) {
+                Some(known) if known.value.as_ref().is_some_and(Value::is_null) => known.ears += reading.ears,
+                Some(_) => {}
+                None => red.readings.push(reading),
             }
         }
         if red.readings.len() == fact.readings.len() {
-            // Every ear wrote the fact's own value in other words, or nothing that can be shown. A doubt that ends with as many readings
-            // as it began with would be clear again in the app without a sign, so the ears that differ say that they did not hear it.
-            red.readings.push(Reading { kind: None, value: Some(Value::Null), unit: None, text: NO_WORDS.to_owned(), ears: 1 });
+            // Every other ear wrote the fact's own value in other words, or nothing that can be shown. A doubt that ends with as many
+            // readings as it began with would be clear again in an app of today without a sign, so they count as ears that did not hear it.
+            red.readings.push(never(""));
         }
         red
     }
 }
 
-/// What each ear wrote at a mark, in its own words and without the signs around them. An ear that wrote nothing there, and one whose
-/// words may not be shown, has no words.
-fn readings(mark: &Mark, vote: &word_marks::Line<'_>) -> Vec<(String, u32)> {
+/// What some ears wrote at a mark.
+struct Wrote {
+    /// Their own words, without the signs around them. Empty: no word, or words that may not be shown.
+    words: String,
+    ears: u32,
+    /// Ear 1 is one of them.
+    own: bool,
+}
+
+/// What each ear wrote at a mark. An ear that wrote nothing there, and one whose words may not be shown, has no words.
+fn readings(mark: &Mark, vote: &word_marks::Line<'_>) -> Vec<Wrote> {
     let ears = |ears: usize| u32::try_from(ears).unwrap_or(1).max(1);
-    let mut readings: Vec<(String, u32)> = Vec::new();
+    let mut readings: Vec<Wrote> = Vec::new();
     for reading in &mark.readings {
         let words: Vec<&str> = reading.words(vote).iter().map(|word| word.text.trim()).filter(|word| !word.is_empty()).collect();
-        readings.push((bare(&words.join(" ")).to_owned(), ears(reading.ears.len())));
+        readings.push(Wrote { words: bare(&words.join(" ")).to_owned(), ears: ears(reading.ears.len()), own: reading.ears.contains(&Ear::One) });
     }
     if !mark.hidden.is_empty() {
-        readings.push((String::new(), ears(mark.hidden.len())));
+        readings.push(Wrote { words: String::new(), ears: ears(mark.hidden.len()), own: false });
     }
     readings
 }
 
 /// A new fact for the ordinary words at a mark. Its first reading is what stands on the screen.
-fn word(stands: &str, (in_heard, in_shown): (Place, Place), readings: &[(String, u32)], sound: Option<(i64, i64)>) -> Fact {
+fn word(stands: &str, (in_heard, in_shown): (Place, Place), readings: &[Wrote], sound: Option<(i64, i64)>) -> Fact {
     let reading = |text: &str, ears: u32| match text.is_empty() {
         true => Reading { kind: None, value: Some(Value::Null), unit: None, text: NO_WORDS.to_owned(), ears },
         false => Reading { kind: None, value: Some(json!(text)), unit: None, text: text.to_owned(), ears },
     };
-    let is_same = |a: &str, b: &str| bare(a).to_lowercase() == bare(b).to_lowercase();
-    let own = readings.iter().filter(|(text, _)| is_same(text, stands)).map(|(_, ears)| *ears).sum::<u32>().max(1);
+    let stand = |wrote: &&Wrote| is_same(&wrote.words, stands);
+    let own = readings.iter().filter(stand).map(|wrote| wrote.ears).sum::<u32>().max(1);
     let mut all = vec![reading(stands, own)];
-    for (text, ears) in readings.iter().filter(|(text, _)| !is_same(text, stands)) {
-        match all.iter_mut().skip(1).find(|known| if text.is_empty() { known.text == NO_WORDS } else { is_same(&known.text, text) }) {
-            Some(known) => known.ears += ears,
-            None => all.push(reading(text, *ears)),
+    for wrote in readings.iter().filter(|wrote| !stand(wrote)) {
+        match all.iter_mut().skip(1).find(|known| if wrote.words.is_empty() { known.text == NO_WORDS } else { is_same(&known.text, &wrote.words) }) {
+            Some(known) => known.ears += wrote.ears,
+            None => all.push(reading(&wrote.words, wrote.ears)),
         }
     }
     if all.len() < 2 {
