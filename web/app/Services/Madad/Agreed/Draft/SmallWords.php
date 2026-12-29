@@ -15,7 +15,7 @@ use RuntimeException;
  */
 final class SmallWords
 {
-    /** @var array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>}|null */
+    /** @var array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>, only_a_name: array<string, array{behind?: list<string>, before?: list<string>, but_also: array<string, true>}>}|null */
     private static ?array $file = null;
 
     /**
@@ -23,19 +23,26 @@ final class SmallWords
      *
      * @param  list<Token>  $words  the line
      * @param  string  $form  the word, or what is left of it without "and", "to" or "the" in front
+     * @param  bool  $hasRest  the rest of the whole name stands beside it: "بروس لي" is Bruce Lee
      */
-    public static function isName(string $name, array $words, int $at, string $form, string $lang): ?bool
+    public static function isName(string $name, array $words, int $at, string $form, string $lang, bool $hasRest = false): ?bool
     {
         $word = $words[$at];
         $lang = $word->latin ? 'en' : ($lang === 'ur' ? 'ur' : 'ar');
         foreach (self::file()['names_too'][$lang] as $too) {
             if (in_array(mb_strtolower($name), $too['names'], true) && in_array(self::bare($form), $too['names'], true)) {
-                return self::byPlace($too, $words, $at, $form);
+                return $hasRest ? true : self::byPlace($too, $words, $at, $form);
             }
         }
         $small = self::file()['words'][$lang];
+        if (! isset($small[self::key($form, $lang)]) && ! isset($small[self::key($word->text, $lang)])) {
+            return true;
+        }
+        $only = self::file()['only_a_name'][$lang] ?? null;
+        $isWhole = self::bare($form) === self::bare($word->text) || ! isset($small[self::key($word->text, $lang)]);
 
-        return ! isset($small[self::key($form, $lang)]) && ! isset($small[self::key($word->text, $lang)]);
+        // "رہے کو" and "إلى بل" are no Urdu and no Arabic, unless somebody is called so.
+        return $hasRest || ($only !== null && $isWhole && ! isset($only['but_also'][self::key($form, $lang)]) && self::isThere($only, $words, $at, $form)) ? null : false;
     }
 
     /**
@@ -51,20 +58,37 @@ final class SmallWords
 
             return preg_match('/^\p{Lu}/u', $word->text) === 1 ? ($isFirst ? null : true) : false;
         }
-        $next = isset($words[$at + 1]) && trim($words[$at + 1]->gap) === '' ? self::bare($words[$at + 1]->text) : '';
         if (isset($too['word_before'])) {
-            return str_starts_with($next, $too['word_before']) ? null : true;
+            return str_starts_with(self::next($words, $at), $too['word_before']) ? null : true;
         }
-        $isAlone = self::bare($form) === self::bare($word->text);
+
+        return self::isThere($too, $words, $at, $form) ? true : (($too['is_mostly_the_word'] ?? false) ? false : null);
+    }
+
+    /**
+     * Whether the word stands behind one of [$place]'s words, or before one.
+     *
+     * @param  array{behind?: list<string>, before?: list<string>, ...}  $place
+     * @param  list<Token>  $words
+     */
+    private static function isThere(array $place, array $words, int $at, string $form): bool
+    {
+        $word = $words[$at];
         $last = match (true) {
-            ! $isAlone => mb_substr(self::bare($word->text), 0, -mb_strlen(self::bare($form))),
+            self::bare($form) !== self::bare($word->text) => mb_substr(self::bare($word->text), 0, -mb_strlen(self::bare($form))),
             $at > 0 && trim($word->gap) === '' => self::bare($words[$at - 1]->text),
             default => '',
         };
-        // "وإلى" is "إلى" with an "and".
-        $isThere = in_array($last, $too['behind'] ?? [], true) || in_array((string) preg_replace('/^و/u', '', $last), $too['behind'] ?? [], true) || in_array($next, $too['before'] ?? [], true);
 
-        return $isThere ? true : (($too['is_mostly_the_word'] ?? false) ? false : null);
+        // "وإلى" is "إلى" with an "and".
+        return in_array($last, $place['behind'] ?? [], true) || in_array((string) preg_replace('/^و/u', '', $last), $place['behind'] ?? [], true)
+            || in_array(self::next($words, $at), $place['before'] ?? [], true);
+    }
+
+    /** @param  list<Token>  $words */
+    private static function next(array $words, int $at): string
+    {
+        return isset($words[$at + 1]) && trim($words[$at + 1]->gap) === '' ? self::bare($words[$at + 1]->text) : '';
     }
 
     private static function bare(string $word): string
@@ -72,30 +96,42 @@ final class SmallWords
         return mb_strtolower((string) preg_replace('/['.Text::MARKS.']/u', '', $word));
     }
 
-    /** One way to write a small word: "الى" is "إلى". But "على" is never "علي", and "آنا" (Anna) never "أنا". */
+    /** One way to write a small word. But "على" is never "علي", and "ألينا" (Alina) never "إلينا". */
     private static function key(string $word, string $lang): string
     {
         return strtr(self::bare($word), $lang === 'ur'
-            ? ['ي' => 'ی', 'ى' => 'ی', 'ك' => 'ک', 'ه' => 'ہ', 'أ' => 'ا']
-            : ['ی' => 'ي', 'ک' => 'ك', 'ہ' => 'ه', 'أ' => 'ا', 'إ' => 'ا', 'ٱ' => 'ا']);
+            ? ['ي' => 'ی', 'ى' => 'ی', 'ك' => 'ک', 'ه' => 'ہ']
+            : ['ی' => 'ي', 'ک' => 'ك', 'ہ' => 'ه']);
     }
 
-    /** @return array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>} */
+    /** @return array{words: array<string, array<string, true>>, names_too: array<string, list<array{names: list<string>, behind?: list<string>, before?: list<string>, word_before?: string, is_mostly_the_word?: bool}>>, only_a_name: array<string, array{behind?: list<string>, before?: list<string>, but_also: array<string, true>}>} */
     private static function file(): array
     {
         if (self::$file === null) {
             $file = json_decode((string) @file_get_contents(dirname(__DIR__, 5).'/resources/madad/words/small_words.json'), true);
-            if (! isset($file['words']['ar'], $file['words']['ur'], $file['words']['en'], $file['names_too']['ar'], $file['names_too']['ur'], $file['names_too']['en'])) {
+            if (! isset($file['words']['ar'], $file['words']['ur'], $file['words']['en'], $file['names_too']['ar'], $file['names_too']['ur'], $file['names_too']['en'], $file['only_a_name']['ar'], $file['only_a_name']['ur'])) {
                 throw new RuntimeException('The small words for the page after a call are missing or broken.');
             }
             $words = [];
             foreach ($file['words'] as $lang => $all) {
-                $words[$lang] = array_fill_keys(array_map(static fn (string $word): string => self::key($word, $lang), explode(' ', $all)), true);
+                $words[$lang] = self::keys($all, $lang);
             }
             $too = array_map(static fn (array $rows): array => array_map(static fn (array $row): array => [...$row, 'names' => array_map(self::bare(...), explode(' ', $row['names']))], $rows), $file['names_too']);
-            self::$file = ['words' => $words, 'names_too' => $too];
+            $only = [];
+            foreach ($file['only_a_name'] as $lang => $place) {
+                $only[$lang] = [...$place, 'but_also' => self::keys($place['but_also'], $lang)];
+            }
+            self::$file = ['words' => $words, 'names_too' => $too, 'only_a_name' => $only];
         }
 
         return self::$file;
+    }
+
+    /** @return array<string, true> also without the mark on the first letter, as many write: "الى" is "إلى" */
+    private static function keys(string $words, string $lang): array
+    {
+        $keys = array_map(static fn (string $word): string => self::key($word, $lang), explode(' ', $words));
+
+        return array_fill_keys([...$keys, ...array_map(static fn (string $key): string => strtr($key, ['أ' => 'ا', 'إ' => 'ا']), $keys)], true);
     }
 }

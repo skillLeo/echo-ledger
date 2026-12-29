@@ -1,8 +1,8 @@
 {
     "version": 1,
-    "about": "Small words of a language that look like a name in other letters (App\\Services\\Madad\\Agreed\\Draft\\SmallWords): \"إلى\" is no Ella, \"کے\" no Kay and \"the\" no طه. names_too: the few that are also how the name is written. Such a one is the name behind a word of behind, before a word of before, or beside the rest of the whole name; anywhere else nobody can tell and our user is asked. word_before: it is the name, but not before a word that begins so. is_mostly_the_word: anywhere else it is the word. Only the server reads this file. needs_native_check: ar, ur.",
+    "about": "Small words of a language that look like a name in other letters (App\\Services\\Madad\\Agreed\\Draft\\SmallWords): \"إلى\" is no Ella, \"کے\" no Kay and \"the\" no طه. names_too: the few that are also how the name is written. Such a one is the name behind a word of behind, before a word of before, or beside the rest of the whole name; anywhere else nobody can tell and our user is asked. only_a_name: behind these (ar) or before these (ur) stands a name, so any other small word there is a question too, but not those of but_also. word_before: it is the name, but not before a word that begins so. is_mostly_the_word: anywhere else it is the word. Only the server reads this file. needs_native_check: ar, ur.",
     "words": {
-        "ar": "إلى على في من عن مع حتى منذ خلال بعد قبل عند لدى بين تحت فوق أمام خلف حول ضد نحو دون بدون بلا سوى غير عدا أن إن لأن كأن لكن ولكن أو ثم بل لا لم لن ليس ليست ما ماذا مهما متى أين كيف كم كل كلا بعض أي أية أيضا فقط قد لقد سوف هل نعم إذا إذ لو لولا لما كما مما عما بما فيما ربما حيث حين عندما بينما كلما أنا أنت أنتم نحن هو هي هم هن هما هذا هذه هذي ذلك تلك هؤلاء هنا هناك الذي التي الذين اللي ذا ذو ذات مثل نفس كان كانت يكون تكون له لها لهم لنا لي لك لكم به بها بهم بنا بي بك فيه فيها فيهم فينا منه منها منهم منا مني منك عنه عنها عنا عني إليه إليها إلينا إليك عليه عليها عليهم علينا عليك معه معها معهم معنا معي معك عنده عندها عندنا عندي لديه لدينا إلا إما أما يا الآن اليوم غدا جدا عدم مو مب مش وش ليش شو بس هذاك كذا عشان علشان أنه إنه أنها إنها أنهم إنهم أننا إننا أنك إنك أني إني لأنه لأنها لأننا بأن بأنه كذلك لذلك بذلك كي لكي لكل بكل كله كلها كلهم هكذا أولا أخيرا إليهم إليكم عليكم بينهم بيننا",
+        "ar": "إلى على في من عن مع حتى منذ خلال بعد قبل عند لدى بين تحت فوق أمام خلف حول ضد نحو دون بدون بلا سوى غير عدا أن إن لأن كأن لكن ولكن أو ثم بل لا لم لن ليس ليست ما ماذا مهما متى أين كيف كم كل كلا بعض أي أية أيضا فقط قد لقد سوف هل نعم إذا إذ لو لولا لما كما مما عما بما فيما ربما حيث حين عندما بينما كلما أنا أنت أنتم نحن هو هي هم هن هما هذا هذه هذي ذلك تلك هؤلاء هنا هناك الذي التي الذين اللي ذا ذو ذات مثل نفس كان كانت يكون تكون له لها لهم لنا لي لك لكم به بها بهم بنا بي بك فيه فيها فيهم فينا منه منها منهم منا مني منك عنه عنها عنا عني إليه إليها إلينا إليك عليه عليها عليهم علينا عليك معه معها معهم معنا معي معك عنده عندها عندنا عندي لديه لدينا إلا إما أما يا الآن اليوم غدا جدا عدم مو مب مش وش ليش شو بس هذاك كذا عشان علشان أنه إنه أنها إنها أنهم إنهم أننا إننا أنك إنك أني إني لأنه لأنها لأننا بأن بأنه كذلك لذلك بذلك كي لكي لكل بكل كله كلها كلهم هكذا لهذا لهذه أولا أخيرا إليهم إليكم عليكم بينهم بيننا",
         "ur": "کے کی کو کا میں یہ وہ سے پر نے ہے ہیں ہوں ہو تھا تھی تھے تھیں اور یا کہ جو جب جس جن تک تو ہی بھی نہ نہیں مت کر کرے کریں کرنا کرنے کیا کیوں کیسے کون کب کہاں کس کن کچھ کوئی کئی ہر سب بس اگر مگر لیکن بلکہ لیے لئے ساتھ بعد پہلے پاس اندر باہر اوپر نیچے آگے پیچھے بغیر طرف ہم تم آپ ان اس انہیں اسے ہمیں تمہیں مجھے میرا میری میرے ہمارا ہماری ہمارے اپنا اپنی اپنے تیرا اسی یہی وہی ایک دو سی سا والا والی والے گا گی گے رہا رہی رہے گیا گئی گئے جا جائے دے دیا دی لے لیا لی اب ابھی یہاں وہاں ادھر جہاں جیسے ایسا ایسے ویسے پھر چونکہ تاکہ ورنہ صرف ہاں جی بہت کم زیادہ دوران علاوہ درمیان متعلق ذریعے بارے مطابق تحت خلاف سوا نا عدم آج کل انہوں ہوا ہوئی ہوئے ہوگا ہوگی کسی دونوں تمام جیسی کتنا کتنی کتنے اتنا اتنی اتنے دینا لینا دیں لیں",
         "en": "the a an i me my mine we us our ours you your yours he him his she her hers it its they them their this that these those who whom whose which what when where why how all any both each few more most other some such no nor not only own same so than too very can will just should now is are was were be been being have has had do does did to of in on at by for from with about against between into through during before after above below up down out off over under again then once here there and but if or because as until while also per via within without unless since may might must shall would could every one two"
     },
@@ -16,14 +16,20 @@
             {"names": "Huma هما", "behind": ["إلى", "مع", "ل"]},
             {"names": "Hal هل", "behind": ["إلى", "مع", "ل"]},
             {"names": "Khalaf خلف", "behind": ["إلى", "مع", "ل"]},
-            {"names": "Hana Hanaa هنا", "behind": ["مع"]}
+            {"names": "Hana Hanaa Hannah هنا", "behind": ["مع"]},
+            {"names": "Elena Elina Alina Alena إلينا الينا", "behind": ["إلى", "مع", "ل"], "is_mostly_the_word": true},
+            {"names": "Ana Anna أنا انا", "behind": ["إلى", "مع", "ل"], "is_mostly_the_word": true},
+            {"names": "Don Dawn دون", "behind": ["إلى", "مع", "ل"], "is_mostly_the_word": true}
         ],
         "ur": [
             {"names": "Ali Aly علی", "word_before": "ال"},
             {"names": "Joe Jo جو", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
             {"names": "Lee Li Leigh لی", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
             {"names": "Mira Meera میرا", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
-            {"names": "Diya دیا", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
+            {"names": "Mary Marie Mari میری", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
+            {"names": "Kim کم", "before": ["کو", "نے", "کا", "کی", "کے"]},
+            {"names": "Leah Lia Liya لیا", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
+            {"names": "Diya Dia دیا", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
             {"names": "Dina Deena Dena دینا", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
             {"names": "Lina Leena Lena لینا", "before": ["کو", "نے", "کا", "کی", "کے", "سے"]},
             {"names": "Inder Indar اندر", "before": ["کو", "نے"]},
@@ -34,5 +40,9 @@
             {"names": "May مي ماي مے"},
             {"names": "Will ويل ول وِل"}
         ]
+    },
+    "only_a_name": {
+        "ar": {"behind": ["إلى", "مع", "ل"], "but_also": "هذا هذه هذي ذلك تلك هؤلاء كل أن ما من بعض أي أين حيث بعد قبل"},
+        "ur": {"before": ["کو", "نے", "کا", "کی", "کے", "سے"], "but_also": "میں اس ان جس جن کس کن یہ وہ ہم تم آپ سب کل اب ابھی یہاں وہاں جہاں کہاں کرنا کرنے والا والی والے پہلے بعد اوپر نیچے آگے پیچھے اندر باہر اپنا اپنی اپنے"}
     }
 }

@@ -31,6 +31,9 @@ it('takes no small word for a person of the page who is not in the line', functi
     'Ko and "to"' => ['Ko Tanaka', 'ur', 'Send the photos to the shop', 'تصاویر دکان کو بھیجنا'],
     'Main and "in"' => ['Main Khan', 'ur', 'Photos in the shop', 'دکان میں تصاویر'],
     'Zoe and "from"' => ['Zoe Brown', 'ur', 'Photos from the shop', 'دکان سے تصاویر'],
+    'Huda and "this"' => ['Huda Nasser', 'ar', 'Send them to this shop', 'إرسالها إلى هذا المتجر'],
+    'Elena and "to us"' => ['Elena Miller', 'ar', 'Send us the photos', 'إرسال الصور إلينا'],
+    'Main and "I"' => ['Main Khan', 'ur', 'I sent the photos', 'میں نے تصاویر بھیجیں'],
     'Taha in Arabic letters and "the"' => ['طه', 'ar', 'Send them to the shop', 'إرسالها إلى المتجر'],
     'Zain in Arabic letters and "then"' => ['زين', 'ar', 'Photos, then the logo', 'الصور ثم الشعار'],
 ]);
@@ -76,7 +79,30 @@ it('asks our user when nobody can tell the name from the word', function (string
     'Joe or "who"' => ['Joe Brown', 'ur', 'Send the photos', 'جو تصاویر بھیجے گا'],
     'Ali or "on", with the letter that stands for both' => ['Ali Hassan', 'ar', 'Photos on the website', 'الصور علی الموقع'],
     'Ali or "on" in Urdu' => ['Ali Hassan', 'ur', 'Payment on account', 'علی الحساب ادائیگی'],
+    'Don or "without", which could also be a lost "not"' => ['Don Miller', 'ar', 'Send the photos to Don', 'إرسال الصور إلى دون'],
+    'Hannah or "here"' => ['Hannah Miller', 'ar', 'Send them to the shop', 'إرسالها إلى هنا'],
+    'a small word where only a name can stand' => ['Bill Stone', 'ar', 'Send them to the shop', 'إرسالها إلى بل'],
+    'the same in Urdu' => ['Ray Stone', 'ur', 'Send the photos to the shop', 'رہے کو تصاویر بھیجنا'],
+    'a small word beside the rest of the whole name' => ['Adam Miller', 'ar', 'Photos of the shop', 'صور عدم ميلر'],
     'Lee or "for me"' => ['Lee Brown', 'ar', 'Send the photos', 'إرسال الصور لي'],
+]);
+
+it('finds a person whose name is written like a small word, and sees when only one language has them', function (string $person, string $lang, string $en, string $named, string $nobody) {
+    expect(namesTheSame($en, $lang, $named, $person))->toBeTrue()
+        ->and(namesTheSame($en, $lang, $nobody, $person))->toBeFalse()
+        ->and(namesTheSame('Send the photos to the shop', $lang, $named, $person))->toBeFalse();
+})->with([
+    'Mary, "my"' => ['Mary Khan', 'ur', 'Send the photos to Mary', 'میری کو تصاویر بھیجنا', 'دکان کو تصاویر بھیجنا'],
+    'all of Mary' => ['Mary Khan', 'ur', 'Photos of Mary Khan', 'میری خان کی تصاویر', 'دکان کی تصاویر'],
+    'Kim, "less"' => ['Kim Miller', 'ur', 'Send the photos to Kim', 'کم کو تصاویر بھیجنا', 'دکان کو تصاویر بھیجنا'],
+    'all of Kim' => ['Kim Miller', 'ur', 'Photos of Kim Miller', 'کم ملر کی تصاویر', 'دکان کی تصاویر'],
+    'Leah, "taken"' => ['Leah Miller', 'ur', 'Send the photos to Leah', 'لیا کو تصاویر بھیجنا', 'دکان کو تصاویر بھیجنا'],
+    'Dia, "given"' => ['Dia Miller', 'ur', 'Send the photos to Dia', 'دیا کو تصاویر بھیجنا', 'دکان کو تصاویر بھیجنا'],
+    'Elena, "to us"' => ['Elena Miller', 'ar', 'Send the photos to Elena', 'إرسال الصور إلى إلينا', 'إرسال الصور إلى المتجر'],
+    'all of Elena' => ['Elena Miller', 'ar', 'Send the photos to Elena Miller', 'إرسال الصور إلى إلينا ميلر', 'إرسال الصور إلى المتجر'],
+    'Alina, with another first letter than "to us"' => ['Alina Miller', 'ar', 'Send the photos to Alina', 'إرسال الصور إلى ألينا', 'إرسال الصور إلينا'],
+    'Ana, "I"' => ['Ana Miller', 'ar', 'Send the photos to Ana', 'إرسال الصور إلى أنا', 'إرسال الصور إلى المتجر'],
+    'Hannah, "here"' => ['Hannah Miller', 'ar', 'Send the photos with Hannah', 'إرسال الصور مع هنا', 'إرسال الصور مع المتجر'],
 ]);
 
 it('takes no small word for the name of somebody who is not on the page either', function (string $lang, string $en, string $other, bool $isSame) {

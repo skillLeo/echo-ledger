@@ -91,12 +91,12 @@ final class NamesInBoth
      *
      * @param  list<Token>  $words
      */
-    private static function isHere(string $name, array $words, int $at, string $lang, bool $asWritten = false): ?bool
+    private static function isHere(string $name, array $words, int $at, string $lang, bool $asWritten = false, bool $hasRest = false): ?bool
     {
         $word = $words[$at];
         $is = array_map(static fn (string $form): ?bool => match (true) {
             self::isLatin($name) === self::isLatin($form) => Text::fold($name) === Text::fold($form),
-            self::isLatin($name) ? SameName::is($name, $form) : SameName::is($form, $name) => SmallWords::isName($name, $words, $at, $form, $lang),
+            self::isLatin($name) ? SameName::is($name, $form) : SameName::is($form, $name) => SmallWords::isName($name, $words, $at, $form, $lang, $hasRest),
             default => false,
         }, $word->latin || $asWritten ? [$word->text] : self::forms($word));
 
@@ -104,16 +104,33 @@ final class NamesInBoth
     }
 
     /**
-     * Whether a word stands there that is one of these names or a small word, and nobody can tell which.
+     * Whether a name of one or more words begins at [$at], in any letters. null: nobody can tell it from small words.
+     *
+     * @param  list<string>  $name
+     * @param  list<Token>  $words
+     */
+    private static function isAllHere(array $name, array $words, int $at, string $lang): ?bool
+    {
+        if ($name === [] || $at + count($name) > count($words)) {
+            return false;
+        }
+        $alone = array_map(static fn (string $one, int $n): ?bool => self::isHere($one, $words, $at + $n, $lang, $n > 0), $name, array_keys($name));
+        $sure = count(array_keys($alone, true, true));
+        $is = array_map(static fn (string $one, int $n): ?bool => self::isHere($one, $words, $at + $n, $lang, $n > 0, hasRest: $sure > ($alone[$n] === true ? 1 : 0)), $name, array_keys($name));
+
+        return in_array(false, $is, true) ? false : (in_array(null, $is, true) ? null : true);
+    }
+
+    /**
+     * Whether something stands there that is one of these names or a small word, and nobody can tell which.
      *
      * @param  array<string, string>  $names
      */
     private static function isInDoubt(string $text, string $lang, array $names): bool
     {
         $words = Text::tokens($text, $lang);
-        $single = array_filter(array_map(static fn (string $name): array => array_column(Text::tokens($name, $lang), 'text'), $names), static fn (array $of): bool => count($of) === 1);
 
-        return array_any($single, static fn (array $of): bool => array_any(array_keys($words), static fn (int $at): bool => self::isHere($of[0], $words, $at, $lang) === null));
+        return array_any($names, static fn (string $name): bool => array_any(array_keys($words), static fn (int $at): bool => self::isAllHere(array_column(Text::tokens($name, $lang), 'text'), $words, $at, $lang) === null));
     }
 
     /** @return list<string> the words that are surely a name */
@@ -218,16 +235,7 @@ final class NamesInBoth
             $isAsWritten = static fn (Token $word, int $n): bool => array_any($word->latin || $n > 0 ? [$word->text] : self::forms($word), static fn (string $form): bool => Text::fold($form) === Text::fold($of[$n]));
             foreach (array_keys($words) as $at) {
                 $here = array_slice($words, $at, count($of));
-                if ($of === [] || count($here) !== count($of)) {
-                    continue;
-                }
-                if ($inAnyLetters) {
-                    $found = array_map(static fn (int $n): ?bool => self::isHere($of[$n], $words, $at + $n, $lang, asWritten: $n > 0), array_keys($here));
-                    // The rest of the whole name beside it tells that "لي" is Lee: "بروس لي".
-                    $is = ! in_array(false, $found, true) && in_array(true, $found, true);
-                } else {
-                    $is = array_all($here, $isAsWritten);
-                }
+                $is = $inAnyLetters ? self::isAllHere($of, $words, $at, $lang) === true : $of !== [] && count($here) === count($of) && array_all($here, $isAsWritten);
                 if ($is) {
                     $end = end($here)->end;
 
