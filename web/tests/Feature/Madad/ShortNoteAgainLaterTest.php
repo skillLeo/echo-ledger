@@ -110,6 +110,17 @@ function shortCall(array $said = SHORT_CALL, string $writer = 'soniox', array $c
     return $w;
 }
 
+/** Two lines of one person one after the other. The first engine was not sure of "so" alone: every word of a price is clear. */
+function shortTwoLines(string $before, string $line): array
+{
+    $w = shortCall([['Me', $before], ['Me', $line]], isBegun: false);
+    $sure = fn (array $word): array => [...$word, 'confidence' => strtolower($word['text']) === 'so' ? 0.2 : 0.95];
+    $w['transcript']->update(['segments' => array_map(fn (array $one): array => [...$one, 'words' => array_map($sure, $one['words'])], $w['transcript']->segments)]);
+    app(ShortNoteCheck::class)->begin($w['transcript']);
+
+    return $w;
+}
+
 /** What each engine writes for a side; a Closure that gives an array makes Groq's whole answer: its body, its status and its headers. */
 function shortHears(Closure $says): void
 {
@@ -536,26 +547,22 @@ it('makes the views again that were made before the first try marked a word', fu
 });
 
 it('keeps a price in doubt when only the second engine heard words of it at the border of two lines', function (string $before, string $line, string $heard, string $quote, string $at) {
-    // The first engine was not sure of "so" alone: every word of the price is clear.
-    $call = function () use ($before, $line): array {
-        $w = shortCall([['Me', $before], ['Me', $line]], isBegun: false);
-        $sure = fn (array $word): array => [...$word, 'confidence' => strtolower($word['text']) === 'so' ? 0.2 : 0.95];
-        $w['transcript']->update(['segments' => array_map(fn (array $one): array => [...$one, 'words' => array_map($sure, $one['words'])], $w['transcript']->segments)]);
-        app(ShortNoteCheck::class)->begin($w['transcript']);
-
-        return $w;
-    };
     shortHears(fn (): string => $heard);
-    $w = $call();
+    $w = shortTwoLines($before, $line);
     shortFirst($w);
     expect(shortGate($w, $quote, line: $at)[0])->toBe(0);
 
     shortHears(fn (): string => $before.' '.$line);
-    $w = $call();
+    $w = shortTwoLines($before, $line);
     shortFirst($w);
     expect(shortGate($w, $quote, line: $at))->toBe([1, []]);
 })->with([
     'in front of it' => ['Okay, now the price.', 'Five thousand riyals is what the website costs, so think about it.', 'Okay, now the price. Twenty five thousand riyals is what the website costs, so think about it.', 'Five thousand riyals is what the website costs', 'L2'],
+    'in front of it, and the line before ends with the same word' => ['Okay, the discount is twenty.', 'Five thousand riyals is what the website costs, so think about it.', 'Okay, the discount is twenty. Twenty five thousand riyals is what the website costs, so think about it.', 'Five thousand riyals is what the website costs', 'L2'],
+    'in front of it, and the line before ends with the same words' => ['Okay, it is a hundred and twenty.', 'Five thousand riyals is what the website costs, so think about it.', 'Okay, it is a hundred and twenty. A hundred and twenty five thousand riyals is what the website costs, so think about it.', 'Five thousand riyals is what the website costs', 'L2'],
+    'in front of a word like um' => ['Okay, now the price, um.', 'Five thousand riyals is what the website costs, so think about it.', 'Okay, now the price, twenty um five thousand riyals is what the website costs, so think about it.', 'Five thousand riyals is what the website costs', 'L2'],
+    'in front of a word like um, behind another number' => ['Photos we need are 20.', 'Five thousand riyals is what the website costs, so think about it.', 'photos we need are 20 sixty um five thousand riyals is what the website costs so think about it', 'Five thousand riyals is what the website costs', 'L2'],
+    'behind it and behind a word that both heard' => ['The price is twenty thousand riyals.', 'And the app is ready now, so call me.', 'The price is twenty thousand and five hundred riyals, the app is ready now, so call me.', 'The price is twenty thousand riyals', 'L1'],
     'in the place of the last word before it' => ['Okay, now the price.', 'Five thousand riyals is what the website costs, so think about it.', 'Okay, now the twenty five thousand riyals is what the website costs, so think about it.', 'Five thousand riyals is what the website costs', 'L2'],
     'in the place of the first word behind it' => ['So the website price in riyals is five hundred', 'riyals, so think about it and tell me.', 'So the website price in riyals is five hundred thousand, so think about it and tell me.', 'the website price in riyals is five hundred', 'L1'],
 ]);
@@ -565,6 +572,26 @@ it('knows a price beside a border where nothing else was heard', function () {
     $w = shortCall([['Me', 'So the first part is ready.'], ['Me', 'And the website is five thousand riyals.']]);
     shortFirst($w);
     expect(shortGate($w, 'the website is five thousand riyals', line: 'L2'))->toBe([1, []]);
+});
+
+it('knows a price beside a number that both engines heard and wrote in two ways', function (string $before, string $line, string $heard, string $quote, string $at) {
+    shortHears(fn (): string => $heard);
+    $w = shortTwoLines($before, $line);
+    shortFirst($w);
+    expect(shortGate($w, $quote, line: $at))->toBe([1, []]);
+})->with([
+    'behind it, 20' => ['The website is 5000 dollars.', 'Twenty people work on it, so call me.', 'The website is 5000 dollars. 20 people work on it, so call me.', 'The website is 5000 dollars', 'L1'],
+    'behind it, 300' => ['The website is 5000 dollars.', 'Three hundred is too much, so call me.', 'The website is 5000 dollars. 300 is too much, so call me.', 'The website is 5000 dollars', 'L1'],
+    'behind it, 1' => ['The website is 5000 dollars.', 'One moment please, so call me.', 'The website is 5000 dollars. 1 moment please, so call me.', 'The website is 5000 dollars', 'L1'],
+    'before it, 500' => ['The logo costs 500.', 'The website is 5000 dollars, so call me.', 'The logo costs five hundred. The website is 5000 dollars, so call me.', 'The website is 5000 dollars', 'L2'],
+    'before it, 25' => ['There are twenty five.', 'The website is 5000 dollars, so call me.', 'There are 25. The website is 5000 dollars, so call me.', 'The website is 5000 dollars', 'L2'],
+]);
+
+it('keeps a price in doubt that the first engine cut in two between its lines', function () {
+    shortHears(fn (): string => 'So the website will cost you twenty five thousand riyals is what I said.');
+    $w = shortTwoLines('So the website will cost you twenty', 'five thousand riyals is what I said.');
+    shortFirst($w);
+    expect(shortGate($w, 'five thousand riyals is what I said', line: 'L2')[0])->toBe(0);
 });
 
 it('breaks no tie at all while Madad is shut when the third engine fails for one side', function (int $fails, array $asked) {

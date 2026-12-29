@@ -75,6 +75,9 @@ final class ShortNoteCheck
     /** `meta.views` of views that were made before a word was marked: they fit no text any more (TranscriptViews::storedStatus). */
     public const OLD_VIEWS = ['fingerprint' => ''];
 
+    /** So many words from its border a word that only the second engine heard can still belong to a line: "twenty, um, | five thousand". */
+    private const BORDER = 3;
+
     /** The `token` of a check whose first job has not begun. */
     private const FIRST = 'first';
 
@@ -408,26 +411,65 @@ final class ShortNoteCheck
             $left['spoke'][] = $channel;
         }
 
-        return self::withSecondReadings($marked['segments'], $marked['heard'], $engine);
+        return self::withSecondReadings($marked['segments'], $channel, $text, $marked['lines'][$channel] ?? [], $engine);
     }
 
     /**
      * Words that count as the same can still be another number or other money: "1.5" and "15", "$500" and "€500" are one word to
-     * WordAlign. Then what the second engine heard stays with the line for Madad (DoubleCheck::SECOND_READING), and its gates
-     * compare the two.
+     * WordAlign. And a word that only the second engine heard between two lines can belong to either: "the price. | Five thousand" and
+     * "the price twenty five thousand". So the numbers, days and nots of the whole side are compared as one text, and each line with a
+     * doubt in it keeps what the second engine heard there for Madad (DoubleCheck::SECOND_READING); its gates compare the two.
      *
      * @param  array<int, array<string, mixed>>  $segments
-     * @param  array<int, string>  $heard  what the second engine heard of each line
+     * @param  array<int, int>  $lineOf  the line of each word of [$text], see [mark]
      * @return array<int, array<string, mixed>>
      */
-    private static function withSecondReadings(array $segments, array $heard, SttProviderKey $engine): array
+    private static function withSecondReadings(array $segments, int $channel, string $text, array $lineOf, SttProviderKey $engine): array
     {
-        foreach (config('madad.open') === true ? $heard : [] as $i => $text) {
-            $line = $segments[$i];
-            $first = new Line(ref: '', text: (string) ($line['text'] ?? ''), language: is_string($line['language'] ?? null) ? $line['language'] : null);
-            if (rescue(static fn (): bool => KeyFacts::notHeardTwice($first->text, RiyalWords::asMended($text, [$line]), $first->lang()) !== [], true)) {
-                $segments[$i][DoubleCheck::SECOND_READING] = ['provider' => $engine->value, 'text' => $text];
+        if (config('madad.open') !== true || $lineOf === []) {
+            return $segments;
+        }
+        [$first, $places, $languages, $own] = ['', [], [], []];
+        foreach ($segments as $i => $line) {
+            $said = (string) ($line['text'] ?? '');
+            if (self::sideOf($line) !== $channel || isset($line['flag']) || trim($said) === '') {
+                continue;
             }
+            $start = mb_strlen($first);
+            $places[$i] = [$start, $start + mb_strlen($said)];
+            $first .= $said.(preg_match('/[.!?؟۔]\s*$/u', $said) === 1 ? ' ' : '. '); // "photos are 20 | Seven thousand" is no 27,000
+            $languages[$i] = (new Line(ref: '', text: $said, language: is_string($line['language'] ?? null) ? $line['language'] : null))->lang();
+        }
+        foreach ($lineOf as $word => $i) {
+            $own[$i] = [min($word, $own[$i][0] ?? $word), max($word, $own[$i][1] ?? $word)];
+        }
+        $heard = self::withSigns($text);
+        $asMended = self::withSigns(RiyalWords::asMended($text, $segments));
+        $second = '';
+        $starts = [];
+        foreach (count($asMended) === count($heard) ? $asMended : $heard as $word) {
+            $starts[] = mb_strlen($second);
+            $second .= $word.' ';
+        }
+        $wordAt = static fn (int $place): int => max(0, count(array_filter($starts, static fn (int $start): bool => $start <= $place)) - 1);
+        $readings = [];
+        foreach (array_unique($languages) as $language) {
+            foreach (KeyFacts::notHeardTwice(rtrim($first), rtrim($second), $language) as $doubt) {
+                $words = $doubt->second === null ? null : [$wordAt($doubt->second->start), $wordAt(max($doubt->second->start, $doubt->second->end - 1))];
+                // Words that only the second engine heard: "twenty um" beside nothing, "20 sixty um" beside "20".
+                $isMore = $words !== null && $words[1] - $words[0] >= ($doubt->first === null ? 0 : count(WordAlign::tokens($doubt->first->text)));
+                foreach (array_keys($languages, $language, true) as $i) {
+                    $mine = $own[$i] ?? $words;
+                    $isIts = ($doubt->first !== null && $doubt->first->start < $places[$i][1] && $doubt->first->end > $places[$i][0])
+                        || ($isMore && $words[0] <= $mine[1] + self::BORDER && $words[1] >= $mine[0] - self::BORDER);
+                    if ($isIts && $mine !== null) {
+                        $readings[$i] = [min($mine[0], $words[0] ?? $mine[0], $readings[$i][0] ?? $mine[0]), max($mine[1], $words[1] ?? $mine[1], $readings[$i][1] ?? $mine[1])];
+                    }
+                }
+            }
+        }
+        foreach ($readings as $i => [$from, $to]) {
+            $segments[$i][DoubleCheck::SECOND_READING] = ['provider' => $engine->value, 'text' => implode(' ', array_slice($heard, $from, $to - $from + 1))];
         }
 
         return $segments;
@@ -636,12 +678,12 @@ final class ShortNoteCheck
      * @param  array<int, array<string, mixed>>  $segments
      * @param  array<int, string>  $heard
      * @param  array<int, string>  $tieHeard
-     * @return array{segments: array<int, array<string, mixed>>, heard: array<int, string>, stats: array{words: int, disputed: int, probably: int, kept: int, unreliable: list<int>, disputed_channels: list<int>}}
+     * @return array{segments: array<int, array<string, mixed>>, lines: array<int, array<int, int>>, stats: array{words: int, disputed: int, probably: int, kept: int, unreliable: list<int>, disputed_channels: list<int>}}
      */
     public static function mark(array $segments, array $heard, SttProviderKey $checker, array $tieHeard = [], ?SttProviderKey $tie = null): array
     {
         $stats = ['words' => 0, 'disputed' => 0, 'probably' => 0, 'kept' => 0, 'unreliable' => [], 'disputed_channels' => []];
-        $heardOf = [];
+        $lines = []; // of each side: the line of each word that the second engine heard
         foreach ($heard as $channel => $text) {
             // The first engine's words on this side, each with where it lives (line, word or null for a line without words).
             $refs = [];
@@ -697,6 +739,7 @@ final class ShortNoteCheck
                 $lastLine = $line;
                 if ($o['b'] !== null) {
                     $lineHeard[$line][] = $other[$o['b']];
+                    $lines[$channel][$o['b']] = $line;
                 }
                 if ($o['op'] === 'same' || $o['op'] === 'ins') {
                     if ($o['op'] === 'ins') {
@@ -751,43 +794,8 @@ final class ShortNoteCheck
             if ($stats['disputed'] > $disputedBefore) {
                 $stats['disputed_channels'][] = $channel;
             }
-            $heardOf += self::heardPerLine($ops, $refs, self::withSigns($text));
         }
 
-        return ['segments' => $segments, 'heard' => $heardOf, 'stats' => $stats];
-    }
-
-    /**
-     * What the second engine heard of each line. Words at the border of two lines that only it heard, or heard otherwise, can belong
-     * to either: "the price. | Five thousand" and "the price twenty five thousand". So both lines have them.
-     *
-     * @param  list<array{op: string, a: int|null, b: int|null}>  $ops
-     * @param  list<array{0: int, 1: int|null}>  $refs
-     * @param  list<string>  $words
-     * @return array<int, string>
-     */
-    private static function heardPerLine(array $ops, array $refs, array $words): array
-    {
-        $heard = $lines = $between = [];
-        foreach ([...$ops, null] as $o) {
-            $line = $o === null || $o['a'] === null ? null : $refs[$o['a']][0];
-            if ($line !== null) {
-                $lines[$line] = true;
-            }
-            if ($o !== null && $o['op'] !== 'same') {
-                $between = $o['b'] === null ? $between : [...$between, $words[$o['b']]];
-
-                continue;
-            }
-            foreach (array_keys($lines) as $i) {
-                $heard[$i] = [...($heard[$i] ?? []), ...$between];
-            }
-            if ($o !== null && $line !== null && $o['b'] !== null) { // a word that both heard: it belongs to its line alone
-                $heard[$line][] = $words[$o['b']];
-                [$lines, $between] = [[$line => true], []];
-            }
-        }
-
-        return array_filter(array_map(static fn (array $all): string => implode(' ', $all), $heard), static fn (string $all): bool => $all !== '');
+        return ['segments' => $segments, 'lines' => $lines, 'stats' => $stats];
     }
 }
