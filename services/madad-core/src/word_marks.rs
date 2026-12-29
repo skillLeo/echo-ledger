@@ -14,7 +14,19 @@
 //! both CC BY 4.0, and our own recordings. No line of MASC is in them: it was used only for measuring.
 //! Nothing calls this module yet.
 
-use crate::value::Value;
+use std::borrow::Cow;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::OnceLock;
+
+use serde_json::Value as J;
+use unicode_general_category::{GeneralCategory as G, get_general_category};
+use unicode_normalization::UnicodeNormalization;
+
+use crate::data::strings;
+use crate::key_facts::{read, wrong_script};
+use crate::text::{digit_value, is_alpha, is_mark, is_space, tokens};
+use crate::value::{Value, num_str};
 
 /// The language of a line. Each has its own table of weights; a mixed line uses the table of the line's language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -138,13 +150,13 @@ pub struct Mark {
 
 /// The new marks of a line, sorted by their place. They never overlap, and none touches a word of `line.marked`.
 pub fn marks(line: &Line) -> Vec<Mark> {
-    steps(line).marks
+    run(line, false).marks
 }
 
 /// Whether ear 3 has to be asked: the line-up of ears 1 and 2 has a place where they differ. Ask ear 3 also when ear 2
 /// gave no answer or was left out.
-pub fn needs_ear3(_lang: Lang, _ear1: &[Word], _ear2: &[Word]) -> bool {
-    false
+pub fn needs_ear3(lang: Lang, ear1: &[Word], ear2: &[Word]) -> bool {
+    Vote::new(lang, [ear1, ear2, &[]]).line_up().two_differ
 }
 
 /// A unit of an ear, as the table of cases writes it.
@@ -163,7 +175,7 @@ pub struct UnitStep {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadingStep {
     pub reading: Reading,
-    pub clues: Vec<(&'static str, f64)>,
+    pub clues: Vec<(String, f64)>,
     pub points: f64,
     pub chance: f64,
 }
@@ -193,6 +205,1639 @@ pub struct Steps {
 
 /// [`marks`] with every step.
 #[doc(hidden)]
-pub fn steps(_line: &Line) -> Steps {
-    Steps::default()
+pub fn steps(line: &Line) -> Steps {
+    run(line, true)
+}
+
+// TABLES: begin (written by a script from the tables of the measurement; no number and no word is typed by hand)
+/// A hard place is in doubt under this chance, any place under [`HALF`]; [`GAP`] is the price of a word that one ear has alone.
+const LIMIT: f64 = 0.9;
+const HALF: f64 = 0.5;
+const GAP: f64 = 0.7;
+/// The weight of each clue: English, Urdu, Arabic (section 12).
+const WEIGHTS: [(&str, [f64; 3]); 38] = [
+    ("alike:ao", [0.2001, 0.1366, 0.1446]),
+    ("alike:other", [0.1591, 0.1118, -0.016]),
+    ("alike:s", [0.0804, 0.2229, 0.3032]),
+    ("beside:a", [0.3229, 0.5645, 0.4705]),
+    ("beside:o", [0.4963, 0.4587, 0.5416]),
+    ("beside:s", [0.7038, 0.5033, 0.4801]),
+    ("ears:a", [-0.6737, -1.3265, -1.6696]),
+    ("ears:ao", [0.2519, 0.283, 0.3113]),
+    ("ears:o", [-0.8455, -0.8013, -0.5923]),
+    ("ears:s", [-0.2676, 0.0318, 0.2006]),
+    ("ears:sa", [0.63, 0.4512, 0.2194]),
+    ("ears:so", [0.905, 1.3618, 1.5306]),
+    ("edge:ao", [-0.6952, -0.7801, -0.6858]),
+    ("edge:s", [-0.0631, 0.1063, 0.1339]),
+    ("filler:ao", [0.6155, 0.5432, 0.5083]),
+    ("filler:s", [-0.1038, -0.2317, -0.1961]),
+    ("hindi:ao", [-0.4508, -0.4807, -0.4508]),
+    ("hindi:o", [-0.0785, -0.1194, -0.0785]),
+    ("hindi:so", [-0.1178, -0.2852, -0.1178]),
+    ("hole:a", [-0.0296, 0.1953, 0.1417]),
+    ("hole:ao", [-0.551, -0.4793, -0.5096]),
+    ("hole:o", [-0.3074, -0.1635, -0.2075]),
+    ("hole:s", [-0.1277, -0.0072, -0.0973]),
+    ("hole:sa", [-0.2026, -0.0481, -0.0826]),
+    ("hole:so", [0.3481, 0.3432, 0.4294]),
+    ("repeat:ao", [0.1199, 0.0877, 0.0935]),
+    ("repeat:s", [0.7407, 0.0718, 0.3651]),
+    ("short:ao", [-0.2121, -0.2097, -0.3588]),
+    ("short:s", [-0.1702, -0.1002, -0.1567]),
+    ("sure:a", [0.5285, 0.4911, 0.5461]),
+    ("sure:s", [0.5967, 0.7216, 0.7417]),
+    ("sure:s beside its hole", [0.5754, 0.7287, 0.6255]),
+    ("time:hole a", [-0.1016, -0.0453, -0.0277]),
+    ("time:hole s", [-0.5694, -0.6481, -0.5456]),
+    ("time:long a", [0.5847, 0.6408, 0.6077]),
+    ("time:long s", [0.0221, 0.0287, -0.0191]),
+    ("time:short a", [1.0332, 0.7206, 0.8224]),
+    ("time:short s", [-0.2806, -0.2878, -0.0164]),
+];
+/// Letters that count as one (3.1).
+const SAME_LETTERS: [(char, &str); 19] = [
+    ('أ', "ا"), ('إ', "ا"), ('ٱ', "ا"), ('آ', "ا"), ('ى', "ي"), ('ی', "ي"), ('ئ', "ي"), ('ۓ', "يے"), ('ؤ', "و"),
+    ('ة', "ه"), ('ۃ', "ه"), ('ہ', "ه"), ('ە', "ه"), ('ۀ', "ه"), ('ۂ', "ه"), ('ء', ""), ('ک', "ك"), ('\u{2019}', "\'"),
+    ('`', "\'"),
+];
+/// Words that are written out as other words (3.2).
+const WHOLE: [(&str, &str); 15] = [
+    ("can\'t", "can not"), ("cannot", "can not"), ("won\'t", "will not"), ("let\'s", "let us"), ("okay", "ok"),
+    ("colour", "color"), ("colours", "colors"), ("favour", "favor"), ("centre", "center"), ("cheque", "check"),
+    ("programme", "program"), ("grey", "gray"), ("metre", "meter"), ("metres", "meters"), ("o\'clock", "oclock"),
+];
+/// Ends that are words of their own, the first that fits (3.2).
+const TAILS: [(&str, &str); 7] = [
+    ("n\'t", "not"), ("\'re", "are"), ("\'ve", "have"), ("\'ll", "will"), ("\'m", "am"), ("\'d", "would"),
+    ("\'s", "is"),
+];
+/// One spelling for words that are written in several ways, in every language (3.4).
+const SPELL: [(&str, &str); 148] = [
+    ("gonna", "going to"), ("wanna", "want to"), ("gotta", "got to"), ("cause", "because"), ("cos", "because"),
+    ("coz", "because"), ("cuz", "because"), ("kinda", "kind of"), ("sorta", "sort of"), ("lemme", "let me"),
+    ("gimme", "give me"), ("dunno", "do not know"), ("alright", "all right"), ("yeah", "yes"), ("yep", "yes"),
+    ("yea", "yes"), ("yup", "yes"), ("mom", "mum"), ("dialogue", "dialog"), ("catalogue", "catalog"),
+    ("analogue", "analog"), ("licence", "license"), ("practise", "practice"), ("defence", "defense"),
+    ("offence", "offense"), ("learnt", "learned"), ("spelt", "spelled"), ("burnt", "burned"),
+    ("shoulda", "should have"), ("coulda", "could have"), ("woulda", "would have"), ("outta", "out of"),
+    ("lotsa", "lots of"), ("lotta", "lot of"), ("y\'all", "you all"), ("dr", "doctor"), ("mr", "mister"),
+    ("vs", "versus"), ("etc", "et cetera"), ("km", "kilometers"), ("kms", "kilometers"), ("kilometer", "kilometers"),
+    ("kilometre", "kilometers"), ("kilometres", "kilometers"), ("cm", "centimeters"), ("centimeter", "centimeters"),
+    ("centimetre", "centimeters"), ("centimetres", "centimeters"), ("kg", "kilograms"), ("kgs", "kilograms"),
+    ("kilo", "kilograms"), ("kilos", "kilograms"), ("kilogram", "kilograms"), ("favourite", "favorite"),
+    ("theatre", "theater"), ("litre", "liter"), ("litres", "liters"), ("centres", "centers"), ("nought", "zero"),
+    ("travelling", "traveling"), ("travelled", "traveled"), ("cancelled", "canceled"), ("1st", "first"),
+    ("2nd", "second"), ("3rd", "third"), ("4th", "fourth"), ("5th", "fifth"), ("6th", "sixth"), ("7th", "seventh"),
+    ("8th", "eighth"), ("9th", "ninth"), ("10th", "tenth"), ("11th", "eleventh"), ("12th", "twelfth"),
+    ("13th", "thirteenth"), ("14th", "fourteenth"), ("15th", "fifteenth"), ("16th", "sixteenth"),
+    ("17th", "seventeenth"), ("18th", "eighteenth"), ("19th", "nineteenth"), ("20th", "twentieth"),
+    ("21st", "twenty first"), ("22nd", "twenty second"), ("23rd", "twenty third"), ("24th", "twenty fourth"),
+    ("25th", "twenty fifth"), ("26th", "twenty sixth"), ("27th", "twenty seventh"), ("28th", "twenty eighth"),
+    ("29th", "twenty ninth"), ("30th", "thirtieth"), ("31st", "thirty first"), ("20s", "twenties"),
+    ("1920s", "nineteen twenties"), ("30s", "thirties"), ("1930s", "nineteen thirties"), ("40s", "forties"),
+    ("1940s", "nineteen forties"), ("50s", "fifties"), ("1950s", "nineteen fifties"), ("60s", "sixties"),
+    ("1960s", "nineteen sixties"), ("70s", "seventies"), ("1970s", "nineteen seventies"), ("80s", "eighties"),
+    ("1980s", "nineteen eighties"), ("90s", "nineties"), ("1990s", "nineteen nineties"), ("نهي", "نهيں"),
+    ("نييں", "نهيں"), ("ني", "نهيں"), ("نهين", "نهيں"), ("بلكل", "بالكل"), ("پته", "پتا"), ("اسپتال", "هسپتال"),
+    ("كيليے", "كے ليے"), ("اوكے", "ok"), ("دونگا", "دوں گا"), ("دونگي", "دوں گي"), ("كرونگا", "كروں گا"),
+    ("كرونگي", "كروں گي"), ("هونگے", "هوں گے"), ("هونگي", "هوں گي"), ("هونگا", "هوں گا"), ("جاونگا", "جاوں گا"),
+    ("كرينگے", "كريں گے"), ("جايينگے", "جاييں گے"), ("هوگا", "هو گا"), ("هوگي", "هو گي"), ("جاييگا", "جايے گا"),
+    ("جاييگي", "جايے گي"), ("الي", "اللي"), ("يللي", "اللي"), ("هاذا", "هذا"), ("هاذي", "هذي"), ("هاذه", "هذه"),
+    ("لاش", "ليش"), ("شوو", "شو"), ("هالحين", "الحين"), ("هلحين", "الحين"), ("مهو", "مو"), ("موب", "مو"),
+    ("مب", "مو"), ("مايه", "ميه"), ("عاما", "عام"), ("يوما", "يوم"), ("شهرا", "شهر"),
+];
+/// What may stand between a word and the same word again (3.5).
+const BETWEEN: [char; 11] = [
+    '\t', '\n', ' ', ',', '-', '.', '\u{00A0}', '\u{060C}', '\u{2013}', '\u{2014}', '\u{2026}',
+];
+/// Said twice, these are two words (3.5).
+const NEVER_ONCE: [&str; 29] = [
+    "eight", "five", "four", "nine", "one", "seven", "six", "three", "two", "اثنين", "اربعه", "ايك", "اٹھ", "تسعه",
+    "تين", "ثلاثه", "ثمانيه", "خمسه", "دس", "دو", "سات", "سبعه", "سته", "عشره", "نو", "واحد", "پانچ", "چار", "چھ",
+];
+/// Every "not".
+const NOT: [&str; 72] = [
+    "ain\'t", "aren\'t", "bagair", "baghair", "bghair", "cant", "couldn\'t", "didn\'t", "didnt", "doesn\'t", "doesnt",
+    "don\'t", "dont", "hadn\'t", "hasn\'t", "haven\'t", "isn\'t", "isnt", "mat", "na", "nahee", "nahein", "nahi",
+    "nahin", "nai", "neither", "never", "nhi", "no", "none", "nor", "not", "shouldn\'t", "wasn\'t", "weren\'t",
+    "without", "wont", "wouldn\'t", "بدون", "بغير", "لا", "لم", "لن", "ليس", "ليست", "ما", "ماابغي", "ماابي",
+    "مااقدر", "مابغي", "مابي", "ماراح", "مارح", "ماعندنا", "ماعندي", "ماقدر", "مانقدر", "ماني", "ماهو", "مايصير",
+    "مب", "مت", "مش", "منيب", "مهب", "مهو", "مو", "موب", "ناں", "نه", "نهي", "نهيں",
+];
+/// Number words that the reader of facts leaves alone when they stand alone.
+const SMALL_NUMBER: [(&str, f64); 36] = [
+    ("one", 1.0), ("two", 2.0), ("three", 3.0), ("four", 4.0), ("five", 5.0), ("six", 6.0), ("seven", 7.0),
+    ("eight", 8.0), ("nine", 9.0), ("ايك", 1.0), ("دو", 2.0), ("تين", 3.0), ("چار", 4.0), ("پانچ", 5.0), ("چھ", 6.0),
+    ("سات", 7.0), ("اٹھ", 8.0), ("نو", 9.0), ("واحد", 1.0), ("اثنين", 2.0), ("ثلاثه", 3.0), ("اربعه", 4.0),
+    ("خمسه", 5.0), ("سته", 6.0), ("سبعه", 7.0), ("ثمانيه", 8.0), ("تسعه", 9.0), ("واحده", 1.0), ("ثنين", 2.0),
+    ("ثلاث", 3.0), ("اربع", 4.0), ("خمس", 5.0), ("ست", 6.0), ("سبع", 7.0), ("ثمان", 8.0), ("تسع", 9.0),
+];
+/// The kinds of facts that bind their words into one unit (3.6).
+const COUNTED_KINDS: [&str; 7] = [
+    "amount", "code", "date", "duration", "number", "percent", "time",
+];
+/// Two ways to name one coin (section 4, point 6).
+const SAME_MONEY: [(&str, &str); 10] = [
+    ("AED", "dirham"), ("BHD", "dinar"), ("EGP", "pound"), ("GBP", "pound"), ("KWD", "dinar"), ("OMR", "riyal"),
+    ("PKR", "rupee"), ("QAR", "riyal"), ("SAR", "riyal"), ("USD", "dollar"),
+];
+/// With one of these a number from 1900 to 2100 is no year (section 9).
+const THOUSAND: [&str; 4] = [
+    "thousand", "الاف", "الف", "هزار",
+];
+/// Small words that carry the meaning (section 9): English.
+const MEANING_EN: [&str; 6] = [
+    "after", "before", "can", "could", "only", "who",
+];
+/// Small words that carry the meaning (section 9): Urdu.
+const MEANING_UR: [&str; 8] = [
+    "بعد", "سكتا", "سكتي", "سكتيں", "سكتے", "صرف", "كون", "پهلے",
+];
+/// Small words that carry the meaning (section 9): Arabic.
+const MEANING_AR: [&str; 17] = [
+    "استطيع", "اقدر", "بس", "بعد", "تستطيع", "تقدر", "فقط", "قبل", "ممكن", "من", "مين", "نستطيع", "نقدر", "يستطيع",
+    "يقدر", "يقدرون", "يمكن",
+];
+/// Words that people add without saying anything (section 7): English.
+const FILLER_EN: [&str; 23] = [
+    "actually", "and", "basically", "but", "i", "just", "kindof", "know", "like", "mean", "no", "oh", "ok", "okay",
+    "right", "so", "sortof", "then", "well", "yeah", "yep", "yes", "you",
+];
+/// Words that people add without saying anything (section 7): Urdu.
+const FILLER_UR: [&str; 37] = [
+    "acha", "achha", "aur", "bas", "haan", "hai", "ji", "matlab", "na", "ok", "okay", "phir", "so", "theek", "to",
+    "toh", "wo", "woh", "yani", "ye", "yeah", "yeh", "yes", "اور", "اچھا", "بس", "تو", "جی", "مطلب", "نا", "وہ",
+    "ٹھیک", "پھر", "ہاں", "ہے", "یعنی", "یہ",
+];
+/// Words that people add without saying anything (section 7): Arabic.
+const FILLER_AR: [&str; 22] = [
+    "ok", "okay", "so", "yeah", "yes", "آه", "أيوه", "إي", "اه", "اوكي", "اي", "ايوه", "بس", "تمام", "خلص", "شو",
+    "طيب", "لا", "نعم", "هيك", "و", "يعني",
+];
+/// The consonant of an Arabic or Urdu letter in Latin letters (section 4, point 5).
+const CONSONANT_LETTERS: [(char, &str); 34] = [
+    ('ب', "b"), ('پ', "b"), ('ت', "t"), ('ٹ', "t"), ('ط', "t"), ('ث', "t"), ('ج', "j"), ('چ', "c"), ('ح', "h"),
+    ('خ', "h"), ('د', "d"), ('ڈ', "d"), ('ض', "d"), ('ذ', "d"), ('ر', "r"), ('ڑ', "r"), ('ز', "s"), ('ظ', "s"),
+    ('ژ', "s"), ('س', "s"), ('ص', "s"), ('ش', "x"), ('غ', "g"), ('گ', "g"), ('ف', "f"), ('ڤ', "f"), ('ق', "k"),
+    ('ك', "k"), ('ل', "l"), ('م', "m"), ('ن', "n"), ('ں', "n"), ('ه', "h"), ('ھ', ""),
+];
+/// English spellings of one consonant, done in this order (section 4, point 5).
+const CONSONANT_SPELLING: [(&str, &str); 19] = [
+    ("tion", "xn"), ("dge", "j"), ("dg", "j"), ("ch", "c"), ("sh", "x"), ("ph", "f"), ("th", "t"), ("ck", "k"),
+    ("qu", "k"), ("x", "ks"), ("ce", "s"), ("ci", "s"), ("cy", "s"), ("c", "k"), ("ge", "j"), ("gi", "j"), ("z", "s"),
+    ("p", "b"), ("q", "k"),
+];
+/// A Hindi letter with the point below it (4.1).
+const NUKTA: [(char, char); 7] = [
+    ('\u{0915}', '\u{0958}'), ('\u{0916}', '\u{0959}'), ('\u{0917}', '\u{095A}'), ('\u{091C}', '\u{095B}'),
+    ('\u{0921}', '\u{095C}'), ('\u{0922}', '\u{095D}'), ('\u{092B}', '\u{095E}'),
+];
+/// The sounds of a Hindi letter (4.1).
+const HINDI_SOUND: [(char, &str); 71] = [
+    ('\u{0915}', "k"), ('\u{0916}', "kH"), ('\u{0917}', "g"), ('\u{0918}', "gH"), ('\u{0919}', "n"),
+    ('\u{091A}', "c"), ('\u{091B}', "cH"), ('\u{091C}', "j"), ('\u{091D}', "jH"), ('\u{091E}', "n"),
+    ('\u{091F}', "T"), ('\u{0920}', "TH"), ('\u{0921}', "D"), ('\u{0922}', "DH"), ('\u{0923}', "n"),
+    ('\u{0924}', "t"), ('\u{0925}', "tH"), ('\u{0926}', "d"), ('\u{0927}', "dH"), ('\u{0928}', "n"),
+    ('\u{092A}', "p"), ('\u{092B}', "f"), ('\u{092C}', "b"), ('\u{092D}', "bH"), ('\u{092E}', "m"), ('\u{092F}', "y"),
+    ('\u{0930}', "r"), ('\u{0932}', "l"), ('\u{0935}', "w"), ('\u{0936}', "S"), ('\u{0937}', "S"), ('\u{0938}', "s"),
+    ('\u{0939}', "h"), ('\u{0902}', "n"), ('\u{0901}', "n"), ('\u{0905}', "a"), ('\u{0906}', "A"), ('\u{093E}', "A"),
+    ('\u{0907}', "i"), ('\u{093F}', "i"), ('\u{0908}', "I"), ('\u{0940}', "I"), ('\u{0909}', "u"), ('\u{0941}', "u"),
+    ('\u{090A}', "U"), ('\u{0942}', "U"), ('\u{090F}', "e"), ('\u{0947}', "e"), ('\u{0910}', "e"), ('\u{0948}', "e"),
+    ('\u{0913}', "o"), ('\u{094B}', "o"), ('\u{0914}', "o"), ('\u{094C}', "o"), ('\u{0911}', "A"), ('\u{0949}', "A"),
+    ('\u{090B}', "r"), ('\u{0943}', "r"), ('\u{090D}', "e"), ('\u{0945}', "e"), ('\u{0903}', "h"), ('\u{094D}', ""),
+    ('\u{093C}', ""), ('\u{093D}', ""), ('\u{0958}', "k"), ('\u{0959}', "x"), ('\u{095A}', "g"), ('\u{095B}', "z"),
+    ('\u{095C}', "R"), ('\u{095D}', "RH"), ('\u{095E}', "f"),
+];
+/// The sounds of an Urdu letter (4.1).
+const URDU_SOUND: [(char, &str); 50] = [
+    ('ب', "b"), ('پ', "p"), ('ت', "t"), ('ٹ', "T"), ('ث', "s"), ('ج', "j"), ('چ', "c"), ('ح', "h"), ('خ', "x"),
+    ('د', "d"), ('ڈ', "D"), ('ذ', "z"), ('ر', "r"), ('ڑ', "R"), ('ز', "z"), ('ژ', "z"), ('س', "s"), ('ش', "S"),
+    ('ص', "s"), ('ض', "z"), ('ط', "t"), ('ظ', "z"), ('ع', "e\'"), ('غ', "g"), ('ف', "f"), ('ق', "k"), ('ک', "k"),
+    ('ك', "k"), ('گ', "g"), ('ل', "l"), ('م', "m"), ('ن', "n"), ('ں', "n"), ('و', "W"), ('ہ', "h"), ('ه', "h"),
+    ('ھ', "H"), ('ۃ', "h"), ('ة', "h"), ('ی', "Y"), ('ي', "Y"), ('ى', "Y"), ('ے', "e"), ('ۓ', "e"), ('ئ', "\'"),
+    ('ء', "\'"), ('ؤ', "W"), ('أ', "a"), ('إ', "a"), ('آ', "A"),
+];
+/// Whole words with sounds of their own (4.1).
+const WHOLE_SOUND: [(&str, &str); 10] = [
+    ("وہ", "wo"), ("یہ", "ye"), ("نہ", "nA"), ("کہ", "ki"), ("پہ", "pe"), ("\u{092A}\u{0930}", "pr"),
+    ("\u{0935}\u{0939}", "wo"), ("\u{092F}\u{0939}", "ye"), ("\u{0928}\u{093E}", "nA"), ("\u{0928}", "nA"),
+];
+// TABLES: end
+
+/// One way to say a sound of thinking: pieces in a row, each of them from `.1` to `.2` times (3.3).
+type Sound = &'static [(&'static [char], usize, usize)];
+const MANY: usize = usize::MAX;
+
+/// `u+m+|u+h+m*|e+r+m*|a+h+|e+h+|h+m+|m+h+m+|m{2,}|huh|o+h+|(ha){2,}h?|(he){2,}h?`
+const SOUNDS_EN: [Sound; 12] = [
+    &[(&['u'], 1, MANY), (&['m'], 1, MANY)],
+    &[(&['u'], 1, MANY), (&['h'], 1, MANY), (&['m'], 0, MANY)],
+    &[(&['e'], 1, MANY), (&['r'], 1, MANY), (&['m'], 0, MANY)],
+    &[(&['a'], 1, MANY), (&['h'], 1, MANY)],
+    &[(&['e'], 1, MANY), (&['h'], 1, MANY)],
+    &[(&['h'], 1, MANY), (&['m'], 1, MANY)],
+    &[(&['m'], 1, MANY), (&['h'], 1, MANY), (&['m'], 1, MANY)],
+    &[(&['m'], 2, MANY)],
+    &[(&['h', 'u', 'h'], 1, 1)],
+    &[(&['o'], 1, MANY), (&['h'], 1, MANY)],
+    &[(&['h', 'a'], 2, MANY), (&['h'], 0, 1)],
+    &[(&['h', 'e'], 2, MANY), (&['h'], 0, 1)],
+];
+
+/// `ا+م{2,}|ه+م{2,}|ا+ه+|ا+ں|اوه+|ه{3,}|(ها){2,}`
+const SOUNDS_UR: [Sound; 7] = [
+    &[(&['ا'], 1, MANY), (&['م'], 2, MANY)],
+    &[(&['ه'], 1, MANY), (&['م'], 2, MANY)],
+    &[(&['ا'], 1, MANY), (&['ه'], 1, MANY)],
+    &[(&['ا'], 1, MANY), (&['ں'], 1, 1)],
+    &[(&['ا', 'و'], 1, 1), (&['ه'], 1, MANY)],
+    &[(&['ه'], 3, MANY)],
+    &[(&['ه', 'ا'], 2, MANY)],
+];
+
+/// `ا+م{2,}|ه+م{2,}|ا+ه+|ا{2,}|اوه+|ه{3,}|(ها){2,}`
+const SOUNDS_AR: [Sound; 7] = [
+    &[(&['ا'], 1, MANY), (&['م'], 2, MANY)],
+    &[(&['ه'], 1, MANY), (&['م'], 2, MANY)],
+    &[(&['ا'], 1, MANY), (&['ه'], 1, MANY)],
+    &[(&['ا'], 2, MANY)],
+    &[(&['ا', 'و'], 1, 1), (&['ه'], 1, MANY)],
+    &[(&['ه'], 3, MANY)],
+    &[(&['ه', 'ا'], 2, MANY)],
+];
+
+const TAGS: [&str; 3] = ["en", "ur", "ar"];
+const LETTER: [&str; 3] = ["s", "a", "o"];
+const EARS: [Ear; 3] = [Ear::One, Ear::Two, Ear::Three];
+
+/// The tables above, ready to be asked.
+struct Tables {
+    weights: HashMap<&'static str, [f64; 3]>,
+    same_letters: HashMap<char, &'static str>,
+    whole: HashMap<&'static str, &'static str>,
+    spell: HashMap<&'static str, &'static str>,
+    never_once: HashSet<&'static str>,
+    not: HashSet<&'static str>,
+    small_number: HashMap<&'static str, f64>,
+    meaning: [HashSet<&'static str>; 3],
+    filler: [HashSet<&'static str>; 3],
+    consonant_letters: HashMap<char, &'static str>,
+    nukta: HashMap<char, char>,
+    hindi_sound: HashMap<char, &'static str>,
+    urdu_sound: HashMap<char, &'static str>,
+    whole_sound: HashMap<&'static str, &'static str>,
+    /// The product's names (`data/names.json`), after [`letters`].
+    names: HashSet<String>,
+}
+
+fn tables() -> &'static Tables {
+    static TABLES: OnceLock<Tables> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        let same_letters: HashMap<char, &'static str> = SAME_LETTERS.into_iter().collect();
+        let names: J = serde_json::from_str(crate::names::NAMES).unwrap_or(J::Null);
+        let list = |key: &str| strings(&names[key]);
+        let people = names["never_the_same"].as_array().into_iter().flatten().flat_map(strings);
+        let all = list("common_names").into_iter().chain(list("urdu_names")).chain(people).chain(list("one_name"));
+        let mut known: HashSet<String> = all.flat_map(|row| row.split(is_space).filter(|w| !w.is_empty()).map(|w| letters_with(&same_letters, w)).collect::<Vec<_>>()).collect();
+        for word in ["ordinary_words", "urdu_words", "rare_words"].into_iter().flat_map(list) {
+            known.remove(&letters_with(&same_letters, &word));
+        }
+        Tables {
+            weights: WEIGHTS.into_iter().collect(),
+            same_letters,
+            whole: WHOLE.into_iter().collect(),
+            spell: SPELL.into_iter().collect(),
+            never_once: NEVER_ONCE.into_iter().collect(),
+            not: NOT.into_iter().collect(),
+            small_number: SMALL_NUMBER.into_iter().collect(),
+            meaning: [MEANING_EN.as_slice(), &MEANING_UR, &MEANING_AR].map(|words| words.iter().copied().collect()),
+            filler: [FILLER_EN.as_slice(), &FILLER_UR, &FILLER_AR].map(|words| words.iter().copied().collect()),
+            consonant_letters: CONSONANT_LETTERS.into_iter().collect(),
+            nukta: NUKTA.into_iter().collect(),
+            hindi_sound: HINDI_SOUND.into_iter().collect(),
+            urdu_sound: URDU_SOUND.into_iter().collect(),
+            whole_sound: WHOLE_SOUND.into_iter().collect(),
+            names: known,
+        }
+    })
+}
+
+fn is_hindi(c: char) -> bool {
+    ('\u{0900}'..='\u{097f}').contains(&c)
+}
+
+fn has_hindi(text: &str) -> bool {
+    text.chars().any(is_hindi)
+}
+
+/// Python's `str.isalnum` for one character.
+fn is_alnum(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric();
+    }
+    is_alpha(c) || matches!(get_general_category(c), G::DecimalNumber | G::LetterNumber | G::OtherNumber)
+}
+
+/// Python's `str.isupper`: a letter with a small form is there, and none of them is small.
+fn is_upper(text: &str) -> bool {
+    let small = |c: char| c.is_lowercase() || get_general_category(c) == G::TitlecaseLetter;
+    text.chars().any(char::is_uppercase) && !text.chars().any(small)
+}
+
+/// 3.1: the letters of a word. NFKC, no marks, one letter for those that count as one, digits 0-9, small letters.
+/// Not `text::fold`: ں, ے and ھ stay what they are here.
+fn letters(word: &str) -> String {
+    letters_with(&tables().same_letters, word)
+}
+
+fn letters_with(same: &HashMap<char, &'static str>, word: &str) -> String {
+    let mut out = String::with_capacity(word.len());
+    for c in word.nfkc().filter(|c| !is_mark(*c)) {
+        match same.get(&c) {
+            Some(other) => out.push_str(other),
+            None => out.push(c),
+        }
+    }
+    let digits: String = out.chars().map(|c| digit_value(c).and_then(|d| char::from_digit(d, 10)).unwrap_or(c)).collect();
+    digits.to_lowercase()
+}
+
+/// Whether the whole word is said by one of the patterns.
+fn says(patterns: &[Sound], word: &[char]) -> bool {
+    patterns.iter().any(|pattern| {
+        let mut at = 0;
+        for (piece, least, most) in pattern.iter() {
+            let mut times = 0;
+            while times < *most && word[at..].starts_with(piece) {
+                at += piece.len();
+                times += 1;
+            }
+            if times < *least {
+                return false;
+            }
+        }
+        at == word.len()
+    })
+}
+
+/// 3.3: a sound of thinking (um, uh, hmm, mm-hmm, ہمم) belongs to no unit.
+fn is_sound(word: &str, lang: Lang) -> bool {
+    let own: &[Sound] = match lang {
+        Lang::En => &SOUNDS_EN,
+        Lang::Ur => &SOUNDS_UR,
+        Lang::Ar => &SOUNDS_AR,
+    };
+    let (mut any, mut all) = (false, true);
+    for part in word.trim_matches(|c| !is_alnum(c)).split(['-', '–', '—']).filter(|p| !p.is_empty()) {
+        let part: Vec<char> = letters(part).chars().collect();
+        let one = says(&SOUNDS_EN, &part) || says(own, &part);
+        any |= one;
+        all &= one || part == ['m'];
+    }
+    any && all
+}
+
+/// 3.2: the words of a text with their places in characters: cut where Latin and Arabic letters meet, written out
+/// ("can't" = can not), ends cut off ("we'll" = we will).
+fn cut(text: &str, lang: Lang) -> Vec<(String, usize, usize)> {
+    let (t, mut out) = (tables(), Vec::new());
+    let kind = |c: char| match c {
+        _ if c.is_ascii_alphabetic() => 1,
+        '\u{0600}'..='\u{06ff}' => 2,
+        _ => 0,
+    };
+    for token in tokens(&text.replace('\u{200c}', " "), TAGS[lang as usize]) {
+        let chars: Vec<char> = token.text.chars().collect();
+        let mut from = 0;
+        for to in 1..=chars.len() {
+            if to < chars.len() && kind(chars[to - 1]) + kind(chars[to]) != 3 {
+                continue;
+            }
+            let word = letters(&chars[from..to].iter().collect::<String>());
+            let place = (token.start + from, token.start + to);
+            if let Some(whole) = t.whole.get(word.as_str()) {
+                out.extend(whole.split(' ').filter(|p| !p.is_empty()).map(|p| (p.to_string(), place.0, place.1)));
+            } else if let Some((tail, said)) = TAILS.iter().find(|(tail, _)| word.ends_with(tail) && word.len() > tail.len()) {
+                out.push((word[..word.len() - tail.len()].to_string(), place.0, place.1));
+                out.push((said.to_string(), place.0, place.1));
+            } else if !word.is_empty() {
+                out.push((word, place.0, place.1));
+            }
+            from = to;
+        }
+    }
+    out
+}
+
+/// What a unit says as a fact.
+#[derive(Clone, Debug)]
+struct Stake {
+    kind: String,
+    value: Value,
+    unit: Option<String>,
+}
+
+/// What is compared: one word, or all words of one number, price, date or time.
+#[derive(Debug)]
+struct Unit {
+    words: Vec<String>,
+    /// Its letters, and the same as characters.
+    key: String,
+    chars: Vec<char>,
+    /// `from..to` in the ear's own words.
+    raw: (usize, usize),
+    fact: Option<Stake>,
+    start: Option<i64>,
+    end: Option<i64>,
+    sure: Option<f64>,
+    hindi: bool,
+    latin: bool,
+    arabic: bool,
+    digit: bool,
+    /// What the reader of facts says about the key alone, and the sounds of the key: asked once.
+    number: OnceCell<Option<f64>>,
+    sounds: OnceCell<Vec<char>>,
+}
+
+impl Unit {
+    fn new(words: Vec<String>, raw: (usize, usize), fact: Option<Stake>, own: &[Word]) -> Unit {
+        let key = words.concat();
+        let chars: Vec<char> = key.chars().collect();
+        let sure = own.iter().filter_map(|w| w.sure).filter(|s| s.is_finite()).fold(None, |least: Option<f64>, s| Some(least.map_or(s, |l| l.min(s))));
+        Unit {
+            hindi: chars.iter().any(|c| is_hindi(*c)),
+            latin: chars.iter().any(char::is_ascii_lowercase),
+            arabic: chars.iter().any(|c| ('\u{0600}'..='\u{06ff}').contains(c)),
+            digit: chars.iter().any(char::is_ascii_digit),
+            start: own.first().and_then(|w| w.start_ms),
+            end: own.last().and_then(|w| w.end_ms),
+            number: OnceCell::new(),
+            sounds: OnceCell::new(),
+            words,
+            key,
+            chars,
+            raw,
+            fact,
+            sure,
+        }
+    }
+}
+
+/// The letters of several units together.
+fn key(units: &[Unit]) -> Cow<'_, str> {
+    match units {
+        [one] => Cow::Borrowed(one.key.as_str()),
+        _ => Cow::Owned(units.iter().map(|u| u.key.as_str()).collect()),
+    }
+}
+
+fn key_chars(units: &[Unit]) -> Cow<'_, [char]> {
+    match units {
+        [one] => Cow::Borrowed(one.chars.as_slice()),
+        _ => Cow::Owned(units.iter().flat_map(|u| u.chars.iter().copied()).collect()),
+    }
+}
+
+fn key_len(units: &[Unit]) -> usize {
+    units.iter().map(|u| u.chars.len()).sum()
+}
+
+fn same_key(a: &[Unit], b: &[Unit]) -> bool {
+    key_len(a) == key_len(b) && a.iter().flat_map(|u| u.key.bytes()).eq(b.iter().flat_map(|u| u.key.bytes()))
+}
+
+/// 4.1: the sounds of a word in Hindi or Urdu letters.
+fn sounds(word: &str) -> Vec<char> {
+    let (t, raw) = (tables(), word.chars().collect::<Vec<char>>());
+    let (mut letters, mut i) = (Vec::with_capacity(raw.len()), 0);
+    while i < raw.len() {
+        if raw.get(i + 1) == Some(&'\u{093c}') {
+            letters.push(*t.nukta.get(&raw[i]).unwrap_or(&raw[i]));
+            i += 2;
+        } else {
+            letters.push(raw[i]);
+            i += 1;
+        }
+    }
+    if let Some(whole) = t.whole_sound.get(letters.iter().collect::<String>().as_str()) {
+        return whole.chars().collect();
+    }
+    let mut out: Vec<char> = Vec::new();
+    for (i, &c) in letters.iter().enumerate() {
+        let (lower, digit);
+        let said: &str = if c == 'ا' {
+            if i == 0 { "a" } else { "A" }
+        } else if matches!(c, 'ی' | 'ي' | 'ى') && i != 0 && i == letters.len() - 1 {
+            "I"
+        } else if let Some(sound) = t.urdu_sound.get(&c) {
+            if c == 'ع' { "'" } else { sound }
+        } else if let Some(sound) = t.hindi_sound.get(&c) {
+            sound
+        } else if c.is_ascii_alphanumeric() {
+            lower = c.to_ascii_lowercase().to_string();
+            &lower
+        } else if let Some(d) = digit_value(c) {
+            digit = d.to_string();
+            &digit
+        } else {
+            ""
+        };
+        for sound in said.chars() {
+            if out.last() != Some(&sound) || "aeiouAIUWY'".contains(sound) {
+                out.push(sound);
+            }
+        }
+    }
+    out
+}
+
+/// What it costs to leave a sound out.
+fn leave(c: char) -> f64 {
+    match c {
+        'a' | 'i' | 'u' | '\'' => 0.0,
+        'H' => 0.3,
+        'h' | 'A' | 'e' | 'I' | 'o' | 'U' | 'Y' | 'W' | 'n' | 'y' => 0.4,
+        _ => 0.9,
+    }
+}
+
+/// What it costs to change sound `x` of the first word into sound `y` of the second. The order counts.
+fn change(x: char, y: char, last: bool) -> f64 {
+    let free = |c: char| matches!(c, 'a' | 'i' | 'u' | '\'');
+    let long = |c: char| "AeIoUYW".contains(c);
+    if x == y {
+        return 0.0;
+    }
+    if last && ((x == 'I' && y == 'e') || (x == 'e' && y == 'I')) {
+        return 0.7;
+    }
+    if free(x) && free(y) {
+        return 0.0;
+    }
+    for (p, q) in [(x, y), (y, x)] {
+        if (p == 'W' && "wuUo".contains(q)) || (p == 'Y' && "yiIe".contains(q)) {
+            return 0.0;
+        }
+        if (p == 'a' && "eIUoiu".contains(q)) || (p == '\'' && "AeIYyi".contains(q)) {
+            return 0.1;
+        }
+        if (last && p == 'h' && q == 'A') || (p == 'A' && q == 'a') {
+            return 0.05;
+        }
+        if matches!((p, q), ('j', 'z') | ('k', 'x') | ('p', 'f') | ('t', 'T') | ('d', 'D') | ('r', 'R') | ('D', 'R') | ('o', 'U') | ('e', 'I') | ('w', 'o')) {
+            return 0.15;
+        }
+        if p == 's' && q == 'S' {
+            return 0.4;
+        }
+        if long(p) && long(q) {
+            return 0.6;
+        }
+    }
+    1.0
+}
+
+/// 4.1: how unlike two rows of sounds are, 0 = the same, 1 = nothing alike. The first is the earlier ear's.
+fn unlike(a: &[char], b: &[char]) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 1.0;
+    }
+    let (n, m) = (a.len(), b.len());
+    let mut cost = vec![0.0f64; (n + 1) * (m + 1)];
+    for i in 0..=n {
+        for j in 0..=m {
+            if i == 0 && j == 0 {
+                continue;
+            }
+            let mut best = f64::INFINITY;
+            if i > 0 {
+                best = best.min(cost[(i - 1) * (m + 1) + j] + leave(a[i - 1]));
+            }
+            if j > 0 {
+                best = best.min(cost[i * (m + 1) + j - 1] + leave(b[j - 1]));
+            }
+            if i > 0 && j > 0 {
+                best = best.min(cost[(i - 1) * (m + 1) + j - 1] + change(a[i - 1], b[j - 1], i == n && j == m));
+            }
+            cost[i * (m + 1) + j] = best;
+        }
+    }
+    let counted = |x: &[char]| x.iter().filter(|c| !"aiu'H".contains(**c)).count();
+    (cost[n * (m + 1) + m] / counted(a).max(counted(b)).max(1) as f64).min(1.0)
+}
+
+/// Section 5: letters to change, add or take away, divided by the length of the longer key.
+fn far(a: &[char], b: &[char]) -> f64 {
+    let (mut short, mut long) = ([0usize; 48], Vec::new());
+    let row: &mut [usize] = if b.len() < short.len() {
+        &mut short[..=b.len()]
+    } else {
+        long.resize(b.len() + 1, 0);
+        &mut long
+    };
+    for (j, cell) in row.iter_mut().enumerate() {
+        *cell = j;
+    }
+    for (i, x) in a.iter().enumerate() {
+        let (mut across, mut left) = (row[0], i + 1);
+        row[0] = left;
+        for (j, y) in b.iter().enumerate() {
+            let up = row[j + 1];
+            left = (up + 1).min(left + 1).min(across + usize::from(x != y));
+            across = up;
+            row[j + 1] = left;
+        }
+    }
+    row[b.len()] as f64 / a.len().max(b.len()).max(1) as f64
+}
+
+/// A run of the same letter counts once.
+fn once(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if !out.ends_with(c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Section 4, point 5: the consonants of a word in Latin or in Arabic letters. A Latin word has two: v as nothing, v as f.
+fn consonants(word: &str) -> Vec<String> {
+    if word.chars().any(|c| c.is_ascii_lowercase()) {
+        let mut spelled = word.to_string();
+        for (from, to) in CONSONANT_SPELLING {
+            spelled = spelled.replace(from, to);
+        }
+        let kept: String = spelled.chars().filter(|c| c.is_ascii_lowercase() && !"aeiouyw".contains(*c)).collect();
+        return ["", "f"].iter().map(|v| once(&kept.replace('v', v))).collect();
+    }
+    let t = tables();
+    vec![once(&word.chars().filter_map(|c| t.consonant_letters.get(&c).copied()).collect::<String>())]
+}
+
+/// One place in the line-up: which of each ear's units stand in it, `from..to`. An ear that wrote nothing here has an
+/// empty run at the place where its next unit begins.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Col {
+    at: [(usize, usize); 3],
+}
+
+/// One row of the table of ways: the cheapest way to each cell `lo..`, and the step that led there.
+#[derive(Default)]
+struct Row {
+    lo: usize,
+    cost: Vec<f64>,
+    step: Vec<u8>,
+}
+
+impl Row {
+    fn cost(&self, j: usize) -> f64 {
+        j.checked_sub(self.lo).and_then(|k| self.cost.get(k)).copied().unwrap_or(f64::INFINITY)
+    }
+
+    /// A new way to cell `j` wins only if it is cheaper by more than 0.000000001. A way over the limit is not kept.
+    fn way(&mut self, j: usize, cost: f64, step: u8, limit: f64) {
+        if cost > limit {
+            return;
+        }
+        if self.step.is_empty() {
+            self.lo = j;
+        }
+        if j < self.lo {
+            let more = self.lo - j;
+            self.cost.splice(0..0, std::iter::repeat_n(f64::INFINITY, more));
+            self.step.splice(0..0, std::iter::repeat_n(0, more));
+            self.lo = j;
+        }
+        let k = j - self.lo;
+        if k >= self.cost.len() {
+            self.cost.resize(k + 1, f64::INFINITY);
+            self.step.resize(k + 1, 0);
+        }
+        if cost < self.cost[k] - 1e-9 {
+            self.cost[k] = cost;
+            self.step[k] = step;
+        }
+    }
+}
+
+/// The steps of a way: how many columns and how many units of the new ear each takes.
+const STEPS: [(usize, usize); 8] = [(0, 0), (1, 1), (2, 1), (1, 2), (3, 1), (1, 3), (1, 0), (0, 1)];
+
+/// The line-up of the ears that vote.
+struct LineUp {
+    /// The ears that are there, in the order 1, 2, 3 (as 0, 1, 2).
+    there: Vec<usize>,
+    cols: Vec<Col>,
+    /// The readings of each column: the ears behind each, the first one first.
+    readings: Vec<Vec<Vec<usize>>>,
+    /// The line-up of ears 1 and 2 alone has a place with two readings.
+    two_differ: bool,
+}
+
+/// What a place has at stake, per reading.
+type Carried = BTreeSet<(Hard, String, String)>;
+
+/// One line: the words of the ears and their units.
+struct Vote<'a> {
+    lang: Lang,
+    ears: [&'a [Word<'a>]; 3],
+    /// The units of each ear that votes; empty for an ear that is missing, empty, only an "um" or left out.
+    of: [Vec<Unit>; 3],
+    /// What the reader of facts says about one word alone: each different word is read once.
+    numbers: RefCell<HashMap<String, Option<f64>>>,
+}
+
+impl<'a> Vote<'a> {
+    fn new(lang: Lang, ears: [&'a [Word<'a>]; 3]) -> Vote<'a> {
+        let mut vote = Vote { lang, ears, of: Default::default(), numbers: RefCell::default() };
+        for e in 0..3 {
+            if !ears[e].is_empty() && (e == 0 || !vote.left_out(ears[e])) {
+                vote.of[e] = vote.units(ears[e]);
+            }
+        }
+        vote
+    }
+
+    fn tag(&self) -> &'static str {
+        TAGS[self.lang as usize]
+    }
+
+    /// Section 2: an answer of ear 2 or 3 in the wrong letters is left out. Hindi letters in Urdu talk may support a reading.
+    fn left_out(&self, words: &[Word]) -> bool {
+        wrong_script(&said(words), self.tag()) && !(self.lang == Lang::Ur && words.iter().any(|w| has_hindi(w.text)))
+    }
+
+    /// The value, if the reader of facts reads the word alone as exactly one number.
+    fn number_of(&self, word: &str) -> Option<f64> {
+        if let Some(known) = self.numbers.borrow().get(word) {
+            return *known;
+        }
+        let facts = read(word, Some(self.tag()));
+        let value = match facts.as_slice() {
+            [one] if one.kind == "number" => one.value.num(),
+            _ => None,
+        };
+        self.numbers.borrow_mut().insert(word.to_string(), value);
+        value
+    }
+
+    fn number(&self, units: &[Unit]) -> Option<f64> {
+        match units {
+            [one] => *one.number.get_or_init(|| self.number_of(&one.key)),
+            _ => self.number_of(&key(units)),
+        }
+    }
+
+    fn sounds<'u>(&self, units: &'u [Unit]) -> Cow<'u, [char]> {
+        match units {
+            [one] => Cow::Borrowed(one.sounds.get_or_init(|| sounds(&one.key)).as_slice()),
+            _ => Cow::Owned(sounds(&key(units))),
+        }
+    }
+
+    fn unlike(&self, a: &[Unit], b: &[Unit]) -> f64 {
+        unlike(&self.sounds(a), &self.sounds(b))
+    }
+
+    /// Section 3: the units of an ear's words.
+    fn units(&self, words: &[Word]) -> Vec<Unit> {
+        if self.lang != Lang::Ur || !words.iter().any(|w| has_hindi(w.text)) {
+            return self.plain_units(words);
+        }
+        // 3.7: a word with a Hindi letter is a unit by itself; the words between two such words run by run.
+        let (mut out, mut i) = (Vec::new(), 0);
+        while i < words.len() {
+            let mut j = i + 1;
+            if has_hindi(words[i].text) {
+                let key: String = words[i].text.chars().filter(|c| is_alnum(*c) || ('\u{0900}'..='\u{0963}').contains(c)).collect();
+                if !key.is_empty() {
+                    out.push(Unit::new(vec![key], (i, j), None, &words[i..j]));
+                }
+            } else {
+                while j < words.len() && !has_hindi(words[j].text) {
+                    j += 1;
+                }
+                out.extend(self.plain_units(&words[i..j]).into_iter().map(|mut unit| {
+                    unit.raw = (unit.raw.0 + i, unit.raw.1 + i);
+                    unit
+                }));
+            }
+            i = j;
+        }
+        out
+    }
+
+    fn plain_units(&self, words: &[Word]) -> Vec<Unit> {
+        let t = tables();
+        // The words without the sounds of thinking, one blank between them, and where each stands (in characters).
+        let (mut text, mut length, mut own) = (String::new(), 0, Vec::new());
+        for (i, word) in words.iter().enumerate() {
+            if is_sound(word.text, self.lang) {
+                continue;
+            }
+            if !text.is_empty() {
+                text.push(' ');
+                length += 1;
+            }
+            let end = length + word.text.chars().count();
+            own.push((length, end, i));
+            text.push_str(word.text);
+            length = end;
+        }
+        let chars: Vec<char> = text.chars().collect();
+        // 3.4: digits and what stands right behind them are one word if the table of spellings knows them ("3" "rd").
+        let mut tokens: Vec<(String, usize, usize)> = Vec::new();
+        for (word, from, to) in cut(&text, self.lang) {
+            match tokens.last_mut() {
+                Some(last) if last.2 == from && !last.0.is_empty() && last.0.chars().all(|c| c.is_ascii_digit()) && t.spell.contains_key(format!("{}{word}", last.0).as_str()) => {
+                    last.0.push_str(&word);
+                    last.2 = to;
+                }
+                _ => tokens.push((word, from, to)),
+            }
+        }
+        // Each word after 3.4 and 3.5: its place in the text, and the first and behind the last of the ear's own words.
+        struct Part {
+            word: String,
+            from: usize,
+            to: usize,
+            first: usize,
+            behind: usize,
+        }
+        let mut parts: Vec<Part> = Vec::new();
+        for (word, from, to) in tokens {
+            let (lo, hi) = (own.partition_point(|o| o.1 <= from), own.partition_point(|o| o.0 < to));
+            if lo >= hi {
+                continue;
+            }
+            let (first, behind) = (own[lo].2, own[hi - 1].2 + 1);
+            let written: String = chars[from..to].iter().collect();
+            let spelled = t.spell.get(word.as_str()).copied().unwrap_or(word.as_str());
+            for part in spelled.split(is_space).filter(|p| !p.is_empty()) {
+                // 3.5: the same word twice counts once.
+                let lone = part.chars().count() == 1 && is_upper(&written) && written != "I" && written != "A";
+                let again = parts.last().is_some_and(|last| last.word == part && last.to < from && chars[last.to..from].iter().all(|c| BETWEEN.contains(c)))
+                    && !(t.not.contains(part) || t.never_once.contains(part) || self.number_of(part).is_some() || part.chars().any(|c| digit_value(c).is_some()) || lone);
+                match parts.last_mut() {
+                    Some(last) if again => (last.to, last.behind) = (to, behind),
+                    _ => parts.push(Part { word: part.to_string(), from, to, first, behind }),
+                }
+            }
+        }
+        // 3.6: a fact binds all words that it touches, and so do words that came out of one word of the ear.
+        let mut group: Vec<usize> = (0..parts.len()).collect();
+        fn head(group: &mut [usize], mut i: usize) -> usize {
+            while group[i] != i {
+                group[i] = group[group[i]];
+                i = group[i];
+            }
+            i
+        }
+        let one = |group: &mut [usize], i: usize, j: usize| {
+            let (a, b) = (head(group, i), head(group, j));
+            group[a.max(b)] = a.min(b);
+        };
+        let mut facts: HashMap<usize, Stake> = HashMap::new();
+        for fact in read(&text, Some(self.tag())) {
+            if !COUNTED_KINDS.contains(&fact.kind.as_str()) || fact.soft {
+                continue;
+            }
+            let touched: Vec<usize> = (0..parts.len()).filter(|i| (parts[*i].from as i64) < fact.end && fact.start < parts[*i].to as i64).collect();
+            for i in touched.iter().skip(1) {
+                one(&mut group, touched[0], *i);
+            }
+            if let Some(first) = touched.first() {
+                facts.insert(*first, Stake { kind: fact.kind, value: fact.value, unit: fact.unit });
+            }
+        }
+        for i in 1..parts.len() {
+            if parts[i].first < parts[i - 1].behind {
+                one(&mut group, i - 1, i);
+            }
+        }
+        let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for i in 0..parts.len() {
+            members.entry(head(&mut group, i)).or_default().push(i);
+        }
+        let mut out = Vec::with_capacity(members.len());
+        for of in members.values() {
+            let from = of.iter().map(|i| parts[*i].first).min().unwrap_or(0);
+            let to = of.iter().map(|i| parts[*i].behind).max().unwrap_or(0);
+            let mut said: Vec<Stake> = of.iter().filter_map(|i| facts.remove(i)).collect();
+            let fact = if said.len() == 1 { said.pop() } else { None };
+            out.push(Unit::new(of.iter().map(|i| parts[*i].word.clone()).collect(), (from, to), fact, words.get(from..to).unwrap_or(&[])));
+        }
+        out
+    }
+
+    /// Section 4, point 5: the same consonants in Latin (`a`) and in Arabic letters (`b`).
+    fn across(&self, a: &[Unit], b: &[Unit]) -> bool {
+        if !a.iter().any(|u| u.latin) || b.iter().any(|u| u.latin || u.digit) || !b.iter().any(|u| u.arabic) {
+            return false;
+        }
+        let (latin, arabic) = (consonants(&key(a)), consonants(&key(b)));
+        latin.iter().any(|x| x.chars().count() > 1 && arabic.contains(x))
+    }
+
+    /// Section 4: whether two runs of units say the same. `a` is the earlier ear's.
+    fn eq(&self, a: &[Unit], b: &[Unit]) -> bool {
+        if a.is_empty() || b.is_empty() {
+            return a.is_empty() && b.is_empty();
+        }
+        if a.iter().chain(b).any(|u| u.hindi) {
+            return same_key(a, b) || self.unlike(a, b) <= 0.12;
+        }
+        if same_key(a, b) {
+            return true;
+        }
+        let counts = |x: &[Unit]| x.len() == 1 || x.iter().all(|u| u.fact.is_some() || self.number(std::slice::from_ref(u)).is_some());
+        if counts(a) && counts(b) {
+            let (x, y) = (self.number(a), self.number(b));
+            if x.is_some() && x == y {
+                return true;
+            }
+            let digits = |u: &[Unit]| u.iter().all(|u| u.chars.iter().all(char::is_ascii_digit));
+            let small = |u: &[Unit]| tables().small_number.get(&*key(u)).copied();
+            if (digits(a) && x.is_some() && small(b) == x) || (digits(b) && y.is_some() && small(a) == y) {
+                return true;
+            }
+        }
+        if self.lang != Lang::En && (self.across(a, b) || self.across(b, a)) {
+            return true;
+        }
+        if let ([Unit { fact: Some(f), .. }], [Unit { fact: Some(g), .. }]) = (a, b) {
+            let one_coin = |x: &Option<String>, y: &Option<String>| match (x, y) {
+                (Some(x), Some(y)) => SAME_MONEY.iter().any(|(p, q)| (p == x && q == y) || (p == y && q == x)),
+                _ => false,
+            };
+            return f.kind == g.kind && f.value.py_str() == g.value.py_str() && (f.unit == g.unit || one_coin(&f.unit, &g.unit));
+        }
+        false
+    }
+
+    /// Section 5: how far two runs of units are apart. `a` is the earlier ear's; none of the two is empty.
+    fn dist(&self, a: &[Unit], b: &[Unit]) -> f64 {
+        let d = if a.iter().chain(b).any(|u| u.hindi) {
+            let unlike = self.unlike(a, b);
+            if same_key(a, b) || unlike <= 0.12 { 0.0 } else { 0.4 + 0.8 * unlike }
+        } else if self.eq(a, b) {
+            0.0
+        } else if a[0].fact.is_some() != b[0].fact.is_some() {
+            0.95
+        } else {
+            0.4 + 0.8 * far(&key_chars(a), &key_chars(b))
+        };
+        let middle = |x: &[Unit]| match (x[0].start, x[x.len() - 1].end) {
+            (Some(start), Some(end)) => Some((start as f64 + end as f64) / 2.0),
+            _ => None,
+        };
+        match (middle(a), middle(b)) {
+            (Some(p), Some(q)) if (p - q).abs() > 900.0 => d + 0.5,
+            _ => d,
+        }
+    }
+
+    fn col(&self, col: &Col, e: usize) -> &[Unit] {
+        self.of[e].get(col.at[e].0..col.at[e].1).unwrap_or(&[])
+    }
+
+    /// `from..to` in the ear's own words of what it has in a column.
+    fn raw(&self, col: &Col, e: usize) -> Option<(usize, usize)> {
+        let units = self.col(col, e);
+        Some((units.first()?.raw.0, units.last()?.raw.1))
+    }
+
+    /// Section 5: the next ear is laid along the columns by the cheapest way.
+    ///
+    /// The table of ways is walked only as far as a limit on the cost, and the limit grows until the cheapest way lies
+    /// well below it. That gives the very same way as the whole table: a way over the limit can only win in a cell whose
+    /// own cost is over the limit (within 0.000000014 for each step, because a cell is reached from at most seven others),
+    /// and the way that is taken back from the end only passes cells that are cheaper than the end.
+    fn lay(&self, cols: &[Col], there: &[usize], ear: usize) -> Vec<Col> {
+        let steps = cols.len() + self.of[ear].len();
+        let (room, mut limit) = (0.05 + steps as f64 * 1e-7, 4.0);
+        loop {
+            if let Some(way) = self.lay_within(cols, there, ear, limit, room) {
+                return way;
+            }
+            if limit == f64::INFINITY {
+                // Not reached: without a limit the end is always found. Every unit in a column of its own.
+                let behind = |e: usize| self.of[e].len();
+                return cols.iter().copied().chain((0..self.of[ear].len()).map(|u| {
+                    let mut col = Col::default();
+                    there.iter().for_each(|e| col.at[*e] = (behind(*e), behind(*e)));
+                    col.at[ear] = (u, u + 1);
+                    col
+                })).collect();
+            }
+            limit = if limit > GAP * steps as f64 { f64::INFINITY } else { limit * 3.0 };
+        }
+    }
+
+    fn lay_within(&self, cols: &[Col], there: &[usize], ear: usize, limit: f64, room: f64) -> Option<Vec<Col>> {
+        let new = &self.of[ear];
+        let (n, m) = (cols.len(), new.len());
+        let at = |e: usize, i: usize| if i < n { cols[i].at[e].0 } else { self.of[e].len() };
+        let run = |e: usize, i: usize, k: usize| self.of[e].get(at(e, i)..at(e, i + k)).unwrap_or(&[]);
+        let mut rows: Vec<Row> = (0..=n).map(|_| Row::default()).collect();
+        rows[0].way(0, 0.0, 0, limit);
+        let mut end = f64::INFINITY;
+        for i in 0..=n {
+            let (lo, mut j) = (rows[i].lo, rows[i].lo);
+            while j - lo < rows[i].cost.len() {
+                let cost = rows[i].cost[j - lo];
+                if cost.is_finite() {
+                    if i < n && j < m {
+                        // This column with this unit.
+                        let (mut least, mut sum, mut ears) = (f64::INFINITY, 0.0, 0);
+                        for e in there {
+                            let wrote = run(*e, i, 1);
+                            if !wrote.is_empty() {
+                                let d = self.dist(wrote, &new[j..j + 1]);
+                                (least, sum, ears) = (least.min(d), sum + d, ears + 1);
+                            }
+                        }
+                        rows[i + 1].way(j + 1, cost + least + 0.15 * (sum / ears as f64 - least), 1, limit);
+                        // Two or three columns with one unit, one column with two or three units: only if they say the same.
+                        for k in [2, 3] {
+                            if i + k <= n && there.iter().any(|e| run(*e, i, k).len() > 1 && self.eq(run(*e, i, k), &new[j..j + 1])) {
+                                rows[i + k].way(j + 1, cost, 2 * k as u8 - 2, limit);
+                            }
+                            if j + k <= m && there.iter().any(|e| !run(*e, i, 1).is_empty() && self.eq(run(*e, i, 1), &new[j..j + k])) {
+                                rows[i + 1].way(j + k, cost, 2 * k as u8 - 1, limit);
+                            }
+                        }
+                    }
+                    if i < n {
+                        // This ear wrote nothing in this column.
+                        let wrote = there.iter().filter(|e| !run(**e, i, 1).is_empty()).count();
+                        rows[i + 1].way(j, cost + GAP * (0.4 + 0.6 * wrote as f64 / there.len() as f64), 6, limit);
+                    }
+                    if j < m {
+                        // A new column for this unit.
+                        rows[i].way(j + 1, cost + GAP, 7, limit);
+                    }
+                }
+                j += 1;
+            }
+            if i == n {
+                end = rows[n].cost(m);
+            }
+            rows[i].cost = Vec::new();
+        }
+        if !end.is_finite() || end > limit - room {
+            return None;
+        }
+        let (mut out, mut here) = (Vec::new(), (n, m));
+        while here != (0, 0) {
+            let row = &rows[here.0];
+            let (columns, units) = STEPS[*row.step.get(here.1.checked_sub(row.lo)?)? as usize];
+            let from = (here.0.checked_sub(columns)?, here.1.checked_sub(units)?);
+            if from == here {
+                return None;
+            }
+            let mut col = Col::default();
+            there.iter().for_each(|e| col.at[*e] = (at(*e, from.0), at(*e, here.0)));
+            col.at[ear] = (from.1, here.1);
+            out.push(col);
+            here = from;
+        }
+        out.reverse();
+        Some(out)
+    }
+
+    /// Section 6: the readings of a column. An ear joins the first reading whose first ear says the same.
+    fn readings(&self, col: &Col, there: &[usize]) -> Vec<Vec<usize>> {
+        let late = |e: usize| self.lang == Lang::Ur && e != there[0] && self.col(col, e).iter().any(|u| u.hindi);
+        let mut out: Vec<Vec<usize>> = Vec::new();
+        for e in there.iter().copied().filter(|e| !late(*e)) {
+            match out.iter_mut().find(|reading| self.eq(self.col(col, reading[0]), self.col(col, e))) {
+                Some(reading) => reading.push(e),
+                None => out.push(vec![e]),
+            }
+        }
+        // An answer in Hindi letters never makes a reading: it goes behind the one that it is least unlike, or behind nothing.
+        for e in there.iter().copied().filter(|e| late(*e)) {
+            let mut near: Vec<(f64, usize)> = out
+                .iter()
+                .enumerate()
+                .map(|(i, reading)| (if self.col(col, reading[0]).is_empty() { 1.0 } else { self.unlike(self.col(col, reading[0]), self.col(col, e)) }, i))
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            if let Some(best) = near.first()
+                && best.0 <= 0.25
+                && near.get(1).is_none_or(|next| next.0 - best.0 >= 0.1 || (best.0 == 0.0 && next.0 > 0.0))
+            {
+                out[best.1].push(e);
+            }
+        }
+        out
+    }
+
+    fn line_up(&self) -> LineUp {
+        let (mut there, mut cols, mut two_differ): (Vec<usize>, Vec<Col>, bool) = (Vec::new(), Vec::new(), false);
+        for e in 0..3 {
+            if self.of[e].is_empty() {
+                continue;
+            }
+            cols = if there.is_empty() {
+                (0..self.of[e].len()).map(|u| {
+                    let mut col = Col::default();
+                    col.at[e] = (u, u + 1);
+                    col
+                }).collect()
+            } else {
+                self.lay(&cols, &there, e)
+            };
+            there.push(e);
+            if there == [0, 1] {
+                two_differ = cols.iter().any(|col| self.readings(col, &there).len() > 1);
+            }
+        }
+        let readings = cols.iter().map(|col| self.readings(col, &there)).collect();
+        LineUp { there, cols, readings, two_differ }
+    }
+
+    /// Section 7: the clues of each reading of place `i`, in the order in which they are added up.
+    fn clues(&self, i: usize, up: &LineUp, hindi_line: bool) -> Vec<Vec<(String, f64)>> {
+        let (cols, there, n) = (&up.cols, &up.there, up.cols.len());
+        let col = &cols[i];
+        let span = |j: usize, e: usize| {
+            let units = self.col(&cols[j], e);
+            match (units.first()?.start, units.last()?.end) {
+                (Some(start), Some(end)) => Some((start as f64, end as f64)),
+                _ => None,
+            }
+        };
+        let beside = || [i.checked_sub(1), Some(i + 1).filter(|j| *j < n)].into_iter().flatten();
+        // How long one letter takes around here by the clock of ear 1 and of ear 2.
+        let mut ms = [None; 3];
+        for e in [0, 1] {
+            if there.contains(&e) {
+                let timed: Vec<((f64, f64), usize)> = (i.saturating_sub(5)..(i + 6).min(n)).filter_map(|j| Some((span(j, e)?, key_len(self.col(&cols[j], e))))).collect();
+                let letters: usize = timed.iter().map(|t| t.1).sum();
+                if letters >= 8 {
+                    let (first, last) = timed.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(first, last), t| (first.min(t.0.0), last.max(t.0.1)));
+                    ms[e] = Some(((last - first) / letters as f64).max(20.0));
+                }
+            }
+        }
+        let agree = |j: usize, e: usize| {
+            let behind = up.readings[j].iter().find(|reading| reading.contains(&e)).map_or(0, Vec::len);
+            let all: usize = up.readings[j].iter().map(Vec::len).sum();
+            behind.saturating_sub(1) as f64 / all.saturating_sub(1).max(1) as f64
+        };
+        let clip = |x: f64| x.clamp(-1.5, 1.5);
+        let odds = |p: f64| (-(1.0005 - p.clamp(0.0, 1.0)).log10()).min(3.0);
+        let mut out = Vec::new();
+        for reading in &up.readings[i] {
+            let first = self.col(col, reading[0]);
+            let k = key_chars(first);
+            let side = if reading.contains(&0) { "s" } else { "ao" };
+            let rest: Vec<usize> = there.iter().copied().filter(|e| !reading.contains(e)).collect();
+            let behind: String = (0..3).filter(|e| reading.contains(e)).map(|e| LETTER[e]).collect();
+            let mut clues: Vec<(String, f64)> = vec![(format!("ears:{behind}"), 1.0)];
+            if reading.contains(&2) && hindi_line {
+                clues.push((format!("hindi:{behind}"), 1.0));
+            }
+            for e in reading {
+                let near: Vec<f64> = beside().map(|j| agree(j, *e)).collect();
+                let near = if near.is_empty() { 1.0 } else { near.iter().sum::<f64>() / near.len() as f64 };
+                clues.push((format!("beside:{}", LETTER[*e]), near - 0.8));
+            }
+            if k.is_empty() {
+                clues.push((format!("hole:{behind}"), 1.0));
+                for e in reading {
+                    let Some(ms) = ms[*e] else { continue };
+                    let before = (0..i).rev().find(|j| !self.col(&cols[*j], *e).is_empty()).and_then(|j| span(j, *e));
+                    let after = (i + 1..n).find(|j| !self.col(&cols[*j], *e).is_empty()).and_then(|j| span(j, *e));
+                    if let (Some(before), Some(after)) = (before, after) {
+                        let want = rest.iter().map(|r| key_len(self.col(col, *r))).max().unwrap_or(0) as f64 * ms;
+                        clues.push((format!("time:hole {}", LETTER[*e]), clip((after.0 - before.1 - 0.6 * want) / want.max(120.0))));
+                    }
+                }
+                if reading.contains(&0) {
+                    let sure = beside().flat_map(|j| self.col(&cols[j], 0)).filter_map(|u| u.sure).map(odds).fold(None, |least: Option<f64>, x| Some(least.map_or(x, |l| l.min(x))));
+                    if let Some(sure) = sure {
+                        clues.push(("sure:s beside its hole".to_string(), sure - 1.5));
+                    }
+                }
+                if i == 0 || i == n - 1 {
+                    clues.push((format!("edge:{side}"), 1.0));
+                }
+            } else {
+                for e in reading.iter().filter(|e| **e != 2) {
+                    let sure = self.col(col, *e).iter().filter_map(|u| u.sure).fold(None, |least: Option<f64>, x| Some(least.map_or(x, |l| l.min(x))));
+                    if let Some(sure) = sure {
+                        clues.push((format!("sure:{}", LETTER[*e]), odds(sure) - 1.5));
+                    }
+                    if let (Some(time), Some(ms)) = (span(i, *e), ms[*e]) {
+                        let x = ((time.1 - time.0).max(30.0) / (k.len() as f64 * ms)).ln();
+                        clues.push((format!("time:long {}", LETTER[*e]), clip(x.max(0.0))));
+                        clues.push((format!("time:short {}", LETTER[*e]), clip((-x).max(0.0))));
+                    }
+                }
+                if rest.iter().all(|e| self.col(col, *e).is_empty()) {
+                    let fillers = &tables().filler[self.lang as usize];
+                    let own = self.raw(col, reading[0]).map(|(from, to)| said(&self.ears[reading[0]][from..to])).unwrap_or_default().to_lowercase();
+                    if fillers.contains(key(first).to_lowercase().as_str()) || fillers.contains(own.trim_matches(['.', ',', '!', '?', '،', '؟', '۔'])) {
+                        clues.push((format!("filler:{side}"), 1.0));
+                    }
+                    if (i.saturating_sub(3)..(i + 4).min(n)).any(|j| j != i && same_key(self.col(&cols[j], reading[0]), first)) {
+                        clues.push((format!("repeat:{side}"), 1.0));
+                    }
+                }
+                if k.len() <= 3 {
+                    clues.push((format!("short:{side}"), 1.0));
+                }
+                let alike = rest.iter().map(|e| self.col(col, *e)).filter(|other| !other.is_empty()).map(|other| 1.0 - far(&k, &key_chars(other))).fold(None, |most: Option<f64>, x| Some(most.map_or(x, |m| m.max(x))));
+                if let Some(alike) = alike {
+                    clues.push((format!("alike:{}", if behind == "s" || behind == "ao" { behind.as_str() } else { "other" }), alike - 0.4));
+                }
+            }
+            out.push(clues);
+        }
+        out
+    }
+
+    /// Section 9: what stands in the words of ear `e` in this column: numbers, dates, every "not", small words that carry
+    /// the meaning, names.
+    fn carries(&self, col: &Col, e: usize) -> Carried {
+        let (t, mut out) = (tables(), Carried::new());
+        let own = self.ears[e];
+        for unit in self.col(col, e) {
+            if let Some(fact) = &unit.fact {
+                let year = fact.kind == "number" && fact.value.num().is_some_and(|v| v.fract() == 0.0 && (1900.0..=2100.0).contains(&v)) && !unit.words.iter().any(|w| THOUSAND.contains(&w.as_str()));
+                let kind = if fact.kind == "date" || year { Hard::Date } else { Hard::Number };
+                out.insert((kind, fact.value.py_str(), fact.unit.clone().unwrap_or_default()));
+            }
+            for word in &unit.words {
+                let number = self.number_of(word).or_else(|| t.small_number.get(word.as_str()).copied());
+                if let Some(number) = number.filter(|_| unit.fact.is_none()) {
+                    out.insert((Hard::Number, num_str(number), String::new()));
+                }
+                if t.not.contains(word.as_str()) {
+                    out.insert((Hard::Not, String::new(), String::new()));
+                }
+                if t.meaning[self.lang as usize].contains(word.as_str()) {
+                    out.insert((Hard::Meaning, word.clone(), String::new()));
+                }
+            }
+            for i in unit.raw.0..unit.raw.1.min(own.len()) {
+                let word = own[i].text.trim_matches(['.', ',', '!', '?', ';', ':', '"', '\'', '(', ')', '[', ']', '،', '؟', '۔', '…', '-']);
+                let k = letters(word);
+                if k.is_empty() {
+                    continue;
+                }
+                // In English also a word with a capital that is not the first of the line, not behind a full stop, and not "I".
+                let capital = || {
+                    let mut chars = word.chars();
+                    let first = chars.next().is_some_and(|c| is_upper(c.encode_utf8(&mut [0; 4])));
+                    let i_am = matches!(word.chars().next(), Some('i' | 'I')) && (chars.as_str().is_empty() || (chars.next().is_some_and(|c| c == '\'' || c == '’') && !chars.as_str().is_empty() && chars.all(|c| is_alnum(c) || c == '_')));
+                    let behind_a_stop = i == 0 || own[i - 1].text.chars().next_back().is_some_and(|c| ".?!:…".contains(c));
+                    first && !behind_a_stop && !i_am
+                };
+                if (t.names.contains(&k) && !t.not.contains(k.as_str())) || (self.lang == Lang::En && capital()) {
+                    out.insert((Hard::Name, k, String::new()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The kinds of what stands in one reading of a column and not in another.
+    fn hard(&self, col: &Col, readings: &[Vec<usize>]) -> Vec<Hard> {
+        let carried: Vec<Carried> = readings.iter().map(|reading| self.carries(col, reading[0])).collect();
+        let kinds: BTreeSet<Hard> = carried.iter().flat_map(|a| carried.iter().flat_map(move |b| a.difference(b).map(|x| x.0))).collect();
+        kinds.into_iter().collect()
+    }
+}
+
+/// The words of an ear with one blank between them.
+fn said(words: &[Word]) -> String {
+    let mut out = String::new();
+    for (i, word) in words.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(word.text);
+    }
+    out
+}
+
+/// A place of the vote: its clues, points and chances for each reading, and what is at stake.
+struct Place {
+    clues: Vec<Vec<(String, f64)>>,
+    points: Vec<f64>,
+    chance: Vec<f64>,
+    hard: Vec<Hard>,
+}
+
+fn run(line: &Line, with_steps: bool) -> Steps {
+    let ears = [line.ear(Ear::One), line.ear(Ear::Two), line.ear(Ear::Three)];
+    let vote = Vote::new(line.lang, ears);
+    let mut steps = Steps::default();
+    if with_steps {
+        for e in 0..3 {
+            let left_out = if vote.of[e].is_empty() && !ears[e].is_empty() { vote.units(ears[e]) } else { Vec::new() };
+            let units = if vote.of[e].is_empty() { &left_out } else { &vote.of[e] };
+            let shown = |u: &Unit| UnitStep { key: u.key.clone(), from: u.raw.0, to: u.raw.1, fact: u.fact.as_ref().map(|f| (f.kind.clone(), f.value.clone(), f.unit.clone())) };
+            steps.units[e] = (!ears[e].is_empty()).then(|| units.iter().map(shown).collect());
+        }
+    }
+    // Section 2: no vote without ear 1, with ear 1 in the wrong letters, with ear 1 alone, or when ears 1 and 2 agree.
+    if vote.of[0].is_empty() || wrong_script(&said(ears[0]), vote.tag()) {
+        return steps;
+    }
+    let up = vote.line_up();
+    if up.there.len() < 2 || (up.there.contains(&1) && !up.two_differ) {
+        return steps;
+    }
+    let (t, cols, there, n) = (tables(), &up.cols, &up.there, up.cols.len());
+    let lang = line.lang as usize;
+
+    // Sections 7 to 9: the clues, points and chances of every place, and what is at stake there.
+    let hindi_line = line.lang == Lang::Ur && there.contains(&2) && ears[2].iter().any(|w| has_hindi(w.text));
+    let mut places: Vec<Option<Place>> = (0..n).map(|_| None).collect();
+    let at: Vec<usize> = (0..n).filter(|i| up.readings[*i].len() > 1).collect();
+    for i in &at {
+        let clues = vote.clues(*i, &up, hindi_line);
+        let points: Vec<f64> = clues.iter().map(|of| of.iter().filter_map(|(name, x)| t.weights.get(name.as_str()).map(|w| w[lang] * x)).fold(0.0, |sum, x| sum + x)).collect();
+        let most = points.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let e: Vec<f64> = points.iter().map(|x| (x - most).exp()).collect();
+        let all = e.iter().fold(0.0, |sum, x| sum + x);
+        places[*i] = Some(Place { chance: e.iter().map(|x| x / all).collect(), hard: vote.hard(&cols[*i], &up.readings[*i]), clues, points });
+    }
+
+    // Section 8: places side by side are one stretch and are taken from one ear. A column that is no place: ear 1.
+    let (mut pick, mut doubt) = (vec![0usize; n], vec![false; n]);
+    let behind = |c: usize, e: usize| up.readings[c].iter().position(|reading| reading.contains(&e));
+    let mut i = 0;
+    while i < at.len() {
+        let mut j = i + 1;
+        while j < at.len() && at[j] == at[j - 1] + 1 {
+            j += 1;
+        }
+        let stretch = &at[i..j];
+        i = j;
+        let mut top: Option<(usize, f64)> = None;
+        for e in there.iter().copied().filter(|e| stretch.iter().all(|c| behind(*c, *e).is_some())) {
+            let sum = stretch.iter().fold(0.0, |sum, c| sum + places[*c].as_ref().zip(behind(*c, e)).map_or(0.0, |(place, k)| place.points[k]));
+            if top.is_none_or(|(_, best)| sum > best) {
+                top = Some((e, sum));
+            }
+        }
+        for c in stretch {
+            let (Some(place), Some(k)) = (&places[*c], behind(*c, top.map_or(0, |t| t.0))) else { continue };
+            pick[*c] = up.readings[*c][k][0];
+            doubt[*c] = place.chance[k] < HALF || (!place.hard.is_empty() && place.chance[k] < LIMIT);
+        }
+    }
+    let reading_of = |ears: &[usize], col: &Col| {
+        let (from, to) = ears.first().and_then(|e| vote.raw(col, *e)).unwrap_or((0, 0));
+        Reading { ears: ears.iter().map(|e| EARS[*e]).collect(), from, to }
+    };
+    if with_steps {
+        steps.voted = Some((there.iter().map(|e| EARS[*e]).collect(), cols.iter().map(|col| [0, 1, 2].map(|e| vote.raw(col, e))).collect()));
+        for c in &at {
+            let Some(place) = &places[*c] else { continue };
+            let readings = up.readings[*c].iter().enumerate().map(|(k, ears)| ReadingStep { reading: reading_of(ears, &cols[*c]), clues: place.clues[k].clone(), points: place.points[k], chance: place.chance[k] }).collect();
+            steps.places.push(PlaceStep { column: *c, readings, hard: place.hard.clone(), pick: EARS[pick[*c]], not_sure: doubt[*c] });
+        }
+    }
+
+    // Section 10: today's line is laid on the columns, cell by cell.
+    let own = ears[0];
+    let mut column_of: Vec<Option<usize>> = vec![None; own.len()];
+    for (i, col) in cols.iter().enumerate() {
+        if let Some((from, to)) = vote.raw(col, 0) {
+            (from..to.min(own.len())).for_each(|r| column_of[r] = Some(i));
+        }
+    }
+    let mut changed: Vec<(usize, usize, &str)> = line.changed.iter().map(|c| (c.from.min(own.len()), c.to.min(own.len()), c.words)).collect();
+    changed.sort();
+    // Today's words, the column of each (none for a changed word), and the changed places with the columns they stood in.
+    let (mut today, mut lc, mut blocks, mut j): (Vec<&str>, Vec<Option<usize>>, Vec<(usize, usize, BTreeSet<usize>)>, usize) = (Vec::new(), Vec::new(), Vec::new(), 0);
+    for (from, to, words) in changed {
+        for r in j..from {
+            today.push(own[r].text);
+            lc.push(column_of[r]);
+        }
+        let words: Vec<&str> = words.split(is_space).filter(|w| !w.is_empty()).collect();
+        blocks.push((today.len(), today.len() + words.len(), (from..to).filter_map(|r| column_of[r]).collect()));
+        lc.extend(words.iter().map(|_| None));
+        today.extend(words);
+        j = to;
+    }
+    for r in j..own.len() {
+        today.push(own[r].text);
+        lc.push(column_of[r]);
+    }
+    let bare = |text: &str| {
+        let words: Vec<Word> = text.split(is_space).filter(|w| !w.is_empty()).map(|text| Word { text, start_ms: None, end_ms: None, sure: None }).collect();
+        vote.units(&words)
+    };
+    // A cell: words from..to of today's line, its columns, and whether it gets a mark.
+    let (mut cells, mut used): (Vec<(usize, usize, Vec<usize>, bool)>, Vec<bool>) = (Vec::new(), vec![false; today.len()]);
+    for (mut x, mut y, stood) in blocks {
+        while x > 0 && lc[x - 1].is_some_and(|c| stood.contains(&c)) {
+            x -= 1;
+        }
+        while y < today.len() && lc[y].is_some_and(|c| stood.contains(&c)) {
+            y += 1;
+        }
+        let lo = lc[..x].iter().flatten().max().map_or(0, |c| c + 1);
+        let hi = lc[y..].iter().flatten().min().copied().unwrap_or(n);
+        let columns: Vec<usize> = (lo..hi).filter(|c| stood.contains(c) || vote.col(&cols[*c], 0).is_empty()).collect();
+        used[x..y].iter_mut().for_each(|u| *u = true);
+        let differs = || {
+            let would: Vec<String> = columns.iter().filter_map(|c| vote.raw(&cols[*c], pick[*c]).map(|(from, to)| said(&ears[pick[*c]][from..to]))).filter(|words| !words.is_empty()).collect();
+            !vote.eq(&bare(&today[x..y].join(" ")), &bare(&would.join(" ")))
+        };
+        let mark = !columns.is_empty() && (columns.iter().any(|c| doubt[*c]) || differs());
+        cells.push((x, y, columns, mark));
+    }
+    let mut x = 0;
+    while x < today.len() {
+        let mut y = x + 1;
+        if !used[x] {
+            while y < today.len() && !used[y] && lc[y].is_some() && lc[y] == lc[x] {
+                y += 1;
+            }
+            cells.push((x, y, lc[x].into_iter().collect(), lc[x].is_some_and(|c| pick[c] != 0 || doubt[c])));
+        }
+        x = y;
+    }
+    cells.sort_by_key(|cell| (cell.0, cell.1));
+    let full: Vec<&(usize, usize, Vec<usize>, bool)> = cells.iter().filter(|cell| !cell.2.is_empty() && cell.0 < cell.1).collect();
+    let mut inside = vec![false; n];
+    cells.iter().flat_map(|cell| &cell.2).for_each(|c| inside[*c] = true);
+    let mut new: Vec<(usize, usize, Vec<usize>)> = cells.iter().filter(|cell| cell.3 && cell.0 < cell.1).map(|cell| (cell.0, cell.1, cell.2.clone())).collect();
+    // A hole: the mark goes on the last word of the last cell before it, else on the whole first cell behind it.
+    let emptied = cells.iter().filter(|cell| cell.3 && cell.0 == cell.1).filter_map(|cell| cell.2.first().copied());
+    let holes: Vec<usize> = emptied.chain((0..n).filter(|c| !inside[*c] && (pick[*c] != 0 || doubt[*c]))).collect();
+    for hole in holes {
+        let before = full.iter().rev().find(|cell| cell.2.iter().all(|c| *c < hole));
+        let after = full.iter().find(|cell| cell.2.iter().all(|c| *c > hole));
+        if let Some(cell) = before {
+            new.push((cell.1 - 1, cell.1, cell.2.iter().copied().chain([hole]).collect()));
+        } else if let Some(cell) = after {
+            new.push((cell.0, cell.1, [hole].into_iter().chain(cell.2.iter().copied()).collect()));
+        } else if !today.is_empty() {
+            new.push((0, 1, vec![hole]));
+        }
+    }
+    // A new mark that touches a word of a mark of today is dropped. New marks that overlap or stand side by side are one.
+    new.sort_by_key(|mark| (mark.0, mark.1));
+    let mut joined: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+    for (x, y, columns) in new {
+        if line.marked.iter().any(|(from, to)| *from < y && x < *to) {
+            continue;
+        }
+        match joined.last_mut() {
+            Some(last) if x <= last.1 => {
+                last.1 = last.1.max(y);
+                last.2.extend(columns);
+            }
+            _ => joined.push((x, y, columns)),
+        }
+    }
+
+    // Section 11: what a tap shows.
+    for (x, y, columns) in joined {
+        let (Some(lo), Some(hi)) = (columns.iter().min().copied(), columns.iter().max().map(|c| c + 1)) else { continue };
+        let mut all = Col::default();
+        let begin = |e: usize, c: usize| if c < n { cols[c].at[e].0 } else { vote.of[e].len() };
+        there.iter().for_each(|e| all.at[*e] = (begin(*e, lo), begin(*e, hi)));
+        let mut groups = vote.readings(&all, there);
+        let hidden = there.iter().filter(|e| !groups.iter().any(|g| g.contains(e))).map(|e| EARS[*e]).collect();
+        if let [only] = groups.as_slice() {
+            // All ears wrote the same letters: each way of cutting them into words is one reading.
+            let mut ways: Vec<(Vec<&str>, Vec<usize>)> = Vec::new();
+            for e in only {
+                let words: Vec<&str> = vote.col(&all, *e).iter().flat_map(|u| u.words.iter().map(String::as_str)).collect();
+                match ways.iter_mut().find(|way| way.0 == words) {
+                    Some(way) => way.1.push(*e),
+                    None => ways.push((words, vec![*e])),
+                }
+            }
+            groups = ways.into_iter().map(|way| way.1).collect();
+        }
+        let inside = || (lo..hi).filter_map(|c| places[c].as_ref().map(|place| (c, place)));
+        let chance = inside().filter_map(|(c, place)| behind(c, 0).map(|k| place.chance[k])).fold(None, |least: Option<f64>, x| Some(least.map_or(x, |l| l.min(x))));
+        let hard: BTreeSet<Hard> = inside().flat_map(|(_, place)| place.hard.iter().copied()).collect();
+        steps.marks.push(Mark { on: (x, y), columns: (lo, hi), readings: groups.iter().map(|g| reading_of(g, &all)).collect(), hidden, hard: hard.into_iter().collect(), chance });
+    }
+    steps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many words the reference's patterns say: English up to 6 letters out of u m h e r a o, Urdu and Arabic up to 7
+    /// out of ا م ه ں و.
+    const PATTERN_COUNTS: [usize; 3] = [177, 69, 69];
+
+    /// Every word of up to `longest` letters that the patterns say, counted.
+    fn count(patterns: &[Sound], letters: &[char], longest: usize) -> usize {
+        let mut words: Vec<Vec<char>> = vec![Vec::new()];
+        let mut said = 0;
+        for _ in 0..longest {
+            words = words.iter().flat_map(|w| letters.iter().map(move |c| w.iter().copied().chain([*c]).collect())).collect();
+            said += words.iter().filter(|w| says(patterns, w)).count();
+        }
+        said
+    }
+
+    /// The patterns written by hand say exactly the words that the reference's patterns say: all words of up to 6 or 7
+    /// letters out of the letters of the patterns were counted there.
+    #[test]
+    fn the_sounds_of_thinking_are_those_of_the_reference() {
+        assert_eq!(count(&SOUNDS_EN, &['u', 'm', 'h', 'e', 'r', 'a', 'o'], 6), PATTERN_COUNTS[0]);
+        assert_eq!(count(&SOUNDS_UR, &['ا', 'م', 'ه', 'ں', 'و'], 7), PATTERN_COUNTS[1]);
+        assert_eq!(count(&SOUNDS_AR, &['ا', 'م', 'ه', 'ں', 'و'], 7), PATTERN_COUNTS[2]);
+        for (word, lang, sound) in [("um", Lang::En, true), ("Mm-hmm.", Lang::En, true), ("uh-m", Lang::En, true), ("m", Lang::En, false), ("hum", Lang::En, false), ("ہمم", Lang::Ur, true), ("اااا", Lang::Ar, true), ("اااا", Lang::Ur, false), ("no", Lang::En, false)] {
+            assert_eq!(is_sound(word, lang), sound, "{word}");
+        }
+    }
+
+    #[test]
+    fn the_names_are_those_of_the_product() {
+        assert_eq!(tables().names.len(), 1963);
+    }
+
+    #[test]
+    fn letters_keep_what_fold_makes_one() {
+        assert_eq!(letters("Café’s"), "café's");
+        assert_eq!(letters("کہا"), "كها");
+        assert_ne!(letters("کہا"), letters("کھا"));
+        assert_eq!(letters("١٢٣"), "123");
+        assert_eq!(letters("ۓ"), "يے");
+    }
+
+    #[test]
+    fn far_counts_letters() {
+        let c = |s: &str| s.chars().collect::<Vec<char>>();
+        assert_eq!(far(&c("kitten"), &c("sitting")), 3.0 / 7.0);
+        assert_eq!(far(&c(""), &c("abc")), 1.0);
+        assert_eq!(far(&c(""), &c("")), 0.0);
+        assert_eq!(far(&c("same"), &c("same")), 0.0);
+    }
+
+    /// A small generator of numbers, the same on every run.
+    struct Dice(u64);
+
+    impl Dice {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((self.0 >> 33) as usize) % n
+        }
+    }
+
+    /// The way through the table with a limit is the way through the whole table: 3,000 pairs of invented lines, alike,
+    /// half alike and not alike at all, with and without times.
+    #[test]
+    fn a_limit_on_the_cost_finds_the_same_way() {
+        const WORDS: [&str; 24] = [
+            "we", "sold", "seven", "boxes", "to", "the", "blue", "shop", "in", "town", "ha", "haha", "can", "can't", "not", "15", "fifteen", "fifty", "gonna", "going", "a", "b", "lorry", "gate",
+        ];
+        let mut dice = Dice(7);
+        for round in 0..3000 {
+            let length = 1 + dice.below(if round % 10 == 0 { 60 } else { 14 });
+            let first: Vec<&str> = (0..length).map(|_| WORDS[dice.below(WORDS.len())]).collect();
+            let unlike = [0, 1, 3, 9][dice.below(4)];
+            let mut heard = |dice: &mut Dice| -> Vec<&str> {
+                let mut out = Vec::new();
+                for word in &first {
+                    match dice.below(10) {
+                        x if x < unlike && x % 3 == 0 => {}
+                        x if x < unlike && x % 3 == 1 => out.push(WORDS[dice.below(WORDS.len())]),
+                        x if x < unlike => out.extend([*word, WORDS[dice.below(WORDS.len())]]),
+                        _ => out.push(*word),
+                    }
+                }
+                out
+            };
+            let (second, third) = (heard(&mut dice), heard(&mut dice));
+            let timed = round % 2 == 0;
+            let words = |texts: &[&'static str]| -> Vec<Word<'static>> {
+                texts.iter().enumerate().map(|(i, text)| Word { text, start_ms: timed.then_some(i as i64 * 300), end_ms: timed.then_some(i as i64 * 300 + 200), sure: None }).collect()
+            };
+            let (a, b, c) = (words(&first), words(&second), words(&third));
+            let vote = Vote::new(Lang::En, [&a, &b, &c]);
+            if vote.of.iter().any(Vec::is_empty) {
+                continue;
+            }
+            let mut cols: Vec<Col> = (0..vote.of[0].len()).map(|u| Col { at: [(u, u + 1), (0, 0), (0, 0)] }).collect();
+            for (there, ear) in [(vec![0], 1), (vec![0, 1], 2)] {
+                let whole = vote.lay_within(&cols, &there, ear, f64::INFINITY, 0.0).expect("the whole table has a way");
+                assert_eq!(vote.lay(&cols, &there, ear), whole, "round {round}, ear {ear}");
+                cols = whole;
+            }
+        }
+    }
 }

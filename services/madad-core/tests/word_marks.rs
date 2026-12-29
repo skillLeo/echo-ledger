@@ -167,10 +167,10 @@ fn differences_of(c: &J) -> (Vec<String>, usize, usize) {
                 }
                 for (r, v) in p.readings.iter().zip(variants) {
                     let said = v["clues"].as_object().unwrap();
-                    let extra: Vec<&str> = r.clues.iter().filter(|(n, x)| x.abs() > 5e-6 && !said.contains_key(*n)).map(|(n, _)| *n).collect();
-                    let missing: Vec<&String> = said.keys().filter(|n| !r.clues.iter().any(|(m, x)| m == n && *x != 0.0)).collect();
+                    let extra = r.clues.iter().any(|(n, x)| x.abs() > 5e-6 && !said.contains_key(n));
+                    let missing = said.keys().any(|n| !r.clues.iter().any(|(m, x)| m == n && *x != 0.0));
                     let far = said.iter().filter_map(|(n, x)| r.clues.iter().find(|(m, _)| m == n).map(|(_, y)| (y - x.as_f64().unwrap()).abs())).fold(0.0, f64::max);
-                    if !extra.is_empty() || !missing.is_empty() || far > 0.00002 {
+                    if extra || missing || far > 0.00002 {
                         wrong(format!("{at} clues of {}", v["ears"]), format!("{:?}", r.clues), v["clues"].to_string());
                     }
                     if (r.points - v["points"].as_f64().unwrap()).abs() > 0.0002 || (r.chance - v["chance"].as_f64().unwrap()).abs() > 0.0002 {
