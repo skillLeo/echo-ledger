@@ -41,6 +41,20 @@ it('reads every line of the shared table', function (array $row) {
     }
 })->with(sharedRows('read'));
 
+it('doubts a year that only one of two ears has, and not in a translation or a deal', function (string $lang, string $year, string $none) {
+    $doubts = static fn (string $first, string $second, bool $odd): array => array_map(static fn (Doubt $d): array => [$d->kind, $d->first?->unit, $d->second?->unit], KeyFacts::compare($first, $second, $lang, odd: $odd));
+
+    expect($doubts($year, $none, true))->toBe([['date', '2026', null]])
+        ->and($doubts($none, $year, true))->toBe([['date', null, '2026']])
+        ->and($doubts($year, $none, false))->toBe([])
+        ->and($doubts($year, $year, true))->toBe([])
+        ->and($doubts($none, $none, true))->toBe([]);
+})->with([
+    ['en', 'We finish on 21 August 2026 for good', 'We finish on 21 August for good'],
+    ['ar', 'ننتهي يوم 21 أغسطس سنة 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل'],
+    ['ur', 'کام 21 اگست سن 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے'],
+]);
+
 it('compares every pair of the shared table', function (array $row) {
     $doubts = KeyFacts::compare($row['first'], $row['second'], $row['lang'], $row['second_lang'] ?? null);
     expect(sharedValue(array_map(fn (Doubt $d): array => [$d->kind, $d->first?->value, $d->second?->value], $doubts)))->toBe(sharedValue($row['doubts']));

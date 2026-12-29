@@ -168,6 +168,22 @@ it('takes a price said twice and heard wrong once as one point', function () {
     expect(toConfirmShort($best, $live))->toBe([['amount', '900 riyals', '500 riyals', 'differs']]);
 });
 
+it('asks for the year of a date when only one of the two has it, and counts nothing as wrong for it', function (string $language, string $year, string $none, string $said, string $short) {
+    $rows = static fn (string $text): array => toConfirmRows([[2, 0, $text]], $language);
+
+    expect(toConfirmShort($rows($year), $rows($none)))->toBe([['date', $short, $said, 'differs']])
+        ->and(toConfirmShort($rows($none), $rows($year)))->toBe([['date', $said, $short, 'differs']])
+        ->and(toConfirmShort($rows($year), $rows($year)))->toBe([])
+        ->and(toConfirmShort($rows($none), $rows($none)))->toBe([]);
+    $clear = [toConfirmRecord('them', 0, $none, [['date', $short, 'clear']], $language)];
+    expect(ToConfirm::counts($rows($year), $clear))->toBe([['language' => $language, 'clear_checked' => 1, 'clear_wrong' => 0]]);
+})->with([
+    'en' => ['en', 'We finish on 21 August 2026 for good', 'We finish on 21 August for good', '21 August 2026', '21 August'],
+    'ar' => ['ar', 'ننتهي يوم 21 أغسطس 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل', 'يوم 21 أغسطس 2026', 'يوم 21 أغسطس'],
+    'ar, with the word for the year' => ['ar', 'ننتهي يوم 21 أغسطس سنة 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل', 'يوم 21 أغسطس سنة 2026', 'يوم 21 أغسطس'],
+    'ur, with the word for the year' => ['ur', 'کام 21 اگست سن 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے', '21 اگست سن 2026', '21 اگست'],
+]);
+
 it('says when a price stands on one side only', function () {
     $with = toConfirmRows([[2, 0, 'The website is 500 riyals for you.']]);
     $without = toConfirmRows([[2, 0, 'The website is a good deal for you.']]);

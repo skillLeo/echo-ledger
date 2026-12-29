@@ -114,7 +114,9 @@ final class ToConfirm
             ['screen' => $a, 'best' => $b] = $pair;
             // "15% or 50%?" still stood there when the call ended: the screen never said which, also when one of them is right.
             $asked = $a !== null && count($a['facts']) > 1;
-            if ($pair['corrected'] || ($pair['same'] && ! $asked)) {
+            // "21 August 2026" and "21 August": the day is right, and only one of the two has heard the year.
+            $yearInOne = $a !== null && $b !== null && KeyFacts::isYearInOne($a['facts'][0], $b['facts'][0]);
+            if ($pair['corrected'] || ($pair['same'] && ! $asked && ! $yearInOne)) {
                 continue;
             }
             $open = $a !== null && $a['state'] !== null && $a['state'] !== 'clear';
