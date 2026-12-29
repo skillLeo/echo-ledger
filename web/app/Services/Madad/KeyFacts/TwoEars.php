@@ -97,6 +97,14 @@ final class TwoEars
         if ($x === [] && $y === []) {
             return 1.0;
         }
+        $longest = max(count($x), count($y));
+        // What both begin and end with is the same. Only the words between are compared each with each, and that takes long.
+        while ($x !== [] && $y !== [] && end($x) === end($y)) {
+            array_pop($x);
+            array_pop($y);
+        }
+        for ($same = 0; isset($x[$same], $y[$same]) && $x[$same] === $y[$same]; $same++);
+        [$x, $y] = [array_slice($x, $same), array_slice($y, $same)];
         $row = range(0, count($y));
         foreach ($x as $i => $p) {
             $before = $row[0];
@@ -108,7 +116,7 @@ final class TwoEars
             }
         }
 
-        return 1.0 - $row[count($y)] / max(count($x), count($y));
+        return 1.0 - $row[count($y)] / $longest;
     }
 
     /** @param  list<string>  $group */

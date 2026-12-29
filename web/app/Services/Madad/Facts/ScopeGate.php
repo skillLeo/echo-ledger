@@ -699,18 +699,21 @@ final class ScopeGate
     private static function costsNothing(Span $sentence): array
     {
         $line = $sentence->line;
+        $nothing = Nearby::free('nothing', $line);
         $found = [];
-        foreach (Nearby::free('pays', $line) as [$from, $to]) {
+        foreach ($nothing === [] ? [] : Nearby::free('pays', $line) as [$from, $to]) {
             if (! $sentence->holds($from, $to)) {
                 continue;
             }
             $clause = (new Span($line, $from, $to))->clause();
-            foreach (Nearby::free('nothing', $line) as [$start, $end]) {
+            $nots = Nearby::nots($clause);
+            // Nothing is said without a "not", and an engine can write both words hundreds of times: "it costs extra and it costs extra and".
+            foreach ($nots === [] ? [] : $nothing as [$start, $end]) {
                 // Only a "nothing" close by is looked at with each "not": a long line would take minutes else.
                 if (! $clause->holds($start, $end) || Nearby::words($line, min($from, $start), max($to, $end)) > self::NOTHING) {
                     continue;
                 }
-                foreach (Nearby::nots($clause) as [$no, $not]) {
+                foreach ($nots as [$no, $not]) {
                     [$first, $last] = [min($from, $start, $no), max($to, $end, $not)];
                     $isOne = Nearby::words($line, $first, $last) <= self::NOTHING
                         && Nearby::isOnly(['links', 'filler', 'with_yes', 'in_front', 'any', 'pays', 'nothing'], mb_substr($line->text, $first, $last - $first, 'UTF-8'), $line->lang(), [[$no - $first, $not - $first]]);
