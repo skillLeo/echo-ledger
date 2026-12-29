@@ -76,17 +76,11 @@ final class TranscriptStore
         $detected = LanguageChoice::fromDetected($result->language);
         $segments = $result->segmentsArray();
         $text = $result->text;
-        $flagged = 0;
-        if ($transcript->kind !== TranscriptKind::Live && ScriptCheck::wrongScript($transcript->language ?? $detected, $text) === 'devanagari') {
-            // Still Hindi letters after the forced run: flag those lines instead of showing Hindi.
-            [$segments, $flagged] = self::flagDevanagari($segments);
-            $text = TranscriptEditor::plainText($segments);
-        }
         $asked = $transcript->submitted_at ?? $transcript->attempt_started_at;
         if ($asked !== null && ($engine = self::ourEngine($transcript)) !== null) {
             ErrorAlerts::companyWorks($engine->value, $asked->getTimestamp());
         }
-        $meta = array_merge($result->meta, array_filter(['detected_language' => $result->language]), $flagged > 0 ? ['wrong_script_segments' => $flagged] : []);
+        $meta = array_merge($result->meta, array_filter(['detected_language' => $result->language]));
 
         return $this->store($transcript, $detected, $text, $segments, $meta, $result);
     }
@@ -101,7 +95,13 @@ final class TranscriptStore
      */
     private function store(Transcript $transcript, ?string $detected, string $text, array $segments, array $resultMeta, ?NormalizedTranscript $bill, ?Closure $before = null): Transcript
     {
-        $late = DB::transaction(function () use ($transcript, $detected, $text, $segments, $resultMeta, $bill, $before): bool {
+        // Hindi letters that are still there are marked, however the result came here, also a line or two in a long call.
+        [$marked, $flagged] = $transcript->kind === TranscriptKind::Live ? [$segments, 0] : self::flagDevanagari($segments);
+        if ($flagged > 0) {
+            [$segments, $text] = [$marked, TranscriptEditor::plainText($marked)];
+            $resultMeta['wrong_script_segments'] = $flagged;
+        }
+        $late = DB::transaction(function () use ($transcript, $detected, $text, $segments, $flagged, $resultMeta, $bill, $before): bool {
             // Since 2.1 (RTX-01): a run that was stopped (DELETE /improve) while its engine finished is gone: nothing of
             // it is stored, and the recording keeps the transcript it had. One somebody else went on with since it was read
             // (the engine's message and the hourly check at once) is stored and billed once. Words are never lost: those
@@ -112,6 +112,9 @@ final class TranscriptStore
             }
             $meta = array_merge(($transcript->isDirty('meta') ? $transcript->meta : $now->meta) ?? [], $resultMeta);
             unset($meta['first_result']); // the second run answered (rerouteDetected): the first one is not needed whole
+            if ($flagged === 0) {
+                unset($meta['wrong_script_segments']); // of a result before this one
+            }
             if ($before !== null) {
                 $before();
             }
@@ -126,7 +129,7 @@ final class TranscriptStore
                 // The language the user chose (or the one forced) stays; what the engine detected is kept beside it, read
                 // as one of ours (Hindi is Urdu).
                 'language' => $transcript->language ?? $detected,
-                'meta' => self::withScriptCheck($meta, $transcript, $text, $transcript->language ?? $detected),
+                'meta' => self::withScriptCheck($meta, $transcript, $text, $segments, $transcript->language ?? $detected),
                 'error' => null,
                 'error_code' => null,
                 'completed_at' => now(),
@@ -233,6 +236,13 @@ final class TranscriptStore
         $detected = LanguageChoice::fromDetected($result->language);
         if ($detected === null || trim($result->text) === '') {
             return null;
+        }
+        // Soniox writes a few words of Urdu or Arabic in an English call as they were said; the engine of English loses them.
+        if (! in_array($detected, ['ur', 'ar'], true) && $transcript->providerKey() === SttProviderKey::Soniox) {
+            $c = ScriptCheck::counts($result->text);
+            if ($c['arabic'] + $c['devanagari'] > 0) {
+                return null;
+            }
         }
         $session = $transcript->captureSession;
         $route = app(LanguageRouter::class)->final($detected, FinalTranscriptCoordinator::useCaseFor($session), $session);
@@ -401,8 +411,9 @@ final class TranscriptStore
     }
 
     /**
-     * Lines that are still mostly Hindi letters after the forced Urdu run: their text is replaced by a flag (kept in
-     * `raw_text` for the record), never shown as Hindi.
+     * Lines that are mostly Hindi letters, after the forced Urdu run or because they are too few in a long call for one: their
+     * text is replaced by a flag (kept in `raw_text` for the record), never shown as Hindi. A line with fewer such letters
+     * keeps its words and is marked unsure.
      *
      * @param  list<array<string, mixed>>  $segments
      * @return array{0: list<array<string, mixed>>, 1: int}
@@ -419,6 +430,9 @@ final class TranscriptStore
                 $segments[$i]['flag'] = 'wrong_script';
                 $segments[$i]['words'] = [];
                 $flagged++;
+            } elseif ($c['devanagari'] > 0) {
+                $segments[$i]['uncertain'] = true;
+                $flagged++;
             }
         }
 
@@ -430,25 +444,44 @@ final class TranscriptStore
 
     /**
      * Marks a transcript whose text came back in the wrong script for its language (Urdu as Devanagari, for example):
-     * script_warning names the script found; the console offers "Transcribe with <next engine>".
+     * script_warning names the script found; the console offers "Transcribe with <next engine>". On Auto a call with an Urdu
+     * line in its own letters has no Urdu in English letters: its Latin lines are the English of it.
      *
      * @param  array<string, mixed>  $meta
+     * @param  list<array<string, mixed>>  $segments
      * @return array<string, mixed>
      */
-    private static function withScriptCheck(array $meta, Transcript $transcript, string $text, ?string $language): array
+    private static function withScriptCheck(array $meta, Transcript $transcript, string $text, array $segments, ?string $language): array
     {
         unset($meta['script_warning']);
         if ($transcript->kind === TranscriptKind::Live) {
             return $meta;
         }
-        $found = ScriptCheck::wrongScript($language, $text);
-        if ($found !== null) {
+        $found = ($meta['wrong_script_segments'] ?? 0) > 0 ? 'devanagari' : ScriptCheck::wrongScript($language, $text);
+        $auto = $transcript->language === null || isset($meta['forced_language']) || isset($meta['rerouted_from']);
+        if ($found !== null && ! ($found === 'latin' && $auto && self::hasLineInOwnLetters($segments))) {
             $meta['script_warning'] = $found;
-        } elseif (($meta['wrong_script_segments'] ?? 0) > 0) {
-            $meta['script_warning'] = 'devanagari';
         }
 
         return $meta;
+    }
+
+    /**
+     * A line of three words or more that is mostly in Arabic letters, which Urdu writes too.
+     *
+     * @param  list<array<string, mixed>>  $segments
+     */
+    private static function hasLineInOwnLetters(array $segments): bool
+    {
+        foreach ($segments as $segment) {
+            $text = trim((string) ($segment['text'] ?? ''));
+            $c = ScriptCheck::counts($text);
+            if ($c['arabic'] > $c['latin'] && preg_match_all('/\s+/u', $text) >= 2) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
