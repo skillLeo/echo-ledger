@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -316,6 +318,22 @@ class AskThemTest {
     }
 
     @Test
+    fun `a number that was not heard clearly is never cut`() {
+        val price = line("them-1", "unsure", fact("amount", "unsure", emptyList()).copy(inShown = listOf(6, 22)))
+        place = Modifier.width(360.dp).fillMaxHeight()
+        show(price.copy(line = price.line.copy(shown = CallLine.Shown("It is 5,000,000 riyals in all."))))
+        for (code in listOf("en", "ur", "ar")) {
+            language = code
+            compose.waitForIdle()
+            val rows = compose.onAllNodes(hasText("5,000,000", substring = true), useUnmergedTree = true).fetchSemanticsNodes().map {
+                mutableListOf<TextLayoutResult>().apply { it.config[SemanticsActions.GetTextLayoutResult].action!!(this) }.single()
+            }
+            assertEquals("$code: in the line and in the note", 2, rows.size)
+            for (row in rows) assertEquals(code, false, row.isLineEllipsized(row.lineCount - 1))
+        }
+    }
+
+    @Test
     fun `where there is no room the sentence is not offered, and an open one waits`() {
         show(open)
         val sentence = hasText("Sorry, did you say 15% or 50%? One-five or five-zero?")
@@ -335,7 +353,8 @@ class AskThemTest {
     fun `on the call's screen the sentence takes its place from the help, and the lines stay where they are`() {
         val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/unclear")
         var round by mutableIntStateOf(0)
-        val actions = CallActions(send = { sent += it }, stop = { }, pause = { }, mark = { })
+        // With every button that the head and the bar have in a real call: they decide how much room is left.
+        val actions = CallActions({ sent += it }, back = { }, adjust = { }, languages = { }, mark = { }, pause = { }, stop = { })
         compose.setContent {
             key(round) {
                 CallTheme(language, dark) {

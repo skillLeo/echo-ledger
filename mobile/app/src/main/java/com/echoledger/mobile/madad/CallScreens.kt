@@ -126,8 +126,8 @@ internal fun CallScreen(
 }
 
 /**
- * The lines, and under them the help in at most [room]. The sentence that asks the other side again stands between them and takes
- * its place from the help, which scrolls, so the lines keep theirs. It keeps its words: whoever reads it out sees no change.
+ * The lines, and under them the help in at most [room]. The sentence that asks the other side again stands between them, in the same
+ * [room]: where the help fills it, that scrolls and the lines keep their place. It keeps its words: whoever reads it out sees no change.
  */
 @Composable
 internal fun LinesAndHelp(
