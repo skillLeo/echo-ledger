@@ -7,6 +7,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\People;
 use App\Services\Madad\Reading\Corrected;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NamedTopic;
@@ -66,6 +67,26 @@ it('saves no promise whose day only one engine heard, and keeps both readings of
     'ar: no month' => ['سأرسل الصور يوم 21 أغسطس.', 'سأرسل الصور يوم 21.'],
     'ur: another day' => ['میں 21 اگست تک تصویریں بھیج دوں گا۔', 'میں 25 اگست تک تصویریں بھیج دوں گا۔'],
     'ur: no month' => ['میں 21 اگست تک تصویریں بھیج دوں گا۔', 'میں 21 تاریخ تک تصویریں بھیج دوں گا۔'],
+]);
+
+it('shows the way to a line whose thing it does not keep, and is told no thing of it for the next call', function (string $line, string $second) {
+    $this->travelTo('2027-08-03 10:00:00');
+    $w = readJobCall(readJobFile(), [['Me', $line], ['Client', 'Good.'], ['Me', 'The app is three thousand riyals.']]);
+    heardTwiceSays($w, $second);
+    readJobRun();
+    $rows = fn (): array => People::one($w['client']->refresh())['not_heard'] ?? [];
+
+    expect(heardTwiceFacts($w))->toBe(['price 3000'])->and($rows())->toHaveCount(1)->and($rows()[0])->toMatchArray(['kind' => 'call', 'recording_id' => $w['session']->id, 'start_ms' => 0])
+        ->and(array_column(readJobDoor($w)->topics(), 'kind'))->toBe(['price']);
+
+    // The person puts the words right: nothing is unclear any more, and what is known is what it was.
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [0 => $second]);
+    readJobRun();
+    expect($rows())->toBe([])->and(heardTwiceFacts($w))->toBe(['price 3000']);
+})->with([
+    'en' => ['I will send the photos by 21 August.', 'I will send the photos by 25 August.'],
+    'ar' => ['سأرسل الصور يوم 21 أغسطس.', 'سأرسل الصور يوم 25 أغسطس.'],
+    'ur' => ['میں 21 اگست تک تصویریں بھیج دوں گا۔', 'میں 25 اگست تک تصویریں بھیج دوں گا۔'],
 ]);
 
 it('takes a promise out of the file when the second engine comes late, and brings it back when it hears the same', function () {

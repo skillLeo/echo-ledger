@@ -74,6 +74,17 @@ internal object PeopleSample {
         {"state": "said", "id": "f7", "topic": $HOSTING, "by": "them", "value": {"kind": "amount", "value": 990, "unit": "SAR"}, "proof": [], "open": []}
       ], "calls": [], "documents": []}"""
 
+    /** One deal, and two lines that were not heard clearly, one of them without its sound. The last place is of no use. */
+    const val NOT_HEARD = """{"project": {"id": "james", "name": "James · Harbor Foods", "kind": "client"},
+      "last_call_at": "2026-12-14T10:00:00+03:00", "read": {"done": 4, "of": 4},
+      "counts": {"calls": 3, "voice_notes": 0, "documents": 1, "knows": 1, "agreed": 1, "open": 0, "rules": 0},
+      "topics": [{"state": "agreed", "id": "f1", "topic": $WEBSITE, "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"},
+        "tax": "plus", "at": "2026-12-01T15:12:00+03:00", "proof": [$HEARD], "open": []}], "calls": [], "documents": [],
+      "not_heard": [
+        {"kind": "call", "recording_id": "r1", "start_ms": 310000, "end_ms": 313000, "at": "2026-12-01T15:05:10+03:00", "playable": true},
+        {"kind": "call", "recording_id": "r1", "start_ms": 372000, "end_ms": 375000, "at": "2026-12-01T15:06:12+03:00", "playable": false},
+        {"kind": "document", "file_id": "d1"}]}"""
+
     fun list(json: String = LIST): PeopleAnswer = ApiJson.decodeFromString(PeopleAnswer.serializer(), json)
 
     fun person(json: String = PERSON): PersonAnswer = ApiJson.decodeFromString(PersonAnswer.serializer(), json)

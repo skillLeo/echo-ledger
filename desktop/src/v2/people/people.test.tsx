@@ -257,6 +257,32 @@ describe("one person", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it.each([["en", "Not heard clearly", "minute 5:10"], ["ar", "لم أسمع هذه الكلمة بوضوح", "الدقيقة 5:10"], ["ur", "یہ لفظ صاف سنائی نہیں دیا", "منٹ 5:10"]] as const)("shows in %s, below all that is known, the way to a line that was not heard clearly, and no word of it", async (lang, mark, minute) => {
+    const source = sampleSource(lang);
+    const read = source.person;
+    const [said] = (await read("james")).topics.flatMap(({ proofs }) => proofs).filter(({ recordingId }) => recordingId);
+    source.person = async (id) => ({ ...(await read(id)), notHeard: [{ ...said, ms: 310_000 }, { ...said, ms: 320_000, plays: false }] });
+    const onOpenRecording = vi.fn();
+    open({ start: james, lang, source, onOpenRecording });
+    const rows = (await screen.findAllByText(mark)).map((one) => one.closest("li")!);
+    expect(rows.map((row) => row.nextElementSibling)).toEqual([rows[1], null]);
+    expect(plain(rows[0].textContent)).toContain(minute);
+    for (const row of rows) fireEvent.click(within(row).getByRole("button"));
+    expect(onOpenRecording.mock.calls).toEqual([[said.recordingId, 310_000], [said.recordingId, 320_000]]);
+    expect(within(rows[0]).getByRole("button").textContent).not.toBe(within(rows[1]).getByRole("button").textContent);
+  });
+
+  it("shows such a line also where nothing else is known", async () => {
+    const source = sampleSource("en");
+    const read = source.person;
+    const known = await read("james");
+    const [said] = known.topics.flatMap(({ proofs }) => proofs).filter(({ recordingId }) => recordingId);
+    source.person = async () => ({ ...known, topics: [], notHeard: [said] });
+    open({ start: james, source });
+    expect(await screen.findByText("Not heard clearly")).toBeTruthy();
+    expect(screen.queryByText("Madad knows nothing here yet")).toBeNull();
+  });
+
   it("corrects a fact, or takes it off the list, from its own menu", async () => {
     const { source } = open({ start: james });
     const verdict = vi.spyOn(source, "verdict");

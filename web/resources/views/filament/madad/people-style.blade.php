@@ -179,6 +179,7 @@
         .el-pp .pp-fact { display: flex; flex-wrap: wrap; }
         .el-pp .pp-fact :is(.pp-what, .pp-proof) { flex: 1 1 100%; }
         .el-pp .pp-fact .pp-end { display: flex; width: 100%; margin: 0; justify-content: space-between; }
+        .el-pp .pp-fact[data-not-heard] .pp-end { justify-content: flex-end; }
     }
     @container el-pp (max-width: 34rem) {
         .el-pp .pp-titles { flex-basis: 12rem; }

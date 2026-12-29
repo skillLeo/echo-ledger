@@ -124,6 +124,7 @@ final readonly class PeopleView
             'short' => self::short($file->name),
             'kind' => $file->kind,
             'topics' => array_values(array_filter(array_map(fn (array $row): ?array => $this->fact($row, $name), $answer['topics']))),
+            'not_heard' => array_map(fn (array $place): array => ['proof' => $this->proof($place, alone: true), 'opens' => self::opens([$place])], $answer['not_heard'] ?? []),
             'calls' => array_map(fn (array $call): array => [...$this->call($call), 'facts' => $this->words->n('facts', $call['facts'])], $answer['calls']),
             'documents' => array_map($this->paper(...), $answer['documents']),
             'counts' => ['calls' => $answer['counts']['calls'] + $answer['counts']['voice_notes'], 'documents' => $answer['counts']['documents'], 'rules' => $answer['counts']['rules']],

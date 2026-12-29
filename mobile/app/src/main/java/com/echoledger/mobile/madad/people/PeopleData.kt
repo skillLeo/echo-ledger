@@ -54,7 +54,9 @@ class PersonAnswer(
     @SerialName("last_call_at") val lastCallAt: String? = null,
     val read: ReadSoFar = ReadSoFar(),
     val counts: Counts = Counts(),
-    val topics: List<Fact> = emptyList()
+    val topics: List<Fact> = emptyList(),
+    /** Lines of calls in which two engines heard something else. They are no facts, only the way to each of them. */
+    @SerialName("not_heard") val notHeard: List<Proof> = emptyList()
 ) {
     @Serializable
     class Label(val id: String, val name: String, val kind: String? = null)
@@ -154,9 +156,14 @@ class PersonPage(answer: PersonAnswer) {
         row.state !in Fact.DEALS && row.proved && !(row.state == Fact.OPEN && row.open.any { it.proved })
     }
 
-    val isEmpty: Boolean get() = waits.isEmpty() && counts.isEmpty() && promises.isEmpty() && asked.isEmpty() && also.isEmpty()
+    /** Not heard clearly: only the way to the line, so in no other part. */
+    val notHeard: List<Proof> = answer.notHeard.filter { it.kind in SPOKEN && it.recordingId != null && it.startMs != null }
+
+    val isEmpty: Boolean
+        get() = waits.isEmpty() && counts.isEmpty() && promises.isEmpty() && asked.isEmpty() && also.isEmpty() && notHeard.isEmpty()
 
     private companion object {
+        val SPOKEN = setOf("call", "voice_note")
         const val LAST = "9999"
     }
 }
