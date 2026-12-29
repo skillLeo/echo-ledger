@@ -379,7 +379,8 @@ it('opens for every fact of a long paper the very page it came from', function (
     $w = ['client' => Client::query()->withoutGlobalScopes()->findOrFail($paper->client_id), 'user' => User::query()->findOrFail($paper->user_id)];
     readPaper($w, $paper, paperReader($model, array_map(static fn (int $n): array => [seenPage($n, [$prices[$n]])], array_keys($prices))));
 
-    expect(paperState($paper))->toBe(['state' => 'read', 'reason' => null]);
+    // `look` since 29 December: all its numbers are prices, and a price of a paper always waits.
+    expect(paperState($paper))->toBe(['state' => 'read', 'reason' => 'look']);
     $facts = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('page')->get();
     expect($facts->pluck('page')->all())->toBe(array_keys($prices))->and($facts->pluck('line_ref')->all())->toBe(['P1:L2', 'P7:L2', 'P23:L2', 'P40:L2']);
     $this->asToken($token);

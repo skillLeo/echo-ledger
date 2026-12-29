@@ -84,6 +84,12 @@ function papersRun(): void
     }
 }
 
+/** Somebody has looked at every fact that waits. No screen offers that yet, so it is done here by hand: a price of a paper always waits since 29 December. */
+function papersLookedAt(): void
+{
+    ClientFact::query()->withoutGlobalScopes()->where('proof_state', 'waiting')->update(['proof_state' => 'ok']);
+}
+
 /** Words the person pasted into the project. */
 function papersPaste(array $w, string $text = PAPER_SAYS): ClientFile
 {
@@ -149,7 +155,8 @@ describe('a new paper', function (): void {
         $pasted = papersPaste($this->w, 'The app is 3,000 riyals.');
         papersRun();
 
-        expect(paperFacts($sent))->toBe(['L1 website-price 5000 ok'])->and(paperFacts($pasted))->toBe(['L1 app-price 3000 ok'])
+        // Strict since 29 December: what holds a sum of money on a paper always waits for the person.
+        expect(paperFacts($sent))->toBe(['L1 website-price 5000 waiting'])->and(paperFacts($pasted))->toBe(['L1 app-price 3000 waiting'])
             ->and($this->model->asked)->toHaveCount(2)
             ->and(ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id)->reading())->toBe(['done' => 1, 'of' => 1, 'unread' => null]);
     });
@@ -170,7 +177,8 @@ describe('a new paper', function (): void {
         expect($this->model->asked)->toBe([])->and($this->papers->readOld($this->w['client'], $this->w['user'], 1.0))->toBe(1)->and($door->sourceStates()['files'])->toBe([$paper->id => 'waiting']);
         papersRun();
 
-        expect(paperState($paper))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($paper))->toHaveCount(1)
+        // `look` since 29 December: its only number is a price, and that always waits.
+        expect(paperState($paper))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($paper))->toHaveCount(1)
             ->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 0, 'pages' => 0, 'usd' => 0.0, 'counting' => 0]);
     });
 
@@ -345,7 +353,8 @@ describe('a new paper', function (): void {
         $small = papersPaste($this->w, 'The app is 3,000 riyals.');
         papersRun();
 
-        expect(paperState($large, 'pages'))->toBe(['state' => 'waiting', 'reason' => 'money', 'pages' => 8])->and(paperState($small))->toBe(['state' => 'read', 'reason' => null]);
+        // `look` since 29 December: its only number is a price, and that always waits.
+        expect(paperState($large, 'pages'))->toBe(['state' => 'waiting', 'reason' => 'money', 'pages' => 8])->and(paperState($small))->toBe(['state' => 'read', 'reason' => 'look']);
     });
 
     it('waits in one row with the calls of the project, the oldest first', function () {
@@ -387,7 +396,8 @@ describe('the switch of the papers', function (): void {
         $this->travel(11)->minutes();
         ReadForFacts::start($this->w['client']);
         papersRun();
-        expect(paperFacts($waited))->toBe(['L1 website-price 5000 ok'])->and($this->model->sources)->toBe(['call', 'document']);
+        // Strict since 29 December: what holds a sum of money on a paper always waits for the person.
+        expect(paperFacts($waited))->toBe(['L1 website-price 5000 waiting'])->and($this->model->sources)->toBe(['call', 'document']);
     });
 
     it('keeps what a paper gave already, and stops a long one in the middle, which goes on from there', function () {
@@ -398,13 +408,14 @@ describe('the switch of the papers', function (): void {
         };
         papersRun();
         $asked = count($this->model->asked);
-        expect($asked)->toBe(1)->and(paperState($paper, 'parts'))->toBe(['state' => 'waiting', 'reason' => 'off', 'parts' => 1])->and(paperFacts($paper))->toBe(['L1 app-price 3000 ok']);
+        // Strict since 29 December: what holds a sum of money on a paper always waits for the person.
+        expect($asked)->toBe(1)->and(paperState($paper, 'parts'))->toBe(['state' => 'waiting', 'reason' => 'off', 'parts' => 1])->and(paperFacts($paper))->toBe(['L1 app-price 3000 waiting']);
 
         config(['madad.MX-20.papers' => true]);
         $this->travel(11)->minutes();
         ReadForFacts::start($this->w['client']);
         papersRun();
-        expect(paperState($paper))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($paper))->toHaveCount(2)
+        expect(paperState($paper))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($paper))->toHaveCount(2)
             ->and(array_unique(array_map(static fn (array $lines): string => $lines[0], $this->model->asked)))->toHaveCount(count($this->model->asked));
     });
 
@@ -505,7 +516,8 @@ describe('the same paper twice', function (): void {
     });
 
     it('is read once', function () {
-        expect($this->model->asked)->toHaveCount(1)->and(paperState($this->first))->toBe(['state' => 'read', 'reason' => null])->and(paperState($this->copy))->toBe(['state' => 'skipped', 'reason' => 'twice'])
+        // `look` since 29 December: its only number is a price, and that always waits.
+        expect($this->model->asked)->toHaveCount(1)->and(paperState($this->first))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperState($this->copy))->toBe(['state' => 'skipped', 'reason' => 'twice'])
             ->and(paperFacts($this->first))->toHaveCount(1)->and(paperFacts($this->copy))->toBe([]);
         papersPaste(papersShut(fn (): array => [...$this->w, 'client' => Client::factory()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id])]));
         papersRun();
@@ -515,7 +527,8 @@ describe('the same paper twice', function (): void {
     it('has its copy read when the first one is deleted', function () {
         app(ClientWorkspace::class)->deleteFile($this->first);
         papersRun();
-        expect(paperState($this->copy))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($this->copy))->toBe(['L1 website-price 5000 ok'])->and($this->model->asked)->toHaveCount(2);
+        // Strict since 29 December: what holds a sum of money on a paper always waits for the person.
+        expect(paperState($this->copy))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($this->copy))->toBe(['L1 website-price 5000 waiting'])->and($this->model->asked)->toHaveCount(2);
     });
 
     it('has its copy read when nobody could read the first one', function (string $state, string $reason) {
@@ -523,7 +536,8 @@ describe('the same paper twice', function (): void {
         $third = papersPaste($this->w);
         papersRun();
 
-        expect(paperState($third))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($third))->toBe(['L1 website-price 5000 ok'])->and($this->model->asked)->toHaveCount(2);
+        // Strict since 29 December: what holds a sum of money on a paper always waits for the person.
+        expect(paperState($third))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($third))->toBe(['L1 website-price 5000 waiting'])->and($this->model->asked)->toHaveCount(2);
     })->with([['failed', 'refused'], ['skipped', 'empty']]);
 
     it('finds at night that the first one went without a word', function () {
@@ -555,12 +569,14 @@ describe('a paper that goes', function (): void {
     it('leaves the names that another paper gave too', function () {
         papersPaste($this->w, 'Dear Ahmed. The website is 5,000 riyals.');
         papersRun();
+        papersLookedAt();
         app(ClientWorkspace::class)->deleteFile($this->paper);
 
         expect(papersTopics($this->w))->toBe(['website-price'])->and($this->door->facts())->toHaveCount(1);
     });
 
     it('is forgotten by the project it left, with what the person answered, and read in the new one', function () {
+        papersLookedAt();
         $behind = $this->door->confirm($fact = $this->door->facts()[0]['id']);
         $other = Client::factory()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id]);
         expect($behind)->toBeTrue()->and($this->door->fact($fact)['verdict'])->toBe('right');
@@ -580,13 +596,15 @@ describe('a paper that goes', function (): void {
             }
         });
 
-        expect(paperFacts($this->paper))->toBe(['L1 website-price 5000 ok'])->and(papersTopics($this->w))->toBe(['website-price'])->and($this->door->forgetPaper($this->paper->id))->toBe([])
+        // Strict since 29 December: what holds a sum of money on a paper always waits for the person.
+        expect(paperFacts($this->paper))->toBe(['L1 website-price 5000 waiting'])->and(papersTopics($this->w))->toBe(['website-price'])->and($this->door->forgetPaper($this->paper->id))->toBe([])
             ->and(paperState($this->paper)['state'])->toBe('read');
     });
 
     it('lets what the person had put behind it stand again when it moves', function () {
         $last = papersPaste($this->w, 'The website is 4,000 riyals.');
         papersRun();
+        papersLookedAt();
         [$of5, $of4] = array_map(fn (ClientFile $paper): string => ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->sole()->id, [$this->paper, $last]);
         ClientFact::query()->withoutGlobalScopes()->whereKey($of5)->update(['replaced_at' => now(), 'replaced_by' => $of4]);
 
