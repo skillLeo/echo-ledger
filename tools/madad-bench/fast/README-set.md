@@ -7,10 +7,10 @@ The sound, the texts and the lists never go into this repository. They are made 
 
 | Language | Recordings | Licence | Note |
 |---|---|---|---|
-| English | AMI Meeting Corpus, meetings EN2001b, EN2001d, EN2002c, EN2009c; for more numbers six meetings with a scenario | CC BY 4.0 | words with times were written by people |
+| English | AMI Meeting Corpus, meetings EN2001b, EN2001d, EN2002c, EN2009c; for more numbers six meetings with a scenario and ten others (their names stand in `make_en.py` beside the lists) | CC BY 4.0 | words with times were written by people |
 | Urdu | IndicVoices (AI4Bharat), the open archive `v1_Urdu_train.tgz` that its public page names; only free talk and conversations | CC BY 4.0 | speakers from India |
 | Arabic | MASC, test part (and the Gulf speakers of its dev part) | CC BY 4.0 for the work of its authors | collected from YouTube; the rights of the videos are not addressed, so it is for measuring inside the company only and is never shared or shipped |
-| Noise | DEMAND, street and office | CC BY 4.0 | |
+| Noise | DEMAND, street and office | CC BY-SA 3.0 | its page also has a field that says CC BY 4.0; we keep to the stricter one |
 
 Nothing here needs a sign-in. Do not look up who speaks.
 
@@ -23,6 +23,8 @@ Nothing here needs a sign-in. Do not look up who speaks.
 5. `pairs` are the pieces with a rare word of a dangerous pair, such as fifteen / fifty or can / can't. They count only for the pairs.
 6. Changed copies of ten minutes of `fast`: quiet word ends, first or last sound cut, a second person, noise, phone sound. Copies that are only played faster are an extra test and never count as fast talk.
 7. No piece is chosen or left out because of what an engine heard.
+
+A list that was handed over never changes under its name. A new state gets a new name (`-v2`, `-v3`), and no piece changes its text, its sound or its half. Saved answers are matched by the id and the checksum of the sound.
 
 Every piece belongs to one of two halves, `learn` or `locked`, by whole speakers. Look at the texts and mistakes of `learn` as much as you like.
 Of `locked` only the totals are looked at, in the first and in the last measurement, and nobody changes anything because of it.
