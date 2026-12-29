@@ -17,3 +17,4 @@ pub mod short_answers;
 pub mod text;
 mod urdu_names;
 pub mod value;
+pub mod word_marks;
