@@ -37,6 +37,9 @@
     <string name="md_pe_waits">Waits for your yes</string>
     <string name="md_pe_nothing_open">Nothing open</string>
 
+    <!-- A line of a call in which two engines heard something else -->
+    <string name="md_pe_not_heard">Not heard clearly</string>
+
     <!-- No answer -->
     <string name="md_pe_failed">This could not be opened</string>
     <string name="md_pe_failed_about">Nothing is lost. Try again in a moment.</string>

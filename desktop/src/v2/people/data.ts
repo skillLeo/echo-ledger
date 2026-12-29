@@ -153,6 +153,8 @@ export interface Person {
   /** Its people, man, woman or not said. Left out: the source has no such part, and nothing about it is drawn. */
   forms?: Spoken[];
   topics: Topic[];
+  /** Where two engines heard something else. They are no facts, only the way to each line. Left out: there is none. */
+  notHeard?: Proof[];
   calls: CallRow[];
   documents: DocumentRow[];
   /** Null: the source has none, and there is no tab for them. */

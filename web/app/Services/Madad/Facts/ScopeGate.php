@@ -34,6 +34,9 @@ final class ScopeGate
     /** More words for a gift than this in one line are no talk. */
     private const CROWDED = 60;
 
+    /** Nobody says "included", "extra" and "cancelled" so often in one line: an engine wrote the same words over and over. */
+    private const OVER_AND_OVER = 20;
+
     /** So many letters beside a "not" that tears a phrase apart are enough to find it. */
     private const TORN = 200;
 
@@ -840,6 +843,27 @@ final class ScopeGate
         }
 
         return false;
+    }
+
+    /**
+     * Whether a second engine did not hear what this line says of "included", "extra" or "cancelled", so nothing of that is kept. The same
+     * words with other stops are the same, and a line that says it over and over is not read.
+     */
+    public static function isHeardInTwoWays(Line $line): bool
+    {
+        if ($line->second === null) {
+            return false;
+        }
+        $second = new Line(ref: $line->ref, text: $line->second, language: $line->language);
+        $second->sells = $line->sells;
+        $whole = static fn (Line $one): Span => new Span($one, 0, mb_strlen($one->text, 'UTF-8'));
+        $words = static fn (Line $one): array => array_column(Text::tokens($one->text, $line->lang()), 'word');
+        if ($words($line) === $words($second) || array_any([$line, $second], static fn (Line $one): bool => count(self::words($whole($one))) > self::OVER_AND_OVER)) {
+            return false;
+        }
+        $says = static fn (Line $one): array => array_filter(array_column(self::said($whole($one)), 0), is_string(...));
+
+        return array_diff($says($line), $says($second)) !== [];
     }
 
     /** A second engine heard other words in this line: it must say the same there. */

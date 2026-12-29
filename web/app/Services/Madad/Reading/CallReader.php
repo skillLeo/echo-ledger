@@ -248,7 +248,7 @@ final class CallReader
     }
 
     /** When a second of the recording was: its clock stands still while it is paused. */
-    private static function moment(CaptureSession $session, int $ms): Carbon
+    public static function moment(CaptureSession $session, int $ms): Carbon
     {
         $paused = array_sum(array_map(static fn (array $pause): int => (int) $pause['at_ms'] <= $ms ? (int) $pause['paused_ms'] : 0, $session->pauses ?? []));
 

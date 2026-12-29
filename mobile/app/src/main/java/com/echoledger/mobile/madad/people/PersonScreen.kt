@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
@@ -31,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
+import com.echoledger.mobile.madad.Proof
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
@@ -86,6 +89,7 @@ internal fun PersonScreen(
                         item("teach") { EchoButton(words.of(R.string.md_pe_teach), onTeach, kind = EchoButtonKind.Secondary) }
                     }
                     facts(page, words.short(name), desk.busy, actions)
+                    itemsIndexed(page.notHeard, key = { at, _ -> "not heard $at" }) { _, place -> NotHeard(place, around) }
                     if (page.isEmpty) {
                         item("empty") {
                             EchoEmptyState(
@@ -183,6 +187,18 @@ internal fun WaitingFact(fact: Fact, name: String, busy: Boolean, actions: FactA
         actions.answer?.let { answer ->
             Answers(fact, busy, onRight = { answer(fact, Verdict.Right, null) }, onStep = { actions.open(fact, it) })
         }
+    }
+}
+
+/** Two engines heard something else there. It is no fact: only the place in the call, where the words are put right. */
+@Composable
+internal fun NotHeard(place: Proof, around: PeopleAround) {
+    val words = LocalPeopleWords.current
+    val c = EchoV2.colors
+    CardBox(onOpen = null) {
+        Marked(Icons.AutoMirrored.Outlined.HelpOutline, words.of(R.string.md_pe_not_heard), c.warning)
+        words.proof(place)?.let { Line(it, EchoV2.type.meta, color = c.textSecondary) }
+        Buttons { Hear(place, around, around.onHear) }
     }
 }
 
