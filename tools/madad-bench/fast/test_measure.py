@@ -185,14 +185,30 @@ class TheTable(Case):
         got = {k: [n["soniox"].get(x, 0) for x in ("goal said", "goal none", "words", "word mistakes", "meaning said")] for k, n in numbers.items()}
         self.assertEqual(got, {"en fast learn": [1, 1, 4, 3, 1], "en fast-facts learn": [1, 1, 0, 0, 0], "en fast and fast-facts learn": [2, 2, 4, 3, 1]})
 
+    def test_pieces_chosen_for_a_pair_count_only_for_it(self):
+        r = self.piece("p-1", "we can ship nine", kind="pairs", pairs=[[3, 6, "can", "can't"]], facts=[["number", 9, None, 12, 16, "nine"]])
+        numbers, _ = self.table(self.rows(r), {"soniox": ["we can't ship five"]})
+        self.assertEqual(numbers, {})
+        self.assertIn("| can | can't | 1 | right 0, **partner 1**, other 0, gone 0 |", (self.at / "out/table.md").read_text(encoding="utf-8"))
+
     def test_what_was_said_and_the_marks_come_through_whole(self):
         rows = self.rows(self.piece("p-1", facts=[["number", 9, None, 8, 12, "nine"]]))
-        measure.Kept("soniox").put(self.answer(rows[0], "we ship five boxes"))
-        with open(measure.WORK / "played.jsonl", "w") as out:
-            out.write(json.dumps({"id": "p-1", "text": "we ship five boxes", "red": [[8, 12]], "grey": [[0, 2]], "missing": []}) + "\n")
-        quiet(measure.table, rows, self.at / "out")
+        for ear, text in zip(("soniox", *measure.SECOND), ("we ship five boxes", "we ship five boxes", "we ship nine boxes"), strict=True):          # three would be a wrong true text
+            measure.Kept(ear).put(self.answer(rows[0], text))
+        measure.Played(sys.executable).put(rows[0], {"text": "we ship five boxes", "red": [[8, 12]], "grey": [[0, 2]], "missing": []})
+        quiet(measure.table, rows, self.at / "out", way=sys.executable)
         n = json.loads((self.at / "out/table.json").read_text())["en fast learn"]
         self.assertEqual([(n[w]["goal said"], n[w]["goal none"], n[w]["goal red"], n[w]["marks red"], n[w]["marks grey"], n[w]["needless grey"]) for w in ("soniox", "Madad")], [(1, 1, 0, 0, 0, 0), (1, 0, 1, 1, 1, 1)])
+
+    def test_a_played_line_counts_only_for_its_own_answers_and_its_own_program(self):
+        rows = self.rows(self.piece("p-1"))
+        for ear in ("soniox", *measure.SECOND):
+            measure.Kept(ear).put(self.answer(rows[0], "we ship nine boxes"))
+        measure.Played(sys.executable).put(rows[0], {"text": "we ship nine boxes", "red": [], "grey": [], "missing": []})
+        self.assertIsNotNone(measure.Played(sys.executable).get(rows[0]))
+        self.assertIsNone(measure.Played(__file__).get(rows[0]))
+        measure.Kept("soniox").put(self.answer(rows[0], "we ship five boxes"))
+        self.assertIsNone(measure.Played(sys.executable).get(rows[0]))
 
     def test_only_what_every_ear_heard_is_compared(self):
         rows = self.rows(self.piece("p-1"), self.piece("p-2"))

@@ -8,7 +8,7 @@
     python3 measure.py ask assemblyai-sync <set.jsonl> ... --clip <madad-clip> --usd 0.30 [--plan]     ear 2 and 3 through the product's own driver
     python3 measure.py here <set.jsonl> ...            Whisper large-v3 on this computer: no internet, no money
     python3 measure.py play <set.jsonl> ...            each piece as a line of a call through the product's relay and record ($MADAD_WAY)
-    python3 measure.py table <set.jsonl> ... [--out <folder>]      asks nobody: everything again from what is kept, in about a minute
+    python3 measure.py table <set.jsonl> ... [--out <folder>] [--ears soniox,Madad]      asks nobody: everything again from what is kept, in about a minute
 
 What is kept is never asked again, also after a stop in the middle. An answer belongs to one sound: when the piece has changed since, its answer is
 refused. A listen again wants a clip with more around the line. The first `play` writes down which ones ($FAST/wanted.jsonl), `ask --wanted` asks only
@@ -36,6 +36,7 @@ sys.path[:0] = [p for p in (str(HERE), str(HERE.parent), str(HERE.parent / "hear
 sys.dont_write_bytecode = True
 WORK = Path(os.environ.get("FAST", "~/madad-fast")).expanduser()
 RATE, EDGE_MS, AROUND_MS = 16, 300, 1800           # samples in a ms; what the relay takes around a line, and when it listens again
+LONGER_MS = 900                                    # a clip with more than this around its line is a longer one: a plain one has 600 to 700, a longer one 1,300 and more
 PAUSE_MS, EACH = (1300, 2100), 22
 FAMILY = {"soniox": "soniox", "assemblyai-sync": "assemblyai", "assemblyai-3.7": "assemblyai", "gpt-transcribe": "openai", "whisper-here": "whisper"}
 LIVE = ("soniox", "assemblyai-3.7")                 # asked with whole calls
@@ -43,6 +44,7 @@ SECOND = ("assemblyai-sync", "gpt-transcribe")      # the second ears of the pro
 USD = {"assemblyai-sync": 0.30, "gpt-transcribe": 0.27}
 HINDI = re.compile("[\u0900-\u097f\u1cd0-\u1cff\ua8e0-\ua8ff]")
 ENGLISH_INSIDE = re.compile("[A-Za-z]{2,}")
+PAIRS_ONLY = "pairs"                                # chosen because one of the dangerous pairs is in it: only for these
 FACTS_ONLY = "fast-facts"                           # chosen because a number or a date is in it: only for numbers, dates, names and "not"
 
 
@@ -53,9 +55,9 @@ def rows_of(files: list[str]) -> list[dict]:
         raise SystemExit(f"{len(twice)} pieces stand in the set two times")
     for r in rows:
         r["said"] = r["transcript"]                        # all places of a piece are in this text
-        r["words_count"] = not r.get("caption_only") and "caption only" not in r.get("marks", ()) and r["kind"] != FACTS_ONLY
-        if r["kind"] == FACTS_ONLY:
-            r["who"] = r["meaning"] = []
+        r["words_count"] = not r.get("caption_only") and "caption only" not in r.get("marks", ()) and r["kind"] not in (FACTS_ONLY, PAIRS_ONLY)
+        for group in {FACTS_ONLY: ("who", "meaning"), PAIRS_ONLY: ("who", "meaning", "names", "facts")}.get(r["kind"], ()):
+            r[group] = []
         r["talk_ms"] = [round(1000 * x) for x in r["talk"]] if r.get("talk") else [EDGE_MS, r["ms"] - EDGE_MS]
         r["who_speaks"] = f"{r.get('recording', '')} {r.get('speaker', '')}" if r["lang"] == "en" else r.get("recording") if r["lang"] == "ar" else r.get("speaker") or r["id"]
     return rows
@@ -305,7 +307,7 @@ def play_one(player, r: dict, one: dict, ears: dict[str, tuple[dict | None, dict
         ask = {"lang": r["lang"], "ms": ms, "names": [], "live": "soniox", "ear1": {"text": one["text"], "words": words, "ms": int(one["ms"] or 700)},
                "ears": {ear: [says(ear, ears[ear][longer]) for longer in order[ear]] for ear in ears}}
         got = player.play(ask)
-        asked = {ear: [clip_ms > ms + 100 + 2 * EDGE_MS + 600 for e, clip_ms in got["asked"] if e == ear] for ear in ears}
+        asked = {ear: [clip_ms > ms + LONGER_MS for e, clip_ms in got["asked"] if e == ear] for ear in ears}
         missing = {ear for ear in ears if any(asked[ear]) and ears[ear][1] is None}
         fits = lambda ear: all(order[ear][min(k, len(order[ear]) - 1)] == longer for k, longer in enumerate(asked[ear]))          # noqa: E731
         if all(map(fits, ears)):
@@ -314,32 +316,55 @@ def play_one(player, r: dict, one: dict, ears: dict[str, tuple[dict | None, dict
     raise SystemExit(f"{r['id']}: the ears are asked in another order each time")
 
 
+class Played:
+    """$FAST/played.jsonl. A line belongs to the program that made it and to exactly the answers it was made from."""
+
+    def __init__(self, program: str):
+        self.file = WORK / "played.jsonl"
+        self.made_by = hashlib.sha256(Path(program).read_bytes()).hexdigest()[:12]
+        self.one, self.second = Kept("soniox"), {ear: Kept(ear) for ear in SECOND}
+        self.all = {(x := json.loads(line))["key"]: x for line in self.file.read_text(encoding="utf-8").splitlines()} if self.file.exists() else {}
+
+    def key(self, r: dict) -> str | None:
+        """None: an ear has not heard it yet."""
+        if not self.one.get(r) or not all(k.get(r) for k in self.second.values()):
+            return None
+        about = [self.made_by, LONGER_MS, self.one.get(r), {e: [k.get(r), k.get(r, True)] for e, k in self.second.items()}, r["talk_ms"], r["lang"]]
+        return hashlib.sha256(json.dumps(about, sort_keys=True).encode()).hexdigest()[:20]
+
+    def get(self, r: dict) -> dict | None:
+        return self.all.get(self.key(r))
+
+    def put(self, r: dict, screen: dict) -> None:
+        x = {"key": self.key(r), "id": r["id"], "way": self.made_by, **screen}
+        self.all[x["key"]] = x
+        with open(self.file, "a", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as out:
+            out.write(json.dumps(x, ensure_ascii=False) + "\n")
+
+
 def play(rows: list[dict], program: str, many: int = 4) -> None:
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     from real_way import Players
-    one, second = Kept("soniox"), {ear: Kept(ear) for ear in SECOND}
-    ready = [r for r in rows if one.get(r) and all(k.get(r) for k in second.values())]
-    out = WORK / "played.jsonl"
-    before = {(x := json.loads(line))["key"]: x for line in out.read_text(encoding="utf-8").splitlines()} if out.exists() else {}
-    made_by = hashlib.sha256(Path(program).read_bytes()).hexdigest()[:12]
-    key = lambda r: hashlib.sha256(json.dumps([made_by, one.get(r), {e: [k.get(r), k.get(r, True)] for e, k in second.items()}, r["talk_ms"]], sort_keys=True).encode()).hexdigest()[:20]          # noqa: E731
-    keys = {r["id"]: key(r) for r in ready}
-    todo, players = [r for r in ready if keys[r["id"]] not in before], Players(program, many)
+    played = Played(program)
+    ready = [r for r in rows if played.key(r)]
+    todo, players = [r for r in ready if not played.get(r)], Players(program, many)
 
     def go(r: dict) -> dict:
-        if not one.get(r)["text"].strip():
+        one = played.one.get(r)
+        if not one["text"].strip():
             return {"text": "", "red": [], "grey": [], "asked": [], "missing": []}
-        screen, missing = play_one(players, r, one.get(r), {e: (k.get(r), k.get(r, True)) for e, k in second.items()})
+        screen, missing = play_one(players, r, one, {e: (k.get(r), k.get(r, True)) for e, k in played.second.items()})
         return {**screen, "missing": sorted(missing)}
     with ThreadPoolExecutor(many) as pool:
-        for r, screen in zip(todo, pool.map(go, todo)):
-            before[keys[r["id"]]] = {"key": keys[r["id"]], "id": r["id"], "way": made_by, **screen}
+        jobs = {pool.submit(go, r): r for r in todo}
+        for job in as_completed(jobs):                             # each one is written down at once: a stop in the middle loses nothing
+            played.put(jobs[job], job.result())
     players.close()
-    now = [before[keys[r["id"]]] for r in ready]
-    others = [x for x in before.values() if x["id"] not in keys]
-    with open(out, "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
-        file.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in [*others, *now])
-    (WORK / "wanted.jsonl").write_text("".join(json.dumps({"id": x["id"], "ear": ear}) + "\n" for x in now for ear in x["missing"]), encoding="utf-8")
+    now = [played.get(r) for r in ready]
+    mine = {r["id"] for r in rows}
+    file = WORK / "wanted.jsonl"
+    others = [w for line in file.read_text(encoding="utf-8").splitlines() if (w := json.loads(line))["id"] not in mine] if file.exists() else []
+    file.write_text("".join(json.dumps(w) + "\n" for w in [*others, *({"id": x["id"], "ear": ear} for x in now for ear in x["missing"])]), encoding="utf-8")
     print(f"played {len(todo)} new, {len(now)} of {len(rows)} pieces stand; longer clips not heard yet: {dict(Counter(ear for x in now for ear in x['missing']))}")
 
 
@@ -451,13 +476,14 @@ def pairs_of(ears: dict[str, list[dict]]) -> list[str]:
     return [*out, ""]
 
 
-def table(rows: list[dict], to: Path, only: str = "") -> None:
+def table(rows: list[dict], to: Path, only: str = "", way: str = "") -> None:
     began = time.monotonic()
     kept = {ear: Kept(ear) for ear in FAMILY}
     alone = lambda a: {"text": a["text"], "red": [], "grey": []}              # noqa: E731
     heard = {ear: {r["id"]: alone(a) for r in rows if (a := k.get(r))} for ear, k in kept.items()}
-    played = {x["id"]: x for line in (WORK / "played.jsonl").read_text(encoding="utf-8").splitlines() if (x := json.loads(line))} if (WORK / "played.jsonl").exists() else {}
-    heard["Madad"] = {r["id"]: played[r["id"]] for r in rows if r["id"] in played}
+    if way:
+        played = Played(way)
+        heard["Madad"] = {r["id"]: x for r in rows if (x := played.get(r))}
     heard = {who: h for who, h in heard.items() if h and (not only or who in only.split(","))}
     with ProcessPoolExecutor(6) as pool:
         J, wrong = every_judgement(pool, rows, heard)
@@ -470,7 +496,7 @@ def table(rows: list[dict], to: Path, only: str = "") -> None:
     for lang in talks:
         lines += [f"## {lang}", ""]
         mine = [r for r in both if ("mixed" in r.get("marks", ()) if lang == "mixed" else r["lang"] == lang)]
-        kinds = {k: (k,) for k in sorted({r["kind"] for r in mine}, key=lambda k: (k != "fast", k != "normal", k))}
+        kinds = {k: (k,) for k in sorted({r["kind"] for r in mine} - {PAIRS_ONLY}, key=lambda k: (k != "fast", k != "normal", k))}
         if {"fast", FACTS_ONLY} <= set(kinds):
             kinds["fast and fast-facts"] = ("fast", FACTS_ONLY)
         for kind, of in kinds.items():
@@ -482,12 +508,15 @@ def table(rows: list[dict], to: Path, only: str = "") -> None:
                 lines += table_of(f"{lang}, {kind}, {'both halves' if half == 'both' else half}", some, ears)
                 numbers[f"{lang} {kind} {half}"] = {who: dict(add_up(js)) for who, js in ears.items()}
                 if half == "both" or len({r.get("half") for r in mine if r["kind"] in of}) < 2:
-                    lines += pairs_of(ears)
                     if n := numbers[f"{lang} {kind} {half}"].get("Madad"):
                         some_ms = [sorted(x[k] for r in some if (x := heard["Madad"][r["id"]]).get(k) is not None) for k in ("final_ms", "done_ms")]
                         at = lambda v, q: f"{v[min(len(v) - 1, int(q * len(v)))] / 1000:.1f}" if v else "–"          # noqa: E731
                         lines += [f"Madad's marks: {n.get('marks red', 0)} red or a question, **{n.get('needless red', 0)} of them on words that were right**; {n.get('marks grey', 0)} “not checked”, {n.get('needless grey', 0)} on right words. "
                                   f"Seconds after the last sound: the line is final {at(some_ms[0], .5)} (slowest 5 of 100: {at(some_ms[0], .95)}), nothing open any more {at(some_ms[1], .5)} ({at(some_ms[1], .95)}).", ""]
+        for name, of in (("fast talk", ("fast", FACTS_ONLY, PAIRS_ONLY)), ("normal talk", ("normal",))):
+            some = [r for r in mine if r["kind"] in of]
+            if pairs := pairs_of({who: [J[r["id"], who] for r in some] for who in heard}):
+                lines += [f"### {lang}, {name}: the dangerous pairs, both halves", "", *pairs]
     to.mkdir(parents=True, exist_ok=True)
     (to / "table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (to / "table.json").write_text(json.dumps(numbers, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -523,7 +552,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("MADAD_WAY is not set: ../real_way.py builds the program")
         play(rows, os.environ["MADAD_WAY"])
     elif a.do == "table":
-        table(rows, a.out, a.ears)
+        table(rows, a.out, a.ears, os.environ.get("MADAD_WAY", ""))
     else:
         {"keep": keep, "here": here}[a.do](rows)
     return 0
