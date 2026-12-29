@@ -305,7 +305,8 @@ describe('a PDF', function (): void {
         $this->model->says = static fn (): array => [new Claim('P2:L1', 'No work on the website without a deposit', 'condition', 'said')];
         $second = 'No work on the website without a deposit.';
 
-        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $first), wordsOfPage(2, $second)], [wordsOfPage(1, $first), wordsOfPage(2, $first), wordsOfPage(3, $second), wordsOfPage(4, '')]]));
+        // Nothing on the first page can be compared, so only the second one is read again, and both its halves say the same.
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $first), wordsOfPage(2, $second)], [wordsOfPage(1, $second), wordsOfPage(2, '')]]));
 
         expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'pages']);
     })->with(['one sign' => ['[?]'], 'in Arabic' => ['[؟]']]);
