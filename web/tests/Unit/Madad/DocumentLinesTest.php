@@ -250,12 +250,17 @@ it('lets every line of a page wait when either reading could not read a word of 
     'one sign alone in Arabic' => ["العربون يعاد للعميل\nالباب أبيض", ["العربون ؟ يعاد للعميل\nالباب أبيض"]],
     'with a sign for the direction in it' => ["العربون يعاد للعميل\nالباب أبيض", ["العربون [\u{200F}؟\u{200F}] يعاد للعميل\nالباب أبيض"]],
     'a cell of its own' => ["Deposit\t?\nThe door is white", ["Deposit\t?\nThe door is white"]],
+    'a part of a name, in both readings' => ["Mr. Al??us\nThe deposit is paid back", ["Mr. Al??us\nThe deposit is paid back"]],
+    'the end of a word, in both readings' => ["The deposit is n?? paid back\nThe door is white", ["The deposit is n?? paid back\nThe door is white"]],
+    'the end of a word in Arabic' => ["العربون لا؟؟ يعاد للعميل\nالباب أبيض", ["العربون لا؟؟ يعاد للعميل\nالباب أبيض"]],
+    // Nobody can tell this from a word that was not read whole, so it waits too.
+    'a question with two marks' => ["Who pays??\nThe door is white", ["Who pays??\nThe door is white"]],
     'without brackets' => ["The delivery is part of the offer\nThe door is white", ["The delivery is ??? part of the offer\nThe door is white"]],
 ]);
 
 it('takes a question and a number in brackets for what they are', function (string $line) {
     expect(linesInDoubt("{$line}\nThe door is white", ["{$line}\nThe door is white"]))->toBe([]);
-})->with(['Who pays for the delivery?', 'من يدفع التوصيل؟', 'من يدفع التوصيل ؟', 'Who pays??', '"Who pays"? The client.', 'Signature: ________', 'The delivery [1] is part of the offer', 'The delivery [of the door] is part of the offer', '[ ] The delivery is part of the offer']);
+})->with(['Who pays for the delivery?', 'من يدفع التوصيل؟', 'من يدفع التوصيل ؟', '"Who pays"? The client.', 'Signature: ________', 'The delivery [1] is part of the offer', 'The delivery [of the door] is part of the offer', '[ ] The delivery is part of the offer']);
 
 it('leaves the lines of a page apart that its reader left apart, and still takes no number that goes on in the next one', function () {
     $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, "The kitchen comes on Monday 15 June if the marble is ready\nFive years of guarantee on the wood and on all the drawers\nMore work is 120 an hour")]));

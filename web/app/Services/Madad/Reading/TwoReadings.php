@@ -70,14 +70,14 @@ final class TwoReadings
 
     /**
      * Whether a word or a number of it could not be read. The reader is told to write [?] there, and can write that in another way: a question mark
-     * that follows no word and has something behind it, or a cell of its own, asks nothing. "Who pays ?" does.
+     * that follows no word and has something behind it, or a cell of its own, asks nothing. "Who pays ?" does. Two of them are always a gap: "Al??us".
      */
     public static function hasGap(string $text): bool
     {
         $mark = '[?؟？]';
         $free = '(?<![\p{L}\p{M}\p{N}%"\'”’»)?؟？])';
 
-        return preg_match("/{$free}{$mark}(?= *[^\\s])|{$free}{$mark}{2,}|^ *{$mark}+ *(?=\t|$)|\t *{$mark}+ *(?=\t|$)|\\[\\h*[.…_*-][\\h.…_*-]*\\]|\x{FFFD}/mu", (string) preg_replace('/\p{Cf}+/u', '', $text)) === 1;
+        return preg_match("/{$free}{$mark}(?= *[^\\s])|{$mark}{2,}|^ *{$mark}+ *(?=\t|$)|\t *{$mark}+ *(?=\t|$)|\\[\\h*[.…_*-][\\h.…_*-]*\\]|\x{FFFD}/mu", (string) preg_replace('/\p{Cf}+/u', '', $text)) === 1;
     }
 
     /**
