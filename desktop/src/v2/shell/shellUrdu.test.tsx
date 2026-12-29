@@ -219,7 +219,7 @@ describe("the shell in Urdu", () => {
     const paused = rail().getAllByRole("button").find((b) => stripIsolates(b.getAttribute("aria-label") ?? "") === "ریکارڈنگ رکی ہوئی ہے، 1:40");
     fireEvent.click(paused!);
     const recording = [...screen.getByRole("menu", { name: "ریکارڈ" }).querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    expect(recording).toEqual(["ریکارڈنگ بند کریں", "ریکارڈنگ جاری رکھیں", "ابھی اسکرین کیپچر کریں", "روکیں اور حذف کریں", "ابھی ریکارڈ کریں"]);
+    expect(recording).toEqual(["ریکارڈنگ بند کریں", "ریکارڈنگ جاری رکھیں", "ابھی اسکرین کیپچر کریں", "بند کریں اور حذف کریں", "ابھی ریکارڈ کریں"]);
   });
 
   it("the sidebar shell's Record and its menu, in Urdu", async () => {
