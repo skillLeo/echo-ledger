@@ -107,10 +107,10 @@ internal fun askThem(stored: StoredLine, call: CallState?, newest: Boolean, word
     fun says(behind: String = "", make: (String) -> String) =
         AskThem(lang, make(lang) + behind, if (lang == words.code) null else AskThem.Said(words.code, make(words.code)))
 
-    // The note under the newest line names one question (CallPaint.kt), and the button beside it asks for that one and for no other.
-    val asks = facts.filter { it.look == FactState.ASK }
-    val named = asks.firstOrNull { newest && it.question != null }
-    for (fact in if (named != null) listOf(named) else asks + facts.filter { it.look == FactState.UNSURE }) {
+    // The note under the newest line can name one fact, and the button beside it asks for that one and for no other.
+    val inOrder = facts.filter { it.look == FactState.ASK } + facts.filter { it.look == FactState.UNSURE }
+    val named = if (newest) paintLine(stored, words.code, call, old = false).named else null
+    for (fact in if (named != null) inOrder.filter { it.id == named } else inOrder) {
         val (a, b) = fact.pair() ?: continue
         fun Fact.Reading.inWords(to: String): String? {
             if (value === UNREADABLE || value is JsonNull) return null

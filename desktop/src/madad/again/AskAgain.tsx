@@ -289,7 +289,8 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     // The line as it is at the moment of the press: what is clear now, or was taken back, is not asked for any more.
     const now = store.line(id);
     const says = now && askThem(now, store.call().state, newestNow(), uiLang);
-    if (!says) return;
+    // A newer line that is not drawn yet can make it another question than the one in the note beside it.
+    if (!says || says.text !== askThem(now, store.call().state, isTheirNewest, uiLang)?.text) return;
     setAsking(true);
     openCard({ is: "ask", lang: uiLang, says, from: askButton, onClose: () => setAsking(false) });
   };

@@ -126,6 +126,22 @@ class AskThemTest {
     }
 
     @Test
+    fun `beside a word that was not heard clearly it never asks for another one`() {
+        val one = fact("word", "unsure", listOf(Fact.Reading(JsonPrimitive("can"), text = "can", ears = 1)))
+            .copy(id = "f1", inShown = listOf(2, 5))
+        val two = fact("percent", "unsure", pair).copy(id = "f2")
+        fun noteAndSentence(newest: Boolean, vararg facts: Fact): Pair<String?, String?> {
+            val stored = line("them-1", "unsure", *facts)
+            val note = paintLine(stored, uiLang = "en", old = !newest, call = live).note as? LineNote.NotHeard
+            return note?.value to askThem(stored, live, newest, SavedCall.words("en"))?.text
+        }
+        val either = "Sorry, did you say 15% or 50%? One-five or five-zero?"
+        assertEquals("can" to "Sorry, could you say the last part again?", noteAndSentence(true, one, two))
+        assertEquals("15%" to either, noteAndSentence(true, two, one))
+        assertEquals("an older line names no word", null to either, noteAndSentence(false, one, two))
+    }
+
+    @Test
     fun `it says what it means in our user's language, and nothing when that is theirs too`() {
         val urdu = askThem(open, live, true, SavedCall.words("ur"))!!
         assertEquals("Sorry, did you say 15% or 50%? One-five or five-zero?", urdu.text)

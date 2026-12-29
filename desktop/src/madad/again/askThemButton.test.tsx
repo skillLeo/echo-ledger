@@ -169,6 +169,14 @@ describe("\"Ask again\" on a line that stays unclear", () => {
     expect(card()).toBeNull();
   });
 
+  it("does not ask for the second question while the note still asks the first one", () => {
+    const seven = fact("ask", { id: "g", kind: "amount", value: 7000, in_shown: [0, 1], readings: [{ value: 7000, text: "7,000", ears: 1 }], question: { lang: "en", text: "7,000?" } });
+    const { store } = show([open(1, { facts: [seven, fact("ask")] })]);
+    store.push({ v: 1, seq: 3, type: "line.settled", call: CALL, at_ms: 5_000, data: { line: lineOf(2), changed: false } } as unknown as CallEvent);
+    fireEvent.click(buttons()[0]);
+    expect(card()).toBeNull();
+  });
+
   it("tells the question how much room it takes, so that the question ends before it", () => {
     const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(103);
     show([open(1)]);
