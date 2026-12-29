@@ -8,6 +8,7 @@ use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Jobs\DoubleCheckJob;
 use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
@@ -17,14 +18,22 @@ use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\AssemblyAiClips;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Data\Word;
+use App\Stt\Drivers\GroqWhisperDriver;
+use App\Stt\Exceptions\ProviderBusy;
+use App\Stt\GroqPacer;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use App\Support\UrduText;
+use Closure;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -36,6 +45,14 @@ use Throwable;
  * Two texts that are nearly the same can still have another number, day or "not" in them ("by 21 August", "by 25 August"). Then the
  * second one stays with the line too, under a key of its own (SECOND_READING) that only Madad reads: no transcript, in an app, on
  * a page or in a file, has it. Madad's answer page may quote it, always as "not sure".
+ *
+ * An engine without room for all lines (Groq's limits, App\Stt\GroqPacer) hears the rest later: what was heard is saved, and the
+ * check is queued again for the lines that are left (LEFT), never later than WAIT_MINUTES after the first try. When there is no room for
+ * longer than that, the next ready engine of CHECKERS takes them. The job itself never waits: its worker also makes everybody's
+ * transcripts. `meta.double_check` says how many lines were heard, and a line that nobody heard again stays in doubt for Madad (NOT_HEARD).
+ *
+ * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string, until: int}>, of: int, beyond: int, provider: string|null, checked: int, disagreements: int, failed: int}
+ * @phpstan-type Note array{of: string, key: string|null, value: array<string, string>}
  */
 final class DoubleCheck
 {
@@ -56,6 +73,28 @@ final class DoubleCheck
     /** The key of a line for what the second engine heard where only a number, a day, a time or a "not" is different. */
     public const SECOND_READING = 'second_reading';
 
+    /** The key of an unsure line, for Madad only, that no second engine has heard, also of one behind the first MAX_LINES: true. */
+    public const NOT_HEARD = 'not_heard_again';
+
+    /**
+     * The key in `meta` for a check that is not over: what was done so far and the lines that are left, each with a hash of its
+     * text (never its words), also those that an engine was sent and has not answered yet (`asked`). `token` names the job that
+     * goes on with it, and is null while one is at work.
+     */
+    public const LEFT = 'double_check_left';
+
+    /** No line waits longer than this after the first try. */
+    public const WAIT_MINUTES = 15;
+
+    /** So often one check is queued again at most: a queue that knows no delay would go on without an end. */
+    private const MAX_ROUNDS = 60;
+
+    /** An engine that does not answer at once (AssemblyAiClips) is asked for its answers after so many seconds, by another job. */
+    private const ASK_SECONDS = 30;
+
+    /** An engine that refuses for its limits and does not say for how long is asked again after so many seconds. */
+    private const BUSY_SECONDS = 60;
+
     public function __construct(
         private readonly SettingsRepository $settings,
         private readonly SttManager $stt,
@@ -63,6 +102,9 @@ final class DoubleCheck
         private readonly AudioPrep $prep,
         private readonly ChunkedUploadService $uploads,
         private readonly UsageLedger $ledger,
+        private readonly CredentialVault $vault,
+        private readonly GroqPacer $pacer,
+        private readonly AssemblyAiClips $clips,
     ) {}
 
     public function enabled(): bool
@@ -79,13 +121,16 @@ final class DoubleCheck
     /** Whether a finished transcript should be double-checked now. */
     public function wanted(Transcript $transcript): bool
     {
-        if ($transcript->kind !== TranscriptKind::Final || $transcript->status !== TranscriptStatus::Completed) {
-            return false;
-        }
+        return $transcript->kind === TranscriptKind::Final && $transcript->status === TranscriptStatus::Completed
+            && self::linesToCheck($transcript->segments ?? []) !== [] && $this->isOnFor($transcript);
+    }
+
+    private function isOnFor(Transcript $transcript): bool
+    {
         $forClient = $this->enabledForClients()
             && CaptureSession::query()->withoutGlobalScopes()->whereKey($transcript->capture_session_id)->whereNotNull('client_id')->exists();
 
-        return ($this->enabled() || $forClient) && self::linesToCheck($transcript->segments ?? []) !== [] && self::entitled($transcript);
+        return ($this->enabled() || $forClient) && self::entitled($transcript);
     }
 
     /**
@@ -105,24 +150,36 @@ final class DoubleCheck
     /** The engine that listens again: the first of CHECKERS with a key that did not write the transcript; null without one. */
     public function checkerFor(Transcript $transcript): ?SttProviderKey
     {
-        $first = $transcript->providerKey();
-        foreach (self::CHECKERS as $candidate) {
-            if ($candidate !== $first && $this->router->configured($candidate)) {
-                return $candidate;
-            }
-        }
+        return $this->checkersFor($transcript)[0] ?? null;
+    }
 
-        return null;
+    /** @return list<SttProviderKey> all of CHECKERS that may hear this one, in their order: never the one that wrote it */
+    private function checkersFor(Transcript $transcript): array
+    {
+        $first = $transcript->providerKey();
+
+        return array_values(array_filter(self::CHECKERS, fn (SttProviderKey $candidate): bool => $candidate !== $first && $this->router->configured($candidate)));
     }
 
     /**
-     * The lines to hear again: marked uncertain, or with a word below the confidence threshold; never an empty, a
-     * flagged or a very short line. The first [MAX_LINES] in time order.
+     * The lines to hear again: the first [MAX_LINES] unsure ones in time order.
      *
      * @param  array<int, array<string, mixed>>  $segments
      * @return list<int>
      */
     public static function linesToCheck(array $segments): array
+    {
+        return array_slice(self::unsureLines($segments), 0, self::MAX_LINES);
+    }
+
+    /**
+     * All lines the engine was not sure of: marked uncertain, or with a word below the confidence threshold; never an empty, a
+     * flagged or a very short line.
+     *
+     * @param  array<int, array<string, mixed>>  $segments
+     * @return list<int>
+     */
+    private static function unsureLines(array $segments): array
     {
         $out = [];
         foreach ($segments as $i => $s) {
@@ -132,9 +189,6 @@ final class DoubleCheck
             $unsureWord = array_filter((array) ($s['words'] ?? []), fn ($w): bool => is_array($w) && Word::isUncertain($w['confidence'] ?? null)) !== [];
             if (($s['uncertain'] ?? false) === true || $unsureWord) {
                 $out[] = (int) $i;
-            }
-            if (count($out) >= self::MAX_LINES) {
-                break;
             }
         }
 
@@ -180,7 +234,7 @@ final class DoubleCheck
      */
     public static function withoutSecondReading(array $segments): array
     {
-        return array_map(static fn (mixed $segment): mixed => is_array($segment) ? array_diff_key($segment, [self::SECOND_READING => true]) : $segment, $segments);
+        return array_map(static fn (mixed $segment): mixed => is_array($segment) ? array_diff_key($segment, [self::SECOND_READING => true, self::NOT_HEARD => true]) : $segment, $segments);
     }
 
     /**
@@ -204,108 +258,413 @@ final class DoubleCheck
     }
 
     /**
-     * Hears the unsure lines again and stores the disagreements. Returns what it did (also kept in
-     * `meta.double_check`).
+     * Hears the unsure lines again and stores the disagreements. Returns what it did (also kept in `meta.double_check` when it is
+     * over). [$token]: goes on with the lines that a check before it had to leave, and with nothing else.
      *
      * @return array<string, mixed>
      */
-    public function run(Transcript $transcript): array
+    public function run(Transcript $transcript, ?string $token = null): array
     {
-        if (! $this->wanted($transcript)) {
+        if ($token === null && ! $this->wanted($transcript)) {
             return ['skipped' => 'nothing_to_check'];
         }
-        $session = $transcript->captureSession;
-        $checker = $this->checkerFor($transcript);
-        if ($checker === null) {
-            return $this->remember($transcript, ['skipped' => 'no_second_engine']);
+        [$transcript, $left] = $this->take($transcript, $token) ?? [$transcript, null];
+        if ($left === null) {
+            return ['skipped' => 'nothing_to_check'];
         }
+        $engines = $this->checkersFor($transcript);
+        $session = $transcript->captureSession;
         $skip = match (true) {
+            $left['lines'] === [] && $left['asked'] === [] => null,
+            $token !== null && ! $this->isOnFor($transcript) => 'turned_off',
+            $engines === [] && $left['asked'] === [] => 'no_second_engine',
             ! $this->prep->available() => 'no_ffmpeg',
             app(BudgetGuard::class)->limitReached() || app(PlanLimits::class)->minutesReached($session->workspace_id, $session->user_id) => 'limit_reached',
             AiOff::is(AiOff::TRANSCRIPTION) => 'turned_off',
             default => null,
         };
-        if ($skip !== null) {
-            return $this->remember($transcript, ['skipped' => $skip]);
-        }
-        $driver = $this->stt->driver($checker);
-        if (! $driver instanceof ClipTranscriber) {
-            return $this->remember($transcript, ['skipped' => 'no_second_engine']);
-        }
+        $left['provider'] ??= ($engines[0] ?? null)?->value;
+        $notes = [];
+        $billed = [];
+        $wait = $skip === null ? $this->hear($transcript, $engines, $left, $notes, $billed) : null;
 
-        $segments = $transcript->segments ?? [];
-        $lines = self::linesToCheck($segments);
-        $checks = [];
-        $doubts = [];
-        $billedMs = 0;
-        $failed = 0;
+        return $this->keep($transcript, $left, $notes, $billed, $wait, $skip);
+    }
+
+    /**
+     * Begins a check, or goes on with the one that [$token] names: from here on no other job has these lines, and one that dies
+     * leaves them in doubt. Null when there is nothing to do: the recording is deleted or in the bin, its words are other ones by
+     * now, or another job was here before.
+     *
+     * @return array{0: Transcript, 1: Left}|null
+     */
+    private function take(Transcript $transcript, ?string $token): ?array
+    {
+        return DB::transaction(function () use ($transcript, $token): ?array {
+            $fresh = Transcript::query()->lockForUpdate()->find($transcript->id);
+            if ($fresh === null || $fresh->captureSession()->first()?->trashed() !== false) {
+                return null;
+            }
+            $meta = $fresh->meta ?? [];
+            /** @var Left|null $left */
+            $left = $meta[self::LEFT] ?? null;
+            $isSame = $left !== null && $left['run'] === self::runOf($fresh) && $fresh->status === TranscriptStatus::Completed;
+            $segments = $fresh->segments ?? [];
+            if ($token === null) {
+                $unsure = $isSame ? [] : self::unsureLines($segments);
+                $lines = array_slice($unsure, 0, self::MAX_LINES);
+                if ($lines === []) {
+                    return null;
+                }
+                $left = ['run' => self::runOf($fresh), 'token' => null, 'first_at' => now()->getTimestamp(), 'rounds' => 0,
+                    'lines' => array_combine($lines, array_map(static fn (int $i): string => self::textOf($segments[$i]), $lines)), 'asked' => [],
+                    'of' => count($lines), 'beyond' => count($unsure) - count($lines), 'provider' => null, 'checked' => 0, 'disagreements' => 0, 'failed' => 0];
+                // Also those behind the most lines of a call: nobody hears them again.
+                foreach (config('madad.open') === true ? $unsure : [] as $i) {
+                    $segments[$i][self::NOT_HEARD] = true;
+                }
+            } elseif ($left === null || $left['token'] !== $token) {
+                return null;
+            } elseif (! $isSame) {
+                $fresh->forceFill(['meta' => array_diff_key($meta, [self::LEFT => true])])->save();
+
+                return null;
+            } else {
+                // A line that a person corrected meanwhile is theirs: nobody has to hear it.
+                $isAsHeard = static fn (string $text, int $i): bool => isset($segments[$i]) && self::textOf($segments[$i]) === $text;
+                $lines = array_filter($left['lines'], $isAsHeard, ARRAY_FILTER_USE_BOTH);
+                $asked = array_filter($left['asked'], static fn (array $clip, int $i): bool => $isAsHeard($clip['of'], $i), ARRAY_FILTER_USE_BOTH);
+                $left = [...$left, 'token' => null, 'of' => $left['of'] - count($left['lines']) - count($left['asked']) + count($lines) + count($asked), 'lines' => $lines, 'asked' => $asked];
+            }
+            $fresh->forceFill(['segments' => $segments, 'meta' => [...array_diff_key($meta, ['double_check' => true]), self::LEFT => $left]])->save();
+
+            return [$fresh, $left];
+        });
+    }
+
+    /**
+     * Has the lines that are left heard by the first engine that has room, now or soon; the job itself never waits for it. Returns the seconds after which the rest is to
+     * be tried again; null when nothing is left to try.
+     *
+     * @param  list<SttProviderKey>  $engines
+     * @param  Left  $left
+     * @param  array<int, Note>  $notes
+     * @param  array<string, int>  $billed
+     */
+    private function hear(Transcript $transcript, array $engines, array &$left, array &$notes, array &$billed): ?int
+    {
+        $this->collect($transcript, $left, $notes);
         $temps = [];
+        $sides = null;
+        $open = function () use ($transcript, &$sides, &$temps): array {
+            return $sides ??= $this->sides($transcript->captureSession->recordings()->get()->keyBy(fn (Recording $r): string => $r->role->value)->all(), $temps);
+        };
         try {
-            $sides = $this->sides($session->recordings()->get()->keyBy(fn (Recording $r): string => $r->role->value)->all(), $temps);
-            foreach ($lines as $i) {
-                $s = $segments[$i];
-                $wav = $sides[(int) ($s['channel'] ?? 1) === 2 ? 2 : 1] ?? $sides[1] ?? null;
-                if ($wav === null) {
+            $wait = null;
+            foreach ($left['lines'] === [] ? [] : $engines as $engine) {
+                $wait = $this->hearBy($engine, $transcript, $left, $notes, $billed, $open, $temps);
+                if ($wait === null || self::mayWait($left, $wait)) {
                     break;
                 }
-                $start = max(0.0, (int) $s['start_ms'] / 1000 - self::PAD_S);
-                $end = min($start + self::MAX_CLIP_S, (int) $s['end_ms'] / 1000 + self::PAD_S);
-                try {
-                    $clip = $temps[] = $this->uploads->tempPath('check-'.$i).'.flac';
-                    $heard = $driver->transcribeClip($this->prep->cut($wav, $start, $end, $clip), $end - $start, $transcript->language);
-                } catch (Throwable $e) {
-                    $failed++;
-                    Log::warning('Double-check clip failed', ['transcript' => $transcript->id, 'provider' => $checker->value, 'error' => mb_substr($e->getMessage(), 0, 200)]);
-                    if ($failed >= 2) {
-                        break; // a key or quota problem: stop instead of failing every line
-                    }
-
-                    continue;
-                }
-                $billedMs += $heard['billed_ms'];
-                if ($heard['text'] === '') {
-                    continue;
-                }
-                $mended = RiyalWords::asMended($heard['text'], [$s]);
-                if (! self::agrees((string) $s['text'], $mended)) {
-                    $checks[$i] = ['text' => (string) $s['text'], 'heard' => $heard['text']];
-                } elseif (self::isInDoubt($s, $mended)) {
-                    $doubts[$i] = ['text' => (string) $s['text'], 'heard' => $heard['text']];
-                }
             }
+            if ($wait !== null && ! self::mayWait($left, $wait)) {
+                $wait = $this->mayAsk($transcript, $left) ? $this->ask($transcript, $left, $billed, $open(), $temps) : null;
+            }
+            $wait = $left['asked'] === [] ? $wait : min($wait ?? self::ASK_SECONDS, self::ASK_SECONDS);
+
+            return $wait !== null && self::mayWait($left, $wait) ? $wait : null;
         } finally {
             foreach ($temps as $temp) {
                 @unlink($temp);
             }
         }
+    }
 
-        $summary = ['provider' => $checker->value, 'checked' => count($lines), 'disagreements' => count($checks), 'failed' => $failed, 'at' => now()->toAtomString()];
-        DB::transaction(function () use ($transcript, $checker, $checks, $doubts, $summary): void {
+    /**
+     * Whether AssemblyAI may take the lines that nobody else has room for: a setting that is off (AssemblyAiClips), for words that
+     * Soniox wrote, and only while there is time for its answer.
+     *
+     * @param  Left  $left
+     */
+    private function mayAsk(Transcript $transcript, array $left): bool
+    {
+        return $transcript->providerKey() === SttProviderKey::Soniox && $this->clips->isOn() && self::mayWait($left, self::ASK_SECONDS);
+    }
+
+    /**
+     * Sends the lines that are left to AssemblyAI, which answers later: collect() asks for it, in another job. What is sent is billed.
+     *
+     * @param  Left  $left
+     * @param  array<string, int>  $billed
+     * @param  array<int, string>  $sides
+     * @param  list<string>  $temps
+     * @return int|null the seconds after which it has room for those that are left
+     */
+    private function ask(Transcript $transcript, array &$left, array &$billed, array $sides, array &$temps): ?int
+    {
+        $engine = SttProviderKey::AssemblyAi;
+        $failed = 0;
+        foreach ($left['lines'] as $i => $text) {
+            try {
+                $clip = $this->clipOf($transcript, $i, $sides, $temps);
+                if ($clip === null) {
+                    return null;
+                }
+                $until = now()->getTimestamp() + AssemblyAiClips::ANSWER_SECONDS; // from before it was sent: never later than its deletion
+                $left['asked'][$i] = ['of' => $text, 'job' => $this->clips->send($transcript, $clip[0]), 'until' => $until];
+            } catch (Throwable $e) {
+                $wait = self::noRoom($e);
+                if ($wait !== null) {
+                    return $wait;
+                }
+                self::lost($transcript, $engine, $i, $left, $e);
+                if (++$failed >= 2) {
+                    return null;
+                }
+
+                continue;
+            }
+            unset($left['lines'][$i]);
+            $billed[$engine->value] = ($billed[$engine->value] ?? 0) + (int) round($clip[1] * 1000);
+        }
+
+        return null;
+    }
+
+    /**
+     * The answers to what ask() sent, as far as they are there.
+     *
+     * @param  Left  $left
+     * @param  array<int, Note>  $notes
+     */
+    private function collect(Transcript $transcript, array &$left, array &$notes): void
+    {
+        foreach ($left['asked'] as $i => $clip) {
+            if (now()->getTimestamp() >= $clip['until']) {
+                unset($left['asked'][$i]);
+                $left['failed']++;
+
+                continue;
+            }
+            try {
+                $text = $this->clips->answer($clip['job']);
+            } catch (Throwable $e) {
+                if ($e instanceof ConnectionException || ($e instanceof RequestException && ($e->response->serverError() || $e->response->status() === 429))) {
+                    continue; // it is paid, and may be there the next time
+                }
+                unset($left['asked'][$i]);
+                self::lost($transcript, SttProviderKey::AssemblyAi, $i, $left, $e);
+
+                continue;
+            }
+            if ($text !== null) {
+                unset($left['asked'][$i]);
+                self::heard($transcript, SttProviderKey::AssemblyAi, $i, $text, $left, $notes);
+            }
+        }
+    }
+
+    /**
+     * One engine hears the lines, one after the other. Returns the seconds after which it has room again for those it has left; null
+     * when it is through with them, or two clips failed.
+     *
+     * @param  Left  $left
+     * @param  array<int, Note>  $notes
+     * @param  array<string, int>  $billed
+     * @param  Closure(): array<int, string>  $open
+     * @param  list<string>  $temps
+     */
+    private function hearBy(SttProviderKey $engine, Transcript $transcript, array &$left, array &$notes, array &$billed, Closure $open, array &$temps): ?int
+    {
+        $driver = $this->stt->driver($engine);
+        $wait = $driver instanceof ClipTranscriber ? $this->waitFor($engine) : 0;
+        if (! $driver instanceof ClipTranscriber || $wait > 0) {
+            return $wait; // before the sound is opened: that takes long, and is for nothing when the day is full
+        }
+        $sides = $open();
+        $failed = 0;
+        foreach (array_keys($left['lines']) as $i) {
+            try {
+                $clip = $this->clipOf($transcript, $i, $sides, $temps);
+                if ($clip === null) {
+                    return null;
+                }
+                $answer = $driver->transcribeClip($clip[0], $clip[1], $transcript->language);
+            } catch (Throwable $e) {
+                $wait = self::noRoom($e);
+                if ($wait !== null) {
+                    return $wait;
+                }
+                self::lost($transcript, $engine, $i, $left, $e);
+                if (++$failed >= 2) {
+                    return null; // a key or quota problem: stop instead of failing every line
+                }
+
+                continue;
+            }
+            unset($left['lines'][$i]);
+            $billed[$engine->value] = ($billed[$engine->value] ?? 0) + $answer['billed_ms'];
+            self::heard($transcript, $engine, $i, $answer['text'], $left, $notes);
+        }
+
+        return null;
+    }
+
+    /**
+     * The line [$i], cut out of its speaker's sound.
+     *
+     * @param  array<int, string>  $sides
+     * @param  list<string>  $temps
+     * @return array{0: string, 1: float}|null its file and its seconds; null when there is no sound
+     */
+    private function clipOf(Transcript $transcript, int $i, array $sides, array &$temps): ?array
+    {
+        $s = $transcript->segments[$i];
+        $wav = $sides[(int) ($s['channel'] ?? 1) === 2 ? 2 : 1] ?? $sides[1] ?? null;
+        if ($wav === null) {
+            return null;
+        }
+        $start = max(0.0, (int) $s['start_ms'] / 1000 - self::PAD_S);
+        $end = min($start + self::MAX_CLIP_S, (int) $s['end_ms'] / 1000 + self::PAD_S);
+        $clip = $temps[] = $this->uploads->tempPath('check-'.$i).'.flac';
+
+        return [$this->prep->cut($wav, $start, $end, $clip), $end - $start];
+    }
+
+    /**
+     * A clip that got no answer: it may be billed, so it is not sent again.
+     *
+     * @param  Left  $left
+     */
+    private static function lost(Transcript $transcript, SttProviderKey $engine, int $i, array &$left, Throwable $e): void
+    {
+        unset($left['lines'][$i]);
+        $left['failed']++;
+        Log::warning('Double-check clip failed', ['transcript' => $transcript->id, 'provider' => $engine->value, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+    }
+
+    /**
+     * @param  Left  $left
+     * @param  array<int, Note>  $notes
+     */
+    private static function heard(Transcript $transcript, SttProviderKey $engine, int $i, string $text, array &$left, array &$notes): void
+    {
+        $left['provider'] = $left['checked'] === 0 ? $engine->value : $left['provider'];
+        $left['checked']++;
+        // An engine that heard nothing at all in a line has not heard what the first one wrote: it stays in doubt.
+        if ($text !== '') {
+            $notes[$i] = self::note($transcript->segments[$i], $text, $engine);
+            $left['disagreements'] += (int) ($notes[$i]['key'] === 'check');
+        }
+    }
+
+    /**
+     * What a line gets for what [$engine] heard in it.
+     *
+     * @param  array<string, mixed>  $segment
+     * @return Note
+     */
+    private static function note(array $segment, string $heard, SttProviderKey $engine): array
+    {
+        $mended = RiyalWords::asMended($heard, [$segment]);
+
+        return ['of' => self::textOf($segment), ...match (true) {
+            ! self::agrees((string) $segment['text'], $mended) => ['key' => 'check', 'value' => ['provider' => $engine->value, 'label' => $engine->getLabel(), 'text' => $heard]],
+            self::isInDoubt($segment, $mended) => ['key' => self::SECOND_READING, 'value' => ['provider' => $engine->value, 'text' => $heard]],
+            default => ['key' => null, 'value' => []],
+        }];
+    }
+
+    /**
+     * Saves what was heard, and either queues the check again for what is left ([$wait] seconds from now) or ends it.
+     *
+     * @param  Left  $left
+     * @param  array<int, Note>  $notes
+     * @param  array<string, int>  $billed
+     * @return array<string, mixed>
+     */
+    private function keep(Transcript $transcript, array $left, array $notes, array $billed, ?int $wait, ?string $skip): array
+    {
+        $isWhole = $left['checked'] === $left['of'];
+        $summary = $skip !== null && $left['rounds'] === 0 ? ['skipped' => $skip] : ['provider' => $left['provider'], 'checked' => $left['checked'], ...($isWhole ? [] : ['of' => $left['of']]), ...($left['beyond'] === 0 ? [] : ['beyond' => $left['beyond']]),
+            'disagreements' => $left['disagreements'], 'failed' => $left['failed'], ...($skip === null ? [] : ['skipped' => $skip])];
+        $summary['at'] = now()->toAtomString();
+        if ($wait !== null) {
+            $left = [...$left, 'token' => (string) Str::ulid(), 'rounds' => $left['rounds'] + 1];
+        }
+        $isKept = DB::transaction(function () use ($transcript, $left, $notes, $summary, $wait): bool {
             $fresh = Transcript::query()->lockForUpdate()->find($transcript->id);
-            if ($fresh === null) {
-                return;
+            if ($fresh === null || self::runOf($fresh) !== $left['run']) {
+                return false; // deleted or transcribed anew meanwhile
             }
             $segments = $fresh->segments ?? [];
-            foreach ($checks as $i => $check) {
+            foreach ($notes as $i => $note) {
                 // A line edited meanwhile keeps the user's words and gets no note.
-                if (($segments[$i]['text'] ?? null) === $check['text']) {
+                if (! isset($segments[$i]) || self::textOf($segments[$i]) !== $note['of']) {
+                    continue;
+                }
+                unset($segments[$i][self::NOT_HEARD]);
+                if ($note['key'] === 'check') {
                     unset($segments[$i][self::SECOND_READING]);
-                    $segments[$i]['check'] = ['provider' => $checker->value, 'label' => $checker->getLabel(), 'text' => $check['heard']];
                 }
+                // What people see beside the line (`check`) is never touched by a second reading.
+                $segments[$i] = $note['key'] === null ? $segments[$i] : [...$segments[$i], $note['key'] => $note['value']];
             }
-            // What people see beside the line (`check`) is never touched here.
-            foreach ($doubts as $i => $doubt) {
-                if (($segments[$i]['text'] ?? null) === $doubt['text']) {
-                    $segments[$i][self::SECOND_READING] = ['provider' => $checker->value, 'text' => $doubt['heard']];
-                }
-            }
-            $fresh->forceFill(['segments' => $segments, 'meta' => [...($fresh->meta ?? []), 'double_check' => $summary]])->save();
+            $meta = array_diff_key($fresh->meta ?? [], [self::LEFT => true]);
+            $fresh->forceFill(['segments' => $segments, 'meta' => $wait === null ? [...$meta, 'double_check' => $summary] : [...$meta, self::LEFT => $left]])->save();
+
+            return true;
         });
-        if ($billedMs > 0) {
-            $this->ledger->recordCheck($transcript, $checker, $billedMs);
+        foreach ($billed as $engine => $ms) {
+            $this->ledger->recordCheck($transcript, SttProviderKey::from($engine), $ms);
+        }
+        if ($isKept && $wait !== null) {
+            DoubleCheckJob::dispatch($transcript->id, $left['token'])->delay(now()->addSeconds($wait));
         }
 
         return $summary;
+    }
+
+    /** One run of an engine: a transcript that is made anew is another one, in the same row. */
+    private static function runOf(Transcript $transcript): string
+    {
+        return $transcript->provider.'@'.($transcript->completed_at?->getTimestamp() ?? 0);
+    }
+
+    /** @param  array<string, mixed>  $segment */
+    private static function textOf(array $segment): string
+    {
+        return sha1((string) ($segment['text'] ?? ''));
+    }
+
+    /** @param  Left  $left */
+    private static function mayWait(array $left, int $seconds): bool
+    {
+        return $left['rounds'] < self::MAX_ROUNDS && now()->getTimestamp() + $seconds <= $left['first_at'] + self::WAIT_MINUTES * 60;
+    }
+
+    /** Seconds until [$engine] has room for one clip, as far as we count it ourselves: Groq's. The others say it when they are asked. */
+    private function waitFor(SttProviderKey $engine): int
+    {
+        $key = $engine === SttProviderKey::Groq ? $this->vault->get('groq', 'api_key') : null;
+
+        return $key === null ? 0 : self::atLeast($this->pacer->waitFor(GroqPacer::keyId($key), GroqWhisperDriver::MIN_BILLED_MS));
+    }
+
+    /** The seconds to wait when [$e] says that the engine has no room now (its rate limits); null for a real failure. */
+    private static function noRoom(Throwable $e): ?int
+    {
+        return match (true) {
+            $e instanceof ProviderBusy => self::atLeast(max(1, $e->retryAfterSeconds)),
+            $e instanceof RequestException && $e->response->status() === 429 => self::atLeast(max(1, EngineWait::retryAfter($e->response) ?? self::BUSY_SECONDS)),
+            default => null,
+        };
+    }
+
+    /** No wait stays none; a short one is as long as any wait for an engine. */
+    private static function atLeast(int $seconds): int
+    {
+        return $seconds <= 0 ? 0 : max(EngineWait::MIN_SECONDS, $seconds);
     }
 
     /**
@@ -343,17 +702,5 @@ final class DoubleCheck
         }
 
         return [1 => $this->prep->extractChannel($plain, null, $temps[] = $this->uploads->tempPath('check-side-1').'.wav')];
-    }
-
-    /**
-     * @param  array<string, mixed>  $summary
-     * @return array<string, mixed>
-     */
-    private function remember(Transcript $transcript, array $summary): array
-    {
-        $summary['at'] = now()->toAtomString();
-        Transcript::query()->whereKey($transcript->id)->update(['meta' => json_encode([...($transcript->meta ?? []), 'double_check' => $summary])]);
-
-        return $summary;
     }
 }

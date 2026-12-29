@@ -41,7 +41,8 @@ final class Lines
                 index: (int) $index,
                 startMs: (int) ($segment['start_ms'] ?? 0),
                 endMs: (int) ($segment['end_ms'] ?? 0),
-                clear: ! ($segment['uncertain'] ?? false) && ! isset($segment['flag']) && trim($text) !== '',
+                // A line that a second engine was to hear, and has not, is known from one engine only.
+                clear: ! ($segment['uncertain'] ?? false) && ! isset($segment['flag']) && ! isset($segment[DoubleCheck::NOT_HEARD]) && trim($text) !== '',
                 unsure: array_values(array_map(static fn (array $word): string => (string) ($word['text'] ?? ''),
                     array_filter($words, static fn (array $word): bool => Word::isUncertain($word['confidence'] ?? null)))),
                 second: is_string($second) && trim($second) !== '' ? $second : null,

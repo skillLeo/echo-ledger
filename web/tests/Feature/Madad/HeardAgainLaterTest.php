@@ -1,0 +1,724 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\Resources\TranscriptResource;
+use App\Jobs\DoubleCheckJob;
+use App\Models\AccountExport;
+use App\Models\ProviderDeletion;
+use App\Models\ProviderRequest;
+use App\Models\Transcript;
+use App\Models\UsageLedgerEntry;
+use App\Services\Accounts\AccountExporter;
+use App\Services\CredentialVault;
+use App\Services\DoubleCheck;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Draft\PageWriter;
+use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\Facts\Gates;
+use App\Services\Madad\Facts\Lines;
+use App\Services\Madad\Reading\FactModel;
+use App\Services\SettingsRepository;
+use App\Services\TranscriptEditor;
+use App\Services\TranscriptExporter;
+use App\Stt\Audio\AudioPrep;
+use App\Stt\Drivers\GroqWhisperDriver;
+use App\Stt\GroqPacer;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\Fixtures;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+require_once __DIR__.'/Support/draft_world.php';
+
+uses(InteractsWithDeviceApi::class);
+
+/*
+| A second engine hears the unsure lines of a call again. When it has no room for all of them, the rest is heard a little later, by the
+| next engine, or not at all: then nobody says that it was, and for Madad the line stays in doubt. All people, days and prices are invented.
+*/
+
+const LATER_KEY = 'gsk_test_key_1234567890';
+
+const LATER_DAY = ['Well, I will send all the new photos to you by 21 August.', 'Well, I will send all the new photos to you by 25 August.'];
+
+const LATER_PRICE = 'So the website is five thousand riyals.';
+
+beforeEach(function () {
+    config(['madad.open' => true]);
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    app(CredentialVault::class)->put('soniox', 'api_key', 'snx_test_key_1234567890');
+    app(CredentialVault::class)->put('groq', 'api_key', LATER_KEY);
+    app(SettingsRepository::class)->set('accuracy.double_check', true);
+    $this->model = new ReadCallJobModel;
+    app()->instance(FactModel::class, $this->model);
+    $this->prep = new class(app(SettingsRepository::class)) extends AudioPrep
+    {
+        /** How often the sound of a call was opened. */
+        public int $opened = 0;
+
+        public ?Closure $during = null;
+
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function extractChannel(string $input, ?int $channel, string $out): string
+        {
+            $this->opened++;
+            $this->during === null ? null : ($this->during)();
+            file_put_contents($out, 'side');
+
+            return $out;
+        }
+
+        public function cut(string $wav, float $startS, float $endS, string $out): string
+        {
+            // Each line of a test's call begins ten seconds after the one before it.
+            file_put_contents($out, 'line-'.(int) round($startS / 10).'-');
+
+            return $out;
+        }
+    };
+    app()->instance(AudioPrep::class, $this->prep);
+    $this->ears = new ArrayObject;
+    $this->ran = new WeakMap;
+    Queue::fake();
+    $this->freezeSecond();
+    $this->travelTo('2027-08-03 10:00:00');
+    laterHears(fn (): string => LATER_DAY[1]);
+});
+
+/** A finished call of a person's file, written by Soniox, which was not sure of the first word of each line. */
+function laterCall(array $said, string $writer = 'soniox'): array
+{
+    $w = readJobCall(readJobFile(), $said);
+    $words = fn (string $text): array => array_map(fn (string $word, int $n): array => ['text' => $word, 'start_ms' => 0, 'end_ms' => 500, 'confidence' => $n === 0 ? 0.2 : 0.95], explode(' ', $text), array_keys(explode(' ', $text)));
+    $w['transcript']->update(['provider' => $writer, 'segments' => array_map(fn (array $line): array => [...$line, 'words' => $words($line['text'])], $w['transcript']->segments)]);
+    test()->makeReadyRecording($w['session'], Fixtures::audio(4000));
+
+    return $w;
+}
+
+function laterLines(int $count): array
+{
+    return array_fill(0, $count, ['Me', LATER_DAY[0]]);
+}
+
+/** What each engine writes for a line; a Closure that gives an array makes the whole answer: its body, its status and its headers. */
+function laterHears(Closure $says): void
+{
+    test()->resetHttpFakes();
+    $line = function (HttpRequest $request, string $engine) use ($says): string|array {
+        $n = preg_match('/line-(\d+)-/', $request->body(), $m) === 1 ? (int) $m[1] : -1;
+        test()->ears->append([$engine, $n]);
+
+        return $says($n, $engine);
+    };
+    Http::fake([
+        'api.groq.com/*' => function (HttpRequest $request) use ($line) {
+            $text = $line($request, 'groq');
+
+            return is_array($text) ? Http::response(...$text) : Http::response(['task' => 'transcribe', 'language' => 'english', 'duration' => 2.6, 'text' => $text,
+                'segments' => [['id' => 0, 'start' => 0.0, 'end' => 2.6, 'text' => $text, 'avg_logprob' => -0.2, 'compression_ratio' => 1.2, 'no_speech_prob' => 0.01]], 'words' => []], 200);
+        },
+        'api.elevenlabs.io/v1/speech-to-text' => fn (HttpRequest $request) => Http::response(['transcription_id' => 'tr_clip', 'text' => $line($request, 'elevenlabs')], 200),
+        'api.elevenlabs.io/*' => Http::response([], 200),
+        '*' => Http::response(['error' => 'nobody asks this one'], 500),
+    ]);
+}
+
+/** @return list<array{0: string, 1: int}> which engine was sent which line, in this order */
+function laterSent(): array
+{
+    return test()->ears->getArrayCopy();
+}
+
+/** Requests that were sent with our key, or with [$key], [$ago] seconds ago. */
+function laterUsed(int $count, int $ago, string $key = LATER_KEY): void
+{
+    foreach (range(1, $count) as $_) {
+        ProviderRequest::query()->create(['provider' => 'groq', 'key_id' => GroqPacer::keyId($key), 'audio_ms' => 10_000, 'requested_at' => now()->subSeconds($ago)]);
+    }
+}
+
+function laterFirst(array $w): array
+{
+    (new DoubleCheckJob($w['transcript']->id))->handle(app(DoubleCheck::class));
+
+    return laterSaid($w);
+}
+
+/** What stands in the data about the check when it is over. */
+function laterSaid(array $w): array
+{
+    return $w['transcript']->refresh()->meta['double_check'] ?? [];
+}
+
+/** The checks that wait in the queue, the oldest first. */
+function laterWaiting(): array
+{
+    return Queue::pushed(DoubleCheckJob::class)->reject(fn (DoubleCheckJob $job): bool => isset(test()->ran[$job]))->sortBy(fn (DoubleCheckJob $job): int => $job->delay?->getTimestamp() ?? 0)->values()->all();
+}
+
+/** Runs what waits when it is due, as the queue's worker does. */
+function laterRun(int $most = 60): int
+{
+    for ($done = 0; $done < $most && ($job = laterWaiting()[0] ?? null) !== null; $done++) {
+        test()->ran[$job] = true;
+        $job->delay !== null && $job->delay->gt(now()) ? test()->travelTo($job->delay) : null;
+        unserialize(serialize($job))->handle(app(DoubleCheck::class));
+    }
+
+    return $done;
+}
+
+/** @return list<int> the lines that have what a second engine heard */
+function laterHeard(array $w): array
+{
+    return array_keys(array_filter($w['transcript']->refresh()->segments, fn (array $line): bool => isset($line['second_reading']) || isset($line['check'])));
+}
+
+/** @return list<int> the lines that Madad must not be sure of, because only one engine heard them */
+function laterInDoubt(array $w): array
+{
+    return array_keys(array_filter(Lines::ofCall($w['transcript']->refresh()->segments), fn ($line): bool => ! $line->clear));
+}
+
+function laterBilled(array $w): int
+{
+    return (int) UsageLedgerEntry::query()->where('report_id', 'like', 'check/'.$w['transcript']->id.'/%')->sum('billed_ms');
+}
+
+/** @return array{0: int, 1: array<string, int>} how many facts pass, and why the others do not */
+function laterGate(array $w, string $quote, string $kind): array
+{
+    $passed = Gates::run('call', Lines::ofCall($w['transcript']->refresh()->segments), [new Claim('L1', $quote, $kind, 'said')], now());
+
+    return [count($passed->facts), $passed->dropped];
+}
+
+/*
+| The three cases that were measured: 12 unsure lines, the free plan of Groq, 10 requests a minute and 100 a day.
+*/
+
+it('hears the two lines that found no room in the first minute a minute later, and no line twice', function () {
+    $w = laterCall(laterLines(12));
+    expect(laterFirst($w))->toBe([])->and(laterSent())->toHaveCount(10)->and(laterHeard($w))->toBe(range(0, 9))->and(laterInDoubt($w))->toBe([10, 11]);
+    $job = laterWaiting()[0];
+    expect(laterWaiting())->toHaveCount(1)->and($job->delay->getTimestamp() - now()->getTimestamp())->toBe(60);
+
+    laterRun();
+
+    expect(laterSent())->toBe(array_map(fn (int $n): array => ['groq', $n], range(0, 11)))
+        ->and(laterHeard($w))->toBe(range(0, 11))->and(laterInDoubt($w))->toBe([])->and(laterWaiting())->toBe([])
+        ->and(laterSaid($w))->toBe(['provider' => 'groq', 'checked' => 12, 'disagreements' => 0, 'failed' => 0, 'at' => now()->toAtomString()])
+        ->and(laterBilled($w))->toBe(120_000)
+        ->and($w['transcript']->meta)->not->toHaveKey('double_check_left');
+});
+
+it('hears all lines when others have used nine of the ten requests of this minute', function () {
+    $w = laterCall(laterLines(12));
+    laterUsed(9, 10);
+    laterFirst($w);
+    expect(laterSent())->toHaveCount(1)->and(laterInDoubt($w))->toBe(range(1, 11));
+
+    laterRun();
+
+    expect(array_column(laterSent(), 1))->toBe(range(0, 11))->and(laterHeard($w))->toBe(range(0, 11))->and(laterInDoubt($w))->toBe([])
+        ->and(laterSaid($w))->toMatchArray(['checked' => 12, 'failed' => 0])
+        ->and(now()->diffInMinutes('2027-08-03 10:00:00', true))->toBeLessThanOrEqual(15);
+});
+
+it('says the true number and keeps every line in doubt when the requests of the day are used', function () {
+    $w = laterCall(laterLines(12));
+    laterUsed(100, 7200);
+
+    // No other engine may hear it: Soniox has a key, but it wrote the text itself.
+    expect(laterFirst($w))->toBe(['provider' => 'groq', 'checked' => 0, 'of' => 12, 'disagreements' => 0, 'failed' => 0, 'at' => now()->toAtomString()])
+        ->and(laterSent())->toBe([])->and(laterWaiting())->toBe([])->and(laterBilled($w))->toBe(0)
+        ->and(laterInDoubt($w))->toBe(range(0, 11))
+        ->and($this->prep->opened)->toBe(0); // three hours of sound are not opened for nothing
+});
+
+/*
+| Where the lines go.
+*/
+
+it('gives the lines to the next engine that may hear customers when the first one has no room for longer than 15 minutes', function () {
+    elevenLabsHearsCustomers(lists: false);
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+    $w = laterCall(laterLines(12));
+    laterUsed(95, 7200);
+
+    expect(laterFirst($w))->toMatchArray(['checked' => 12, 'failed' => 0])
+        ->and(array_count_values(array_column(laterSent(), 0)))->toBe(['groq' => 5, 'elevenlabs' => 7])
+        ->and(array_column(laterSent(), 1))->toBe(range(0, 11))
+        ->and(laterInDoubt($w))->toBe([])->and(laterWaiting())->toBe([])
+        ->and($w['transcript']->segments[4]['second_reading']['provider'])->toBe('groq')->and($w['transcript']->segments[5]['second_reading']['provider'])->toBe('elevenlabs')
+        ->and(UsageLedgerEntry::query()->where('report_id', 'like', 'check/%')->orderBy('provider')->pluck('provider')->all())->toBe(['elevenlabs', 'groq']);
+});
+
+it('waits for the first engine when it has room again soon, though another one is ready', function () {
+    elevenLabsHearsCustomers(lists: false);
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    laterRun();
+
+    expect(array_count_values(array_column(laterSent(), 0)))->toBe(['groq' => 12]);
+});
+
+it('takes a refusal of the engine itself for "no room", and asks for that line again', function () {
+    $refused = 0;
+    laterHears(function (int $n) use (&$refused): string|array {
+        return $n === 1 && $refused++ === 0 ? [['error' => ['message' => 'rate limit']], 429, ['Retry-After' => '50']] : LATER_DAY[1];
+    });
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    expect(laterWaiting()[0]->delay->getTimestamp() - now()->getTimestamp())->toBe(50);
+    laterRun();
+
+    expect(array_column(laterSent(), 1))->toBe([0, 1, 1, 2])->and(laterHeard($w))->toBe([0, 1, 2])->and(laterSaid($w))->toMatchArray(['checked' => 3, 'failed' => 0]);
+});
+
+it('does not hold a person\'s own key to our limits, and does not count it as ours', function () {
+    $own = 'gsk_a_persons_own_key_123';
+    laterUsed(100, 7200);
+    $clip = tempnam(sys_get_temp_dir(), 'clip');
+    file_put_contents($clip, 'line-0-');
+    expect(app(GroqWhisperDriver::class)->withKey($own)->transcribeClip($clip, 2.0, 'en')['text'])->toBe(LATER_DAY[1]);
+    unlink($clip);
+
+    ProviderRequest::query()->delete();
+    laterUsed(250, 30, $own);
+    $w = laterCall(laterLines(5));
+    expect(laterFirst($w))->toMatchArray(['checked' => 5, 'failed' => 0]);
+});
+
+/*
+| Too late, twice, in the wrong order, never.
+*/
+
+it('names no time later than 15 minutes after the first try, however often there is no room', function () {
+    $w = laterCall(laterLines(12));
+    laterHears(fn (): array => [['error' => ['message' => 'rate limit']], 429, ['Retry-After' => '120']]);
+    laterFirst($w);
+    $runs = laterRun();
+
+    expect($runs)->toBe(7)->and(now()->toDateTimeString())->toBe('2027-08-03 10:14:00')
+        ->and(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 12, 'failed' => 0])->and(laterInDoubt($w))->toBe(range(0, 11))->and(laterWaiting())->toBe([]);
+});
+
+it('still hears the lines when the worker comes late, and does not wait once more after that', function () {
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    $this->travel(40)->minutes();
+    laterUsed(9, 5);
+    laterRun();
+
+    expect(laterSent())->toHaveCount(11)->and(laterSaid($w))->toMatchArray(['checked' => 11, 'of' => 12])->and(laterInDoubt($w))->toBe([11])->and(laterWaiting())->toBe([]);
+});
+
+it('sends nothing twice when the queue brings the same job two times', function () {
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    laterFirst($w); // the first one once more, while the rest waits
+    $job = laterWaiting()[0];
+    expect(laterSent())->toHaveCount(10)->and(laterWaiting())->toHaveCount(1);
+    $this->travel(61)->seconds();
+    foreach ([1, 2] as $_) {
+        $job->handle(app(DoubleCheck::class));
+    }
+
+    expect(array_column(laterSent(), 1))->toBe(range(0, 11))->and(laterBilled($w))->toBe(120_000)->and(laterSaid($w))->toMatchArray(['checked' => 12]);
+});
+
+it('hears both calls whole that end in the same minute', function () {
+    $one = laterCall(laterLines(8));
+    $other = laterCall(laterLines(8));
+    laterFirst($one);
+    laterFirst($other);
+    expect(laterSent())->toHaveCount(10);
+    laterRun();
+
+    expect(laterSent())->toHaveCount(16)->and(laterHeard($one))->toBe(range(0, 7))->and(laterHeard($other))->toBe(range(0, 7))
+        ->and([laterSaid($one)['checked'], laterSaid($other)['checked']])->toBe([8, 8]);
+});
+
+it('leaves a line alone that a person corrected while it waited, and takes no thirteenth line in its place', function () {
+    $w = laterCall(laterLines(16));
+    laterFirst($w);
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [10 => 'I will send all the new photos to you by 22 August.']);
+    laterRun();
+
+    expect(array_column(laterSent(), 1))->toBe([...range(0, 9), 11])->and(laterSaid($w))->toMatchArray(['checked' => 11, 'failed' => 0])->not->toHaveKey('of');
+    $line = $w['transcript']->refresh()->segments[10];
+    expect($line)->not->toHaveKey('second_reading')->not->toHaveKey('check')->not->toHaveKey('not_heard_again')->and(laterInDoubt($w))->toBe([12, 13, 14, 15]); // nobody hears those behind the twelfth
+});
+
+it('keeps an unsure line behind the twelfth in doubt, and says how many there are', function () {
+    app(SettingsRepository::class)->set('groq.plan', 'developer'); // room for all
+    laterHears(fn (int $n): string => $n < 12 ? 'Well, let us see.' : 'So the website is nine thousand riyals.');
+    $w = laterCall([...array_fill(0, 12, ['Me', 'Well, let us see.']), ['Me', LATER_PRICE]]);
+
+    expect(laterFirst($w))->toMatchArray(['checked' => 12, 'beyond' => 1])->and(laterSent())->toHaveCount(12)->and(laterInDoubt($w))->toBe([12]);
+    readJobRun();
+    expect(readJobDoor($w)->facts())->toBe([]);
+});
+
+it('sends nothing of a call that was deleted while its lines waited', function (Closure $delete) {
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    $delete($w);
+    laterRun();
+
+    expect(laterSent())->toHaveCount(10)->and(laterWaiting())->toBe([]);
+})->with([
+    'in the bin' => [fn (array $w) => $w['session']->delete()],
+    'gone for good' => [fn (array $w) => $w['session']->forceDelete()],
+]);
+
+it('begins no check of a call that is in the bin', function () {
+    $w = laterCall(laterLines(3));
+    $w['session']->delete();
+    laterFirst($w);
+
+    expect(laterSent())->toBe([]);
+});
+
+it('lets the old lines go when the call is transcribed anew while they wait', function () {
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    $this->travel(30)->seconds();
+    $w['transcript']->refresh()->update(['provider' => 'assemblyai', 'completed_at' => now(), 'segments' => array_map(fn (array $line): array => array_diff_key($line, ['words' => 1, 'second_reading' => 1, 'not_heard_again' => 1]), $w['transcript']->segments)]);
+    laterRun();
+
+    expect(laterSent())->toHaveCount(10)->and(laterHeard($w))->toBe([])->and(laterInDoubt($w))->toBe([])->and($w['transcript']->meta)->not->toHaveKey('double_check_left');
+});
+
+it('stops when the check is switched off or the money is used up while lines wait, and keeps them in doubt', function (Closure $stop, string $why) {
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    $stop();
+    laterRun();
+
+    expect(laterSent())->toHaveCount(10)->and(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'skipped' => $why])->and(laterInDoubt($w))->toBe([10, 11])->and(laterWaiting())->toBe([]);
+})->with([
+    'switched off' => [function () {
+        app(SettingsRepository::class)->set('accuracy.double_check', false);
+        app(SettingsRepository::class)->set('accuracy.double_check_clients', false);
+    }, 'turned_off'],
+    'the limit' => [function () {
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 1);
+        UsageLedgerEntry::query()->create(['user_id' => Transcript::query()->firstOrFail()->captureSession->user_id, 'source' => 'device', 'report_id' => 'seed-limit', 'use_case' => 'dictation', 'provider' => 'assemblyai',
+            'duration_ms' => 120_000, 'channels' => 1, 'billed_ms' => 120_000, 'unit_price_usd' => 0.45, 'cost_usd' => 0.015, 'billable' => true, 'occurred_at' => now()]);
+    }, 'limit_reached'],
+]);
+
+it('keeps the lines in doubt when the job dies, and pays for none of them again', function () {
+    $w = laterCall(laterLines(3));
+    $this->prep->during = fn () => throw new Error('the worker is gone');
+    expect(fn () => laterFirst($w))->toThrow(Error::class);
+    $this->prep->during = null;
+
+    expect(laterInDoubt($w))->toBe([0, 1, 2])->and(laterSaid($w))->toBe([]);
+    laterFirst($w);
+    expect(laterSent())->toBe([]);
+});
+
+it('keeps a line in doubt whose clip got lost, does not send it again, and stops after two', function () {
+    $w = laterCall(laterLines(3));
+    laterHears(fn (int $n): string|array => $n === 1 ? [['error' => ['message' => 'gone']], 400] : LATER_DAY[1]);
+    expect(laterFirst($w))->toMatchArray(['checked' => 2, 'of' => 3, 'failed' => 1])->and(laterInDoubt($w))->toBe([1])->and(laterWaiting())->toBe([]);
+
+    $w = laterCall(laterLines(5));
+    laterHears(fn (): array => [['error' => ['message' => 'gone']], 400]);
+    $this->ears = new ArrayObject;
+    expect(laterFirst($w))->toMatchArray(['checked' => 0, 'of' => 5, 'failed' => 2])->and(laterSent())->toHaveCount(2)->and(laterInDoubt($w))->toBe(range(0, 4));
+});
+
+it('keeps a line in doubt in which the second engine heard nothing', function () {
+    $w = laterCall(laterLines(2));
+    laterHears(fn (int $n): string => $n === 0 ? '' : LATER_DAY[0]);
+
+    expect(laterFirst($w))->toMatchArray(['checked' => 2, 'disagreements' => 0])->and(laterInDoubt($w))->toBe([0]);
+});
+
+it('keeps the lines in doubt when there is nobody to hear them', function () {
+    app(CredentialVault::class)->forget('groq', 'api_key');
+    $w = laterCall(laterLines(2));
+
+    expect(laterFirst($w))->toBe(['skipped' => 'no_second_engine', 'at' => now()->toAtomString()])->and(laterInDoubt($w))->toBe([0, 1]);
+});
+
+it('goes on with a job that was queued before it knew of a second try', function () {
+    $old = (new ReflectionClass(DoubleCheckJob::class))->newInstanceWithoutConstructor();
+    $w = laterCall(laterLines(2));
+    (new ReflectionProperty(DoubleCheckJob::class, 'transcriptId'))->setValue($old, $w['transcript']->id);
+    $old->handle(app(DoubleCheck::class));
+
+    expect(laterSent())->toHaveCount(2);
+});
+
+/*
+| What Madad and what everybody else sees.
+*/
+
+it('saves nothing of a line that only one engine heard as known, and saves it when both heard the same', function (string $line, string $quote, string $kind) {
+    laterHears(fn (): string => $line);
+    $heard = laterCall([['Me', $line]]);
+    laterFirst($heard);
+    expect(laterGate($heard, $quote, $kind))->toBe([1, []]);
+
+    laterUsed(100, 7200);
+    $missed = laterCall([['Me', $line]]);
+    laterFirst($missed);
+    expect(laterGate($missed, $quote, $kind))->toBe([0, ['unclear' => 1]]);
+})->with([
+    'en: a price' => [LATER_PRICE, 'the website is five thousand riyals', 'price'],
+    'en: a day' => [LATER_DAY[0], 'I will send all the new photos to you by 21 August', 'promise'],
+    'en: a not' => ['Well, if it rains we cannot do the roof before the summer.', 'if it rains we cannot do the roof before the summer', 'condition'],
+    'ar: a price' => ['طيب سعر الموقع الجديد خمسة آلاف ريال.', 'سعر الموقع الجديد خمسة آلاف ريال', 'price'],
+    'ar: a day' => ['طيب سأرسل كل الصور الجديدة إلى المكتب يوم 21 أغسطس.', 'سأرسل كل الصور الجديدة إلى المكتب يوم 21 أغسطس', 'promise'],
+    'ur: a price' => ['اچھا نئی ویب سائٹ پانچ ہزار ریال کی ہے۔', 'نئی ویب سائٹ پانچ ہزار ریال کی ہے', 'price'],
+    'ur: a day' => ['اچھا میں 21 اگست تک نئی تصویریں بھیج دوں گا۔', 'میں 21 اگست تک نئی تصویریں بھیج دوں گا', 'promise'],
+]);
+
+it('reads a call for facts only when its last line was heard, and then finds all of them', function () {
+    $w = laterCall([...array_fill(0, 11, ['Me', 'Well, let us see.']), ['Me', LATER_PRICE]]);
+    laterHears(fn (int $n): string => $n === 11 ? LATER_PRICE : 'Well, let us see.');
+    laterFirst($w);
+    readJobRun();
+    expect($this->model->asked)->toBe(0);
+
+    laterRun();
+    readJobRun();
+    expect(array_column(array_column(readJobDoor($w)->facts(), 'value'), 'value'))->toBe([5000])->and($this->model->asked)->toBe(1);
+});
+
+it('knows nothing of a price in the next call that nobody heard a second time, but keeps what the person said yes to', function () {
+    $w = laterCall([['Me', LATER_PRICE], ['Client', 'So I must think about it.']]);
+    $w['transcript']->update(['meta' => ['double_check' => ['skipped' => 'limit_reached']]]);
+    readJobRun();
+    $facts = readJobDoor($w)->facts();
+    expect($facts)->toHaveCount(1);
+    laterUsed(100, 7200);
+
+    $yes = laterCall([['Me', LATER_PRICE], ['Client', 'So I must think about it.']]);
+    $yes['transcript']->update(['meta' => ['double_check' => ['skipped' => 'limit_reached']]]);
+    readJobRun();
+    expect(readJobDoor($yes)->confirm(readJobDoor($yes)->facts()[0]['id']))->toBeTrue();
+
+    laterFirst($w);
+    laterFirst($yes);
+    readJobRun();
+    expect(readJobDoor($w)->facts())->toBe([])->and(readJobDoor($yes)->facts())->toHaveCount(1);
+});
+
+it('puts no price on the page of a call that nobody heard a second time', function () {
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PAGE, true, 0, [], [], 'everyone');
+    app()->instance(PageWriter::class, new PretendPageWriter);
+    app()->instance(SecondReader::class, new PretendSecondReader);
+    $said = [LATER_PRICE, 'Okay, agreed.', 'I will send the photos.', 'Thank you.'];
+    laterHears(fn (int $n): string => $said[$n]);
+    $page = function () use ($said): array {
+        $w = laterCall([['Me', $said[0]], ['Client', $said[1]], ['Me', $said[2]], ['Client', $said[3]]]);
+        // Only of the line with the price the engine was not sure.
+        $w['transcript']->update(['segments' => array_map(fn (array $line, int $n): array => $n === 0 ? $line : array_diff_key($line, ['words' => true]), $w['transcript']->segments, range(0, 3))]);
+        laterFirst($w);
+        draftWanted($w);
+        draftRun();
+        $seen = draftSeen($w);
+        expect($seen['state'])->toBe('ready');
+
+        return array_column(array_column($seen['page']['lines'], 'value'), 'money');
+    };
+    expect($page())->toBe([500000]);
+
+    laterUsed(100, 7200);
+    expect($page())->toBe([]);
+});
+
+it('changes no line while Madad is shut', function () {
+    $w = laterCall(laterLines(12));
+    config(['madad.open' => false]);
+    $before = DB::table('transcripts')->where('id', $w['transcript']->id)->value('segments');
+    laterFirst($w);
+    laterRun();
+    expect(DB::table('transcripts')->where('id', $w['transcript']->id)->value('segments'))->toBe($before)
+        ->and(array_keys($w['transcript']->refresh()->meta))->toBe(['double_check'])->and(laterSaid($w))->toMatchArray(['checked' => 12]);
+
+    laterUsed(100, 7200);
+    $w = laterCall(laterLines(12));
+    config(['madad.open' => false]);
+    $before = DB::table('transcripts')->where('id', $w['transcript']->id)->value('segments');
+    expect(laterFirst($w))->toMatchArray(['checked' => 0, 'of' => 12])->and(DB::table('transcripts')->where('id', $w['transcript']->id)->value('segments'))->toBe($before);
+});
+
+it('shows the mark and what waits to nobody', function () {
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    [, $token] = $this->enroll($w['user']);
+    $shown = function () use ($w, $token): string {
+        $files = array_map(fn (string $format): string => app(TranscriptExporter::class)->export($w['transcript']->refresh(), $format)['body'] ?? '', ['txt', 'md', 'srt', 'vtt', 'json', 'html']);
+
+        return json_encode([(new TranscriptResource($w['transcript']))->resolve(request()), $files], JSON_THROW_ON_ERROR).$this->asToken($token)->getJson('/api/transcripts/'.$w['transcript']->id)->assertOk()->getContent();
+    };
+    $with = $shown();
+    expect($w['transcript']->segments[11])->toHaveKey('not_heard_again')->and($w['transcript']->meta)->toHaveKey('double_check_left')
+        ->and($with)->not->toContain('not_heard_again')->not->toContain('double_check_left');
+    // Nothing that was said stands beside the numbers of the lines that wait.
+    expect(json_encode($w['transcript']->meta['double_check_left']))->not->toContain('August');
+
+    app(TranscriptEditor::class)->edit($w['transcript'], [0 => 'I will send them.']); // an older version of the words is kept
+    $export = AccountExport::query()->create(['user_id' => $w['user']->id, 'status' => 'making']);
+    app(AccountExporter::class)->build($export);
+    $path = tempnam(sys_get_temp_dir(), 'zip');
+    file_put_contents($path, $this->get((string) $export->fresh()->downloadUrl())->assertOk()->streamedContent());
+    $zip = new ZipArchive;
+    $zip->open($path);
+    $all = implode("\n", array_map(fn (int $i): string => (string) $zip->getFromIndex($i), range(0, $zip->numFiles - 1)));
+    $zip->close();
+    unlink($path);
+    expect($all)->toContain('21 August')->not->toContain('not_heard_again')->not->toContain('double_check_left');
+});
+
+it('waits for nothing when a person has corrected all lines that were left', function () {
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [10 => 'I will send them on Friday.', 11 => 'I will send them on Monday.']);
+    laterUsed(100, 5);
+    laterRun();
+
+    expect(laterWaiting())->toBe([])->and(laterSaid($w))->toMatchArray(['checked' => 10])->not->toHaveKey('of')->and($w['transcript']->meta)->not->toHaveKey('double_check_left');
+});
+
+/*
+| AssemblyAI for the lines that nobody has room for: built, and off until the owner says yes.
+*/
+
+/** AssemblyAI is there, in [$region]: it answers after [$asks] questions, and keeps what it got until it is told to delete it. */
+function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0): void
+{
+    app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
+    app(SettingsRepository::class)->set('assemblyai.region', $region);
+    laterUsed(100, 7200);
+    test()->kept = new ArrayObject;
+    test()->asked = new ArrayObject;
+    test()->resetHttpFakes();
+    Http::fake(['api.eu.assemblyai.com/*' => function (HttpRequest $request) use ($asks, $broken) {
+        $id = basename($request->url());
+        if ($id === 'upload') {
+            preg_match('/line-(\d+)-/', $request->body(), $m);
+            test()->ears->append(['assemblyai', (int) $m[1]]);
+
+            return Http::response(['upload_url' => 'https://cdn.assemblyai.com/upload/'.$m[1]], 200);
+        }
+        if ($request->method() === 'POST') {
+            test()->kept['job'.basename($request['audio_url'])] = true;
+
+            return Http::response(['id' => 'job'.basename($request['audio_url']), 'status' => 'queued'], 200);
+        }
+        if ($request->method() === 'DELETE') {
+            unset(test()->kept[$id]);
+
+            return Http::response([], 200);
+        }
+        test()->asked[$id] = (test()->asked[$id] ?? 0) + 1;
+        if (! isset(test()->kept[$id])) {
+            return Http::response(['id' => $id, 'status' => 'completed', 'text' => 'Deleted by user.', 'words' => null, 'audio_channels' => 1], 200);
+        }
+
+        if (test()->asked[$id] <= $broken) {
+            return Http::response('Service Unavailable', 503);
+        }
+
+        return test()->asked[$id] < $asks ? Http::response(['id' => $id, 'status' => 'processing'], 200)
+            : Http::response(['id' => $id, 'status' => 'completed', 'text' => LATER_DAY[1], 'words' => [['text' => 'Well,', 'start' => 0, 'end' => 300, 'confidence' => 0.9]], 'audio_channels' => 1], 200);
+    }, '*' => Http::response(['error' => 'nobody asks this one'], 500)]);
+}
+
+it('asks AssemblyAI for nothing while its setting is off, outside of Europe, or for words that Soniox did not write', function (bool $on, string $region, string $writer) {
+    laterAssembly($region);
+    config(['echoledger.double_check.assemblyai' => $on]);
+    $w = laterCall(laterLines(3), $writer);
+    app(CredentialVault::class)->forget('soniox', 'api_key');
+
+    expect(laterFirst($w))->toMatchArray(['checked' => 0, 'of' => 3])->and(laterSent())->toBe([])->and(laterInDoubt($w))->toBe([0, 1, 2]);
+    Http::assertNothingSent();
+})->with(['off' => [false, 'eu', 'soniox'], 'in the United States' => [true, 'us', 'soniox'], 'its own words' => [true, 'eu', 'assemblyai'], 'the words of another' => [true, 'eu', 'azure_mai']]);
+
+it('is off by itself', function () {
+    expect(config('echoledger.double_check.assemblyai'))->toBeFalse();
+});
+
+it('sends the lines that nobody has room for to AssemblyAI, asks for the answers in a later job, and leaves no copy there', function () {
+    laterAssembly(asks: 2);
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    // Nobody waited: no answer was asked for yet, and every copy is on the list of deletions.
+    expect(laterSent())->toBe(array_map(fn (int $n): array => ['assemblyai', $n], range(0, 11)))->and(test()->asked)->toHaveCount(0)
+        ->and(laterWaiting())->toHaveCount(1)->and(laterWaiting()[0]->delay->getTimestamp() - now()->getTimestamp())->toBe(30)
+        ->and(ProviderDeletion::query()->where('provider', 'assemblyai')->count())->toBe(12)->and(laterInDoubt($w))->toBe(range(0, 11));
+
+    expect(laterRun())->toBe(2)->and(laterSent())->toHaveCount(12)->and(laterSaid($w))->toMatchArray(['provider' => 'assemblyai', 'checked' => 12, 'failed' => 0])->not->toHaveKey('of')
+        ->and(laterHeard($w))->toBe(range(0, 11))->and(laterInDoubt($w))->toBe([])->and(laterBilled($w))->toBe(12 * 4600 - 300);
+
+    $this->travel(5)->minutes();
+    $this->artisan('stt:reconcile')->assertSuccessful();
+    expect(test()->kept)->toHaveCount(0)->and(ProviderDeletion::query()->count())->toBe(0);
+});
+
+it('leaves no copy at AssemblyAI of a call that was deleted before the answers came', function () {
+    laterAssembly();
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    expect(test()->kept)->toHaveCount(3);
+    $w['session']->forceDelete();
+    laterRun();
+    $this->travel(5)->minutes();
+    $this->artisan('stt:reconcile')->assertSuccessful();
+
+    expect(test()->kept)->toHaveCount(0)->and(test()->asked)->toHaveCount(0);
+});
+
+it('asks AssemblyAI once more for an answer that it could not give at this moment', function () {
+    laterAssembly(broken: 1);
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(2));
+    laterFirst($w);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 2, 'failed' => 0])->and(laterSent())->toHaveCount(2)->and(laterInDoubt($w))->toBe([]);
+});
+
+it('takes nothing for an answer once the copy at AssemblyAI may be deleted', function () {
+    laterAssembly();
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(2));
+    laterFirst($w);
+    $this->travel(6)->minutes(); // the worker is late, and the copies went first
+    $this->artisan('stt:reconcile')->assertSuccessful();
+    expect(test()->kept)->toHaveCount(0);
+    laterRun();
+
+    expect(test()->asked)->toHaveCount(0)->and(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 2, 'failed' => 2])->and(laterHeard($w))->toBe([])->and(laterInDoubt($w))->toBe([0, 1])->and(laterWaiting())->toBe([]);
+});
+
+it('gives up on AssemblyAI in time, and those lines stay in doubt', function () {
+    laterAssembly(asks: 1000);
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(2));
+    laterFirst($w);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 2])->and(laterInDoubt($w))->toBe([0, 1])->and(laterWaiting())->toBe([])->and(now()->diffInMinutes('2027-08-03 10:00:00', true))->toBeLessThanOrEqual(15);
+});

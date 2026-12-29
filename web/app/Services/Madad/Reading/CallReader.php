@@ -151,7 +151,7 @@ final class CallReader
         $me = $door->mySpeaker($session->id, $transcript->id);
         $both = Lines::ofCall($segments, $me);
         // What the person has confirmed is not held against a second engine any more: they are the one who knows.
-        $own = Lines::ofCall(array_map(static fn (array $segment): array => Arr::except($segment, ['check', DoubleCheck::SECOND_READING]), $segments), $me);
+        $own = Lines::ofCall(array_map(static fn (array $segment): array => Arr::except($segment, ['check', DoubleCheck::SECOND_READING, DoubleCheck::NOT_HEARD]), $segments), $me);
         $type = self::source($session, $transcript)['source_type'];
         $on = $this->day($session, $person);
         $topics = array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id'));
