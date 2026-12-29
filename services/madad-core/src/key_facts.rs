@@ -764,8 +764,6 @@ pub struct Book {
     /// "month" in "month 3", in a translation of شهر 3.
     pub(crate) month_said: HashSet<String>,
     month_link: HashSet<String>,
-    /// 21 أغسطس سنة 2026
-    year_word: HashSet<String>,
     /// 7 ليونيو: the letter in the month's own word, and what stands before the day.
     month_joined: (String, HashSet<String>),
     /// "of the month", من كل شهر: the number before it is a day.
@@ -986,7 +984,6 @@ impl Book {
             month_word_not_after: folded(&w["month_by_number"]["not_after"]),
             month_said: folded(&w["month_by_number"]["words"]).into_iter().chain(folded(&w["month_by_number"]["other"])).collect(),
             month_link: folded(&w["month_link"]["words"]),
-            year_word: folded(&w["year_word"]["words"]),
             month_joined: (
                 w["month_link"]["joined"][lang]["letter"].as_str().unwrap_or_default().to_string(),
                 strings(&w["month_link"]["joined"][lang]["behind"]).iter().map(|x| fold(x, lang)).collect(),
@@ -1150,11 +1147,6 @@ pub fn language(tag: &str) -> &str {
 pub fn book(lang: &str) -> &'static Book {
     let l = lists();
     l.books.get(language(lang)).unwrap_or_else(|| &l.books["en"])
-}
-
-/// "سنة", "سن", "san": what may stand between a date and its year.
-pub fn is_year_word(word: &str, lang: &str) -> bool {
-    book(lang).year_word.contains(&fold(word, language(lang)))
 }
 
 /// "ten fifteen", "thirty forty": two ends of a range, and not one number.
@@ -3679,26 +3671,17 @@ impl<'a> Reader<'a> {
         self.is_in_this_part(n) && !clock.contains(self.word(n)) && (verb(n) || self.is_in_this_part(n + 1) && !is_done(n) && verb(n + 1))
     }
 
-    /// 15 January 2027: the year goes in `unit`. With its money right behind it the number is a price: "1 January, 2000 riyals".
+    /// 15 January 2027: the year goes in `unit`.
     fn with_year(&self, day: f64, month: &str, j: usize) -> (Option<Fact>, usize) {
         let value = format!("{}-{}", num_str(day), month);
-        let has_word = j + 1 < self.toks.len() && self.b.year_word.contains(self.word(j)) && (j..=j + 1).all(|k| strip(&self.toks[k].gap).is_empty());
-        let at = j + usize::from(has_word);
-        if at < self.toks.len()
-            && let Some(n) = self.number(at)
+        if j < self.toks.len()
+            && let Some(n) = self.number(j)
             && is_int(n.value)
             && (1990.0..=2100.0).contains(&n.value)
-            && !self.is_priced(n.next)
         {
             return (Some(Fact::new("date", value, Some(&num_str(n.value)))), n.next);
         }
         (Some(Fact::new("date", value, None)), j)
-    }
-
-    /// Money or percent right behind a number, in the same part of the sentence.
-    fn is_priced(&self, j: usize) -> bool {
-        let is_here = self.toks.get(j).is_some_and(|t| strip(&t.gap).is_empty());
-        is_here && [&self.b.percent, &self.b.currency].iter().any(|p| p.at(&self.toks, j, false).is_some())
     }
 
     /// One digit of a code, also "double five" and "triple zero": what it writes, and the next word.

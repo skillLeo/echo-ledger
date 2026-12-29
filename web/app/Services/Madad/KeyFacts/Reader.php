@@ -2957,16 +2957,14 @@ final class Reader
     }
 
     /**
-     * 15 January 2027: the year is the unit. With its money right behind it the number is a price: "1 January, 2000 riyals".
+     * 15 January 2027: the year is the unit.
      *
      * @return array{0: Fact, 1: int}
      */
     private function withYear(int|float $day, string $month, int $j): array
     {
-        $hasWord = $this->b->has('year_word', $this->word($j)) && $this->joined($j) && $this->joined($j + 1);
-        $year = $this->number($hasWord ? $j + 1 : $j);
-        $said = $year !== null && Text::isWhole($year['value']) && $year['value'] >= 1990 && $year['value'] <= 2100
-            && ! ($this->joined($year['next']) && $this->isAny(['percent', 'currency'], $year['next']));
+        $year = $this->number($j);
+        $said = $year !== null && Text::isWhole($year['value']) && $year['value'] >= 1990 && $year['value'] <= 2100;
 
         return [new Fact('date', Text::str($day).'-'.$month, $said ? Text::str($year['value']) : null), $said ? $year['next'] : $j];
     }

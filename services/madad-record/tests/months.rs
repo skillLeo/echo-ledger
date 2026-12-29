@@ -388,6 +388,7 @@ fn a_year_is_asked_also_where_the_other_ear_has_the_month_before_its_day() {
         // The 2026 of something else is no year of the date.
         ("ar", "العقد يخلص 16 مايو 2026 وميزانية 2026 جاهزة.", "العقد يخلص مايو 16 وميزانية 2026 جاهزة.", ar),
         ("ur", "معاہدہ 16 مئی 2026 کو ختم ہے، بجٹ 2026 تیار ہے۔", "معاہدہ مئی کی 16 کو ختم ہے، بجٹ 2026 تیار ہے۔", ["16 مئی 2026 یا 16؟", "16 یا 16 مئی 2026؟"]),
+        ("ar", "العقد يخلص 16 مايو 2026 وميزانية 2026 جاهزة.", "العقد يخلص 16 مايو وميزانية 2026 جاهزة.", ["هل قلت 16 مايو 2026؟", "هل قلت 16 مايو 2026؟"]),
     ] {
         for (one, two, wanted) in [(year, turned, questions[0]), (turned, year, questions[1])] {
             for (when, hears) in WHEN {
@@ -400,10 +401,10 @@ fn a_year_is_asked_also_where_the_other_ear_has_the_month_before_its_day() {
             }
         }
     }
-    assert!(wrong.is_empty(), "{} of 24:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(wrong.is_empty(), "{} of 28:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Both ears have the year, and one of them has it behind a turned date with its word, or behind a stray letter. Nobody has to say it again.
+/// Both ears have the year, and one of them wrote it behind its word, behind a turned date or behind a stray letter. Nobody has to say it again.
 #[test]
 fn a_year_behind_a_turned_or_a_torn_date_is_heard_too() {
     let mut wrong = Vec::new();
@@ -411,18 +412,20 @@ fn a_year_behind_a_turned_or_a_torn_date_is_heard_too() {
         ("ur", "معاہدہ 16 مئی 2026 کو ختم ہے۔", "معاہدہ مئی کی 16 سن 2026 کو ختم ہے۔"),
         ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص مايو 16 2026 ونبي تجديد."),
         ("ur", "سامان 28 نومبر 2026 تک چاہیے۔", "سامان 28 آ نومبر 2026 تک چاہیے۔"),
+        ("ar", "العقد يخلص 16 مايو 2026 ونبي تجديد.", "العقد يخلص 16 مايو سنة 2026 ونبي تجديد."),
+        ("ur", "معاہدہ 16 مئی 2026 کو ختم ہے۔", "معاہدہ 16 مئی سن 2026 کو ختم ہے۔"),
+        ("ur-Latn", "Muahida 16 May 2026 ko khatam hai.", "Muahida 16 May san 2026 ko khatam hai."),
     ] {
         for (one, two) in [(year, other), (other, year)] {
             for (when, hears) in WHEN {
                 let facts = both(lang, one, two, hears);
-                let asked = facts.iter().filter(|fact| fact.state == State::Checking && fact.readings.len() > 1).count();
-                if asked > 0 {
+                if facts.is_empty() || facts.iter().any(|fact| fact.readings.len() > 1 || !matches!(fact.state, State::Clear | State::Held)) {
                     wrong.push(format!("{when}: {one} / {two}: {}", told(&facts)));
                 }
             }
         }
     }
-    assert!(wrong.is_empty(), "{} of 12:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(wrong.is_empty(), "{} of 24:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The other side: both ears have the year, or none of them has one. Then the year asks nothing.

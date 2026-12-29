@@ -28,6 +28,9 @@ const BEFORE_ITS_DAY: [&str; 6] = ["the", "کی", "کا", "کے", "ki", "يوم"
 /// people of "28 لوگ نومبر میں", and no "in": "We need 16 in May" is no date.
 const BEHIND_ITS_DAY: [&str; 2] = ["of", "آف"];
 
+/// The words for the year: "21 أغسطس سنة 2026". The reader has a date and a number there, because "1 يناير سنة 2000 ريال" is a price.
+const YEAR_WORDS: [&str; 9] = ["سنة", "عام", "لسنة", "لعام", "سن", "سنہ", "سال", "san", "saal"];
+
 /// One ear's side of something the ears do not agree on.
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
@@ -467,7 +470,17 @@ impl Pair<'_> {
         open.retain_mut(|pair| {
             let (Side::Fact(i), Side::Fact(j)) = *pair else { return true };
             let (one, two) = (&self.ones[i], &self.twos[j]);
-            if is_part_of_date(two, one) {
+            if one.core.as_ref().zip(two.core.as_ref()).is_some_and(|(a, b)| ears::is_year_in_one(a, b)) {
+                // Both ears have heard the year, and one of them wrote it as a number of its own. It waits, and nobody is asked for it.
+                if let Some(k) = self.year_behind(true, [Some(j), None], one).filter(|k| right[*k]) {
+                    right[k] = false;
+                } else if let Some(k) = self.year_behind(false, [Some(i), None], two).filter(|k| left[*k]) {
+                    left[k] = false;
+                    alone.push(k);
+                } else {
+                    return true;
+                }
+            } else if is_part_of_date(two, one) {
                 let is_free = |k: &Option<usize>| k.is_none_or(|k| !paired.contains(&k));
                 let month = if two.kind == "month" { Some(Some(j)) } else { self.month_beside(true, j, one).filter(is_free) };
                 let Some(month) = month else { return true };
@@ -746,17 +759,22 @@ impl Pair<'_> {
         self.month_before(second, day, date).or_else(|| self.month_behind(second, day, date).map(Some))
     }
 
-    /// Whether this date has a year that the other ear has not: there it stands right behind the day or the month, or behind a word for the year. Another
-    /// 2026 of that line is of a budget or a price.
+    /// Whether this date has a year that the other ear has not.
     fn lacks_year(&self, second: bool, beside: [Option<usize>; 2], date: &Piece) -> bool {
+        date.value.as_ref().is_some_and(|value| value.get("year").is_some()) && self.year_behind(second, beside, date).is_none()
+    }
+
+    /// The year of this date where the other ear wrote it as a number of its own: right behind the day or the month, or behind one of [`YEAR_WORDS`].
+    /// Another 2026 of that line is of a budget or a price.
+    fn year_behind(&self, second: bool, beside: [Option<usize>; 2], date: &Piece) -> Option<usize> {
         let (text, pieces) = if second { (&self.two, &self.twos) } else { (&self.one, &self.ones) };
-        let Some(year) = date.value.as_ref().and_then(|value| value.get("year")).and_then(Value::as_f64) else { return false };
+        let year = date.value.as_ref().and_then(|value| value.get("year")).and_then(Value::as_f64)?;
         let is_year = |piece: &Piece, at: usize| {
             let from = text.words_at(piece.at).0;
-            let is_beside = from == at || from == at + 1 && key_facts::is_year_word(&text.words[at].word, text.lang);
+            let is_beside = from == at || from == at + 1 && YEAR_WORDS.iter().any(|word| fold(word, text.lang) == text.words[at].word);
             piece.kind == "number" && piece.number() == Some(year) && is_beside && !(at..=from).any(|w| Text::stops(text.behind(w - 1)))
         };
-        !beside.into_iter().flatten().map(|k| text.words_at(pieces[k].at).1).any(|at| pieces.iter().any(|piece| is_year(piece, at)))
+        beside.into_iter().flatten().map(|k| text.words_at(pieces[k].at).1).find_map(|at| pieces.iter().position(|piece| is_year(piece, at)))
     }
 
     /// Behind the day, and one or two words between them that say nothing: "28 آ نومبر". Not when another day follows the month: "17 آف مئی کی 20" has no

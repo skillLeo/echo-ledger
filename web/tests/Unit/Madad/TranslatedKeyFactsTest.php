@@ -44,16 +44,6 @@ it('fails exactly the wrong lines of the shared translation cases in a Show as v
     expect(TranscriptViews::failures($case['source'], [$view => $case['translation']], [$view], $language))->toBe($watched === [] ? [] : [$view]);
 })->with(array_filter(translationCases(), fn (array $row): bool => in_array($row[0]['to'], ['en', 'ur'], true)));
 
-it('marks a view that lost the year of a date or has one that nobody said', function (string $line, string $view, string $good, string $bad, string $language) {
-    expect(TranscriptViews::failures($line, [$view => $good], [$view], $language))->toBe([])
-        ->and(TranscriptViews::failures($line, [$view => $bad], [$view], $language))->toBe([$view]);
-})->with([
-    'lost in Latin letters' => ['کام 21 اگست سن 2026 کو ختم ہے', 'roman', 'Kaam 21 August san 2026 ko khatam hai', 'Kaam 21 August ko khatam hai', 'ur'],
-    'lost, without the word for the year' => ['کام 21 اگست 2026 کو ختم ہے', 'roman', 'Kaam 21 August 2026 ko khatam hai', 'Kaam 21 August ko khatam hai', 'ur'],
-    'lost in English' => ['ننتهي يوم 21 أغسطس سنة 2026', 'english', 'We finish on 21 August 2026', 'We finish on 21 August', 'ar'],
-    'said by nobody' => ['ننتهي يوم 21 أغسطس', 'english', 'We finish on 21 August', 'We finish on 21 August 2026', 'ar'],
-]);
-
 it('lets a translation turn its numbers round, and still finds two that swapped their places', function () {
     $line = 'I will pay 500 dollars in 3 days';
     expect(TranscriptViews::failures($line, ['urdu' => 'میں 3 دن میں 500 ڈالر ادا کروں گا'], ['urdu'], 'en'))->toBe([])

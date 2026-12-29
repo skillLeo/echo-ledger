@@ -327,7 +327,6 @@ final class Book
             'month_word_not_after' => $folded($w['month_by_number']['not_after']),
             'month_said' => $folded([...$w['month_by_number']['words'], ...$w['month_by_number']['other']]), // "month 3", for شهر 3
             'month_link' => $folded($w['month_link']['words']),
-            'year_word' => $folded($w['year_word']['words']), // 21 أغسطس سنة 2026
             // یکم is always the first of a month, پہلی before a month or تاریخ
             'first_day' => $folded($w['first_day']['always']),
             'first_day_before_month' => $folded($w['first_day']['before_month']),

@@ -51,8 +51,8 @@ it('doubts a year that only one of two ears has, and not in a translation or a d
         ->and($doubts($none, $none, true))->toBe([]);
 })->with([
     ['en', 'We finish on 21 August 2026 for good', 'We finish on 21 August for good'],
-    ['ar', 'ننتهي يوم 21 أغسطس سنة 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل'],
-    ['ur', 'کام 21 اگست سن 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے'],
+    ['ar', 'ننتهي يوم 21 أغسطس 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل'],
+    ['ur', 'کام 21 اگست 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے'],
 ]);
 
 it('compares every pair of the shared table', function (array $row) {

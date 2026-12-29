@@ -12,8 +12,6 @@ type Rows = &'static [(&'static str, &'static str, &'static str, &'static str, &
 
 /// Good translations: nothing is marked, and every fact that stands there is found.
 const RIGHT: Rows = &[
-    ("ar", "en", "ننتهي يوم 21 أغسطس سنة 2026.", "We finish on 21 August 2026.", "date=21 August 2026", "", ""),
-    ("ur", "ar", "کام 21 اگست 2026ء کو ختم ہے۔", "ينتهي العمل يوم 21 أغسطس 2026م.", "date=يوم 21 أغسطس 2026م", "", ""),
     ("en", "ar", "We pay at least 5,000 riyals.", "ندفع على الأقل 5,000 ريال.", "amount=5,000 ريال", "", ""),
     ("ar", "en", "المبلغ لا يزيد عن 5,000 ريال.", "The amount is at most 5,000 riyals.", "not=- | amount=5,000 riyals", "", ""),
     ("ar", "en", "المبلغ لا يزيد عن 5,000 ريال.", "The amount is not more than 5,000 riyals.", "not=not | amount=5,000 riyals", "", ""),
@@ -455,10 +453,6 @@ const RIGHT: Rows = &[
 
 /// Something was changed, left out or made up.
 const WRONG: Rows = &[
-    // The year is lost, or nobody said one.
-    ("ar", "en", "ننتهي يوم 21 أغسطس سنة 2026.", "We finish on 21 August.", "date=21 August", "date 21 August", "يوم 21 أغسطس سنة 2026"),
-    ("en", "ur", "We finish on 21 August 2026.", "کام 21 اگست کو ختم ہے۔", "date=21 اگست", "date 21 اگست", "21 August 2026"),
-    ("ar", "en", "ننتهي يوم 21 أغسطس.", "We finish on 21 August 2026.", "date=21 August 2026", "date 21 August 2026", "يوم 21 أغسطس"),
     ("ar", "en", "ما نقدر نسلم يوم الخميس.", "We cannot deliver on Tuesday.", "not=cannot | weekday=Tuesday", "weekday Tuesday", "الخميس"),
     ("ar", "en", "نقدر نسلم يوم الخميس.", "Yes, we can deliver on Thursday.", "weekday=Thursday", "nobody Yes", ""),
     ("ar", "en", "نعم موافق.", "We will see.", "yesno=We will see", "yesno We will see", "نعم"),

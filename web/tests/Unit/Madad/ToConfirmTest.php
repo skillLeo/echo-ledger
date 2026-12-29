@@ -180,8 +180,17 @@ it('asks for the year of a date when only one of the two has it, and counts noth
 })->with([
     'en' => ['en', 'We finish on 21 August 2026 for good', 'We finish on 21 August for good', '21 August 2026', '21 August'],
     'ar' => ['ar', 'ننتهي يوم 21 أغسطس 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل', 'يوم 21 أغسطس 2026', 'يوم 21 أغسطس'],
-    'ar, with the word for the year' => ['ar', 'ننتهي يوم 21 أغسطس سنة 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل', 'يوم 21 أغسطس سنة 2026', 'يوم 21 أغسطس'],
-    'ur, with the word for the year' => ['ur', 'کام 21 اگست سن 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے', '21 اگست سن 2026', '21 اگست'],
+    'ur' => ['ur', 'کام 21 اگست 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے', '21 اگست 2026', '21 اگست'],
+]);
+
+it('asks for a year behind its word too, as for a number that only one has', function (string $language, string $year, string $none) {
+    $rows = static fn (string $text): array => toConfirmRows([[2, 0, $text]], $language);
+
+    expect(toConfirmShort($rows($year), $rows($none)))->toBe([['number', null, '2026', 'only in the transcript']])
+        ->and(toConfirmShort($rows($none), $rows($year)))->toBe([['number', '2026', null, 'only on the screen']]);
+})->with([
+    'ar' => ['ar', 'ننتهي يوم 21 أغسطس سنة 2026 من العمل', 'ننتهي يوم 21 أغسطس من العمل'],
+    'ur' => ['ur', 'کام 21 اگست سن 2026 کو ختم ہے', 'کام 21 اگست کو ختم ہے'],
 ]);
 
 it('puts a year that only one has behind every real difference', function () {

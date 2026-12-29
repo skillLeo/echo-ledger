@@ -13,7 +13,7 @@ final class Translation
     /** @var list<Doubt> */
     public array $doubts = [];
 
-    /** @var list<Doubt> what both have, written as nobody says it ("6-6,000 dollars"), or a year that only one has: never sure, and no doubt between the two */
+    /** @var list<Doubt> what both have, written as nobody says it ("6-6,000 dollars"): never sure, and no doubt between the two */
     public array $odd = [];
 
     public function __construct(string $line, string $translation, string $from, string $to)
@@ -35,7 +35,7 @@ final class Translation
             $pairs = self::anywhere($x, $y, $hours);
             array_push($this->doubts, ...self::left($x, $y, $pairs, $dual));
             foreach ($pairs as $i => $j) {
-                if ($x[$i]->odd || $y[$j]->odd || KeyFacts::isYearInOne($x[$i], $y[$j])) {
+                if ($x[$i]->odd || $y[$j]->odd) {
                     $this->odd[] = new Doubt($x[$i]->kind, $x[$i], $y[$j], 'odd');
                 }
             }

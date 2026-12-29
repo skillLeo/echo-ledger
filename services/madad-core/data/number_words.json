@@ -7436,22 +7436,6 @@
     }
    }
   },
-  "year_word": {
-   "about": "what may stand between a date and its year, in the same part of the sentence: 21 أغسطس سنة 2026, 21 اگست سن 2026, 21 August san 2026",
-   "words": [
-    "سنة",
-    "عام",
-    "لسنة",
-    "لعام",
-    "سن",
-    "سنہ",
-    "سال",
-    "san",
-    "sanah",
-    "saal",
-    "sal"
-   ]
-  },
   "of_month": {
    "about": "the number before it is a day of the month",
    "words": [

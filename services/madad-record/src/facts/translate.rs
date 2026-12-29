@@ -308,8 +308,6 @@ impl Check<'_> {
             self.spare[theirs[j]] = false;
             self.found(mine[i], self.said[theirs[j]].at);
         }
-        // For a deal "21 August 2026" and "21 August" are one day. In a translation the year is lost, or nobody said it.
-        wrong.extend(both.pairs.iter().map(|(i, j)| (*i, *j)).filter(|(i, j)| ears::is_year_in_one(&a[*i], &b[*j])));
         let mut gone = left.gone;
         // The same value at a place it may not have: two percents changed places, and both are wrong.
         gone.retain(|i| {
