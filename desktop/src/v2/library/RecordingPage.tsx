@@ -18,7 +18,7 @@ import { LineScreens, ScreensStrip, ScreenViewerV2 } from "./screens";
 import { checksOf, checkText } from "../../lib/checkMarks";
 import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
-import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord, type PlayerKey } from "../../lib/player";
+import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
 import { defaultViewOf, improvingView, transcribingLine, viewName, viewPercent } from "../../lib/progress";
@@ -47,6 +47,7 @@ import { rowState, STATE_WORDS } from "./model";
 import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./recordingMenuParts";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
+import "./unsure.css";
 
 type Tab = "transcript" | "notes" | "details";
 
@@ -66,6 +67,11 @@ export function primarySize(detail: Record<string, unknown>): number | null {
  * `lang` "en" (UNSURE_WORD and UNSURE_LINE, as the tests read them). */
 export const unsureWord = (lang?: Lang) => wordsIn(lang).t("Not sure of this word. Click to hear it.");
 export const unsureLine = (lang?: Lang) => wordsIn(lang).t("The engine was not sure of this line. Click to hear it.");
+const withUnclear = (unclear: ReactNode, note: ReactNode): ReactNode => (unclear ? <>{note}{unclear}</> : note);
+/** A Show as view's mark of an unsure word. */
+const UNSURE_MARK = /\[\?[^\]]+\]/;
+/** How fast "Listen again" plays a line. */
+const SLOWER = 0.8;
 export const UNSURE_WORD = unsureWord("en");
 export const UNSURE_LINE = unsureLine("en");
 /**
@@ -291,7 +297,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     };
   }, [item.id, transcriptId, attempt, finalStatus]);
 
+  /** "Listen again" is playing a line slower, until this second. */
+  const slowEnd = useRef<number | null>(null);
+  const endSlow = () => {
+    if (slowEnd.current === null) return;
+    slowEnd.current = null;
+    if (audio.current) audio.current.playbackRate = Number(speed);
+  };
+  const listenAgainRef = useRef<(i: number) => void>(() => undefined);
   useEffect(() => {
+    slowEnd.current = null;
     if (audio.current) audio.current.playbackRate = Number(speed);
   }, [speed]);
   useEffect(() => {
@@ -735,16 +750,31 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     </div>
   );
 
+  /** Behind a line with something unclear: a whole line says so in small words, and it can be heard once more, slower. */
+  const unclearNote = (i: number) => {
+    const raw = tDetail?.segments[i];
+    const view = viewText(i);
+    const line = view === null && !!raw?.uncertain;
+    if (!raw || !(line || (view === null ? hasUncertainWords(raw) && wordsMatch(raw.words ?? [], raw.text) : UNSURE_MARK.test(view)))) return null;
+    return (
+      <>
+        {/* The line's tooltip says it to a screen reader. In the window's own language, whatever the line is in. */}
+        {line && <span className="el-segment__note el-segment__unclear" lang={lang} aria-hidden="true">{t("Not heard clearly")}</span>}
+        {canPlay && <button type="button" className="el-segment__again" lang={lang} onClick={(e) => { e.stopPropagation(); listenAgainRef.current(i); }}>{t("Listen again")}</button>}
+      </>
+    );
+  };
+
   // Each line's words, note, screens, fix box and tooltip, worked out once and not on every tick of the player: only the
   // line being played is drawn again as it plays (its word heard now).
   const parts = useMemo(() => segments.map((_, i) => ({
     text: lineText(i),
-    note: viewText(i) !== null && (views?.kept?.[showAs as TranscriptView]?.includes(i) || checks(i).length) ? (
+    note: withUnclear(unclearNote(i), viewText(i) !== null && (views?.kept?.[showAs as TranscriptView]?.includes(i) || checks(i).length) ? (
       <>
         {views?.kept?.[showAs as TranscriptView]?.includes(i) && <span className="el-segment__note">· {t("original words")}</span>}
         <CheckMark checks={checks(i)} lang={normalizeLanguage(tDetail?.language) ?? undefined} />
       </>
-    ) : viewText(i) === null && tDetail?.segments[i]?.check ? <span className="el-segment__check" dir="auto"><b>{secondHeard()}</b> {tDetail.segments[i].check!.text}</span> : null,
+    ) : viewText(i) === null && tDetail?.segments[i]?.check ? <span className="el-segment__check" dir="auto"><b>{secondHeard()}</b> {tDetail.segments[i].check!.text}</span> : null),
     title: viewText(i) === null && tDetail?.segments[i]?.uncertain ? unsureLine() : undefined,
     after: (() => {
       const at = screensAfter.get(i);
@@ -870,10 +900,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const toggle = () => {
     const a = audio.current;
     if (!a) return;
+    endSlow();
     if (a.paused) void a.play().catch(() => sayProblem(onMessage, t("The audio didn't play. Try again in a moment.")));
     else a.pause();
   };
   const seek = (s: number) => {
+    endSlow();
     const to = Math.max(0, Math.min(durationS, s));
     setPosition(to);
     if (audio.current) audio.current.currentTime = to;
@@ -886,6 +918,17 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     void audio.current?.play().catch(() => undefined);
   };
   playFromRef.current = playFrom;
+  listenAgainRef.current = (i) => {
+    const a = audio.current;
+    const line = tDetail?.segments[i];
+    if (!a || !line) return;
+    seek(line.start_ms / 1000);
+    // A line without a length still gets a moment to be heard.
+    slowEnd.current = Math.max(line.end_ms, line.start_ms + 1000) / 1000;
+    a.preservesPitch = true;
+    a.playbackRate = SLOWER;
+    void a.play().catch(endSlow);
+  };
 
   // UX-22 (3b): the player's, a line's, a speaker's and selected words' right-click menus, from actions.json. On a Mac
   // selected words keep the system's own text menu (Look Up, Translate, Copy, Share…); elsewhere ours: Copy · Copy with
@@ -1043,6 +1086,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     page.current?.querySelector(".el-segment--active")?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [active, follow, playing]);
   const timeUpdate = (a: HTMLAudioElement) => {
+    if (slowEnd.current !== null && a.currentTime >= slowEnd.current) {
+      endSlow();
+      a.pause();
+    }
     if (skipSilence && !a.paused && rawSegments) {
       const to = skipTarget(rawSegments, a.currentTime * 1000);
       if (to !== null) {
@@ -1158,7 +1205,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
         ) : (
           <>
             {detail.state === "ready" && detail.value.url && (
-              <audio ref={audio} src={detail.value.url} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+              <audio ref={audio} src={detail.value.url} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => { endSlow(); setPlaying(false); }}
                 onLoadedMetadata={(e) => setMediaSeconds(e.currentTarget.duration)}
                 onEnded={() => setPlaying(false)} onTimeUpdate={(e) => timeUpdate(e.currentTarget)} onError={audioError} />
             )}

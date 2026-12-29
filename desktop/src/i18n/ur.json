@@ -4383,5 +4383,7 @@
   "macOS no longer lets EchoLedger use :first and :second.": ":first اور :second اب EchoLedger کے لیے بند ہیں: macOS نے اجازت واپس لے لی۔",
   "macOS no longer lets EchoLedger use :first, :second and :third.": ":first، :second اور :third اب EchoLedger کے لیے بند ہیں: macOS نے اجازت واپس لے لی۔",
   "the microphone": "مائیکروفون",
-  "system audio": "سسٹم آڈیو"
+  "system audio": "سسٹم آڈیو",
+  "Not heard clearly": "صاف سنائی نہیں دیا",
+  "Listen again": "دوبارہ سنیں"
 }

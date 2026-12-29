@@ -98,7 +98,7 @@ describe("the button that asks for a line again", () => {
 
   it.each(["en", "ar", "ur"] as const)("stands beside \"Not heard clearly\" when one points at a word that stayed red, and the word can be pressed: %s", (lang) => {
     show([lineOf(1, { facts: [fact("unsure")] })], { lang, pointed: true });
-    expect(buttons()).toHaveLength(1);
+    expect(buttons().map(({ textContent }) => textContent)).toEqual([word("again.ask", lang), word("again.askThem", lang)]);
     expect(document.querySelector(".mdg-place[data-beside] > .mdg-note-room")).toHaveAttribute("data-words", word("line.notHeard", lang));
     press("small", 11);
     expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", [10, 13]);
@@ -221,7 +221,7 @@ describe("a grey value in a line that was cut", () => {
     expect(pinned()).toBe(false);
     press("small", 11);
     expect([ask.mock.calls, right.mock.calls, pinned()]).toEqual([[], [], true]);
-    expect(buttons().map(({ textContent }) => textContent)).toEqual([word("again.ask", lang), word("again.right", lang, { value: "15%" })]);
+    expect(buttons().map(({ textContent }) => textContent)).toEqual([word("again.ask", lang), word("again.right", lang, { value: "15%" }), word("again.askThem", lang)]);
     fireEvent.click(rights()[0]);
     expect(right).toHaveBeenCalledExactlyOnceWith("them-1", "f1");
     expect(ask).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ describe("a grey value in a line that was cut", () => {
   it("can be said when the line cannot be heard again: its sound is gone, or nobody checks", () => {
     now = 1000 + STILL_HEARD_MS + 1;
     show([cutLine(1)]);
-    expect(buttons()).toEqual(rights());
+    expect(buttons()).toEqual([...rights(), document.querySelector(".mdg-ask")]);
     press("small", 11);
     expect([pinned(), ask.mock.calls]).toEqual([true, []]);
     // Any other word would be heard again, and that is not possible now.
@@ -303,7 +303,7 @@ describe("a grey value in a line that was cut", () => {
     cleanup();
     now = 10_000;
     show([cutLine(1)], { state: { checks: "off" } });
-    expect(buttons()).toEqual(rights());
+    expect(buttons()).toEqual([...rights(), document.querySelector(".mdg-ask")]);
     expect(rights()).toHaveLength(1);
   });
 
@@ -319,7 +319,7 @@ describe("a grey value in a line that was cut", () => {
 
   it("is reached with the arrows, and Tab still stops at \"listen again\", which makes nothing clear", () => {
     show([lineOf(1), cutTwo(2)]);
-    expect(buttons().map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1]);
+    expect(buttons().map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
     buttons()[1].focus();
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });

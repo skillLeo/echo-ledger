@@ -304,6 +304,22 @@ describe("what never gets out", () => {
   });
 });
 
+describe("a call that is only read and keeps nothing", () => {
+  it("has the sentence to ask the other side with, and nothing that would send a word", () => {
+    const reads = { moment: "live" as const, time: { ms: 70_000, running: true }, back: false };
+    render(
+      <LiveCall of={follower} reads={reads}>
+        {(now) => <CallLines lang="en" them={now.them} stacked={false} choices={NORMAL} onChange={() => {}} />}
+      </LiveCall>,
+    );
+    const facts = [{ id: "f", kind: "word", value: "ship", state: "unsure", ears: 1, tries: 3, in_heard: [0, 4], in_shown: [0, 4], sound: [0, 1], readings: [] }];
+    const line = { id: "them-1", side: "them", n: 1, rev: 1, start_ms: 60_000, end_ms: 61_000, lang: "en", ears: 2, state: "unsure", heard: { text: "ship it" }, shown: { text: "ship it", from: "ear1" }, translation: null, facts };
+    give(says(1, { state: "live", checks: "on" }), { ...first, seq: 2, type: "line.settled", data: { line, changed: false } });
+    expect(document.querySelectorAll(".mdg-ask")).toHaveLength(1);
+    expect(document.querySelectorAll(".mdg-again:not(.mdg-ask), .mdg-name")).toHaveLength(0);
+  });
+});
+
 describe("Add this name", () => {
   /** The call up to its first finished line, with this person. */
   const until = CALL.findIndex(({ type }) => type === "line.settled") + 1;

@@ -5,7 +5,8 @@ import com.echoledger.mobile.data.WordDto
 
 /**
  * What the engine was not sure of (since v1.2): a word below [BELOW] confidence, or a whole line marked `uncertain`.
- * Shown with a dotted underline, a tap plays it; the text always stays as heard. The same threshold as the server.
+ * The word has a wave, the line small words under it (ui/UnclearLine.kt), a tap plays it; the text always stays as heard.
+ * The same threshold as the server.
  */
 object Uncertain {
     const val BELOW = 0.5

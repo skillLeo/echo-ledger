@@ -34,6 +34,7 @@ internal object SavedCall {
     fun words(language: String): CallLanguage = CallLanguage(language, TEXTS)
 
     private val TEXTS by lazy {
-        CallTexts(CallWords(File("../../tokens/words/call.json").readText()), ValueText(File("../../tokens/words/values.json").readText()))
+        fun read(name: String) = File("../../tokens/words/$name").readText()
+        CallTexts(CallWords(read("call.json")), ValueText(read("values.json")), AskAgainTexts(read("ask_again.json")))
     }
 }

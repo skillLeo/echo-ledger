@@ -66,6 +66,9 @@ class UncertainWordsScreenTest : ScreenTest() {
 
         compose.onNodeWithText("Hello Farah").assert(described("Not sure of 1 word"))
         compose.onNodeWithText("I will come tomorrow").assert(described("Not sure of this line"))
+        // The line says it in small words; without its sound there is nothing to hear again.
+        compose.onAllNodesWithText("Not heard clearly").assertCountEquals(1)
+        compose.onAllNodesWithText("Listen again").assertCountEquals(0)
         // Double-check: what the second engine heard is shown under the line, the line keeps its words.
         compose.onNodeWithText("A second transcription heard: I will come on Monday").assertExists()
         compose.onAllNodesWithText("Whisper", substring = true).assertCountEquals(0)

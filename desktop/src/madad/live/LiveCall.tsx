@@ -107,10 +107,13 @@ function Live({ time: ofCall, reads, children }: { time: CallTime; reads: ReadsN
   // Another time only when the shown one was wrong by a second: between two of them it goes on by the steady clock.
   const again = useMemo((): Again | null => {
     const from = performance.now();
-    return send && {
+    const now = () => time.ms + (time.running ? performance.now() - from : 0);
+    // The sentence for the other side is only shown: it is there in a call that is only read, too.
+    if (!send) return id === undefined ? null : { now };
+    return {
       ask: (line_id, at) => void send("line.listen_again", at ? { line_id, at } : { line_id }),
       right: (line_id, fact_id) => void send("fact.pick", { line_id, fact_id, reading: 0 }),
-      now: () => time.ms + (time.running ? performance.now() - from : 0),
+      now,
       add: { to: file, name: (name) => (id !== undefined && file !== null ? api.madadNameAdd(id, file, name) : Promise.reject(new Error("no list"))) },
     };
   }, [send, time, id, file]);
