@@ -14,6 +14,7 @@ use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Thing;
 use App\Services\Madad\Facts\Value as SaidValue;
 use App\Services\Madad\Facts\Words;
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\KeyFacts\Text;
@@ -284,13 +285,18 @@ final class Points
         }
         $code = DraftWords::said();
         $names = $this->about['topics'][$fact['topic_id'] ?? ''] ?? [];
-        $isGift = $scope === 'included' || ($group !== 'not_included' && array_any(ScopeGate::given($line), static fn (array $words): bool => $quote->sentence()->touches(...$words)));
+        $isGift = $scope === 'included' || ($group !== 'not_included' && array_any(ScopeGate::given($line), static fn (array $words): bool => $quote->sentence(PHP_INT_MAX)->touches(...$words)));
+
+        // The name alone would promise more than was said, or say what nobody said here.
+        if ($scope === 'included' && (! GiftWords::isAll($quote, array_values($names)) || ! GiftWords::wasSaid($names[Book::language($line->lang())] ?? '', array_values($this->lines)))) {
+            $asks[] = Problem::MoreSaid;
+        }
 
         return new Point($id, $group, $fact['kind'], $isSpeaker ? $line->side : null, $names, $fact['topic_id'], $value['value'], $proof,
             [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
             note: self::joined([$code['per'][$value['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $asks, options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
             accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true),
-            isFree: $isGift, later: $isGift ? GiftWords::later($quote, array_values($this->lines), array_values($names)) : []);
+            isFree: $scope === null && $group !== 'not_included' && $isGift && (in_array($fact['kind'], ['price', 'payment'], true) || GiftWords::isOf($quote, array_values($names))), later: $isGift ? GiftWords::later($quote, array_values($this->lines), array_values($names)) : []);
     }
 
     /**

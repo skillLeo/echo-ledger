@@ -856,6 +856,12 @@ it('lets no word that was said beside a gift out with it, whatever it is, and ne
                 continue;
             }
             $rows++;
+            if ($kind !== 'scope') {
+                // A promise or a rule keeps its words, so nothing of it goes out before our user looked at it, and all that was said stands under it.
+                expect(goesOut($draft))->toBe(['Website'])->and($draft['lines'][1]['asks'])->toContain(Problem::MoreSaid->value)->and($draft['lines'][1]['only_you'][0])->toContain($more);
+
+                continue;
+            }
             [$name, , $onlyYou] = giftSeen($draft, $gift);
 
             expect($name)->toBe(ucfirst($thing))->and($onlyYou[0])->toContain($more)->and(json_encode(array_map(static fn (array $line): array => [$line['label'], $line['text'], $line['note']], $draft['lines']), JSON_UNESCAPED_UNICODE))->not->toContain($more);
@@ -919,12 +925,84 @@ it('has one place that says "in the price", and only the tap of our user writes 
     expect($with("()['in_price']"))->toBe(['GiftWords' => 1])->and($with('GiftWords::inPrice('))->toBe(['CheckPage' => 1])->and($with('->inPrice('))->toBe(['CheckPage' => 1, 'Press' => 1]);
 });
 
-it('writes the name of a gift in both languages of a page, and does not ask whether both say the same', function () {
-    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The website hosting is free.'], ['them', 'Okay.']], [...DOUBT_READ, [7, 'The website hosting is free', 'scope']],
-        written: ['hosting' => ['en' => ['label' => 'Website', 'text' => 'in the price'], 'ar' => ['label' => 'الموقع', 'text' => 'ضمن السعر']]], about: ['languages' => ['ar', 'en'], 'verdict' => ['both' => []]]);
+it('writes the name of a gift in both languages of a page, and does not ask whether both say the same', function (string $said, array $asks) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay.']], [...DOUBT_READ, [7, $said, 'scope']],
+        written: ['free' => ['en' => ['label' => 'Website', 'text' => 'in the price'], 'ar' => ['label' => 'الموقع', 'text' => 'ضمن السعر']]], about: ['languages' => ['ar', 'en'], 'verdict' => ['both' => []]]);
     $gift = array_find($draft['lines'], static fn (array $line): bool => $line['value'] === []);
 
-    expect($gift['text'])->toBe(['ar' => '', 'en' => ''])->and($gift['label'])->toBe(['ar' => 'الموقع', 'en' => 'Website'])->and($gift['asks'])->toBe([])->and($gift['only_you'])->toBe(['“The website hosting is free.”'])->and(saysInPrice($draft))->toBe([]);
+    expect($gift['text'])->toBe(['ar' => '', 'en' => ''])->and($gift['label'])->toBe(['ar' => 'الموقع', 'en' => 'Website'])->and($gift['asks'])->toBe($asks)->and($gift['only_you'])->toBe(["“{$said}.”"])->and(saysInPrice($draft))->toBe([]);
+})->with(['its own name' => ['The website is free', []], 'more was said than the name' => ['The website hosting is free', [Problem::MoreSaid->value]]]);
+
+it('asks our user when the name of a gift alone would promise more than was said', function (string $lang, string $said, string $thing) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', ['en' => 'Okay, agreed.', 'ar' => 'تمام، اتفقنا.', 'ur' => 'ٹھیک ہے، طے ہے۔'][$lang]]], [...DOUBT_READ, [7, $said, 'scope', null, null, $thing]], about: ['lang' => $lang]);
+    [$name, $asks, $onlyYou] = giftSeen($draft, $said);
+
+    expect($name)->toBe(ucfirst($thing))->and($asks)->toContain(Problem::MoreSaid->value)->and($onlyYou[0])->toContain($said)->and(goesOut($draft))->toBe(['Website']);
+})->with([
+    'how many' => ['en', 'Two photos are included', 'photos'], 'only the first' => ['en', 'The first change is free', 'change'], 'a place' => ['en', 'Delivery inside Riyadh is free', 'delivery'], 'which one' => ['en', 'Only the small box is free', 'box'],
+    'how many, Urdu' => ['ur', 'دو تصویریں مفت ہیں', 'تصویریں'], 'only the first, Arabic' => ['ar', 'أول تعديل مجاني', 'تعديل'],
+]);
+
+it('asks our user when the name in the memory has a word that nobody said in this call', function (string $name, array $asks) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The delivery is free.'], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, 'The delivery is free', 'scope', null, null, 'delivery']],
+        about: ['call' => ['topics' => ['it' => ['en' => 'Website'], 'delivery' => ['en' => $name]]]]);
+
+    expect(giftSeen($draft, 'The delivery is free'))->toBe([$name, $asks, ['“The delivery is free.”']]);
+})->with(['as it was said' => ['Delivery', []], 'somebody else in it' => ['Khalid delivery', [Problem::MoreSaid->value]]]);
+
+it('keeps the words of a rule or a promise, for without them it says nothing', function (string $said, string $kind, string $thing, string $text, bool $waits) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, $said, $kind, 8, 'agreed', $thing]], written: [$said => ['label' => ucfirst($thing), 'text' => $text]]);
+
+    expect($draft['lines'][1]['label'])->toBe(['en' => ucfirst($thing)])->and($draft['lines'][1]['text'])->toBe(['en' => $text])->and(in_array(Problem::MoreSaid->value, $draft['lines'][1]['asks'], true))->toBe($waits)
+        ->and(isset($draft['lines'][1]['only_you']))->toBe($waits)->and(goesOut($draft))->toBe($waits ? ['Website'] : ['Website', ucfirst($thing)]);
+})->with([
+    'no gift' => ['The report must include all photos', 'condition', 'report', 'Must show all photos', false],
+    'a gift with a rule' => ['If you take 40 boxes, the delivery is free', 'condition', 'delivery', 'Only if 40 boxes are taken', true],
+    'a gift with a but' => ['The delivery is free, my boss must agree', 'condition', 'delivery', 'The boss must agree', true],
+    'a "free" of another kind' => ['The cake must be sugar free', 'condition', 'cake', 'Must be sugar free', true],
+]);
+
+it('sends nothing that was said later about a gift as a rule of its own before our user looked at it', function (string $lang, string $gift, string $but, string $thing, string $text) {
+    $yes = ['en' => 'Okay, agreed.', 'ar' => 'تمام، اتفقنا.', 'ur' => 'ٹھیک ہے، طے ہے۔'][$lang];
+    $word = ['en' => 'agreed', 'ar' => 'اتفقنا', 'ur' => 'طے ہے'][$lang];
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', $gift], ['them', $yes], ['me', $but], ['them', $yes]], [...DOUBT_READ, [7, rtrim($gift, '.۔'), 'scope', 8, $word, $thing], [9, rtrim($but, '.۔'), 'condition', 10, $word, $thing]],
+        written: [rtrim($but, '.۔') => ['label' => ucfirst($thing), 'text' => $text]],
+        about: ['lang' => $lang, 'call' => ['topics' => ['it' => [$lang => 'Website'], $thing => [$lang => ucfirst($thing)]]]]);
+    $rule = array_find($draft['lines'], static fn (array $line): bool => $line['group'] === 'terms');
+
+    expect($rule['asks'])->toContain(Problem::MoreSaid->value)->and($rule['only_you'][0])->toContain(rtrim($but, '.۔'))->and(count(goesOut($draft)))->toBe(2);
+})->with([
+    ['en', 'The delivery is free.', 'But the delivery only when my boss agrees.', 'delivery', 'Only when the boss agrees'],
+    ['ar', 'التوصيل مجاني.', 'بس التوصيل إذا وافق المدير.', 'التوصيل', 'إذا وافق المدير'],
+    ['ur', 'ڈلیوری مفت ہے۔', 'لیکن ڈلیوری صرف اگر باس مان جائے۔', 'ڈلیوری', 'صرف اگر باس مان جائے'],
+]);
+
+it('sees that something is free in a sentence of any length', function () {
+    $said = 'The delivery is free for you because '.str_repeat('we know each other well and we like to work with you and ', 6).'only when my boss agrees';
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, 'only when my boss agrees', 'condition', 8, 'agreed', 'delivery']], written: ['boss' => ['label' => 'Delivery', 'text' => 'Only when the boss agrees']]);
+
+    expect(mb_strlen($said))->toBeGreaterThan(300)->and($draft['lines'][1]['asks'])->toContain(Problem::MoreSaid->value)->and(goesOut($draft))->toBe(['Website']);
+});
+
+it('knows it too when somebody says that they take nothing for it, and shows what came behind it', function (string $lang, string $said, string $thing, string $but) {
+    foreach (['scope', 'condition'] as $kind) {
+        $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', ['en' => 'Okay.', 'ar' => 'تمام.', 'ur' => 'ٹھیک ہے۔'][$lang]], ['me', $but]], [...DOUBT_READ, [7, $said, $kind, null, null, $thing]],
+            written: [$said => ['label' => ucfirst($thing), 'text' => $said]], about: ['lang' => $lang]);
+
+        expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['only_you'])->toHaveCount(2)->and($draft['lines'][1]['only_you'][1])->toContain(rtrim($but, '.۔'))->and($draft['lines'][1]['group'])->not->toBe('not_included')
+            ->and($kind === 'scope' || $draft['lines'][1]['asks'] !== [])->toBeTrue();
+    }
+})->with([
+    ['en', 'We do not charge for the delivery', 'delivery', 'But my boss says no.'], ['en', 'You pay nothing for the delivery', 'delivery', 'But my boss says no.'], ['en', 'You do not have to pay for the delivery', 'delivery', 'But my boss says no.'],
+    ['en', 'We waive the delivery fee', 'delivery', 'But my boss says no.'], ['en', 'The delivery is without cost', 'delivery', 'But my boss says no.'],
+    ['ar', 'ما نحسب عليكم التوصيل', 'التوصيل', 'بس لازم أسأل المدير.'], ['ar', 'لا نتقاضى رسوما على التوصيل', 'التوصيل', 'بس لازم أسأل المدير.'], ['ur', 'ہم ڈلیوری کی فیس معاف کرتے ہیں', 'ڈلیوری', 'لیکن مجھے باس سے پوچھنا ہے۔'],
+]);
+
+it('asks before a line of what is not in the price says that something else is free', function () {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'Fitting costs extra, the free delivery is only to the door.'], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, 'Fitting costs extra', 'scope', 8, 'agreed', 'fitting']], written: ['Fitting' => ['label' => 'Fitting', 'text' => 'Only the delivery is free']]);
+    $line = array_find($draft['lines'], static fn (array $line): bool => $line['group'] === 'not_included');
+
+    expect($line['text'])->toBe(['en' => 'Only the delivery is free'])->and($line['asks'])->toBe([Problem::MoreSaid->value])->and($line['only_you'][0])->toContain('the free delivery is only to the door')->and(goesOut($draft))->toBe(['Website']);
 });
 
 it('never loses something free that has no name: our user is asked for the words, and keeps a place to write them', function (string $said, string $kind) {

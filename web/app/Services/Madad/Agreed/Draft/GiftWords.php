@@ -87,6 +87,43 @@ final class GiftWords
     }
 
     /**
+     * Whether the whole sentence says that this is free or in the price, and no more: every word of it is known. "Two photos are included"
+     * says how many, and the name of the thing does not.
+     *
+     * @param  list<string>  $names  what the thing is called
+     */
+    public static function isAll(Span $quote, array $names): bool
+    {
+        return self::isPlainYes($quote->sentence(PHP_INT_MAX), $names);
+    }
+
+    /**
+     * Whether the sentence says it of this very thing, and maybe more: "The delivery is free, my boss must agree", read as a rule. "The
+     * report must include all photos" and "the cake must be sugar free" are no gifts: other words stand between the two.
+     *
+     * @param  list<string>  $names
+     */
+    public static function isOf(Span $quote, array $names): bool
+    {
+        [$line, $here] = [$quote->line, $quote->sentence(PHP_INT_MAX)];
+        $isBeside = static fn (array $one, array $other): bool => $one[1] <= $other[0]
+            && Nearby::isOnly(['filler', 'is_words', 'any', 'fee'], mb_substr($line->text, $one[1], $other[0] - $one[1], 'UTF-8'), $line->lang());
+
+        return array_any(ScopeGate::given($line), static fn (array $free): bool => $here->holds($free[0], $free[1])
+            && array_any(Thing::places($names, $line), static fn (array $name): bool => $here->holds(...$name) && ($isBeside($name, $free) || $isBeside($free, $name) || Nearby::isInside($name[0], $name[1], [$free]))));
+    }
+
+    /**
+     * Whether every word of the name was said in this call. The memory has it from another one too, and "Khalid" may stand in it.
+     *
+     * @param  list<Line>  $lines
+     */
+    public static function wasSaid(string $name, array $lines): bool
+    {
+        return array_all(preg_split('/[^\p{L}\p{N}]+/u', $name, flags: PREG_SPLIT_NO_EMPTY) ?: [], static fn (string $word): bool => array_any($lines, static fn (Line $line): bool => Thing::places([$word], $line) !== []));
+    }
+
+    /**
      * What anybody said about it later: a "no", a "not", a "but", a "sorry", or a question back with its answer.
      *
      * @param  list<Line>  $lines  the whole call

@@ -26,7 +26,7 @@ final readonly class Point
      * @param  list<Problem>  $asks  what the owner must be asked before it may stand on the page
      * @param  list<Value>  $options  the values to choose from
      * @param  bool  $accepted  the gate of the reading found that the yes in the proof is one to exactly this
-     * @param  bool  $isFree  its sentence says that something is free or in the price, whatever kind of point it was read as
+     * @param  bool  $isFree  its sentence says that something goes with a price for nothing, or that the thing of this promise or rule is free
      * @param  list<string>  $later  what was said about that later, for the owner alone (GiftWords::later)
      */
     public function __construct(

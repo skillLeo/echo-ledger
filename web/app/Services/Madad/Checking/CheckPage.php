@@ -241,13 +241,13 @@ final class CheckPage
     }
 
     /**
-     * Whether the owner can tap that this is in the price. Without a name nobody could read what is.
+     * Whether the owner can tap that this is in the price. Without a name nobody could read what is, and a thing with a price is not.
      *
      * @param  Checked  $line
      */
     public static function canBeInPrice(array $line): bool
     {
-        return $line['gift'] === 'said' && $line['label'] !== [] && self::isReady($line);
+        return $line['gift'] === 'said' && $line['label'] !== [] && $line['value'] === [] && self::isReady($line);
     }
 
     /** @param  Checked  $line */

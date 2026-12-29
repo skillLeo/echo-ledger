@@ -203,6 +203,7 @@ it('takes no tap for "in the price" that its owner could not have seen', functio
     'an old page' => [['gift' => true], ['is' => 'ffffffffffffffff']], 'a tap that does not say what it saw' => [['gift' => true], []],
     'a line that is no gift' => [[], []], 'a price in its words' => [['gift' => false], []], 'a gift without a name' => [['gift' => true, 'label' => []], []],
     'a gift with a question' => [['gift' => true, 'asks' => ['ask the words are not sure']], []],
+    'a gift with a price' => [['gift' => true, 'value' => ['money' => 5000, 'unit' => 'SAR']], []],
 ]);
 
 it('sends the other person the name of the gift and no word that was said', function (bool $isTapped) {
