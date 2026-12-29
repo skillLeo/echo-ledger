@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.core.Languages
@@ -70,6 +73,7 @@ import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSearchField
 import com.echoledger.mobile.ui.v2.components.formatClock
+import com.echoledger.mobile.ui.v2.help.Markdown
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -274,13 +278,26 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
                 }
             }
         }
-        if (words != null) SelectableWords(s, words) { LineWords(line, canPlay, onPlay) } else LineWords(line, canPlay, onPlay)
+        if (words != null) SelectableWords(s, words) { LineOnItsSide(line, canPlay, onPlay) } else LineOnItsSide(line, canPlay, onPlay)
         // Under the words and part of the line: a tap on it plays the line, screen readers read it with the line.
         if (line.checks.isNotEmpty()) CheckMark(line.checks)
         s.check?.let { check ->
             Text(stringResource(R.string.v2_rec_second_engine, check.text), style = EchoV2.type.meta, color = c.textSecondary)
         }
     }
+}
+
+/**
+ * The words on the side their own language starts from, on every screen: English on the left, Urdu on the right, as on the
+ * computer. A short line used to stand on the screen's side and a long one on its own, so lines jumped from side to side.
+ */
+@Composable
+private fun LineOnItsSide(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
+    val side = Markdown.firstStrong(line.words ?: line.segment.text) ?: LocalLayoutDirection.current
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (side == LayoutDirection.Rtl) AbsoluteAlignment.Right else AbsoluteAlignment.Left
+    ) { LineWords(line, canPlay, onPlay) }
 }
 
 @Composable
