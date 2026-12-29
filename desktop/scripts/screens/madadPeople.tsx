@@ -124,9 +124,9 @@ if (two !== "none") {
     const answer = await person(id);
     const at = answer.topics.find((t) => t.id === (two === "prices" ? "price" : "logo")) ?? answer.topics[0];
     const [first, second] = readings;
-    if (taken === null) return { ...answer, twoWays: [{ id: "two", name: at.name, at: at.id, asks: two, first, second, yes: null, proofs: at.proofs }] };
+    if (taken === null) return { ...answer, twoWays: [{ id: "two", name: at.name, at: at.id, asks: two, first, second, yes: null, proofs: at.proofs.slice(0, 1) }] };
     const right = { first, second, neither: null }[taken];
-    return right === null ? answer : { ...answer, topics: answer.topics.map((t) => (t === at ? { ...t, value: right.value, exact: right.value, quote: right.quote } : t)) };
+    return right === null ? answer : { ...answer, topics: answer.topics.map((t) => (t === at ? { ...t, value: right.value, exact: right.value, quote: right.quote, proofs: at.proofs.slice(0, 1) } : t)) };
   };
   source.verdict = async (id, fact, say) => {
     if (fact !== "two" || (say.say !== "first" && say.say !== "second" && say.say !== "neither")) return verdict(id, fact, say);
