@@ -46,7 +46,7 @@ final class TranscriptStore
         if (($forced = $this->forcedLanguage($transcript, $result)) !== null) {
             return $this->rerunForced($transcript, $result, $forced[0], $forced[1]);
         }
-        if (isset(($transcript->meta ?? [])['first_result']) && ! self::readable($result) && $this->keepsFirst($transcript, $result)) {
+        if ($this->bringsNothing($transcript, $result) && $this->keepsFirst($transcript, $result)) {
             return $transcript->refresh();
         }
         // Since v1.5 (Phase 1C): Auto heard a language whose own engine is another one (Arabic → ElevenLabs Scribe):
@@ -320,7 +320,8 @@ final class TranscriptStore
             // The same engine was asked again: how the recording came to it is as it was before that.
             $kept = [...$meta, 'kept_first' => ['engine' => $first['provider'], 'reason' => $code?->value], 'route' => $first['route'] ?? null];
         }
-        if (($first['earlier'] ?? false) === true) {
+        $earlier = ($first['earlier'] ?? false) === true;
+        if ($earlier) {
             $kept['kept_first']['earlier'] = true;
         }
         $transcript->fill([
@@ -338,7 +339,7 @@ final class TranscriptStore
                     app(ProviderCopyEraser::class)->schedule($second, $job, $copy);
                 }
                 $transcript->captureSession->update(['final_provider' => $first['provider']]);
-            }, $heardAgain);
+            }, $heardAgain || $earlier);
 
         return true;
     }
@@ -372,16 +373,26 @@ final class TranscriptStore
         });
     }
 
-    /** Whether [$result] has a line with words that is not one in Hindi letters, which only says "unclear" (flagDevanagari). */
-    private static function readable(NormalizedTranscript $result): bool
+    /**
+     * Whether [$result] has nothing to show beside a first text that is kept: no words at all, or, of a second run (which goes
+     * to no other engine after this, rerouteEngine), no line but those in Hindi letters, which only say "unclear".
+     */
+    private function bringsNothing(Transcript $transcript, NormalizedTranscript $result): bool
     {
+        $meta = $transcript->meta ?? [];
+        if (! isset($meta['first_result']) || trim($result->text) === '') {
+            return isset($meta['first_result']);
+        }
+        if (! isset($meta['forced_language']) && ! isset($meta['rerouted_from'])) {
+            return false;
+        }
         foreach (self::flagDevanagari($result->segmentsArray() ?: [['text' => $result->text]])[0] as $line) {
             if (! isset($line['flag']) && preg_match('/[\p{L}\p{N}]/u', (string) ($line['text'] ?? '')) === 1) {
-                return true;
+                return false;
             }
         }
 
-        return false;
+        return true;
     }
 
     /**
@@ -401,10 +412,8 @@ final class TranscriptStore
     private function rerunForced(Transcript $transcript, NormalizedTranscript $result, string $language, string $reason): Transcript
     {
         $meta = $transcript->meta ?? [];
-        // The first text is kept until the second one is there (restoreFirst), as rerouteDetected does. One that is kept already
-        // stays, unless it is from before a person started over and this newer one can be read.
-        $stays = isset($meta['first_result']) && (($meta['first_result']['earlier'] ?? false) !== true || ! self::readable($result));
-        $kept = $transcript->kind !== TranscriptKind::Final || $stays || trim($result->text) === '' ? [] : ['first_result' => [
+        // The first text is kept until the second one is there (restoreFirst), as rerouteDetected does; one that is kept already stays.
+        $kept = $transcript->kind !== TranscriptKind::Final || isset($meta['first_result']) || trim($result->text) === '' ? [] : ['first_result' => [
             'heard_again' => true, 'provider' => $transcript->provider, 'picked' => $transcript->language, 'own_key' => (bool) ($meta['own_key'] ?? false),
             'route' => is_array($meta['route'] ?? null) ? EngineWait::cleared($meta['route']) : null,
             'language' => LanguageChoice::fromDetected($result->language), 'text' => $result->text,
