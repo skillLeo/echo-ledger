@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -73,8 +72,8 @@ internal fun CaptionLines(
     modifier: Modifier = Modifier,
     says: LineSays? = null,
     names: NameAdds? = null,
-    /** Whether this window has a place for the sentence that asks the other side again. */
-    asks: Boolean = true
+    /** Opens the sentence that asks the other side again, or closes it with null. Null: this window has no place for it. */
+    ask: ((AskThem?) -> Unit)? = null
 ) {
     val list = rememberLazyListState()
     val newest = lines.lastOrNull()?.line?.id
@@ -82,10 +81,6 @@ internal fun CaptionLines(
     val seen = remember { Newest() }
     // The word whose name is written now. Its field has its own place under the lines: they go on, and nothing pushes it away.
     var said by remember { mutableStateOf<String?>(null) }
-    // The sentence for the other side has the same place, one at a time. It keeps its words: whoever reads it out sees no change.
-    var asked by remember { mutableStateOf<AskThem?>(null) }
-    val goesOn = call?.state == "live" || call?.state == "paused"
-    LaunchedEffect(goesOn) { if (!goesOn) asked = null }
     val theirNewest = remember(lines) { lines.lastOrNull { it.line.side == "them" && !it.gone }?.line?.id }
     val adds = names?.takeIf { call?.state == "live" || call?.state == "paused" }
     LaunchedEffect(adds == null) { if (adds == null) said = null }
@@ -99,13 +94,7 @@ internal fun CaptionLines(
     val density = LocalDensity.current
     var under by remember { mutableIntStateOf(0) }
     val covered = if (adds != null && said != null) (WindowInsets.ime.getBottom(density) - under).coerceAtLeast(0) else 0
-    var high by remember { mutableIntStateOf(0) }
-    val place = Modifier.onGloballyPositioned {
-        under = it.findRootCoordinates().size.height - it.boundsInRoot().bottom.roundToInt()
-        high = it.size.height
-    }
-    // With the phone on its side there is hardly a place for the lines. An open sentence waits until there is one again.
-    val hasRoom = asks && high >= with(density) { ROOM_TO_ASK.roundToPx() }
+    val place = Modifier.onGloballyPositioned { under = it.findRootCoordinates().size.height - it.boundsInRoot().bottom.roundToInt() }
     Column(modifier.then(place).padding(bottom = with(density) { covered.toDp() })) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -122,17 +111,19 @@ internal fun CaptionLines(
                     says = says,
                     names = names,
                     theirNewest = it.line.id == theirNewest,
-                    ask = { sentence: AskThem ->
-                        said = null
-                        asked = sentence
-                    }.takeIf { hasRoom }
+                    // The name's field and the sentence are open one at a time.
+                    ask = ask?.let { open ->
+                        { sentence ->
+                            said = null
+                            open(sentence)
+                        }
+                    }
                 ) { word ->
-                    asked = null
+                    ask?.invoke(null)
                     said = word
                 }
             }
         }
-        asked?.takeIf { goesOn && hasRoom }?.let { AskSentence(it, Modifier.padding(horizontal = EchoTokens.Space.s16)) { asked = null } }
         val word = said
         if (adds != null && word != null) {
             key(word) {
@@ -358,7 +349,9 @@ private fun noteFit(note: LineNote?, acts: UnclearActs?, room: Dp): NoteFit {
         val free = room - EchoTokens.Space.s4 - said
         if (value + inWords <= free) return@remember NoteFit(inWords = true, word = null)
         val left = free - gap - between - finger * labels.size
-        NoteFit(inWords = false, word = left.takeIf { note is LineNote.NotHeard && it >= EchoTokens.Space.s32 })
+        // A number is never cut: "5,000..." would be another one.
+        val canEnd = note is LineNote.NotHeard && note.value.none(Char::isDigit)
+        NoteFit(inWords = false, word = left.takeIf { canEnd && it >= EchoTokens.Space.s32 })
     }
 }
 
@@ -456,8 +449,5 @@ private const val BOTH = "both"
 
 /** So long nothing has answered a tap: then it can be tapped again, as on the computer. */
 private const val PRESS_AGAIN_MS = 5_000L
-
-/** Lower than this the lines and the sentence that asks again do not both fit. */
-private val ROOM_TO_ASK = 160.dp
 private const val DOTS = 3
 private const val FAINT = 0.35f

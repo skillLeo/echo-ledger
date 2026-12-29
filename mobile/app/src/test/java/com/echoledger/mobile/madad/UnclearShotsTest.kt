@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.WordDto
 import com.echoledger.mobile.ui.LocalListenAgain
@@ -111,7 +112,7 @@ class UnclearShotsTest {
                     val (state, lines) = call(language)
                     CallTheme(language, dark) {
                         val ground = Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas)
-                        CaptionLines(lines, state, ground, LineSays({ }, { 101_000L }))
+                        LinesAndHelp(lines, state, LineSays({ }, { 101_000L }), names = null, room = 500.dp, ground) { }
                     }
                 }
             }

@@ -6,17 +6,20 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -199,7 +202,8 @@ class AskThemTest {
     private var lines by mutableStateOf(listOf(open))
     private var call by mutableStateOf(live)
     private var letters by mutableFloatStateOf(1f)
-    private var place by mutableStateOf(Modifier.fillMaxSize())
+    private var place by mutableStateOf<Modifier>(Modifier.fillMaxSize())
+    private var room by mutableStateOf(500.dp)
     private var nowMs = 101_000L
     private val sent = mutableListOf<CallCommand>()
     private val says = LineSays({ sent += it }, { nowMs })
@@ -211,7 +215,7 @@ class AskThemTest {
             key(language, dark) {
                 CallTheme(language, dark) {
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, letters)) {
-                        CaptionLines(lines, call, place.background(CallLook.colors.app.bgCanvas), says)
+                        LinesAndHelp(lines, call, says, names = null, room, place.background(CallLook.colors.app.bgCanvas)) { }
                     }
                 }
             }
@@ -292,61 +296,90 @@ class AskThemTest {
     }
 
     @Test
-    fun `beside the word that was not heard clearly they move no word, also a long one on a small phone`() {
+    fun `beside the word that was not heard clearly they move no word, also a long name on a small phone`() {
         show(unclear)
         for (code in listOf("en", "ur", "ar")) {
             language = code
-            for ((wide, letters) in listOf(390 to listOf(10, 13), 390 to listOf(0, 21), 360 to listOf(10, 13), 360 to listOf(0, 21))) {
+            for ((wide, at) in listOf(390 to listOf(10, 13), 390 to listOf(23, 40), 360 to listOf(10, 13), 360 to listOf(23, 40))) {
                 place = Modifier.width(wide.dp).fillMaxHeight()
                 val top = listOf("checking", "unsure").map { state ->
-                    lines = listOf(line("them-1", state, fact("word", state, emptyList()).copy(inShown = letters)))
+                    val one = line("them-1", state, fact("word", state, emptyList()).copy(inShown = at))
+                    lines = listOf(one.copy(line = one.line.copy(shown = CallLine.Shown("I can pay 15% first to Al Madina Trading."))))
                     compose.waitForIdle()
                     compose.onNode(hasText("میں", substring = true)).fetchSemanticsNode().boundsInRoot.top
                 }
                 button("again.ask").assertExists()
                 button("again.askThem").assertExists()
-                assertEquals("$code, $wide, $letters", top[0], top[1], 1f)
+                assertEquals("$code, $wide, $at", top[0], top[1], 1f)
             }
         }
     }
 
     @Test
-    fun `with the phone on its side the sentence is not offered, and an open one waits`() {
+    fun `where there is no room the sentence is not offered, and an open one waits`() {
         show(open)
         val sentence = hasText("Sorry, did you say 15% or 50%? One-five or five-zero?")
         button("again.askThem").performClick()
         compose.onNode(sentence).assertIsDisplayed()
-        place = Modifier.fillMaxWidth().height(100.dp)
+        room = 120.dp
         compose.waitForIdle()
         compose.onNode(sentence).assertDoesNotExist()
         button("again.askThem").assertDoesNotExist()
-        place = Modifier.fillMaxSize()
+        room = 500.dp
         compose.waitForIdle()
         compose.onNode(sentence).assertIsDisplayed()
         button("again.askThem").assertExists()
     }
 
     @Test
-    fun `with the largest letters in little place the lines keep their part, and both buttons are whole`() {
-        val prices = listOf(15_000, 50_000).map { Fact.Reading(JsonPrimitive(it), "riyal", text = "%,d riyals".format(it), ears = 1) }
-        letters = 2f
-        show(line("them-1", "ask", fact("amount", "ask", prices)))
-        // 200: a small phone with a card over the call.
-        for ((code, high) in listOf("en", "ur", "ar").flatMap { listOf(it to 300, it to 200) }) {
-            language = code
-            place = Modifier.width(360.dp).height(high.dp)
-            compose.waitForIdle()
-            button("again.askThem").performClick()
-            val dp = compose.density.density
-            for (key in listOf("strip.copy", "again.close")) {
-                val node = button(key).assertIsDisplayed().fetchSemanticsNode()
-                val at = "$code $high $key: ${node.boundsInRoot}"
-                assertTrue("whole, $at", node.boundsInRoot.bottom <= high * dp + 1 && node.boundsInRoot.height >= 48 * dp - 1)
-                assertTrue("the lines keep their part, $at", node.boundsInRoot.top >= high * 0.4f * dp)
+    fun `on the call's screen the sentence takes its place from the help, and the lines stay where they are`() {
+        val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/unclear")
+        var round by mutableIntStateOf(0)
+        val actions = CallActions(send = { sent += it }, stop = { }, pause = { }, mark = { })
+        compose.setContent {
+            key(round) {
+                CallTheme(language, dark) {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, letters)) {
+                        val around = CallAround(false, "Madad", { SavedCall.NOT_SURE })
+                        // The moment of the design: 15 or 50, a card, and what to say about it.
+                        CallScreen(remember { SavedCall.at(language, SavedCall.NOT_SURE) }, around, actions, place)
+                    }
+                }
             }
-            val sentence = hasText("15,000", substring = true) and hasText("50,000", substring = true)
-            assertTrue(code, compose.onAllNodes(sentence).fetchSemanticsNodes().isNotEmpty())
-            button("again.close").performClick()
+        }
+        val dp = compose.density.density
+        fun nodes(key: String) =
+            compose.onAllNodes((hasText(word(key)) or hasContentDescription(word(key))) and hasClickAction()).fetchSemanticsNodes()
+        for (code in listOf("en", "ur", "ar")) {
+            for ((high, size) in listOf(740 to 1f, 740 to 1.3f, 740 to 2f, 640 to 1f)) {
+                language = code
+                letters = size
+                place = Modifier.size(360.dp, high.dp)
+                round++
+                compose.waitForIdle()
+                val at = "$code, $high, $size"
+                val before = button("again.askThem").fetchSemanticsNode().boundsInRoot.top
+                button("again.askThem").performClick()
+                compose.waitForIdle()
+                val asks = button("again.askThem").fetchSemanticsNode().boundsInRoot
+                assertEquals("$at: the lines stay", before, asks.top, 1f)
+                val sentence = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).fetchSemanticsNodes()
+                    .first { it.boundsInRoot.top >= asks.top }
+                val seen = sentence.boundsInRoot.height
+                assertTrue("$at: a row of it is seen, $seen", seen >= minOf(sentence.size.height.toFloat(), 22 * size * dp))
+                for (key in listOf("strip.copy", "again.close")) {
+                    val button = nodes(key).first { it.boundsInRoot.top >= sentence.boundsInRoot.top }
+                    assertTrue("$at: $key is whole, ${button.boundsInRoot}", button.boundsInRoot.height >= 48 * dp - 1)
+                    assertEquals("$at: $key", button.size.height.toFloat(), button.boundsInRoot.height, 1f)
+                }
+                val name = "screen-$code-$high-$size.png"
+                if (System.getProperty("roborazzi.test.record") == "true") captureScreenRoboImage(File(out, name))
+            }
+            place = Modifier.size(740.dp, 360.dp)
+            letters = 1f
+            round++
+            compose.waitForIdle()
+            assertEquals("$code: the phone on its side", 0, nodes("again.askThem").size)
         }
     }
 
@@ -421,7 +454,9 @@ class AskThemTest {
 
     @Test
     fun `without a way to the call there is no button that does nothing`() {
-        compose.setContent { CallTheme("en", true) { CaptionLines(listOf(unclear), live, Modifier.fillMaxSize()) } }
+        compose.setContent {
+            CallTheme("en", true) { LinesAndHelp(listOf(unclear), live, null, null, 500.dp, Modifier.fillMaxSize()) { } }
+        }
         compose.onNode(hasText(SavedCall.words("en").word("again.ask")) and hasClickAction()).assertDoesNotExist()
         compose.onNode(hasText(SavedCall.words("en").word("again.askThem")) and hasClickAction()).assertExists()
     }

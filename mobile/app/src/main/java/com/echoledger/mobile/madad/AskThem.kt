@@ -206,17 +206,14 @@ internal fun OpenActs(acts: UnclearActs) {
     }
 }
 
-/** At most this part of the place that it has together with the lines, so that some of them stand above it also with large letters. */
+/** At most this part of the place that it has together with the help, so that a warning there is still seen, also with large letters. */
 private fun Modifier.leavesRoom() = layout { measurable, constraints ->
     val most = if (constraints.hasBoundedHeight) (constraints.maxHeight * OF_THE_PLACE).toInt() else constraints.maxHeight
     val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = most))
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
-/**
- * Under all lines, where nothing moves it: the sentence to read out or to copy. It keeps its words while the lines go on. What does
- * not fit is reached by a swipe, and both buttons are always there.
- */
+/** Under all lines, where nothing moves it: the sentence to read out or to copy. A swipe shows what does not fit, both buttons stay. */
 @Composable
 internal fun AskSentence(says: AskThem, modifier: Modifier = Modifier, close: () -> Unit) {
     val words = CallLook.words
