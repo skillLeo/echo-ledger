@@ -377,7 +377,8 @@ try {
   // ---- The call, played over and over -----------------------------------------------------------------------------------
   const call = join(work, "call.wav");
   if (options.steady === "yes") run(process.execPath, [join(here, "madad-real-window", "steady.mjs"), call, String((minutes + 8) * 60)]);
-  else run(process.execPath, [join(here, "soak-audio.mjs"), call]);
+  // One file for the whole recording: a player that begins anew each minute heals a broken tap, and a real call has no such moment.
+  else run(process.execPath, [join(here, "soak-audio.mjs"), call, String(minutes + 8)]);
   player = spawn("sh", ["-c", 'while :; do afplay "$1" || exit 1; done', "sh", call], { stdio: "ignore", detached: true });
   await sleep(2000);
   if (player.exitCode !== null) throw new Error("The call sound stopped playing at once.");
