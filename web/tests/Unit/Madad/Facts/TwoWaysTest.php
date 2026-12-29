@@ -94,6 +94,14 @@ it('asks nothing where both engines heard the same, only written in another way'
     'a number in words' => ['ur', 'quantity', '1 جوڑے کی قیمت 85 ریال ہے۔', 'ایک جوڑے کی قیمت پچاسی ریال ہے'],
 ]);
 
+it('asks with the whole sentence when only a "not" beside the quoted words was heard by one of them', function (string $lang, string $line, string $second, string $quote) {
+    expect(twoWaysWords(twoWays($lang, [["them: {$line}", 'second' => $second]], twoWaysClaim($quote, 'price'))))->toBe([[$line, $second]]);
+})->with([
+    'en' => ['en', 'We can do the website for 5,000 riyals.', 'We can not do the website for 5,000 riyals.', '5,000 riyals'],
+    'ar' => ['ar', 'نقدر نعمل الموقع بـ 5000 ريال.', 'ما نقدر نعمل الموقع بـ 5000 ريال.', 'الموقع بـ 5000 ريال'],
+    'ur' => ['ur', 'ہم ویب سائٹ 5000 ریال میں بنا سکتے ہیں۔', 'ہم ویب سائٹ 5000 ریال میں نہیں بنا سکتے۔', 'ویب سائٹ 5000 ریال میں'],
+]);
+
 it('still asks where one sign makes another number', function () {
     expect(twoWaysWords(twoWays('en', [['them: The deposit is 4.5 percent.', 'second' => 'The deposit is 45 percent.']], twoWaysClaim('The deposit is 4.5 percent.', 'payment'))))->toBe([['The deposit is 4.5 percent.', 'The deposit is 45 percent.']]);
 });
