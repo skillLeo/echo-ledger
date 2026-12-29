@@ -1,6 +1,6 @@
 // Where the computer lost the other side's sound for some seconds: a row of its own between two lines, with the length, so that
 // nobody takes the place for a silence. Which places these are says the core (`missing` in call.state).
-// And the place from which a simpler translator goes on alone (`translator_used_up_ms`): one calm sentence, once in a call.
+// And the place from which a simpler translator goes on alone (`translator_used_up_ms`): one calm sentence, at one place at a time.
 import { localDigits, langProps } from "../bidi";
 import type { CallState, MissingSound } from "../store/events";
 import type { ListName, LineStore } from "../store/lineStore";

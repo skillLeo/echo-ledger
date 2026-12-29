@@ -15,10 +15,13 @@
 //!
 //! **The translator.** A ticket may name money for it beside that of the call (`translator`): then every translation is paid with it
 //! and with nothing else, and the call keeps all of its own. It is one sum, and a larger one when both sides speak Arabic and Urdu with
-//! each other. Only the lines tell which languages those are, so each line that is asked for is counted ([`Money::heard_speak`]). A call
-//! that had the larger one keeps it. A part is left for the model that stands in for the first one: so that one goes on alone
-//! when the first one's money is gone, and our user is told ([`Money::translator_is_over`]). A relay that starts again in the middle of a
-//! call has to hear the languages again: until then it pays nothing with the larger sum, and says nothing of an end.
+//! each other. The lines tell which languages those are, so each line that is asked for is counted ([`Money::heard_speak`]). Until a side
+//! was heard, its language is the one in the ticket ([`Money::ticket_says`]). When no ticket has one and the side says only "yes" and "ok"
+//! ([`Money::heard_a_word`]), it is the one that the lines of the others are translated into. A call that was heard in Arabic and Urdu
+//! keeps the larger sum. A part is left for the model that stands in for the first one: so that one goes on alone when the first one's
+//! money is gone, and our user is told ([`Money::translator_is_over`]). A relay that starts again in the middle of a call may not know the
+//! languages: until it does it pays nothing with the larger sum, and says nothing of an end. What is left for the second model stays whole
+//! there ([`Money::begins_in_the_middle`]).
 //!
 //! Every question is counted here too, in the row of its language, engine and job ([`super::numbers`]): so nothing is spent
 //! that the server does not hear of.
@@ -50,7 +53,7 @@ const LITTLE: u64 = 5;
 const INSTRUCTION: u64 = 1_000;
 
 /// So much of the translator's money is left for the model that goes on alone: it takes about 4 cents for an hour of talk, so this is enough
-/// for three hours. And never more than this part of what there is.
+/// for three hours. And never more than this part of what the call has. Of a rest nobody knows the whole ([`Money::begins_in_the_middle`]).
 const FOR_THE_SECOND: (u64, u64) = (12 * CENT, 5);
 /// The first model does not come back for less than this part more: a newer ticket brings back a few cents every time.
 const A_LOT: u64 = 4;
@@ -78,6 +81,8 @@ struct Purse {
     keeps: Option<u64>,
     /// One question alone is paid with it, and no call ([`Money::of_one_question`]).
     is_alone: bool,
+    /// The call went on before this relay knew it ([`Money::begins_in_the_middle`]).
+    is_a_rest: bool,
     /// Not even a clip fits any more: the price of the first one that did not.
     short_of: Option<u64>,
     /// The translator's own, when a ticket named some.
@@ -109,10 +114,18 @@ struct OfTranslator {
     /// The language of the last lines of each side, and how many of them there are in a row. Our own side is the first.
     spoke: [(Option<Tongue>, u32); 2],
     speaks: [Option<Tongue>; 2],
-    /// They speak Arabic and Urdu with each other, or did once.
-    is_between: bool,
+    /// What the tickets say of each side. What was heard since counts more.
+    says: [Option<Tongue>; 2],
+    /// This side has said something, and it was too short to know the language.
+    said_a_word: [bool; 2],
+    /// What the lines of each side are translated into.
+    goes_into: [Option<Tongue>; 2],
+    /// They were heard to speak Arabic and Urdu with each other, now or once.
+    was_between: bool,
     /// The limit at which there was nothing left for the first model.
     over_at: Option<u64>,
+    /// The first ticket here names the rest of a sum: the part of the second model stays as large as it was.
+    is_a_rest: bool,
     booked: Vec<(i64, u64)>,
     /// Booked so shortly before the newest ticket that nobody knows whether its cents count it.
     not_sure: u64,
@@ -133,11 +146,26 @@ impl Tongue {
             _ => Tongue::Other,
         }
     }
+
+    /// Whether the two sides speak Arabic and Urdu with each other.
+    fn are_between(sides: [Option<Self>; 2]) -> bool {
+        matches!(sides, [Some(Tongue::Arabic), Some(Tongue::Urdu)] | [Some(Tongue::Urdu), Some(Tongue::Arabic)])
+    }
 }
 
 impl OfTranslator {
     fn limit(&self) -> u64 {
-        self.limit_of(self.is_between)
+        self.limit_of(self.is_between())
+    }
+
+    /// What each side speaks, as far as anybody knows.
+    fn tongues(&self) -> [Option<Tongue>; 2] {
+        [0, 1].map(|i| self.speaks[i].or(self.says[i]).or(self.goes_into[1 - i].filter(|_| self.said_a_word[i])))
+    }
+
+    /// The larger sum is the one of this call.
+    fn is_between(&self) -> bool {
+        self.was_between || Tongue::are_between(self.tongues())
     }
 
     fn limit_of(&self, is_between: bool) -> u64 {
@@ -147,12 +175,12 @@ impl OfTranslator {
 
     /// The larger sum may be the one of this call: the relay has started again in the middle of it, and too little was said here since.
     fn may_be_between(&self) -> bool {
-        let is_heard = self.speaks.iter().all(Option::is_some) || self.used.saturating_sub(self.aside) >= HEARD_ENOUGH;
-        !self.is_between && !is_heard && self.limit_of(true) > self.limit_of(false)
+        let is_known = self.tongues().iter().all(Option::is_some) || self.used.saturating_sub(self.aside) >= HEARD_ENOUGH;
+        !self.is_between() && !is_known && self.limit_of(true) > self.limit_of(false)
     }
 
     fn a_lot(&self) -> u64 {
-        self.most[usize::from(self.is_between)] / A_LOT
+        self.most[usize::from(self.is_between())] / A_LOT
     }
 
     fn is_over(&self) -> bool {
@@ -162,7 +190,7 @@ impl OfTranslator {
     /// The limit with which the first model ends. When the server was away, it books a lot at once, and a ticket a moment later may count it
     /// already: then the next one can bring the first model back, and until that one comes it only waits. No money is spent on it.
     fn limit_of_its_end(&self) -> u64 {
-        let (at, limit) = (usize::from(self.is_between), self.limit());
+        let (at, limit) = (usize::from(self.is_between()), self.limit());
         let next = self.until[at].saturating_add(self.not_sure).min(self.most[at]);
         if next > limit.saturating_add(self.a_lot()) { next } else { limit }
     }
@@ -178,6 +206,16 @@ impl OfTranslator {
         }
     }
 
+    /// Another language than the ticket before is news: what was heard until now was said in the old one. One without a language is none.
+    fn ticket_says(&mut self, languages: [Option<String>; 2]) {
+        for (i, language) in languages.into_iter().enumerate() {
+            let said = language.map(|language| Tongue::of(&language));
+            if said.is_some() && said != self.says[i] {
+                (self.says[i], self.speaks[i], self.spoke[i]) = (said, None, (None, 0));
+            }
+        }
+    }
+
     fn speak(&mut self, side: Side, language: &str) {
         let (i, now) = (usize::from(side == Side::Them), Some(Tongue::of(language)));
         let (last, lines) = self.spoke[i];
@@ -185,7 +223,7 @@ impl OfTranslator {
         if self.spoke[i].1 >= SPEAKS {
             self.speaks[i] = now;
         }
-        self.is_between |= matches!(self.speaks, [Some(Tongue::Arabic), Some(Tongue::Urdu)] | [Some(Tongue::Urdu), Some(Tongue::Arabic)]);
+        self.was_between |= Tongue::are_between(self.speaks);
     }
 
     fn take(&mut self, price: u64, payer: Payer) -> bool {
@@ -195,6 +233,7 @@ impl OfTranslator {
             return false;
         }
         let (cents, part) = FOR_THE_SECOND;
+        let part = if self.is_a_rest { 1 } else { part };
         let of = |limit: u64| limit - if payer == Payer::First { cents.min(limit / part) } else { 0 };
         let fits = self.used.saturating_add(price) <= of(self.limit());
         if fits {
@@ -275,10 +314,42 @@ impl Money {
         self.purse().keeps = keeps;
     }
 
+    /// Said before the first ticket here, when that is not the first one of its call: this relay has started again. The ticket has what is
+    /// left, and nobody knows of how much. So the model that goes on alone keeps all that may have been left for it, and a restart takes
+    /// none of its hours.
+    pub(super) fn begins_in_the_middle(&self) {
+        self.purse().is_a_rest = true;
+    }
+
     /// The same ticket names money for the translator. One that names none any more takes nothing away.
     pub fn translator_ticket(&self, given: Option<TranslatorCents>, at: i64) {
         if let Some(given) = given {
-            self.purse().translator.get_or_insert_default().ticket(given, at);
+            let mut purse = self.purse();
+            let is_a_rest = purse.is_a_rest;
+            let own = purse.translator.get_or_insert_default();
+            own.is_a_rest = is_a_rest;
+            own.ticket(given, at);
+        }
+    }
+
+    /// The same ticket says what our own side and the other one speak. `None`: nobody has said it.
+    pub(super) fn ticket_says(&self, languages: [Option<String>; 2]) {
+        if let Some(own) = &mut self.purse().translator {
+            own.ticket_says(languages);
+        }
+    }
+
+    /// A line of this side is translated into this language.
+    pub(super) fn line_goes_into(&self, side: Side, language: &str) {
+        if let Some(own) = &mut self.purse().translator {
+            own.goes_into[usize::from(side == Side::Them)] = Some(Tongue::of(language));
+        }
+    }
+
+    /// Somebody on this side said so little that it tells no language.
+    pub(super) fn heard_a_word(&self, side: Side) {
+        if let Some(own) = &mut self.purse().translator {
+            own.said_a_word[usize::from(side == Side::Them)] = true;
         }
     }
 
@@ -305,7 +376,8 @@ impl Money {
         self.purse().translator.as_ref().map(|own| own.used)
     }
 
-    /// The first model for the lines has no money any more, and a simpler one goes on.
+    /// The first model for the lines has no money any more, and a simpler one goes on. It can come back: when both sides speak Arabic and
+    /// Urdu after all.
     pub(super) fn translator_is_over(&self) -> bool {
         self.purse().translator.as_ref().is_some_and(OfTranslator::is_over)
     }
@@ -1116,6 +1188,116 @@ mod tests {
 
         // All 120, or the month has nothing left: there is no larger sum to wait for.
         assert!(is_told(&with_translator(0, 0)));
+    }
+
+    /// The languages of both sides as a ticket names them.
+    fn says(me: &str, them: &str) -> [Option<String>; 2] {
+        [me, them].map(|lang| (!lang.is_empty()).then(|| lang.to_owned()))
+    }
+
+    /// Somebody who says only "yes" and "ok" is never heard to speak a language, so no ticket names it either.
+    #[test]
+    fn who_says_only_a_word_speaks_what_the_lines_of_the_others_are_translated_into() {
+        let talk = |money: &Money, them: &str, to: &str| {
+            for _ in 0..3 {
+                money.line_goes_into(Side::Them, to);
+                money.heard_speak(Side::Them, them);
+                money.line_goes_into(Side::Me, them);
+                money.heard_a_word(Side::Me);
+            }
+        };
+        for (them, to, all) in [("ar", "ur", 108), ("ur", "ar", 108), ("ar-SA", "ur-PK", 108), ("ar", "en", 48), ("en", "ur", 48), ("ar", "ar", 48)] {
+            let money = with_translator(60, 120);
+            talk(&money, them, to);
+            assert_eq!((all_of_the_first(&money), money.translator_is_over()), (all, true), "{them} {to}");
+        }
+
+        // A side that says nothing at all is not known.
+        let money = with_translator(60, 120);
+        for _ in 0..30 {
+            money.line_goes_into(Side::Them, "ur");
+            money.heard_speak(Side::Them, "ar");
+        }
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (48, true));
+
+        // They speak after all, and it is English: this is a call with English, and 70 cents are more than it has.
+        let money = with_translator(60, 120);
+        talk(&money, "ar", "ur");
+        spend(&money, 70);
+        assert!(!money.translator_is_over());
+        for _ in 0..SPEAKS {
+            money.heard_speak(Side::Me, "en");
+        }
+        money.heard_a_word(Side::Me);
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (0, true));
+
+        // And when it is Urdu it stays the call it was, whatever comes after.
+        let money = with_translator(60, 120);
+        talk(&money, "ar", "ur");
+        they_speak(&money, "ur", "ar");
+        they_speak(&money, "en", "en");
+        assert_eq!(all_of_the_first(&money), 108);
+    }
+
+    #[test]
+    fn the_languages_of_the_ticket_count_until_the_lines_say_something_else() {
+        for (me, them, all) in [("ur", "ar-SA", 108), ("ar", "ur-Latn", 108), ("en", "ar", 48), ("ur", "", 48), ("", "ar", 48), ("ur", "ur", 48)] {
+            let money = with_translator(60, 120);
+            money.ticket_says(says(me, them));
+            assert_eq!((all_of_the_first(&money), money.translator_is_over()), (all, true), "{me} {them}");
+        }
+
+        // The call was set to Arabic, and they speak English.
+        let money = with_translator(60, 120);
+        money.ticket_says(says("ur", "ar"));
+        they_speak(&money, "ur", "en");
+        // The next ticket says the same again: that is no news.
+        money.ticket_says(says("ur", "ar"));
+        assert_eq!(all_of_the_first(&money), 48);
+
+        // English until now, and our user picks Urdu for themselves: the next line counts, not only the third one.
+        let money = with_translator(60, 120);
+        money.ticket_says(says("en", "ar"));
+        they_speak(&money, "en", "ar");
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (48, true));
+        money.ticket_says(says("ur", "ar"));
+        assert!(!money.translator_is_over());
+        // For a moment nobody hears which language it is. That takes nothing away.
+        money.ticket_says(says("", "ar"));
+        assert_eq!((48 + all_of_the_first(&money), money.translator_is_over()), (108, true));
+    }
+
+    /// The relay starts again, and its first ticket says who speaks what: the end is told at once, and the larger sum is there at once.
+    #[test]
+    fn after_a_restart_the_ticket_says_which_sum_it_is() {
+        for (them, given, had) in [("ar", (0, 50), (40, true)), ("en", (0, 50), (0, true)), ("ar", (0, 0), (0, true)), ("en", (20, 80), (16, true))] {
+            let money = with_translator(given.0, given.1);
+            money.ticket_says(says("ur", them));
+            assert_eq!((all_of_the_first(&money), money.translator_is_over()), had, "{them} {given:?}");
+        }
+    }
+
+    /// The first model has its end behind it, or soon: the rest is not split once more, and the one that goes on alone has as long as without
+    /// the restart. However often the relay starts again.
+    #[test]
+    fn after_a_restart_the_second_model_keeps_all_that_was_left_for_it() {
+        let all_of_the_second = |money: &Money| {
+            let mut cents = 0;
+            while let Some(held) = money.hold_translation(LINE, CENT, Payer::Second) {
+                held.answered(CENT);
+                cents += 1;
+            }
+            cents
+        };
+        for (left, first, second) in [(60, 48, 12), (30, 18, 12), (12, 0, 12), (5, 0, 5), (0, 0, 0)] {
+            for (them, given) in [("en", (left, left + 60)), ("ar", (0, left))] {
+                let money = Money::of(150);
+                money.begins_in_the_middle();
+                money.translator_ticket(Some(TranslatorCents { cents: given.0, ar_ur: given.1 }), 0);
+                money.ticket_says(says("ur", them));
+                assert_eq!((all_of_the_first(&money), money.translator_is_over(), all_of_the_second(&money)), (first, true, second), "{them} {left}");
+            }
+        }
     }
 
     /// A line of the first model for each of these cents.

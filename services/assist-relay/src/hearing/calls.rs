@@ -170,6 +170,7 @@ impl Known {
             self.claims = claims.clone();
             self.money.ticket(claims.cents, claims.iat);
             self.money.translator_ticket(claims.translator, claims.iat);
+            self.money.ticket_says(claims.languages());
         }
     }
 
@@ -509,7 +510,11 @@ impl Calls {
         }
         list.tidy();
         let money = Money::of(claims.cents.unwrap_or(0));
+        if claims.n > 1 {
+            money.begins_in_the_middle();
+        }
         money.translator_ticket(claims.translator, claims.iat);
+        money.ticket_says(claims.languages());
         let new = Known {
             claims: claims.clone(),
             connected: now,

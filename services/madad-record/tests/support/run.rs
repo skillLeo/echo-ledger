@@ -471,6 +471,12 @@ impl<R: Record> Run<'_, R> {
             let now = self.now().steady_ms;
             self.out.setting.breaks.push_back((now, one.side));
         }
+        if let Input::Translator(said) = &input
+            && said.state == input::TranslatorState::On
+        {
+            let now = self.now().steady_ms;
+            self.out.setting.translator_is_back.push(now);
+        }
         if let Input::Words(words) = &input {
             // The line goes on, also when there is nothing new to show.
             let now = self.now().steady_ms;

@@ -129,6 +129,13 @@ fn day_off(c: &mut Bent, late: u64, better: &str) {
     c.set(33, "/data/card/vars", vars);
 }
 
+/// These states of the call say from where on a simpler translator goes on.
+fn simpler_from(c: &mut Bent, states: &[(usize, u64)]) {
+    for (seq, ms) in states {
+        c.add(*seq, "/data", "translator_used_up_ms", json!(ms));
+    }
+}
+
 /// The second sentence tells of these lines what was missed, and maybe one thing more.
 fn was_missed(c: &mut Bent, lines: Value, more: Option<(&str, Value)>) {
     let points: Vec<Value> = lines.as_array().expect("lines").iter().map(|line| json!({"line_id": line, "text": "They told us."})).collect();
@@ -419,6 +426,10 @@ const BENDS: &[(&str, Bend)] = &[
     ("left-open", |c| c.drop(48)),
     ("left-open", |c| c.drop(50)),
     ("left-open", |c| c.drop(34)),
+    // It is taken back without a word of the relay, goes to another place, and stands where the call has not come yet.
+    ("used-up", |c| simpler_from(c, &[(38, 15_000), (39, 15_000), (49, 15_000)])),
+    ("used-up", |c| simpler_from(c, &[(38, 15_000), (39, 15_500), (49, 15_500), (52, 15_500)])),
+    ("used-up", |c| simpler_from(c, &[(38, 16_001), (39, 16_001), (49, 16_001), (52, 16_001)])),
 ];
 
 #[test]
@@ -509,7 +520,7 @@ fn the_judge_blames_no_name_or_coin_that_is_found_late() {
 #[test]
 fn the_judge_blames_no_good_week_and_no_good_points() {
     let call = little();
-    let good: [Bend; 10] = [
+    let good: [Bend; 11] = [
         |c| day_off(c, 0, "2027-01-14"),
         |c| was_missed(c, json!(["them-2"]), None),
         |c| was_missed(c, json!(["me-1", "them-2"]), None),
@@ -517,6 +528,7 @@ fn the_judge_blames_no_good_week_and_no_good_points() {
         |c| by_hand(c, &[11, 13, 14]),
         |c| c.add(35, "/data", "command_id", json!("k-1")),
         |c| c.add(2, "/data", "sentences", json!("off")),
+        |c| simpler_from(c, &[(38, 16_000), (39, 16_000), (49, 16_000), (52, 16_000)]),
         // Nobody translated our user's line, and after 6.0 s that is said.
         |c| {
             let mut late = c.rows.remove(22).1;

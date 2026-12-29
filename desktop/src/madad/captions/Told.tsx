@@ -91,20 +91,20 @@ export function Told({ view }: { view: BoxView }) {
   const { missing } = view.call ?? {};
   const isKnown = view.call !== undefined;
   /** The places without sound that were there when the window opened, or that were told, of this call. */
-  const told = useRef<{ call?: string; upTo: number; isSimpler: boolean }>(undefined);
-  const isSimpler = simplerIn(view.call, "all", view.rows) !== undefined;
+  const told = useRef<{ call?: string; upTo: number; simplerFrom?: number }>(undefined);
+  const simplerFrom = simplerIn(view.call, "all", view.rows)?.start_ms;
   useEffect(() => {
     if (!isKnown) return;
     const [call, before] = [store.callId(), told.current];
-    const [upTo, knows] = before?.call === call ? [before!.upTo, before!.isSimpler] : [-1, false];
+    const [upTo, knows] = before?.call === call ? [before!.upTo, before!.simplerFrom] : [-1, undefined];
     // By its end: one that turns out to be longer takes the place of the one that was told.
     const fresh = (missing ?? []).filter(({ end_ms }) => end_ms > upTo);
-    told.current = { call, upTo: Math.max(upTo, ...fresh.map(({ end_ms }) => end_ms)), isSimpler: knows || isSimpler };
+    told.current = { call, upTo: Math.max(upTo, ...fresh.map(({ end_ms }) => end_ms)), simplerFrom: simplerFrom ?? knows };
     if (!before) return;
     const { uiLang } = now.current;
-    const news = [...fresh.map((one) => missingWords(one, uiLang)), ...(isSimpler && !knows ? [word("line.simpler", uiLang)] : [])];
+    const news = [...fresh.map((one) => missingWords(one, uiLang)), ...(simplerFrom !== undefined && simplerFrom !== knows ? [word("line.simpler", uiLang)] : [])];
     for (const textContent of news) add(log.current, Object.assign(document.createElement("p"), { ...langProps(uiLang), textContent }));
-  }, [store, isKnown, missing, isSimpler]);
+  }, [store, isKnown, missing, simplerFrom]);
   useEffect(() => followLines(store, ({ record }, isCorrected) => {
     const { uiLang, call, myName } = now.current;
     // They read the words that were said, and those have not changed.

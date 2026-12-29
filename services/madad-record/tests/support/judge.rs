@@ -73,6 +73,7 @@ pub const RULES: &[(&str, &str)] = &[
     ("agreed", "agreed stands only without an offer; a yes counts only inside a read back (6.3)"),
     ("yes-by-hand", "our user says their yes only while ear 2 is off and the yes is waited for (6.3)"),
     ("left-open", "nothing is open when the call ends (5, 6)"),
+    ("used-up", "the place from which a simpler translator goes on stays where it is, until the relay says that the first one is there again (6.4)"),
 ];
 
 pub struct Broken {
@@ -98,6 +99,8 @@ pub struct Setting {
     pub asleep: Vec<(u64, u64)>,
     /// When ear 1 lost its connection.
     pub breaks: VecDeque<(u64, Side)>,
+    /// When the relay said that the first translator is there again.
+    pub translator_is_back: Vec<u64>,
     /// The words came in as an engine and the cutter give them, so the length of a line can be judged.
     pub clean: bool,
     /// The keeper can find a fact in a text (`madad_record::facts`). Without it a translation cannot be judged.
@@ -106,7 +109,7 @@ pub struct Setting {
 
 impl Setting {
     pub fn of(clock: Clock) -> Self {
-        Setting { clock, asleep: Vec::new(), breaks: VecDeque::new(), clean: true, facts_read: true }
+        Setting { clock, asleep: Vec::new(), breaks: VecDeque::new(), translator_is_back: Vec::new(), clean: true, facts_read: true }
     }
 }
 
@@ -611,13 +614,14 @@ impl Judge {
             }
             self.answers.retain(|_, say| say.file_id.is_none() || say.file_id == state.file_id);
         }
-        // It is told once, where it began, and never taken back.
+        // It is told where it began, and stays there. Only the relay takes it back, in the moment of its word.
         if let Some(from) = self.state.as_ref().and_then(|old| old.translator_used_up_ms)
             && state.translator_used_up_ms != Some(from)
+            && (state.translator_used_up_ms.is_some() || !self.setting.translator_is_back.contains(&self.now))
         {
             self.broke("used-up", "call.state", "the first translator is there again, or was used up at another time");
         }
-        if state.translator_used_up_ms.is_some_and(|from| from > self.now) {
+        if state.translator_used_up_ms.is_some_and(|from| from > self.at_ms) {
             self.broke("used-up", "call.state", "the first translator is used up later than now");
         }
         if state.captions != Captions::On || matches!(state.state, Moment::Paused | Moment::After) {

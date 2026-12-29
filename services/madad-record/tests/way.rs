@@ -736,6 +736,46 @@ fn a_record_says_once_from_when_on_a_simpler_translator_goes_on() {
     assert_eq!((state["captions"].as_str(), state["checks"].as_str(), state["sentences"].as_str(), state["state"].as_str()), (Some("on"), Some("on"), None, Some("live")));
 }
 
+/// Both sides speak Arabic and Urdu after all, and there is more money for that: the relay takes its word back. The record does too, and says
+/// the real end when it comes, at its own place.
+#[test]
+fn a_record_takes_it_back_when_the_first_translator_is_there_again() {
+    let back = SIMPLER.replace("used_up", "on");
+    let mut way = rig();
+    way.ready(READY);
+    way.told();
+    way.heard(&back);
+    assert_eq!(way.told(), vec![json!({"in": "translator", "data": {"state": "on"}})]);
+    way.heard(&back.replace("c_1", "c_2"));
+    assert_eq!(way.told(), [] as [Value; 0], "another call");
+
+    let mut call = Joined::new();
+    let from = |call: &Joined| call.states.last().unwrap()["translator_used_up_ms"].clone();
+    let line = |call: &mut Joined, n: u64| call.put(json!({"in": "end", "data": {"side": "them", "ear_line": n, "start_ms": n * 1_000, "end_ms": n * 1_000 + 900, "text": "We can pay on Friday.", "lang": "en"}}));
+    line(&mut call, 1);
+    let before = call.states.len();
+    call.relay(&back);
+    assert_eq!((from(&call), call.states.len()), (Value::Null, before), "nobody has heard of an end");
+    call.relay(SIMPLER);
+    let first = from(&call).as_u64().expect("it is used up");
+    // The word is lost with the connection. The next one says it.
+    let lost = call.way.lost();
+    call.hand_on(lost);
+    assert_eq!(from(&call), json!(first));
+    call.ready(READY);
+    call.relay(&back);
+    assert_eq!(from(&call), Value::Null);
+    let before = call.states.len();
+    call.relay(&back);
+    assert_eq!(call.states.len(), before);
+    line(&mut call, 2);
+    call.relay(SIMPLER);
+    let second = from(&call).as_u64().expect("it is used up again");
+    assert!(second > first, "{first} {second}");
+    call.relay(SIMPLER);
+    assert_eq!(from(&call), json!(second));
+}
+
 /// The relay says it in `ready`, where a missing word means that it has nothing, and whenever it changes.
 #[test]
 fn what_the_checks_have_of_the_file_reaches_the_record() {

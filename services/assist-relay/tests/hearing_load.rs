@@ -460,6 +460,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
                 translator: None,
                 quiet: None,
                 trial: None,
+                langs: None,
             });
             let call = call(
                 addr,

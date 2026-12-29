@@ -214,13 +214,13 @@ tests against the same file.
 | `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
 | `iat`, `exp` | Seconds, 900 apart |
 | `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`, `every_line`. What is not named is a no. `ear2_me`, never without `ear2`: the second ear hears every line of our user too, not only one with a fact, a name or an unsure word. `every_line`, never without `translate`: a model translates every finished line, not only a doubtful one (below, "Every line"). It is in no ticket unless the server names that model and the person has the switch `md_every_line`, and in none that a phone asks for |
-| `langs` | As the app sent them |
+| `langs` | As the app sent them, without a side whose language nobody has said. The relay takes them for the sum in `translator` until it has heard two lines of that side |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `pack_v` | In every ticket with a file: when something of what this project knows was saved or taken away last, in milliseconds on the clock of the pack's `version`. A pack with a lower `version` can lack it, so the relay asks for the pack once more. It is a few seconds too high rather than too low |
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
 | `trial` | The numbers of the checks that this person has only as one of our trial, [MM-07a](#mm-07a): each of their cards says "test"; missing when none is |
 | `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
-| `translator` | Only when every line of this call is translated: `{"cents": 60, "ar_ur": 120}`, what its translator may spend from now on, in US cents, beside `cents` and never out of it. `ar_ur` counts instead of `cents` from the moment at which both sides speak Arabic and Urdu with each other; the relay hears that, and it stays so until the call ends. Less what was reported for the translator of this call, and never more than the person has left this month after `cents`. Missing: a translation is paid with `cents`, as before |
+| `translator` | Only when every line of this call is translated: `{"cents": 60, "ar_ur": 120}`, what its translator may spend from now on, in US cents, beside `cents` and never out of it. `ar_ur` counts instead of `cents` from the moment at which both sides speak Arabic and Urdu with each other; the relay knows that from `langs` and from the lines, and once it has heard it, it stays so until the call ends. Less what was reported for the translator of this call, and never more than the person has left this month after `cents`. Missing: a translation is paid with `cents`, as before |
 
 No ticket holds a name, a title or a price.
 
@@ -1368,10 +1368,23 @@ has changed: until it does, no phone gets the right, whoever has the switch.
     less, or nothing. `402` comes only when both are 0.
   - Two models are paid with the same sum. 12 cents of it, or a fifth when that is less, are only for the one that stands in: `gpt-6-luna` takes
     about 4 cents for an hour of talk, `claude-sonnet-5-6` about 110. When the first one has nothing left the other one goes on alone, the relay says `translator: "used_up"`,
-    and the window says it in one calm sentence, once in the call. No line is lost, and the first one does not come back in this call for a
-    few cents that a newer ticket brings. A relay that starts again in the middle of a call has to hear the languages first: when only the
-    smaller sum is over by then, it pays nothing with the larger one and says nothing until both sides have said two lines. The dear model
-    leaves the 12 cents also where a direction names it alone.
+    and the window says it in one calm sentence at that place. No line is lost, and the first one does not come back in this call for a
+    few cents that a newer ticket brings. It does come back when both sides speak Arabic and Urdu after all, because that call has the larger
+    sum: then the relay says `translator: "on"`, the window takes the sentence away, and the real end is told at its own place. An app that
+    does not know `on` leaves the sentence where it was. The dear model leaves the 12 cents also where a direction names it alone.
+  - **Which sum it is.** A side speaks what its last two lines in a row were heard in. Until then it speaks what `langs` of the ticket says,
+    and when a newer ticket names another language, that one counts from then on. A line of one or two words ("yes", "ok") says nothing
+    about the language, here as in the app. So for somebody who says nothing else no ticket has a language: they count as speaking what
+    the lines of the other side are translated into. A side that says nothing at all is not known, and the smaller sum counts. A relay that
+    starts again in the middle of a call without any of this pays nothing with the larger sum, and says nothing of an end until it knows.
+  - A relay that has started again (`ready` with `resumed: false`) takes the ticket's money for what is left, though some of it may be spent
+    since. So the computer's app asks for a new ticket at once when the one it has is older than a minute, and again until it comes, also on
+    the next connection. When the server says that nothing is left (`402`), the old ticket does not count any more either: the app leaves the
+    relay, as it does when a ticket ends and there is no other. What can still be spent twice stands in
+    [the runbook](runbooks/MADAD_OPEN.md).
+  - The ticket after a restart names a rest, and not of how much. So in a call that begins at a relay with a later ticket than its first one the
+    first model leaves the whole 12 cents, or all when it is less, and the one that stands in goes on as long as without the restart. When its
+    part is used up too, no model is asked, and the line has the translation of the engine that hears.
   - **A ticket in the middle of a call**, as after a change of its languages, names what is left of both sums, whatever languages the money was
     spent in. The relay goes on counting from the beginning of the call, so no ticket brings money twice. A call that has once been between
     Arabic and Urdu keeps the larger sum. For a closed language there is no ticket at all, and what was spent before still counts with the
