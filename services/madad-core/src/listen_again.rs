@@ -817,12 +817,10 @@ fn are_opposites(x: &str, y: &str) -> bool {
     LANGS.iter().any(|lang| book(lang).opposite(x, y))
 }
 
-/// In Arabic the second and the third ear are of one kind, and both tidy up fast talk in the same way: they leave out an article, an
-/// ending or a "wa", and put in small words. There the same word with another ending is no second voice, and no word comes in. Counted on
-/// natural fast talk: with their word such a line was wrong more often than with ear 1's.
-fn of_one_kind(lang: &str) -> bool {
-    lang == "ar"
-}
+/// The languages in which the word of two other ears has shown that it makes fewer wrong words, counted on natural talk. In Urdu and
+/// Arabic it changed as many right words as wrong ones (the other ears tidy up fast talk in the same way: they leave out an article, an
+/// ending, a "wa", and put in small words), and in Urdu names came out wrong. There no word changes and none comes in.
+const CHANGES: [&str; 1] = ["en"];
 
 /// Two readings side by side: for every place of the first the place of the second opposite it, and before every place of the first
 /// (and behind its last one) the places that only the second has there.
@@ -861,7 +859,8 @@ fn beside3(a: &[&str], b: &[&str]) -> Beside3 {
 /// `first` is the line as it stands (ear 1). `second` and `third` are what two engines of two other companies heard in its sound, each
 /// without the words of the lines beside it. The answer names only the places that change or are unsure, in the order of the line:
 /// - ear 1's word stays and is sure when another ear heard the same word, or the same word in another spelling ([`nearly`]);
-/// - where ears 2 and 3 heard the same other word, that one stands (`Changed`), and a word that both heard and ear 1 lost is `Added`;
+/// - where ears 2 and 3 heard the same other word, that one stands (`Changed`), and a word that both heard and ear 1 lost is `Added`:
+///   in the languages of [`CHANGES`] only, in the others such a place is `Unsure`;
 /// - where no two ears heard the same, ear 1's word stays and is `Unsure`.
 ///
 /// Nothing is ever written that no ear heard, and one call gives a place one answer, so no word changes twice.
@@ -885,8 +884,8 @@ fn beside3(a: &[&str], b: &[&str]) -> Beside3 {
 ///
 /// No word comes in before the first or behind the last word of the line (there the words of the lines beside it may stand), beside a
 /// number, a date or a "not", out of words that hold one or a word that is never changed, more than [`MOST_ADDED`] at one place, or when
-/// ear 1 has the word itself at a place where the others have it not (they may only have another order). In Arabic no word comes in at
-/// all ([`of_one_kind`]). And when the line after all changes would say another number, date or "not" than before, nothing changes.
+/// ear 1 has the word itself at a place where the others have it not (they may only have another order). And when the line after all
+/// changes would say another number, date or "not" than before, nothing changes.
 ///
 /// No vote at all, an empty answer, when there are not three ears for this line: one of them wrote nothing, or in the wrong letters, or
 /// has less than half of ear 1's words ([`SAME_LINE`]), or one of the texts is longer than any line or has a word longer than any word.
@@ -922,7 +921,7 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
         let others = u8::from(with_b.opposite[near].is_some()) + u8::from(with_c.opposite[near].is_some());
         Some((a[near].at, others))
     };
-    let one_kind = of_one_kind(lang);
+    let changes = CHANGES.contains(&lang);
     // Ear 1 has this word itself, at a place where ear 2 has not the same word opposite it: for ear 2 it only stands somewhere else.
     let has_moved = |key: &str| a.iter().zip(&with_b.opposite).any(|(unit, there)| unit.key == key && !there.is_some_and(|j| b[j].key == key));
     let mut unsure: Vec<((usize, usize), u8)> = Vec::new();
@@ -949,7 +948,7 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
             match also.map(|k| &c[k]) {
                 Some(also) if heard.fact || also.fact => {} // the doubts of the other rules say it
                 Some(also) if heard.kept || also.kept => unsure.extend(beside_gap(g)),
-                Some(_) if one_kind || at_an_edge || at_a_kept || with_a_kept => {}
+                Some(_) if !changes || at_an_edge || at_a_kept || with_a_kept => {}
                 Some(_) if beside_a_kept(&b, only_b[p]) || also.is_some_and(|k| beside_a_kept(&c, k)) => {}
                 // The others may have ear 1's own words in another order: then nothing is missing here.
                 Some(_) if has_moved(&heard.key) => unsure.extend(beside_gap(g)),
@@ -987,7 +986,7 @@ pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&
             }
         } else if !(same(in_b) || same(in_c)) {
             // no other ear heard this very word
-            let theirs = in_b.zip(in_c).filter(|(x, y)| x.key == y.key && !(one_kind && nearly(&x.key, &own.key)));
+            let theirs = in_b.zip(in_c).filter(|(x, y)| changes && x.key == y.key);
             if let Some((theirs, _)) = theirs {
                 let word = Word3 { at: own.at, what: Of3::Changed, words: Some(slice(&lb.chars, theirs.at.0, theirs.at.1)), others: 2 };
                 let at_a_kept = beside_a_kept(&a, g) || at_b.is_some_and(|j| beside_a_kept(&b, j)) || at_c.is_some_and(|j| beside_a_kept(&c, j));

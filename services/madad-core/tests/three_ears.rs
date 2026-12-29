@@ -175,20 +175,29 @@ fn without_three_ears_for_this_line_nothing_is_voted() {
     assert_eq!(voted(first, other, "हम कल सामान बेच देंगे", "ur"), [], "Urdu in Hindi letters is no answer");
 }
 
+/// Counted on natural talk, the word of two other ears made fewer wrong words in English only. In Urdu and Arabic it changed as many
+/// right words as wrong ones, and in Urdu names came out wrong. So there no word changes and none comes in: the place is only unsure.
 #[test]
-fn it_works_in_urdu_and_arabic() {
+fn in_urdu_and_arabic_no_word_changes_and_the_place_is_unsure() {
     let first = "ہم سامان گودام میں بھیج رہے ہیں";
     let both = "ہم سامان دکان میں بھیج رہے ہیں";
     let out = voted(first, both, both, "ur");
-    assert_eq!(out, [changed(first, "گودام", "دکان")]);
-    assert_eq!(after_three(first, &out), both);
+    assert_eq!(out, [unsure(first, "گودام")]);
+    assert_eq!(after_three(first, &out), first);
     let first = "وصلت الشحنة إلى المخزن";
     let both = "وصلت الشحنة إلى المصنع";
     let out = voted(first, both, "وصلت الشحنة إلى المصنع.", "ar");
-    assert_eq!(out, [changed(first, "المخزن", "المصنع")]);
-    assert_eq!(after_three(first, &out), both);
+    assert_eq!(out, [unsure(first, "المخزن")]);
+    assert_eq!(after_three(first, &out), first);
     let out = voted(first, both, "وصلت الشحنة إلى المتجر", "ar");
     assert_eq!(out, [unsure(first, "المخزن")]);
+    // Urdu in Latin letters, and a tag with a country
+    stays("hum saman godam mein bhej rahe hain", "hum saman dukan mein bhej rahe hain", "ur-Latn");
+    stays("ہم سامان گودام میں بھیج رہے ہیں", "ہم سامان دکان میں بھیج رہے ہیں", "ur-PK");
+    stays("ہم سامان گودام میں بھیج رہے ہیں", "ہم سامان بڑے گودام میں بھیج رہے ہیں", "ur");
+    let first = "the driver left the keys in the garden";
+    let both = "the driver left the keys in the garage";
+    assert_eq!(voted(first, both, both, "en-GB"), [changed(first, "garden", "garage")]);
 }
 
 #[test]
@@ -252,8 +261,7 @@ fn no_word_is_added_beside_a_number_a_date_or_a_not() {
     }
 }
 
-/// The two other ears are of one kind and tidy up fast Arabic in the same way: they drop an article, an ending, a "wa". Counted on natural
-/// talk, their word made a line wrong more often than right there. A really different word still comes in (`it_works_in_urdu_and_arabic`).
+/// The two other ears tidy up fast Arabic in the same way: they drop an article, an ending, a "wa". That is the same word, and no doubt.
 #[test]
 fn in_arabic_another_ending_or_article_of_the_same_word_changes_nothing() {
     for (first, both) in [
