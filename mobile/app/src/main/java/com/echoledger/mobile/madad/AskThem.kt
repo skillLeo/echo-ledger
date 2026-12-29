@@ -19,16 +19,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import com.echoledger.mobile.ui.asHighAsNote
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import kotlin.math.ceil
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -170,15 +168,6 @@ internal fun QuietActs(acts: UnclearActs) {
         acts.hear?.let { QuietAct(words.word("again.ask"), EchoIcons.Refresh, it) }
         acts.ask?.let { QuietAct(words.word("again.askThem"), SayThis, it) }
     }
-}
-
-/** Buttons as large as a finger needs go over the edges of their row, which is no higher than its words in the letters of [note]. */
-private fun Modifier.asHighAsNote(note: TextStyle) = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
-    val words = ceil(note.fontSize.toPx() * note.lineHeight.value).toInt()
-    val room = maxOf(EchoTokens.Phone.callNoteRoom.roundToPx(), words)
-    val over = (EchoTokens.Component.controlTouchMin.roundToPx() - room).coerceAtLeast(0)
-    layout(placeable.width, placeable.height - over) { placeable.place(0, -over / 2) }
 }
 
 @Composable

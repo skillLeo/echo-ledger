@@ -104,6 +104,10 @@ class UnclearLineTest {
         }
         compose.onAllNodesWithText("Listen again").assertCountEquals(2)
         compose.onNodeWithText("Not heard clearly").assertExists()
+        val finger = 48 * compose.density.density - 1
+        for (node in compose.onAllNodesWithText("Listen again").fetchSemanticsNodes()) {
+            assertTrue("${node.size}", node.size.width >= finger && node.size.height >= finger)
+        }
         compose.onAllNodesWithText("Listen again")[0].performClick()
         compose.runOnIdle { assertEquals(1, heard) }
     }
