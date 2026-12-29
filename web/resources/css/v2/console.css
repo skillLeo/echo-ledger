@@ -7034,6 +7034,16 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     white-space: normal;
 }
 
+/* On a small screen "Library /" then stands over the name, which gets the whole width: beside it "All recordings" broke
+   inside its word. */
+@media (max-width: 759.98px) {
+    :root[data-lib-title='wraps'] .v2-lib-shell.is-right .v2-lib-crumbs {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 0;
+    }
+}
+
 /* UX-22 (PLAN_V2_1_POLISH 3b): a Library row's right-click menu (filament.v2.context-menu-script), the desktop's on
    Windows: Windows 11's menu with 8 px corners, 32 px rows and 16 px glyphs, a hairline between groups, a greyed title
    for several, light and dark from the tokens. In its own layer above the page, never wider or taller than the window. */

@@ -87,3 +87,8 @@ it('keeps a line of the call beside the person who said it, whichever way its le
 it('keeps the parts of the player inside its card on the narrowest screens', function (): void {
     expect(phoneLookRules('css/v2/console.css'))->toContain('@media (max-width: 359.98px) { .fi-body .el-player .el-dock { column-gap: var(--el-space-4); } }');
 });
+
+it('gives the name of the Library view a line of its own where it has no room beside the way back', function (): void {
+    expect(phoneLookRules('css/v2/console.css'))
+        ->toContain("@media (max-width: 759.98px) { :root[data-lib-title='wraps'] .v2-lib-shell.is-right .v2-lib-crumbs { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 0; } }");
+});
