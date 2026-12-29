@@ -4,7 +4,7 @@
     <string name="v2_nav_projects">پروجیکٹس</string>
     <string name="v2_nav_record">ریکارڈ</string>
     <string name="v2_nav_record_more">ریکارڈ کرنے کے مزید طریقے</string>
-    <string name="v2_nav_stop">ریکارڈنگ روکیں</string>
+    <string name="v2_nav_stop">ریکارڈنگ بند کریں</string>
     <string name="v2_nav_activity">سرگرمی</string>
     <plurals name="v2_nav_activity_n">
         <item quantity="one">سرگرمی، %1$d آپ کی منتظر</item>

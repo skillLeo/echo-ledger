@@ -215,7 +215,7 @@ class PillLayoutTest : ScreenTest() {
         listOf("ریکارڈنگ روکیں", "بند کریں اور محفوظ کریں", "کیپشنز دکھائیں", "اسکرین شاٹ لیں", "مزید").forEach {
             compose.onNodeWithContentDescription(it).assertExists()
         }
-        listOf("اس کال کو ٹرانسکرائب کریں", "صرف آڈیو محفوظ کریں", "روکیں اور حذف کریں").forEach {
+        listOf("اس کال کو ٹرانسکرائب کریں", "صرف آڈیو محفوظ کریں", "بند کریں اور حذف کریں").forEach {
             compose.onNodeWithText(it).assertExists()
         }
         val words = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().flatMap { root ->
