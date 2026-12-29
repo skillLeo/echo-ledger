@@ -36,6 +36,8 @@ const RIGHT_BEFORE_NS: u64 = 500 * MS;
 const SURE_NS: u64 = SURE_FOR.as_millis() as u64 * MS;
 /// A listener whose last block is so much older than the recording's hears nothing any more.
 const DEAD_NS: u64 = 1_000 * MS;
+/// The torn end of a word is no longer than this.
+const WORDS_END_NS: u64 = 500 * MS;
 /// The end of one block and the beginning of a stop right after it are not known more exactly.
 const SAME_NS: u64 = 5 * MS;
 
@@ -74,8 +76,10 @@ pub struct MissingSound {
     clear_ns: u64,
     whole_ns: u64,
     stop_ns: u64,
-    /// Since the recording was last heard whole: how much of its sound was torn, and from when to when that came, without a longer pause.
-    torn: (u64, u64, u64),
+    /// How much of the recording's sound was torn, and since they were last heard whole: from when to when that came, and whether it was
+    /// more than the end of a word. Until then a longer pause begins it anew.
+    torn_ms: u64,
+    torn: Option<(u64, u64, bool)>,
     /// Up to where the two signs were seen.
     broken_ns: u64,
     beside_ns: u64,
@@ -121,10 +125,10 @@ impl MissingSound {
         }
         let is_good = |theirs: &Counted| theirs.jumps() == 0 && theirs.broken_to_ns == 0 && theirs.first_ns > ours.stop_ns && theirs.last_ns + DEAD_NS > ours.last_ns;
         let ear = beside.filter(is_good).map(|theirs| theirs.first_ns);
-        let (torn_ms, from_ns, to_ns) = self.torn;
-        if ours.torn_ms() != torn_ms {
+        if ours.torn_ms() != std::mem::replace(&mut self.torn_ms, ours.torn_ms()) {
             // It came since the last look.
-            self.torn = (ours.torn_ms(), if self.looked.0 > to_ns + PAUSE_NS { self.looked.0 } else { from_ns }, ours.last_ns);
+            let (from_ns, _, is_more) = self.torn.filter(|(_, to_ns, is_more)| *is_more || self.looked.0 <= to_ns + PAUSE_NS).unwrap_or((self.looked.0, 0, false));
+            self.torn = Some((from_ns, ours.last_ns, is_more || ours.last_ns > from_ns + WORDS_END_NS));
         }
         self.looked = (ours.last_ns, ear);
         let (heard_ms, listened) = beside.map_or((0, 0), |theirs| (theirs.clear_ms, theirs.last_ns));
@@ -180,7 +184,7 @@ impl MissingSound {
     /// Since when something may be missing. Without a sign: since the recording's last sound, or since single blocks of theirs came
     /// after a longer pause.
     fn is_wrong(&self) -> Sign {
-        let from_ns = if self.torn.1 > self.clear_ns + PAUSE_NS { self.torn.1 } else { self.clear_ns };
+        let from_ns = self.torn.map_or(self.clear_ns, |(from_ns, ..)| if from_ns > self.clear_ns + PAUSE_NS { from_ns } else { self.clear_ns });
         self.sign.unwrap_or(Sign { from_ns, known_ns: from_ns, is_told: false })
     }
 
@@ -228,7 +232,7 @@ impl MissingSound {
             self.is_over(self.anew_ns.unwrap_or(ours.clear_from_ns), false);
         }
         if has_more {
-            self.clear_ns = ours.clear_to_ns;
+            (self.clear_ns, self.torn) = (ours.clear_to_ns, None);
             if !ours.is_in_pieces() {
                 self.was_dark(ours.clear_from_ns);
                 (self.whole_ns, self.stop_ns) = (ours.clear_to_ns, 0);
@@ -331,7 +335,7 @@ impl MissingSound {
 
     /// Another stream is open, whatever for.
     pub fn new_stream(&mut self) {
-        (self.opened, self.anew_ns, self.broken_ns, self.back_ns, self.torn) = (true, None, 0, None, (0, 0, 0));
+        (self.opened, self.anew_ns, self.broken_ns, self.back_ns, self.torn_ms, self.torn) = (true, None, 0, None, 0, None);
         // It counts from the beginning again, and so does the next listener.
         self.seen = self.seen.map(|_| Default::default());
     }
@@ -680,6 +684,33 @@ mod tests {
     }
 
     #[test]
+    fn a_torn_side_that_heals_by_itself_is_not_opened_any_more() {
+        for heals in (21_000..24_000).step_by(130) {
+            let came = Mac { speaks: &talks, ours: &|ms, _| if (20_000..heals).contains(&ms) { Torn } else { Whole }, ..HEALTHY }.records(40);
+            assert!(came.anew.iter().all(|at| *at <= heals + 400), "whole again at {heals}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_pause_of_theirs_inside_scraps_does_not_make_the_mark_shorter() {
+        // No jump tells of it, and the listener answers late.
+        for pause in [21_000..24_000, 21_500..25_500, 22_500..26_300] {
+            let speaks = |ms: u64| if pause.contains(&ms) { 0.0 } else { talks(ms) };
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { OneOf(24) } else { Whole }, answers: Some(6_000), ..HEALTHY }.records(60);
+            assert!(came.opened == 1 && came.holes.len() == 1 && came.holes[0].0.abs_diff(20_000) <= 300, "{pause:?}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_listener_that_is_there_for_earlier_pieces_proves_a_torn_side_too() {
+        for tap in [Torn, OneOf(24)] {
+            let ours = |ms: u64, stream: usize| if stream > 0 { Whole } else if (20_000..20_250).contains(&ms) { MEASURED } else if ms >= 30_000 { tap } else { Whole };
+            let came = Mac { speaks: &talks, ours: &ours, ..HEALTHY }.records(60);
+            assert!(came.opened == 1 && came.anew[0] < 34_500 && came.listeners <= 3, "{tap:?}: {came:?}");
+        }
+    }
+
+    #[test]
     fn a_side_that_only_looked_torn_for_long_is_opened_anew_all_the_same_when_it_breaks() {
         // Clicks in the pauses for ten minutes, each time for nothing. Then they only speak, and the tap breaks.
         let speaks = |ms: u64| if ms < 600_000 && ms % 9_000 >= 5_000 { if ms % 701 < 20 { 0.3 } else { 0.0 } } else { talks(ms) };
@@ -695,7 +726,8 @@ mod tests {
         // with clicks of 5 to 25 ms in the pauses, clicks alone, and a voice that has a gap every few milliseconds. The first listener is
         // that of the new stream.
         let word = |ms: u64, long: u64, every: u64| ms % every < long;
-        let kinds: [(&str, &dyn Fn(u64) -> bool, u64); 9] = [
+        type Kind<'a> = (&'a str, &'a dyn Fn(u64) -> bool, u64);
+        let kinds: [Kind; 9] = [
             ("somebody who is cut off after 20 ms of a word", &|ms| ms % 9_000 < 4_800 && word(ms, 300, 400) || (5_000..5_022).contains(&(ms % 9_000)), 1),
             ("the end of a word, four quiet seconds and the next word", &|ms| ms % 9_000 < 5_000 && word(ms, 300, 400), 1),
             ("the same with words that end anywhere", &|ms| ms % 9_013 < 5_007 && word(ms, 293, 397), 1),

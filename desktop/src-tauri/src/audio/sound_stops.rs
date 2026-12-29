@@ -452,8 +452,9 @@ struct Listening {
     sound: Option<(u64, u64, u64)>,
     /// It stood still or came in pieces since it was asked for, brings no more blocks, or hears nothing: it may be broken itself.
     doubtful: bool,
-    /// The recording's sound was torn ([`TORN_OF_TEN`]): its whole moments say nothing.
-    is_torn: bool,
+    /// The recording's sound was torn ([`TORN_OF_TEN`]), so its whole moments say nothing: since when this is looked at, and how much of
+    /// it was in rows of a tenth of a second by then.
+    torn: Option<(Instant, u64)>,
 }
 
 impl Listening {
@@ -557,8 +558,8 @@ impl Mending {
         if counted.broken_to_ns != self.broken_to_ns {
             self.comes_in_pieces(counted, now);
         }
-        if self.is_torn(&counted) && !counted.is_in_pieces() {
-            self.comes_torn(counted, now);
+        if let Some(why) = self.is_torn(&counted).filter(|_| !counted.is_in_pieces()) {
+            self.comes_torn(why, counted, beside, now);
         }
         match self.state {
             State::Whole => {}
@@ -644,47 +645,56 @@ impl Mending {
         }
     }
 
-    /// Looked at all the time, so that a sign is never made of the sound of an older moment.
-    fn is_torn(&mut self, counted: &Counted) -> bool {
+    /// How it is torn, for the log. Looked at all the time, so that a sign is never made of the sound of an older moment.
+    fn is_torn(&mut self, counted: &Counted) -> Option<String> {
         let scraps = self.scraps.get_or_insert(Scraps { heard: *counted, torn_ms: counted.torn_ms(), first: None, enough: None });
         let (now, brought) = (counted.brought_ms, counted.brought_ms.saturating_sub(scraps.heard.brought_ms));
         if counted.torn_ms() > scraps.torn_ms && brought > WORDS_EDGE_MS && now >= *scraps.first.get_or_insert(now) + SCRAPS_APART_MS {
             scraps.enough.get_or_insert(now);
         }
         scraps.torn_ms = counted.torn_ms();
-        let mut is_torn = false;
+        let mut why = None;
         if counted.heard_ms().saturating_sub(scraps.heard.heard_ms()) >= HEARD_MS {
             self.scraps = None;
         } else if brought >= SCRAPS_FOR_MS && scraps.enough.is_some_and(|at| now >= at + WORDS_EDGE_MS) {
-            is_torn = counted.nothing_ms.saturating_sub(scraps.heard.nothing_ms) * 4 > brought * 3;
+            why = (counted.nothing_ms.saturating_sub(scraps.heard.nothing_ms) * 4 > brought * 3).then(|| format!("for {brought} ms only scraps of the other side came"));
             self.scraps = None;
         }
         let then = self.torn_from.get_or_insert(*counted);
         let sound = (counted.clear_ms + counted.in_pieces_ms).saturating_sub(then.clear_ms + then.in_pieces_ms);
         if sound >= TORN_OF_MS {
             let (torn, whole) = (counted.torn_ms().saturating_sub(then.torn_ms()), counted.heard_ms().saturating_sub(then.heard_ms()));
-            is_torn |= torn * 10 >= sound * TORN_OF_TEN && whole * 10 >= sound * WHOLE_OF_TEN;
+            if torn * 10 >= sound * TORN_OF_TEN && whole * 10 >= sound * WHOLE_OF_TEN {
+                why = Some(format!("{torn} of {sound} ms of the other side's sound came torn"));
+            }
             *then = *counted;
         }
-        is_torn
+        why
     }
 
-    fn comes_torn(&mut self, counted: Counted, now: Instant) {
+    fn comes_torn(&mut self, why: String, counted: Counted, beside: Option<Counted>, now: Instant) {
         let always = match &mut self.state {
             State::Whole => false,
             State::Watching { begins, always, .. } if now >= *begins => *always,
             State::Watching { .. } => return,
-            // It came for something else, and that has its own rules.
-            State::Listening(_) => return,
+            // One that came for pieces and stays a while proves this as well, from here on. After a stop the usual comparing goes on.
+            State::Listening(listening) => {
+                if counted.broken_to_ns > 0 && listening.torn.is_none() && !listening.doubtful && beside.is_some() {
+                    *listening = Listening { ours: counted, theirs: beside, heard_at: None, torn: Some((now, counted.lasting_ms)), ..*listening };
+                    self.heard_ms = 0;
+                }
+                return;
+            }
         };
         if self.for_nothing.is_some_and(|(row, at)| now.saturating_duration_since(at) < FOR_NOTHING[row.min(FOR_NOTHING.len()) - 1]) {
             return;
         }
         if always || self.has_one_more(now) {
             self.heard_ms = 0;
+            self.step = Some(format!("a listener is asked: {why}"));
             self.listen(counted, now, now);
             if let State::Listening(listening) = &mut self.state {
-                listening.is_torn = true;
+                listening.torn = Some((now, counted.lasting_ms));
             }
         }
     }
@@ -707,7 +717,7 @@ impl Mending {
 
     fn listen(&mut self, ours: Counted, silent_from: Instant, now: Instant) {
         self.listener += 1;
-        self.state = State::Listening(Listening { opened: now, answered: None, silent_from, ours, theirs: None, heard_at: None, sound: None, doubtful: false, is_torn: false });
+        self.state = State::Listening(Listening { opened: now, answered: None, silent_from, ours, theirs: None, heard_at: None, sound: None, doubtful: false, torn: None });
     }
 
     /// The recording brought so much clear sound since the last look at it. It is whole when that went on for a while.
@@ -748,7 +758,7 @@ impl Mending {
         let hears = beside.filter(|theirs| theirs.first_ns > 0);
         let ours = counted.heard_ms().saturating_sub(listening.ours.heard_ms());
         // A side in pieces has whole moments as well, and they say nothing.
-        let is_broken = counted.is_in_pieces() || listening.is_torn;
+        let is_broken = counted.is_in_pieces() || listening.torn.is_some();
         if ours >= HEARD_MS && !is_broken {
             if let Some((theirs, then)) = hears.zip(listening.theirs).filter(|_| self.heard_ms == 0) {
                 self.step = Some(format!("listener {}: the recording hears the other side too, {ours} ms of it, and the listener {} ms", self.listener, theirs.clear_ms.saturating_sub(then.clear_ms)));
@@ -778,12 +788,13 @@ impl Mending {
             listening.heard_at.get_or_insert((now, counted.brought_ms));
         }
         self.state = State::Listening(listening);
-        if listening.is_torn && !counted.is_in_pieces() {
+        if let Some((since_when, lasting_ms)) = listening.torn.filter(|_| !counted.is_in_pieces()) {
+            // Whole words again: a torn side hardly ever has a tenth of a second in one piece. Or the listener has no more than it.
             let theirs = hears.zip(listening.theirs).filter(|_| !listening.doubtful).map(|(theirs, then)| (counted.behind_ms(&listening.ours, &theirs, &then), theirs.sure_ms.saturating_sub(then.sure_ms)));
-            let is_whole = theirs.is_some_and(|(behind, heard)| behind < AHEAD_MS && heard >= NOT_TORN_MS);
-            if is_whole || since(listening.opened) >= Duration::from_millis(STAYS_MS) {
+            let is_whole = counted.lasting_ms.saturating_sub(lasting_ms) >= WHOLE_MS || theirs.is_some_and(|(behind, heard)| behind < AHEAD_MS && heard >= NOT_TORN_MS);
+            if is_whole || since(since_when) >= Duration::from_millis(STAYS_MS) {
                 // When it came in pieces meanwhile, the listener stays as it does for those.
-                self.state = if counted.broken_to_ns == 0 { State::Whole } else { State::Listening(Listening { ours: counted, theirs: hears, silent_from: now, heard_at: None, is_torn: false, ..listening }) };
+                self.state = if counted.broken_to_ns == 0 { State::Whole } else { State::Listening(Listening { ours: counted, theirs: hears, silent_from: now, heard_at: None, torn: None, ..listening }) };
                 if is_whole {
                     self.is_heard(WHOLE_MS);
                 }
@@ -994,6 +1005,26 @@ mod tests {
         }
         mending.opens_anew(Broken { in_pieces: true }, of(0));
         assert!(mending.log_line(of(0)).unwrap().starts_with("without a stop of the system's sound, the other side came in pieces"));
+    }
+
+    #[test]
+    fn a_torn_side_says_in_the_log_why_a_listener_is_asked() {
+        let look = |of: &dyn Fn(u64) -> Counted| {
+            let (mut mending, t0) = (Mending::default(), Instant::now());
+            mending.new_stream(true, t0);
+            (1..=60).find_map(|tenth| {
+                let whole = Counted { first_ns: 1, block_ms: 10, brought_ms: tenth * 100, clear_ms: tenth.min(10) * 100, sure_ms: tenth.min(10) * 100, ..Counted::default() };
+                let more = of(tenth.saturating_sub(10));
+                let counted = Counted { clear_ms: whole.clear_ms + more.clear_ms, in_pieces_ms: more.in_pieces_ms, short_ms: more.short_ms, nothing_ms: more.nothing_ms, ..whole };
+                mending.look(counted, None, after(t0, tenth * 100));
+                mending.log_line(counted).map(|line| (tenth, line, mending.listener()))
+            })
+        };
+        let torn = look(&|tenth| Counted { clear_ms: tenth * 60, in_pieces_ms: tenth * 40, short_ms: tenth * 20, ..Counted::default() });
+        assert_eq!(torn, Some((21, "a listener is asked: 600 of 1000 ms of the other side's sound came torn".into(), Some(1))));
+        let scraps = look(&|tenth| Counted { clear_ms: tenth / 3 * 10, short_ms: tenth / 3 * 10, nothing_ms: tenth * 97, ..Counted::default() });
+        assert_eq!(scraps, Some((31, "a listener is asked: for 2000 ms only scraps of the other side came".into(), Some(1))));
+        assert_eq!(look(&|tenth| Counted { clear_ms: tenth * 100, ..Counted::default() }), None);
     }
 
     #[test]
@@ -2245,6 +2276,9 @@ mod tests {
     }
 
     const MADE_UP_CALLS: u64 = 40;
+    /// And these with a torn side: it healed while the listener still proved it, a listener was there for something else, and two
+    /// had a pause inside the hole.
+    const FOUND_TORN: [u64; 4] = [1_164, 1_090, 1_601, 1_610];
     /// And these: in each of them something was wrong once.
     const FOUND: [u64; 76] = [
         22, 43, 46, 61, 81, 82, 123, 128, 130, 141, 142, 150, 179, 195, 226, 227, 231, 268, 273, 274, 284, 308, 370, 402, 406, 414, 418,
@@ -2702,7 +2736,7 @@ mod tests {
     #[test]
     fn in_made_up_hours_the_other_side_is_never_lost_for_long_and_nothing_opens_for_nothing() {
         let (mut all, mut wrong) = ([0, 0], Vec::new());
-        let calls = (1..=MADE_UP_CALLS).chain(FOUND).map(|seed| (seed, false, false)).chain((1..=MADE_UP_CALLS).flat_map(|seed| [(seed, true, false), (seed, true, true)])).collect::<Vec<_>>();
+        let calls = (1..=MADE_UP_CALLS).chain(FOUND).map(|seed| (seed, false, false)).chain((1..=MADE_UP_CALLS).flat_map(|seed| [(seed, true, false), (seed, true, true)])).chain(FOUND_TORN.map(|seed| (seed, true, true))).collect::<Vec<_>>();
         for &(seed, small, torn) in &calls {
             match made_up_call(seed, 30, small, torn) {
                 Ok(some) => all = [all[0] + some[0], all[1] + some[1]],
