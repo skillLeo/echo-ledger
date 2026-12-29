@@ -83,15 +83,25 @@ it('takes one press, says what it did, and the row is gone', function (string $w
     'neither' => ['neither', 'Left out', null],
 ]);
 
-it('asks once about a promise and its day, and one press answers for both', function (bool $hasTopic, string $which): void {
+it('asks once about a promise and its day, and one press answers for both', function (?string $topic, string $which): void {
     $promise = packTwoWays($this->calls['third'], $this->topics['logo'], 'en');
-    $day = $promise->replicate()->fill(['kind' => 'date', 'topic_id' => $hasTopic ? $promise->topic_id : null, 'fingerprint' => null]);
+    // As a reading saves it: a promise and a day of the same thing are two topics with one name.
+    $own = $topic === 'own' ? packTopic($this->file, 'logo-payment-date', 'date', ['en' => 'logo payment', 'ar' => 'دفعة الشعار'])->id : null;
+    $day = $promise->replicate()->fill(['kind' => 'date', 'topic_id' => $topic === 'same' ? $promise->topic_id : $own, 'fingerprint' => null]);
     $day->save();
-    expect(twoWaysDoor()->heardTwoWays())->toHaveCount(1)->and(twoWaysDoor()->heardTwoWays()[0]['topic_id'])->toBe($promise->topic_id);
+    expect(twoWaysDoor()->heardTwoWays())->toHaveCount(1)->and(twoWaysDoor()->heardTwoWays()[0]['topic_id'])->toBeIn([$promise->topic_id, $own ?? $promise->topic_id]);
 
     twoWaysDoor()->heardRight(twoWaysDoor()->heardTwoWays()[0]['id'], $which);
     expect(twoWaysDoor()->heardTwoWays())->toBe([])->and($promise->refresh()->verdict)->toBe($which === 'neither' ? 'not_important' : 'right')->and($day->refresh()->verdict)->toBe($promise->verdict)->and($day->quote)->toBe($promise->quote);
-})->with(['the day is about the same thing' => [true], 'the day is about nothing' => [false]])->with(['first', 'second', 'neither']);
+})->with(['the day has the same topic' => ['same'], 'the day has a topic of its own' => ['own'], 'the day is about nothing' => [null]])->with(['first', 'second', 'neither']);
+
+it('asks apart about two things that were said in one sentence', function (): void {
+    $promise = packTwoWays($this->calls['third'], $this->topics['logo'], 'en');
+    $promise->replicate()->fill(['kind' => 'date', 'topic_id' => packTopic($this->file, 'photos-date', 'date', ['en' => 'Photos'])->id, 'fingerprint' => null])->save();
+
+    twoWaysDoor()->heardRight($promise->id, 'second');
+    expect(twoWaysDoor()->heardTwoWays())->toHaveCount(1)->and(twoWaysDoor()->heardTwoWays()[0]['kind'])->toBe('date');
+});
 
 it('shows a price with a yes to it together with that yes', function (): void {
     $fact = packTwoWays($this->calls['third'], $this->topics['app'], 'en', price: true);

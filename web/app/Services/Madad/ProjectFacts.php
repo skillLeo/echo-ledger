@@ -39,6 +39,7 @@ use App\Services\Madad\Facts\Change;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\SentenceCheck;
+use App\Services\Madad\Reading\NamedTopic;
 use App\Services\Madad\Reading\ReadPapers;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -367,9 +368,14 @@ final class ProjectFacts
             ->each(static fn (ClientFact $fact) => $fact->answer ??= $fact->second['answer'] ?? null)
             // Only what the page would show when it is right: about something, or with a yes to it.
             ->filter(static fn (ClientFact $fact): bool => FactProof::isWhole($fact) && ($fact->topic_id !== null || $fact->answer !== null));
-        $isAlone = static fn (ClientFact $fact): bool => $fact->topic_id !== null || ! $asked->contains(static fn (ClientFact $other): bool => $other->topic_id !== null && self::isOneQuestion($other, $fact));
+        $things = $this->things();
+        $isAlone = static fn (ClientFact $fact): bool => $fact->topic_id !== null || ! $asked->contains(static fn (ClientFact $other): bool => $other->topic_id !== null && self::isOneQuestion($other, $fact, $things));
+        $questions = [];
+        foreach ($asked->filter($isAlone) as $fact) {
+            $questions = array_any($questions, static fn (ClientFact $one): bool => self::isOneQuestion($one, $fact, $things)) ? $questions : [...$questions, $fact];
+        }
 
-        return array_values($asked->filter($isAlone)->unique(static fn (ClientFact $fact): string => $fact->topic_id.' '.self::readings($fact))->map($this->factRow(...))->all());
+        return array_map($this->factRow(...), $questions);
     }
 
     /** Whether this id is of something in this project that two engines heard differently, also when it was answered since. */
@@ -401,12 +407,18 @@ final class ProjectFacts
                     default => $fact->confirmed_at !== null && isset($fact->second['quote']) && $which === $was ? 'stands' : null,
                 };
             }
+            $things = $this->things();
             $same = $this->openFacts(['doubt'])->where($fact->only(['capture_session_id', 'transcript_id', 'segment_index']))->whereNull('verdict')->whereNull('replaced_at')->lockForUpdate()->get()
-                ->filter(static fn (ClientFact $one): bool => self::isOneQuestion($one, $fact));
+                ->filter(static fn (ClientFact $one): bool => self::isOneQuestion($one, $fact, $things));
             foreach ($same as $one) {
                 $other = $which === 'second' ? self::otherReading($one) : null;
                 if ($which === 'neither' || ($which === 'second' && $other === null)) {
                     $one->update(['verdict' => 'not_important']);
+
+                    continue;
+                }
+                if ($other !== null && isset($one->second['is_theirs'])) {
+                    $this->ownReading($one, $other);
 
                     continue;
                 }
@@ -423,6 +435,23 @@ final class ProjectFacts
 
             return $which === 'neither' || ($which === 'second' && ! isset($fact->refresh()->second['is_first'])) ? 'out' : 'stands';
         }, $this->sourceOf($factId));
+    }
+
+    /**
+     * They took the reading that only older words of the call have. Their own entry says it, as after "Fix", so no other words take it
+     * away; what both engines hear now is put right by it.
+     *
+     * @param  array<string, mixed>  $other  what `otherReading` gave
+     */
+    private function ownReading(ClientFact $fact, array $other): void
+    {
+        $taken = (clone $fact)->fill(Arr::only($other, self::READING));
+        $waits = self::isPrice($taken) && $this->besides($taken, $taken->value) !== null;
+        $own = $this->ownEntry($taken, $taken->status !== 'accepted' ? $taken->status : ($waits ? 'offered' : 'agreed'), [...$taken->only(['quote', 'value', 'language', 'reader']), 'proof_state' => $waits ? 'changed' : 'ok']);
+        // Of the two readings only this one is left here, for what the call says later.
+        $fact->update(['verdict' => 'fixed', 'confirmed_at' => now(), 'replaced_at' => now(), 'replaced_by' => $own->id, 'proof_state' => 'ok', 'second' => [...Arr::only($fact->second ?? [], ['quote']), 'is_first' => true]]);
+        $this->answered($own);
+        $this->settle($own);
     }
 
     /**
@@ -458,10 +487,23 @@ final class ProjectFacts
         return $facts->where(static fn (Builder $q) => $q->whereNull('second')->orWhereNotNull('confirmed_at'));
     }
 
-    /** One tap answers for both: the same readings of the same place, about one thing, or one of the two is about none. */
-    private static function isOneQuestion(ClientFact $one, ClientFact $other): bool
+    /**
+     * One tap answers for both: the same readings of the same place, about one thing, or one of the two is about none. A promise and
+     * its day have a topic each, with one name.
+     *
+     * @param  array<string, NamedTopic>  $things
+     */
+    private static function isOneQuestion(ClientFact $one, ClientFact $other, array $things): bool
     {
-        return self::readings($one) === self::readings($other) && ($one->topic_id === $other->topic_id || $one->topic_id === null || $other->topic_id === null);
+        [$thing, $same] = [$things[$one->topic_id ?? ''] ?? null, $things[$other->topic_id ?? ''] ?? null];
+
+        return self::readings($one) === self::readings($other) && ($one->topic_id === $other->topic_id || $thing === null || $same === null || $thing->isCalled($same));
+    }
+
+    /** @return array<string, NamedTopic> the topics of the project by their id */
+    private function things(): array
+    {
+        return array_map(NamedTopic::known(...), array_column($this->topics(), null, 'id'));
     }
 
     /** What two engines heard in one place: the same for a promise and for its day. */
@@ -931,24 +973,33 @@ final class ProjectFacts
         $answered = $this->rows(ClientFact::class)->where($new->only(['capture_session_id', 'client_file_id', 'topic_id', 'kind']))
             ->where(static fn (Builder $q) => $q->whereNotNull('verdict')->orWhereNotNull('replaced_at')->orWhere(static fn (Builder $taken) => $taken->whereNotNull('confirmed_at')->whereNotNull('second')))->orderByDesc('id')->lockForUpdate()->get();
         // This reading they took: it was right, and may be put right or "Not important" since. Of neither reading it was none.
-        $isTaken = static fn (ClientFact $old): bool => self::isTaken($old) || ($old->verdict !== null && $old->proof_state !== 'doubt');
+        $isNeither = static fn (ClientFact $old): bool => $old->verdict === 'not_important' && $old->proof_state === 'doubt';
+        $isTaken = static fn (ClientFact $old): bool => self::isTaken($old) || ($old->verdict !== null && ! $isNeither($old));
+        // Of two answers about the same two readings the later one counts.
+        $answered = $answered->reject(fn (ClientFact $old): bool => $answered->contains(fn (ClientFact $later): bool => $later->transcript_id !== $old->transcript_id && strcmp($later->id, $old->id) > 0 && $this->isBeside($later, $old)));
         $took = fn (ClientFact $fact): bool => $answered->contains(fn (ClientFact $old): bool => $isTaken($old) && $this->saysTheSame($old, $fact));
         $other = $new->proof_state === 'doubt' ? self::otherReading($new) : null;
         $tookThis = $took($new);
+        // They took the other one, and this very one was wrong. The newest words in which they did that count.
+        $right = $tookThis ? null : $answered->first(fn (ClientFact $old): bool => $isTaken($old) && $this->isBeside($old, $new));
         if ($other !== null && ! $tookThis && $took((clone $new)->fill($other))) {
             self::takeOther($new, $other); // Of these two readings they took the second one.
             $new->proof_state = 'ok';
-        } elseif (! $tookThis && $answered->contains(function (ClientFact $old) use ($new, $isTaken): bool {
-            // They took the other one, and this very one was wrong. Words they put right themselves hide the old fact first.
-            $wrong = $isTaken($old) && in_array($old->proof_state, self::SHOWN, true) ? self::otherReading($old) : null;
-
-            return $wrong !== null && $this->saysTheSame((clone $old)->fill($wrong), $new);
-        })) {
-            $new->fill(['verdict' => 'not_important', 'proof_state' => 'doubt']);
+        } elseif ($tookThis && $new->proof_state === 'doubt') {
+            $new->proof_state = 'ok'; // And here the first one.
+        } elseif ($right !== null && $right->transcript_id !== $new->transcript_id) {
+            // New words have it for sure now, and the proof of the right one is gone with the old words: they are asked once more, and
+            // nothing goes without a word.
+            $hasYes = $this->saidYes($right);
+            $new->fill($new->proof_state === 'doubt' ? [] : ['proof_state' => 'doubt', 'second' => [...$right->only(self::READING), ...($hasYes ? $new : $right)->only(['status', 'answer']), 'is_theirs' => true]]);
+        } elseif ($right !== null && in_array($right->proof_state, self::SHOWN, true)) {
+            $new->fill(['verdict' => 'not_important', 'proof_state' => 'doubt']); // The right one stands. Words they put right themselves hide it first.
 
             return null;
         }
-        $was = $answered->filter(fn (ClientFact $old): bool => $this->saysTheSame($old, $new))->sortBy([
+        // That neither is right holds for the second one too, in words that came later. What they type in the same words is said by them.
+        $neither = $answered->first(fn (ClientFact $old): bool => $isNeither($old) && ($this->saysTheSame($old, $new) || $this->isBeside($old, $new)));
+        $was = $answered->filter(fn (ClientFact $old): bool => $this->saysTheSame($old, $new) || ($old->is($neither) && $old->transcript_id !== $new->transcript_id))->sortBy([
             fn (ClientFact $a, ClientFact $b): int => [self::between($a, $new), self::apart($a, $new)] <=> [self::between($b, $new), self::apart($b, $new)],
             fn (ClientFact $a, ClientFact $b): int => ($a->verdict === null) <=> ($b->verdict === null),
         ])->first();
@@ -1008,6 +1059,14 @@ final class ProjectFacts
 
         return $old->value == $new->value && ($old->status === 'cancelled') === ($new->status === 'cancelled') && $this->saidYes($old) === $this->saidYes($new)
             && (($new->value !== null && $new->topic_id !== null) || $old->quote === $new->quote);
+    }
+
+    /** [$new] says what the other one of the two readings of [$old] says. */
+    private function isBeside(ClientFact $old, ClientFact $new): bool
+    {
+        $other = self::otherReading($old);
+
+        return $other !== null && $this->saysTheSame((clone $old)->fill($other), $new);
     }
 
     /** Seconds of the call from the one line to the other; none while they overlap, because new words may cut the lines in other places. */
@@ -2027,6 +2086,9 @@ final class ProjectFacts
     {
         if ($found['value'] != $fact->value || $found['topic_id'] !== $fact->topic_id || ($fact->answer !== null && $found['status'] !== 'accepted')) {
             return false;
+        }
+        if (isset($fact->second['is_theirs']) && ! $this->isAnswered($fact) && $found['proof_state'] === 'ok') {
+            $found = [...$found, 'proof_state' => 'doubt', 'second' => $fact->second]; // The person said that it was wrong: still a question.
         }
         // What waited beside another price still does.
         $isInDoubt = in_array($fact->proof_state, ['changed', 'gone'], true) && $found['proof_state'] === 'ok';
