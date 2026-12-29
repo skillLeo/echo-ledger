@@ -170,11 +170,14 @@ impl MissingSound {
     /// A good listener is there since `ear`, and up to `now` it heard nothing for longer than between two words: what may be missing was
     /// before it came.
     fn was_quiet(&mut self, ear: u64, now: u64) {
+        // A listener that came because nothing but zeros came for long (`sound_stops`) has no sign before it. Then nothing says that
+        // anything was wrong before it came: that quiet is like any other one that nobody listened to.
+        let has_sign = self.sign.is_some() || self.torn.is_some();
         let sign = self.is_wrong();
         let dark = |from_ns: u64| Hole { from_ns, to_ns: ear, in_pieces: false, maybe: true };
         if sign.is_told && ear > sign.known_ns + PAUSE_NS {
             self.found.push(dark(sign.from_ns));
-        } else {
+        } else if has_sign {
             let from_ns = if sign.is_told { sign.known_ns } else { sign.from_ns };
             self.before.extend((ear > from_ns).then_some(dark(from_ns)));
         }
@@ -671,11 +674,16 @@ mod tests {
                 assert!(came.opened == 1 && came.anew[0] < at + 4_500, "one of {blocks} at {at}: {came:?}");
                 one_hole(&came, at, came.anew[0] + 100, 500);
             }
-            // It breaks in a long pause. Nothing is missing in that.
+            // It breaks in a pause. Nothing is missing in that.
+            let pauses = |ms| if (20_000..32_000).contains(&ms) { 0.0 } else { talks(ms) };
+            let came = Mac { speaks: &pauses, ours: &|ms, stream| if ms >= 26_000 && stream == 0 { OneOf(blocks) } else { Whole }, ..HEALTHY }.records(72);
+            assert!(came.opened == 1 && came.anew[0] < 36_500, "one of {blocks} in a pause: {came:?}");
+            one_hole(&came, 32_000, came.anew[0] + 100, 500);
+            // In a pause of a minute a listener waits from the 15th second of nothing but zeros on (`sound_stops`). Their first word
+            // opens it anew, and less than a second of them is missing: that is not told.
             let pauses = |ms| if (20_000..80_000).contains(&ms) { 0.0 } else { talks(ms) };
             let came = Mac { speaks: &pauses, ours: &|ms, stream| if ms >= 50_000 && stream == 0 { OneOf(blocks) } else { Whole }, ..HEALTHY }.records(120);
-            assert!(came.opened == 1 && came.anew[0] < 84_500, "one of {blocks} in a pause: {came:?}");
-            one_hole(&came, 80_000, came.anew[0] + 100, 500);
+            assert!(came.opened == 1 && came.anew[0] < 81_000 && came.holes.is_empty(), "one of {blocks} in a long pause: {came:?}");
         }
     }
 
