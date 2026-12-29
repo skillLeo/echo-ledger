@@ -363,8 +363,10 @@ final class ProjectFacts
     public function heardTwoWays(): array
     {
         return array_values($this->openFacts(['doubt'])->whereNull('verdict')->whereNull('replaced_at')->get()
+            // Whichever reading the yes belongs to: they see it before a tap makes it a deal.
+            ->each(static fn (ClientFact $fact) => $fact->answer ??= $fact->second['answer'] ?? null)
             // Only what the page would show when it is right: about something, or with a yes to it.
-            ->filter(fn (ClientFact $fact): bool => FactProof::isWhole($fact) && ($fact->topic_id !== null || $this->saidYes($fact)))
+            ->filter(static fn (ClientFact $fact): bool => FactProof::isWhole($fact) && ($fact->topic_id !== null || $fact->answer !== null))
             ->groupBy(self::readings(...))->map(fn (Collection $same): array => $this->factRow($same->first(static fn (ClientFact $fact): bool => $fact->topic_id !== null) ?? $same->firstOrFail()))->all());
     }
 
@@ -412,17 +414,46 @@ final class ProjectFacts
                     $one->fingerprint = $this->rows(ClientFact::class)->where('fingerprint', $one->fingerprint)->whereKeyNot($one->id)->exists() ? null : $one->fingerprint;
                 }
                 $this->answered($one);
-                if (self::isPrice($one) && $this->besides($one, $one->value) !== null) {
-                    $one->update(['confirmed_at' => now(), 'proof_state' => 'changed']);
-                } else {
-                    $one->update(['verdict' => 'right', 'confirmed_at' => now(), 'proof_state' => 'ok', ...($one->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
-                    $this->settle($one);
-                }
+                $one->update($this->asRight($one, now()));
+                $this->settle($one);
             }
             $this->letStand();
 
             return $which === 'neither' || ($which === 'second' && ! isset($fact->refresh()->second['is_first'])) ? 'out' : 'stands';
         }, $this->sourceOf($factId));
+    }
+
+    /**
+     * How a reading stands that the person took: right, and a deal with a yes to it. A price beside another one only waits, for they
+     * were asked which one was said and not yet which one counts.
+     *
+     * @return array<string, mixed>
+     */
+    private function asRight(ClientFact $fact, Carbon $since): array
+    {
+        return ['confirmed_at' => $since, ...(match (true) {
+            self::isPrice($fact) && $this->besides($fact, $fact->value) !== null => ['proof_state' => 'changed'],
+            $fact->status === 'accepted' => ['verdict' => 'right', 'proof_state' => 'ok', 'status' => 'agreed', 'closed_by' => 'user'],
+            default => ['verdict' => 'right', 'proof_state' => 'ok'],
+        })];
+    }
+
+    /** They took this reading of two, and it waits beside another price since. */
+    private static function isTaken(ClientFact $fact): bool
+    {
+        return $fact->verdict === null && $fact->confirmed_at !== null && isset($fact->second['quote']);
+    }
+
+    /**
+     * Without what two engines heard differently while nobody has said which reading is right: it is no price beside another one, and
+     * an answer about others is none about it.
+     *
+     * @param  Builder<ClientFact>  $facts
+     * @return Builder<ClientFact>
+     */
+    private static function withoutTwoWays(Builder $facts): Builder
+    {
+        return $facts->where(static fn (Builder $q) => $q->whereNull('second')->orWhereNotNull('confirmed_at'));
     }
 
     /** What two engines heard in one place: the same for a promise and for its day. */
@@ -617,8 +648,7 @@ final class ProjectFacts
      */
     private function isLookedAt(Builder $facts, ?string $except = null): Builder
     {
-        // One that two engines heard differently was no price before either.
-        return $facts->where('proof_state', 'waiting')->where(static fn (Builder $q) => $q->whereNull('second')->orWhereNotNull('confirmed_at'))->whereIn('capture_session_id', $this->rows(ClientFactSource::class)->where(['state' => 'waiting', 'reason' => 'edited'])
+        return self::withoutTwoWays($facts->where('proof_state', 'waiting'))->whereIn('capture_session_id', $this->rows(ClientFactSource::class)->where(['state' => 'waiting', 'reason' => 'edited'])
             ->when($except !== null, fn (Builder $q) => $q->where('capture_session_id', '!=', $except))->whereNotNull('capture_session_id')->select('capture_session_id'));
     }
 
@@ -778,7 +808,7 @@ final class ProjectFacts
                 return $own?->value == $picked->value ? $own?->id : null;
             }
             $right = ['verdict' => 'right', 'confirmed_at' => now(), 'proof_state' => 'ok'];
-            $prices = $this->rows(ClientFact::class)->important()->where('topic_id', $topicId)->where('proof_state', '!=', 'doubt')->whereNull('replaced_at')->lockForUpdate()->get();
+            $prices = self::withoutTwoWays($this->rows(ClientFact::class)->important()->where('topic_id', $topicId))->whereNull('replaced_at')->lockForUpdate()->get();
             $isOnlyOffered = ! $prices->contains($this->saidYes(...)) && ($picked->verdict === 'right' || $prices->contains('proof_state', 'changed'));
             if ($isOnlyOffered || $this->saidYes($picked)) {
                 $picked->update([...$right, ...($picked->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
@@ -801,7 +831,7 @@ final class ProjectFacts
      */
     private function putBehind(ClientFact $stands, bool $onlyBefore = false): void
     {
-        $others = $this->rows(ClientFact::class)->important()->where('topic_id', $stands->topic_id)->whereNull('replaced_at')->whereKeyNot($stands->id)->lockForUpdate()->get();
+        $others = self::withoutTwoWays($this->rows(ClientFact::class)->important()->where('topic_id', $stands->topic_id))->whereNull('replaced_at')->whereKeyNot($stands->id)->lockForUpdate()->get();
         foreach ($onlyBefore ? $others->reject(fn (ClientFact $other): bool => self::saidLater($other, $stands)) : $others as $other) {
             if ($this->saidYes($other) || (($other->value['kind'] ?? null) === ($stands->value['kind'] ?? null) && $other->value != $stands->value)) {
                 $other->update(['replaced_at' => now(), 'replaced_by' => $stands->id]);
@@ -891,14 +921,14 @@ final class ProjectFacts
     private function keepTheirWord(ClientFact $new): ?ClientFact
     {
         $answered = $this->rows(ClientFact::class)->where($new->only(['capture_session_id', 'client_file_id', 'topic_id', 'kind']))
-            ->where(fn (Builder $q) => $q->whereNotNull('verdict')->orWhereNotNull('replaced_at'))->orderByDesc('id')->lockForUpdate()->get();
-        $isRight = fn (ClientFact $old, ClientFact $fact): bool => $old->verdict === 'right' && $this->saysTheSame($old, $fact);
+            ->where(static fn (Builder $q) => $q->whereNotNull('verdict')->orWhereNotNull('replaced_at')->orWhere(static fn (Builder $taken) => $taken->whereNotNull('confirmed_at')->whereNotNull('second')))->orderByDesc('id')->lockForUpdate()->get();
+        $isRight = fn (ClientFact $old, ClientFact $fact): bool => ($old->verdict === 'right' || self::isTaken($old)) && $this->saysTheSame($old, $fact);
         $other = $new->proof_state === 'doubt' ? self::otherReading($new) : null;
         if ($other !== null && ! $answered->contains(fn (ClientFact $old): bool => $isRight($old, $new)) && $answered->contains(fn (ClientFact $old): bool => $isRight($old, (clone $new)->fill($other)))) {
             self::takeOther($new, $other); // Of these two readings they took the second one.
         } elseif (! $answered->contains(fn (ClientFact $old): bool => $isRight($old, $new)) && $answered->contains(function (ClientFact $old) use ($new): bool {
             // They took the other one, and this very one was wrong. Words they put right themselves hide the old fact first.
-            $wrong = $old->verdict === 'right' && $old->proof_state === 'ok' ? self::otherReading($old) : null;
+            $wrong = ($old->verdict === 'right' && $old->proof_state === 'ok') || (self::isTaken($old) && $old->proof_state === 'changed') ? self::otherReading($old) : null;
 
             return $wrong !== null && $this->saysTheSame((clone $old)->fill($wrong), $new);
         })) {
@@ -915,9 +945,9 @@ final class ProjectFacts
             'not_important' => ['verdict' => 'not_important', ...($was->proof_state === 'doubt' ? ['proof_state' => 'doubt'] : [])],
             'fixed' => [...$was->only(['verdict', 'confirmed_at', 'replaced_by']), 'replaced_at' => now()],
             'right' => [...$was->only(['verdict', 'confirmed_at']), ...($new->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])],
-            default => [],
+            default => $was !== null && self::isTaken($was) ? $this->asRight($new, $was->confirmed_at) : [],
         });
-        if ($new->topic_id === null || ! $this->saidYes($new) || $new->verdict === 'not_important' || $new->replaced_at !== null) {
+        if (($was?->replaced_at === null && $new->proof_state === 'changed') || $new->topic_id === null || ! $this->saidYes($new) || $new->verdict === 'not_important' || $new->replaced_at !== null) {
             return null;
         }
 
