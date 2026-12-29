@@ -45,7 +45,11 @@ fn a_mark_that_the_engine_was_not_sure_of_is_no_word() {
     words[1].1 = Some(0.2);
     words[5].1 = Some(0.2);
     assert_eq!(hard_to_hear(words), None);
-    assert_eq!(hard_to_hear(said(", . ؟ ۔", 0.1)), None, "nothing was said");
+    assert_eq!(hard_to_hear(said(", . ؟ ۔ … - ... \u{64e} \u{652} \u{640}", 0.1)), None, "nothing was said");
+    // These are spoken: "percent", "dollars", "and".
+    for text in ["%", "٪", "$", "€", "£", "₹", "&"] {
+        assert_eq!(hard_to_hear(said(text, 0.1)), Some(Why::NotSure), "{text}");
+    }
     assert_eq!(hard_to_hear([]), None);
 }
 
@@ -57,10 +61,22 @@ fn an_engine_that_does_not_say_how_sure_it_was_is_never_taken_for_sure() {
     }
     // The mark of the line has a number and no word has one.
     assert_eq!(hard_to_hear([("yes", None), (".", Some(1.0))]), Some(Why::NotKnown));
-    // One word without a number among others that have one: those speak for the line, whatever they say.
-    for (conf, why) in [(0.99, None), (0.3, Some(Why::NotSure))] {
-        let mut words = said(LINES[0], conf);
-        words[3].1 = None;
-        assert_eq!(hard_to_hear(words), why);
+}
+
+#[test]
+fn a_word_that_nobody_says_is_sure_is_not_hidden_by_the_sure_ones_beside_it() {
+    for broken in [None, Some(f64::NAN), Some(1.000_000_1), Some(-0.1)] {
+        for text in LINES {
+            for at in 0..text.split_whitespace().count() {
+                let mut words = said(text, 0.99);
+                words[at].1 = broken;
+                assert_eq!(hard_to_hear(words), Some(Why::NotKnown), "{text}: {at}, {broken:?}");
+            }
+        }
     }
+    // A word that is known to be unsure says more, on either side of the unknown one.
+    assert_eq!(hard_to_hear([("pay", Some(0.3)), ("fifteen", None)]), Some(Why::NotSure));
+    assert_eq!(hard_to_hear([("pay", None), ("fifteen", Some(0.3))]), Some(Why::NotSure));
+    // A comma has no number either, and that says nothing about the line.
+    assert_eq!(hard_to_hear([("yes", Some(0.99)), (",", None), ("fifteen", Some(0.99))]), None);
 }
