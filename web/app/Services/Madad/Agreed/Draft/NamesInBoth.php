@@ -48,7 +48,9 @@ final class NamesInBoth
         foreach ($people as $person) {
             $of = static fn (string $text, string $lang): string => self::without($text, $lang, array_values($person), inAnyLetters: true);
             [$firstLeft, $secondLeft] = [$of($first, $firstLang), $of($second, $secondLang)];
-            if (($firstLeft === $first) !== ($secondLeft === $second) || self::isInDoubt($firstLeft, $firstLang, $person) || self::isInDoubt($secondLeft, $secondLang, $person)) {
+            $isNamed = [$firstLeft !== $first, $secondLeft !== $second];
+            // "Lina sends us the photos": who surely stands in both is not looked for in "لنا" as well.
+            if ($isNamed[0] !== $isNamed[1] || (! $isNamed[0] && (self::isInDoubt($first, $firstLang, $person) || self::isInDoubt($second, $secondLang, $person)))) {
                 return true;
             }
             [$first, $second] = [$firstLeft, $secondLeft];
@@ -94,11 +96,15 @@ final class NamesInBoth
     private static function isHere(string $name, array $words, int $at, string $lang, bool $asWritten = false, bool $hasRest = false): ?bool
     {
         $word = $words[$at];
-        $is = array_map(static fn (string $form): ?bool => match (true) {
-            self::isLatin($name) && self::isLatin($form) => Text::fold($name) === Text::fold($form),
-            // Folded, "على" (on) is "علي" (Ali).
-            self::isLatin($name) === self::isLatin($form) ? Text::fold($name) === Text::fold($form) : (self::isLatin($name) ? SameName::is($name, $form) : SameName::is($form, $name)) => SmallWords::isName($name, $words, $at, $form, $lang, $hasRest),
-            default => false,
+        $is = array_map(static function (string $form) use ($name, $words, $at, $lang, $hasRest): ?bool {
+            $isSameLetters = self::isLatin($name) === self::isLatin($form);
+            $sounds = match (true) {
+                $isSameLetters => Text::fold($name) === Text::fold($form),
+                self::isLatin($name) => SameName::is($name, $form),
+                default => SameName::is($form, $name),
+            };
+
+            return $sounds && ! ($isSameLetters && self::isLatin($name)) ? SmallWords::isName($words, $at, $form, $lang, $isSameLetters, $hasRest) : $sounds;
         }, $word->latin || $asWritten ? [$word->text] : self::forms($word));
 
         return in_array(true, $is, true) ? true : (in_array(null, $is, true) ? null : false);
