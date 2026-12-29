@@ -84,6 +84,19 @@ const DEAF_MS: u64 = 500;
 /// taps are all in pieces again and again would get thousands of them. An opening fills the store: openings have their own top.
 const IN_STORE: u32 = 4;
 const ONE_MORE: Duration = Duration::from_secs(30);
+/// The other side comes torn when so much of its sound, of each second of it, is in blocks with a gap or in rows too short to be heard.
+/// On macOS 26.7.3 a tap gave four of ten blocks torn and the others whole for 45 s (real-62, 60.2 min): six tenths of the sound. Words
+/// that are cut out of nothing but zeros have two torn blocks each, a fifth of it with short words. And some of it has to come whole:
+/// clicks do not. A torn side only asks a listener, from the store, and nothing opens before that one proves it.
+const TORN_OF_TEN: u64 = 4;
+const WHOLE_OF_TEN: u64 = 2;
+const TORN_OF_MS: u64 = 1_000;
+/// The same when next to nothing comes: for so long no sound of [`HEARD_MS`] in one piece, but so many shorter ones, and around them
+/// nothing but zeros for more than three quarters of the time (real-61, 143.1 min; real-62, 0.1 min, without any jump of ours).
+const SCRAPS_FOR_MS: u64 = 2_000;
+const SCRAPS: u64 = 2;
+/// The listener of a torn side goes when it had so much of their sound and the recording was not behind, or after [`STAYS_MS`].
+const NOT_TORN_MS: u64 = 1_500;
 /// How long after an opening the next one may come: after a new stop, when one did not help, and from then on. Each costs the
 /// microphone a moment. The same for one bad listener after the other, and from the second time on when it brings nothing.
 const APART: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
@@ -122,6 +135,8 @@ pub struct Counts {
     lasting: AtomicU64,
     /// Those of rows that were shorter than [`HEARD_MS`].
     short: AtomicU64,
+    /// The frames of the blocks that are nothing but zeros.
+    nothing: AtomicU64,
     /// All clear blocks but the first of each row, and all since the last row in pieces.
     sure: AtomicU64,
     since_pieces: AtomicU64,
@@ -168,6 +183,8 @@ pub struct Counted {
     /// The clear ones that came in one piece of a tenth of a second or more, and those that came in pieces shorter than [`HEARD_MS`].
     pub lasting_ms: u64,
     pub short_ms: u64,
+    /// The blocks that were nothing but zeros.
+    pub nothing_ms: u64,
     /// The clear ones without the first of each row: so much every healthy tap has of the same sound, wherever its blocks begin.
     pub sure_ms: u64,
     /// The clear ones since the last row in pieces, or since the beginning.
@@ -202,6 +219,11 @@ impl Counted {
         self.clear_ms.saturating_sub(self.short_ms)
     }
 
+    /// How much of its sound is in blocks with a gap, or in rows too short to be heard.
+    pub fn torn_ms(&self) -> u64 {
+        self.in_pieces_ms + self.short_ms
+    }
+
     /// How much more of the other side the listener brought than this recording, since what both had counted at one moment. What
     /// the recording has not brought yet, silent or not, is not missing in it.
     pub fn behind_ms(&self, then: &Counted, theirs: &Counted, theirs_then: &Counted) -> u64 {
@@ -228,6 +250,7 @@ impl Counts {
             row: zero(),
             lasting: zero(),
             short: zero(),
+            nothing: zero(),
             sure: zero(),
             since_pieces: zero(),
             in_pieces: zero(),
@@ -273,6 +296,9 @@ impl Counts {
             if silent > stretch {
                 (stretch, stretch_to) = (silent, n + 1);
             }
+        }
+        if silent == other.len() {
+            self.nothing.fetch_add(other.len() as u64, Ordering::Relaxed);
         }
         let is_loud = rms(other) >= HEARD_LEVEL;
         // A millisecond of nothing but zeros: a wave has one zero at a time.
@@ -364,6 +390,7 @@ impl Counts {
             in_pieces_ms: ms(&self.in_pieces),
             lasting_ms: ms(&self.lasting),
             short_ms: ms(&self.short),
+            nothing_ms: ms(&self.nothing),
             sure_ms: ms(&self.sure),
             since_pieces_ms: ms(&self.since_pieces),
             first_ns: of(&self.first_ns),
@@ -414,6 +441,8 @@ struct Listening {
     sound: Option<(u64, u64, u64)>,
     /// It stood still or came in pieces since it was asked for, brings no more blocks, or hears nothing: it may be broken itself.
     doubtful: bool,
+    /// The recording's sound was torn ([`TORN_OF_TEN`]): its whole moments say nothing.
+    is_torn: bool,
 }
 
 impl Listening {
@@ -460,6 +489,9 @@ pub struct Mending {
     heard_ms: u64,
     /// The end of the open stream's last row in pieces that was seen ([`Counted::broken_to_ns`]).
     broken_to_ns: u64,
+    /// What was counted when they were last heard, and when the second of sound began that is looked at now.
+    scraps_from: Option<Counted>,
+    torn_from: Option<Counted>,
     /// Openings that did not help, since the last stop that begins anew.
     in_vain: usize,
     /// The last [`AN_HOUR`] openings that had no new stop before them.
@@ -500,6 +532,9 @@ impl Mending {
         }
         if counted.broken_to_ns != self.broken_to_ns {
             self.comes_in_pieces(counted, now);
+        }
+        if self.is_torn(&counted) && !counted.is_in_pieces() {
+            self.comes_torn(counted, now);
         }
         match self.state {
             State::Whole => {}
@@ -585,6 +620,44 @@ impl Mending {
         }
     }
 
+    /// Looked at all the time, so that a sign is never made of the sound of an older moment.
+    fn is_torn(&mut self, counted: &Counted) -> bool {
+        let heard = self.scraps_from.get_or_insert(*counted);
+        let (brought, torn) = (counted.brought_ms.saturating_sub(heard.brought_ms), counted.torn_ms().saturating_sub(heard.torn_ms()));
+        let mut is_torn = false;
+        if counted.heard_ms().saturating_sub(heard.heard_ms()) >= HEARD_MS {
+            *heard = *counted;
+        } else if brought >= SCRAPS_FOR_MS && torn >= SCRAPS * counted.block_ms.max(1) {
+            is_torn = counted.nothing_ms.saturating_sub(heard.nothing_ms) * 4 > brought * 3;
+            *heard = *counted;
+        }
+        let then = self.torn_from.get_or_insert(*counted);
+        let sound = (counted.clear_ms + counted.in_pieces_ms).saturating_sub(then.clear_ms + then.in_pieces_ms);
+        if sound >= TORN_OF_MS {
+            let (torn, whole) = (counted.torn_ms().saturating_sub(then.torn_ms()), counted.heard_ms().saturating_sub(then.heard_ms()));
+            is_torn |= torn * 10 >= sound * TORN_OF_TEN && whole * 10 >= sound * WHOLE_OF_TEN;
+            *then = *counted;
+        }
+        is_torn
+    }
+
+    fn comes_torn(&mut self, counted: Counted, now: Instant) {
+        let always = match &mut self.state {
+            State::Whole => false,
+            State::Watching { begins, always, .. } if now >= *begins => *always,
+            State::Watching { .. } => return,
+            // It came for something else, and that has its own rules.
+            State::Listening(_) => return,
+        };
+        if always || self.has_one_more(now) {
+            self.heard_ms = 0;
+            self.listen(counted, now, now);
+            if let State::Listening(listening) = &mut self.state {
+                listening.is_torn = true;
+            }
+        }
+    }
+
     fn watch(&mut self, counted: Counted, now: Instant) {
         let State::Watching { begins, from, always } = &mut self.state else { return };
         if now < *begins {
@@ -603,7 +676,7 @@ impl Mending {
 
     fn listen(&mut self, ours: Counted, silent_from: Instant, now: Instant) {
         self.listener += 1;
-        self.state = State::Listening(Listening { opened: now, answered: None, silent_from, ours, theirs: None, heard_at: None, sound: None, doubtful: false });
+        self.state = State::Listening(Listening { opened: now, answered: None, silent_from, ours, theirs: None, heard_at: None, sound: None, doubtful: false, is_torn: false });
     }
 
     /// The recording brought so much clear sound since the last look at it. It is whole when that went on for a while.
@@ -644,7 +717,7 @@ impl Mending {
         let hears = beside.filter(|theirs| theirs.first_ns > 0);
         let ours = counted.heard_ms().saturating_sub(listening.ours.heard_ms());
         // A side in pieces has whole moments as well, and they say nothing.
-        let is_broken = counted.is_in_pieces();
+        let is_broken = counted.is_in_pieces() || listening.is_torn;
         if ours >= HEARD_MS && !is_broken {
             if let Some((theirs, then)) = hears.zip(listening.theirs).filter(|_| self.heard_ms == 0) {
                 self.step = Some(format!("listener {}: the recording hears the other side too, {ours} ms of it, and the listener {} ms", self.listener, theirs.clear_ms.saturating_sub(then.clear_ms)));
@@ -674,6 +747,18 @@ impl Mending {
             listening.heard_at.get_or_insert((now, counted.brought_ms));
         }
         self.state = State::Listening(listening);
+        if listening.is_torn && !counted.is_in_pieces() {
+            let theirs = hears.zip(listening.theirs).filter(|_| !listening.doubtful).map(|(theirs, then)| (counted.behind_ms(&listening.ours, &theirs, &then), theirs.sure_ms.saturating_sub(then.sure_ms)));
+            let is_whole = theirs.is_some_and(|(behind, heard)| behind < AHEAD_MS && heard >= NOT_TORN_MS);
+            if is_whole || since(listening.opened) >= Duration::from_millis(STAYS_MS) {
+                // When it came in pieces meanwhile, the listener stays as it does for those.
+                self.state = if counted.broken_to_ns == 0 { State::Whole } else { State::Listening(Listening { ours: counted, theirs: hears, silent_from: now, heard_at: None, is_torn: false, ..listening }) };
+                if is_whole {
+                    self.is_heard(WHOLE_MS);
+                }
+                return None;
+            }
+        }
         if let Some((at, brought_ms)) = listening.heard_at {
             // Beside pieces it is the amount that proves it, and nothing has to be waited for.
             let is_behind = !is_broken || both.is_some_and(|(theirs, then)| counted.behind_ms(&listening.ours, &theirs, &then) >= AHEAD_MS);
@@ -724,6 +809,7 @@ impl Mending {
     pub fn new_stream(&mut self, quickly: bool, now: Instant) {
         (self.stops, self.stop_ms, self.small, self.small_ms) = (0, 0, 0, 0);
         (self.heard_ms, self.broken_to_ns, self.is_new, self.was_heard) = (0, 0, !quickly, false);
+        (self.scraps_from, self.torn_from) = (None, None);
         self.opened_at = Some(now);
         self.state = State::Watching { begins: now, from: None, always: true };
     }
