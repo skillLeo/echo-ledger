@@ -3175,6 +3175,20 @@ mod tests {
     }
 
     #[test]
+    fn in_a_talk_each_pause_of_a_quarter_of_a_minute_costs_one_listener_and_never_an_opening() {
+        // They speak for 40 s and listen for 20 s, for an hour: our user speaks in each of their pauses.
+        let talk = |ms: u64| if ms % 60_000 < 40_000 { voice(ms) } else { 0.0 };
+        // Pauses of 14 s are under the time: nobody is asked.
+        let short = |ms: u64| if ms % 60_000 < 46_000 { voice(ms) } else { 0.0 };
+        // Pauses that follow one another faster than the store fills: no more listeners than it gives.
+        let fast = |ms: u64| if ms % 20_000 < 4_000 { voice(ms) } else { 0.0 };
+        let counted = [listeners_in(3_600, &talk, Mending::default()), listeners_in(3_600, &short, Mending::default()), listeners_in(3_600, &fast, Mending::default())];
+        println!("SAY listeners in an hour of talk: a pause of 20 s every minute {}, a pause of 14 s every minute {}, a pause of 16 s every 20 s {}", counted[0], counted[1], counted[2]);
+        assert_eq!((counted[0], counted[1]), (60, 0));
+        assert!(counted[2] <= u64::from(IN_STORE) + 120, "{}", counted[2]);
+    }
+
+    #[test]
     fn the_end_of_a_pause_opens_nothing_however_the_two_devices_are_out_of_step() {
         // They pause for 16 to 40 s, and then say one short word, or go on speaking. A healthy tap has it up to 250 ms later than the listener.
         let mut dice = Dice(119);
