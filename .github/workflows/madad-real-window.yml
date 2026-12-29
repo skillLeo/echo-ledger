@@ -92,7 +92,7 @@ jobs:
           case "$FROM" in
             ci/madad-desktop-*|ci/madad-[0-9]*) echo "people=" >> "$GITHUB_OUTPUT" ;;
             # The app for people, EchoLedger itself. It has nothing in it that a test of the window could ask.
-            ci/train-[0-9]*)
+            ci/train-[0-9]*|ci/plain-[0-9]*)
               [ "$ONLY" = none ] || { echo "::error::$FROM is the app for people: only recordings (only: none)"; exit 1; }
               echo "people=yes" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::$FROM is no test build"; exit 1 ;;
