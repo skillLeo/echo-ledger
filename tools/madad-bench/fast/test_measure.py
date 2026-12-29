@@ -223,6 +223,21 @@ class TheTable(Case):
         n = self.played(self.rows(self.piece("p-1", **nine), self.piece("p-2", **nine)), {"text": "we ship five boxes", "grey": [[8, 12]]}, {"text": "we ship five boxes", "grey": [[0, 18]], "state": "not_checked"})
         self.assertEqual([n[x] for x in ("goal said", "goal without", "goal grey", "goal red", "not checked", "words")], [1, 1, 1, 0, 1, 8], "the words of a line that is not checked stand on the screen and count")
 
+    def test_the_table_also_says_what_it_would_be_with_nothing_taken_out(self):
+        rows = self.rows(self.piece("p-1"), self.piece("p-2"))
+        for ear in ("soniox", *measure.SECOND):
+            measure.Kept(ear).put(self.answer(rows[0], "we ship seven crates"))          # all three write another word at the same place
+            measure.Kept(ear).put(self.answer(rows[1], "we ship nine boxes"))
+        for r, text in zip(rows, ("we ship seven crates", "we ship nine boxes"), strict=True):
+            measure.Played(sys.executable).put(r, {"red": [], "grey": [], "missing": [], "state": "clear", "text": text})
+        quiet(measure.table, rows, self.at / "out", way=sys.executable)
+        said = (self.at / "out/table.md").read_text(encoding="utf-8")
+        words = sum(len(r["said"].split()) for r in rows)
+        self.assertRegex(said, r"Taken out here: [1-9]\d* places in 1 of 2 pieces\. With them counted as mistakes")
+        line = next(x for x in said.splitlines() if x.startswith("Taken out here"))
+        self.assertIn(f"Madad {100 * 2 / words:.1f} · ", line)
+        self.assertIn(f"soniox {100 * 2 / words:.1f} · ", line)
+
     def test_three_companies_are_asked_also_when_only_one_is_shown_and_for_numbers_in_any_writing(self):
         rows = self.rows(self.piece("p-1", "it is fifty percent", kind="fast-facts", facts=[["percent", 50, None, 6, 19, "fifty percent"]]), self.piece("p-2"))
         for ear, text in (("soniox", "it is 15%"), ("gpt-transcribe", "it is fifteen percent"), ("assemblyai-sync", "it is 15 percent"), ("whisper-here", "it is 60%")):

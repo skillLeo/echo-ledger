@@ -437,7 +437,8 @@ def judge_all(pool: ProcessPoolExecutor, jobs: list[tuple]) -> list[tuple]:
 
 def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str, dict[str, dict]], known: dict[str, list] | None = None) -> tuple[dict, dict]:
     """Two times: first each ear alone, to find where three companies wrote the same other thing and the true text is probably wrong. known: such places
-    of an earlier table; for its pieces they are taken as they are, so that two tables are counted against the same true text."""
+    of an earlier table; for its pieces they are taken as they are, so that two tables are counted against the same true text.
+    Gives the judgements, the places, and the judgements with nothing taken out."""
     by = {r["id"]: r for r in rows}
     first = {(i, ear): j for i, ear, j in judge_all(pool, [(by[i], ear, s, ()) for ear in heard if ear in FAMILY for i, s in heard[ear].items()])}
     same = defaultdict(set)
@@ -451,8 +452,9 @@ def every_judgement(pool: ProcessPoolExecutor, rows: list[dict], heard: dict[str
     for i, places in (known or {}).items():
         if i in by and places:
             wrong[i] = [tuple(p) for p in places]
-    again = [(by[i], ear, s, wrong[i]) for ear in heard for i, s in heard[ear].items() if ear not in FAMILY or i in wrong]
-    return {**first, **{(i, ear): j for i, ear, j in judge_all(pool, again)}}, wrong
+    again = [(by[i], ear, s, wrong.get(i, ())) for ear in heard for i, s in heard[ear].items() if ear not in FAMILY or i in wrong]
+    bare = [(by[i], ear, s, ()) for ear in heard if ear not in FAMILY for i, s in heard[ear].items()]
+    return {**first, **{(i, ear): j for i, ear, j in judge_all(pool, again)}}, wrong, {**first, **{(i, ear): j for i, ear, j in judge_all(pool, bare)}}
 
 
 GROUPS = {"number": "numbers", "date": "dates", "name": "names", "not": "“not”", "who": "who does what", "meaning": "words that carry the meaning"}
@@ -519,8 +521,8 @@ def in_100(a: float, b: float) -> str:
     return f"{100 * a / b:.1f}" if b else "–"
 
 
-def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]]) -> list[str]:
-    """ears: who -> the judgements of these rows, in their order."""
+def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]], bare: dict[str, list[dict]], out_of: list[int]) -> list[str]:
+    """ears: who -> the judgements of these rows, in their order. bare: the same with nothing taken out. out_of: how many places are taken out of each row."""
     minutes = sum(r["ms"] for r in rows) / 60000
     out = [f"### {name}: {len(rows)} pieces, {minutes:.1f} minutes, {len({r['who_speaks'] for r in rows})} speakers", "",
            "| who hears | wrong words in 100 (range) | another word | missing | added | with a red mark | no answer | not checked |", "|---|---|---|---|---|---|---|---|"]
@@ -532,6 +534,10 @@ def table_of(name: str, rows: list[dict], ears: dict[str, list[dict]]) -> list[s
         r = spread(rows, ears[who], "word mistakes", "words")
         kinds = [in_100(sum(n[f"{k} {m}"] for m in ("none", "red", "grey")), n["words"]) for k in ("other", "gone", "more")]
         out.append(f"| {who} | {in_100(n['word mistakes'], n['words'])}{f' ({r[0]} to {r[1]})' if r else ''} | " + " | ".join(kinds) + f" | {n['word mistakes red']} of {n['word mistakes']} | {n['no answer']} | {n['not checked'] if who == MADAD else '–'} |")
+    if any(out_of):
+        with_all = {who: add_up(js) for who, js in bare.items()}
+        out += ["", f"Taken out here: {sum(out_of)} places in {sum(map(bool, out_of))} of {len(rows)} pieces. With them counted as mistakes (wrong words in 100 · facts without a mark in 100): "
+                + ", ".join(f"{who} {in_100(n['word mistakes'], n['words'])} · {in_100(n['goal without'], n['goal said'])}" for who, n in with_all.items()) + "."]
     shared = [k for k in range(len(rows)) if all(js[k]["answered"] for js in ears.values())]
     if 0 < len(shared) < len(rows):
         some = {who: add_up([js[k] for k in shared]) for who, js in ears.items()}
@@ -583,7 +589,7 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str
         heard["Madad"] = {r["id"]: x for r in rows if (x := played.get(r))}
     heard = {who: h for who, h in heard.items() if h}              # all of them say where the true text is wrong, also when only some are shown
     with ProcessPoolExecutor(6) as pool:
-        J, wrong = every_judgement(pool, rows, heard, json.loads((places / "counts.json").read_text(encoding="utf-8"))["places"] if places else None)
+        J, wrong, bare = every_judgement(pool, rows, heard, json.loads((places / "counts.json").read_text(encoding="utf-8"))["places"] if places else None)
     heard = {who: h for who, h in heard.items() if not only or who in only.split(",")}
     both = [r for r in rows if all(r["id"] in h for h in heard.values())]
     lines = [f"Pieces: {len(rows)}, heard by every ear of this table: {len(both)}. Only these are counted. " + ", ".join(f"{who} {len(h)}" for who, h in heard.items()) + ".",
@@ -603,7 +609,7 @@ def table(rows: list[dict], to: Path, only: str = "", way: str = "", locked: str
                 if not some or half == "both" and len({r.get("half") for r in some}) < 2:
                     continue
                 ears = {who: [J[r["id"], who] for r in some] for who in heard}
-                lines += table_of(f"{lang}, {kind}, {'both halves' if half == 'both' else half}", some, ears)
+                lines += table_of(f"{lang}, {kind}, {'both halves' if half == 'both' else half}", some, ears, {who: [bare[r["id"], who] for r in some] for who in heard}, [len(wrong.get(r["id"], ())) for r in some])
                 numbers[f"{lang} {kind} {half}"] = {who: dict(add_up(js)) for who, js in ears.items()}
                 if half == "both" or len({r.get("half") for r in mine if r["kind"] in of}) < 2:
                     if n := numbers[f"{lang} {kind} {half}"].get("Madad"):
