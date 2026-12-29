@@ -442,6 +442,11 @@ final class Gates
             return $value;
         }
         [$kind, $value] = $why === null ? [$kind, $value] : ['condition', null];
+        // Scope asks the second engine by itself (ScopeGate).
+        if (($kind !== 'scope' && ! ValueGate::isSaidTwice($quote, isValue: $value !== null && $kind !== 'promise'))
+            || (in_array($kind, ['person', 'place'], true) && ! ValueGate::isNamedTwice($quote, $claim->topicWords))) {
+            return Refusal::Unclear;
+        }
         if ($hasYes) {
             $offer = new Offer(ValueGate::withMore($quote, $kind, $before, $on), $value, $claim->topicWords, $kind, $on);
             $yes = match (true) {

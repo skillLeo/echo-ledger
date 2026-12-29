@@ -1,0 +1,96 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\Facts\Gates;
+use App\Services\Madad\Facts\Lines;
+
+require_once __DIR__.'/Support/gate_world.php';
+
+/*
+| A fact of a call is saved only as far as two engines heard it. The second engine is asked about a line that the first one was not
+| sure of, and what it heard stands beside the line when it is something else. A day, a month, an hour, a promise or a condition that
+| only one of the two heard is not kept as known: the line stays in the transcript with both readings.
+*/
+
+/**
+ * @param  string|null  $second  what the second engine heard; null: the same, or nobody asked it
+ * @param  list<string>  $names  what the source calls the thing or the person
+ */
+function heardTwice(string $lang, string $line, ?string $second, string $kind, array $names = [], ?string $quote = null): string
+{
+    $said = $second === null ? "them: {$line}" : ["them: {$line}", 'second' => $second];
+
+    return gateOutcome(Gates::run('call', Lines::ofCall(gateSegments([$said], $lang)), [new Claim('L1', $quote ?? $line, $kind, 'offered', topic: 'T1', topicWords: $names)]));
+}
+
+it('keeps nothing that only one engine heard', function (string $lang, string $kind, string $line, string $second) {
+    expect(heardTwice($lang, $line, null, $kind))->toStartWith('offered')
+        ->and(heardTwice($lang, $line, $second, $kind))->toBe('unclear');
+})->with([
+    'en: the month' => ['en', 'date', 'Delivery is on 21 August.', 'Delivery is on the 21st.'],
+    'ar: the month' => ['ar', 'date', 'التسليم يوم 21 أغسطس.', 'التسليم يوم 21.'],
+    'ur: the month' => ['ur', 'date', 'ڈیلیوری 21 اگست کو ہے۔', 'ڈیلیوری 21 تاریخ کو ہے۔'],
+    'en: the month, heard only by the second one' => ['en', 'date', 'Delivery is on the 21st.', 'Delivery is on 21 August.'],
+    'ar: the month, heard only by the second one' => ['ar', 'date', 'التسليم يوم 21.', 'التسليم يوم 21 أغسطس.'],
+    'ur: the month, heard only by the second one' => ['ur', 'date', 'ڈیلیوری 21 تاریخ کو ہے۔', 'ڈیلیوری 21 اگست کو ہے۔'],
+    'en: another month' => ['en', 'date', 'Delivery is on 21 August.', 'Delivery is on 21 October.'],
+    'en: the hour of a day' => ['en', 'date', 'Delivery is on 21 August at 3 pm.', 'Delivery is on 21 August at 5 pm.'],
+    'ar: the hour of a day' => ['ar', 'date', 'التسليم يوم 21 أغسطس الساعة 3 العصر.', 'التسليم يوم 21 أغسطس الساعة 5 العصر.'],
+    'ur: the hour of a day' => ['ur', 'date', 'ڈیلیوری 21 اگست کو شام 5 بجے ہے۔', 'ڈیلیوری 21 اگست کو شام 7 بجے ہے۔'],
+    'en: the day of a promise' => ['en', 'promise', 'We will deliver it by 21 August.', 'We will deliver it by 25 August.'],
+    'ar: the day of a promise' => ['ar', 'promise', 'نسلمك الموقع يوم 21 أغسطس.', 'نسلمك الموقع يوم 25 أغسطس.'],
+    'ur: the day of a promise' => ['ur', 'promise', 'ہم 21 اگست تک بھیج دیں گے۔', 'ہم 25 اگست تک بھیج دیں گے۔'],
+    'en: the month of a promise' => ['en', 'promise', 'We will deliver it by 21 August.', 'We will deliver it by the 21st.'],
+    'ar: the month of a promise' => ['ar', 'promise', 'نسلمك الموقع يوم 21 أغسطس.', 'نسلمك الموقع يوم 21.'],
+    'ur: the month of a promise' => ['ur', 'promise', 'ہم 21 اگست تک بھیج دیں گے۔', 'ہم 21 تاریخ تک بھیج دیں گے۔'],
+    'en: a promise with a day that the second one did not hear' => ['en', 'promise', 'We will deliver it on Sunday.', 'We will deliver it on some day.'],
+    'en: a promise that was none' => ['en', 'promise', 'We will deliver it on Sunday.', 'We will not deliver it on Sunday.'],
+    'ar: a promise that was none' => ['ar', 'promise', 'بنسلمك الموقع يوم الأحد.', 'ما بنسلمك الموقع يوم الأحد.'],
+    'ur: a promise that was none' => ['ur', 'promise', 'ہم اتوار کو بھیج دیں گے۔', 'ہم اتوار کو نہیں بھیجیں گے۔'],
+    'en: the sum of a condition' => ['en', 'condition', 'If you pay 5,000 riyals first, we start.', 'If you pay 9,000 riyals first, we start.'],
+    'ar: the sum of a condition' => ['ar', 'condition', 'إذا دفعت 5000 ريال نبدأ.', 'إذا دفعت 9000 ريال نبدأ.'],
+    'ur: the sum of a condition' => ['ur', 'condition', 'اگر آپ 5000 ریال دیں تو ہم شروع کریں گے۔', 'اگر آپ 9000 ریال دیں تو ہم شروع کریں گے۔'],
+    'en: the day of a condition' => ['en', 'condition', 'If you sign by 21 August, we start.', 'If you sign by the 21st, we start.'],
+    'ar: the day of a condition' => ['ar', 'condition', 'إذا وقعت قبل 21 أغسطس نبدأ.', 'إذا وقعت قبل 25 أغسطس نبدأ.'],
+    'ur: the day of a condition' => ['ur', 'condition', 'اگر آپ 21 اگست تک دستخط کریں تو ہم شروع کریں گے۔', 'اگر آپ 25 اگست تک دستخط کریں تو ہم شروع کریں گے۔'],
+    'en: a price that is one for each month' => ['en', 'price', 'The hosting is 300 riyals a month.', 'The hosting is 300 riyals.'],
+    'ar: a price that is one for each month' => ['ar', 'price', 'الاستضافة 300 ريال بالشهر.', 'الاستضافة 300 ريال.'],
+    'ur: a price that is one for each month' => ['ur', 'price', 'ہوسٹنگ 300 ریال ماہانہ ہے۔', 'ہوسٹنگ 300 ریال ہے۔'],
+    'en: a price that is none' => ['en', 'price', 'We can do it for 5,000 riyals.', "We can't do it for 5,000 riyals."],
+    'ar: a price that is none' => ['ar', 'price', 'نقدر نسويه بـ 5000 ريال.', 'ما نقدر نسويه بـ 5000 ريال.'],
+    'ur: a price that is none' => ['ur', 'price', 'ہم 5000 ریال میں کر سکتے ہیں۔', 'ہم 5000 ریال میں نہیں کر سکتے۔'],
+    'en: a condition that only the second one heard a sum in' => ['en', 'condition', 'If you pay first, we start.', 'If you pay 9,000 riyals first, we start.'],
+]);
+
+it('keeps no name that only one engine heard', function (string $lang, string $kind, array $names, string $line, string $second) {
+    expect(heardTwice($lang, $line, null, $kind, $names))->toBe('offered words')
+        ->and(heardTwice($lang, $line, $second, $kind, $names))->toBe('unclear');
+})->with([
+    'en: a person' => ['en', 'person', ['my brother', 'Khalid'], 'My brother Khalid decides.', 'My brother Walid decides.'],
+    'ar: a person' => ['ar', 'person', ['أخوي', 'خالد'], 'أخوي خالد يقرر.', 'أخوي وليد يقرر.'],
+    'ur: a person' => ['ur', 'person', ['بھائی', 'خالد'], 'میرا بھائی خالد فیصلہ کرے گا۔', 'میرا بھائی ولید فیصلہ کرے گا۔'],
+    'en: a place' => ['en', 'place', ['Jeddah'], 'The shop is in Jeddah.', 'The shop is in Jubail.'],
+    'ar: a place' => ['ar', 'place', ['جدة'], 'المحل في جدة.', 'المحل في الجبيل.'],
+    'ur: a place' => ['ur', 'place', ['جدہ'], 'دکان جدہ میں ہے۔', 'دکان جبیل میں ہے۔'],
+]);
+
+it('keeps what both engines heard, however they wrote the rest', function (string $lang, string $kind, string $line, string $second, string $expected, array $names = [], ?string $quote = null) {
+    expect(heardTwice($lang, $line, $second, $kind, $names, $quote))->toBe($expected);
+})->with([
+    'en: a month' => ['en', 'date', 'Delivery is on 21 August.', 'The delivery is on August 21st.', 'offered date 21-8'],
+    'ar: a month' => ['ar', 'date', 'التسليم يوم 21 أغسطس.', 'تسليم يوم واحد وعشرين أغسطس.', 'offered date 21-8'],
+    'ur: a month' => ['ur', 'date', 'ڈیلیوری 21 اگست کو ہے۔', 'ڈلیوری اکیس اگست کو ہے۔', 'offered date 21-8'],
+    'en: a day without its month' => ['en', 'date', 'Delivery is on the 21st.', 'The delivery is on the 21st.', 'offered date 21'],
+    'en: the hour of a day' => ['en', 'date', 'Delivery is on 21 August at 3 pm.', 'The delivery is on 21 August at three pm.', 'offered date 21-8'],
+    'en: a promise' => ['en', 'promise', 'We will deliver it by 21 August.', 'We will delivery it by August 21.', 'offered date 21-8'],
+    'ar: a promise' => ['ar', 'promise', 'نسلمك الموقع يوم 21 أغسطس.', 'بنسلمك موقع يوم 21 أغسطس.', 'offered date 21-8'],
+    'ur: a promise' => ['ur', 'promise', 'ہم 21 اگست تک بھیج دیں گے۔', 'ہم اکیس اگست تک بھیج دیں گے۔', 'offered date 21-8'],
+    'en: a condition' => ['en', 'condition', 'If you pay 5,000 riyals first, we start.', 'If you paid five thousand riyals first we start.', 'offered words'],
+    'ar: a condition' => ['ar', 'condition', 'إذا دفعت 5000 ريال نبدأ.', 'اذا تدفع خمسة آلاف ريال نبدأ.', 'offered words'],
+    'ur: a condition' => ['ur', 'condition', 'اگر آپ 5000 ریال دیں تو ہم شروع کریں گے۔', 'اگر آپ پانچ ہزار ریال دیں تو ہم شروع کرینگے۔', 'offered words'],
+    'en: a person' => ['en', 'person', 'My brother Khalid decides.', 'My brother Khalid is deciding.', 'offered words', ['Khalid']],
+    'en: a price, and another number in the sentence' => ['en', 'price', 'The website is 5,000 riyals and the app is 3,000 riyals.', 'The website is 5,000 riyals and the app is 2,000 riyals.', 'offered amount 5000 riyal', [], '5,000 riyals'],
+    'en: a promise, and another number in another sentence' => ['en', 'promise', 'We will deliver it by 21 August. The app is 3,000 riyals.', 'We will deliver it by 21 August. The app is 2,000 riyals.', 'offered date 21-8', [], 'We will deliver it by 21 August.'],
+]);

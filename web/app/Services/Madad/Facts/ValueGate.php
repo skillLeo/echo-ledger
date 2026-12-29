@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Reader;
@@ -445,6 +446,9 @@ final class ValueGate
             return Refusal::Doubt;
         }
         $time = in_array($kind, ['date', 'promise'], true) && $fact->kind !== 'time' ? self::time($quote) : null;
+        if ($time !== null && $line->second !== null && ! self::isHeardTwice($line->second, $time, $lang)) {
+            return Refusal::Unclear;
+        }
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
@@ -600,10 +604,50 @@ final class ValueGate
             && array_any($last->facts(), static fn (Fact $fact): bool => $fact->kind === 'percent' && Nearby::stands('share', new Span($last, $fact->start, $fact->end), 'clause'));
     }
 
-    /** A second engine heard other words in this line: the value counts only when it stands there too, and a year only when both have heard it. */
+    /**
+     * A second engine heard other words in this line: the value counts only when it stands there too. A month counts only when both have
+     * heard it, whichever of them has it, and a year that is kept too.
+     */
     private static function isHeardTwice(string $second, Fact $fact, string $lang): bool
     {
-        return array_filter(KeyFacts::read($second, $lang), static fn (Fact $other): bool => KeyFacts::same($fact, $other) && ($fact->unit === null || ! KeyFacts::isYearInOne($fact, $other))) !== [];
+        return array_any(KeyFacts::read($second, $lang), static fn (Fact $other): bool => KeyFacts::same($fact, $other)
+            && ! KeyFacts::isMonthInOne($fact, $other) && ($fact->unit === null || ! KeyFacts::isYearInOne($fact, $other)));
+    }
+
+    /**
+     * Whether the second engine of this line heard the same around the quote, compared as the two ears of a call are. A fact that is only
+     * its words, and a promise, are shown and reckoned with as they stand: every number, day and "not" of the sentence counts. Of a value,
+     * which was looked for there already, only a "not" and an "a month" of its own part of the sentence do. What only the second engine
+     * heard has no place in our line, so it counts wherever it is.
+     *
+     * @param  bool  $isValue  the fact is a value, and no promise
+     */
+    public static function isSaidTwice(Span $quote, bool $isValue): bool
+    {
+        [$line, $lang] = [$quote->line, $quote->line->lang()];
+        if ($line->second === null) {
+            return true;
+        }
+        $around = $isValue ? $quote->clause() : $quote->sentence(PHP_INT_MAX);
+        $doubts = $line->once('two ears', static fn (): array => KeyFacts::compare($line->text, $line->second, $lang));
+        $isDate = static fn (Fact $fact): bool => ! $isValue && $fact->kind === 'date' && $around->touches($fact->start, $fact->end);
+
+        return ! array_any($doubts, static fn (Doubt $doubt): bool => (! $isValue || in_array($doubt->kind, ['not', 'per'], true))
+                && ($doubt->first === null || $around->touches($doubt->first->start, $doubt->first->end)))
+            && ! array_any($line->facts(), static fn (Fact $fact): bool => $isDate($fact) && ! self::isHeardTwice($line->second, $fact, $lang));
+    }
+
+    /**
+     * "My brother Khalid decides", and the second engine heard "Walid": a name has no value to compare, so each word for this person or
+     * place that stands in the quote has to stand in the other reading too. Another spelling counts as another name.
+     *
+     * @param  list<string>  $names
+     */
+    public static function isNamedTwice(Span $quote, array $names): bool
+    {
+        [$line, $lang] = [$quote->line, $quote->line->lang()];
+
+        return $line->second === null || array_all($names, static fn (string $name): bool => Words::places([$name], $quote->text(), $lang) === [] || Words::places([$name], $line->second, $lang) !== []);
     }
 
     /**
