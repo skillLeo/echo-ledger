@@ -759,7 +759,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     return (
       <>
         {/* The line's tooltip says it to a screen reader. In the window's own language, whatever the line is in. */}
-        {line && <span className="el-segment__note" lang={lang} aria-hidden="true">{t("Not heard clearly")}</span>}
+        {line && <span className="el-segment__note el-segment__unclear" lang={lang} aria-hidden="true">{t("Not heard clearly")}</span>}
         {canPlay && <button type="button" className="el-segment__again" lang={lang} onClick={(e) => { e.stopPropagation(); listenAgainRef.current(i); }}>{t("Listen again")}</button>}
       </>
     );

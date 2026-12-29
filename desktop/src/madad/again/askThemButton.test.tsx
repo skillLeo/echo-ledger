@@ -153,6 +153,29 @@ describe("\"Ask again\" on a line that stays unclear", () => {
     expect(buttons()).toEqual([]);
   });
 
+  it("brings no \"Right\" beside an open question, though the line has a grey value too", () => {
+    const grey = fact("not_checked", { id: "g", kind: "amount", value: 5000, unit: "riyal", in_shown: [0, 5], readings: [{ value: 5000, unit: "riyal", text: "5,000 riyals", ears: 1 }] });
+    show([open(1, { cut: true, facts: [fact("ask"), grey] })], { pointed: true });
+    expect(buttons()).toHaveLength(1);
+    expect(document.querySelector(".mdg-right")).toBeNull();
+  });
+
+  it("does not ask for \"the last part\" when their next words are there and not drawn yet", () => {
+    const { store } = show([unclear(1)]);
+    const says = { v: 1, seq: 3, type: "line.settled", call: CALL, at_ms: 5_000, data: { line: lineOf(2), changed: false } };
+    fireEvent.pointerDown(buttons()[0]);
+    store.push(says as unknown as CallEvent);
+    fireEvent.click(buttons()[0]);
+    expect(card()).toBeNull();
+  });
+
+  it("tells the question how much room it takes, so that the question ends before it", () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(103);
+    show([open(1)]);
+    expect(document.querySelector<HTMLElement>(".mdw-note--ask")!.style.getPropertyValue("--mdg-ask-wide")).toBe("103px");
+    wide.mockRestore();
+  });
+
   it("stands on the page that only reads, where nothing can be sent", () => {
     show([unclear(1)], { gives: { now: () => 5_000 } });
     expect(screen.getAllByRole("button")).toEqual(buttons());

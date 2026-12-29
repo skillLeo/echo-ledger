@@ -401,6 +401,8 @@
             /* Words the engine was not sure of: kept as heard, with the wave of the call window; a click plays them. A line that is
                unclear as a whole says it in small words below. */
             .el-player .el-w[data-u] { text-decoration: underline wavy var(--el-danger); text-decoration-thickness: 1.5px; text-decoration-skip-ink: none; text-underline-offset: 5px; }
+            /* Whoever copies the words copies only the words. */
+            .el-player .el-unclear { -webkit-user-select: none; user-select: none; }
             .el-player .el-again { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
             .el-player .el-again:hover { color: var(--el-text); }
             .el-player .el-w[data-u] { cursor: help; }

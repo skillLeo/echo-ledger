@@ -1,5 +1,6 @@
 // What stays unclear in a saved recording: only the words carry the sign, a whole line says it in small words, and "Listen again"
 // plays that line once more, slower and with the same voice, and stops at its end. All words are invented.
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, TranscriptDetail } from "../../lib/ipc";
@@ -50,6 +51,20 @@ const at = (audio: HTMLAudioElement, seconds: number) => {
   audio.currentTime = seconds;
   fireEvent.timeUpdate(audio);
 };
+
+describe("the look of it", () => {
+  const css = readFileSync("src/v2/library/unsure.css", "utf8");
+  const rules = (selector: string) => [...css.matchAll(/^(\S.*?) \{(.*)\}$/gm)].filter(([, names]) => names.split(", ").includes(selector)).map(([, , all]) => all).join(" ");
+
+  it("does not go along when the words are copied", () => {
+    for (const small of [".el-segment__again", ".el-segment__unclear", ".el-segment .el-visually-hidden:not(.el-segment__speaker)"]) expect(rules(small)).toMatch(/-webkit-user-select: none; user-select: none/);
+  });
+
+  it("leaves an unclear word its ground while it is played", () => {
+    expect(rules(".el-segment__text .el-word--unsure")).toMatch(/background-image: /);
+    expect(rules(".el-segment__text .el-word--unsure")).not.toMatch(/background: |background-color/);
+  });
+});
 
 describe("what stays unclear in a saved recording", () => {
   beforeEach(() => {

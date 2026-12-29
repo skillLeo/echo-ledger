@@ -20,6 +20,8 @@
 /* Under a big Arabic row the note stands at the foot of the room (captions.css), so the button beside it does too. */
 .mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside], .mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside] * { --mdg-from: calc(var(--el-call-caption-note-room) - var(--el-call-caption-note-line)); }
 .mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside] * { --mdg-high: var(--el-call-caption-note-line); }
+/* The Urdu note has a higher row of its own at the foot of the room: the buttons stand at its middle. */
+.mdw-note[data-face="ur"] + .mdg-place[data-beside], .mdw-note[data-face="ur"] + .mdg-place[data-beside] * { --mdg-from: calc(var(--el-call-caption-note-room) - (var(--el-call-caption-note-line-urdu) + var(--el-space-24)) / 2); }
 .mdg-note-room { flex: none; margin-inline-end: var(--el-space-16); font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; visibility: hidden; }
 .mdg-note-room::before { content: attr(data-words); }
 .mdw-line[data-big-dir="rtl"] .mdg-place[data-beside][dir="ltr"] .mdg-note-room, .mdw-line[data-big-dir="ltr"] .mdg-place[data-beside][dir="rtl"] .mdg-note-room { order: 1; margin-inline: var(--el-space-16) 0; }
@@ -79,11 +81,11 @@
 .mdg-says { display: flex; flex: 1 1 100%; gap: var(--el-space-8); align-items: center; margin: 0; }
 .mdg-says[data-known] > svg { color: var(--el-role-success-default); }
 /* "Ask again", behind the others. Beside an open question and beside "Not checked" it is always there to see: those lines wait for an
-   answer that only the other side has. On its own ground, so a long question goes on under it and stands whole in the strip. That ground
-   begins lower than the button: the red wave of the row above hangs down to there. */
+   answer that only the other side has. A long question ends before it with "…", and stands whole in the strip. */
 .mdg-ask-of { display: contents; }
 .mdg-again ~ .mdg-ask-of > .mdg-ask { margin-inline-start: var(--el-space-8); }
-.mdg-note-room[data-signed] ~ .mdg-ask-of > .mdg-ask { background: linear-gradient(var(--mdb-ground), var(--mdb-ground)) bottom / 100% 75% no-repeat; }
+.mdw-note--ask { padding-inline-end: var(--mdg-ask-wide, 0); }
+.mdw-line[data-big-dir="rtl"] .mdw-note--ask[dir="ltr"], .mdw-line[data-big-dir="ltr"] .mdw-note--ask[dir="rtl"] { padding-inline: var(--mdg-ask-wide, 0) 0; }
 .mdg-ask > svg { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .mdw-line:hover > .mdg-place .mdg-ask, .mdg-place[data-pinned] .mdg-ask, .mdg-ask[data-stays], .mdg-ask[aria-expanded="true"] { opacity: 1; }
 /* As wide as the note with its sign. When there is no room for both, the question gives way. */

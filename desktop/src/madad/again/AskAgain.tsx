@@ -4,7 +4,7 @@
 // sentence to read out or to copy (askThem.ts), and sends nothing at all. A press on a word that is no value offers "Add this name" beside "Listen again" (AddName.tsx): one
 // menu for all that a person can do with a word. Without <AgainProvider> there is none. The web page, which only reads, gives one without
 // a way to send: there only "Ask again" is offered.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import type { PaintedLine, Row } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { CaptionIcon } from "../captions/icons";
@@ -81,17 +81,18 @@ function oneStop(box: Element | null | undefined) {
   return all;
 }
 
-/** Whether this is the last thing the other side said. Draws again only when that changes. */
-function useIsTheirNewest(id: string): boolean {
+/** Whether this is the last thing the other side said. Draws again only when that changes. The function says how it is at this moment. */
+function useIsTheirNewest(id: string): [boolean, () => boolean] {
   const store = useLineStore();
   const { subscribe, ids } = store.lists.them;
-  return useSyncExternalStore(subscribe, useCallback(() => {
+  const now = useCallback(() => {
     const all = ids();
     let at = all.length - 1;
     // One that was taken back keeps its place for a while, and nobody said it.
     while (at >= 0 && store.line(all[at])?.gone) at -= 1;
     return all[at] === id;
-  }, [store, ids, id]));
+  }, [store, ids, id]);
+  return [useSyncExternalStore(subscribe, now), now];
 }
 
 interface AskAgainProps {
@@ -124,13 +125,14 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   const { uiLang, note } = painted;
   const listening = isListening(record);
   const rights = useMemo(() => (again.right ? rightsOf(line, call, uiLang) : NONE), [line, call, uiLang, again.right]);
-  const isTheirNewest = useIsTheirNewest(id);
+  const [isTheirNewest, newestNow] = useIsTheirNewest(id);
   const sentence = useMemo(() => askThem(line, call, isTheirNewest, uiLang), [line, call, isTheirNewest, uiLang]);
   const asksThem = sentence && (!note || askStandsBeside(note)) ? sentence : undefined;
   const askButton = useRef<HTMLSpanElement>(null);
   const [asking, setAsking] = useState(false);
-  const beside = standsBeside(note, rights.length > 0) || (note !== undefined && asksThem !== undefined);
-  const offered = note && !beside ? NONE : rights;
+  const sayBeside = standsBeside(note, rights.length > 0);
+  const beside = sayBeside || (note !== undefined && asksThem !== undefined);
+  const offered = note && !sayBeside ? NONE : rights;
   const mayAsk = () => again.ask !== undefined && canAskAgain(line, note, call, again.now(), again.older, rights.length > 0 || asksThem !== undefined);
   const can = mayAsk();
   const adds = again.add && canAddName(line, call) ? again.add : undefined;
@@ -184,6 +186,23 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     oneStop(box);
     return () => void oneStop(box);
   }, [can, offered, adds === undefined, asksThem === undefined]);
+
+  // An open question ends where "Ask again" begins: the note gives way, and nothing lies on it.
+  const askedNote = note?.kind === "ask" && asksThem ? note : undefined;
+  useLayoutEffect(() => {
+    const button = askButton.current?.querySelector("button");
+    const question = place.current?.parentElement?.querySelector<HTMLElement>(":scope > .mdw-note--ask");
+    if (!askedNote || !button || !question) return;
+    const fit = () => question.style.setProperty("--mdg-ask-wide", `${button.offsetWidth}px`);
+    fit();
+    // In a narrow list the button is only its sign.
+    const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fit);
+    watch?.observe(button);
+    return () => {
+      watch?.disconnect();
+      question.style.removeProperty("--mdg-ask-wide");
+    };
+  }, [askedNote, named === undefined, uiLang]);
 
   const ask = (at?: TextRange) => {
     // Asked at the moment of the press: the sound may have gone since the line was drawn.
@@ -269,7 +288,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   const showSentence = () => {
     // The line as it is at the moment of the press: what is clear now, or was taken back, is not asked for any more.
     const now = store.line(id);
-    const says = now && askThem(now, store.call().state, isTheirNewest, uiLang);
+    const says = now && askThem(now, store.call().state, newestNow(), uiLang);
     if (!says) return;
     setAsking(true);
     openCard({ is: "ask", lang: uiLang, says, from: askButton, onClose: () => setAsking(false) });
