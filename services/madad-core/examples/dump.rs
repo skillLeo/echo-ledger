@@ -7,6 +7,8 @@
 //! - settle gives `{"shown", "came_from", "doubts", "word", "quiet", "clear", "note", "facts"}`, one of `facts` is `[state, ear 1's
 //!   fact or null, ear 2's fact or null, place in the shown line, odd]`
 //! - a found name is `[text, ids, start, end, how]`; `said_numbers` is a sorted list
+//! - three gives `{"words": [[from, to, "changed" | "added" | "unsure", words or null, others], ...], "after": the line}` for `first`, `second`,
+//!   `third` and `keep` (three lists of places that are never voted on)
 //!
 //! A whole number is printed without ".0". A panic is caught and printed as `{"panic": "<file:line>: <message>"}`; it
 //! always counts as a difference. The names list is `data/names.json`. Feed it invented sentences only.
@@ -21,6 +23,7 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::panic::{self, AssertUnwindSafe};
 
 use madad_core::key_facts::{self, Doubt, Fact};
+use madad_core::listen_again::{Of3, Word3, after_three, word_by_word};
 use madad_core::names::{Found, NameIn, NameList};
 use madad_core::settle::{self, Settled, Stood};
 use madad_core::value::Value;
@@ -163,8 +166,25 @@ fn run(o: &J, names: &Result<NameList, String>) -> J {
             let s = settle::settle(text(o, "ear1"), maybe(o, "ear2"), lang.unwrap_or(""), &confidence(o), maybe(o, "show_from"), list);
             settled(&s)
         }
+        "three" => {
+            let keep: Vec<Vec<(usize, usize)>> = (0..3).map(|ear| places(o.get("keep").and_then(|k| k.get(ear)))).collect();
+            let first = text(o, "first");
+            let words = word_by_word(first, text(o, "second"), text(o, "third"), lang.unwrap_or(""), [&keep[0], &keep[1], &keep[2]]);
+            let what = |w: &Word3| match w.what {
+                Of3::Changed => "changed",
+                Of3::Added => "added",
+                Of3::Unsure => "unsure",
+            };
+            json!({ "words": words.iter().map(|w| json!([w.at.0, w.at.1, what(w), w.words, w.others])).collect::<Vec<_>>(), "after": after_three(first, &words) })
+        }
         op => json!({ "panic": format!("unknown op {op:?}") }),
     }
+}
+
+/// `[[from, to], ...]`, places in characters.
+fn places(list: Option<&J>) -> Vec<(usize, usize)> {
+    let number = |x: &J, k: usize| x.get(k).and_then(J::as_u64).and_then(|n| usize::try_from(n).ok());
+    list.and_then(J::as_array).map(|a| a.iter().filter_map(|x| number(x, 0).zip(number(x, 1))).collect()).unwrap_or_default()
 }
 
 /// Runs `f`; a panic becomes `{"panic": ...}` and the dump goes on with the next input.

@@ -44,10 +44,12 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
+use crate::compare::nearly;
 use crate::data::{number_words, strings};
-use crate::key_facts::{Fact, language, read};
-use crate::text::{Token, fold, tokens};
-use crate::value::{Value, py_mod};
+use crate::difflib::SequenceMatcher;
+use crate::key_facts::{Fact, Line, Mark, language, line, read, wrong_script};
+use crate::text::{Token, fold, slice, tokens};
+use crate::value::{Value, num_str, py_mod};
 
 /// At most this many more listens.
 pub const MAX_TRIES: u32 = 3;
@@ -646,6 +648,305 @@ pub fn play(doubt: &mut Doubt, answers: &HashMap<String, Vec<Answer>>, step_ms: 
         bench.act(out);
     }
     bench.seen
+}
+
+// ---------------------------------------------------------------- three ears, word by word
+
+/// More words than any line has (as in [`crate::compare`]): an engine that says the same words again and again. Nothing is lined up.
+const NO_LINE: usize = 1_000;
+
+/// Below this share of ear 1's words an ear heard something else (noise, another person, the line beside this one). Then there are not
+/// three ears for this line.
+pub const SAME_LINE: f64 = 0.5;
+
+/// Up to so many pairs, words that differ are weighed against each other to find the ones that look alike; above it they are taken in
+/// their order.
+const WEIGHED: usize = 2_500;
+
+/// What three ears together say of one place of a line ([`word_by_word`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of3 {
+    /// Ears 2 and 3 heard the same other word where ear 1 has this one: theirs stands from now on.
+    Changed,
+    /// Ears 2 and 3 heard the same word where ear 1 has none: it stands before this place from now on.
+    Added,
+    /// No two ears heard the same here: ear 1's word stays as it is, and nobody may count on it.
+    Unsure,
+}
+
+/// One place of the first text that is not as sure as the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Word3 {
+    /// Characters of the first text, from and to. For [`Of3::Added`] an empty place: the new words belong before the character `at.0`.
+    pub at: (usize, usize),
+    pub what: Of3,
+    /// The words for this place as ear 2 wrote them, for `Changed` and `Added`. Never a word that no ear heard.
+    pub words: Option<String>,
+    /// How many of the two other ears wrote a word opposite this place: 0 when only ear 1 heard anything here at all (people who speak
+    /// freely say small words twice, and many engines leave that out).
+    pub others: u8,
+}
+
+/// One place of a line for the vote: a word, or a whole number, date or "not" as the reader finds it, however it is written.
+struct Unit {
+    /// What is compared: the folded word, or the value of the number.
+    key: String,
+    /// Characters of its text.
+    at: (usize, usize),
+    /// A number, a date, a "not", a yes or no, a kept place: other rules own it, and the vote does not look at it.
+    fact: bool,
+    /// A word that can turn the meaning without being a fact (a unit, "before" and "after", a number that is no fact): never changed.
+    kept: bool,
+}
+
+fn units(l: &Line, keep: &[(usize, usize)]) -> Vec<Unit> {
+    let mut out: Vec<Unit> = Vec::new();
+    for (i, t) in l.toks.iter().enumerate() {
+        let over = |(from, to): (usize, usize)| from < t.end && t.start < to;
+        let place = |f: &Fact| (usize::try_from(f.start).unwrap_or(0), usize::try_from(f.end).unwrap_or(0));
+        if let Some(f) = l.every.iter().find(|f| over(place(f))) {
+            if !out.last().is_some_and(|u| u.fact && u.at == place(f)) {
+                out.push(Unit { key: format!("#{}", f.value.py_str()), at: place(f), fact: true, kept: true });
+            }
+            continue;
+        }
+        let own = keep.iter().any(|at| over(*at)) || l.answer.is_some_and(|(_, from, to)| over((from, to)));
+        let number = l.loose.get(i).copied().flatten();
+        let turns = l.marks.get(i).is_some_and(|mark| *mark != Mark::None);
+        let key = number.map_or_else(|| t.word.clone(), |value| format!("#{}", num_str(value)));
+        out.push(Unit { key, at: (t.start, t.end), fact: own, kept: own || turns || number.is_some() });
+    }
+    out
+}
+
+/// The cheapest way from the words `a` to the words `b`: pairs of places, `None` where one side has no word. A word against another one
+/// costs a little less when the two look alike, so those stand opposite each other.
+fn pairs_in(a: &[&str], b: &[&str]) -> Vec<(Option<usize>, Option<usize>)> {
+    let (n, m) = (a.len(), b.len());
+    if n.saturating_mul(m) > WEIGHED {
+        return (0..n.max(m)).map(|k| ((k < n).then_some(k), (k < m).then_some(k))).collect();
+    }
+    let like = |x: &str, y: &str| {
+        let (x, y): (Vec<char>, Vec<char>) = (x.chars().collect(), y.chars().collect());
+        SequenceMatcher::new(&x, &y).ratio()
+    };
+    let other: Vec<Vec<f64>> = a.iter().map(|x| b.iter().map(|y| 1.0 - 0.4 * like(x, y)).collect()).collect();
+    // cost[i][j]: the cheapest way from the first i words of `a` to the first j words of `b`.
+    let mut cost: Vec<Vec<f64>> = vec![(0..=m).map(|j| j as f64).collect()];
+    for (i, weights) in other.iter().enumerate() {
+        let above = &cost[i];
+        let mut row = vec![(i + 1) as f64];
+        for (j, weight) in weights.iter().enumerate() {
+            row.push((above[j] + weight).min(above[j + 1] + 1.0).min(row[j] + 1.0));
+        }
+        cost.push(row);
+    }
+    let is = |x: f64, y: f64| (x - y).abs() < 1e-9;
+    let (mut i, mut j, mut out) = (n, m, Vec::new());
+    while i > 0 || j > 0 {
+        if i > 0 && j > 0 && is(cost[i][j], cost[i - 1][j - 1] + other[i - 1][j - 1]) {
+            out.push((Some(i - 1), Some(j - 1)));
+            (i, j) = (i - 1, j - 1);
+        } else if i > 0 && is(cost[i][j], cost[i - 1][j] + 1.0) {
+            out.push((Some(i - 1), None));
+            i -= 1;
+        } else {
+            out.push((None, Some(j - 1)));
+            j -= 1;
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// Whether the place before or behind `units[k]` is a number, a date, a "not" or another fact. `k` may lie outside.
+fn beside_a_fact(units: &[Unit], k: usize) -> bool {
+    let is_fact = |k: Option<usize>| k.and_then(|k| units.get(k)).is_some_and(|unit| unit.fact);
+    is_fact(k.checked_sub(1)) || is_fact(k.checked_add(1))
+}
+
+/// In Arabic the second and the third ear are of one kind, and both tidy up fast talk in the same way: they leave out an article, an
+/// ending or a "wa", and put in small words. There the same word with another ending is no second voice, and no word comes in. Counted on
+/// natural fast talk (learning half): with their word such a line was wrong more often than with ear 1's.
+fn of_one_kind(lang: &str) -> bool {
+    lang == "ar"
+}
+
+/// Two readings side by side: for every place of the first the place of the second opposite it, and before every place of the first
+/// (and behind its last one) the places that only the second has there.
+struct Beside3 {
+    opposite: Vec<Option<usize>>,
+    only: Vec<Vec<usize>>,
+}
+
+fn beside3(a: &[&str], b: &[&str]) -> Beside3 {
+    let mut out = Beside3 { opposite: vec![None; a.len()], only: vec![Vec::new(); a.len() + 1] };
+    for (tag, i1, i2, j1, j2) in SequenceMatcher::new(a, b).get_opcodes() {
+        match tag {
+            "equal" => (i1..i2).zip(j1..j2).for_each(|(i, j)| out.opposite[i] = Some(j)),
+            "insert" => out.only[i1].extend(j1..j2),
+            "replace" => {
+                let mut gap = i1;
+                for pair in pairs_in(&a[i1..i2], &b[j1..j2]) {
+                    match pair {
+                        (Some(i), j) => {
+                            out.opposite[i1 + i] = j.map(|j| j1 + j);
+                            gap = i1 + i + 1;
+                        }
+                        (None, Some(j)) => out.only[gap].push(j1 + j),
+                        (None, None) => {}
+                    }
+                }
+            }
+            _ => {} // "delete": ear 1's words stand there with nothing opposite
+        }
+    }
+    out
+}
+
+/// Three ears on the same line, lined up word by word: what two of them heard wins, and a word that only one heard is unsure.
+///
+/// `first` is the line as it stands (ear 1). `second` and `third` are what two engines of two other companies heard in its sound, each
+/// without the words of the lines beside it. The answer names only the places that change or are unsure, in the order of the line:
+/// - ear 1's word stays and is sure when another ear heard the same word, or the same word in another spelling ([`nearly`]);
+/// - where ears 2 and 3 heard the same other word, that one stands (`Changed`), and a word that both heard and ear 1 lost is `Added`,
+///   but never beside a number, a date or a "not", and in Arabic not at all ([`of_one_kind`]);
+/// - where no two ears heard the same, ear 1's word stays and is `Unsure`.
+///
+/// Nothing is ever written that no ear heard, and one call gives a place one answer, so no word changes twice.
+///
+/// Counted on natural talk (lean/work/FAST/again/TABLE.md): the changed words make fewer wrong words. A mark on every `Unsure` place does
+/// not pay: people who speak freely say small words twice, the other ears leave them out, and three marks of four then stand on words that
+/// were right. So the unsure places are told for whoever counts them, and nobody should show a mark for them alone.
+///
+/// What it never touches, because other rules own it and a difference there is always a doubt: every number, date, time, price and "not"
+/// that the reader finds in one of the three texts (also a weak one, "one thing"), a yes or no, and every place of `keep` (the names of
+/// our user's list in each of the three texts, and whatever else the caller holds as a fact). So two ears that are wrong in the same way
+/// ("fifty" for "fifteen") change no number here. A word that can turn the meaning without being a fact (a unit, "before" and "after", a
+/// number that is no fact) is never changed either: unless all three ears heard it, it is `Unsure`, and so is the word beside a place
+/// where only some ears heard such a word.
+///
+/// No vote at all, an empty answer, when there are not three ears for this line: one of them wrote nothing, or in the wrong letters, or
+/// has less than half of ear 1's words ([`SAME_LINE`]), or one of the texts is longer than any line.
+pub fn word_by_word(first: &str, second: &str, third: &str, lang: &str, keep: [&[(usize, usize)]; 3]) -> Vec<Word3> {
+    let lang = language(lang);
+    if wrong_script(second, lang) || wrong_script(third, lang) {
+        return Vec::new();
+    }
+    let (la, lb, lc) = (line(first, lang), line(second, lang), line(third, lang));
+    let (a, b, c) = (units(&la, keep[0]), units(&lb, keep[1]), units(&lc, keep[2]));
+    if a.is_empty() || b.is_empty() || c.is_empty() || a.len().max(b.len()).max(c.len()) > NO_LINE {
+        return Vec::new();
+    }
+    fn keys(units: &[Unit]) -> Vec<&str> {
+        units.iter().map(|unit| unit.key.as_str()).collect()
+    }
+    let (ka, kb, kc) = (keys(&a), keys(&b), keys(&c));
+    let (with_b, with_c) = (beside3(&ka, &kb), beside3(&ka, &kc));
+    let share = |with: &Beside3, other: &[Unit]| {
+        let same = a.iter().zip(&with.opposite).filter(|(unit, there)| there.is_some_and(|j| other[j].key == unit.key)).count();
+        same as f64 / a.len() as f64
+    };
+    if share(&with_b, &b) < SAME_LINE || share(&with_c, &c) < SAME_LINE {
+        return Vec::new();
+    }
+    // The word of ear 1 that wears the doubt of a gap: the one behind it, or the one before it. None between two facts.
+    let beside_gap = |g: usize| {
+        let near = [Some(g), g.checked_sub(1)].into_iter().flatten().find(|k| a.get(*k).is_some_and(|unit| !unit.fact))?;
+        let others = u8::from(with_b.opposite[near].is_some()) + u8::from(with_c.opposite[near].is_some());
+        Some((a[near].at, others))
+    };
+    let one_kind = of_one_kind(lang);
+    let mut unsure: Vec<((usize, usize), u8)> = Vec::new();
+    let mut found: Vec<Word3> = Vec::new();
+    for g in 0..=a.len() {
+        let (only_b, only_c) = (&with_b.only[g], &with_c.only[g]);
+        let (xb, xc): (Vec<&str>, Vec<&str>) = (only_b.iter().map(|j| kb[*j]).collect(), only_c.iter().map(|j| kc[*j]).collect());
+        let two = beside3(&xb, &xc);
+        let gap = a.get(g).map_or_else(|| a[a.len() - 1].at.1, |unit| unit.at.0);
+        let mut added: Vec<String> = Vec::new();
+        let mut in_both = vec![false; xc.len()];
+        // What stands beside a number, a date or a "not" is often an ear's way to write it ("of the year"): no word comes in there.
+        let at_a_fact = [g.checked_sub(1), Some(g)].into_iter().flatten().any(|k| a.get(k).is_some_and(|unit| unit.fact));
+        for (p, q) in two.opposite.iter().enumerate() {
+            let heard = &b[only_b[p]];
+            let also = q.filter(|q| xc[*q] == xb[p]).map(|q| {
+                in_both[q] = true;
+                only_c[q]
+            });
+            match also.map(|k| &c[k]) {
+                Some(also) if heard.fact || also.fact => {} // the doubts of the other rules say it
+                Some(also) if heard.kept || also.kept => unsure.extend(beside_gap(g)),
+                Some(_) if one_kind || at_a_fact || beside_a_fact(&b, only_b[p]) || also.is_some_and(|k| beside_a_fact(&c, k)) => {}
+                Some(_) => added.push(slice(&lb.chars, heard.at.0, heard.at.1)),
+                None if !heard.fact && heard.kept => unsure.extend(beside_gap(g)),
+                None => {}
+            }
+        }
+        for (q, _) in in_both.iter().enumerate().filter(|(_, both)| !**both) {
+            let heard = &c[only_c[q]];
+            if !heard.fact && heard.kept {
+                unsure.extend(beside_gap(g));
+            }
+        }
+        if !added.is_empty() {
+            found.push(Word3 { at: (gap, gap), what: Of3::Added, words: Some(added.join(" ")), others: 2 });
+        }
+        let Some(own) = a.get(g) else { break };
+        let (in_b, in_c) = (with_b.opposite[g].map(|j| &b[j]), with_c.opposite[g].map(|j| &c[j]));
+        if own.fact || in_b.is_some_and(|unit| unit.fact) || in_c.is_some_and(|unit| unit.fact) {
+            continue;
+        }
+        let others = u8::from(in_b.is_some()) + u8::from(in_c.is_some());
+        let same = |other: Option<&Unit>| other.is_some_and(|unit| unit.key == own.key);
+        let spelled = |other: Option<&Unit>| other.is_some_and(|unit| nearly(&unit.key, &own.key));
+        if own.kept || in_b.is_some_and(|unit| unit.kept) || in_c.is_some_and(|unit| unit.kept) {
+            if !(same(in_b) && same(in_c)) {
+                unsure.push((own.at, others));
+            }
+        } else if !(same(in_b) || same(in_c)) {
+            // no other ear heard this very word
+            let theirs = in_b.zip(in_c).filter(|(x, y)| x.key == y.key && !(one_kind && nearly(&x.key, &own.key)));
+            if let Some((theirs, _)) = theirs {
+                found.push(Word3 { at: own.at, what: Of3::Changed, words: Some(slice(&lb.chars, theirs.at.0, theirs.at.1)), others: 2 });
+            } else if !(spelled(in_b) || spelled(in_c)) {
+                unsure.push((own.at, others));
+            }
+        }
+    }
+    // A place that is unsure does not change as well: in doubt the word of ear 1 stays.
+    found.retain(|word| word.what == Of3::Added || !unsure.iter().any(|(at, _)| *at == word.at));
+    unsure.sort_unstable();
+    unsure.dedup_by_key(|(at, _)| *at);
+    found.extend(unsure.into_iter().map(|(at, others)| Word3 { at, what: Of3::Unsure, words: None, others }));
+    found.sort_by_key(|word| (word.at.0, word.what != Of3::Added, word.at.1));
+    found
+}
+
+/// The line after [`word_by_word`]: `first` with every changed and added word in its place. The unsure places are not in it: they
+/// keep ear 1's words.
+pub fn after_three(first: &str, words: &[Word3]) -> String {
+    let chars: Vec<char> = first.chars().collect();
+    let (mut out, mut at) = (String::new(), 0);
+    for word in words.iter().filter(|word| word.what != Of3::Unsure) {
+        let Some(new) = word.words.as_deref() else { continue };
+        if word.at.0 < at || word.at.1 > chars.len() {
+            continue;
+        }
+        out.push_str(&slice(&chars, at, word.at.0));
+        // An added word stands free: behind the last word of the line it has its space before it, anywhere else behind it.
+        let is_glued = |c: Option<&char>, is_part: fn(&char) -> bool| word.what == Of3::Added && c.is_some_and(is_part);
+        if is_glued(word.at.0.checked_sub(1).and_then(|k| chars.get(k)), |c| !c.is_whitespace()) {
+            out.push(' ');
+        }
+        out.push_str(new);
+        if is_glued(chars.get(word.at.0), |c| c.is_alphanumeric()) {
+            out.push(' ');
+        }
+        at = word.at.1;
+    }
+    out.push_str(&slice(&chars, at, chars.len()));
+    out
 }
 
 #[cfg(test)]
