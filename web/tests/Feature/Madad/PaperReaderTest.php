@@ -300,6 +300,16 @@ describe('a PDF', function (): void {
         'the same everywhere' => ["Website\nwith hosting\nNo work on the website without a deposit", "Website\nwith hosting\nNo work on the website without a deposit", 'No work on the website without a deposit', 'ok'],
     ]);
 
+    it('is sure of nothing that was read with a page nobody could read, because its heading can say what the next page is about', function (string $first) {
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n", "0 0 0 rg 72 600 200 40 re f\n"]));
+        $this->model->says = static fn (): array => [new Claim('P2:L1', 'No work on the website without a deposit', 'condition', 'said')];
+        $second = 'No work on the website without a deposit.';
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $first), wordsOfPage(2, $second)], [wordsOfPage(1, $first), wordsOfPage(2, $first), wordsOfPage(3, $second), wordsOfPage(4, '')]]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'pages']);
+    })->with(['one sign' => ['[?]'], 'in Arabic' => ['[؟]']]);
+
     it('takes nothing from a line in which a stamp hides a number, and says that something could not be read', function () {
         $says = "Offer\nThe website is [?]00 riyals.\nThe app is 3,000 riyals.";
         $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
@@ -605,6 +615,9 @@ it('lets everything of a paper wait that has a number or a word for money in it,
     'a thousand in a word, without a currency' => ['رسوم التأخير ألف عن كل يوم', 'condition'],
     'a hundred in a word, with a currency that nobody listed' => ['رسوم التأخير مئة فرنك عن كل يوم', 'condition'],
     'a small number in a word' => ['Extra copies cost two each.', 'condition'],
+    'Roman Urdu in a line that looks English' => ['Late fee paanch sau per day', 'condition'],
+    'Urdu in a line that looks Arabic' => ['تاخیر کی فیس دو سو فی دن', 'condition'],
+    'Roman Urdu in a line in Urdu' => ['جرمانہ paanch sau فی دن', 'condition'],
     // Nobody can tell for certain which number is none of money, so these wait too.
     'a length of time' => ['The guarantee holds for 5 years.', 'condition'],
     'a share' => ['Rush work costs 30 percent more.', 'condition'],
@@ -624,6 +637,7 @@ it('is still sure of what has no number and no money in it, also beside a price 
     'a place' => ['The shop is in Riyadh.', 'place', 'The shop is in Riyadh'],
     'a rule' => ['No work on the website without a deposit.', 'condition', 'No work on the website without a deposit'],
     'a rule in Arabic' => ['لا عمل بدون عربون.', 'condition', 'لا عمل بدون عربون'],
+    'a rule in Urdu' => ['ضمانت میں شیشہ شامل نہیں', 'condition', 'ضمانت میں شیشہ شامل نہیں'],
     // Its line has a sum, its words have none.
     'a day in the line of a sum' => ['The website is 900 SAR. The work begins on Monday.', 'date', 'The work begins on Monday'],
 ]);

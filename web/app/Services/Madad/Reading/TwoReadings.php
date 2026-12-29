@@ -13,8 +13,8 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class TwoReadings
 {
-    /** What a reader writes in the place of what it cannot read for certain (PageWords). */
-    public const UNREAD = '[?]';
+    /** Ticks, crosses and boxes: they say yes or no without a letter. */
+    private const MARKS = '\p{So}√×';
 
     /** Signs that a line cannot hold: a point inside a number, two numbers beside each other, and a minus. */
     private const POINT = "\x01";
@@ -60,12 +60,18 @@ final class TwoReadings
                 $this->alike[$this->keys[$at]][] = $at;
             }
         }
-        if ($again === null || array_any([$text, ...$again], static fn (?string $said): bool => $said === null || str_contains($said, self::UNREAD))) {
+        if ($again === null || array_any([$text, ...$again], static fn (?string $said): bool => $said === null || self::hasGap($said))) {
             return; // What one of the two could not read can be another name or a "not", so nothing of the page was read twice.
         }
         foreach ($again as $part => $said) {
             $this->look($part, array_values(array_filter(explode("\n", (string) $said), static fn (string $line): bool => self::letters($line) !== '')));
         }
+    }
+
+    /** Whether a word or a number of it could not be read. The reader is told to write [?] there, and can write that sign in another way: "[؟]", "[ ... ]", "??". */
+    public static function hasGap(string $text): bool
+    {
+        return preg_match('/\[\h*[?؟.…_*-][\h?؟.…_*-]*\]|[?؟]{2,}|\x{FFFD}/u', $text) === 1;
     }
 
     /**
@@ -266,14 +272,14 @@ final class TwoReadings
 
     /**
      * What a line says: its letters and digits in one form, with the signs that change a number. The comma between thousands is
-     * none of them; a point is, and a minus, and so is what stands between two numbers.
+     * none of them; a point is, and a minus, and so is what stands between two numbers. A tick and a cross say something too.
      */
     private static function letters(string $line): string
     {
         $signs = self::POINT.self::MINUS;
 
         return (string) preg_replace(
-            ['/(?<=\d)[,٬](?=\d{3}(?!\d))/u', '/(?<=\d)[.,٫](?=\d)/u', '/(?<![\p{L}\p{N}])[-−–](?=\p{Sc}?\d)/u', '/(?<=\d)[^\p{L}\p{M}\d%\p{Sc}'.$signs.']+(?=\d)/u', '/[^\p{L}\d%\p{Sc}'.$signs.self::APART.']+/u'],
+            ['/(?<=\d)[,٬](?=\d{3}(?!\d))/u', '/(?<=\d)[.,٫](?=\d)/u', '/(?<![\p{L}\p{N}])[-−–](?=\p{Sc}?\d)/u', '/(?<=\d)[^\p{L}\p{M}\d%\p{Sc}'.self::MARKS.$signs.']+(?=\d)/u', '/[^\p{L}\d%\p{Sc}'.self::MARKS.$signs.self::APART.']+/u'],
             ['', self::POINT, self::MINUS, self::APART, ''],
             strtr(Text::fold($line), ['٪' => '%']),
         );

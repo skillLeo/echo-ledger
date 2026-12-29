@@ -23,6 +23,7 @@ use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Passed;
+use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Reader;
@@ -209,7 +210,7 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasNumber($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $passed = new Passed(array_map(static fn (Found $found): Found => $missed || isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasNumber($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
                 first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
@@ -362,21 +363,25 @@ final class PaperReader
 
     /**
      * Whether its words have a number in them, in digits or not, or a word for money, whatever kind of fact the model calls it. Each of them can be a
-     * sum: "PLN500", "Hosting | 120 | month", and "Rent | 5 January | 2,000" reads like a day of the year 2000. So there is no exception.
+     * sum: "PLN500", "Hosting | 120 | month", and "Rent | 5 January | 2,000" reads like a day of the year 2000. So there is no exception. One line
+     * often mixes languages, and nobody can tell for certain which one a short line is in, so its words are read in all of them.
      */
     private static function hasNumber(Found $found): bool
     {
-        $lang = $found->quote->line->lang();
-        $said = new Reader($found->quote->text(), $lang)->line();
+        $words = $found->quote->text();
 
-        return preg_match('/\p{N}/u', $said->text) === 1 || $said->of(KeyFacts::COUNT) !== []
-            || array_any(array_keys($said->toks), static fn (int $at): bool => $said->loose[$at] !== null || Book::for($lang)->at('currency', $said->toks, $at, strip: true) !== null);
+        return preg_match('/\p{N}/u', $words) === 1 || array_any(Words::READINGS, static function (string $lang) use ($words): bool {
+            $said = new Reader($words, $lang)->line();
+
+            return $said->of(KeyFacts::COUNT) !== []
+                || array_any(array_keys($said->toks), static fn (int $at): bool => $said->loose[$at] !== null || Book::for($lang)->at('currency', $said->toks, $at, strip: true) !== null);
+        });
     }
 
     /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */
     private static function hasGaps(PdfPage $page): bool
     {
-        return $page->by === PdfPage::MODEL && str_contains($page->text, TwoReadings::UNREAD);
+        return $page->by === PdfPage::MODEL && TwoReadings::hasGap($page->text);
     }
 
     /**

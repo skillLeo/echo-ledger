@@ -137,6 +137,10 @@ it('knows the right price in the next call, with the line it was said in: a pape
     // Their offer comes the day before.
     factsWayPaper($this->way);
     factsWayWorker();
+    // Strict since 29 December: every price of a paper waits, and while it does the next call does not even hear that there is something. No screen
+    // offers the look yet, so it is done here by hand.
+    expect(factsWayPack($this->way))->toBe([])->and(ClientFact::query()->withoutGlobalScopes()->where('client_id', $file->id)->pluck('proof_state')->all())->toBe(['waiting', 'waiting']);
+    ClientFact::query()->withoutGlobalScopes()->where('client_id', $file->id)->update(['proof_state' => 'ok']);
     expect($sent)->toHaveCount(1)->and(array_map(static fn (array $topic): array => array_keys($topic['last']), factsWayPack($this->way)))->toEqual(['website-price' => ['status', 'at'], 'mobile-app-price' => ['status', 'at']]);
     // The person looks at the paper's prices and says that they are right. Before that no call hears a number.
     foreach (ClientFact::query()->withoutGlobalScopes()->where('client_id', $file->id)->pluck('id') as $id) {

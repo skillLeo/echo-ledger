@@ -593,15 +593,15 @@ waits for the person's look (`check`).
 - **Words that a model read** (a scan, a photo, a PDF in Arabic or Urdu) are read a second time, from the two halves of the page,
   drawn larger. When one line is not the same in both, letter by letter and in the same place, everything that was read with it (up to
   five pages) gives only facts that wait (`proof_state` `waiting`), also a name, a condition or a day: a misread name can stand far
-  over its price. The same when the page, or one half of it, was not read a second time, or when
-  one of the readings has a word that it could not read. A line in which a stamp or a stain hides something gives nothing, and the reading
+  over its price. The same when one of these pages, or one half of it, could not be
+  read, or not a second time, or when one of the readings has a word that it could not read. A line in which a stamp or a stain hides something gives nothing, and the reading
   ends with the reason `pages`.
 - **Tables:** each number is looked at with the head of its column. A row says "Item: Care | Price SAR: 750", a column of days
   says of what ("Date (Painting): 15/01/2027"). Where nobody can tell which head belongs to a cell, there is none. From the first
   row on that does not fit its columns (words, or days, in a column of prices; words in every cell; another number of cells; a line
   between two rows), every number under these heads waits: that row can be the title or the heads of another table (`UnderHeads`).
-- **Every fact of a paper with a number or a word for money in it waits for the person's look**, in digits or in words, whatever kind of fact it is
-  and wherever it stands: each number can be a sum of money.
+- **Every fact of a paper with a number or a word for money in it waits for the person's look**, whatever kind of fact it is and wherever it
+  stands: each number can be a sum of money. Known are all digits, and the words of `KeyFacts` in English, Arabic, Urdu and Roman Urdu; "a tenner" is none.
 - **Two more kinds always wait:** `quantity` ("4 visits": the "a month" can stand somewhere else) and `scope` ("not included"
   can stand over a list). That their words were read right does not say what they belong to.
 - **A share of a price** ("30 percent more") is a `condition` with its words, never a `price`.
