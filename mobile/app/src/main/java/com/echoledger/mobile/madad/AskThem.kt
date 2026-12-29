@@ -107,8 +107,11 @@ internal fun askThem(stored: StoredLine, call: CallState?, newest: Boolean, word
     fun says(behind: String = "", make: (String) -> String) =
         AskThem(lang, make(lang) + behind, if (lang == words.code) null else AskThem.Said(words.code, make(words.code)))
 
-    for (fact in facts) {
-        val (a, b) = fact.takeIf { it.look == FactState.ASK || it.look == FactState.UNSURE }?.pair() ?: continue
+    // The note under the newest line names one question (CallPaint.kt), and the button beside it asks for that one and for no other.
+    val asks = facts.filter { it.look == FactState.ASK }
+    val named = asks.firstOrNull { newest && it.question != null }
+    for (fact in if (named != null) listOf(named) else asks + facts.filter { it.look == FactState.UNSURE }) {
+        val (a, b) = fact.pair() ?: continue
         fun Fact.Reading.inWords(to: String): String? {
             if (value === UNREADABLE || value is JsonNull) return null
             return words.texts.values.of(CallValue(kind ?: fact.kind, value, unit), to)
@@ -159,7 +162,10 @@ internal class UnclearActs(val hear: (() -> Unit)?, val ask: (() -> Unit)?) {
     val any: Boolean get() = hear != null || ask != null
 }
 
-/** Beside the note under the newest line, or together in the row under it. They look as small as the note. */
+/**
+ * Beside the note under the newest line, or together in the row under it. They look as small as the note, and grey as on the computer:
+ * the note's "Ask" has the same sign, and is no button.
+ */
 @Composable
 internal fun QuietActs(acts: UnclearActs) {
     val words = CallLook.words
@@ -178,8 +184,8 @@ private fun QuietAct(text: String, icon: ImageVector, onClick: () -> Unit) = Row
     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
     verticalAlignment = Alignment.CenterVertically
 ) {
-    Sign(icon, CallLook.colors.app.accentText)
-    Word(text, EchoTokens.Phone.callNote, CallLook.colors.app.accentText)
+    Sign(icon, CallLook.colors.app.textSecondary)
+    Word(text, EchoTokens.Phone.callNote, CallLook.colors.app.textSecondary)
 }
 
 /** Under an older line, after a tap on it. */

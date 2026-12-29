@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import shared from "../../../../tokens/words/ask_again.json";
 import type { CallState, FinishedLine, LineRecord } from "../store/events";
 import type { StoredLine } from "../store/lineStore";
+import { paintLine } from "../store/paintLine";
 import { callState } from "../store/testCall";
 import { askThem } from "./askThem";
 
@@ -20,6 +21,17 @@ describe("the sentence that asks the other side again", () => {
   it("is right in every case of the shared table", () => {
     expect(shared.cases.length).toBeGreaterThan(20);
     for (const one of shared.cases) expect(askThem(lineOf(one), live, one.newest, "en")?.text ?? null, one.name).toBe(one.says);
+  });
+
+  it("asks for what the note beside it asks, when a line has more than one thing that is unclear", () => {
+    expect(shared.lines_with_more.length).toBeGreaterThan(5);
+    for (const { name, lang, newest, facts, says } of shared.lines_with_more) {
+      const made = facts.map(({ question, ...fact }: { question?: string } & (typeof facts)[number], n) => ({ ...fact, id: `f${n}`, value: fact.readings[0].value, ears: 1, tries: 3, in_heard: [n, n + 1], in_shown: [n, n + 1], sound: [0, 1], ...(question && { question: { lang, text: question } }) }));
+      const line = lineOf(pair, { state: "ask", facts: made } as never);
+      expect(askThem(line, live, newest, "en")?.text ?? null, name).toBe(says);
+      const note = paintLine(line, { uiLang: "en", call: live, old: !newest })?.note;
+      expect(note?.kind === "ask" ? note.question : undefined, `${name}: the note`).toBe(newest ? facts.find(({ state }) => state === "ask")?.question : undefined);
+    }
   });
 
   it("says its meaning in our user's language, with the same words, and none when it is their language too", () => {

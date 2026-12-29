@@ -51,8 +51,11 @@ export function askThem({ record, gone }: StoredLine, call: CallState | undefine
   if (has("checking")) return undefined;
   const says = (make: (lang: WindowLang) => string, behind = ""): AskThem => ({ lang, text: make(lang) + behind, meaning: lang === uiLang ? undefined : { lang: uiLang, text: make(uiLang) } });
 
-  for (const fact of facts) {
-    const pair = fact.state === "ask" || fact.state === "unsure" ? pairOf(fact) : undefined;
+  // The note under the newest line names one question (paintLine.ts), and the button beside it asks for that one and for no other.
+  const inState = (state: FactState) => facts.filter((fact) => fact.state === state);
+  const named = newest ? inState("ask").find(({ question }) => question) : undefined;
+  for (const fact of named ? [named] : [...inState("ask"), ...inState("unsure")]) {
+    const pair = pairOf(fact);
     if (!pair) continue;
     const said = (heard: Heard, to: WindowLang) => (to === lang ? undefined : inWords(fact, heard, to)) ?? heard.text.trim();
     return says((to) => fill(file.sentences.either[to], said(pair[0], to), said(pair[1], to)), digitByDigit(fact, pair, lang));

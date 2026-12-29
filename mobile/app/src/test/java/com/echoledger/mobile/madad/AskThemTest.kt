@@ -108,6 +108,24 @@ class AskThemTest {
     }
 
     @Test
+    fun `it asks for what the note beside it asks, when a line has more than one thing that is unclear`() {
+        val lines = shared.getValue("lines_with_more").jsonArray.map { it.jsonObject }
+        assertTrue(lines.size > 5)
+        for (case in lines) {
+            val name = case.text("name")!!
+            val newest = case.getValue("newest").jsonPrimitive.booleanOrNull!!
+            val facts = case.getValue("facts").jsonArray.map { it.jsonObject }.mapIndexed { n, one ->
+                fact(one.text("kind")!!, one.text("state")!!, one.getValue("readings").jsonArray.map(::reading))
+                    .copy(id = "f$n", inShown = listOf(n, n + 1), question = one.text("question")?.let { Fact.Question("en", it) })
+            }
+            val stored = line("them-1", "ask", *facts.toTypedArray())
+            assertEquals(name, case.text("says"), askThem(stored, live, newest, SavedCall.words("en"))?.text)
+            val note = paintLine(stored, uiLang = "en", old = !newest, call = live).note as? LineNote.Ask
+            assertEquals("$name: the note", if (newest) facts.first { it.look == FactState.ASK }.question?.text else null, note?.question)
+        }
+    }
+
+    @Test
     fun `it says what it means in our user's language, and nothing when that is theirs too`() {
         val urdu = askThem(open, live, true, SavedCall.words("ur"))!!
         assertEquals("Sorry, did you say 15% or 50%? One-five or five-zero?", urdu.text)
