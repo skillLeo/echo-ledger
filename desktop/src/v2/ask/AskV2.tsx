@@ -4,16 +4,15 @@
 // recordings" isn't offered or mentioned at all until the server can ask across them. Its words are the window's
 // language (D-261); the projects' names, the answer and its sources are as they are.
 import { PanelToggle } from "../shell/NavRail";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { notifyWhenAway } from "../../lib/notify";
-import { api, errorMessage, type AnswerCitation, type AnswerLanguage, type ClientAnswer } from "../../lib/ipc";
+import { api, errorMessage, type AnswerCitation, type AnswerLanguage } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
 import { isConnectionText } from "../../lib/connection";
 import { Banner, Button, Card, EmptyState, Icons, List, ListRow, ListSection, Loading, Segmented, Select, Skeleton, TextArea } from "../components";
 import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { AnswerFeedback } from "./AnswerFeedback";
-
-export type AskState = { kind: "idle" } | { kind: "asking" } | { kind: "answer"; answer: ClientAnswer } | { kind: "failed"; words: string };
+import { createAskMemory, type AskMemory, type AskState } from "./askMemory";
 
 /** What a failed Ask says offline, and otherwise when the reason isn't written for people: in the window's language or `lang`. */
 export const offlineWords = (lang?: Lang): string => wordsIn(lang).t("The answer couldn't be made. Check the internet connection and try again.");
@@ -57,6 +56,8 @@ export type AskV2Props = {
   embedded?: boolean;
   /** Ask `initialQuestion` at once (the project Overview's Ask box). */
   askNow?: boolean;
+  /** Where the question and its answer stand while the page is closed; without it they go with the page. */
+  memory?: AskMemory;
 };
 
 /**
@@ -68,14 +69,16 @@ const LANGUAGES: { value: AnswerLanguage; label: string }[] = [
   { value: "roman_urdu", get label() { return t("Roman Urdu"); } },
 ];
 
-export function AskV2({ projects, initialProjectId = null, initialQuestion = "", onOpenAt, onOpenProject, onLibrary, embedded = false, askNow = false }: AskV2Props) {
+export function AskV2({ projects, initialProjectId = null, initialQuestion = "", onOpenAt, onOpenProject, onLibrary, embedded = false, askNow = false, memory }: AskV2Props) {
   useLanguage();
-  const [projectId, setProjectId] = useState<string | null>(initialProjectId);
-  const [question, setQuestion] = useState(initialQuestion);
-  const [language, setLanguage] = useState<AnswerLanguage>("en");
-  const [state, setState] = useState<AskState>({ kind: "idle" });
+  const [own] = useState(() => createAskMemory({ projectId: initialProjectId, question: initialQuestion }));
+  const held = memory ?? own;
+  const { projectId, question, language, ...now } = useSyncExternalStore(held.watch, held.read);
   const [copied, setCopied] = useState(false);
-  const chosen = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
+  const picked = projects.find((p) => p.id === projectId);
+  const chosen = picked ?? projects[0] ?? null;
+  // An answer is about the project it was asked of: when that one is gone, it is no answer about the first one.
+  const state: AskState = projectId === null || picked ? now.state : { kind: "idle" };
   // Whether the server has AI set up, read from the chosen project's workspace: said before anything is asked.
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   useEffect(() => {
@@ -105,13 +108,12 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
   useEffect(() => {
     if (!embedded && !none) toQuestion();
   }, [embedded, none]);
-  const picked = (e: MouseEvent) => {
+  const pressed = (e: MouseEvent) => {
     if (e.detail > 0 && e.target instanceof Element && e.target.closest('[role="option"], [role="radio"]')) toQuestion();
   };
   // Another project: the answer on screen was about the last one.
   const choose = (id: string) => {
-    if (id !== chosen?.id) setState({ kind: "idle" });
-    setProjectId(id);
+    held.put(id === chosen?.id ? { projectId: id } : { projectId: id, state: { kind: "idle" } });
   };
 
   if (none) {
@@ -127,22 +129,25 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
 
   const ask = async () => {
     if (!chosen || !question.trim() || aiReady === false) return;
-    setState({ kind: "asking" });
+    const asking: AskState = { kind: "asking" };
+    held.put({ projectId: chosen.id, state: asking });
     setCopied(false);
+    // It comes also while the page is closed; one that was put away meanwhile (another project) stays away.
+    const answered = (state: AskState) => { if (held.read().state === asking) held.put({ state }); };
     try {
       const q = question.trim();
       const r = await api.askClient(chosen.id, q, language);
-      setState(r?.data ? { kind: "answer", answer: r.data } : { kind: "failed", words: tryAgainWords() });
+      answered(r?.data ? { kind: "answer", answer: r.data } : { kind: "failed", words: tryAgainWords() });
       // Asked, then looked elsewhere: the answer says it is ready (classic's).
       if (r?.data) void notifyWhenAway(t("Answer ready"), q);
     } catch (e) {
-      setState({ kind: "failed", words: askFailureWords(e) });
+      answered({ kind: "failed", words: askFailureWords(e) });
     }
   };
   askRef.current = ask;
 
   return (
-    <div className={embedded ? "el-ask el-ask--embedded" : "el-page el-page--narrow"} data-v2="ask" ref={box} onClick={picked}>
+    <div className={embedded ? "el-ask el-ask--embedded" : "el-page el-page--narrow"} data-v2="ask" ref={box} onClick={pressed}>
       {!embedded && <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Ask")}</h1></header>}
       <Card className="el-form">
         {!embedded && <div className="el-field">
@@ -150,12 +155,12 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
           <Select label={t("Ask about")} value={chosen?.id ?? ""} onChange={choose} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
         </div>}
         <TextArea label={t("Your question")} value={question} placeholder={t("What did Bilal Traders agree on payment?")} rows={3}
-          onChange={(e) => setQuestion(e.target.value)}
+          onChange={(e) => held.put({ question: e.target.value })}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
         <div className="el-ask__row">
           <div className="el-field">
             <span className="el-field__label">{t("Answer in")}</span>
-            <Segmented label={t("Answer in")} options={LANGUAGES} value={language} onChange={setLanguage} />
+            <Segmented label={t("Answer in")} options={LANGUAGES} value={language} onChange={(language) => held.put({ language })} />
           </div>
           <Button variant="primary" disabled={!question.trim() || aiReady === false} loading={state.kind === "asking"} loadingLabel={t("Asking")} onClick={() => void ask()}>{t("Ask")}</Button>
         </div>
@@ -186,7 +191,7 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
                 onClick={() => void navigator.clipboard.writeText(state.answer.answer).then(() => setCopied(true), () => setCopied(false))}>
                 {copied ? t("Copied") : t("Copy answer")}
               </Button>
-              <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Clear the answer")} onClick={() => setState({ kind: "idle" })} />
+              <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Clear the answer")} onClick={() => held.put({ state: { kind: "idle" } })} />
             </span>
             {/* Helpful, Not helpful, Report this answer: a new answer starts afresh. */}
             <AnswerFeedback key={state.answer.answer} surface="ask" answer={state.answer.answer} />

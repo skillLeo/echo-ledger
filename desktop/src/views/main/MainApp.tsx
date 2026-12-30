@@ -49,6 +49,7 @@ import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { createLoneKey } from "../../lib/loneKey";
+import { createAskMemory } from "../../v2/ask/askMemory";
 import { SPEAK_EVENT } from "../../lib/speak";
 import { createRecordedClock, RecordedClockContext } from "../../lib/recordedClock";
 import { LibraryView } from "./LibraryView";
@@ -383,6 +384,8 @@ export default function MainApp() {
   const lastSettings = useRef<string | null>(null);
   const [activityShow, setActivityShow] = useState<ActivityShow>("all");
   const [askProject, setAskProject] = useState<{ id: string | null; seq: number; question?: string }>({ id: null, seq: 0 });
+  // The question and its answer stay while other pages are open; each new `seq` is a new question.
+  const askMemory = useMemo(() => createAskMemory({ projectId: askProject.id, question: askProject.question ?? "" }), [askProject.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   // The title row's search asks for a place (Ask about "…", UX-20).
   const [placeRequest, setPlaceRequest] = useState<{ place: NavPlace; seq: number } | null>(null);
   /** Practice an Interview… from a menu: counted, so each pick opens the practice on the assistant's page. */
@@ -487,11 +490,11 @@ export default function MainApp() {
   useEffect(() => setPickedHandler(runPicked), []);
   const menuCommands = useRef<Partial<Record<(typeof MENU_COMMANDS)[number], () => void>>>({});
   // The panel tree's project menu (3b): what the window can do for a project from there; the rest are the Projects page's.
-  const projectCommands = useRef<{ open: (id: string) => void; requestFiles: (id: string) => void; tab: (id: string, tab: "memory" | "members") => void; archive: (id: string, archived: boolean) => Promise<void> }>({
+  const projectCommands = useRef<{ open: (id: string) => void; requestFiles: (id: string) => void; tab: (id: string, tab: "memory" | "members" | "files") => void; archive: (id: string, archived: boolean) => Promise<void> }>({
     open: () => undefined, requestFiles: () => undefined, tab: () => undefined, archive: async () => undefined,
   });
   /** A project opened on one of its tabs (the project menu's Instructions & memory… and Members…, UX-09). */
-  const [projectTab, setProjectTab] = useState<{ id: string; tab: "memory" | "members"; seq: number } | null>(null);
+  const [projectTab, setProjectTab] = useState<{ id: string; tab: "memory" | "members" | "files"; seq: number } | null>(null);
   // What Live's hiding items follow, as the core works it out (privacy_status): the main window hidden from screen
   // shares now (an expired 15 minutes is not), the person's Hide EchoLedger windows, and its shortcut.
   const [privacyNow, setPrivacyNow] = useState({ hiding: false, windowsHidden: false, hideAllShortcut: "", captureScreenShortcut: "" });
@@ -1798,7 +1801,8 @@ export default function MainApp() {
               panels: {
                 live: <Suspense fallback={null}><LivePanelV2 status={status} onPart={showLivePart} current={livePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
-                  onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
+                  // Another project under the same words, as the page's own list does.
+                  onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1, question: id ? askMemory.read().question : undefined }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
                 settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable}
                   setup={setupPage === "setup_health" ? { attention: setupNeeded } : undefined} /></Suspense>,
@@ -1828,8 +1832,9 @@ export default function MainApp() {
             </div></Suspense>}
             ask={ui.flags["ui_v2.ask"] ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
-                <AskV2 key={askProject.seq} initialProjectId={askProject.id} initialQuestion={askProject.question} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} onOpenAt={(id, ms) => openRecording(id, ms)}
-                  onOpenProject={(id) => openProject(id)} onLibrary={() => openFolder(null)} />
+                <AskV2 key={askProject.seq} memory={askMemory} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} onOpenAt={(id, ms) => openRecording(id, ms)}
+                  // A source that is a document: the project at its Files.
+                  onOpenProject={(id) => projectCommands.current.tab(id, "files")} onLibrary={() => openFolder(null)} />
               </div></Suspense>
             ) : undefined}
             live={ui.flags["ui_v2.live"] ? (
