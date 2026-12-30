@@ -1,6 +1,6 @@
 // What was learned in the call, at most five points, each with where it was said. The person decides: Right, Fix (and types what is
 // right), or Not important. Answered, a card says so and keeps its place, so the next one does not move under the pointer.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FrameIcon } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
@@ -15,15 +15,17 @@ export interface LearnedCardsProps {
   lang: WindowLang;
   learned: Learned[];
   onAnswer: (id: string, answer: LearnedAnswer) => void;
+  /** A point is being corrected, or no longer: who can hide these cards leaves them in sight then. The same function every time. */
+  onFixing?: (id: string, isOpen: boolean) => void;
 }
 
 const SAYS: Record<NonNullable<Learned["answer"]>, WordKey> = { right: "after.savedRight", fixed: "after.savedFixed", not_important: "after.leftOut" };
 
-export function LearnedCards({ lang, learned, onAnswer }: LearnedCardsProps) {
-  return <>{learned.slice(0, 5).map((l) => <LearnedCard key={l.id} lang={lang} learned={l} onAnswer={(answer) => onAnswer(l.id, answer)} />)}</>;
+export function LearnedCards({ lang, learned, onAnswer, onFixing }: LearnedCardsProps) {
+  return <>{learned.slice(0, 5).map((l) => <LearnedCard key={l.id} lang={lang} learned={l} onAnswer={(answer) => onAnswer(l.id, answer)} onFixing={onFixing} />)}</>;
 }
 
-export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; learned: Learned; onAnswer: (answer: LearnedAnswer) => void }) {
+export function LearnedCard({ lang, learned, onAnswer, onFixing }: { lang: WindowLang; learned: Learned; onAnswer: (answer: LearnedAnswer) => void } & Pick<LearnedCardsProps, "onFixing">) {
   const [fixing, setFixing] = useState<string | null>(null);
   const w = (key: WordKey) => word(key, lang);
   const about = `${learned.topic}: ${learned.text}`;
@@ -32,6 +34,12 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
   // The buttons and the field go with the answer; the keyboard stays at this point, and the next Tab goes on from here.
   const fix = (to: string | null) => { card.current?.focus(); setFixing(to); };
   const answered = (answer: LearnedAnswer) => { fix(null); onAnswer(answer); };
+  const isFixing = fixing !== null;
+  useEffect(() => {
+    if (!isFixing) return;
+    onFixing?.(learned.id, true);
+    return () => onFixing?.(learned.id, false);
+  }, [isFixing, learned.id, onFixing]);
   return (
     <section ref={card} tabIndex={-1} className="mdp-learned" aria-label={learned.topic} data-unchecked={(learned.unchecked && !learned.answer) || undefined}>
       <span className="mdp-quiet">{learned.topic}</span>
