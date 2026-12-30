@@ -22,6 +22,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -30,9 +31,9 @@ use Throwable;
  * its session is deleted or pruned, also while a provider job is still running (docs/API.md DELETE /api/sessions/{id}).
  * The delete runs inline (drivers cap it at 10 s); a failure is queued in `provider_deletions` and tried again by
  * stt:reconcile until the company confirms it. A company may also keep a copy of a job we do not know it took (its answer
- * to our start was lost): its callback names that job, and settle() queues the copy. Which companies keep a copy is each
- * engine's own answer (SttProvider::keepsCopy). Logs and stored errors name the company and the kind of failure, never
- * what it answered.
+ * to our start was lost): its callback names that job, and settle() queues the copy. The single lines of a double-check, which no
+ * transcript names, are on the list before they are sent (expect()). Which companies keep a copy is each engine's own answer
+ * (SttProvider::keepsCopy). Logs and stored errors name the company and the kind of failure, never what it answered.
  */
 final class ProviderCopyEraser
 {
@@ -48,6 +49,9 @@ final class ProviderCopyEraser
 
     /** A callback without a known job is looked at again after this long: a start is given up after 30 minutes. */
     public const EARLY_CALLBACK_MINUTES = 30;
+
+    /** Before our own number of a copy whose job we do not know yet (`provider_deletions`); no job of a company has a "/". */
+    public const MARK_PREFIX = 'marked/';
 
     public function __construct(private readonly SttManager $stt) {}
 
@@ -176,8 +180,11 @@ final class ProviderCopyEraser
             || ProviderDeletion::query()->where('provider', $company->value)->where('provider_job_id', $job->key())->doesntExist());
     }
 
-    /** Queues the copy of a job that no recording waits for. One that another recording still waits for is left alone. */
-    public function eraseStray(SttProviderKey $company, ?WebhookJob $job): void
+    /**
+     * Queues the copy of a job that no recording waits for. One that another recording still waits for is left alone. [$ref] is what
+     * the callback's address names: a single line that was expected has its job now.
+     */
+    public function eraseStray(SttProviderKey $company, ?WebhookJob $job, ?string $ref = null): void
     {
         if ($job === null || ! $job->keepsCopy) {
             return;
@@ -188,9 +195,43 @@ final class ProviderCopyEraser
             ->whereHas('captureSession', fn (Builder $session) => $session->whereNull('deleted_at'))
             ->pluck('provider_job_id')
             ->contains(fn (string $jobs): bool => in_array($job->key(), self::jobs($jobs), true));
-        if (! $waitedFor) {
-            $this->schedule($company, $job->key(), $job->copyId);
+        if ($waitedFor) {
+            return;
         }
+        $ref !== null && $this->marked($company, $ref)->exists() ? $this->arrived($company, $ref, $job->key(), $job->copyId) : $this->schedule($company, $job->key(), $job->copyId);
+    }
+
+    /**
+     * A copy that $company has as soon as we ask it to begin, before we know its job: on the list by our own [$mark], so that
+     * nobody has to remember it when the answer gets lost or the worker dies. It cannot be deleted before its job has a name;
+     * until then stt:reconcile counts it as not deleted, and the admin's Overview shows it.
+     */
+    public function expect(SttProviderKey $company, string $mark): void
+    {
+        $this->schedule($company, self::MARK_PREFIX.$mark, null);
+    }
+
+    /** The company has nothing of [$mark]: it refused to begin, or was never reached. */
+    public function neverCame(SttProviderKey $company, string $mark): void
+    {
+        $this->marked($company, $mark)->delete();
+    }
+
+    /** The job of [$mark] has a name, from the company's answer or from its callback: it takes the mark's place on the list in one step. */
+    public function arrived(SttProviderKey $company, string $mark, string $jobId, ?string $copyId = null): void
+    {
+        DB::transaction(function () use ($company, $mark, $jobId, $copyId): void {
+            // The mark's row first: when the answer and the callback come together, the second one waits here and then finds the job.
+            $this->marked($company, $mark)->lockForUpdate()->first();
+            $this->schedule($company, $jobId, $copyId);
+            $this->marked($company, $mark)->delete();
+        });
+    }
+
+    /** @return Builder<ProviderDeletion> */
+    private function marked(SttProviderKey $company, string $mark): Builder
+    {
+        return ProviderDeletion::query()->where('provider', $company->value)->where('provider_job_id', self::MARK_PREFIX.$mark);
     }
 
     /**

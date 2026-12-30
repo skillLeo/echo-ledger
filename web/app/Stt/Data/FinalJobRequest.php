@@ -27,7 +27,15 @@ final readonly class FinalJobRequest
         public ?string $webhookUrl,
         /** What the engine answered so far, for a run that fails before its end. */
         public PaidAudio $paid = new PaidAudio,
+        /** A single line of the recording (App\Stt\AssemblyAiClips), by a number of our own; null: the whole recording. */
+        public ?string $clip = null,
     ) {}
+
+    /** Whom the company's callback is about: the transcript, or the single line. */
+    public function ref(): string
+    {
+        return $this->clip ?? $this->transcript->id;
+    }
 
     public function isStereo(): bool
     {

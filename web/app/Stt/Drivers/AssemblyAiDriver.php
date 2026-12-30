@@ -9,6 +9,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
+use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
@@ -26,6 +27,7 @@ use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderRefused;
+use App\Stt\Exceptions\SttException;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SttRefusals;
@@ -58,6 +60,9 @@ final class AssemblyAiDriver implements SttProvider
      * server that took the recording, whatever the setting says by then, also from the queue of copies to delete.
      */
     private const EUROPE_JOB = 'eu_';
+
+    /** AssemblyAI deletes a transcript and its sound by itself after 30 days, and may take a few more (docs/research/stt-assemblyai.md §3.8). */
+    private const GONE_BY_ITSELF_DAYS = 35;
 
     private const API = ['us' => 'https://api.assemblyai.com', self::EUROPE => 'https://api.eu.assemblyai.com'];
 
@@ -374,7 +379,11 @@ final class AssemblyAiDriver implements SttProvider
             // Their callback names the job only: the address says which server calls (verifyWebhook).
             $body['webhook_url'] = $request->webhookUrl.($region === self::EUROPE ? '&region='.self::EUROPE : '');
             $body['webhook_auth_header_name'] = self::WEBHOOK_HEADER;
-            $body['webhook_auth_header_value'] = self::webhookToken($secret, $request->transcript->id);
+            $body['webhook_auth_header_value'] = self::webhookToken($secret, $request->ref());
+        }
+        if ($request->clip !== null) {
+            // No transcript names the job of a single line: it is on the list of deletions before it begins, also when the answer gets lost.
+            app(ProviderCopyEraser::class)->expect(SttProviderKey::AssemblyAi, $request->clip);
         }
 
         $start = fn (array $body): Response => $this->to($region)->acceptJson()->connectTimeout(15)->timeout(60)
@@ -594,6 +603,13 @@ final class AssemblyAiDriver implements SttProvider
     {
         if ($transcript->provider_job_id === null) {
             return;
+        }
+        if (str_starts_with($transcript->provider_job_id, ProviderCopyEraser::MARK_PREFIX)) {
+            // Our own number of a job that nobody has named: AssemblyAI would answer 404 to it, and that counts as deleted.
+            if ($transcript->created_at->lte(now()->subDays(self::GONE_BY_ITSELF_DAYS))) {
+                return;
+            }
+            throw new SttException('AssemblyAI has not named the job of this line yet.');
         }
         // DELETE also removes the uploaded audio (no standalone upload delete exists). It may run inside a device's
         // DELETE /api/sessions request, so it gets at most 10 seconds; a failure is retried by stt:reconcile.

@@ -19,12 +19,14 @@ use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\Reading\FactModel;
+use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptExporter;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\GroqPacer;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
@@ -717,7 +719,7 @@ it('waits for nothing when a person has corrected all lines that were left', fun
 
 /**
  * AssemblyAI is there, in [$region]: it answers after [$asks] questions, and keeps what it got until it is told to delete it. [$instead]
- * may answer in its place: it gets the step (upload, start, ask, delete), and gives null for the usual answer.
+ * may answer in its place: it gets the step (upload, start, ask, delete), the request and its options, and gives null for the usual answer.
  */
 function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0, ?Closure $instead = null): void
 {
@@ -727,11 +729,11 @@ function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0, ?C
     test()->kept = new ArrayObject;
     test()->asked = new ArrayObject;
     test()->resetHttpFakes();
-    Http::fake(['api.eu.assemblyai.com/*' => function (HttpRequest $request) use ($asks, $broken, $instead) {
+    Http::fake(['api.eu.assemblyai.com/*' => function (HttpRequest $request, array $options) use ($asks, $broken, $instead) {
         $id = basename($request->url());
         $answer = $instead === null ? null : $instead(match (true) {
             $id === 'upload' => 'upload', $request->method() === 'POST' => 'start', $request->method() === 'DELETE' => 'delete', default => 'ask',
-        });
+        }, $request, $options);
         if ($answer !== null) {
             return $answer;
         }
@@ -892,3 +894,160 @@ it('writes only a short reason into the log when an engine cannot hear a line, a
     'AssemblyAI says that its job failed' => ['soniox', fn () => laterAssembly(instead: fn (string $step) => $step === 'ask' ? Http::response(['id' => 'job0', 'status' => 'error', 'error' => LATER_SPILL], 200) : null), 'assemblyai', 'ProviderJobFailed'],
     'AssemblyAI does not know the job' => ['soniox', fn () => laterAssembly(instead: fn (string $step) => $step === 'ask' ? Http::response(['error' => LATER_SPILL], 404) : null), 'assemblyai', 'HTTP 404'],
 ]);
+
+/*
+| A copy at AssemblyAI is never forgotten, whatever becomes of its answer to our start.
+*/
+
+/** AssemblyAI takes every start, and what comes back is not its answer but [$lost]. */
+function laterTakes(Closure $lost): Closure
+{
+    return function (string $step, HttpRequest $request) use ($lost) {
+        if ($step !== 'start') {
+            return null;
+        }
+        test()->kept['job'.basename($request['audio_url'])] = true;
+
+        return $lost($request);
+    };
+}
+
+/** @return list<string> what stands on the list of deletions for AssemblyAI, the oldest first */
+function laterListed(): array
+{
+    return ProviderDeletion::query()->where('provider', 'assemblyai')->orderBy('id')->pluck('provider_job_id')->all();
+}
+
+/** The server's five minutes, so many times: whatever is due is deleted, as stt:reconcile does it. */
+function laterReconcile(int $times): void
+{
+    foreach (range(1, $times) as $_) {
+        test()->travel(5)->minutes();
+        test()->artisan('stt:reconcile')->assertSuccessful();
+    }
+}
+
+/** What our start can get though AssemblyAI has taken it. */
+dataset('starts without an answer', [
+    'no answer in time' => [fn () => throw new ConnectionException('cURL error 28: Operation timed out after 60001 milliseconds with 0 bytes received')],
+    'the line broke' => [fn () => throw new ConnectionException('cURL error 56: Recv failure: Connection reset by peer')],
+    'its door gave up' => [fn () => Http::response('Bad Gateway', 502)],
+    'its server failed' => [fn () => Http::response(['error' => 'Server error'], 500)],
+    'no number in the answer' => [fn () => Http::response(['status' => 'queued'], 200)],
+    'an answer that nobody can read' => [fn () => Http::response('<html>', 200)],
+    'another address' => [fn () => Http::response('', 302, ['Location' => 'https://api.assemblyai.com/v2/transcript'])],
+]);
+
+it('has a line on the list for every copy AssemblyAI may have, also when its answer to our start never came, and tells the admin', function (Closure $lost) {
+    laterAssembly(instead: laterTakes($lost));
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    laterRun();
+    expect(test()->kept)->toHaveCount(2)->and(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 3, 'failed' => 2])->and(laterInDoubt($w))->toBe([0, 1, 2]);
+
+    $this->travel(55)->minutes();
+    laterReconcile(1);
+    expect(laterListed())->toHaveCount(2)->and(array_unique(laterListed()))->toHaveCount(2);
+
+    // Nobody can delete it before its job has a name: asked for our own mark, AssemblyAI would say "not found", and that counts as deleted.
+    laterReconcile(4);
+    expect(test()->kept)->toHaveCount(2)->and(laterListed())->toHaveCount(2)
+        ->and(array_map(fn (array $at): array => [$at['company'], $at['copies']], app(ProviderCopyEraser::class)->stuck()))->toBe([['AssemblyAI', 2]]);
+    Http::assertNotSent(fn (HttpRequest $request): bool => $request->method() === 'DELETE' || str_contains(urldecode($request->url()), 'marked'));
+
+    // After 30 days AssemblyAI has deleted it by itself, and nothing is left to tell.
+    $this->travel(35)->days();
+    laterReconcile(1);
+    expect(laterListed())->toBe([]);
+})->with('starts without an answer');
+
+it('puts a line on the list before AssemblyAI is asked to begin, so that nothing is forgotten when the worker is gone right then', function () {
+    $outside = DB::transactionLevel();
+    $seen = [];
+    laterAssembly(instead: function (string $step) use (&$seen, $outside) {
+        $step === 'start' ? $seen[] = [count(laterListed()), DB::transactionLevel() - $outside] : null;
+
+        return null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    laterFirst(laterCall(laterLines(3)));
+
+    // One for each clip that is there, and one for this one, for everybody to see.
+    expect($seen)->toBe([[1, 0], [2, 0], [3, 0]])->and(laterListed())->toBe(['eu_job0', 'eu_job1', 'eu_job2']);
+});
+
+it('puts nothing on the list that AssemblyAI cannot have', function (string $at, Closure $answer) {
+    laterAssembly(instead: fn (string $step) => $step === $at ? $answer() : null);
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 3])->and(laterInDoubt($w))->toBe([0, 1, 2])->and(laterListed())->toBe([]);
+})->with([
+    'it refuses the sound' => ['upload', fn () => Http::response(['error' => 'no'], 400)],
+    'the sound got lost on its way' => ['upload', fn () => throw new ConnectionException('cURL error 28: Operation timed out after 60001 milliseconds with 0 bytes received')],
+    'it refuses to begin' => ['start', fn () => Http::response(['error' => 'no'], 400)],
+    'our key is wrong' => ['start', fn () => Http::response(['error' => 'Invalid API key'], 401)],
+    'it has no room' => ['start', fn () => Http::response(['error' => 'Too many requests'], 429)],
+    'nobody was there' => ['start', fn () => throw new ConnectionException('cURL error 7: Failed to connect to api.eu.assemblyai.com port 443 after 3 ms: Couldn\'t connect to server')],
+    'there was no address' => ['start', fn () => throw new ConnectionException('cURL error 6: Could not resolve host: api.eu.assemblyai.com')],
+    'no connection in time' => ['start', fn () => throw new ConnectionException('cURL error 28: Connection timed out after 15001 milliseconds')],
+]);
+
+/** AssemblyAI calls the address that came with a start, with the header it was given for it. */
+function laterCallsBack(array $start, string $status = 'completed'): void
+{
+    $address = parse_url($start['webhook_url']);
+    test()->postJson($address['path'].'?'.$address['query'], ['transcript_id' => 'job'.basename($start['audio_url']), 'status' => $status], [$start['webhook_auth_header_name'] => $start['webhook_auth_header_value']])
+        ->assertOk()->assertExactJson(['received' => true, 'ignored' => 'unknown transcript']);
+}
+
+it('finds the copy of a lost answer by the callback of AssemblyAI, and has it deleted five minutes later', function (string $status) {
+    config(['app.url' => 'https://ledger.example.com', 'echoledger.double_check.assemblyai' => true]);
+    app(CredentialVault::class)->put('assemblyai', 'webhook_secret', 'whsec_later_1234567890');
+    $starts = [];
+    laterAssembly(instead: laterTakes(function (HttpRequest $request) use (&$starts) {
+        $starts[] = $request->data();
+        throw new ConnectionException('cURL error 28: Operation timed out after 60001 milliseconds with 0 bytes received');
+    }));
+    $w = laterCall(laterLines(2));
+    laterFirst($w);
+    expect($starts)->toHaveCount(2)->and(test()->kept)->toHaveCount(2);
+
+    laterCallsBack($starts[0], $status);
+    expect(laterListed())->toHaveCount(2)->toContain('eu_job0');
+    laterCallsBack($starts[1], $status);
+    laterCallsBack($starts[1], $status); // once more, as a company does that got no answer from us
+    expect(laterListed())->toBe(['eu_job0', 'eu_job1'])
+        // The address says nothing about whose call it is.
+        ->and(json_encode($starts, JSON_THROW_ON_ERROR))->not->toContain($w['transcript']->id)->not->toContain($w['session']->id);
+
+    laterReconcile(1);
+    expect(test()->kept)->toHaveCount(0)->and(laterListed())->toBe([]);
+})->with(['it heard the line' => ['completed'], 'it failed' => ['error']]);
+
+it('keeps one line for each copy when AssemblyAI calls back, before its answer to our start or after it', function (bool $before) {
+    config(['app.url' => 'https://ledger.example.com', 'echoledger.double_check.assemblyai' => true]);
+    app(CredentialVault::class)->put('assemblyai', 'webhook_secret', 'whsec_later_1234567890');
+    $starts = [];
+    laterAssembly(instead: function (string $step, HttpRequest $request) use (&$starts, $before) {
+        if ($step === 'start') {
+            $starts[] = $request->data();
+            $before ? laterCallsBack($request->data()) : null;
+        }
+
+        return null;
+    });
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    $this->travel(2)->minutes();
+    $before ? null : array_map(laterCallsBack(...), $starts);
+    expect(laterListed())->toBe(['eu_job0', 'eu_job1', 'eu_job2']);
+
+    // The copy goes when it was due: a callback puts nothing off.
+    $this->travel(3)->minutes();
+    $this->artisan('stt:reconcile')->assertSuccessful();
+    expect(test()->kept)->toHaveCount(0)->and(laterListed())->toBe([]);
+})->with(['before' => [true], 'after' => [false]]);
