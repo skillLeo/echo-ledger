@@ -239,6 +239,16 @@ describe("after the call", () => {
     expect([...container.querySelectorAll(".mdp-whole")].map((one) => one.textContent)).toEqual(together);
   });
 
+  it.each([
+    ["en", "Call · Tue 22 Dec 2026, 11:00 AM · minute 9:00", "minute 9:00"],
+    ["ar", "مكالمة · الثلاثاء 22 ديسمبر 2026، 11:00 ص · الدقيقة 9:00", "الدقيقة 9:00"],
+    ["ur", "کال · منگل 22 دسمبر 2026، 11:00 AM · منٹ 9:00", "منٹ 9:00"],
+  ])("keeps the minute and its number together, also where the rest may break: %s", (lang, text, minute) => {
+    const { container } = render(<Words lang={lang}>{text}</Words>);
+    expect(container.textContent).toBe(text);
+    expect([...container.querySelectorAll(".mdp-whole")].map((one) => one.textContent)).toEqual([minute]);
+  });
+
   it("has no button for a reminder that nobody sends", () => {
     afterPage({ onRemind: null });
     expect(screen.queryByRole("button", { name: /^Remind me/ })).toBeNull();

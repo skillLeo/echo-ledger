@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { bidiRuns, langProps, localDigits } from "../bidi";
 import { menuProps } from "../frame/menuText";
 import type { WindowLang } from "../words";
-import { UNITS } from "./valueText";
+import { MINUTES, UNITS } from "./valueText";
 
 export type Digits = "latin" | "local";
 
@@ -34,10 +34,11 @@ const guess = (text: string) => (URDU_LETTERS.test(text) ? "ur" : RTL_LETTERS.te
 
 /** "one-five" is read aloud as one: it stays on one line. A longer chain may break, or it would leave the card. A number is whole
  *  or not there at all: "5,000", "$5k" or "15%" cut in the middle is another number, and so is "+2" without its sign. "3:12 PM" and "5,000 SAR" go as one:
- *  "PM" alone says nothing, and a number alone at the end of a row could be anything. */
+ *  "PM" alone says nothing, and a number alone at the end of a row could be anything. So could "14:32" alone in the row below "minute". */
 const NUMBER = "[+\u2212]?[$€£]?\\p{N}+(?:[.,:٫٬]\\p{N}+)*";
 const UNIT = `(?:${UNITS.join("|")})(?![\\p{L}\\p{M}])`;
-const JOINED = new RegExp(`[\\p{L}\\p{N}]+(?:[-\u2010\u2013][\\p{L}\\p{N}]+)+|${NUMBER}(?:[%٪]|\\p{L}+|[ \u00A0]${UNIT})?`, "gu");
+const MINUTE = `(?<![\\p{L}\\p{M}])(?:${MINUTES.join("|")})`;
+const JOINED = new RegExp(`${MINUTE} ${NUMBER}|[\\p{L}\\p{N}]+(?:[-\u2010\u2013][\\p{L}\\p{N}]+)+|${NUMBER}(?:[%٪]|\\p{L}+|[ \u00A0]${UNIT})?`, "gu");
 const LONGEST_JOINED = 24;
 function together(text: string, from = 0): ReactNode[] {
   const out: ReactNode[] = [];
@@ -68,10 +69,14 @@ function latinParts(text: string, own: boolean): Part[] {
 }
 const rtlParts = (text: string): Part[] => bidiRuns(text, true).map((run) => ({ text: run.text, apart: run.isolate ? { lang: /\p{Script=Latin}/u.test(run.text) ? "en" : undefined } : undefined }));
 
-/** The two halves of "4,000 ریال": the number runs the other way than its unit, so they stand in two parts. */
+/** The two halves of "4,000 ریال" and of "منٹ 14:32": the number runs the other way than its word, so they stand in two parts. */
 const ENDS_IN_NUMBER = new RegExp(`${NUMBER}[ \u00A0]?$`, "u");
 const BEGINS_WITH_UNIT = new RegExp(`^[ \u00A0]?${UNIT}`, "u");
+const ENDS_IN_MINUTE = new RegExp(`${MINUTE} $`, "u");
+const IS_NUMBER = new RegExp(`^${NUMBER}$`, "u");
 function halves({ text, apart }: Part, next: Part | undefined): [string, string] | null {
+  const minute = !apart && next?.apart && IS_NUMBER.test(next.text) && ENDS_IN_MINUTE.exec(text)?.[0];
+  if (minute) return [minute, next.text];
   const number = ENDS_IN_NUMBER.exec(text)?.[0];
   const unit = number && next && BEGINS_WITH_UNIT.exec(next.text)?.[0];
   // A part of its own is never cut: its words would change places.

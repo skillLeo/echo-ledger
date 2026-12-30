@@ -237,6 +237,10 @@ describe("words of another language inside a sentence", () => {
     expect(whole("+2 more, −3 degrees", "en")).toEqual(["+2", "−3"]);
     expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000 ریال"]);
     expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠ ريال"]);
+    expect(whole("Call · 3:12 PM · minute 14:32", "en")).toEqual(["3:12 PM", "minute 14:32"]);
+    expect(whole("مكالمة · الدقيقة 14:32", "ar")).toEqual(["الدقيقة 14:32"]);
+    expect(whole("کال · منٹ 14:32", "ur")).toEqual(["منٹ 14:32"]);
+    expect(whole("کال · منٹ 14:32", "ur", "local")).toHaveLength(1);
     // A number alone at the end of a row could be anything; one that counts people may stand there.
     expect(whole("5,000 SAR at 5:10 م for 15 people", "en")).toEqual(["5,000 SAR", "5:10 م", "15"]);
     expect(whole("الساعة 2:10 م بتوقيت لندن", "ar")).toEqual(["2:10 م"]);
