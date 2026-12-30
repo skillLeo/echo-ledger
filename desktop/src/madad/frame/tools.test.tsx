@@ -626,6 +626,18 @@ describe("a look whose answer could not be shown here", () => {
     expect(look).not.toHaveBeenCalled();
   });
 
+  it("says where the computer is checked, over the button that waits for it, and only where the sign says that nothing was checked", () => {
+    const place = "EchoLedger › Settings › Screen-share privacy › Check screen-share privacy";
+    const signs: [PrivacyKind, PrivacyKind][] = [["not_checked", "private"], ...(Object.keys(PRIVACY) as PrivacyKind[]).map((kind): [PrivacyKind, PrivacyKind] => [kind, kind])];
+    for (const [privacy, sign] of signs) for (const lang of ["en", "ar", "ur"] as const) for (const [name, now, button] of sends) {
+      const { container, unmount } = draw(lang, privacy, now, {}, sign);
+      const where = [...container.querySelectorAll("p")].filter((p) => p.textContent!.includes(place));
+      expect(where, `${privacy} ${sign} ${lang} ${name}`).toHaveLength(sign === "not_checked" ? 1 : 0);
+      if (where[0]) expect(where[0].compareDocumentPosition(screen.getByRole("button", { name: word(button, lang) })) & Node.DOCUMENT_POSITION_FOLLOWING, "it stands before the button").toBeTruthy();
+      unmount();
+    }
+  });
+
   it("can be taken after one press that hides the window, where the window is only not hidden", () => {
     for (const privacy of (Object.keys(PRIVACY) as PrivacyKind[])) for (const lang of ["en", "ar", "ur"] as const) for (const [name, now] of sends) {
       const onHide = vi.fn();

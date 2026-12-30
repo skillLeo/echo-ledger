@@ -1,8 +1,11 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetLanguageForTests, setLanguage, t } from "../../i18n";
 import type { ShareLineKind } from "../../lib/ipc";
+import { setting } from "../../lib/settingsRegistry";
 import { word } from "../words";
 import { FrameView, type FrameViewProps, type Moment } from "./FrameView";
+import { PRIVACY, type PrivacyKind } from "./privacy";
 import { SmallBarView } from "./SmallBarView";
 import { timeText } from "./clock";
 
@@ -18,7 +21,7 @@ const draw = (props: Partial<FrameViewProps> = {}) => render(<FrameView {...base
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
 beforeEach(() => sizeTo(1440, 900));
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); act(() => resetLanguageForTests()); });
 
 describe("the call window's frame", () => {
   it("shows the state of the call in each moment", () => {
@@ -162,6 +165,22 @@ describe("the call window's frame", () => {
     }
     draw({ sideView: true });
     expect(sign().textContent).toBe("Private");
+  });
+
+  it("says in the sign's pop-up where a computer is checked, by the names that stand there, and only while it has not been checked", async () => {
+    const names = ["share_privacy", "share_privacy.check"].map((id) => setting(id)!.title);
+    for (const app of ["en", "ur"] as const) {
+      await act(() => setLanguage(app, { root: false }));
+      const place = `${t("Check now")}: EchoLedger › ${["Settings", ...names].map((name) => t(name)).join(" › ")}`;
+      for (const [width, height] of [[1101, 719], [418, 860]] as const) for (const privacy of Object.keys(PRIVACY) as PrivacyKind[]) {
+        sizeTo(width, height);
+        const { container, unmount } = draw({ privacy, lang: app, sideView: width === 418 });
+        fireEvent.click(container.querySelector(".mdf-sign[data-tone]")!);
+        const says = [...screen.getByRole("dialog").querySelectorAll("p")].map((p) => p.textContent);
+        expect(says, `${app} ${width} ${privacy}`).toEqual(privacy === "not_checked" ? [place] : []);
+        unmount();
+      }
+    }
   });
 
   it("says once what a pause means, in every form of the window, and Resume is its strong button", () => {

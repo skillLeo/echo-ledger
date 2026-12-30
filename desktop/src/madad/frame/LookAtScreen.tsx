@@ -11,6 +11,7 @@ import { nthOf, type LookAtScreen, type LookedAt, type Seen, type Step } from ".
 import { menuProps } from "./menuText";
 import { PRIVACY, type PrivacyKind } from "./privacy";
 import { IconButton } from "./BarButton";
+import { CheckPlace } from "./CheckPlace";
 import { ToolPage } from "./ToolPage";
 
 /** What is said where no press can look: the reason, and nothing else to press but what takes it away. */
@@ -67,7 +68,7 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
   // On the grey button: what to press where a press helps, and else what it waits for.
   const reason = canHide ? w("phone.hideWindow") : held;
   // The button says the rule. In words it stands only where the sign does not say what is wrong.
-  const why = held && <p className="mdt-why">{sign === "private" ? held : w(PRIVACY[sign].about)}</p>;
+  const why = held && <><p className="mdt-why">{sign === "private" ? held : w(PRIVACY[sign].about)}</p><CheckPlace lang={lang} sign={sign} /></>;
   const hide = canHide && <Act look={asks ? "outlined" : "main"} icon="lock" onPress={onHide}>{w("phone.hideWindow")}</Act>;
   const goNow = <Act look="main" icon="screen" reason={reason} busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>;
   const namesOne = windows ? windows !== "coming" && windows.length > 0 : state.window !== null;

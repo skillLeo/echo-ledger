@@ -61,6 +61,10 @@ describe("the frame's styles", () => {
     expect(px("--el-space-8") + px("--el-space-24")).toBeLessThan(px(under[1]) + px(under[2]));
   });
 
+  it("make the sign's pop-up wider, not higher, where it also says where the check is: it hangs over the old lines and ends above the newest sentence", () => {
+    expect(css).toContain(".mdf:not([data-stacked], [data-side]) .mdf-about:has(.mdf-where) { inline-size: calc(var(--el-space-64) * 9.5); }");
+  });
+
   it("hide no source of a warning in the narrow window, whatever stands under it, on the web page too: the strip there scrolls", () => {
     const all = css + ["../cards/cards.css", "../agreed/agreed.css", "../web/web.css"].map((f) => readFileSync(join(here, f), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
     const hidden = [...all.matchAll(/([^{}]*)\{[^{}]*display: none[^{}]*\}/g)].flatMap(([, which]) => which.split(",")).map((which) => which.trim());
