@@ -189,7 +189,7 @@
 .mdf[data-strip="row"][data-stacked] .mds-row:has(.mds-line[data-doubt]) + .mds-row:not([data-full]) .mds-line > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 /* A doubt is never cut there: a long one takes two short lines. Nastaliq has no room for two, and its sentences fit in one. */
 .mdf[data-strip="row"][data-stacked]:not(:lang(ur)) .mds-line[data-doubt] > span { line-height: 1.2; text-wrap: balance; white-space: normal; }
-/* A picture alone says its name when the mouse is on it. */
+/* A picture alone says its name when the mouse is on it, and under it: above it stand the newest words and what is said about them. */
 .mds-row > .mdf-tip { display: none; }
 .mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):is(:has(~ .mds-row[data-full]), .mds-row:has(.mds-line[data-doubt]) + .mds-row) > .mdf-tip { display: block; }
 /* In a low window the assistant's sign alone says who it is, so the switches and the names of both places stand there whole. */

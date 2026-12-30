@@ -244,8 +244,8 @@ describe("while a line of the call is still open", () => {
             expect(document.querySelector(".mds-over")!.textContent, `${when}: opened, ${lang}`).toContain(word(key, lang));
             // The sentence of a doubt is read to its end in a narrow window too: "What to say" beside it is only its sign there.
             expect(document.querySelector(".mds-line")!.hasAttribute("data-doubt"), `${when}: ${lang}`).toBe(key !== "line.listening");
-            // That sign says its name when the mouse is on it, and a screen reader hears it from the button alone.
-            const hints = [...document.querySelectorAll(".mds-row > .mdf-tip")];
+            // That sign says its name when the mouse is on it, below it (a red note stands above), and a screen reader hears it from the button alone.
+            const hints = [...document.querySelectorAll(".mds-row > .mdf-tip--below")];
             expect(hints.map((hint) => [hint.textContent, hint.getAttribute("aria-hidden")]), `${when}: ${lang}`).toEqual([[word(key, lang), "true"], [word("L.whatT", lang), "true"]]);
           }
           cleanup();
