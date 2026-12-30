@@ -215,7 +215,7 @@ export function strayCalls(sources: Record<string, string>, awaited: readonly Aw
   const stray: string[] = [];
   for (const c of awaited) {
     const wrappers = wrappersOf(c.name, ipc);
-    const callsIt = (text: string) => new RegExp(`invoke(?:<[^>]*>)?\\(\\s*["'\`]${c.name}["'\`]`).test(text)
+    const callsIt = (text: string) => new RegExp(`\\binvoke(?:<[^\\n]*?>)?\\(\\s*["'\`]${c.name}["'\`]`).test(text)
       || wrappers.some((w) => new RegExp(`\\.${w}\\s*\\(`).test(text));
     for (const [path, text] of Object.entries(sources)) if (callsIt(text) && !c.callers.includes(path)) stray.push(`${c.name} in ${path}`);
   }
@@ -224,7 +224,8 @@ export function strayCalls(sources: Record<string, string>, awaited: readonly Aw
 
 /** Source files other than lib/ipc.ts that call Tauri's invoke, or import it to call it (aliased or not). */
 export function invokeOutsideIpc(sources: Record<string, string>): string[] {
-  const calls = /(^|[^\w.])invoke\s*(<[^>]*>)?\s*\(/m;
+  // `<[^\n]*?>` also reads a kind that has kinds of its own: invoke<Record<string, unknown>>("x").
+  const calls = /(^|[^\w.])invoke\s*(<[^\n]*?>)?\s*\(/m;
   const imports = /import\s*\{[^}]*\binvoke\b[^}]*\}\s*from\s*["']@tauri-apps\/api\/core["']/;
   const namespace = /import\s*\*\s*as\s+\w+\s+from\s*["']@tauri-apps\/api\/core["']/;
   return Object.entries(sources)
@@ -246,7 +247,8 @@ describe("every command goes through lib/ipc.ts", () => {
       "c.ts": 'import { invoke as call } from "@tauri-apps/api/core";',
       "d.ts": 'import * as core from "@tauri-apps/api/core";',
       "e.ts": "api.invokeLater(); x.invoke(); invokeAll();",
-    })).toEqual(["a.ts", "b.tsx", "c.ts", "d.ts"]);
+      "f.ts": 'const s = await invoke<Record<string, unknown>>("session_detail", { id });',
+    })).toEqual(["a.ts", "b.tsx", "c.ts", "d.ts", "f.ts"]);
   });
 });
 
@@ -270,8 +272,10 @@ describe("commands awaited from the core are called only where their fallback sa
       "v2/live/LiveV2.tsx": "api.liveTranslateStatus().then(set);",
       "v2/home/HomeV2.tsx": "void api.liveTranslateStatus();",
       "v2/setup/SetupHealth.tsx": 'await invoke<string>("diagnostic_report_copy");',
+      "v2/help/HelpV2.tsx": 'await invoke<Record<string, string>>("diagnostic_report_copy");',
     };
-    expect(strayCalls(sources, listed)).toEqual(["live_translate_status in v2/home/HomeV2.tsx", "diagnostic_report_copy in v2/setup/SetupHealth.tsx"]);
+    expect(strayCalls(sources, listed)).toEqual(["live_translate_status in v2/home/HomeV2.tsx",
+      "diagnostic_report_copy in v2/setup/SetupHealth.tsx", "diagnostic_report_copy in v2/help/HelpV2.tsx"]);
   });
 });
 

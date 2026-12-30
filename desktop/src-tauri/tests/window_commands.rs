@@ -53,7 +53,9 @@ struct Front {
     helpers: Vec<(Regex, BTreeSet<String>)>,
 }
 
-static INVOKE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"invoke(?:<[^>]*>)?\(\s*"([a-z_0-9]+)""#).unwrap());
+/// One call of a command, with or without the kind of its answer: `invoke("x"`, `invoke<Y>("x"` and a kind that has
+/// kinds of its own, `invoke<Record<string, unknown>>("x"`. `each_call_in_ipc_ts_is_read` watches that it misses none.
+static INVOKE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\binvoke(?:<.*?>)?\(\s*"([a-z_0-9]+)""#).unwrap());
 static API_USE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bapi\s*\.\s*([A-Za-z_$][\w$]*)").unwrap());
 static FROM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:import|export)\s[^"';]*?from\s*["']([^"']+)["']"#).unwrap());
 static BARE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?m)^\s*import\s*["']([^"']+)["']"#).unwrap());
@@ -185,6 +187,31 @@ fn called() -> BTreeMap<String, BTreeSet<String>> {
             (permission.to_owned(), commands)
         })
         .collect()
+}
+
+/// A call that INVOKE cannot read would leave its command out of every window's list, and the app would refuse it only
+/// when somebody uses it. So each line of ipc.ts that calls invoke gives as many names as it has calls.
+#[test]
+fn each_call_in_ipc_ts_is_read() {
+    let ipc = read(&root().join("../src/lib/ipc.ts"));
+    let call = Regex::new(r"\binvoke\s*[<(]").unwrap();
+    let unread: Vec<_> = ipc
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim_start().starts_with("//") && !line.trim_start().starts_with('*'))
+        .filter(|(_, line)| call.find_iter(line).count() != INVOKE.captures_iter(line).count())
+        .map(|(n, line)| format!("line {}: {}", n + 1, line.trim()))
+        .collect();
+    assert!(unread.is_empty(), "write the command's name on the line of its invoke:\n{}", unread.join("\n"));
+    for (written, name) in [
+        (r#"invoke("app_status")"#, "app_status"),
+        (r#"invoke<void>("pill_moved")"#, "pill_moved"),
+        (r#"invoke<Record<string, unknown>>("session_detail", { id })"#, "session_detail"),
+        (r#"invoke<Answer<{ data: View[]; version: number }>>("views_order", { ids })"#, "views_order"),
+        (r#"invoke<(a: string) => void>("odd_one")"#, "odd_one"),
+    ] {
+        assert_eq!(INVOKE.captures_iter(written).map(|c| c[1].to_owned()).collect::<Vec<_>>(), [name], "{written}");
+    }
 }
 
 #[test]
