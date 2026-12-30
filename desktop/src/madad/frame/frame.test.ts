@@ -48,6 +48,19 @@ describe("the frame's styles", () => {
     expect(opened).toMatch(/inset: [^;]* auto; max-block-size: calc\(54%/);
   });
 
+  it("let what a button of the bar opens in a call end under the newest sentence: as high as the strip, and at the top where the strip is low or closed", () => {
+    const inCall = ':is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side])';
+    const saysOf = (which: string) => css.split("}").map((rule) => rule.split("{")).find(([to]) => to.trim() === `.mdf${inCall}${which} > .mdf-tool`)?.[1];
+    // The strip's own two heights, and less over them than the room under the newest sentence.
+    expect(saysOf("")).toMatch(/max-block-size: calc\(var\(--el-call-window-strip-head\) \+ var\(--el-call-window-strip\) \+ var\(--el-space-24\)\)/);
+    expect(saysOf(':is([data-strip="row"], :not(:has(.mdf-strip-cards)))')).toMatch(/inset-block: calc\(var\(--el-call-window-top-bar\) \+ var\(--el-space-8\)\) auto/);
+    const tokens = readFileSync(join(here, "../../tokens.css"), "utf8");
+    const px = (name: string) => Number(new RegExp(`${name}: (\\d+)px`).exec(tokens)![1]);
+    const under = /\.mdw-lines \{[^}]*padding-block-end: calc\(var\((--[\w-]+)\) \+ var\((--[\w-]+)\)\)/.exec(readFileSync(join(here, "../captions.css"), "utf8"))!;
+    // It stands a little over the bar, and that much higher than its own height.
+    expect(px("--el-space-8") + px("--el-space-24")).toBeLessThan(px(under[1]) + px(under[2]));
+  });
+
   it("hide no source of a warning in the narrow window, whatever stands under it, on the web page too: the strip there scrolls", () => {
     const all = css + ["../cards/cards.css", "../agreed/agreed.css", "../web/web.css"].map((f) => readFileSync(join(here, f), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
     const hidden = [...all.matchAll(/([^{}]*)\{[^{}]*display: none[^{}]*\}/g)].flatMap(([, which]) => which.split(",")).map((which) => which.trim());

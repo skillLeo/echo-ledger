@@ -260,10 +260,19 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 
 /* What a tool of the bottom bar opens: over the middle of the bar, where its button is. In a small window it takes the page, as Adjust does. */
 .mdf-tool { inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-space-8)); inset-inline: 0; margin-inline: auto; inline-size: calc(var(--el-space-64) * 6); max-block-size: calc(100% - var(--el-call-window-top-bar) - var(--el-call-window-bottom-bar) - var(--el-space-16)); overflow: hidden auto; }
+/* Its texts have fewer rows in the width, so it is lower. */
+.mdf-tool--wide { inline-size: calc(var(--el-space-64) * 8); }
+/* In a call it never lies on the newest sentence: it is as high as the strip that it covers and the free room over that. Where the strip is
+   low or closed it stands at the top, on the old lines. */
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) > .mdf-tool { max-block-size: calc(var(--el-call-window-strip-head) + var(--el-call-window-strip) + var(--el-space-24)); }
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]):is([data-strip="row"], :not(:has(.mdf-strip-cards))) > .mdf-tool { inset-block: calc(var(--el-call-window-top-bar) + var(--el-space-8)) auto; }
+
 .mdf[data-stacked] .mdf-tool, .mdf[data-side] .mdf-tool { inset-block-start: var(--el-call-window-top-bar); margin: 0; }
 .mdt { display: flex; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); font-size: var(--el-desktop-text-body-size); line-height: var(--el-desktop-text-body-line); text-align: start; }
 .mdt :is(p, ul) { margin: 0; padding: 0; list-style: none; }
 .mdt .mda-switch { padding-inline: 0; }
+.mdt > .mda-head[data-heard] { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+.mdt > .mda-head[data-heard] + .mda-switch { font-weight: 600; }
 .mdt .mdp-act { inline-size: 100%; }
 .mdt > .mdf-holder { display: block; }
 .mdt-row { display: flex; flex-direction: column; gap: var(--el-space-4); }

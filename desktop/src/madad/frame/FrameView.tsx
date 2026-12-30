@@ -276,7 +276,7 @@ export function FrameView(props: FrameViewProps) {
       )}
       {open === "file" && picker && <PopUp id={popId} label={w("L.pickT")} from={fileFrom} onClose={close} className="mdf-over mdf-picker">{picker(close)}</PopUp>}
       {tool && props.popUps?.[tool] && (
-        <PopUp key={tool} id={popId} label={w(tool === "languages" ? "bar.2" : "bar.5")} from={stacked ? adjustFrom : toolsFrom[tool]} onClose={close} className="mdf-over mdf-tool">{props.popUps[tool]({ close, onClose: size.stacked ? close : null })}</PopUp>
+        <PopUp key={tool} id={popId} label={w(tool === "languages" ? "bar.2" : "bar.5")} from={stacked ? adjustFrom : toolsFrom[tool]} onClose={close} className={`mdf-over mdf-tool${tool === "look_at_screen" ? " mdf-tool--wide" : ""}`}>{props.popUps[tool]({ close, onClose: size.stacked ? close : null })}</PopUp>
       )}
       <span className="mdf-edge" aria-hidden="true" />
     </div>

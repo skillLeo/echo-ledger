@@ -19,6 +19,7 @@ import { LineStoreProvider, useCall, useLine, useLineStore } from "../store/hook
 import type { Agreed, CallState, Fact } from "../store/events";
 import { Coming } from "../strip/Coming";
 import { DealTiles, tileOf, TILES } from "../strip/DealTiles";
+import { useFolds } from "../strip/folds";
 import { cardNow, inDigits, isOver, placesFor } from "../strip/shown";
 import { word, type WindowLang, type WordKey } from "../words";
 import "../styles";
@@ -98,6 +99,10 @@ function Call({ lang, assistant, file, links, filePanel, status, time }: CallPag
   const them = state?.sides.them.name || word("before.they", lang);
   const captionLang = state?.sides.me.lang ?? lang;
   const places = placesFor(call, choices);
+  // As in the call window: on a phone a card is two lines while the sentence under it has no whole place. A question stays whole.
+  const mayFold = places.check && places.say && say && card && card.check !== 7;
+  const check = useRef<HTMLDivElement>(null);
+  const folds = useFolds(check, mayFold ? card.id : undefined);
   const name = state?.sides.them.name || undefined;
   // Without a point there is no page for the deal: an empty one would say that nothing was agreed.
   const deal = agreed?.items.length ? agreed : undefined;
@@ -110,14 +115,13 @@ function Call({ lang, assistant, file, links, filePanel, status, time }: CallPag
       signs={moment !== "after" && <span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as, low) => {
-        // As in the call window: on a phone a card is two lines while something is to be said. A question stays whole.
-        const short = low && as === "stack" && places.say && say && card?.check !== 7;
+        const short = mayFold && as === "stack" && (low || folds);
         const inPlace = (id: string, name: string, kind: string, draw: (row: boolean) => ReactNode) => {
           const line = <InOneLine key={id} name={name} line={draw(true)}>{draw(false)}</InOneLine>;
           if (as === "row") return line;
-          if (short && kind) return <div className="mds-short">{line}</div>;
+          if (short && kind) return <div ref={check} className="mds-short">{line}</div>;
           // Under each other each card is as high as it needs, and the strip scrolls: nothing has to fit.
-          return <div className={`mds-place mdww-card ${kind}`} tabIndex={-1}>{as === "stack" ? draw(false) : <Coming key={id}>{draw(false)}</Coming>}</div>;
+          return <div ref={kind ? check : undefined} className={`mds-place mdww-card ${kind}`} tabIndex={-1}>{as === "stack" ? draw(false) : <Coming key={id}>{draw(false)}</Coming>}</div>;
         };
         const cards = [
           places.check && card && <CardGuard key="check" of={card}>{inPlace(card.id, word("switch.check", lang), "mdww-card--check", (row) => <Check card={card} lang={lang} name={name} digits={choices.digits} row={row} deal={deal} />)}</CardGuard>,

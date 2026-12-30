@@ -1,5 +1,7 @@
 // The strip on the pages before and after a call: its places keep their size, only what stands in them is different.
+import { useId, useState } from "react";
 import { EmptyStrip } from "../frame/FrameView";
+import { FrameIcon } from "../frame/icons";
 import type { FrameSize } from "../frame/size";
 import { word, type WindowLang } from "../words";
 import { Act } from "./Act";
@@ -32,8 +34,21 @@ export function AfterStripHead({ lang, assistant, data }: { lang: WindowLang; as
   return <span className="mdf-strip-note" role="status"><span><Words lang={lang}>{says ?? ""}</Words></span>{asks && <span className="mdp-asks"> <Words lang={lang}>{asks}</Words></span>}</span>;
 }
 
-/** After: what was learned. In a low window the cards stand in the page; the side view has no head, so the question stands above them. */
+/** After: what was learned. In a low window the cards stand in the page; the side view has no head, so the question stands above them. Over an
+ *  agreement it is one line there that opens them: with the cards open nothing of the agreement was left in sight. */
 export function AfterStrip({ lang, as, assistant, data, onAnswer }: { as: FrameSize["strip"]; assistant: string; data: AfterData } & Omit<LearnedCardsProps, "learned">) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
   if (as === "row") return null;
-  return <>{as === "stack" && <AfterStripHead lang={lang} assistant={assistant} data={data} />}<LearnedCards lang={lang} learned={data.learned} onAnswer={onAnswer} /></>;
+  const cards = <LearnedCards lang={lang} learned={data.learned} onAnswer={onAnswer} />;
+  if (as === "cards" || data.card.state === "none") return <>{as === "stack" && <AfterStripHead lang={lang} assistant={assistant} data={data} />}{cards}</>;
+  const says = learnedText(lang, assistant, data);
+  return (
+    <>
+      <button type="button" className="mdp-fold" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><span><Words lang={lang}>{says}</Words></span><FrameIcon name="down" /></button>
+      <span className="mdf-only-heard" role="status"><Words lang={lang}>{says}</Words></span>
+      {/* Closed they are only hidden, so nothing that was typed is lost. */}
+      <div id={id} className="mdp-fold-cards" hidden={!open}>{cards}</div>
+    </>
+  );
 }

@@ -18,6 +18,7 @@ import { faces } from "../styles";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, HELP_ME, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
+import { useFolds } from "./folds";
 import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, notCheckedKey, notKnown, notReady, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAskWords, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
@@ -245,8 +246,11 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call, props.choices);
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
-  // A question is answered in its card, so that one stays whole.
-  const short = low && as === "stack" && places.say && call.say && card && card.check !== 7;
+  // Beside the call a card over a sentence gives way to it. A question is answered in its card, so that one stays whole.
+  const mayFold = as === "stack" && places.say && call.say && card && card.check !== 7;
+  const check = useRef<HTMLDivElement>(null);
+  const folds = useFolds(check, mayFold ? card.id : undefined);
+  const short = mayFold && (low || folds);
   const told = [
     places.check && card ? [titleOf(card, lang, around.name), trialOf(card, lang), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "",
     places.say && call.say ? toldOf(call.say, (line_id) => pointFrom(line_id, undefined, lang, around.name)) : "",
@@ -259,7 +263,7 @@ export function CallStrip(props: CallStripProps) {
     <>
       {as === "row" ? <RowStrip {...all} places={places} /> : (
         <>
-          {places.check && <div className="mds-place mds-place--check" tabIndex={-1}>{short ? <ShortCheck {...all} /> : <CheckPlace {...all} />}</div>}
+          {places.check && <div ref={check} className="mds-place mds-place--check" tabIndex={-1}>{short ? <ShortCheck {...all} /> : <CheckPlace {...all} />}</div>}
           {places.say && <div className="mds-place mds-place--say" tabIndex={-1}><SayPlace {...all} /></div>}
         </>
       )}

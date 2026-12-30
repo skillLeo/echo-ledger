@@ -810,6 +810,70 @@ describe("in the side view on a laptop", () => {
   });
 });
 
+// 418 x 860: the card with the day off is longer than others, and the second line of "Say this" was cut through its letters.
+describe("in a high side view", () => {
+  const place = (what: "check" | "say") => document.querySelector<HTMLElement>(`.mds-place--${what}`)!;
+  const card = cardOf(1);
+  const isWhole = () => place("check").querySelector(":scope > .mds-in") !== null;
+  let size: { has: number; width: number; whole: number; short: number };
+  let resized: () => void;
+  const strips = (el: Element) => el.querySelector(":scope > .mds-place--check") !== null;
+  beforeEach(() => {
+    size = { has: 309, width: 418, whole: 406, short: 230 };
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return !strips(this) ? 0 : this.querySelector(".mds-place--check > .mds-in") ? size.whole : size.short; });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return strips(this) ? size.has : 0; });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return strips(this) ? size.width : 0; });
+    const watching = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class { constructor(private look: () => void) {} observe() { watching.add(this.look); } disconnect() { watching.delete(this.look); } });
+    resized = () => act(() => { [...watching].forEach((look) => look()); });
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it("tells the card in two lines as soon as the sentence under it has no whole place, and opens the whole of it with its source", () => {
+    const { rerender } = render(strip({ as: "stack", call: { state, card } }));
+    expect(isWhole()).toBe(true);
+    // The sentence comes under it, and both together are higher than their place.
+    rerender(strip({ as: "stack", call: { state, card, say } }));
+    expect(isWhole()).toBe(false);
+    expect(place("say").querySelector(".mdc-say")!.textContent).toBe(say.text);
+    fireEvent.click(within(place("check")).getByRole("button", { name: /price changed/ }));
+    expect(screen.getByRole("dialog").querySelectorAll(".mdc-proof")).toHaveLength(card.proof!.length);
+    // Another sentence closes nothing that was opened.
+    rerender(strip({ as: "stack", call: { state, card, say: { ...say, id: "say-2" } } }));
+    expect([isWhole(), screen.queryByRole("dialog") !== null]).toEqual([false, true]);
+    // Without a sentence the card has the place for itself.
+    rerender(strip({ as: "stack", call: { state, card } }));
+    expect(isWhole()).toBe(true);
+  });
+
+  it("lets both stand whole where they fit, and looks again when their letters are there or the window gets another size", () => {
+    size.whole = 300;
+    render(strip({ as: "stack", call: { state, card, say } }));
+    expect(isWhole()).toBe(true);
+    size.whole = 330;
+    resized();
+    expect(isWhole()).toBe(false);
+    resized();
+    expect(isWhole()).toBe(false);
+    size.has = 331;
+    resized();
+    expect(isWhole()).toBe(true);
+    // Narrower: the same words need more lines.
+    size.width = 360; size.whole = 380;
+    resized();
+    expect(isWhole()).toBe(false);
+    size.width = 470; size.whole = 320;
+    resized();
+    expect(isWhole()).toBe(true);
+  });
+
+  it("keeps a question whole with its answers", () => {
+    render(strip({ as: "stack", call: { state, card: cardOf(7), say }, fact: open }));
+    expect(isWhole()).toBe(true);
+    expect(place("check").querySelector(".mds-answers")).not.toBeNull();
+  });
+});
+
 describe.each([
   ["is not open yet", "language", "strip.language", {
     en: "Translation and checks aren't ready for this language yet. Everything else goes on.",

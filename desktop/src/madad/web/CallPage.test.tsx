@@ -8,7 +8,9 @@ import { CallPage, TITLE, type CallPageProps } from "./CallPage";
 import type { CallListener, CallSource } from "./source";
 import { startCallPage } from "./start";
 import bothYes from "../../../../docs/madad-samples/cards/9-both-yes.json";
+import priceChanged from "../../../../docs/madad-samples/cards/1-deal-changed.json";
 import saidYes from "../../../../docs/madad-samples/agreed.changed-agreed.json";
+import sayText from "../../../../docs/madad-samples/say.text.json";
 
 const CALL = fastCall({ minutes: 1, facts: true });
 const [first] = CALL;
@@ -192,6 +194,30 @@ describe("the page that follows a call", () => {
     fireEvent.click(line());
     give(card(4, "k-2"));
     expect(whole()).toBeNull();
+  });
+
+  it("tells a card in two lines on a high phone as soon as the sentence under it has no whole place, as the call window does", () => {
+    Object.defineProperty(window, "innerWidth", { value: 418, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 860, configurable: true });
+    const strips = (el: Element) => el.classList.contains("mdf-strip-cards");
+    let whole = 300;
+    const spies = [
+      vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return !strips(this) ? 0 : this.querySelector(".mdww-card--check") ? whole : 230; }),
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return strips(this) ? 309 : 0; }),
+    ];
+    const card = { ...first, seq: 2, type: "check.card", data: priceChanged.data } as unknown as CallEvent;
+    const say = { ...first, seq: 3, type: "say.text", data: sayText.data } as unknown as CallEvent;
+    for (const [height, isWhole] of [[300, true], [406, false]] as const) {
+      whole = height;
+      show();
+      give(says(1, { state: "live" }), card);
+      expect(document.querySelector(".mdww-card--check")).not.toBeNull();
+      give(say);
+      expect([document.querySelector(".mdww-card--check") !== null, document.querySelector(".mds-short .mdc[data-row]") !== null]).toEqual([isWhole, !isWhole]);
+      expect(document.querySelectorAll(".mdc--say:not([data-row])")).toHaveLength(1);
+      cleanup();
+    }
+    spies.forEach((spy) => spy.mockRestore());
   });
 
   it("lets a card that is too long for its place get smaller and then scroll, also with the keyboard", () => {
