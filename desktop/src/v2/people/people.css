@@ -153,7 +153,8 @@
 /* The name of a point and its value do not touch. */
 .el-people:lang(ur) .el-people-fact__what { gap: var(--el-space-8); }
 .el-people:lang(ur) .el-people-fact__what > b { line-height: var(--el-text-urdu-title-s-line); }
-.el-people-fact__what > [dir="auto"] { text-align: start; }
+/* A value alone ("50%", a Latin name) finds its own order, and stands on the page's side, under its label. */
+.el-people [dir="auto"]:not(input, textarea) { text-align: match-parent; text-align: -webkit-match-parent; }
 /* Nobody has looked at it yet: quiet words at the value they speak of, and what can be done about it behind them. */
 .el-people-mark, .el-people-mark.el-button { min-block-size: calc(var(--el-space-24) + var(--el-space-4)); padding: 0; border: 0; background: none; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); font-weight: var(--el-text-body-weight); text-align: start; }
 :is(button, .el-button).el-people-mark { cursor: pointer; text-decoration: underline dotted; text-underline-offset: var(--el-space-4); }

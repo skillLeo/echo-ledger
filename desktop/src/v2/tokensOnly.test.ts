@@ -126,6 +126,11 @@ describe("scaled fills", () => {
     // A panel row's line under its name too (Storage's "774.4 MB" under "اسٹوریج", left to right on its own): under the
     // name at the window's start edge, never at the row's far end (the line drawn on screen and its copy for readers).
     expect(css).toMatch(/\.el-screens-strip__title, \.el-nav-item__label, \.el-nav-item__sub, \.el-nav-item__line \{\s*text-align: match-parent;/);
+    // The value of a select ("9:00 AM" in the Urdu quiet hours), what a search result says at its end, and a single
+    // value on a person's page ("50%") stand on the window's side as well.
+    expect(css).toMatch(/\.el-select__value, \.el-palette \.palette-detail,[^{]*\{\s*text-align: match-parent;/);
+    expect(readFileSync(join(here, "people", "people.css"), "utf8"))
+      .toContain('.el-people [dir="auto"]:not(input, textarea) { text-align: match-parent; text-align: -webkit-match-parent; }');
     // Change plan's rows (Settings › Account & plan): a row's name and the line under it, in their own directions.
     expect(readFileSync(join(here, "plan", "plan.css"), "utf8"))
       .toMatch(/\.el-change-row__title, \.el-change-row__sub \{\s*text-align: match-parent;\s*text-align: -webkit-match-parent;\s*\}/);
