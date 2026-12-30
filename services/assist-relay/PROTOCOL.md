@@ -1236,8 +1236,9 @@ on the whole line), it is their own doubt from then on, until the record ends, a
 reads a word without a mark with the switch "off". So with the tap on the marked word of a yes the deal is not agreed any
 more, whatever the ears answer, and nothing of it goes to the server (what is there already is taken back). It is agreed again
 only with a new reading back and a new yes. The app's keeper still takes what quotes such a word, because it goes on reading it as
-a mark. So the relay sends no card and no deal with a quote that has a word in doubt in it, unless that word is a mark
-that nobody has touched. The relay knows a mark by the id that the keeper gave it, from the keeper's first
+a mark. So the relay sends no card with a quote that has a word in doubt in it, unless that word is a mark that nobody has
+touched. It keeps the newest 256 lines with such a word (64 KB); a card that quotes an older one is not sent either.
+The relay knows a mark by the id that the keeper gave it, from the keeper's first
 word about the fact (`fact_id`, `by` the ears, its first try, a word where a mark was sent).
 
 **A mark from before.** A relay that begins in the middle of a call, or that has forgotten the line (after 90 seconds), knows
@@ -1245,6 +1246,16 @@ no such id. Its checks and its sentences leave a word out only when the line its
 touched: the word is `unsure` after its first try, it has two readings or more, the first of which stands in the line, and the
 finished translation is unsure as a whole because of this very `fact_id`. When one of these signs is missing, or when there is
 news of the word itself, it is a word in doubt. For a deal it always is one: nothing is agreed that is not sure.
+One case looks like a mark that nobody has touched: our user had the word heard again, no ear answered, and a new relay begins
+after that. The keeper counts the tries anew for our user, so the line says `tries` 1 as before. The checks and the sentences of
+the new relay then take it for a mark, and a card may quote it. The word itself stays marked on the screen.
+
+**A deal with something in doubt in it.** All points of a deal go to the app in one message, and the app's keeper refuses the whole
+message for one quote in which something is in doubt. So the relay leaves out what has such a quote, with the switch "off" too:
+the offer, or the agreed value, while its point stays in `items`. The rest goes out at once, above all a yes that is taken back.
+When an agreed value is left out, or an offer that is being read back, the `state` is `draft` and `agreed_at` is missing. As soon
+as the doubt is settled, the relay sends the offer again. An agreed value does not come back by itself: it counts again when
+everything is agreed with a next yes.
 
 An app of before shows the mark on the word and the translation of that line as sure, and it takes a deal off its screen whose
 line has such a mark while the server keeps it: the switch is only for apps that are built with the keeper of this version.
