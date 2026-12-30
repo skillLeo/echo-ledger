@@ -173,7 +173,7 @@ it('keeps the second reading of a line that is nearly the same when a number, a 
     'ur: a not' => ['ہم گرمیوں سے پہلے پوری ویب سائٹ بنا سکتے ہیں۔', 'ہم گرمیوں سے پہلے پوری ویب سائٹ نہیں بنا سکتے ہیں۔'],
 ]);
 
-it('keeps nothing when only a name, an ordinary word or the way of writing is different', function (string $first, string $second) {
+it('keeps nothing when only the way of writing is different', function (string $first, string $second) {
     $w = secondCall($this, [['Me', $first]]);
     $before = $w['transcript']->refresh()->segments;
 
@@ -182,9 +182,19 @@ it('keeps nothing when only a name, an ordinary word or the way of writing is di
         ->and($w['transcript']->refresh()->segments)->toBe($before);
 })->with([
     'en: the same' => ['I will send all the new photos to you by 21 August.', 'i will send all the new photos to you by 21 August'],
+    'en: a number in words' => ['We need all of the five new photos for you.', 'We need all of the 5 new photos for you.'],
+]);
+
+it('keeps the line in doubt, with what was heard there, when a name or an ordinary word is different', function (string $first, string $second) {
+    $w = secondCall($this, [['Me', $first]]);
+    [$before] = $w['transcript']->refresh()->segments;
+
+    expect(DoubleCheck::agrees($first, $second))->toBeTrue()
+        ->and(secondHears($w, $second))->toMatchArray(['checked' => 1, 'disagreements' => 0])
+        ->and($w['transcript']->refresh()->segments)->toBe([[...$before, 'not_heard_again' => true, 'second_reading' => ['provider' => 'groq', 'text' => $second]]]);
+})->with([
     'en: a name' => ['Please send all the new photos to Khalid today.', 'Please send all the new photos to Walid today.'],
     'en: a word' => ['I will send you all the photos by 21 August.', 'I will send you all the quotas by 21 August.'],
-    'en: a number in words' => ['We need all of the five new photos for you.', 'We need all of the 5 new photos for you.'],
     'ar: a name' => ['أرسل كل الصور الجديدة إلى خالد اليوم.', 'أرسل كل الصور الجديدة إلى وليد اليوم.'],
     'ur: a name' => ['آج ساری نئی تصویریں خالد کو بھیج دیں۔', 'آج ساری نئی تصویریں ولید کو بھیج دیں۔'],
 ]);
