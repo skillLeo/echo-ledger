@@ -76,7 +76,8 @@ export function LooseCalls({ data, onFile, onChoose, filing }: { data: ListData;
       </div>
       <div className="el-people-loose__actions">
         {suggested && <Button variant="primary" size="lg" loading={filing} onClick={onFile}>{w("putInFile", { name: shortName(suggested.name) })}</Button>}
-        <Button variant={suggested ? "secondary" : "primary"} size="lg" onClick={onChoose}>{w("chooseMyself")}</Button>
+        {/* With nobody yet, the page's main button is to add the first one (FirstTime). */}
+        <Button variant={suggested || data.people.length === 0 ? "secondary" : "primary"} size="lg" onClick={onChoose}>{w("chooseMyself")}</Button>
       </div>
     </section>
   );
