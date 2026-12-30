@@ -1,9 +1,10 @@
 // REC-01 (PLAN_BUGS_PILL 3, the owner's decision): Record at the top of the rail is one button. A press anywhere on it
 // opens its menu with the first item highlighted (Enter starts it); a right-click opens the same menu. A small ⌄ badge
 // at its corner shows it has a menu, as the web's Record does (recordButton.css); it is part of the button.
-// The button says what is happening: a red dot; while recording a red square with the time under it ("1:40"); paused,
-// amber. Its tooltip is "Record (⌘N)": the keys act at once, without the menu (NavShell); the button opens the menu, so
-// it names no keys of its own to a screen reader (each item names its own). The menu is made from
+// The button says what is happening: a red dot; while recording a red square with the time under it ("1:40"); paused, two
+// amber bars and the word "Paused". Its tooltip says what can be done now: "Record (⌘N)", while recording "Stop (⌘.) or
+// pause…", paused "Paused. Resume or stop…". The keys act at once, without the menu (NavShell); the button opens the
+// menu, so it names no keys of its own to a screen reader (each item names its own). The menu is made from
 // actions.json (UX-21); on a Mac the system draws it (native_menu.rs), elsewhere it is the page's own. Every word is the
 // window's language (D-253).
 import { useRef, useState } from "react";
@@ -13,7 +14,7 @@ import { ContextMenu, menuPointBeside, rtl, type MenuItem } from "../components/
 import { useTip } from "../components/Tip";
 import { api } from "../../lib/ipc";
 import { nativeItems, shortcutOf, type ActionContext } from "../actions/registry";
-import { isolate, isRtl, t } from "../../i18n";
+import { t } from "../../i18n";
 import { levelOf, unlimited, useKnownStorage } from "../../lib/storage";
 import { useRecordedTime } from "../../lib/recordedClock";
 import "./recordButton.css";
@@ -60,8 +61,11 @@ export function RecordButton({ state, time: given, menu, ctx, onEmpty, locked }:
     setAt(point);
   };
   const keys = shortcutOf("file.newRecording", ctx.platform);
-  // Its keys read left to right in every language (⌘N, never N⌘ after Urdu).
-  const [tip, tipShown] = useTip(keys ? t("Record (:keys)", { keys: isRtl() ? isolate(keys) : keys }) : t("Record"));
+  const stopKeys = shortcutOf("live.stopRecording", ctx.platform);
+  // Its keys read left to right in every language (⌘N, never N⌘ after Urdu): t() keeps a given value whole.
+  const [tip, tipShown] = useTip(state === "paused" ? t("Paused. Resume or stop…")
+    : state === "recording" ? (stopKeys ? t("Stop (:keys) or pause…", { keys: stopKeys }) : t("Recording"))
+      : keys ? t("Record (:keys)", { keys }) : t("Record"));
   // The account's storage (STO-C, plan §3): almost full or full, said under the button in two short words (the rail is
   // narrow) and whole in its name.
   const space = useKnownStorage();
@@ -95,7 +99,7 @@ export function RecordButton({ state, time: given, menu, ctx, onEmpty, locked }:
         <span className="el-record__more" data-testid="record-more" aria-hidden="true"><Icon icon={ChevronDownIcon} /></span>
         {locked && <span className="el-rail__lock" aria-hidden="true"><Icon icon={LockIcon} /></span>}
       </button>
-      <span className="el-rail__label" aria-hidden="true">{state !== "idle" && time ? time : t("Record")}</span>
+      <span className="el-rail__label" aria-hidden="true">{state === "paused" ? t("Paused") : state !== "idle" && time ? time : t("Record")}</span>
       {storage && (
         <span className={`el-rail__storage el-rail__storage--${level}`} data-testid="record-storage" aria-hidden="true">{storage}</span>
       )}

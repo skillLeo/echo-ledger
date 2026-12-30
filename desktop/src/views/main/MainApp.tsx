@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { setNewNames } from "../../i18n/names";
+import { newNames, setNewNames } from "../../i18n/names";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { announceReady, api, errorMessage, listenForFileDrops, listenTo, type AppStatus, type ClientFolder, type LibraryItem, type LibraryViews, type LockStatus, type SmartFolder } from "../../lib/ipc";
@@ -1716,8 +1716,9 @@ export default function MainApp() {
               placeRequest,
               onPlace: openNavPlace,
               libraryCount: libraryCounts?.needs || undefined,
-              liveDot: !!status.recording || status.captionsLive || status.dictationActive,
-              liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
+              // A recording is on the page called Live only: as "Tools" it holds captions and dictation, nothing of the call.
+              liveDot: (!!status.recording && !newNames()) || status.captionsLive || status.dictationActive,
+              liveDotWords: status.recording && !newNames() ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
               setupAttention: setupNeeded,
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
               // Record's menu while recording (REC-01): the core's own commands, as the pill's controls use them.

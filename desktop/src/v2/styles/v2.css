@@ -3512,7 +3512,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__lights { display: none; }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__top { block-size: var(--el-desktop-titlerow-rail-top-fullscreen); }
 /* REC-01: Record, one 56×40 pill with no arrow: a press anywhere opens its menu; "Record" under it. A red dot; while
-   recording a red square with the time under it, in red; paused, the square and the time amber. */
+   recording a red square with the time under it, in red; paused, two bars and the word "Paused", in amber. */
 .el-rail__record { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); flex: none; margin-block: var(--el-space-4) var(--el-space-8); }
 .el-record__button {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; cursor: pointer;
@@ -3523,7 +3523,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-record__button:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 .el-record__dot { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
 .el-record__stop { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-record-default); }
-.el-rail__record--paused .el-record__stop { background: var(--el-role-warning-default); }
+/* Paused, the sign for it, two bars: an amber square looked like the red one of a running recording. */
+.el-rail__record--paused .el-record__stop { display: flex; justify-content: space-between; border-radius: 0; background: none; }
+.el-rail__record--paused .el-record__stop::before, .el-rail__record--paused .el-record__stop::after { content: ""; inline-size: var(--el-space-4); background: var(--el-role-warning-default); }
 .el-rail__record .el-rail__label { color: var(--el-role-text-secondary); }
 .el-rail__record--on .el-rail__label { color: var(--el-role-record-default); font-weight: var(--el-text-body-strong-weight); font-variant-numeric: tabular-nums; }
 /* The account's storage under Record (STO-C): almost full in amber, full in red, small and centred in the rail. */
