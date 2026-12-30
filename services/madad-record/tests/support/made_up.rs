@@ -348,7 +348,7 @@ impl Talk {
     /// Listening again to fact `k` from `at` on, and how it ends 600 ms later. The other facts stand as ear 1 wrote them.
     pub fn listen(&mut self, said: &Said, k: usize, at: u64, tries: u32, ends: Ends) {
         let news = |fact: Fact, words: Option<String>, by: By| {
-            Input::Fact(FactNews { line_id: said.id.clone(), made_from: said.text.clone(), fact, words, round: 1, by })
+            Input::Fact(FactNews { line_id: said.id.clone(), made_from: said.text.clone(), fact, words, round: 1, by, vote: false })
         };
         let word = PIECES[said.uses[k].0].kind == "word";
         if !word {
@@ -565,7 +565,7 @@ impl Relay for Others {
                 };
                 let words = (!open).then(|| fact.readings[which].text.clone());
                 let news =
-                    FactNews { line_id: job.line_id.clone(), made_from: job.shown.clone(), fact, words, round: job.round, by: By::ListenAgain };
+                    FactNews { line_id: job.line_id.clone(), made_from: job.shown.clone(), fact, words, round: job.round, by: By::ListenAgain, vote: false };
                 vec![(random.from(400, 3_000), Input::Fact(news))]
             }
             Job::ListenAgain(job) if random.chance(60) => {
