@@ -129,7 +129,7 @@ const useToolsHere = (privacy: PrivacyKind): Pick<FrameViewProps, "popUps" | "pr
   return {
     popUps: {
       languages: ({ onClose }) => <LanguagesPopUp lang={lang} them={other} languages={languages} onClose={onClose} />,
-      look_at_screen: ({ onClose }) => <LookPopUp lang={lang} assistant="Madad" look={look} privacy={privacy} onClose={onClose} onSent={() => {}} onShow={null} />,
+      look_at_screen: ({ onClose }) => <LookPopUp lang={lang} assistant="Madad" look={look} privacy={privacy} sign={privacy} onHide={did("onHide")} onClose={onClose} onSent={() => {}} onShow={null} />,
     },
     proof: isShown && look.seen && { id: "look_at_screen", label: word("bar.5", lang), onClose: close, body: <LookAnswer lang={lang} assistant="Madad" seen={look.seen} privacy={privacy} onCopy={did("onCopy")} onClose={close} /> },
   };
