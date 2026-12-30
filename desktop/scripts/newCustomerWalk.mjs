@@ -79,10 +79,16 @@ const list = async (page, t) => {
 const rowMenu = async (page, t) => { await list(page, t); await page.locator("[data-recording-id], [data-row-id]").nth(1).click({ button: "right" }); };
 const recordingTab = (name) => async (page, t) => page.locator("main").getByRole("tab", { name: t(name), exact: true }).first().click();
 
+/** Opens the side panel when it is closed, as in a small window. */
+const panel = async (page) => {
+  if (await page.getByTestId("nav-panel").isVisible().catch(() => false)) return;
+  await page.evaluate(() => window.dispatchEvent(new Event("echoledger:show-panel")));
+};
+
 /** A project's page with its menu open (its "More"), or one item of it picked. */
 const projectMenu = async (page, t, name) => {
   await page.locator("main").getByRole("button", { name: /Acme Holdings/ }).first().click();
-  await page.getByText("Chicago", { exact: false }).first().waitFor({ timeout: 8000 });
+  await page.getByText(/Chicago|شکاگو/).first().waitFor({ timeout: 8000 });
   await page.locator("main").getByRole("button", { name: t("More"), exact: true }).first().click({ timeout: 8000 });
   if (name) await page.getByRole("menuitem", { name: t(name) }).first().click({ timeout: 8000 });
 };
@@ -121,8 +127,12 @@ const STEPS = [
   // The windows that open over a page: each one a new customer meets while the first recordings are looked through.
   ...["Send to WhatsApp…", "Speakers", "History", "Find", "Find and replace", "Edit text", "Review"].map((name) =>
     [`30-${name.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "")}`, "library", async (page, t) => page.locator("main").getByRole("button", { name: t(name), exact: true }).first().click()]),
-  ["30-more", "library", async (page, t) => page.locator("main").getByRole("button", { name: new RegExp(`^(${t("More")}|${t("More actions")}|⋯)`) }).first().click()],
-  ["31-new-project", "projects", async (page, t) => page.getByRole("button", { name: t("New project") }).first().click()],
+  ["30-more", "library", async (page, t) => page.locator("main").getByRole("button", { name: t("More copy options"), exact: true }).first().click({ timeout: 8000 })],
+  // The button stands in the side panel, which is closed in a small window.
+  ["31-new-project", "projects", async (page, t) => {
+    await panel(page);
+    await page.getByRole("button", { name: t("New project") }).first().click({ timeout: 8000 });
+  }],
   ["31-move", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Move to project") }).first().click(); }],
   ["31-labels", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Labels") }).first().click(); }],
   ["31-rename", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Rename…") }).first().click(); }],
@@ -132,7 +142,7 @@ const STEPS = [
   // (`pagemenus`: on a Mac these menus are the system's own, which no picture can show, so the page draws them.)
   ["32-question", "library&bin=1&pagemenus=1", async (page, t) => {
     await list(page, t);
-    if (!(await page.getByTestId("nav-panel").isVisible().catch(() => false))) await page.evaluate(() => window.dispatchEvent(new Event("echoledger:show-panel")));
+    await panel(page);
     await page.getByRole("button", { name: new RegExp(`^${t("Trash")}`) }).first().click({ timeout: 8000 });
     await page.getByText("Supplier call with Bilal").first().waitFor();
     await page.locator("main").click({ button: "right", position: { x: 300, y: 420 } });
