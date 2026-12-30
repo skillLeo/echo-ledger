@@ -9,4 +9,4 @@ export { useAgreed, type AgreedOf, type AgreedPage } from "./live";
 export { cardOf, makeHandover, messageText, type Card, type Handover } from "./handover";
 export { pointOf, whyNotAgreed, type NotAgreed, type Point } from "./points";
 export { ReadBack, type ReadBackProps } from "./ReadBack";
-export { SendCard, useSendCard, type CardToSend } from "./sendCard";
+export { SendCard, toSend, useSendCard, type CardToSend } from "./sendCard";

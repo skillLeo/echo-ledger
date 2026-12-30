@@ -187,6 +187,21 @@ describe("after the call", () => {
     expect(screen.getByText(word("L.cardS", "en"))).toBeTruthy();
   });
 
+  it("ticks a step of the card off only when it is surely done, and shows the one that comes next", () => {
+    const steps = (cardIs: AfterProps["cardIs"]) => {
+      const { container, unmount } = afterPage({ cardIs });
+      const found = [...container.querySelectorAll(".mdp-three > li")].map((li) => (li.querySelector("svg") && li.textContent!.endsWith(word("bar.13", "en")) ? "done" : li.getAttribute("aria-current") ? "next" : "later"));
+      const ready = screen.queryByText(word("L.cardS", "en")) !== null;
+      unmount();
+      return [...found, ready];
+    };
+    // A link that was only made is no sending yet, and "ready to send" goes when it went.
+    expect([undefined, "ready", "taken_back"].map((state) => steps(state as AfterProps["cardIs"]))).toEqual(Array(3).fill(["next", "later", "later", true]));
+    expect(steps("sent")).toEqual(["done", "next", "later", false]);
+    expect(steps("different")).toEqual(["done", "next", "later", true]);
+    expect(steps("yes")).toEqual(["done", "done", "done", false]);
+  });
+
   it("keeps two goods with the same name apart when a value changes", () => {
     const data = after("en", "agreed");
     const wrong = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -1,6 +1,7 @@
 // The page after a call: your next steps, what is still open, and the agreement card in both languages, ready to send. Nothing is
 // called agreed that both sides did not say yes to, and nothing goes out by itself.
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { PageAnswer } from "../agreed/ClientAnswer";
 import { langProps } from "../bidi";
 import { FrameIcon } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -37,6 +38,8 @@ export interface AfterProps {
   send?: ReactNode;
   /** `send` can go out now. Before that the page does not call the card ready. */
   isReady?: boolean;
+  /** How far the card has come, from the client's page. */
+  cardIs?: PageAnswer["state"];
 }
 
 /** One sentence in place of the page. */
@@ -52,6 +55,21 @@ export function seenBy({ people, link }: Pick<Filing, "people" | "link">, lang: 
     link && word("after.keepSeenLink", lang),
   ];
   return says.filter(Boolean).join(" ");
+}
+
+/** The three steps of a card. One that is surely done has a tick, and the next one is the brightest. That a link was made is no sending yet. */
+function Steps({ lang, name, cardIs }: { lang: WindowLang; name: string; cardIs?: PageAnswer["state"] }) {
+  const done = cardIs === "yes" ? 3 : cardIs === "sent" || cardIs === "different" ? 1 : 0;
+  return (
+    <ol className="mdp-three">
+      {([["after.step1"], ["after.step2", { name }], ["after.step3"]] as const).map(([key, fill], n) => (
+        <li key={key} data-done={n < done || undefined} aria-current={n === done ? "step" : undefined}>
+          <span aria-hidden="true">{n < done ? <FrameIcon name="check" /> : n + 1}</span>
+          <span>{word(key, lang, fill)}{n < done && <span className="mdf-only-heard">{word("bar.13", lang)}</span>}</span>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 /** "Keep this call in James's file?", asked once: without the press the call stays where it is. */
@@ -76,7 +94,7 @@ function Keep({ lang, filing, onKeep, onKept, heading }: { lang: WindowLang; fil
   );
 }
 
-export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onAnswer = null, onKeep, send, isReady = false }: AfterProps) {
+export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onAnswer = null, onKeep, send, isReady = false, cardIs }: AfterProps) {
   const id = useId();
   const next = useRef<HTMLHeadingElement>(null);
   // An answered question goes at once, also when the page could not be asked for again. A new one has another id.
@@ -120,13 +138,11 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
       </section>
       {/* Nobody read a call in a closed language: then nothing is said about a deal at all. */}
       {!(data.notReady && card.state === "none" && data.learned.length === 0) && <section className="mdp-side" aria-labelledby={`${id}-card`}>
-        <div className="mdp-head mdp-head--card"><h2 id={`${id}-card`} className="mdp-big-title">{w("L.cardT")}</h2>{!waits && (send ? isReady : onWhatsApp) && <span className="mdp-quiet">{w("L.cardS")}</span>}</div>
+        <div className="mdp-head mdp-head--card"><h2 id={`${id}-card`} className="mdp-big-title">{w("L.cardT")}</h2>{!waits && (send ? isReady : onWhatsApp) && cardIs !== "sent" && cardIs !== "yes" && <span className="mdp-quiet">{w("L.cardS")}</span>}</div>
         {card.state === "none" ? !data.notReady && <p className="mdp-quiet">{w(data.reading ? "before.notReadYet" : data.learned.length > 0 ? "after.noCard" : "after.nothingAgreed")}</p> : (
           <div className="mdp-deal">
             <AgreementCard card={card} />
-            {card.state === "agreed" ? (
-              <ol className="mdp-three">{([["after.step1"], ["after.step2", { name }], ["after.step3"]] as const).map(([key, fill], n) => <li key={key}><span aria-hidden="true">{n + 1}</span>{w(key, fill)}</li>)}</ol>
-            ) : <p className="mdp-quiet" role="status">{w("after.saidOnly")}</p>}
+            {card.state === "agreed" ? <Steps lang={lang} name={name} cardIs={cardIs} /> : <p className="mdp-quiet" role="status">{w("after.saidOnly")}</p>}
             {message && (
               <div className="mdp-message"><span className="mdp-quiet">{w("L.msgT", { name })}</span><span {...langProps(message.text.lang)}><Words lang={message.text.lang}>{message.text.text}</Words></span>{message.meaning && <span className="mdp-meaning" {...langProps(message.meaning.lang)}><Words lang={message.meaning.lang}>{message.meaning.text}</Words></span>}</div>
             )}

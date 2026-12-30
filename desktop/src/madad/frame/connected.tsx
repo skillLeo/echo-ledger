@@ -4,7 +4,7 @@
 // button whose work is not connected says why.
 import { useLanguage } from "../../i18n";
 import { AdjustPanel, StripChoices, useCallTheme, useChoices } from "../adjust";
-import { SendCard } from "../agreed";
+import { SendCard, toSend } from "../agreed";
 import { CallLines, Guard, LiveCall, type LiveView } from "../live";
 import { NowOf } from "../now";
 import { AfterOf, calledName, FileOf, LiveBefore } from "../pages";
@@ -96,7 +96,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         <RecorderOf lang={lang} moment={live.moment} waits={waits} captionsOn={live.captionsOn} read={keepsNothing ? read : null}>{(recorder) => (
         <FrameView {...live} lang={lang} assistant={assistant} file={who.file && { name: who.file.name ?? (live.them || word("before.they", lang)), about: who.facts?.about && inDigits(who.facts.about, lang, choices.digits) }} picker={who.picker} fileFixed={live.moment === "after" || (keepsNothing && !isBefore)} keepsNothing={keepsNothing} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           signs={keepsNothing ? <LiveReadOnlyYes lang={lang} read={read} onFailed={recorder.failed} /> : <LiveTheirYes lang={lang} yes={yes} />} startReason={keepsNothing ? readWaits(read, lang) : startWhy(yes.step, lang)}
-          noRecording={!openRecording} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff} onlyYou={onlyYou}
+          noRecording={!openRecording} toSend={toSend(side.card)} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff} onlyYou={onlyYou}
           onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : isRecorder(action) ? recorder.press(action) : act(action))} ownButtons={drawsButtons()} panelShown={choices.panel} noStrip={now.asks}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
           proof={opened(tools.proof ?? side.proof)} news={tools.news}
@@ -111,7 +111,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           {({ stacked, strip }, openPicker) => isBefore ? <LiveBefore lang={lang} assistant={assistant} oneColumn={stacked} file={who.file} looks={who.looks} onPick={openPicker} onGone={who.forget} privacy={forCards}
               // What only can be chosen comes with the page. What waits for an answer, or says how the last call ended, brings it at once.
               first={hasChoice(read) ? <LiveKeep lang={lang} read={read} onFailed={recorder.failed} onNotYet={onClose}>{step}</LiveKeep> : step} atOnce={step !== null || keepsNothing || Boolean(read.facts?.says)} keepsNothing={keepsNothing} />
-            : now.around(after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.openForCaptions", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />, side.card?.reason === null)}</Guard>
+            : now.around(after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.openForCaptions", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />, side.card?.reason === null, side.card?.answer?.state)}</Guard>
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} isRecorded={live.moment === "live" && !keepsNothing && onlyYou !== "voice.nothing"} />)}
         </FrameView>
         )}</RecorderOf>

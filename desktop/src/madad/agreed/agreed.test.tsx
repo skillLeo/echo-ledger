@@ -7,7 +7,7 @@ import file from "../../../../tokens/words/call.json";
 import type { CheckCard } from "../store/events";
 import type { Agreed, AgreedItem, CallEvent, CardValue, FinishedLine, Proof, Say } from "../store/events";
 import type { WindowLang } from "../words";
-import { AgreedPanel, BothYes, ClientAnswer, Deal, pointOf, ReadBack, whyNotAgreed, type PageAnswer } from ".";
+import { AgreedPanel, BothYes, ClientAnswer, Deal, pointOf, ReadBack, toSend, whyNotAgreed, type CardToSend, type PageAnswer } from ".";
 import { notAgreedText } from "./points";
 
 afterEach(cleanup);
@@ -338,6 +338,14 @@ describe("what came back from the client's page", () => {
       cleanup();
     }
   });
+});
+
+it("knows whether the card is still to be sent: not without one, not when it went, and still when only a link was made or taken back", () => {
+  const card: CardToSend = { saved: true, send: () => {}, reason: null, busy: false, picture: null, went: null, answer: null, takeBack: () => {} };
+  const with_ = (now: Partial<CardToSend>) => toSend({ ...card, ...now });
+  const answer = (state: PageAnswer["state"]) => with_({ answer: { state } as PageAnswer });
+  expect([toSend(null), with_({ send: null, reason: "cannot" }), with_({ went: { kind: "text" } as CardToSend["went"] }), answer("sent"), answer("yes"), answer("different")]).toEqual(Array(6).fill(false));
+  expect([with_({}), with_({ send: null, reason: "saving" }), with_({ went: { kind: "failed" } }), answer("ready"), answer("taken_back"), answer("ended")]).toEqual(Array(6).fill(true));
 });
 
 describe("the words of the deal", () => {

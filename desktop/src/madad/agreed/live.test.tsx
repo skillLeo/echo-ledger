@@ -404,6 +404,7 @@ describe("the card for the client", () => {
     await agreed();
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(tab().queryByText(/The card is sent/)).toBeNull();
+    expect(button().className).toMatch(/--main\b/);
     // The link is open all the same, so it can be taken back.
     expect(tab().getByRole("button", { name: "Take the link back" })).toBeTruthy();
     respond("madad_card_share", { kind: "shared" });
@@ -411,6 +412,7 @@ describe("the card for the client", () => {
     expect(callsOf("madad_card_link")).toHaveLength(1);
     expect(callsOf("madad_card_share").map(({ text }) => String(text).endsWith(URL_OF_CARD))).toEqual([true, true]);
     expect(tab().getByText("The card is sent. No answer yet.")).toBeTruthy();
+    expect(button().className).toMatch(/--outlined\b/);
     // That one is out: the next press makes its own.
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(callsOf("madad_card_link")).toHaveLength(2);

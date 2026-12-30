@@ -2,6 +2,7 @@
 // steps" would not be true before. What comes back for another call never reaches it.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../lib/ipc";
+import type { PageAnswer } from "../agreed/ClientAnswer";
 import { cardOf } from "../agreed/handover";
 import type { PrivacyKind } from "../frame/privacy";
 import type { FrameSize } from "../frame/size";
@@ -36,8 +37,8 @@ export interface AfterNow {
   strip: (as: FrameSize["strip"]) => ReactNode;
   /** Whether anything stands in the strip. */
   hasStrip: boolean;
-  /** `send`: the way of the agreed card to the other side. */
-  page: (as: FrameSize["strip"], send?: ReactNode, isReady?: boolean) => ReactNode;
+  /** `send`: the way of the agreed card to the other side. `cardIs`: how far it has come. */
+  page: (as: FrameSize["strip"], send?: ReactNode, isReady?: boolean, cardIs?: PageAnswer["state"]) => ReactNode;
   /** What the page is made of; null when the call is gone (`isGone`). */
   data: AfterData | null;
   isGone?: true;
@@ -79,9 +80,9 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     strip: (as) => <AfterStrip lang={lang} as={as} assistant={assistant} data={shown} onAnswer={onAnswer} />,
     hasStrip,
     data: shown,
-    page: (as, send, isReady) => (
+    page: (as, send, isReady, cardIs) => (
       <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
-        send={send} isReady={isReady} learned={as === "row" ? { onAnswer } : null} onAnswer={(fact, answer) => void onAnswer(fact, answer)} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
+        send={send} isReady={isReady} cardIs={cardIs} learned={as === "row" ? { onAnswer } : null} onAnswer={(fact, answer) => void onAnswer(fact, answer)} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
     ),
   }, openRecording);
 }

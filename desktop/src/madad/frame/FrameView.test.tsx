@@ -95,6 +95,14 @@ describe("the call window's frame", () => {
     expect(bar()).toEqual(["Open recording", "Done"]);
   });
 
+  it("has one strong button after a call: while the card is still to be sent, Done is the quieter one", () => {
+    const done = () => screen.getByRole("button", { name: "Done" }).className;
+    const { rerender } = render(<FrameView {...base} moment="after" toSend />);
+    expect(done()).toMatch(/--outlined\b/);
+    rerender(<FrameView {...base} moment="after" />);
+    expect(done()).toMatch(/--main\b/);
+  });
+
   it("reports each press, and closing is only ever 'close'", () => {
     const onAction = vi.fn();
     draw({ onAction });

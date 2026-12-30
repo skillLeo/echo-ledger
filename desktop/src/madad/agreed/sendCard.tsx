@@ -70,6 +70,10 @@ export interface CardToSend {
   takeBack: () => void;
 }
 
+/** Something is still to be sent: the card can go or soon can, and as far as anybody knows it did not go yet. A link alone is no sending. */
+export const toSend = (card: CardToSend | null): boolean =>
+  card !== null && card.reason !== "cannot" && (card.went === null || card.went.kind === "failed") && !["sent", "yes", "different"].includes(card.answer?.state ?? "");
+
 export interface CardOfCall {
   /** The call. */
   of: string | undefined;
@@ -228,14 +232,13 @@ export function SendCard({ card, lang, digits, isDrawn }: { card: CardToSend; la
   const why = useId();
   const reason = card.reason && word(card.reason === "saving" ? "agreed.savedFirst" : "after.notYet", lang);
   const says = wentText(card.went, lang);
-  const sent = answer?.state === "sent" || answer?.state === "yes";
   const box = useRef<HTMLElement>(null);
   // What came of the press grows under the button, and there the page may end.
   useEffect(() => { if (says) box.current?.scrollIntoView?.({ block: "nearest" }); }, [says, answer?.state]);
   return (
     <section ref={box} className="mdg mdg-send" aria-label={word("L.wa", lang)} {...menuProps(lang)}>
       <div className="mdg-acts">
-        <Act look={sent || reason ? "outlined" : "main"} icon="chat" busy={busy} reason={reason} reasonAt={why} onPress={() => card.send?.()}>{word("L.wa", lang)}</Act>
+        <Act look={toSend(card) && !reason ? "main" : "outlined"} icon="chat" busy={busy} reason={reason} reasonAt={why} onPress={() => card.send?.()}>{word("L.wa", lang)}</Act>
         {reason && <p className="mdg-quiet" id={why}>{reason}</p>}
       </div>
       {/* It stands before it says something, so a screen reader hears it. */}

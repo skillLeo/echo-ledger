@@ -111,7 +111,10 @@ label.mdp-step { cursor: pointer; }
 .mdp-card-side dd { font-weight: 600; text-align: end; }
 .mdp-three { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 2.5), 1fr)); gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
 .mdp-three > li { display: flex; align-items: center; gap: var(--el-space-8); }
-.mdp-three > li > span { display: grid; flex: none; place-items: center; inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font-size: var(--el-text-caption-size); font-weight: 600; }
+.mdp-three > li[aria-current] { color: var(--el-role-text-primary); }
+.mdp-three > li > span:first-child { display: grid; flex: none; place-items: center; inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font-size: var(--el-text-caption-size); font-weight: 600; }
+.mdp-three > li[data-done] > span:first-child { background: var(--el-role-success-soft); color: var(--el-role-success-default); }
+.mdp-three .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mdp-message { display: flex; flex: none; flex-direction: column; padding: var(--el-space-8) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); }
 .mdp-acts { display: flex; flex: none; flex-wrap: wrap; gap: var(--el-space-8); }
 /* Why they are grey: under them, on a line of its own. */

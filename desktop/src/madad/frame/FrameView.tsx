@@ -70,6 +70,8 @@ export interface FrameViewProps {
   onlyYou?: OnlyYou;
   /** After a call: it has no recording that could be opened, so there is no button for one. */
   noRecording?: boolean;
+  /** After a call: its agreement has not gone out yet, so "Done" is not as strong as the button that sends it. */
+  toSend?: boolean;
   captionsOn: boolean;
   /** Null or left out: not known, or nobody can switch a voice here. */
   voicesOff?: VoicesOff | null;
@@ -485,7 +487,7 @@ function TopBar({ lang, moment, keepsNothing, onlyYou, time, file, app, privacy,
   );
 }
 
-function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, captionsOn, voicesOff, onAction, works, whyNot, popUps, busy, said, startReason, stacked, side, opened, adjustFrom, toolsFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, keepsNothing, noRecording, toSend, them, talking, captionsOn, voicesOff, onAction, works, whyNot, popUps, busy, said, startReason, stacked, side, opened, adjustFrom, toolsFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
@@ -520,7 +522,7 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
     return (
       <footer className="mdf-bottom">
         {!noRecording && <BarButton icon="play" label={w("bar.12")} look="outlined" reason={cannot("open_recording")} onPress={press("open_recording")} />}
-        <BarButton icon="check" label={w("bar.13")} look={cannot("done") ? "plain" : "main"} reason={cannot("done")} onPress={press("done")} />
+        <BarButton icon="check" label={w("bar.13")} look={cannot("done") ? "plain" : toSend ? "outlined" : "main"} reason={cannot("done")} onPress={press("done")} />
       </footer>
     );
   }
