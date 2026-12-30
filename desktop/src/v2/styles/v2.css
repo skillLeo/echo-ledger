@@ -834,6 +834,9 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-check-box > .el-icon { position: absolute; inset: 0; pointer-events: none; color: var(--el-role-text-on-accent); visibility: hidden; }
 .el-check-box > .el-icon > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); margin-block-start: var(--el-space-2); }
 .el-check-box > .el-check:checked + .el-icon { visibility: visible; }
+/* Urdu: the first line is 30 high and its words stand in its lower half; the box and the switch go down to them. */
+:lang(ur) .el-check-row > .el-check { margin-block-start: var(--el-space-8); }
+:lang(ur) .el-check-row > :is(.el-check-box, .el-toggle) { margin-block-start: calc(var(--el-space-4) + var(--el-space-2)); }
 .el-radio-group { display: flex; flex-direction: column; gap: var(--el-space-8); border: 0; margin: 0; padding: 0; }
 .el-radio-group > legend { padding: 0; margin-block-end: var(--el-space-4); font-weight: var(--el-text-body-strong-weight); }
 .el-choice-setting { list-style: none; padding: var(--el-space-12) var(--el-space-16); }
@@ -1787,7 +1790,7 @@ button.el-step__head { cursor: pointer; }
 .el-assist__tick > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .el-assist__bullets { margin: 0; padding-inline-start: var(--el-space-20); list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__next, .el-assist__language { margin: 0; }
-.el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
+.el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-4); }
 /* Practice (V23-08): the question to answer now, above the hint, on the subtle surface with a hairline round it (as the
    card's notes); Next question at its end. Practice done takes the card alone. */
@@ -1959,6 +1962,7 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-group__head { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
 .el-health-list { margin: 0; padding: 0; list-style: none; }
 .el-group__note { padding: 0 var(--el-space-12) var(--el-space-12); }
+:lang(ur) .el-group__note { padding-block-start: var(--el-space-8); }
 /* The app's one details style (UX-10): "Learn more" under a group, "Text on the screen" in the screen viewer. A quiet
    accent line with the app's end chevron (directional, so it flips in RTL), turned down when open, in place of the
    browser's triangle. The paragraphs are spaced from tokens. */
@@ -2278,6 +2282,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-form > :is(h2, h3).el-body-strong { margin: 0; font-size: var(--el-text-body-size); }
 .el-prose { display: grid; gap: var(--el-space-12); max-inline-size: calc(var(--el-space-64) * 10); }
 .el-prose .consent-notice p { font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
+:lang(ur) .el-prose .consent-notice p { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
 .el-form--flush { padding: 0; gap: var(--el-space-12); }
 .el-form--flush > .el-button--quiet { align-self: flex-start; }
 .el-dialog__actions--inline { display: flex; justify-content: flex-end; gap: var(--el-space-8); padding: 0; }
@@ -2393,6 +2398,8 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 :is([data-v2=settings], [data-v2=settings-page], [data-v2=live], [data-v2=home], [data-v2=help]) .el-row--compact :is(.el-row__title, .el-row__meta-text) { white-space: normal; overflow-wrap: break-word; }
 :is([data-v2=settings], [data-v2=settings-page], [data-v2=live], [data-v2=home], [data-v2=help]) .el-row--compact .el-row__control { margin-inline-start: auto; max-inline-size: 100%; }
 .el-setting__select { min-inline-size: min(calc(var(--el-space-64) * 3.5), 100%); }
+/* Urdu says "Press to start, press again to insert" in more room, and there is some beside it. */
+:lang(ur) .el-setting__select { max-inline-size: calc(var(--el-space-64) * 6.5); }
 /* The two level bars shrink with a narrow row rather than run past the card's edge. */
 .el-meters { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; max-inline-size: 100%; }
 .el-meters .el-meter { inline-size: calc(var(--el-space-64) * 1.5); flex: 0 1 auto; min-inline-size: var(--el-space-32); }
@@ -2961,6 +2968,7 @@ body.el-resizing { cursor: col-resize; user-select: none; }
 
 /* Breadcrumbs above a page's title, and the count after a tab's name. */
 .el-crumbs__list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); margin: 0 0 var(--el-space-4); padding: 0; list-style: none; }
+:lang(ur) .el-crumbs__list { margin-block-end: var(--el-space-12); }
 .el-crumbs__step { display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 .el-crumbs__link { border: 0; padding: 0; background: transparent; font: inherit; color: var(--el-role-accent-text); cursor: pointer; }
 .el-crumbs__link:hover { text-decoration: underline; }

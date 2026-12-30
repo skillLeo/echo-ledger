@@ -29,7 +29,8 @@
 }
 [data-design="v2"] :is(.sheet-backdrop, .sign-in, .pairing):lang(ur) :where([dir="auto"], [dir="ltr"]):dir(ltr) { font-family: var(--el-text-urdu-body-font); }
 /* Share still fits the window: the list of links is the part that scrolls. (Its select: styles.css, beside .select.) */
-[data-design="v2"] .sheet .links-list:lang(ur) { max-block-size: calc(var(--el-space-64) * 3); }
+[data-design="v2"] .sheet .links-list:lang(ur) { max-block-size: calc(var(--el-space-64) * 2 + var(--el-space-48)); }
+[data-design="v2"] .sheet .share-links:lang(ur) { margin-block-start: var(--el-space-8); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.compact:lang(ur) { font-size: var(--el-text-urdu-caption-size); }
 [data-design="v2"] :is(.sign-in, .pairing) .btn:not(.compact):lang(ur) { min-block-size: var(--el-component-pill-height-urdu); }
 /* Urdu in these fields (why: v2.css, Fields): words on the field face's own line, which cuts no stroke; an address, a
