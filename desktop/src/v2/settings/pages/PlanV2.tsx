@@ -5,10 +5,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, freeLine, goesOnWithOwnKey, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
+  afterTrial, featureWords, freeLine, goesOnWithOwnKey, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
 import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
+import { trialLine } from "../../../lib/trial";
 import { CancelChange } from "../../plan/CancelChange";
 import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../../lib/format";
 import { fillWidth } from "../../../lib/motion";
@@ -291,6 +292,11 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
   const quiet = !!open || !allowed;
   const current = e.plans.find((p) => p.key === plan?.key) ?? null;
   const price = current ? planPrice(current) : null;
+  // The free Pro trial: no price and no "No end date" (it costs nothing, and it ends), but its days left and what comes
+  // after it, in the website's words. The offers are counted from the plan after it (plansAbove).
+  const trial = trialLine(plan?.trial);
+  const after = trial ? e.plans.find((p) => p.key === afterTrial(e)) ?? null : null;
+  const kept = after?.limits.retention_days;
   const next = above[0] ?? null;
   const flow = (planKey: string | null) => openUpgradeSheet(null, { plan: planKey });
   const status = (step: "status" | "pay" | "receipt") => openUpgradeSheet(null, { step });
@@ -330,8 +336,9 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
                 // No plan known (D-230): who manages it.
                 : t(":workspace's plan is managed by its owner.", { workspace })} />}
               {isFree && allowed && <Line text={freeLine(!isLocked(e, "platform_transcription"), minutes?.limit)} />}
-              {!isFree && price && <Line className="el-tabular" text={price} />}
-              {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
+              {trial && <Line text={trial} />}
+              {!isFree && !trial && price && <Line className="el-tabular" text={price} />}
+              {!isFree && !trial && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
               {plan?.trial_minutes_left ? <Line text={tc(":minutes trial minutes left", plan.trial_minutes_left, { minutes: count(plan.trial_minutes_left) })} /> : null}
               {allowed && !open && top && <Line text={t("You're on our top plan.")} />}
               {moves && <Line className="el-plan-card__next" text={moves} />}
@@ -351,8 +358,14 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
             )}
           </div>
         </Card>
+        {after && kept !== undefined && (
+          <div className="el-group__note el-caption el-secondary">
+            <Line text={kept === null ? t("After your trial you are on :plan again. Your recordings stay. There is nothing to cancel.", { plan: planName(after) })
+              : t("After your trial you are on :plan again. Then recordings older than :days days move to Trash; we email you 3 days before, and anything you keep forever stays. There is nothing to cancel.", { plan: planName(after), days: kept })} />
+          </div>
+        )}
         {/* "There is nothing to cancel" would contradict Cancel this change while a change waits. */}
-        {!isFree && plan?.expires_at && !waiting && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
+        {!isFree && !trial && plan?.expires_at && !waiting && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
       </section>
       {request && requestShown(request) && (
         <RequestCardV2 e={e} request={request} onOpen={() => status("status")} onPay={() => status("pay")} onReceipt={() => status("receipt")} onCancel={() => setCancelling("ask")}
@@ -391,7 +404,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
         <section className="el-group" id="plans-above" aria-labelledby="plans-head">
           <SectionTitle id="plans-head">{below.length > 0 ? t("Higher plans") : t("Plans")}</SectionTitle>
           {above.map((p, i) => {
-            const below = i > 0 ? above[i - 1] : current;
+            const below = i > 0 ? above[i - 1] : after ?? current;
             return (
               <Card key={p.key}>
                 <div className="el-plan-card" data-testid={`plan-${p.key}`}>

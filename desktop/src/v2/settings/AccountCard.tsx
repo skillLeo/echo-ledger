@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, type Account, type Entitlements, type StorageInfo } from "../../lib/ipc";
 import { fileSize, rowDate } from "../../lib/format";
 import { goesOnWithOwnKey, openUpgradeSheet, plansAbove, trialOffer, useEntitlements } from "../../lib/entitlements";
-import { startTrialInBrowser } from "../../lib/trial";
+import { startTrialInBrowser, trialLine } from "../../lib/trial";
 import { Avatar, Badge, Button, Card, EmptyState, Icons, List, ListRow, Loading, Progress, Skeleton, SkeletonRow } from "../components";
 import { useDesignSwitch, type UiState } from "../flags";
 import { initials } from "./initials";
@@ -128,6 +128,8 @@ export function AccountCard() {
   // A new account from the app may still start its free trial on the console's trial page (2.0.0-bt): that comes first,
   // and Upgrade stays beside it.
   const offer = trialOffer(entitlements);
+  // While it runs, its days left stand under the plan: it costs nothing now, and it ends.
+  const trial = trialLine(entitlements?.plan?.trial);
   return (
     <>
       <Card className="el-profile" label={account.name || account.email}>
@@ -136,6 +138,7 @@ export function AccountCard() {
           <span className="el-title-s" dir="auto">{account.name || account.email}</span>
           {account.name && <span className="el-caption el-profile__email">{account.email}</span>}
           {plan && <span className="el-profile__plan"><Badge>{plan}</Badge></span>}
+          {trial && <span className="el-caption el-profile__offer" data-testid="trial-line" dir="auto">{trial}</span>}
           {offer && <span className="el-caption el-profile__offer" data-testid="trial-offer">{t("Everything in :plan for :days days. No payment needed.", { plan: offer.plan, days: offer.days })}</span>}
           <Meter entitlements={entitlements} />
         </div>

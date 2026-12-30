@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UpgradeSheet, ibanGroups, jazzCashGroups, payAccounts, receiptProblem, timelineSteps, ROUND_FULL, TOO_LARGE, WRONG_TYPE } from "./UpgradeFlow";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeUpgradeRequest, sampleEntitlements } from "../../test/fixtures";
+import { makeUpgradeRequest, sampleEntitlements, trialEntitlements } from "../../test/fixtures";
 import { closeUpgradeSheet, openUpgradeSheet, resetEntitlementsForTests } from "../../lib/entitlements";
 import { fileDropClaim } from "../../lib/dropTarget";
 import type { Entitlements, PaymentAccount, Proof, UpgradeRequest } from "../../lib/ipc";
@@ -30,6 +30,7 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
 });
 afterEach(() => {
+  delete document.documentElement.dataset.design;
   act(() => {
     closeUpgradeSheet();
     resetEntitlementsForTests();
@@ -86,6 +87,21 @@ describe("step 1: Upgrade", () => {
     render(<ConfirmHost />);
     const sheet = open(sampleEntitlements("free"));
     fireEvent.change(within(sheet()).getByLabelText(/Note for our team/), { target: { value: "Invoice for Acme" } });
+  it("in the free Pro trial the new design offers Pro too, with the days left; the classic window stays as it was", () => {
+    document.documentElement.dataset.design = "v2";
+    const sheet = open(trialEntitlements());
+    expect(within(sheet()).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Pro, Rs 2,999 a month, selected", "Business, Rs 12,499 a month"]);
+    expect(within(sheet()).getByRole("button", { name: "Request Pro" })).toBeInTheDocument();
+    expect(sheet()).toHaveTextContent("5 days left in your free Pro trial");
+    expect(sheet()).not.toHaveTextContent("You're on Pro.");
+    delete document.documentElement.dataset.design;
+    act(() => closeUpgradeSheet());
+    cleanup();
+    const classic = open(trialEntitlements());
+    expect(within(classic()).getAllByRole("radio")).toHaveLength(1);
+    expect(classic()).toHaveTextContent("You're on Pro.");
+  });
+
     fireEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
     expect(await screen.findByRole("alertdialog", { name: "Close without sending?" })).toBeInTheDocument();
     // What the person typed would be lost: the red button.

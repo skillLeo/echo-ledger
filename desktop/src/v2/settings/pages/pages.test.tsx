@@ -5,7 +5,7 @@ import type { AppStatus, PermissionsStatus, ScreensStatus, Settings, SettingsPat
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../../test/tauri";
 import { answerConfirm } from "../../../test/confirm";
 import { collectControls, disabledSwitches, stale, type ControlRole, type RolelessField } from "../../../test/parity";
-import { makeItem, makeMicUser, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../../test/fixtures";
+import { makeItem, makeMicUser, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements, trialEntitlements } from "../../../test/fixtures";
 import { resetEntitlementsForTests } from "../../../lib/entitlements";
 import { AboutPage, AppearancePage, LanguagePage, ShortcutsPage, WordsPage } from "../../../views/main/AppSettings";
 import { getThemeChoice } from "../../../lib/theme";
@@ -1039,6 +1039,27 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
     fireEvent.click(within(screen.getByTestId("meter-storage_bytes")).getByRole("button", { name: "upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("business|");
+  });
+
+  it("the free Pro trial: its days left and what comes after it, no price and no end date; Pro itself is on offer, and nothing is below", async () => {
+    document.documentElement.dataset.design = "v2";
+    try {
+      await showPlan(trialEntitlements());
+      const card = document.getElementById("setting-plan.current")!;
+      expect(card).toHaveTextContent("Pro plan");
+      expect(card).toHaveTextContent("5 days left in your free Pro trial");
+      expect(card).not.toHaveTextContent("No end date");
+      expect(card).not.toHaveTextContent("Rs 2,999");
+      expect(card).toHaveTextContent("After your trial you are on Free again. Then recordings older than 30 days move to Trash; we email you 3 days before, and anything you keep forever stays. There is nothing to cancel.");
+      expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
+      expect(screen.getByTestId("plan-pro")).toHaveTextContent("Rs 2,999 a month");
+      expect(screen.getByTestId("plan-business")).toHaveTextContent("Everything in Pro, plus:");
+      expect(screen.queryByTestId("plan-free")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+      expect(screen.getByTestId("sheet")).toHaveTextContent("pro|");
+    } finally {
+      delete document.documentElement.dataset.design;
+    }
   });
 
   it("the minutes are never below zero left, and without a monthly limit the row says the minutes used", async () => {

@@ -232,11 +232,23 @@ function serverRanks(e: Entitlements): boolean {
 }
 
 /**
- * The plans above the current one, cheapest first (Free sees Pro and Business, Pro sees Business, Business none): the server's
- * `change` since 2.0.0-ap, else (an older server) the app's own ranking.
+ * While the free Pro trial runs: the plan it goes back to (`plan.trial.after`, Free). The offers are counted from it,
+ * because Pro is only tried then and can be bought like any higher plan (the server takes the request). None without a
+ * trial, and none in the classic windows, which don't show a trial.
+ */
+export function afterTrial(e: Entitlements | null | undefined): string | null {
+  const trial = e?.plan?.trial;
+  return trial && document.documentElement.dataset.design === "v2" ? trial.after || "free" : null;
+}
+
+/**
+ * The plans above the current one, cheapest first (Free sees Pro and Business, Pro sees Business, Business none; in the free
+ * Pro trial those above the plan after it): the server's `change` since 2.0.0-ap, else (an older server) the app's own ranking.
  */
 export function plansAbove(e: Entitlements | null | undefined): OfferedPlan[] {
   if (!e) return [];
+  const after = afterTrial(e);
+  if (after) return e.plans.slice(e.plans.findIndex((p) => p.key === after) + 1).filter((p) => p.key !== "free");
   if (serverRanks(e)) return e.plans.filter((p) => p.change === "higher");
   const paid = e.plans.filter((p) => p.key !== "free" && p.price_pkr !== 0);
   const here = paid.findIndex((p) => p.key === e.plan?.key);
@@ -248,12 +260,14 @@ export function plansAbove(e: Entitlements | null | undefined): OfferedPlan[] {
  * since 2.0.0-ap): an older server lists none. */
 export function plansBelow(e: Entitlements | null | undefined): OfferedPlan[] {
   if (!e || !serverRanks(e)) return [];
+  const after = afterTrial(e);
+  if (after) return e.plans.slice(0, Math.max(0, e.plans.findIndex((p) => p.key === after))).reverse();
   return e.plans.filter((p) => p.change === "lower").reverse();
 }
 
 /** Whether this person is on the top plan (Business): every feature the server names is on. */
 export function isTopPlan(e: Entitlements | null | undefined): boolean {
-  if (!e?.plan || e.plan.key === "free") return false;
+  if (!e?.plan || e.plan.key === "free" || afterTrial(e)) return false;
   const paid = e.plans.filter((p) => p.key !== "free");
   if (paid.length > 0 && paid[paid.length - 1].key === e.plan.key) return true;
   const keys = Object.keys(e.features);

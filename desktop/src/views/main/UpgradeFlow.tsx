@@ -9,9 +9,10 @@ import { createPortal } from "react-dom";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, listenForFileDrops, type Entitlements, type OfferedPlan, type PaymentAccount, type PromoCheck, type Proof, type UpgradeRequest } from "../../lib/ipc";
 import {
-  closeUpgradeSheet, featureWords, isLocked, lowestPlan, monthlyPrice, noteUpgradeRequest, openRequest, planName, plansAbove, promoCodesMissing, notePromoCodesMissing,
+  afterTrial, closeUpgradeSheet, featureWords, isLocked, lowestPlan, monthlyPrice, noteUpgradeRequest, openRequest, planName, plansAbove, promoCodesMissing, notePromoCodesMissing,
   refreshEntitlements, refreshUpgradeRequest, requestStage, useEntitlements, useUpgradeSheet, type SheetStep,
 } from "../../lib/entitlements";
+import { trialLine } from "../../lib/trial";
 import { claimFileDrops } from "../../lib/dropTarget";
 import { count, fileSize, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../lib/format";
 import { reducedMotion } from "../../lib/motion";
@@ -260,7 +261,8 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
   const discounted = codeFits && promo?.final_price ? Number(promo.final_price.replace(/[^\d]/g, "")) : null;
   const free = codeFits && promo?.free;
   const words = feature ? featureWords(e, feature) : null;
-  const here = current ? t("You're on :plan.", { plan: current }) : t("You're on your plan.");
+  // In the free Pro trial Pro is on offer too: the days left stand here, not "You're on Pro."
+  const here = (afterTrial(e) && trialLine(e.plan?.trial)) || (current ? t("You're on :plan.", { plan: current }) : t("You're on your plan."));
   const proToBusiness = e.plan && e.plan.key !== "free" && e.plan.expires_at;
   const codePlan = codeFits ? planName(plans.find((p) => p.key === promo!.plan) ?? { key: promo!.plan, name: promo!.plan_name ?? "" }) : "";
   const noteHint = t("For example, an invoice in my company's name");
