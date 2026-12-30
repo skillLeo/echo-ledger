@@ -1,6 +1,6 @@
 // The small parts every screen of People & projects draws: the square with a letter, the state of a fact, the words of a
 // proof, words in their own language, and the page's answers when something is loading, empty or failed.
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, EmptyState, Icon, Icons, Loading, Skeleton, type IconType } from "../components";
 import { bidiRuns, isRtl, langProps } from "../../madad/bidi";
 import { word } from "../../madad/words";
@@ -24,6 +24,30 @@ export const saidIn = ({ text, lang }: { text: string; lang: string }) => lang |
 export function Said({ text, lang: given, className }: { text: string; lang: string; className?: string }) {
   const lang = saidIn({ text, lang: given });
   return <span {...langProps(lang)} className={["el-people-said", isRtl(lang) && "el-people-said--rtl", className].filter(Boolean).join(" ")}>{runs(text, isRtl(lang))}</span>;
+}
+
+/**
+ * The sentence a point was said with, two lines of it at most. `data-more`: it is longer than that. The tall strokes of
+ * an Urdu third line reach into the second, so they are taken away there (people.css); the words' own end is asked, not
+ * the box's, which is as high as what was taken away.
+ */
+export function Quote({ text, lang }: { text: string; lang: string }) {
+  const box = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const p = box.current;
+    if (!p?.firstChild) return;
+    const words = document.createRange();
+    words.selectNodeContents(p.firstChild);
+    const look = () => { p.toggleAttribute("data-more", (words.getBoundingClientRect?.().bottom ?? 0) > p.getBoundingClientRect().bottom); };
+    look();
+    // The Urdu letters may come after the page does, and they are wider.
+    void document.fonts?.ready.then(look);
+    if (typeof ResizeObserver === "undefined") return;
+    const size = new ResizeObserver(look);
+    size.observe(p);
+    return () => size.disconnect();
+  }, [text, lang]);
+  return <p ref={box} className="el-people-fact__quote" {...langProps(saidIn({ text, lang }))} title={text}><Said text={text} lang={lang} /></p>;
 }
 
 export function Square({ name, on = false, icon, big = false }: { name: string; on?: boolean; icon?: IconType; big?: boolean }) {
