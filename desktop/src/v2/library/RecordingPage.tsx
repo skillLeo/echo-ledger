@@ -962,7 +962,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       if (c.value) copyWords(`[${timestamp(at * 1000)}] ${c.value}`, t("Copied with its time"));
     },
     "edit.selectAll": () => {
-      const list = document.querySelector<HTMLElement>('ol.el-transcript[aria-label="Transcript"]');
+      const list = page.current?.querySelector<HTMLElement>("ol.el-transcript");
       const selection = window.getSelection?.();
       if (list && selection) selection.selectAllChildren(list);
     },
@@ -997,7 +997,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   useEffect(() => {
     const changed = () => {
       const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
-      const list = document.querySelector('ol.el-transcript[aria-label="Transcript"]');
+      // By its class: its name is in the window's language.
+      const list = page.current?.querySelector("ol.el-transcript");
       const node = selection?.anchorNode ?? null;
       const text = selection && !selection.isCollapsed ? selection.toString().trim() : "";
       if (!selection || !text || !list || !node || !list.contains(node)) return setPicked(null);
