@@ -146,6 +146,19 @@
 .mds-row > button > .mdc { overflow: visible; }
 .mds-row .mdc-line[data-face="ur"] { font-size: var(--el-desktop-text-secondary-size); }
 .mds-row > button:hover > .mdc { border-color: var(--mdc-tone); }
+/* Two short lines: what it is, and under it the sentence. The narrow window has one of them (below). */
+.mdf:not([data-stacked]) .mds-row > button > .mdc { block-size: calc(var(--mdf-row) - var(--el-space-12)); padding-inline-end: calc(var(--el-space-16) + var(--el-icon-sm)); }
+.mdf:not([data-stacked]) .mds-row .mdc-head { flex-wrap: wrap; row-gap: 0; min-block-size: 0; line-height: 1.4; }
+.mdf:not([data-stacked]) .mds-row .mdc-head > .mdc-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdf:not([data-stacked]) .mds-row .mdc-end { block-size: calc(1.4 * var(--el-desktop-text-body-size)); }
+.mdf:not([data-stacked]) .mds-row .mdc-line { flex: 1 0 100%; max-inline-size: 100%; order: 1; }
+.mdf:not([data-stacked]) .mds-row .mdc-line[data-face="ur"] { line-height: 1.75; }
+/* What opens says so. */
+.mds-row > button { position: relative; }
+.mds-more { position: absolute; inset-block-start: calc(50% - var(--el-icon-sm) / 2); inset-inline-end: var(--el-space-8); block-size: var(--el-icon-sm); color: var(--el-role-text-secondary); rotate: 180deg; }
+.mds-more > .mdf-icon { display: block; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+[aria-expanded="true"] > .mds-more { rotate: none; }
+.mdf[data-stacked] .mds-more { display: none; }
 /* A shortened title never ends inside of a number either, as the sentence beside it: "5…" would be another price than 5,000. */
 .mds-row .mdc-title .mdc-whole { display: inline-block; }
 .mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
@@ -157,7 +170,8 @@
 .mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 /* In a low window the assistant's sign alone says who it is, so the switches and the names of both places stand there whole. */
 .mdf:is([data-strip="row"], [data-tight]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
-.mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-call-window-strip-head)); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
+/* On top, where the old lines are: over the strip it lay on the sentence that was just said. */
+.mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-start: var(--el-space-8); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
 
 /* Heard, not seen. */
 .mds-told { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

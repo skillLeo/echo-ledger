@@ -32,6 +32,21 @@ describe("the frame's styles", () => {
     expect(says).toMatch(/margin-inline-end: calc\(var\(--el-call-window-side-panel\) \+/);
   });
 
+  it("leave the width of a low window to the two cards, and their opened card leaves the newest sentence free", () => {
+    expect(css).toMatch(/\.mdf:is\(\[data-panel="over"\], \[data-strip="row"\]\) \.mda-strip-switches,[^{}]*\{ display: none; \}/);
+    const [, over] = /^\.mds-over \{([^}]*)\}/m.exec(css) ?? [];
+    expect(over).toMatch(/inset-block-start:/);
+    expect(over).not.toMatch(/inset-block-end:|bottom-bar/);
+    // The strip is as high in a pause as in the call before it, and the cards in it are two lines.
+    expect(css).toMatch(/\.mdf\[data-strip="row"\] \.mdf-strip \{[^}]*block-size: var\(--mdf-row\)/);
+    expect(css).toMatch(/\.mdf:not\(\[data-stacked\]\) \.mds-row \.mdc-line \{ flex: 1 0 100%/);
+  });
+
+  it("draw no ring around all of a proof: it cannot be pressed, it is only read from there", () => {
+    expect(css).toMatch(/\.mdf-proof:focus \{ outline: none; \}/);
+    expect(css).not.toMatch(/\.mdf-proof:focus-visible/);
+  });
+
   it("are the only styles: no part of the frame sets one itself", () => {
     const parts = [here, adjust, pages, strip, side].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => join(dir, f)));
     expect(parts.length).toBeGreaterThan(8);

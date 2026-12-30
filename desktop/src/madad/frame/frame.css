@@ -117,10 +117,14 @@
 .mdf-hold { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) dashed var(--el-role-border-strong); border-radius: var(--el-radius-sheet); color: var(--el-role-text-secondary); }
 .mdf-hold-title { display: flex; align-items: center; gap: var(--el-space-8); font-weight: 600; }
 .mdf-hold-about { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
-/* The switches stand here only where there is room for all four; narrower they are in Adjust. */
-.mdf[data-panel="over"] .mda-strip-switches, .mdf[data-strip="row"] .mdf-strip-head > .mdf-holder:has(.mda-pick), .mdf[data-strip="row"] .mdf-strip-head > .mda-pick { display: none; }
+/* The switches stand here only where there is room for all four; narrower they are in Adjust. So too in a low window: beside them nothing was
+   left of a warning and of what to say but their first word. */
+.mdf:is([data-panel="over"], [data-strip="row"]) .mda-strip-switches, .mdf[data-strip="row"] .mdf-strip-head > .mdf-holder:has(.mda-pick), .mdf[data-strip="row"] .mdf-strip-head > .mda-pick { display: none; }
 /* Low windows: the head and one line of the strip in one row. */
-.mdf[data-strip="row"] .mdf-strip { display: flex; block-size: var(--el-call-window-strip-head); }
+/* Beside each other the two cards have two short lines each: in one line nothing was left of the sentence but its first words. */
+.mdf { --mdf-row: var(--el-call-window-strip-head); }
+.mdf:not([data-stacked]) { --mdf-row: calc(var(--el-call-window-strip-head) + var(--el-space-12)); }
+.mdf[data-strip="row"] .mdf-strip { display: flex; block-size: var(--mdf-row); }
 .mdf[data-strip="row"] .mdf-strip-head { flex: none; max-inline-size: 60%; padding-inline-end: var(--el-space-12); }
 .mdf[data-strip="row"] .mdf-strip-head:has(+ .mdf-strip-cards:empty) { max-inline-size: 100%; }
 .mdf[data-strip="row"] .mdf-strip-cards { flex: 1; align-items: center; min-inline-size: 0; block-size: auto; padding: 0; padding-inline-end: var(--el-space-16); overflow: visible; }
@@ -133,8 +137,8 @@
 .mdf-tabs { flex: none; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12); border-block-end: var(--mdf-line); }
 .mdf-tab { flex: 1; block-size: var(--mdf-control); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-align: center; }
 .mdf-panel-body { flex: 1; min-block-size: 0; padding: var(--el-space-16); overflow: hidden auto; }
+/* It gets the focus so that a screen reader reads on there. It cannot be pressed, and a ring around all of it was the loudest thing in the window. */
 .mdf-proof:focus { outline: none; }
-.mdf-proof:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
 
 /* The bottom bar */
 .mdf-bottom { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--el-space-4); block-size: var(--el-call-window-bottom-bar); padding-inline: var(--el-space-8); background: var(--el-role-bg-call-raised); border-block-start: var(--mdf-line); }
