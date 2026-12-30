@@ -128,6 +128,9 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
   /* With large letters the second value goes under the first: neither is cut, and neither is broken. */
   .mdc-pair { flex-flow: row wrap; justify-content: flex-start; gap: var(--el-space-4) var(--el-space-24); max-inline-size: none; padding-inline-end: 0 !important; border-inline-end: 0; }
   .mdc-side { min-inline-size: min-content; max-inline-size: 100%; }
+  /* What can be done with the card leaves its title as much of the row as it can. */
+  .mdc-head .mdc-end { gap: var(--el-space-4); }
+  .mdc .mdc-head .mdc-end .mdp-act { padding: 0 var(--el-space-8); font-size: var(--el-desktop-text-secondary-size); }
   .mdc-under { inline-size: 0; min-inline-size: 100%; }
   .mdc-week { gap: var(--el-space-2); }
   /* "12:30 AM" is wider than "9:30 PM". */

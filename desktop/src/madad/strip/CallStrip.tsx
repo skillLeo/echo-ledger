@@ -215,8 +215,9 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
   return (
     <>
       {(["check", "say"] as const).filter((what) => places[what]).map((what) => (
-        <span key={what} ref={from[what]} className="mds-row" data-full={line[what].full || undefined}>
+        <span key={what} ref={from[what]} className="mdf-holder mds-row" data-full={line[what].full || undefined}>
           <button type="button" aria-expanded={open === what} aria-controls={open === what ? id : undefined} onClick={() => setOpen(open === what ? null : what)}>{line[what].content}{line[what].full && <span className="mds-more"><FrameIcon name="down" /></span>}</button>
+          <span className="mdf-tip mdf-tip--above" aria-hidden="true">{what === "check" ? word(calm.key, lang) : line[what].name}</span>
         </span>
       ))}
       {open && <PopUp key={open} id={id} label={line[open].name} from={from[open]} onClose={() => setOpen(null)} className="mdf-over mds-over">{open === "check" ? <CheckPlace {...props} /> : <SayPlace {...props} />}</PopUp>}

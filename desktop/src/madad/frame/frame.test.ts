@@ -51,6 +51,16 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/\.mdf\[data-strip="row"\]\[data-stacked\] \.mds-row:has\(\.mds-line\[data-doubt\]\) \+ \.mds-row:not\(\[data-full\]\) \.mds-line > span \{ position: absolute;/);
   });
 
+  it("write a doubt there as large as in every window: a long one goes on in a second line", () => {
+    const rules = [...css.matchAll(/([^{}]*\.mds-line\[data-doubt\] > span) \{([^}]*)\}/g)].map(([, , says]) => says);
+    expect(rules.join()).toMatch(/white-space: normal/);
+    expect(rules.join()).not.toMatch(/font-size/);
+  });
+
+  it("draw what can be done with a card as one kind of small button, and no frame around one that does nothing now", () => {
+    expect(css).toMatch(/:is\(\.mds-in \.mdc-end, \.mds-ask-head\) \.mdp-act:not\(\[aria-disabled="true"\], \[aria-busy="true"\]\) \{ border-color: var\(--el-role-border-strong\); color: var\(--el-role-text-primary\); \}/);
+  });
+
   it("say what is wrong with the captions in a box at their top: at the foot, and without one, it lay on the words that were just said", () => {
     const [, notice] = /^\.mdf-notice \{([^}]*)\}/m.exec(css) ?? [];
     expect(notice).toMatch(/inset-block-start: [^;]*; z-index: 3;/);

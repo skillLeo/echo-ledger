@@ -61,14 +61,16 @@
 .mds-in :is(.mdc-say, .mdc-sentence) { text-wrap: balance; }
 /* The button of a source is a chip inside its row; the whole height of the row takes the press. */
 .mds-in .mdc-proof .mdp-act { position: relative; min-block-size: var(--el-space-32); padding: 0 var(--el-space-12); border-radius: var(--el-radius-md); }
-.mds-in .mdc-proof .mdp-act::after { content: ""; position: absolute; inset-block: calc((var(--el-space-32) - var(--mdf-press)) / 2); inset-inline: 0; }
+:is(.mds-in .mdc-proof, .mds-in .mdc-end, .mds-ask-head) .mdp-act::after { content: ""; position: absolute; inset-block: calc((var(--el-space-32) - var(--mdf-press)) / 2); inset-inline: 0; }
 /* Beside the open panel the card is narrow: the quote and its minute take the room of the button's word, which is still read aloud. */
 .mdf:not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-in .mdc-proof .mdp-act { padding-inline: var(--el-space-8); }
 .mdf:not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-in .mdc-proof .mdp-act > svg + span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mds-in .mdc-meaning { font-size: var(--el-desktop-text-body-size); line-height: 1.5; }
 .mds-in .mdc-meaning[data-face="ur"] { line-height: 1.95; }
-/* The words of "Not important" end where the card's own words end. */
-:is(.mds-in .mdc-end, .mds-ask-head) > .mdf-holder > .mdp-act--quiet { margin-inline-end: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
+/* What can be done with a card is one kind of button, a fine outline as high as the button of a source, which alone is filled. What does
+   nothing now has no frame. */
+:is(.mds-in .mdc-end, .mds-ask-head) .mdp-act { position: relative; min-block-size: var(--el-space-32); padding: 0 var(--el-space-12); border-radius: var(--el-radius-md); }
+:is(.mds-in .mdc-end, .mds-ask-head) .mdp-act:not([aria-disabled="true"], [aria-busy="true"]) { border-color: var(--el-role-border-strong); color: var(--el-role-text-primary); }
 /* Many words: smaller letters, and a source in one line. */
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc { --mdc-sentence-size: var(--el-desktop-text-row-title-size); --mdc-sentence-line: 1.35; --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.35; }
@@ -179,10 +181,17 @@
 .mdf[data-strip="row"][data-stacked] .mds-row :is(.mdc--say:not([data-missed]) .mdc-title, .mdc:not(.mdc--say) .mdc-line),
 .mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span,
 .mdf[data-strip="row"][data-stacked] .mds-row:has(.mds-line[data-doubt]) + .mds-row:not([data-full]) .mds-line > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+/* A doubt is never cut there: a long one takes two short lines. Nastaliq has no room for two, and its sentences fit in one. */
+.mdf[data-strip="row"][data-stacked]:not(:lang(ur)) .mds-line[data-doubt] > span { line-height: 1.2; text-wrap: balance; white-space: normal; }
+/* A picture alone says its name when the mouse is on it. */
+.mds-row > .mdf-tip { display: none; }
+.mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):is(:has(~ .mds-row[data-full]), .mds-row:has(.mds-line[data-doubt]) + .mds-row) > .mdf-tip { display: block; }
 /* In a low window the assistant's sign alone says who it is, so the switches and the names of both places stand there whole. */
 .mdf:is([data-strip="row"], [data-tight]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 /* On top, where the old lines are: over the strip it lay on the sentence that was just said. */
 .mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-start: var(--el-space-8); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
+/* A card brings its own edge: two frames around each other took room from its words. */
+.mdf .mdf-over.mds-over:has(> .mds-in) { padding: 0; border: 0; }
 
 /* Heard, not seen. */
 .mds-told { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
