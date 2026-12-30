@@ -464,7 +464,7 @@ describe("the queue at the top of the Library in Urdu", () => {
     expect(toasts()).toHaveTextContent("ٹرانسکرپٹ بن رہا ہے…");
     fireEvent.click(within(rowOf("Zoom call")).getByRole("button", { name: "ضائع کریں" }));
     await act(flushAsync);
-    expect(asked).toHaveBeenLastCalledWith("یہ ریکارڈنگ ضائع کریں؟ یہ واپس نہیں ہو سکتا۔");
+    expect(asked).toHaveBeenLastCalledWith("یہ ریکارڈنگ ضائع کریں؟ یہ صرف اس کمپیوٹر پر ہے اور کبھی آپ کے اکاؤنٹ میں محفوظ نہیں ہوئی۔ اسے واپس نہیں لایا جا سکتا۔");
     expect(toasts()).toHaveTextContent("ضائع کر دی گئی");
     expect(toasts().textContent).not.toMatch(/Transcribing|Deleted|Discarded|Undo/);
   });

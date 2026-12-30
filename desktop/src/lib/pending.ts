@@ -38,6 +38,22 @@ export function discardAllQuestion(count: number, lang?: Lang): ConfirmQuestion 
   return { title: tc("Discard all :count recordings?", count), body: t("It can't be undone."), confirm: t("Discard all"), tone: "danger" };
 }
 
+/**
+ * The same before recordings that are not uploaded are thrown away, in the new design: it says that this computer has
+ * the only copy, and whose they are when they wait for another account. Classic ("en") keeps its words.
+ */
+export function discardUploadQuestion(items: readonly UploadItem[], lang?: Lang): ConfirmQuestion {
+  const question = discardAllQuestion(items.length, lang);
+  if (lang === "en" || items.length === 0) return question;
+  const { t, tc } = wordsIn(lang);
+  // What was recorded before any sign-in names its server, not an account.
+  const account = items[0].claimable ? null : items[0].heldFor;
+  if (account) {
+    return { ...question, body: tc("It belongs to :account and is only on this computer. This can't be undone.|They belong to :account and are only on this computer. This can't be undone.", items.length, { account }) };
+  }
+  return items.length === 1 ? { ...question, body: t("It's only on this computer and was never saved to your account. This can't be undone.") } : question;
+}
+
 /** The waiting list's Delete (the call choice's words, docs/v2/copy/call-choice.md): the question before one or several
  * waiting recordings are deleted. Undo stays on the notice after it for a few seconds, so nothing goes at once. */
 export function deleteWaitingQuestion(count: number, lang?: Lang): ConfirmQuestion {

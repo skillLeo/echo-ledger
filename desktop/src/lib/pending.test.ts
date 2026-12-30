@@ -13,6 +13,7 @@ import {
   NO_AUDIO_HINT,
   bulkNotice,
   discardAllQuestion,
+  discardUploadQuestion,
   failedUploads,
   notUploaded,
   pendingTitle,
@@ -25,6 +26,7 @@ import {
   waitingLine,
   waitingSummary,
 } from "./pending";
+import type { UploadItem } from "./ipc";
 import { makePendingItem, makeSkippedItem, makeStatus, makeUploadItem } from "../test/fixtures";
 
 describe("waitingSummary", () => {
@@ -222,6 +224,40 @@ describe("the claim row (recordings made here before the sign-in)", () => {
       expect(plain(claimTitle(1))).toBe("آپ کے سائن اِن کرنے سے پہلے اس کمپیوٹر پر بنی 1 ریکارڈنگ");
       expect(plain(claimedNotice(2, "ayesha@example.test"))).toBe("2 ریکارڈنگز ayesha@example.test میں شامل ہو گئیں");
       for (const q of [claimDeleteQuestion(1), claimDeleteQuestion(2)]) expect(`${q.title} ${q.body} ${q.confirm}`).not.toMatch(/[A-Za-z]/);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+});
+
+describe("the question before a recording that is not uploaded is thrown away", () => {
+  const mine = makeUploadItem("a", { state: "failed" });
+  const theirs = (id: string) => makeUploadItem(id, { state: "failed", heldFor: "bina@example.test" });
+
+  it("one's own: this computer has the only copy; another account's: whose it is", () => {
+    expect(discardUploadQuestion([mine])).toEqual({ title: "Discard this recording?", body: "It's only on this computer and was never saved to your account. This can't be undone.", confirm: "Discard", tone: "danger" });
+    expect(discardUploadQuestion([theirs("b")])).toEqual({ title: "Discard this recording?", body: "It belongs to bina@example.test and is only on this computer. This can't be undone.", confirm: "Discard", tone: "danger" });
+    expect(discardUploadQuestion([theirs("b"), theirs("c")])).toEqual({ title: "Discard all 2 recordings?", body: "They belong to bina@example.test and are only on this computer. This can't be undone.", confirm: "Discard all", tone: "danger" });
+  });
+
+  it("made before any sign-in, it names no account: what it waits for is a server", () => {
+    const before = (id: string) => makeUploadItem(id, { claimable: true, heldFor: "ledger.example.test" });
+    expect(discardUploadQuestion([before("a")]).body).toBe("It's only on this computer and was never saved to your account. This can't be undone.");
+    expect(discardUploadQuestion([before("a"), before("b")]).body).toBe("It can't be undone.");
+  });
+
+  it("classic keeps its words", () => {
+    expect(discardUploadQuestion([mine], "en")).toBe(DISCARD_QUESTION);
+    expect(discardUploadQuestion([theirs("b"), theirs("c")], "en")).toEqual(discardAllQuestion(2, "en"));
+  });
+
+  it("in Urdu, with no English word left but the account", async () => {
+    try {
+      await setLanguage("ur", { root: false });
+      const plain = (items: UploadItem[]) => (discardUploadQuestion(items).body ?? "").replace(/[\u2066-\u2069]/g, "");
+      expect(plain([mine])).toBe("یہ صرف اس کمپیوٹر پر ہے اور کبھی آپ کے اکاؤنٹ میں محفوظ نہیں ہوئی۔ اسے واپس نہیں لایا جا سکتا۔");
+      expect(plain([theirs("b")])).toBe("یہ bina@example.test کی ہے اور صرف اس کمپیوٹر پر ہے۔ اسے واپس نہیں لایا جا سکتا۔");
+      expect(plain([theirs("b"), theirs("c")])).toBe("یہ bina@example.test کی ہیں اور صرف اس کمپیوٹر پر ہیں۔ انہیں واپس نہیں لایا جا سکتا۔");
     } finally {
       resetLanguageForTests();
     }

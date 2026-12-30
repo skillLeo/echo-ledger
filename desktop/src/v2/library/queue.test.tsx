@@ -19,7 +19,8 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const NOW = new Date(2026, 9, 24, 12, 0);
 const CLIENTS = { data: [{ id: "c1", name: "Acme Holdings", language: null }, { id: "c2", name: "Northwind", language: null }] };
-const DISCARD = "Discard this recording? It can't be undone.";
+/** An upload's Discard says that this computer has the only copy; another account's, whose it is. */
+const DISCARD = "Discard this recording? It's only on this computer and was never saved to your account. This can't be undone.";
 const DELETE = "Delete this recording? You can undo it for a few seconds.";
 
 async function show(pending: PendingItem[] = [], uploads: UploadItem[] = [], view: "needs" | "all" = "needs") {
@@ -275,9 +276,19 @@ describe("uploads at the top of the v2 Library", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Discard all 2" }));
     await act(flushAsync);
-    expect(confirm).toHaveBeenCalledWith("Discard all 2 recordings? It can't be undone.");
+    expect(confirm).toHaveBeenCalledWith("Discard all 2 recordings? They belong to ayesha@example.test and are only on this computer. This can't be undone.");
     expect(callsOf("upload_discard")).toEqual([{ id: "h1" }, { id: "h2" }]);
     expect(screen.queryByTestId("held-uploads")).toBeNull();
+  });
+
+  it("Discard of one recording of another account says whose it is, and No keeps it", async () => {
+    const confirm = answerConfirm().mockReturnValue(false);
+    await show([], [makeUploadItem("h1", { title: "First", heldFor: "ayesha@example.test" })]);
+    fireEvent.click(within(rowOf("First")).getByRole("button", { name: "Discard" }));
+    await act(flushAsync);
+    expect(confirm).toHaveBeenCalledWith("Discard this recording? It belongs to ayesha@example.test and is only on this computer. This can't be undone.");
+    expect(callsOf("upload_discard")).toEqual([]);
+    expect(rowOf("First")).toBeInTheDocument();
   });
 
   describe("the claim row: recordings made on this computer before the sign-in", () => {

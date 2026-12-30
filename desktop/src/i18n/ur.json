@@ -2423,6 +2423,7 @@
   "Discard this recording?": "یہ ریکارڈنگ ضائع کریں؟",
   "It can't be undone.": "یہ واپس نہیں ہو سکتا۔",
   "Discard": "ضائع کریں",
+  "It belongs to :account and is only on this computer. This can't be undone.|They belong to :account and are only on this computer. This can't be undone.": "یہ :account کی ہے اور صرف اس کمپیوٹر پر ہے۔ اسے واپس نہیں لایا جا سکتا۔|یہ :account کی ہیں اور صرف اس کمپیوٹر پر ہیں۔ انہیں واپس نہیں لایا جا سکتا۔",
   "Discard all :count recordings?": "تمام :count ریکارڈنگز ضائع کریں؟",
   "Discard all": "سب ضائع کریں",
   "Delete this recording?": "یہ ریکارڈنگ حذف کریں؟",
