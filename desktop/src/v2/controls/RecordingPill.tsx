@@ -441,7 +441,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   const stackClass = `el-pill-stack${anchor?.up ? " el-pill-stack--up" : ""}${anchor && anchor.side !== "centre" ? ` el-pill-stack--${anchor.side}` : ""}${pinned ? " el-pill-stack--held" : ""}`;
   /** What a click on the pill does now: closes controls a click opened (or its menu), else opens or keeps them. */
   const hides = open && (ex.clicked || more);
-  const clickSays = hides ? "Hide the controls" : open ? "Keep the controls open" : "Show the controls";
+  const clickSays = hides ? t("Hide the controls") : open ? t("Keep the controls open") : t("Show the controls");
   const press = () => {
     if (open || !onPrepareRef.current) {
       dispatch({ type: "click" });
@@ -452,7 +452,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       .catch(() => undefined)
       .finally(() => dispatch({ type: "click" }));
   };
-  const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
+  const status = model.paused ? t("Paused :time", { time: model.elapsed }) : t("Recording :time", { time: model.elapsed });
   // A problem's line in the window's language (the pill's own lines from the catalogue; the core's come translated).
   // With the Live Assist button the face keeps one width whatever it says, so the button never leaves the pointer: what
   // the recording misses is a short status with its icon in the name's place ("No sound", "Check mic"), never a sentence

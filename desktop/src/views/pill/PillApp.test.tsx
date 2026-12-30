@@ -1457,7 +1457,7 @@ describe("one layout for every recording (the new look)", () => {
 
     /** More › Show in screen shares › a window, by the words the pill shows (`say`). */
     async function pick(name: string, say: (words: string) => string = english) {
-      fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(`${say("Show the controls")}$`) }));
       await flushAsync();
       fireEvent.click(screen.getByRole("button", { name: say("More") }));
       await flushAsync();
