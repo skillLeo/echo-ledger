@@ -1705,6 +1705,146 @@ async fn an_offer_that_was_in_doubt_comes_again_when_its_word_is_settled() {
     .await;
 }
 
+/// The windows and the server have the same points as agreed, and the windows these offers.
+async fn is_everywhere(talk: &Talk, state: &str, deals: &[&str], offers: &[&str], when: &str) {
+    is_in_the_windows(talk, state, deals, offers, when);
+    is_at_the_server(talk, deals, when).await;
+}
+
+fn is_in_the_windows(talk: &Talk, state: &str, deals: &[&str], offers: &[&str], when: &str) {
+    talk.has(state, when);
+    let at = format!("{:?}, {when}: {:#?}", talk.position, told(&talk.app));
+    assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (deals.to_vec(), offers.to_vec()), "{at}");
+}
+
+async fn is_at_the_server(talk: &Talk, deals: &[&str], when: &str) {
+    let until = Instant::now() + Duration::from_secs(8);
+    let newest = || talk.servers[0].saved().last().map(|saved| topics(&saved["items"]).into_iter().map(str::to_owned).collect::<Vec<_>>());
+    while newest().is_none_or(|saved| saved != deals) && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(newest().unwrap_or_default(), deals, "{:?}, {when}: the server", talk.position);
+}
+
+/// They agree on the hosting too, or not, and the server has it.
+async fn agree_and_save(talk: &mut Talk, with_hosting: bool) -> &'static [&'static str] {
+    talk.agree().await;
+    later(&mut talk.app, 10_000).await;
+    is_everywhere(talk, "agreed", &["t-website"], &[], "the website").await;
+    if !with_hosting {
+        return &["t-website"];
+    }
+    talk.says(Side::Them, HOSTING).await;
+    talk.app.command("agreed.read_back", json!({})).await;
+    talk.app.pass(100).await;
+    talk.says(Side::Me, HOSTING).await;
+    talk.says(Side::Them, YES).await;
+    later(&mut talk.app, 10_000).await;
+    is_everywhere(talk, "agreed", &["t-website", "t-hosting"], &[], "the hosting too").await;
+    &["t-website", "t-hosting"]
+}
+
+/// Our user has an ordinary word of their own reading heard again. The rules keep the deal, so the windows and the server keep it at
+/// every moment, whatever the ears hear. And the way back is open: the other side takes its yes back, that goes everywhere, and the same
+/// price counts again with the next yes.
+#[tokio::test]
+async fn an_ordinary_word_of_the_reading_back_that_is_heard_again_takes_nothing_back() {
+    for (what, answer, with_hosting) in [
+        ("it is heard the same", says(1_000, OFFER), false),
+        ("it is heard the same", says(1_000, OFFER), true),
+        ("it is heard as another word", says(1_000, "Our"), false),
+        ("it is heard as another word", says(1_000, "Our"), true),
+        ("nobody answers", never(), false),
+        ("no ear can hear it", fails(100, EngineError::Network), true),
+    ] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<0>, async |talk: &mut Talk| {
+            let all = agree_and_save(talk, with_hosting).await;
+            talk.ears(answer);
+            talk.taps("me-1", Some("The")).await;
+            is_everywhere(talk, "agreed", all, &[], &format!("{what}: from the tap on")).await;
+            for ms in [2_000, 7_000] {
+                talk.app.pass(1_200).await;
+                later(&mut talk.app, ms).await;
+                is_everywhere(talk, "agreed", all, &[], what).await;
+            }
+            if with_hosting {
+                return;
+            }
+            talk.says(Side::Them, "No, wait.").await;
+            is_everywhere(talk, "draft", &[], &["t-website"], &format!("{what}: they take it back")).await;
+            later(&mut talk.app, 8_000).await;
+            talk.reads_back().await;
+            talk.says(Side::Them, YES).await;
+            later(&mut talk.app, 10_000).await;
+            is_everywhere(talk, "agreed", all, &[], &format!("{what}: the same price and a new yes")).await;
+        })
+        .await;
+    }
+}
+
+/// The same with a word of the other side's offer. While anything of that line is in doubt, the checks take back what it said, and the rules
+/// lose the deal. So it goes everywhere at once and does not come back by itself, and the same price counts again with the next yes. Of two
+/// points the other one stays on the screen, in a draft, and the server has only what is agreed as a whole: nothing until that yes.
+#[tokio::test]
+async fn an_ordinary_word_of_the_offer_that_is_heard_again_takes_the_deal_back_everywhere() {
+    for (what, answer, with_hosting) in [
+        ("it is heard the same", says(1_000, OFFER), false),
+        ("it is heard the same", says(1_000, OFFER), true),
+        ("it is heard as another word", says(1_000, "Our"), false),
+        ("nobody answers", never(), false),
+    ] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<0>, async |talk: &mut Talk| {
+            let all = agree_and_save(talk, with_hosting).await;
+            let stays = &all[1..];
+            talk.ears(answer);
+            talk.taps("them-1", Some("The")).await;
+            is_in_the_windows(talk, "draft", stays, &["t-website"], &format!("{what}: from the tap on"));
+            is_at_the_server(talk, &[], &format!("{what}: from the tap on")).await;
+            for ms in [2_000, 7_000] {
+                talk.app.pass(1_200).await;
+                later(&mut talk.app, ms).await;
+                is_in_the_windows(talk, "draft", stays, &["t-website"], what);
+                is_at_the_server(talk, &[], what).await;
+            }
+            talk.reads_back().await;
+            talk.says(Side::Them, YES).await;
+            later(&mut talk.app, 10_000).await;
+            is_everywhere(talk, "agreed", all, &[], &format!("{what}: the same price and a new yes")).await;
+        })
+        .await;
+    }
+}
+
+/// The word that names what the price is for matters to the rules. With it the deal goes everywhere at once, a single point or one of two,
+/// also while an ordinary word of the reading back is in doubt. The same price counts again with the next yes.
+#[tokio::test]
+async fn a_word_that_matters_takes_the_deal_back_everywhere_and_a_next_yes_counts() {
+    for with_ordinary in [false, true] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            agree_and_save(talk, false).await;
+            talk.ears(never());
+            if with_ordinary {
+                talk.taps("me-1", Some("The")).await;
+                is_everywhere(talk, "agreed", &["t-website"], &[], "an ordinary word").await;
+            }
+            talk.taps("them-1", Some("website")).await;
+            assert_eq!(agreed_on(&talk.app), Vec::<&str>::new(), "{:?}", talk.position);
+            talk.has("draft", "a word that matters");
+            later(&mut talk.app, 8_000).await;
+            let saved = has_saved(&talk.servers[0], 2).await;
+            assert!(topics(&saved[1]["items"]).is_empty(), "{:?}", talk.position);
+
+            talk.says(Side::Them, OFFER).await;
+            later(&mut talk.app, 8_000).await;
+            talk.reads_back().await;
+            talk.says(Side::Them, YES).await;
+            later(&mut talk.app, 10_000).await;
+            is_everywhere(talk, "agreed", &["t-website"], &[], "the same price and a new yes").await;
+        })
+        .await;
+    }
+}
+
 /// "What did I miss?" tells our user a line with a mark as it tells it with the switch "off", in the relay that has sent the mark and in one that
 /// begins behind it. The app lays a doubt over the whole translation because of the mark, and Madad's rules read the line without the one and
 /// without the other. When our user has the word heard again, the line is in doubt, and nobody tells it, with the switch "off" neither.

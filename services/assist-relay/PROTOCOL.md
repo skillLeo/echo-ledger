@@ -1236,8 +1236,9 @@ on the whole line), it is their own doubt from then on, until the record ends, a
 reads a word without a mark with the switch "off". So with the tap on the marked word of a yes the deal is not agreed any
 more, whatever the ears answer, and nothing of it goes to the server (what is there already is taken back). It is agreed again
 only with a new reading back and a new yes. The app's keeper still takes what quotes such a word, because it goes on reading it as
-a mark. So the relay sends no card with a quote that has a word in doubt in it, unless that word is a mark that nobody has
-touched. It keeps the newest 256 lines with such a word (64 KB); a card that quotes an older one is not sent either.
+a mark. So the relay sends no card and no answer with a quote that has a word in doubt in it, unless that word is a
+mark that nobody has touched. It keeps the newest 256 lines with such a word (64 KB); a card or an answer that quotes an older
+line is not sent either. This limit does not touch the deal.
 The relay knows a mark by the id that the keeper gave it, from the keeper's first
 word about the fact (`fact_id`, `by` the ears, its first try, a word where a mark was sent).
 
@@ -1250,12 +1251,24 @@ One case looks like a mark that nobody has touched: our user had the word heard 
 after that. The keeper counts the tries anew for our user, so the line says `tries` 1 as before. The checks and the sentences of
 the new relay then take it for a mark, and a card may quote it. The word itself stays marked on the screen.
 
-**A deal with something in doubt in it.** All points of a deal go to the app in one message, and the app's keeper refuses the whole
-message for one quote in which something is in doubt. So the relay leaves out what has such a quote, with the switch "off" too:
-the offer, or the agreed value, while its point stays in `items`. The rest goes out at once, above all a yes that is taken back.
-When an agreed value is left out, or an offer that is being read back, the `state` is `draft` and `agreed_at` is missing. As soon
-as the doubt is settled, the relay sends the offer again. An agreed value does not come back by itself: it counts again when
-everything is agreed with a next yes.
+**A deal with something in doubt in it.** Only the rules of the deal say what is agreed, with the switch "off" too. The windows, the
+checks and the server all get it from there.
+
+- While the rules keep a deal, it stays agreed everywhere. So it is with an ordinary word of what our user read back that is heard
+  again, whether the ears hear the same word or another one: nothing is taken back, and the server keeps what it has. The app's
+  keeper refuses the whole message for one quote in which something is in doubt. So until the word is settled,
+  such a quote is sent shorter, without that word, and a proof of which nothing is left is missing.
+- When the rules lose a deal, that goes out at once, whatever else is in doubt. They lose it when a word of the yes, any word of
+  the other side's offer or another word that matters is heard again, also when the ears hear the same, or when the other side
+  says "No, wait". The value is not in `items` as agreed any more, the `state` is `draft` (`none` when no point is left) unless
+  another reading back runs, and what the server has is taken back: it goes back to what was saved before when all of that still
+  stands, and otherwise keeps nothing of this call until everything is agreed again. The deal does not come back by itself. As
+  soon as the same price is clear again or is said again, it is an offer again and counts with a next reading back and a next
+  yes. This is the same for a single point and for one of several. Of several, a point that still stands stays in `items` as
+  agreed, in the draft, while the server waits for the whole.
+- An offer with something in doubt in its sentence does not count until that is settled. It is not in `items`, nobody can say
+  yes to it, and a reading back of it ends. Then it is an offer again. Other offers and agreed values stay as they are, but
+  while all was agreed, the `state` is `draft` from such an offer on.
 
 An app of before shows the mark on the word and the translation of that line as sure, and it takes a deal off its screen whose
 line has such a mark while the server keeps it: the switch is only for apps that are built with the keeper of this version.
