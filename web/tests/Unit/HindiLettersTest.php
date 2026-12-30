@@ -133,3 +133,131 @@ it('keeps the amounts, the days and every "not" of a sentence', function (string
     'a number told digit by digit' => ['बुकिंग का नंबर सिफ़र आठ दो सिफ़र तीन है।', 'بکنگ کا نمبر صفر آٹھ دو صفر تین ہے۔'],
     'English between' => ['parking सत्तर हज़ार दिरहम है, visitors की नहीं।', 'parking ستر ہزار درہم ہے، visitors کی نہیں۔'],
 ]);
+
+/*
+ * Hindi letters spell some words alike: "नो" is "no", "know" or nine, "सो" a hundred, "so" or asleep, "रु" and "रू" rupees or a
+ * face. The words beside such a word tell which one it is. Where they do not, the letters stay that Urdu reads as any of
+ * them, and a finished transcript marks every one, whatever was made of it (HindiLettersNeverShownTest).
+ */
+
+it('tells a "no" from nine, a "so" from a hundred and rupees from a face by the words beside it', function (string $heard, string $written, array $facts) {
+    expect(HindiLetters::inUrdu($heard))->toBe($written)
+        ->and(HindiLetters::inUrdu(str_replace("\u{093C}", '', $heard)))->toBe($written)
+        ->and(factsHeard($written))->toBe($facts);
+})->with([
+    'a "no" alone' => ['नो।', 'no۔', ['not not']],
+    'a "no" before a "not"' => ['नो, मैं कल नहीं आ सकता', 'no, میں کل نہیں آ سکتا', ['not not', 'day kal', 'not not']],
+    'a "no" before "I"' => ['नो मैं नहीं आ सकता', 'no میں نہیں آ سکتا', ['not not', 'not not']],
+    'yes or no' => ['हाँ या नो?', 'ہاں یا no?', ['not not']],
+    'no problem' => ['नो प्रॉब्लम', 'no پروبلم', ['not not']],
+    'no problem, right behind a price' => ['पाँच सो नो प्रॉब्लम', 'پانچ سو no پروبلم', ['number 500', 'not not']],
+    'the same with a hyphen' => ['पाँच सो नो-प्रॉब्लम', 'پانچ سو no-پروبلم', ['number 500', 'not not']],
+    'a "no" behind "thank you" and a comma' => ['थैंक यू, नो', 'تھینک یو, no', ['not not']],
+    'a "no" behind a price and a comma' => ["पाँच हज\u{093C}ार, नो।", 'پانچ ہزار, no۔', ['number 5000', 'not not']],
+    'a "no" and then a price' => ["नो, पाँच हज\u{093C}ार", 'no, پانچ ہزار', ['not not', 'number 5000']],
+    'you know' => ["यू नो, रेट पाँच हज\u{093C}ार है", 'یو know, ریٹ پانچ ہزار ہے', ['number 5000']],
+    'let me know, which is no day of May' => ['लेट मी नो', 'لیٹ می know', []],
+    'nine o\'clock' => ['कल सुबह नो बजे', 'کل صبح نو بجے', ['day kal', 'time 540 am']],
+    'half past nine' => ["साढ\u{093C}े नो बजे", 'ساڑھے نو بجے', ['time 570']],
+    'eight or nine' => ['आठ या नो बजे', 'آٹھ یا نو بجے', ['time 480', 'time 540']],
+    'nine or ten people, with a hyphen' => ['नो-दस लोग', 'نو-دس لوگ', ['number 10']],
+    'eight or nine, with a hyphen' => ['आठ-नो', 'آٹھ-نو', ['number 8']],
+    'nine twice, with a hyphen' => ['डबल-नो', 'ڈبل-نو', []],
+    'from nine to five' => ['नो से पाँच बजे तक', 'نو سے پانچ بجے تک', ['time 540', 'time 300']],
+    'ten past nine' => ['नो बजकर दस मिनट', 'نو بجکر دس منٹ', ['time 550']],
+    'nine thousand' => ["नो हज\u{093C}ार रुपये", 'نو ہزار روپے', ['amount 9000 rupee']],
+    'nine hundred and fifty' => ['नो सो पचास रुपये', 'نو سو پچاس روپے', ['amount 950 rupee']],
+    'five hundred and nine' => ['पाँच सो नो', 'پانچ سو نو', ['number 509']],
+    'the ninth of May' => ['नो मई को', 'نو مئی کو', ['date 9-5']],
+    'a number told digit by digit' => ["ज\u{093C}ीरो तीन नो नो पाँच", 'زیرو تین نو نو پانچ', ['code 03995']],
+    'nine before "in", which Urdu writes as "I"' => ['नो में से पाँच', 'نو میں سے پانچ', ['number 5']],
+    'nine before a word in Urdu letters' => ['नो ہزار ریال', 'نو ہزار ریال', ['amount 9000 riyal']],
+    'eight or nine, eight in Urdu letters' => ['آٹھ یا नो', 'آٹھ یا نو', ['number 8']],
+    'nine at night, the night in Urdu letters' => ['رات کے नो', 'رات کے نو', []],
+    'you know, "you" in Urdu letters' => ['یو नो، ٹھیک ہے', 'یو know، ٹھیک ہے', []],
+    'so much' => ['थैंक यू सो मच', 'تھینک یو so مچ', []],
+    'so sorry' => ['आई एम सो सॉरी', 'آئی اےم so سوری', []],
+    'a "so" that begins' => ["सो आई थिंक पाँच हज\u{093C}ार है", 'so آئی تھنک پانچ ہزار ہے', ['number 5000']],
+    'a "so" that ends' => ['आई थिंक सो।', 'آئی تھنک so۔', []],
+    'so no problem, which is not 109' => ['सो नो प्रॉब्लम', 'so no پروبلم', ['not not']],
+    'a hundred rupees' => ['सो रुपये', 'سو روپے', ['amount 100 rupee']],
+    'a hundred people, behind "I think"' => ['आई थिंक सो लोग हैं', 'آئی تھنک سو لوگ ہیں', ['number 100']],
+    'two hundred, before a letter of English' => ['दो सो वी आई पी', 'دو سو وی آئی پی', ['number 200']],
+    'asleep' => ['वह सो गया', 'وہ سو گیا', []],
+    'before the Urdu "came", which sounds like the English "I"' => ['सो आई हैं', 'سو آئی ہیں', []],
+    'rupees before the number' => ['रु. 500', 'روپے. 500', ['amount 500 rupee']],
+    'rupees behind it' => ['500 रु', '500 روپے', ['amount 500 rupee']],
+    'rupees and digits in Hindi' => ['५०० रु॰', '500 روپے.', ['amount 500 rupee']],
+    'rupees without a space' => ['रु500', 'روپے500', ['amount 500 rupee']],
+    'rupees spelled long' => ["पाँच हज\u{093C}ार रू", 'پانچ ہزار روپے', ['amount 5000 rupee']],
+    'rupees spelled long, before the number' => ['रू 500', 'روپے 500', ['amount 500 rupee']],
+    'rupees spelled long, with a full stop' => ['कितने रू. लगे', 'کتنے روپے. لگے', []],
+    'face to face' => ['रू-ब-रू', 'رو-ب-رو', []],
+    'face to face, spelled short' => ['रु-ब-रु', 'رو-ب-رو', []],
+    'the same with spaces' => ['रु ब रु', 'رو ب رو', []],
+    'by the law' => ['कानून की रू से', 'کانون کی رو سے', []],
+    'half past six with the colon of Hindi' => ['6ः30 बजे', '6:30 بجے', ['time 390']],
+    'the same in Hindi digits' => ['६ः३०', '6:30', ['time 390']],
+    'six, which has that sign as a letter' => ['छः बजे', 'چھ بجے', ['time 360']],
+    'a word that has it' => ['दुःख', 'دہکھ', []],
+]);
+
+it('leaves the letters of nine wherever nine may be meant', function () {
+    $before = "साढ\u{093C}े सवा पौने एक पाँच दस सो 9 ९ के नंबर नम्बर सेक्टर ब्लॉक फ\u{093C}ेज\u{093C} फेज फ\u{093C}्लोर फ्लोर क्लास रूम गेट पेज डबल ट्रिपल "
+        .'ہزار سو کے نمبر سیکٹر بلاک فیز فلور کلاس روم گیٹ پیج ڈبل ٹرپل';
+    $behind = "बजे बज बजकर बजने से तक के का की को में पर ही नंबर नम्बर वाला वाले वाली लोग लोगों बंदे बंदों आदमी बार पॉइंट डबल ट्रिपल हज\u{093C}ार लाख सौ सो रुपये रु रियाल मिनट घंटे दिन साल मई तारीख\u{093C} परसेंट 5 ५ pm "
+        .'ہزار بجے بج بجکر بجنے سے تک کے کا کی کو میں پر ہی نمبر والا والے والی لوگ لوگوں بندے بندوں آدمی بار پوائنٹ ڈبل ٹرپل';
+    foreach (explode(' ', $before) as $word) {
+        expect(HindiLetters::inUrdu("{$word} नो"))->toEndWith(' نو', $word);
+    }
+    foreach (explode(' ', $behind) as $word) {
+        expect(HindiLetters::inUrdu("नो {$word}"))->toStartWith('نو ', $word);
+    }
+    foreach (['या', 'और', 'से', 'یا', 'اور', 'سے'] as $between) {
+        expect(HindiLetters::inUrdu("आठ {$between} नो"))->toEndWith(' نو', $between)
+            ->and(HindiLetters::inUrdu("हाँ {$between} नो"))->toEndWith(' no', $between);
+    }
+});
+
+it('writes "no" before a word of English that says so, behind a number too, and "know" behind the words that ask for it', function () {
+    foreach (['प्रॉब्लम', 'प्रोब्लम', 'इश्यू', 'इशू', 'नीड', 'चांस', 'डाउट'] as $word) {
+        expect(HindiLetters::inUrdu("पाँच सो नो {$word}"))->toStartWith('پانچ سو no ', $word)
+            ->and(HindiLetters::inUrdu("सो नो {$word}"))->toStartWith('so no ', $word);
+    }
+    foreach (['आई', 'यू', 'वी', 'दे', 'मी', 'डोंट', 'डोन्ट', 'टू', 'آئی', 'یو', 'وی', 'دے', 'می', 'ڈونٹ', 'ٹو'] as $word) {
+        expect(HindiLetters::inUrdu("{$word} नो"))->toEndWith(' know', $word)
+            ->and(HindiLetters::inUrdu("{$word} नो बजे"))->toEndWith(' نو بجے', $word);
+    }
+    // A word that only begins like one of them is another word.
+    expect(HindiLetters::inUrdu('पाँच सो नो चांसलर'))->toStartWith('پانچ سو نو ');
+});
+
+it('writes "so" only where English goes on, and never behind a number', function () {
+    $words = ['मच', 'मेनी', 'फार', 'ऑन', 'गुड', 'नाइस', 'सॉरी', 'सोरी', "गाइज\u{093C}", 'यू', 'वी', 'इट', 'इट्स', 'दिस', 'दैट', 'दैट्स', 'देयर', 'द', "इफ\u{093C}", 'व्हाट', 'वॉट', 'व्हेन', 'व्हाई', 'हाउ', 'लेट्स', 'ओके', 'यस',
+        "प्लीज\u{093C}", 'बेसिकली', 'एक्चुअली', ...array_map(static fn (string $word): string => "आई {$word}", ['एम', 'थिंक', 'विल', 'हैव', 'कैन', 'वुड', 'डोंट', 'जस्ट', 'मीन', 'गेस', 'सेड', 'नीड', 'वांट'])];
+    foreach ($words as $word) {
+        expect(HindiLetters::inUrdu("सो {$word}"))->toStartWith('so ', $word)
+            ->and(HindiLetters::inUrdu("पाँच सो {$word}"))->toStartWith('پانچ سو ', $word);
+    }
+    foreach (['थिंक', 'होप', 'गेस'] as $word) {
+        expect(HindiLetters::inUrdu("आई {$word} सो"))->toEndWith(' so', $word)
+            ->and(HindiLetters::inUrdu("आई {$word} सो रियाल"))->toEndWith(' سو ریال', $word);
+    }
+    foreach (['रुपये', 'रियाल', 'लोग', 'मीटर', 'से', 'में', 'रहा', 'गया', 'जाओ', 'हम', 'आई', 'आई हैं', 'दस', 'दो', '50'] as $word) {
+        expect(HindiLetters::inUrdu("सो {$word}"))->toStartWith('سو ', $word);
+    }
+});
+
+it('reads 77 and 91 to 99 however they are spelled', function (int $number, string $spellings) {
+    foreach (explode(' ', $spellings) as $word) {
+        expect(factsHeard(HindiLetters::inUrdu("किराया {$word} हज\u{093C}ार रुपये है।")))->toBe(['amount '.($number * 1000).' rupee'], $word)
+            ->and(factsHeard(HindiLetters::inUrdu("नौ सौ {$word} रियाल")))->toBe(['amount '.(900 + $number).' riyal'], $word);
+    }
+})->with([
+    [77, 'सतहत्तर सत्तहत्तर सतहतर सत्हत्तर सथत्तर'], [91, 'इक्यानवे इक्यानबे'], [92, 'बानवे बानबे'], [93, 'तिरानवे तिरानबे'], [94, 'चौरानवे चौरानबे'], [95, 'पचानवे पचानबे पंचानवे पंचानबे'],
+    [96, 'छियानवे छियानबे'], [97, 'सत्तानवे सत्तानबे'], [98, 'अट्ठानवे अट्ठानबे'], [99, 'निन्यानवे निन्यानबे निन्यानवें निन्यान्वे निन्याणवे नन्यानवे'],
+]);
+
+it('writes 77 and 99 as Urdu spells them, and no word that ends like one of them as a number', function (string $heard, string $written) {
+    expect(HindiLetters::inUrdu($heard))->toBe($written);
+})->with([['सतहत्तर', 'ستتر'], ['सत्तहत्तर', 'ستتر'], ['सतहतर', 'ستتر'], ['सत्हत्तर', 'ستتر'], ['सथत्तर', 'ستتر'], ['सत्तर', 'ستر'], ['निन्यानवे', 'ننانوے'], ['निन्यानबे', 'ننانوے'], ['जानवर', 'جانور'], ['मकान बेचा', 'مکان بیچا'], ['पहचान बे', 'پہچان بے'], ['मानवेंद्र', 'مانویندر']]);

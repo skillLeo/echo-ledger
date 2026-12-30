@@ -155,9 +155,11 @@ final class HindiLines
      */
     private static function written(array $words): array
     {
+        // All at once, as the text of the line is: some are written by the words beside them ("नो बजे", "नो प्रॉब्लम").
+        $texts = explode("\n", HindiLetters::inUrdu(implode("\n", str_replace("\n", ' ', array_column($words, 'text')))));
         $out = [];
-        foreach ($words as $word) {
-            $text = HindiLetters::inUrdu($word['text']);
+        foreach ($words as $at => $word) {
+            $text = $texts[$at];
             if ($text === '') {
                 continue; // a sign that Urdu does not write
             }

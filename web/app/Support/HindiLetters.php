@@ -30,13 +30,40 @@ final class HindiLetters
     private const WORDS = [
         'न' => 'نہ', 'बगैर' => 'بغیر',
         'सिफर' => 'صفر', 'जीरो' => 'زیرو', 'एक' => 'ایک', 'पाँच' => 'پانچ', 'छह' => 'چھ', 'छः' => 'چھ', 'उन्यासी' => 'اناسی', 'नब्बे' => 'نوے',
-        'निन्यानवे' => 'ننانوے', 'डेढ' => 'ڈیڑھ', 'साढे' => 'ساڑھے', 'हजार' => 'ہزار', 'हजारों' => 'ہزاروں', 'करोड' => 'کروڑ', 'करोडों' => 'کروڑوں',
+        'सतहत्तर' => 'ستتر', 'सत्तहत्तर' => 'ستتر', 'सतहतर' => 'ستتر', 'सत्हत्तर' => 'ستتر', 'सथत्तर' => 'ستتر', 'पंचानवे' => 'پچانوے',
+        'निन्यानवे' => 'ننانوے', 'निन्यान्वे' => 'ننانوے', 'निन्याणवे' => 'ننانوے', 'नन्यानवे' => 'ننانوے', 'डेढ' => 'ڈیڑھ', 'साढे' => 'ساڑھے', 'हजार' => 'ہزار', 'हजारों' => 'ہزاروں', 'करोड' => 'کروڑ', 'करोडों' => 'کروڑوں',
         'रुपए' => 'روپے', 'रुपये' => 'روپے', 'रूपए' => 'روپے', 'रूपये' => 'روپے', 'रुपया' => 'روپیہ', 'रूपया' => 'روپیہ', 'रुपयों' => 'روپوں',
         'डॉलर' => 'ڈالر', 'डॉलर्स' => 'ڈالرز', 'फीसद' => 'فیصد', 'फीसदी' => 'فیصد', 'अदद' => 'عدد',
         'सुबह' => 'صبح', 'तारीख' => 'تاریخ', 'हफ्ता' => 'ہفتہ', 'हफ्ते' => 'ہفتے', 'हफ्तों' => 'ہفتوں', 'जुमा' => 'جمعہ', 'जुम्मा' => 'جمعہ',
         'जुमे' => 'جمعے', 'जुम्मे' => 'جمعے', 'जुमेरात' => 'جمعرات', 'फरवरी' => 'فروری', 'जुलाई' => 'جولائی',
         'रोजाना' => 'روزانہ', 'माहाना' => 'ماہانہ', 'सालाना' => 'سالانہ',
+        "\u{0903}" => ':', // on no letter it is a colon: "6ः30"
     ];
+
+    /**
+     * Spellings that stand for more than one word, told apart by the words beside them ([oneOf]): "नो" is "no", "know" or nine, "सो"
+     * a hundred, "so" or asleep, "रु" and "रू" are short for rupees or a face. In doubt "نو" and "سو" stay, which Urdu reads as any of these.
+     */
+    private const SEVERAL = ['नो', 'सो', 'रु', 'रू'];
+
+    /** Before these "नो" is the "no", also behind a number: "पाँच सो नो प्रॉब्लम". */
+    private const NO_BEFORE = 'प्रॉब्लम|प्रोब्लम|इश्यू|इशू|नीड|चांस|डाउट';
+
+    /** Behind these it is "know". In Urdu letters, as the next two lists: the words beside it may have come in either script. */
+    private const KNOW_BEHIND = ['آئی', 'یو', 'وی', 'دے', 'می', 'ڈونٹ', 'ٹو'];
+
+    /** Before the first and behind the others it may be nine, as it is beside a number or a time. */
+    private const NINE_BEFORE = ['سے', 'تک', 'کے', 'کا', 'کی', 'کو', 'میں', 'پر', 'ہی', 'بج', 'بجکر', 'بجنے', 'نمبر', 'والا', 'والے', 'والی',
+        'لوگ', 'لوگوں', 'بندے', 'بندوں', 'آدمی', 'بار', 'پوئنٹ', 'پوائنٹ', 'ڈبل', 'ٹرپل'];
+
+    private const NINE_BEHIND = ['کے', 'نمبر', 'سیکٹر', 'بلوک', 'بلاک', 'پھیج', 'فیز', 'پھلور', 'فلور', 'کلاس', 'روم', 'گیٹ', 'پیج', 'ڈبل', 'ٹرپل'];
+
+    /** Before these "सो" is the English "so"; "आई" alone is Urdu, "came". */
+    private const SO_BEFORE = 'मच|मेनी|फार|ऑन|गुड|नाइस|सॉरी|सोरी|गाइज|यू|वी|इट|इट्स|दिस|दैट|दैट्स|देयर|द|इफ|व्हाट|वॉट|व्हेन|व्हाई|हाउ|लेट्स|ओके|यस|प्लीज|बेसिकली|एक्चुअली'
+        .'|आई\s+(?:एम|थिंक|विल|हैव|कैन|वुड|डोंट|जस्ट|मीन|गेस|सेड|नीड|वांट)|नो\s+(?:'.self::NO_BEFORE.')';
+
+    /** And behind these, at the end: "आई थिंक सो।" */
+    private const SO_BEHIND = ['تھنک', 'ہوپ', 'گیس'];
 
     /** A letter and its breathed partner: "अच्छा" is one "چھ", as a letter that is written twice is one. */
     private const BREATHED = ['क' => 'ख', 'ग' => 'घ', 'च' => 'छ', 'ज' => 'झ', 'ट' => 'ठ', 'ड' => 'ढ', 'त' => 'थ', 'द' => 'ध', 'प' => 'फ', 'ब' => 'भ'];
@@ -121,16 +148,61 @@ final class HindiLetters
 
     /**
      * What the letters alone cannot say: a few whole words and God's name as they are written, no joiner behind a sign, the "m"
-     * in "नवंबर", and a doubled letter once, as Urdu writes it. "सत्तर" is "ستر" (70), and "ستتر" would be 77.
+     * in "नवंबर", 91 to 99 with "नवे" at the end, which many write "नबे", and a doubled letter once, as Urdu writes it. "सत्तर" is
+     * "ستر" (70), and "ستتر" would be 77.
      */
     private static function prepared(string $text): string
     {
-        $text = preg_replace(['/(?<=[\x{0900}-\x{097F}])[\x{200C}\x{200D}]+/u', '/\x{0902}(?=[पफबभम])/u'], ['', "म\u{094D}"], $text) ?? $text;
-        $text = preg_replace_callback('/'.self::LETTER.'+/u', static fn (array $found): string => self::WORDS[
-            str_replace(self::DOT, '', (string) \Normalizer::normalize($found[0], \Normalizer::FORM_D))] ?? $found[0], str_replace('अल्लाह', 'اللہ', $text)) ?? $text;
+        $text = preg_replace(['/(?<=[\x{0900}-\x{097F}])[\x{200C}\x{200D}]+/u', '/\x{0902}(?=[पफबभम])/u', '/(?<=ान)[बव]े\x{0902}?(?!'.self::LETTER.')/u'], ['', "म\u{094D}", 'वे'], $text) ?? $text;
+        // The runs of letters stand at the odd places, what is between them at the even ones.
+        $parts = preg_split('/('.self::LETTER.'+)/u', str_replace('अल्लाह', 'اللہ', $text), -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+        for ($at = 1, $count = count($parts); $at < $count; $at += 2) {
+            $word = self::withoutDots($parts[$at]);
+            $written = in_array($word, self::SEVERAL, true)
+                ? self::oneOf($word, implode('', array_slice($parts, max(0, $at - 4), min(4, $at))), implode('', array_slice($parts, $at + 1, 4)))
+                : self::WORDS[$word] ?? null;
+            $parts[$at] = $written ?? $parts[$at];
+        }
+        $text = implode('', $parts);
         $consonant = '([\x{0915}-\x{0939}\x{0958}-\x{095F}]\x{093C}?)';
 
         return preg_replace_callback("/{$consonant}\\x{094D}(?={$consonant})/u",
             static fn (array $found): string => $found[1] === $found[2] || (self::BREATHED[$found[1]] ?? null) === $found[2] ? '' : $found[0], $text) ?? $text;
+    }
+
+    /** What [$word], one of SEVERAL, is between [$before] and [$behind]; null where its own letters say it, or nobody can know. */
+    private static function oneOf(string $word, string $before, string $behind): ?string
+    {
+        [$before, $behind] = [self::withoutDots($before), self::withoutDots($behind)];
+        // The words right beside it, in Urdu letters: a comma or a full stop parts them. In "आठ या नो" the number stands one further.
+        preg_match('/([\p{L}\p{M}\p{N}]+)[\s\p{Pd}]+$/u', $before, $last);
+        preg_match('/([\p{L}\p{M}\p{N}]+)[\s\p{Pd}]+(?:(?:या|और|से|یا|اور|سے)\s+)?$/u', $before, $counted);
+        preg_match('/^[\s\p{Pd}]+([\p{L}\p{M}\p{N}]+)/u', $behind, $next);
+        [$last, $counted, $next] = array_map(self::inUrdu(...), [$last[1] ?? '', $counted[1] ?? '', $next[1] ?? '']);
+        $isNumber = static fn (string $said): bool => $said !== '' && NumberWords::only($said);
+        $goesOn = static fn (string $words): bool => preg_match('/^[\s\p{Pd}]+(?:'.$words.')(?!'.self::LETTER.')/u', $behind) === 1;
+
+        return match ($word) {
+            'नो' => match (true) {
+                $goesOn(self::NO_BEFORE) => 'no',
+                $isNumber($counted) || $isNumber($next) => null,
+                in_array($last, self::KNOW_BEHIND, true) => 'know',
+                // "मैं" is "I" and "में" is "in", which Urdu writes alike: "no, I …".
+                (in_array($next, self::NINE_BEFORE, true) && ! $goesOn('मैं')) || in_array($last, self::NINE_BEHIND, true) => null,
+                default => 'no',
+            },
+            'सो' => ! $isNumber($counted) && ($goesOn(self::SO_BEFORE) || ($next === '' && in_array($last, self::SO_BEHIND, true))) ? 'so' : null,
+            default => match (true) {
+                $last === 'ب' || $next === 'ب' => 'رو', // "रू-ब-रू", face to face
+                $word === 'रु' || $isNumber($counted) || $isNumber($next) || preg_match('/^[.॰]/u', $behind) === 1 => 'روپے',
+                default => null,
+            },
+        };
+    }
+
+    /** [$text] without the dots under Hindi letters, which many engines leave out. */
+    private static function withoutDots(string $text): string
+    {
+        return (string) \Normalizer::normalize(str_replace(self::DOT, '', (string) \Normalizer::normalize($text, \Normalizer::FORM_D)), \Normalizer::FORM_C);
     }
 }

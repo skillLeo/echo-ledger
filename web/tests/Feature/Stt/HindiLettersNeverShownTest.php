@@ -37,6 +37,8 @@ use App\Support\UnsureMarkers;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Random\Engine\Mt19937;
+use Random\Randomizer;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -70,6 +72,16 @@ const HINDI_LINES = [
     'signs inside an Urdu word' => ['جی ٹھीک ہے، آپ کل آ جائیں', 'جی ٹھیک ہے، آپ کل آ جائیں', 'جی [?ٹھیک] ہے، آپ کل آ جائیں'],
     'a few words in an English line' => ['Opening January में है', 'Opening January میں ہے', 'Opening January [?میں] [?ہے]'],
     'only the full stop' => ['یہ کل نہیں ہو گا।', 'یہ کل نہیں ہو گا۔', 'یہ کل نہیں ہو گا۔'],
+    // Words that Hindi letters spell like another one: told by those beside them, and marked whichever they are.
+    'the English "no"' => ['جی नो, میں کل نہیں آ سکتا اور پرسوں بھی نہیں', 'جی no, میں کل نہیں آ سکتا اور پرسوں بھی نہیں', 'جی [?no,] میں کل نہیں آ سکتا اور پرسوں بھی نہیں'],
+    'the letters of nine, before an hour' => ['کل صبح नो बजे ملتے ہیں، پھر بات کرتے ہیں', 'کل صبح نو بجے ملتے ہیں، پھر بات کرتے ہیں', 'کل صبح [?نو] [?بجے] ملتے ہیں، پھر بات کرتے ہیں'],
+    'the letters of nine, before a word that was not in Hindi letters' => ['اس کام کے नो ہزار ریال لگیں گے', 'اس کام کے نو ہزار ریال لگیں گے', 'اس کام کے [?نو] ہزار ریال لگیں گے'],
+    'the letters of nine, where nobody can know' => ['وہ رات کے नो تک گھر پر ہے', 'وہ رات کے نو تک گھر پر ہے', 'وہ رات کے [?نو] تک گھر پر ہے'],
+    'the English "so"' => ['ٹھیک ہے، थैंक यू सो मच، کل پھر بات کرتے ہیں آپ سے', 'ٹھیک ہے، تھینک یو so مچ، کل پھر بات کرتے ہیں آپ سے', 'ٹھیک ہے، [?تھینک] [?یو] [?so] [?مچ،] کل پھر بات کرتے ہیں آپ سے'],
+    'a hundred, spelled like it' => ['اس کی قیمت पाँच सो ریال ہے اور کل تک ہے', 'اس کی قیمت پانچ سو ریال ہے اور کل تک ہے', 'اس کی قیمت [?پانچ] [?سو] ریال ہے اور کل تک ہے'],
+    'rupees, written short' => ['اس کی قیمت 500 रु. ہے، اس سے کم نہیں ہو گی', 'اس کی قیمت 500 روپے. ہے، اس سے کم نہیں ہو گی', 'اس کی قیمت 500 [?روپے.] ہے، اس سے کم نہیں ہو گی'],
+    'an hour with the colon of Hindi' => ['گاڑی 6ः30 پر آئے گی، اس سے پہلے نہیں', 'گاڑی 6:30 پر آئے گی، اس سے پہلے نہیں', 'گاڑی [?6:30] پر آئے گی، اس سے پہلے نہیں'],
+    '77 and 99' => ['نمبر सतहत्तर اور निन्यानबे ہیں، لکھ لیں جلدی سے آپ بھی', 'نمبر ستتر اور ننانوے ہیں، لکھ لیں جلدی سے آپ بھی', 'نمبر [?ستتر] اور [?ننانوے] ہیں، لکھ لیں جلدی سے آپ بھی'],
 ];
 
 /** A line as an engine answers it, each word 300 ms after the one before; [$words] false: an engine that times no word. */
@@ -180,6 +192,44 @@ describe('a finished transcript', function () {
         $kept = hindiStored($this, new Segment(1, 'Me', 0, 2000, 'یہ قیمت 15000 ریال ہے जी', [new Word('15000', 300, 550, 0.2), new Word('हाँ', 1500, 1750, 0.9)]));
 
         expect(UnsureMarkers::mark($kept->segments[0], 0.5))->toBe('یہ قیمت [?15000] ریال ہے [?جی]');
+    });
+
+    it('keeps the time of each word, also of one that the words beside it explain', function () {
+        $kept = hindiStored($this, hindiHeard('کل صبح नो बजे ملتے ہیں، نہیں تو नो प्रॉब्लम ہم پرسوں ملیں گے'));
+
+        $words = $kept->segments[0]['words'];
+        expect(array_column($words, 'text'))->toBe(['کل', 'صبح', 'نو', 'بجے', 'ملتے', 'ہیں،', 'نہیں', 'تو', 'no', 'پروبلم', 'ہم', 'پرسوں', 'ملیں', 'گے'])
+            ->and(array_column($words, 'start_ms'))->toBe(array_map(static fn (int $at): int => 300 * $at, range(0, 13)))
+            ->and(array_column($words, 'confidence'))->toBe([0.95, 0.95, 0.2, 0.2, 0.95, 0.95, 0.95, 0.95, 0.2, 0.2, 0.95, 0.95, 0.95, 0.95]);
+    });
+
+    it('spells the words of a line as its text, whatever stands beside what, and gives each its own time', function () {
+        $pieces = ['नो', 'नो,', 'नो।', 'सो', 'सो,', 'रु', 'रु.', 'रू', 'ब', '-', 'पाँच', 'हज़ार,', 'बजे', 'या', 'और', 'से', 'यू', 'मच', 'आई', 'थिंक', 'प्रॉब्लम', '500', '6ः30', 'ہزار', 'نہیں،', 'کل', 'ok'];
+        $chance = new Randomizer(new Mt19937(77));
+        for ($round = 0; $round < 1500; $round++) {
+            $said = array_map(static fn (): string => $pieces[$chance->getInt(0, count($pieces) - 1)], range(0, $chance->getInt(0, 9)));
+            $line = HindiLines::inUrdu(hindiHeard(implode(' ', $said))->toArray(), false);
+
+            expect(implode(' ', array_column($line['words'], 'text')))->toBe($line['text'])
+                ->and(array_column($line['words'], 'start_ms'))->toBe(array_map(static fn (int $at): int => 300 * $at, array_keys($said)), implode(' ', $said));
+        }
+    });
+
+    it('marks a word that the words of the engine, which leave out the commas, would read as another', function () {
+        $words = array_map(static fn (string $word, int $at): Word => new Word($word, 300 * $at, 300 * $at + 250, 0.95), $list = ['قیمت', 'پانچ', 'ہزار', 'नो', 'دس', 'ہزار', 'ہے'], array_keys($list));
+        $kept = hindiStored($this, new Segment(1, 'Me', 0, 2100, 'قیمت پانچ ہزار، नो، دس ہزار ہے', $words));
+
+        // "پانچ ہزار نو", five thousand and nine, was never said.
+        expect(UnsureMarkers::mark($kept->segments[0], 0.5))->toBe('قیمت پانچ ہزار، [?no،] دس ہزار ہے')
+            ->and(implode(' ', array_column($kept->segments[0]['words'], 'text')))->toBe($kept->segments[0]['text']);
+    });
+
+    it('moves no mark to the word beside it when an engine writes two words as one, on two lines', function () {
+        $words = array_map(static fn (string $word, int $at): Word => new Word($word, 300 * $at, 300 * $at + 250, 0.95), $list = ['یہ', 'قیمت', "पाँच\nहज़ार", 'ریال', 'ہے'], array_keys($list));
+        $kept = hindiStored($this, new Segment(1, 'Me', 0, 1500, 'یہ قیمت पाँच हज़ार ریال ہے', $words));
+
+        expect(UnsureMarkers::mark($kept->segments[0], 0.5))->toBe('یہ قیمت [?پانچ ہزار] ریال ہے')
+            ->and(array_column($kept->segments[0]['words'], 'start_ms', 'text'))->toBe(['یہ' => 0, 'قیمت' => 300, 'پانچ ہزار' => 600, 'ریال' => 900, 'ہے' => 1200]);
     });
 
     it('writes the words of a line in Urdu letters too when only they have Hindi ones', function () {
