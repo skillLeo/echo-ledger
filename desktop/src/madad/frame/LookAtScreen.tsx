@@ -60,6 +60,8 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
   const held = isMine ? null : w("side.privateOnly");
   // Hiding is off: one press here is enough. Any other window is not private for a reason that no press here takes away.
   const canHide = held !== null && sign === "visible";
+  // On the grey button: what to press where a press helps, and else what it waits for.
+  const reason = canHide ? w("phone.hideWindow") : held;
   const why = held && (
     <>
       {sign !== "private" && <p className="mdt-why">{w(PRIVACY[sign].about)}</p>}
@@ -79,7 +81,7 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
           {why}
           <div className="mdt-two">
             <Act look="main" onPress={look.dontSend}>{w("look.dontSend")}</Act>
-            <Act look="outlined" reason={held} busy={look.isBusy} onPress={() => { if (!look.isBusy) void go(true); }}>{w("look.sendAnyway")}</Act>
+            <Act look="outlined" reason={reason} busy={look.isBusy} onPress={() => { if (!look.isBusy) void go(true); }}>{w("look.sendAnyway")}</Act>
           </div>
           {hide}
         </>
@@ -108,7 +110,7 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
       {look.why && !first && <p className="mdt-why" role="alert">{w(look.why, { assistant })}</p>}
       {step === "pick" && !windows && <Act look="main" onPress={look.choose}>{w("look.pick")}</Act>}
       {step === "ready" && !windows && <>{why}{hide}</>}
-      {step === "ready" && !windows && <Act look="main" icon="screen" reason={held} tip="below" busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>}
+      {step === "ready" && !windows && <Act look="main" icon="screen" reason={reason} tip="below" busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>}
       {onShow && <Act look="outlined" onPress={onShow}>{w("look.show")}</Act>}
       {canLook && !windows && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}
     </ToolPage>

@@ -54,6 +54,18 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     read: ({ answer, filing }): AfterData => ({ ...afterFrom(answer, lang, them), card: { state: "none", sides: [] }, message: null, filing, isPrivate: answer.private === true }),
     answer: (fact, answer) => api.madadAnswer(fact, answer),
   });
+  // Who it was is chosen in the app, so the page asks for it again when our user comes back from there.
+  const isNobodys = data !== null && !data.keptNothing && data.them?.id === undefined;
+  useEffect(() => {
+    if (!isNobodys) return;
+    const back = () => { if (document.visibilityState === "visible") again(); };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [isNobodys, again]);
   const [goal, setGoal] = useState({ of, text: "" });
   useEffect(() => {
     if (of === null) return;
