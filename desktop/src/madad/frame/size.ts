@@ -9,6 +9,8 @@ export const PANEL_BESIDE_FROM = px(tokens.call.window["side-panel-from"]);
 export const STACK_BELOW = px(tokens.call.window["stack-below"]);
 /** Under this height the strip is one row: with it whole, two rows of big captions would not fit any more. */
 export const STRIP_ROW_BELOW = 700;
+/** After the call sooner: with the whole strip the button that sends the agreement was under the edge on a small laptop. */
+export const STRIP_ROW_AFTER_BELOW = 800;
 /** Under this height, too, one column: a 1024 x 700 window at 200% text is 512 x 350. */
 export const STACK_BELOW_HEIGHT = 480;
 
@@ -39,10 +41,10 @@ export interface FrameSize {
 
 /** `sideView`: what the core says about the window. Until it has said it, the width decides; at 67% text a narrow window has
  *  room for more, and at 200% a large one for less, and neither changes what it is. */
-export function frameSize(width: number, height: number, sideView: boolean | null = null): FrameSize {
+export function frameSize(width: number, height: number, sideView: boolean | null = null, isAfter = false): FrameSize {
   const stacked = sideView === true || width < STACK_BELOW || height < STACK_BELOW_HEIGHT;
   const side = !(sideView ?? width < SIDE_BELOW) || height < STACK_BELOW_HEIGHT ? null : width < SIDE_ICONS_BELOW ? "icons" : "words";
-  const strip = side ? "stack" : stacked || height < STRIP_ROW_BELOW ? "row" : "cards";
+  const strip = side ? "stack" : stacked || height < (isAfter ? STRIP_ROW_AFTER_BELOW : STRIP_ROW_BELOW) ? "row" : "cards";
   const bars = stacked && !side && width < BARS_SHORT_BELOW ? (width < BARS_SIGNS_BELOW ? "signs" : "short") : undefined;
   return { panel: width >= PANEL_BESIDE_FROM && !stacked ? "beside" : "over", strip, stacked, side, ...(strip === "row" && width < SIDE_BELOW && { tight: true as const }), ...(bars && { bars }), ...(side === "words" && width < BARS_SHORT_BELOW && { oneSign: true as const }) };
 }

@@ -19,6 +19,12 @@ describe("the frame's sizes", () => {
     ["the narrowest side view at 200% text", 180, 210, { panel: "over", strip: "row", stacked: true, side: null, tight: true, bars: "signs" }],
   ])("%s", (_, w, h, want) => expect(frameSize(w, h)).toEqual(want));
 
+  // A laptop of 1366 x 768: with the whole strip "Send on WhatsApp" was under the edge of the page after the call.
+  it("leaves more room to the page after a call than to the captions during it", () => {
+    expect([frameSize(1318, 720).strip, frameSize(1318, 720, null, true).strip]).toEqual(["cards", "row"]);
+    expect([frameSize(1440, 900, null, true).strip, frameSize(418, 720, null, true).strip]).toEqual(["cards", "stack"]);
+  });
+
   it.each([
     ["the side view at 67% text", 624, 1280, true, "words"],
     ["the side view, very low", 418, 400, true, null],

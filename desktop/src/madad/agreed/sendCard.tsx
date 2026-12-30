@@ -22,8 +22,8 @@ export const SAVE_EVERY_MS = 4000;
 /** Then, and for what the client answers. */
 export const LOOK_EVERY_MS = 60_000;
 const OFTEN = 15;
-/** What to do in WhatsApp stands so long. */
-export const WENT_MS = 60_000;
+/** What to do in WhatsApp stands so long: who comes back to read it again has looked for the chat there first. */
+export const WENT_MS = 600_000;
 /** An address that surely nobody got is used for the next press, for so long. */
 const KEPT_MS = 10 * 60_000;
 /** The address stands at the end of the message, so a very long name must not push it out. */
@@ -229,8 +229,11 @@ export function SendCard({ card, lang, digits, isDrawn }: { card: CardToSend; la
   const reason = card.reason && word(card.reason === "saving" ? "agreed.savedFirst" : "after.notYet", lang);
   const says = wentText(card.went, lang);
   const sent = answer?.state === "sent" || answer?.state === "yes";
+  const box = useRef<HTMLElement>(null);
+  // What came of the press grows under the button, and there the page may end.
+  useEffect(() => { if (says) box.current?.scrollIntoView?.({ block: "nearest" }); }, [says, answer?.state]);
   return (
-    <section className="mdg mdg-send" aria-label={word("L.wa", lang)} {...menuProps(lang)}>
+    <section ref={box} className="mdg mdg-send" aria-label={word("L.wa", lang)} {...menuProps(lang)}>
       <div className="mdg-acts">
         <Act look={sent || reason ? "outlined" : "main"} icon="chat" busy={busy} reason={reason} reasonAt={why} onPress={() => card.send?.()}>{word("L.wa", lang)}</Act>
         {reason && <p className="mdg-quiet" id={why}>{reason}</p>}

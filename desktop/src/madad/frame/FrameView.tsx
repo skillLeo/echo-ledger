@@ -138,13 +138,13 @@ const endsWithWindow = (moment: Moment, keepsNothing?: boolean) => !!keepsNothin
 const closeWord = (moment: Moment, { keepsNothing, onlyYou }: Pick<FrameViewProps, "keepsNothing" | "onlyYou">): WordKey =>
   endsWithWindow(moment, keepsNothing) ? "readOnly.close" : onlyYou === "voice.nothing" && moment === "live" ? "window.close" : CLOSE[moment];
 
-function useFrameSize(sideView: boolean | null) {
+function useFrameSize(sideView: boolean | null, isAfter: boolean) {
   const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<FrameSize>(() => frameSize(window.innerWidth, window.innerHeight, sideView));
+  const [size, setSize] = useState<FrameSize>(() => frameSize(window.innerWidth, window.innerHeight, sideView, isAfter));
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const read = (w: number, h: number) => setSize((old) => { const now = frameSize(w, h, sideView); return sameSize(old, now) ? old : now; });
+    const read = (w: number, h: number) => setSize((old) => { const now = frameSize(w, h, sideView, isAfter); return sameSize(old, now) ? old : now; });
     const first = el.getBoundingClientRect();
     // A window that is not drawn yet has no size of its own; what the core says about it counts all the same.
     if (first.width > 0) read(first.width, first.height);
@@ -153,7 +153,7 @@ function useFrameSize(sideView: boolean | null) {
     const watch = new ResizeObserver(([entry]) => read(entry.contentRect.width, entry.contentRect.height));
     watch.observe(el);
     return () => watch.disconnect();
-  }, [sideView]);
+  }, [sideView, isAfter]);
   return [box, size] as const;
 }
 
@@ -177,7 +177,7 @@ function useQuietTips(box: RefObject<HTMLDivElement | null>) {
 
 export function FrameView(props: FrameViewProps) {
   const { lang, moment, children, strip, stripHead, panel, assistant, adjust, picker } = props;
-  const [box, size] = useFrameSize(props.sideView ?? null);
+  const [box, size] = useFrameSize(props.sideView ?? null, moment === "after");
   const [panelOpen, setPanelOpen] = useState(false);
   const [tab, setTab] = useState<PanelTab>("file");
   /** One at a time. */

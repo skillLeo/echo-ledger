@@ -140,6 +140,11 @@ describe("the read back", () => {
   const agreed = (state: Agreed["state"]): Agreed => ({ state, items: [item({ offer: offer(sar(5000), "them", state === "waiting_them" ? "yes_me" : "read_back") }), item({ id: "ag-2", offer: offer(sar(100), "me") }, "Said later")] });
   const press = () => ({ onSaidIt: vi.fn(), onSendCard: vi.fn(), onStop: vi.fn(), onHeardYes: vi.fn() });
 
+  it("keeps the button that sends the agreement in sight after a call, until it was sent", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "agreed.css"), "utf8");
+    expect(css).toMatch(/\.mdp-deal > \.mdg-send:not\(:has\(\.mdg-answer, \.mdg-went > \*\)\) \{ position: sticky;[^}]*background: /);
+  });
+
   it("keeps the buttons of the read back in sight in a low window: the sentence scrolls behind them", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "agreed.css"), "utf8");
     expect(css).toMatch(/\.mdf-panel-body \.mdg-acts--foot \{ position: sticky; inset-block-end: 0;[^}]*background: /);

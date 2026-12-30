@@ -359,6 +359,22 @@ describe("the card for the client", () => {
     expect(tab().queryByText(/The card is sent/)).toBeNull();
   });
 
+  it("brings what came of the press into sight: it grows under the button, where the page may end", async () => {
+    const before = Element.prototype.scrollIntoView;
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent ?? ""); };
+    try {
+      respond("madad_card", saved());
+      respond("madad_card_link", URL_OF_CARD);
+      respond("madad_card_share", { kind: "text" });
+      await agreed();
+      expect(shown).toEqual([]);
+      respondWith("madad_card_share", () => { respond("madad_card", saved({}, SENT)); return { kind: "text" }; });
+      await act(async () => { fireEvent.click(button()); await flushAsync(); });
+      await waitFor(() => expect(shown.at(-1)).toMatch(/Pick the chat and press send there\..*The link is ready\. No answer yet\./));
+    } finally { Element.prototype.scrollIntoView = before; }
+  });
+
   it("says that it was sent only when the system says so, and never because time went by", async () => {
     respond("madad_card", saved());
     respond("madad_card_link", URL_OF_CARD);

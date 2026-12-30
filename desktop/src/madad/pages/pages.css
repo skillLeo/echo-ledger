@@ -81,6 +81,8 @@ button.mdp-mark:hover, .mdp-place:hover { color: var(--el-role-text-primary); }
 
 /* After */
 .mdp--after .mdp-side { --mdp-gap: var(--el-space-12); }
+/* The card with what is done with it. The button that sends it never stands in sight before the card's own title does. */
+.mdp-deal { display: flex; flex: none; flex-direction: column; gap: var(--mdp-gap); min-inline-size: 0; }
 .mdp-wanted { display: flex; flex: none; flex-direction: column; padding-block-end: var(--el-space-12); border-block-end: var(--mdf-line); overflow-wrap: anywhere; }
 .mdp-step { min-block-size: calc(var(--el-space-48) + var(--el-space-12)); }
 label.mdp-step { cursor: pointer; }

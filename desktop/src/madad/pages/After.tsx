@@ -122,7 +122,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
       {!(data.notReady && card.state === "none" && data.learned.length === 0) && <section className="mdp-side" aria-labelledby={`${id}-card`}>
         <div className="mdp-head mdp-head--card"><h2 id={`${id}-card`} className="mdp-big-title">{w("L.cardT")}</h2>{!waits && (send ? isReady : onWhatsApp) && <span className="mdp-quiet">{w("L.cardS")}</span>}</div>
         {card.state === "none" ? !data.notReady && <p className="mdp-quiet">{w(data.reading ? "before.notReadYet" : data.learned.length > 0 ? "after.noCard" : "after.nothingAgreed")}</p> : (
-          <>
+          <div className="mdp-deal">
             <AgreementCard card={card} />
             {card.state === "agreed" ? (
               <ol className="mdp-three">{([["after.step1"], ["after.step2", { name }], ["after.step3"]] as const).map(([key, fill], n) => <li key={key}><span aria-hidden="true">{n + 1}</span>{w(key, fill)}</li>)}</ol>
@@ -136,7 +136,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
               {onEdit && <Act look="outlined" onPress={onEdit}>{w("L.edit")}</Act>}
               {waits && <p className="mdp-quiet" id={`${id}-waits`}>{waits}</p>}
             </div>}
-          </>
+          </div>
         )}
         {learned && data.learned.length > 0 && <div className="mdp-learned-inside"><LearnedCards lang={lang} learned={data.learned} onAnswer={learned.onAnswer} /></div>}
       </section>}
