@@ -149,7 +149,16 @@ describe("the words as heard", () => {
     await open(makeTranscript({ id: "tr-1", language: "ur", segments: SEGMENTS, suggestions: [{ id: 0, index: 0, from: "Omer", to: "Omar", reason: null, status: "open" }] }));
     expect(screen.getByRole("list", { name: "Transcript" }).closest("[lang]")).toHaveAttribute("lang", "ur");
     fireEvent.click(within(line(0)).getByRole("button", { name: "Suggested fix: Omer to Omar" }));
-    expect(screen.getByRole("group", { name: "Suggested fix" })).toHaveAttribute("lang", "en");
+    const box = screen.getByRole("group", { name: "Suggested fix" });
+    expect(box).toHaveAttribute("lang", "en");
+    // The words it quotes are the transcript's, so they are read out as Urdu.
+    expect([...box.querySelectorAll("b")].map((b) => [b.textContent, b.getAttribute("lang")])).toEqual([["Omer", "ur"], ["Omar", "ur"]]);
+  });
+
+  it("the words the fix box quotes say no language when the transcript's is not known", async () => {
+    await open(makeTranscript({ id: "tr-1", language: null, segments: SEGMENTS, suggestions: [{ id: 0, index: 0, from: "Omer", to: "Omar", reason: null, status: "open" }] }));
+    fireEvent.click(within(line(0)).getByRole("button", { name: "Suggested fix: Omer to Omar" }));
+    expect([...screen.getByRole("group", { name: "Suggested fix" }).querySelectorAll("b")].map((b) => b.hasAttribute("lang"))).toEqual([false, false]);
   });
 
   it("a long transcript plays without drawing every line again: only the line being played follows the audio", async () => {

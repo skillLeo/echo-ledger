@@ -2874,6 +2874,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 /* Under its line's words, not in the narrow column of the names; the line's own row gap is halved over it. */
 .el-segment > .el-suggest-pop { grid-column: 2; justify-self: start; margin-block: calc(var(--el-space-8) * -1) 0; }
 .el-suggestions { display: flex; align-items: center; gap: var(--el-space-8); }
+/* The words of an English transcript say that they are English; in an Urdu window's sentence they keep its line all the same. */
+.el-root:lang(ur) .el-suggest-pop [lang="en"] { font-family: inherit; }
 
 /* The word being heard now, on the line being played (parity DT-REC-110). */
 .el-word--on { background: var(--el-role-accent-soft); border-radius: var(--el-radius-sm); box-shadow: 0 0 0 var(--el-space-2) var(--el-role-accent-soft); }
