@@ -262,6 +262,8 @@ describe("Urdu in the other fields that clip it", () => {
     expect(top).toBeGreaterThanOrEqual(TALLEST * part - baseline(height, size));
     expect(bottom).toBeGreaterThanOrEqual(DEEPEST * part - (height - baseline(height, size)));
     expect(sides(value(".el-line-editor", "padding"))[1]).toBeGreaterThanOrEqual(START);
+    // The paragraph around it has only this field, so dir="auto" makes it left to right and it has the Latin words' face.
+    expect(value(".el-line-editor:lang(ur)", "font-family")).toMatch(/^"EL Urdu Line", var\(--el-text-urdu-body-font\)$/);
   });
 
   it("keeps the title row's height: its search box is no higher than the controls beside it, its line reaches over it inside the row", () => {

@@ -247,7 +247,9 @@
    English window too, never an English transcript's in an Urdu window). */
 :lang(ur) .el-box__field { padding: var(--el-space-12) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1); }
 :lang(ur) .el-bubble__field { padding-block: var(--el-space-12); }
-.el-line-editor:lang(ur) { padding-block: var(--el-space-12); }
+/* The line's paragraph has no words of its own while its editor stands in it, so dir="auto" takes it for a left-to-right
+   one: the editor names its face itself. */
+.el-line-editor:lang(ur) { padding-block: var(--el-space-12); font-family: "EL Urdu Line", var(--el-text-urdu-body-font); }
 /* The title row's search: a box of 36 px in a row of 52 (48 with Windows' own title row). The field and the button's
    words draw on the field face's line at urdu.caption (D4: Urdu never under 14 px), 47 px: it reaches over the box
    above and below by as much, inside the row, so the words stand beside the magnifier's middle; their start indents
