@@ -347,7 +347,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   cursor: pointer;
   white-space: nowrap;
 }
-.el-menu__option[data-active="true"] { background: var(--el-role-bg-subtle); }
+/* The marked row (the pointer's or the arrow keys'): bg-subtle would be the menu's own colour in dark. */
+.el-menu__option[data-active="true"] { background: var(--el-role-state-selected); }
 .el-menu__option[aria-selected="true"] { font-weight: var(--el-text-body-strong-weight); }
 .el-menu-anchor { position: relative; }
 .el-menu--end { inset-inline-start: auto; inset-inline-end: 0; min-inline-size: calc(var(--el-space-64) * 3.5); }
@@ -861,7 +862,7 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-segmented {
   display: inline-flex; gap: var(--el-space-2);
   padding: var(--el-space-2);
-  background: var(--el-role-bg-subtle);
+  background: var(--el-role-bg-panel);
   border-radius: var(--el-radius-sm);
 }
 .el-segmented__item {
@@ -871,8 +872,9 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   background: transparent; color: var(--el-role-text-secondary);
   white-space: nowrap; cursor: pointer;
 }
+/* The chosen part is raised out of its track, in dark too: lighter than the track, never a hole in it. */
 .el-segmented__item[aria-checked="true"] {
-  background: var(--el-role-bg-surface);
+  background: var(--el-role-bg-overlay);
   color: var(--el-role-text-primary);
   font-weight: var(--el-text-body-strong-weight);
   box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-border-default);
@@ -1424,7 +1426,7 @@ button.el-step__head { cursor: pointer; }
   border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary);
   font: inherit; text-align: start; cursor: pointer;
 }
-.el-pill-menu__item:hover { background: var(--el-role-bg-subtle); }
+.el-pill-menu__item:hover { background: var(--el-role-state-selected); }
 /* The chosen call choice in the accent; a ticked checkbox (Show captions, Capture slides automatically) keeps the text's
    colour: only its tick says it is on. */
 .el-pill-menu__item[role="menuitemradio"][aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
@@ -1733,7 +1735,7 @@ button.el-step__head { cursor: pointer; }
 .el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }
 .el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }
 .el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
-.el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
+.el-assist__item:hover:not(:disabled) { background: var(--el-role-state-selected); }
 .el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }
 .el-assist__item > .el-assist__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
 .el-assist__heading { color: var(--el-role-text-secondary); }
@@ -2685,8 +2687,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   inline-size: var(--el-space-40); block-size: var(--el-space-40); padding: 0;
   border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary); cursor: pointer;
 }
-.el-icon-picker__choice:hover { background: var(--el-role-bg-subtle); }
-.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-bg-subtle); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
+.el-icon-picker__choice:hover { background: var(--el-role-state-selected); }
+.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-state-selected); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
 .el-icon-picker__choice--none { inline-size: auto; padding-inline: var(--el-space-12); }
 .el-icon-picker__empty { margin: 0; color: var(--el-role-text-secondary); }
 /* Settings › Labels (labels_v2): each label with its mark, its count and Edit / Delete; New label and the suggested ones. */
@@ -3044,7 +3046,8 @@ span.el-projects__fold { cursor: default; }
 .el-nav-list--sub .el-nav-item--row { padding-inline-start: calc(var(--el-space-8) + var(--el-space-24)); }
 .el-nav-item--row { inline-size: 100%; min-block-size: var(--el-space-32); gap: var(--el-space-8); font-size: var(--el-text-body-size); }
 .el-nav-item--row .el-icon > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
-.el-nav-item--row[aria-current="page"] { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
+/* The chosen row in the same grey in every panel (People & projects' too): white on a white panel said nothing. */
+.el-nav-item--row[aria-current="page"] { background: var(--el-role-state-selected); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
 .el-nav-item--row .el-nav-item__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* In Urdu the label clips as a row's title does and takes the same room for its ink (D-262). */
 :lang(ur) .el-nav-item--row .el-nav-item__label {
@@ -3393,7 +3396,7 @@ span.el-rec__label { pointer-events: none; }
 .el-filter__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); }
 .el-filter__options { display: flex; flex-direction: column; gap: var(--el-border-hairline); padding: var(--el-space-2) var(--el-space-8) var(--el-space-8) calc(var(--el-space-8) + var(--el-space-16)); max-block-size: calc(var(--el-space-64) * 5); overflow-y: auto; }
 .el-filter__option { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-32); padding-inline: var(--el-space-4); border-radius: var(--el-radius-sm); cursor: pointer; }
-.el-filter__option:hover { background: var(--el-role-bg-subtle); }
+.el-filter__option:hover { background: var(--el-role-state-selected); }
 .el-filter__option > input { accent-color: var(--el-role-accent-default); margin: 0; flex: none; }
 .el-filter__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-filter__count { color: var(--el-role-text-secondary); }
