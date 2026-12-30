@@ -127,6 +127,13 @@ describe("Select", () => {
     expect(onChange).toHaveBeenCalledWith("ur-en");
   });
 
+  it("closes on a press outside", () => {
+    render(<><Language /><p>Outside</p></>);
+    fireEvent.click(screen.getByRole("combobox"));
+    fireEvent.pointerDown(screen.getByText("Outside"));
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("a list opened with the mouse has the keyboard on a Mac too: arrows move, and one Esc closes the list, not the window around it", () => {
     // WebKit gives a button pressed with the mouse no focus (nor does fireEvent.click): it stays on the window's own box.
     const onClose = vi.fn();
@@ -142,13 +149,6 @@ describe("Select", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("closes on a press outside", () => {
-    render(<><Language /><p>Outside</p></>);
-    fireEvent.click(screen.getByRole("combobox"));
-    fireEvent.pointerDown(screen.getByText("Outside"));
-    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("D-235: inside a dialog the list floats in its own layer over the dialog, never inside its body that clips it", () => {

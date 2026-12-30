@@ -5,6 +5,7 @@
 // Copy (the text at once, its chevron for the other ways) · Export ▾; over the transcript: the Improve line, and
 // Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import {
   api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState, type ViewCheck,
@@ -430,7 +431,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const shownTranscript = useRef<string | null>(null);
   shownTranscript.current = transcript.state === "ready" ? transcript.value?.id ?? null : null;
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    // Said again here: in a development build every effect ends once and starts anew.
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const stillShown = (transcriptId: string) => mounted.current && shownTranscript.current === transcriptId;
   const showTranscript = (t: TranscriptDetail) => {
     if (stillShown(t.id)) setTranscript({ state: "ready", value: t });
@@ -441,6 +446,15 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   useEffect(() => onLineSaved(showTranscript), []);
   /** The line closes; another one opened meanwhile stays open. */
   const closeLine = (index: number) => setEditLine((l) => (l === index ? null : l));
+  /** Why line `index` wasn't saved can be read in the line itself: it isn't scrolled away and nothing lies over it. */
+  const reasonInSight = (index: number) => {
+    const line = page.current?.querySelectorAll("li.el-segment")[index]?.querySelector(".el-line-editing");
+    // With the keyboard in it the line comes into sight as a whole, its reason and Try again too.
+    if (line?.contains(document.activeElement)) line.scrollIntoView?.({ block: "nearest" });
+    const why = line?.querySelector(".el-line-editor__why")?.getBoundingClientRect();
+    const there = why && document.elementFromPoint?.(why.left + why.width / 2, why.top + why.height / 2);
+    return !!there && !!line?.contains(there);
+  };
   const saveLine = async (index: number, text: string) => {
     // The transcript the line was drawn from, also when another one is read by now.
     const id = tDetail?.id;
@@ -459,7 +473,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       onMessage(t("Line saved"));
     } catch (e) {
       const why = errorMessage(e);
-      lineRefused(id, index, line, why);
+      // Drawn at once: with the reason in sight a message would only say it again, and lie over the next line.
+      flushSync(() => lineRefused(id, index, line, why));
+      if (stillShown(id) && reasonInSight(index)) return;
       // On another page by now: the message names the recording the words wait in.
       onMessage(stillShown(id) ? t("The line wasn't saved: :error", { error: t(why) }) : t("Your changes to :name weren't saved: :why", { name: title, why: t(why) }), undefined, true);
     }

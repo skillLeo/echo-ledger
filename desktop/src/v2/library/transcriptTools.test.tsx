@@ -1,6 +1,7 @@
 // The recording page's transcript tools against classic (parity.csv DT-REC-012, 061, 064, 084-092, 114-119, 134, 136):
 // Find (Ctrl/Cmd+F, every match, N of M, Enter, Shift+Enter, Esc), editing a line, Find and replace, Speakers,
 // History with Restore original, and a project recording's call notes.
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
@@ -333,6 +334,61 @@ describe("transcript tools", () => {
       await act(flushAsync);
       await act(flushAsync);
       expect(box()).toHaveValue(typed);
+    });
+
+    it("with the recording still in sight the message is about the line, also where React runs effects twice (a development build)", async () => {
+      fail("transcript_edit", NO_NET);
+      render(<StrictMode><LibraryV2 openRequest={{ id: "s1", seq: 1 }} /></StrictMode>);
+      await act(flushAsync);
+      await act(flushAsync);
+      type();
+      await act(flushAsync);
+      expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+      expect(document.body).not.toHaveTextContent("Your changes to Kick-off");
+      respondWith("transcript_edit", saves);
+      fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(lines()[0]).toBe(typed);
+    });
+
+    it("the reason in sight is enough: no message lies over the next line; scrolled away or covered, the message says it", async () => {
+      const under = vi.fn(() => document.querySelector(".el-line-editor__why span[id]"));
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: under });
+      try {
+        fail("transcript_edit", NO_NET);
+        await open();
+        type();
+        await act(flushAsync);
+        // Said once to a screen reader, by the line itself.
+        expect(screen.getByRole("alert")).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+        expect(lineOne()).toContainElement(screen.getByRole("alert"));
+        expect(document.querySelector(".el-toast")).toBeNull();
+        under.mockReturnValue(document.querySelector(".el-page"));
+        fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
+        await act(flushAsync);
+        expect(callsOf("transcript_edit")).toHaveLength(2);
+        expect(document.querySelector(".el-toast")).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+      } finally {
+        Reflect.deleteProperty(document, "elementFromPoint");
+      }
+    });
+
+    it("refused with the keyboard in it, the line's reason is scrolled into sight; a line left for another one never scrolls the page", async () => {
+      fail("transcript_edit", NO_NET);
+      await open();
+      const scrolled = vi.fn(function (this: Element) { return this.className; });
+      Element.prototype.scrollIntoView = scrolled as unknown as typeof Element.prototype.scrollIntoView;
+      type();
+      await act(flushAsync);
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      expect(scrolled.mock.results[0].value).toBe("el-line-editing");
+      scrolled.mockClear();
+      act(() => box().focus());
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+      fireEvent.blur(screen.getAllByRole("textbox", { name: "Edit line" })[0]);
+      await act(flushAsync);
+      expect(callsOf("transcript_edit").length).toBeGreaterThan(1);
+      expect(scrolled).not.toHaveBeenCalled();
     });
 
     it("the recording left and opened again while the line is being saved: its new words stand there when that ends", async () => {
