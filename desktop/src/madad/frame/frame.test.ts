@@ -27,6 +27,11 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/\.mdf\[data-strip="row"\] \.mdf-strip-cards \{[^}]*overflow: visible/);
   });
 
+  it("give the open side panel its own place in a call: it never lies over the newest caption and the two cards", () => {
+    const [, says] = /\.mdf:is\(\[data-moment="live"\], \[data-moment="paused"\]\)[^{}]*:has\(> \.mdf-panel--over\) > \.mdf-main \{([^}]*)\}/.exec(css) ?? [];
+    expect(says).toMatch(/margin-inline-end: calc\(var\(--el-call-window-side-panel\) \+/);
+  });
+
   it("are the only styles: no part of the frame sets one itself", () => {
     const parts = [here, adjust, pages, strip, side].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => join(dir, f)));
     expect(parts.length).toBeGreaterThan(8);

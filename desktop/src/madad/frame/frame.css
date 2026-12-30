@@ -86,7 +86,8 @@
 /* A ring round the one who speaks, drawn outside so nothing moves. */
 .mdf-side-head[data-talking] > .mdf-side-face { outline: var(--el-focus-width) solid currentColor; outline-offset: var(--el-space-2); }
 .mdf-side-head > h2 { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow-x: clip; overflow-y: visible; font: inherit; font-weight: 600; text-overflow: ellipsis; }
-.mdf-side-speaks { flex: 0 2 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; }
+/* The name stays whole as long as it can: the language gives way first. */
+.mdf-side-speaks { flex: 0 1000 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; }
 .mdf-side-head > .mdf-bars { margin-inline-start: auto; }
 .mdf-side-head:not([data-talking]) > .mdf-bars { visibility: hidden; }
 
@@ -172,6 +173,9 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdf-about strong { font-weight: 600; }
 .mdf-about span { color: var(--el-role-text-secondary); }
 .mdf-panel--over { inset-block: var(--el-space-8); inset-inline-end: var(--el-space-8); max-inline-size: calc(100% - var(--el-space-16)); overflow: hidden; }
+/* In a call it takes its place from the page: somebody asks while the other person speaks, and the newest caption and "Say this" would be
+   the very things under it. */
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) > .mdf-main { margin-inline-end: calc(var(--el-call-window-side-panel) + var(--el-space-16)); }
 /* Beside the narrow one there is only a rest of the page, in which nothing can be read. */
 .mdf[data-side] .mdf-panel--over { inline-size: auto; inset-inline: var(--el-space-8); }
 .mdf-more { inset-block-end: calc(100% + var(--el-space-12)); inset-inline-end: 0; display: grid; grid-template-columns: repeat(3, auto); gap: var(--el-space-4); padding: var(--el-space-8); }
