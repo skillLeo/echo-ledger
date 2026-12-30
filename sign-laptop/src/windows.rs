@@ -27,7 +27,7 @@ pub fn run() {
     let behind = std::env::current_exe().and_then(File::open).ok().and_then(|mut program| list::behind(&mut program));
     let Some(behind) = behind else { return say("EchoLedger", &words::broken_list()) };
     let title = format!("Sign EchoLedger {}", behind.list.version);
-    if !ui::alone() {
+    if !ui::alone(&title) {
         if !ui::to_front(&title) {
             say(&title, &words::already_open());
         }

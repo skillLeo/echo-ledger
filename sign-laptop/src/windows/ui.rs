@@ -30,9 +30,9 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Profile, SHGetKnownFolderPath, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DialogBoxParamW, EndDialog, FindWindowW, GetDlgItemTextW, GetWindowLongPtrW, HWND_MESSAGE, HWND_NOTOPMOST, HWND_TOPMOST, IDCANCEL, IDOK,
-    MB_ICONWARNING, MB_OKCANCEL, MessageBoxW, PostMessageW, SW_SHOWNORMAL, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetDlgItemTextW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WM_COMMAND, WM_INITDIALOG,
+    CreateWindowExW, DestroyWindow, DialogBoxParamW, EndDialog, FindWindowW, GWL_EXSTYLE, GetDlgItemTextW, GetWindowLongPtrW, HWND_MESSAGE, HWND_NOTOPMOST,
+    HWND_TOPMOST, IDCANCEL, IDOK, MB_ICONWARNING, MB_OKCANCEL, MessageBoxW, PostMessageW, SW_SHOWNORMAL, SWP_ASYNCWINDOWPOS, SWP_NOMOVE, SWP_NOSIZE,
+    SendMessageW, SetDlgItemTextW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WM_COMMAND, WM_INITDIALOG, WS_EX_TOPMOST,
 };
 use windows_sys::core::{GUID, HRESULT, PCWSTR};
 use zeroize::Zeroizing;
@@ -77,23 +77,31 @@ pub fn protect() {
     }
 }
 
-/// `false`: the program is already open. The mark stays until this program ends.
-pub fn alone() -> bool {
-    let name = wide("Local\\EchoLedger signatures");
+/// `false`: the program for this version is already open. The mark stays until this program ends.
+pub fn alone(title: &str) -> bool {
+    let name = wide(format!("Local\\{title}"));
     unsafe { !CreateMutexW(null(), 0, name.as_ptr()).is_null() && GetLastError() != ERROR_ALREADY_EXISTS }
 }
 
-/// Brings the window with this title to the front. After a quick second double-click it may not be on the screen yet, so it is
-/// tried for three seconds.
+/// Puts a window above every other one and gives it the keyboard; without `stay` another window may lie over it later.
+/// `false`: Windows allows neither. When it only keeps the keyboard back, the window can still be seen.
+fn raise(window: HWND, stay: bool) -> bool {
+    let place = |after| unsafe { SetWindowPos(window, after, 0, 0, 0, 0, SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE) != 0 };
+    let above = place(HWND_TOPMOST) && (stay || place(HWND_NOTOPMOST));
+    unsafe { SetForegroundWindow(window) != 0 || above }
+}
+
+/// Brings the window with this title to the front. After a quick second double-click it may not be on the screen yet, and a
+/// slow computer needs some seconds for it.
 pub fn to_front(title: &str) -> bool {
     let (class, title) = (wide("#32770"), wide(title));
-    (0..60).any(|_| {
+    (0..300).any(|_| {
         let window = unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) };
-        let there = !window.is_null() && unsafe { SetForegroundWindow(window) } != 0;
-        if !there {
+        if window.is_null() {
             std::thread::sleep(Duration::from_millis(50));
+            return false;
         }
-        there
+        raise(window, unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST != 0)
     })
 }
 
@@ -158,17 +166,12 @@ fn open_dialog(dialog: &Dialog, until: Option<&AtomicBool>) -> i32 {
 unsafe extern "system" fn notice(window: HWND, message: u32, _: WPARAM, _: LPARAM, open: isize) -> HRESULT {
     let open = unsafe { &*(open as *const Open) };
     match message as i32 {
-        TDN_CREATED => unsafe {
-            // Above every other window, also when Windows does not give it the keyboard at once; only the last one stays there.
-            SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            if !open.on_top {
-                SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            }
-            SetForegroundWindow(window);
+        TDN_CREATED => {
+            raise(window, open.on_top);
             if open.until.is_some() {
-                SendMessageW(window, TDM_SET_PROGRESS_BAR_MARQUEE as u32, 1, 0);
+                unsafe { SendMessageW(window, TDM_SET_PROGRESS_BAR_MARQUEE as u32, 1, 0) };
             }
-        },
+        }
         TDN_TIMER if open.until.is_some_and(|ready| ready.load(SeqCst)) => unsafe {
             PostMessageW(window, TDM_CLICK_BUTTON as u32, CLOSE as WPARAM, 0);
         },
@@ -221,7 +224,7 @@ unsafe extern "system" fn password_window(window: HWND, message: u32, wparam: WP
             let password = &*(lparam as *const Password);
             SetWindowTextW(window, password.title.as_ptr());
             SetDlgItemTextW(window, PASSWORD_WORDS, password.words.as_ptr());
-            SetForegroundWindow(window);
+            raise(window, false);
             1
         },
         WM_COMMAND if wparam & 0xffff == IDOK as usize => unsafe {

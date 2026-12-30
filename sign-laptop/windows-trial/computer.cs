@@ -11,6 +11,7 @@ public static class Computer {
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int how);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -35,7 +36,7 @@ public static class Computer {
 
     /// Puts a window above all others, and then among the usual ones again.
     public static void Raise(IntPtr window) { foreach (int after in new[] { -1, -2 }) SetWindowPos(window, new IntPtr(after), 0, 0, 0, 0, 0x13); }
-    public static void Move(IntPtr window, int x, int y, int width, int height) { SetWindowPos(window, IntPtr.Zero, x, y, width, height, 0x14); }
+    public static void Hide(IntPtr window) { ShowWindowAsync(window, 0); }
     public static bool AlwaysOnTop(IntPtr window) { return (GetWindowLong(window, -20) & 8) != 0; }
 
     /// Lets a program jump to where nothing is.

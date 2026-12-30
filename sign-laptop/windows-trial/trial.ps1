@@ -78,11 +78,11 @@ function Wait([double]$waitSeconds, [scriptblock]$waitLook) {
     Start-Sleep -Milliseconds 150
   } while ([DateTime]::UtcNow -lt $waitEnd)
 }
-function Part($window, [string]$name) { # a button; the window's own ones before the cross at its top
+function Part($window, [string]$name) { # a button: the lowest thing with this name, because the cross at the top may have it too
   $found = foreach ($part in $window.Element.FindAll($below, $all)) {
-    try { $c = $part.Current; if ($c.Name -eq $name -and $c.ControlType.ProgrammaticName -match 'Button|Hyperlink|Text') { [pscustomobject]@{ Element = $part; Own = $c.AutomationId -like 'CommandButton_*' } } } catch { }
+    try { $c = $part.Current; if ($c.Name -eq $name -and $c.BoundingRectangle.Height -gt 0) { [pscustomobject]@{ Element = $part; Top = $c.BoundingRectangle.Y } } } catch { }
   }
-  ($found | Sort-Object Own -Descending | Select-Object -First 1).Element
+  ($found | Sort-Object Top -Descending | Select-Object -First 1).Element
 }
 function Press($window, [string]$name) {
   $part = Part $window $name
@@ -128,7 +128,7 @@ function Lay([string]$key, [string]$to = $place) {
 function Clear-All {
   Programs | Stop-Process -Force
   Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
-  Remove-Item 'C:\el-trial', "$desktop\$signatures", "$env:TEMP\$signatures" -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item 'C:\el-trial', "$documents\old things", "$desktop\$signatures", "$env:TEMP\$signatures" -Recurse -Force -ErrorAction SilentlyContinue
   $script:laid = $null
   Set-Clipboard 'nothing yet'
 }
@@ -212,6 +212,19 @@ function Warnings([bool]$on) {
   Set-ItemProperty $policy EnableSmartScreen ([int]$on) -Type DWord
   Set-ItemProperty $policy ShellSmartScreenLevel Warn
 }
+# On a new Windows 11 a first page of Windows lies over everything. A computer that somebody uses does not show it any more.
+$welcome = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
+if (-not (Test-Path $welcome)) { $null = New-Item $welcome }
+Set-ItemProperty $welcome DisablePrivacyExperience 1 -Type DWord
+foreach ($time in 1..3) {
+  Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
+  Tops | Where-Object Class -eq 'UserOOBEWindowClass' | ForEach-Object { [Computer]::Hide($_.Handle) }
+  Start-Sleep -Seconds 2
+}
+$front = [Computer]::GetForegroundWindow()
+if (Tops | Where-Object { $_.Handle -eq $front -and $_.Class -eq 'Windows.UI.Core.CoreWindow' }) { [Computer]::Key(27); Start-Sleep -Seconds 1 } # the Start menu
+Note "on the screen: $((Tops | ForEach-Object { "$($_.Title) [$($_.Class)]" }) -join '; ')"
+Picture 'before'
 # Every way into the network is written down from here on.
 $null = auditpol /set /subcategory:"Filtering Platform Connection" /success:enable /failure:enable
 $null = wevtutil sl Security /ms:536870912
@@ -572,7 +585,10 @@ Case 'afterwards: the network, what was left on the disk, Windows Defender' {
   }
   if (Test-Path $defender) {
     Note "Windows Defender's news: $(Defender '-SignatureUpdate' 240)"
-    foreach ($file in $zip, $exe) { Note "Windows Defender on $(Split-Path $file -Leaf): $(Defender '-Scan', '-ScanType', '3', '-File', "`"$file`"", '-DisableRemediation' 240)" }
+    foreach ($file in $zip, $exe) {
+      $words = '-Scan', '-ScanType', '3', '-File', "`"$file`"", '-DisableRemediation'
+      Note "Windows Defender on $(Split-Path $file -Leaf): $(Defender $words 240)"
+    }
   } else { Note 'there is no Windows Defender here' }
 }
 $case = 'the end'
