@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::api::ApiClient;
 use super::models::{
-    ArtifactDto, CallerDto, CreateSessionRequest, CreateSessionResponse, DeviceTranscript, FinishSessionRequest, LanguageMarkDto, MarkerDto, PauseDto,
-    RecordingUpload, SegmentDto, ServerConfig, UsageDto, UsageReport,
+    ArtifactDto, CallerDto, CreateSessionRequest, CreateSessionResponse, DeviceTranscript, FinishSessionRequest, LanguageMarkDto, LibraryItem, MarkerDto,
+    PauseDto, RecordingUpload, SegmentDto, ServerConfig, UsageDto, UsageReport,
 };
 use crate::error::{AppError, AppResult};
 
@@ -36,6 +36,10 @@ pub const UNVERIFIABLE: &str = "The server could not verify this upload.";
 /// here then, so it stays, and Try again sends it as a new recording (`PendingUpload::start_anew`). Kept in English; its
 /// row says it in the window's language.
 pub const DELETED_THERE: &str = "This recording was deleted. Press Try again to upload it.";
+/// Why an upload stopped whose files the server doesn't name, all or some of them, and which doesn't go up again by
+/// itself: the server may have had it whole once, doesn't know it any more, or answers so for the new recording too. The
+/// sound here stays, and Try again sends it. Kept in English, as the one above.
+pub const NOT_THERE: &str = "The server doesn't have all of its audio. Press Try again to upload it.";
 
 /// Sample rate of every file the recorder writes.
 const RECORDED_RATE: u32 = 16_000;
@@ -160,8 +164,8 @@ pub struct PendingUpload {
     /// The last safety-net notification about it (`crate::storage::stage_due`): each goes once, across restarts.
     #[serde(default)]
     pub storage_stage: u8,
-    /// Its row says [`DELETED_THERE`], or said so until the person tried again: deleted at the server still, it goes as a
-    /// new recording.
+    /// Its row says [`DELETED_THERE`] or [`NOT_THERE`], or said so until the person tried again: when nothing changed at
+    /// the server, it goes as a new recording.
     #[serde(default)]
     pub deleted_there: bool,
 }
@@ -240,20 +244,46 @@ impl PendingUpload {
         self.server_session_id.clone().or_else(|| self.created_session_id.clone())
     }
 
+    /// The session its files went to.
+    fn sent_to(&self) -> String {
+        self.created_session_id.clone().or_else(|| self.server_session_id.clone()).unwrap_or_default()
+    }
+
     /// The server had all of its sound when it last told its files.
     fn is_whole_there(&self) -> bool {
         !self.slots.is_empty() && self.slots.iter().all(|s| s.status == "ready")
     }
 
-    /// Back in the queue as a recording the server has not seen: nothing ties it to the one deleted there.
+    /// Its files as this answer tells them: each one it names that is here, then the ones it doesn't name of those its
+    /// session was made with (`declared`, as long as this item has no record of them). These have no id and no status, so
+    /// they never count as there.
+    fn files_told(&self, declared: &[ArtifactDto], answer: &CreateSessionResponse) -> Vec<UploadSlot> {
+        let known = self.created_session_id.as_ref() == Some(&answer.session.id) && !self.slots.is_empty();
+        let made_with: Vec<&str> = if known { self.slots.iter().map(|s| s.role.as_str()).collect() } else { declared.iter().map(|a| a.role.as_str()).collect() };
+        let named = answer.recordings.iter().filter(|r| self.file_for(&r.role).is_some()).map(UploadSlot::from);
+        let missing = made_with.into_iter().filter(|role| !answer.recordings.iter().any(|r| r.role == *role));
+        named.chain(missing.map(|role| UploadSlot { role: role.into(), ..UploadSlot::default() })).collect()
+    }
+
+    /// Whether the server may have had all of its sound once, by an answer that doesn't name every file. An upload that
+    /// stood still until the server dropped its files is "failed" there, without a transcript; whatever else it says is
+    /// the sign of a recording it had whole, whose sound was cleaned up since.
+    fn may_have_been_whole(&self, session: &LibraryItem) -> bool {
+        let told = |key: &str| session.rest.get(key).filter(|v| !v.is_null());
+        let all_taken = !self.slots.is_empty() && self.slots.iter().all(|s| matches!(s.status.as_str(), "ready" | "assembling"));
+        all_taken
+            || told("audio_deleted_at").is_some()
+            || told("transcript").and_then(|t| t.get("final_status")).is_some_and(|s| !s.is_null())
+            || !matches!(told("status").and_then(|s| s.as_str()), Some("recording" | "uploading" | "failed"))
+    }
+
+    /// A recording the server has not seen: nothing ties it to the one it had there.
     fn start_anew(&mut self) {
         self.client_ref = uuid::Uuid::new_v4().to_string();
         self.server_session_id = None;
         self.created_session_id = None;
         self.slots.clear();
         self.deleted_there = false;
-        self.last_error = None;
-        self.state = queued_state();
     }
 
     fn file_for(&self, role: &str) -> Option<PathBuf> {
@@ -337,7 +367,7 @@ pub enum UploadOutcome {
     Ready { session_id: String },
     /// Sent, but the server is still assembling: keep the audio and check again next cycle.
     Verifying { session_id: String },
-    /// The session was deleted on the server (a tombstone, or the recording is gone): nothing more is sent to it.
+    /// The session was deleted on the server, which says so itself (a tombstone): nothing more is sent to it.
     Deleted { session_id: String },
     /// An imported file the Library already holds (`409 duplicate_recording`): nothing was stored, nothing to retry.
     Duplicate,
@@ -381,14 +411,19 @@ pub enum AfterAttempt {
 pub fn after_attempt(item: &mut PendingUpload, was_verifying: bool, result: &AppResult<UploadOutcome>) -> AfterAttempt {
     let resume = if was_verifying { states::VERIFYING } else { states::QUEUED };
     match result {
+        Ok(UploadOutcome::Deleted { .. }) if item.is_whole_there() => return AfterAttempt::Remove,
         // The person tried again after its row said so, and it is still deleted there.
-        Ok(UploadOutcome::Deleted { .. }) if item.deleted_there => item.start_anew(),
-        Ok(UploadOutcome::Deleted { .. }) if !item.is_whole_there() => {
+        Ok(UploadOutcome::Deleted { .. }) if item.deleted_there => {
+            item.start_anew();
+            item.state = queued_state();
+            item.last_error = None;
+        }
+        Ok(UploadOutcome::Deleted { .. }) => {
             item.state = states::FAILED.into();
             item.last_error = Some(DELETED_THERE.into());
             item.deleted_there = true;
         }
-        Ok(UploadOutcome::Ready { .. } | UploadOutcome::Deleted { .. } | UploadOutcome::Duplicate) => return AfterAttempt::Remove,
+        Ok(UploadOutcome::Ready { .. } | UploadOutcome::Duplicate) => return AfterAttempt::Remove,
         Ok(UploadOutcome::Verifying { .. }) => {
             item.state = states::VERIFYING.into();
             item.last_error = None;
@@ -410,6 +445,7 @@ pub fn after_attempt(item: &mut PendingUpload, was_verifying: bool, result: &App
             item.attempts += 1;
             item.last_error = Some(e.to_string());
             item.state = if is_final_failure(e) { states::FAILED } else { resume }.into();
+            item.deleted_there |= matches!(e, AppError::Message(m) if m == NOT_THERE);
         }
     }
     AfterAttempt::Keep
@@ -425,7 +461,7 @@ pub fn is_final_failure(e: &AppError) -> bool {
     match e {
         AppError::NotPaired => false, // the whole queue waits for pairing, the item itself is fine
         e if e.is_storage_full() => false, // kept here until the storage has room
-        AppError::Message(m) => m == UNVERIFIABLE,
+        AppError::Message(m) => m == UNVERIFIABLE || m == NOT_THERE,
         AppError::Io(io) => io.kind() == std::io::ErrorKind::NotFound, // the audio file is gone
         other => other.is_permanent(),
     }
@@ -578,10 +614,30 @@ pub async fn upload_with(
     timing: UploadTiming,
     persist: &(dyn Fn(&PendingUpload) + Sync),
 ) -> AppResult<UploadOutcome> {
-    if item.state == states::VERIFYING && !item.slots.is_empty() {
-        return check_slots(api, item, timing, persist).await;
+    let first = if item.state == states::VERIFYING && !item.slots.is_empty() {
+        check_slots(api, item, timing, persist).await?
+    } else {
+        send(api, config, item, timing, None, persist).await?
+    };
+    if let Some(outcome) = first {
+        return Ok(outcome);
     }
+    // A 404 alone doesn't say whether the recording was deleted, nor how much of it the server had. Its create, asked once
+    // with the same `client_ref`, does; without an answer nothing is decided.
+    let gone = item.sent_to();
+    send(api, config, item, timing, Some(gone), persist).await?.ok_or_else(|| AppError::msg(NOT_THERE))
+}
 
+/// Opens the item's session, sends what the server doesn't have of its files yet and waits for them. None = a 404 for one
+/// of them; `gone` is the session such a 404 was about ([`open_slots`]).
+async fn send(
+    api: &ApiClient,
+    config: &ServerConfig,
+    item: &mut PendingUpload,
+    timing: UploadTiming,
+    gone: Option<String>,
+    persist: &(dyn Fn(&PendingUpload) + Sync),
+) -> AppResult<Option<UploadOutcome>> {
     let use_case = use_case(&item.source_app);
     let required = config.required_artifacts(use_case);
     let mut artifacts = vec![primary_artifact(item)?];
@@ -592,20 +648,17 @@ pub async fn upload_with(
         artifacts.push(artifact("channel_2", sys, 1, Some(RECORDED_RATE), Some(item.duration_ms))?);
     }
 
-    let declared: Vec<String> = artifacts.iter().map(|a| a.role.clone()).collect();
-    let created = match open_slots(api, config, item, artifacts, persist).await? {
-        Slots::Deleted(session_id) => return Ok(UploadOutcome::Deleted { session_id }),
-        Slots::Duplicate => return Ok(UploadOutcome::Duplicate),
+    let created = match open_slots(api, config, item, artifacts, gone, persist).await? {
+        Slots::Deleted(session_id) => return Ok(Some(UploadOutcome::Deleted { session_id })),
+        Slots::Duplicate => return Ok(Some(UploadOutcome::Duplicate)),
         Slots::Created(created) => created,
     };
     let session_id = created.session.id.clone();
-    item.created_session_id = Some(session_id.clone());
-    item.slots = created.recordings.iter().filter(|r| declared.contains(&r.role)).map(UploadSlot::from).collect();
     item.deleted_there = false; // new, or restored there
     persist(item);
 
     for recording in &created.recordings {
-        let Some(path) = item.file_for(&recording.role).filter(|_| declared.contains(&recording.role)) else { continue };
+        let Some(path) = item.file_for(&recording.role) else { continue };
         let status = match recording.upload.status.as_str() {
             "ready" | "assembling" => continue, // already sent (idempotent retry); assembling is checked below
             "failed" => {
@@ -647,18 +700,22 @@ enum Slots {
 /// Finish the open session (v1.1) or create the session in one go, with the documented fallbacks:
 /// `404 session_not_found` on finish → one-shot create with a new `client_ref`; `404 client_not_found` → forget
 /// the client and try once more without it (A6.DR7); a tombstone answer → the session was deleted. Imports ask the
-/// server to skip a file it already holds, and `409 duplicate_recording` ends them (since v1.4).
+/// server to skip a file it already holds, and `409 duplicate_recording` ends them (since v1.4). An answer that doesn't
+/// name every file is never all of it: a recording the server never had whole goes up once more as a new one, any other
+/// waits for the person ([`NOT_THERE`]). `gone` is a session a 404 was about: its create is asked then, not its finish.
 async fn open_slots(
     api: &ApiClient,
     config: &ServerConfig,
     item: &mut PendingUpload,
     artifacts: Vec<ArtifactDto>,
+    mut gone: Option<String>,
     persist: &(dyn Fn(&PendingUpload) + Sync),
 ) -> AppResult<Slots> {
     let ended_at = effective_ended_at(&item.started_at, &item.ended_at, item.duration_ms);
     let mut client_cleared = false;
+    let mut anew = false;
     loop {
-        let result = match item.server_session_id.clone().filter(|_| config.is_v1_1()) {
+        let result = match item.server_session_id.clone().filter(|_| config.is_v1_1() && gone.is_none()) {
             Some(open) => {
                 let request = FinishSessionRequest {
                     ended_at: ended_at.clone(),
@@ -700,25 +757,47 @@ async fn open_slots(
             Ok(created) if created.session.deleted => {
                 // One that can still be restored lists its files; one that was erased lists none.
                 if !created.recordings.is_empty() {
-                    item.slots = created.recordings.iter().filter(|r| artifacts.iter().any(|a| a.role == r.role)).map(UploadSlot::from).collect();
+                    item.slots = item.files_told(&artifacts, &created);
                 }
                 return Ok(Slots::Deleted(created.session.id));
             }
-            Ok(created) => return Ok(Slots::Created(created)),
+            Ok(created) => {
+                let files = item.files_told(&artifacts, &created);
+                let all_named = files.iter().all(|f| !f.id.is_empty());
+                // Only the question made this one: the server doesn't know the one before any more, or knows it under
+                // another sign-in. Nobody can tell which.
+                let made_now = gone.take().is_some_and(|known| known != created.session.id);
+                if made_now {
+                    item.server_session_id = None;
+                }
+                let unsure = made_now || (!all_named && item.may_have_been_whole(&created.session));
+                let goes = !unsure || item.deleted_there; // the person tried again
+                if goes && !all_named && !anew {
+                    // Stored first, so a retry reuses it.
+                    anew = true;
+                    item.start_anew();
+                    persist(item);
+                    continue;
+                }
+                item.created_session_id = Some(created.session.id.clone());
+                item.slots = files;
+                return if goes && all_named { Ok(Slots::Created(created)) } else { Err(AppError::msg(NOT_THERE)) };
+            }
             Err(e) if item.imported && e.code() == Some("duplicate_recording") => return Ok(Slots::Duplicate),
             Err(e) if e.code() == Some("client_not_found") && item.client_id.is_some() && !client_cleared => {
                 client_cleared = true;
                 item.client_id = None;
                 persist(item);
             }
-            Err(e) if e.code() == Some("session_not_found") && item.server_session_id.is_some() => {
-                let open = item.server_session_id.take().unwrap_or_default();
-                if item.created_session_id.as_deref() == Some(open.as_str()) {
-                    // This item already finished that session; it has been deleted on the server since.
-                    return Ok(Slots::Deleted(open));
+            Err(e) if e.code() == Some("session_not_found") && item.server_session_id.is_some() && gone.is_none() => {
+                if item.created_session_id == item.server_session_id {
+                    // This item already finished that session; its create says what became of it since.
+                    gone = item.server_session_id.clone();
+                    continue;
                 }
                 // Swept or discarded before it was finished: a new session with a new client_ref, stored first so
                 // a retry reuses it.
+                item.server_session_id = None;
                 item.client_ref = uuid::Uuid::new_v4().to_string();
                 persist(item);
             }
@@ -879,7 +958,7 @@ async fn send_and_complete(
 enum Settled {
     Ready,
     Pending,
-    Deleted,
+    Gone,
 }
 
 /// Polls `GET /api/recordings/{id}` until it reports `ready`, the deadline passes, or the recording is gone. A
@@ -922,7 +1001,7 @@ async fn settle(
                 }
                 _ => {}
             },
-            Err(e) if e.status() == Some(404) && e.code() != Some("not_found") => return Ok(Settled::Deleted),
+            Err(e) if e.status() == Some(404) && e.code() != Some("not_found") => return Ok(Settled::Gone),
             Err(e) if e.is_permanent() || e.hold().is_some() => return Err(e),
             Err(e) => eprintln!("[echoledger] checking recording {}: {e}", slot.id),
         }
@@ -933,7 +1012,7 @@ async fn settle(
     }
 }
 
-/// Waits for every slot that is not `ready` yet.
+/// Waits for every slot that is not `ready` yet. None = the server answers 404 for one of them.
 async fn settle_slots(
     api: &ApiClient,
     item: &mut PendingUpload,
@@ -941,8 +1020,7 @@ async fn settle_slots(
     timing: UploadTiming,
     first_window: Duration,
     persist: &(dyn Fn(&PendingUpload) + Sync),
-) -> AppResult<UploadOutcome> {
-    let mut all_ready = true;
+) -> AppResult<Option<UploadOutcome>> {
     for slot in item.slots.clone() {
         if slot.status == "ready" {
             continue;
@@ -950,20 +1028,22 @@ async fn settle_slots(
         let path = item.file_for(&slot.role);
         match settle(api, &slot, path.as_deref(), item, timing, first_window, persist).await? {
             Settled::Ready => set_slot(item, &slot.id, "ready"),
-            Settled::Deleted => return Ok(UploadOutcome::Deleted { session_id }),
-            Settled::Pending => {
-                set_slot(item, &slot.id, "assembling");
-                all_ready = false;
-            }
+            Settled::Gone => return Ok(None),
+            Settled::Pending => set_slot(item, &slot.id, "assembling"),
         }
         persist(item);
     }
-    Ok(if all_ready { UploadOutcome::Ready { session_id } } else { UploadOutcome::Verifying { session_id } })
+    Ok(Some(if item.is_whole_there() { UploadOutcome::Ready { session_id } } else { UploadOutcome::Verifying { session_id } }))
 }
 
 /// A `verifying` item: one status check per slot, no session request and no chunks.
-async fn check_slots(api: &ApiClient, item: &mut PendingUpload, timing: UploadTiming, persist: &(dyn Fn(&PendingUpload) + Sync)) -> AppResult<UploadOutcome> {
-    let session_id = item.created_session_id.clone().or_else(|| item.server_session_id.clone()).unwrap_or_default();
+async fn check_slots(
+    api: &ApiClient,
+    item: &mut PendingUpload,
+    timing: UploadTiming,
+    persist: &(dyn Fn(&PendingUpload) + Sync),
+) -> AppResult<Option<UploadOutcome>> {
+    let session_id = item.sent_to();
     settle_slots(api, item, session_id, timing, Duration::ZERO, persist).await
 }
 
