@@ -109,11 +109,16 @@ function Call({ lang, assistant, file, links, filePanel, status, time }: CallPag
       tabs={deal ? ["file", "agreed"] : ["file"]} panelShown={choices.panel} stripOpen={places.check || places.say}
       signs={moment !== "after" && <span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
-      strip={(as) => {
-        const inPlace = (id: string, name: string, kind: string, draw: (row: boolean) => ReactNode) => (as === "row"
-          ? <InOneLine key={id} name={name} line={draw(true)}>{draw(false)}</InOneLine>
+      strip={(as, low) => {
+        // As in the call window: on a phone a card is two lines while something is to be said. A question stays whole.
+        const short = low && as === "stack" && places.say && say && card?.check !== 7;
+        const inPlace = (id: string, name: string, kind: string, draw: (row: boolean) => ReactNode) => {
+          const line = <InOneLine key={id} name={name} line={draw(true)}>{draw(false)}</InOneLine>;
+          if (as === "row") return line;
+          if (short && kind) return <div className="mds-short">{line}</div>;
           // Under each other each card is as high as it needs, and the strip scrolls: nothing has to fit.
-          : <div className={`mds-place mdww-card ${kind}`} tabIndex={-1}>{as === "stack" ? draw(false) : <Coming key={id}>{draw(false)}</Coming>}</div>);
+          return <div className={`mds-place mdww-card ${kind}`} tabIndex={-1}>{as === "stack" ? draw(false) : <Coming key={id}>{draw(false)}</Coming>}</div>;
+        };
         const cards = [
           places.check && card && <CardGuard key="check" of={card}>{inPlace(card.id, word("switch.check", lang), "mdww-card--check", (row) => <Check card={card} lang={lang} name={name} digits={choices.digits} row={row} deal={deal} />)}</CardGuard>,
           // After the call nothing comes any more, so what both sides said stands where the checks were.
@@ -149,7 +154,7 @@ function InOneLine({ name, line, children }: { name: string; line: ReactNode; ch
   return (
     <>
       <span ref={from} className="mds-row" data-full>
-        <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{line}</button>
+        <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{line}<span className="mds-more"><FrameIcon name="down" /></span></button>
       </span>
       {open && <PopUp id={id} label={name} from={from} onClose={() => setOpen(false)} className="mdf-over mds-over"><Coming>{children}</Coming></PopUp>}
     </>

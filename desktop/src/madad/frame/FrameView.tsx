@@ -83,7 +83,7 @@ export interface FrameViewProps {
   /** `openPicker`: the choice of the person or project, for a page that asks for it. */
   children: ReactNode | ((size: FrameSize, openPicker: () => void) => ReactNode);
   stripHead?: ReactNode;
-  strip?: (as: FrameSize["strip"]) => ReactNode;
+  strip?: (as: FrameSize["strip"], low?: boolean) => ReactNode;
   /** False when the user wants no help at all: the captions get the room. Never because nothing came, so no card moves a caption. */
   stripOpen?: boolean;
   /** The page in the middle asks something of its own: no strip stands under it, not even its head. */
@@ -260,7 +260,7 @@ export function FrameView(props: FrameViewProps) {
                 </div>
               )}
               {/* In the side view it can scroll, so the keyboard has to reach it also when no button stands in it. */}
-              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{size.side && news}{strip?.(size.strip) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
+              {stripOpen && <div className="mdf-strip-cards" {...(size.side ? { tabIndex: 0, role: "group", "aria-label": assistant } : {})}>{size.side && news}{strip?.(size.strip, size.low) ?? <EmptyStrip lang={lang} as={size.strip} />}</div>}
             </section>
           )}
         </div>

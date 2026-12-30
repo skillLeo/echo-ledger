@@ -27,6 +27,8 @@ export const ASK_LETTERS = 300;
 export interface CallStripProps {
   lang: WindowLang;
   as: FrameSize["strip"];
+  /** The side view on a laptop: no room for a whole card and a whole sentence. */
+  low?: boolean;
   /** The call around its lines, from the line store. */
   call: CallView;
   /** The fact the open card is about: the readings of an open question stand in it. */
@@ -215,8 +217,14 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
   );
 }
 
+/** A low side view: the card in two lines that open, so that what to say stands whole under it. When it goes, the keyboard stays at its place. */
+function ShortCheck(props: Place & Asking) {
+  const box = useStays<HTMLDivElement>((own) => own.parentElement);
+  return <div ref={box} className="mds-short"><RowStrip {...props} places={{ check: true, say: false }} /></div>;
+}
+
 export function CallStrip(props: CallStripProps) {
-  const { lang, as, fact, privacy } = props;
+  const { lang, as, low, fact, privacy } = props;
   // From here on there is only what this window may show.
   const call = { ...props.call, card: cardFor(cardNow(props.call), privacy), say: sayFor(props.call.say, privacy) };
   // Kept while a card or a sentence takes the field's place, so nothing half written is lost.
@@ -225,6 +233,8 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call, props.choices);
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
+  // A question is answered in its card, so that one stays whole.
+  const short = low && as === "stack" && places.say && call.say && card && card.check !== 7;
   const told = [
     places.check && card ? [titleOf(card, lang, around.name), trialOf(card, lang), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "",
     places.say && call.say ? toldOf(call.say, (line_id) => pointFrom(line_id, undefined, lang, around.name)) : "",
@@ -237,7 +247,7 @@ export function CallStrip(props: CallStripProps) {
     <>
       {as === "row" ? <RowStrip {...all} places={places} /> : (
         <>
-          {places.check && <div className="mds-place mds-place--check" tabIndex={-1}><CheckPlace {...all} /></div>}
+          {places.check && <div className="mds-place mds-place--check" tabIndex={-1}>{short ? <ShortCheck {...all} /> : <CheckPlace {...all} />}</div>}
           {places.say && <div className="mds-place mds-place--say" tabIndex={-1}><SayPlace {...all} /></div>}
         </>
       )}

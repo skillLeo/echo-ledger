@@ -15,6 +15,7 @@
 .mdww-card--check { flex: 1.32; }
 .mdf[data-strip="stack"] .mdww-card { flex: none; inline-size: 100%; }
 .mdf[data-strip="stack"] .mdww-card > .mdc { block-size: auto; }
+.mdf[data-strip="stack"] .mdww-card--check:has(+ .mdww-card) > .mdc .mdc-week + .mdc-proofs { display: none; }
 .mdf[data-strip="stack"] .mdww-card .mdc .mdg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
 .mdww-deal-line { margin: 0; }
 /* The deal after the call: every point of it in one grid, four in a row or as many more as the page has room for, however many rows it takes. */

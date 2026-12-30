@@ -118,6 +118,11 @@
 .mdf[data-strip="stack"] .mds-good .mds-tile-value { justify-self: start; }
 .mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet:not(.mds-used) { display: none; }
 .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* What to say stands whole under the week: where its days off come from stands in the whole window, and here when nothing is to be said. */
+.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-in .mdc-week + .mdc-proofs { display: none; }
+/* On a laptop the card is two lines. What it opens lies on the older lines above the strip. */
+.mds-short { display: flex; }
+.mdf[data-side] .mdf-over.mds-over { inset: var(--el-space-8) var(--el-space-8) auto; max-block-size: calc(54% - var(--el-space-16)); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sheet); box-shadow: var(--el-shadow-3); }
 /* The points of the green card are a short list here, all of them, so what to say next stands under it in the same window. Its heading says
    for each of them that it is agreed. */
 .mdf[data-strip="stack"] .mds-in .mdg-tiles { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; gap: 0; }

@@ -695,6 +695,39 @@ describe("in a low window", () => {
   });
 });
 
+// A window of 418 x 672 beside the meeting on a laptop: under a whole card only the title "Say this" was in sight.
+describe("in the side view on a laptop", () => {
+  const dialog = () => screen.queryByRole("dialog");
+  const low = (call: CallView, more: Partial<CallStripProps> = {}) => strip({ as: "stack", low: true, call, ...more });
+  const place = (what: "check" | "say") => document.querySelector<HTMLElement>(`.mds-place--${what}`)!;
+
+  it("tells a card in two lines while something is to be said, and opens the whole of it", () => {
+    const actions = all();
+    const { rerender } = render(low({ state, card: cardOf(1), say }, { actions }));
+    const line = within(place("check")).getByRole("button", { name: /price changed/ });
+    expect([line.getAttribute("aria-expanded"), line.querySelector(".mdc")!.hasAttribute("data-row")]).toEqual(["false", true]);
+    expect(place("say").querySelector(".mdc-say")!.textContent).toBe(say.text);
+    expect(place("say").querySelector("[data-row]")).toBeNull();
+    fireEvent.click(line);
+    const away = within(dialog()!).getByRole("button", { name: "Not important" });
+    fireEvent.click(away);
+    expect(actions.onNotImportant).toHaveBeenCalledTimes(1);
+    // The card goes with the keyboard on it: the keyboard stays at its place.
+    away.focus();
+    rerender(low({ state, say }, { actions }));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(place("check"));
+  });
+
+  it("leaves a card whole when nothing is to be said, and a question with its answers always", () => {
+    const { rerender } = render(low({ state, card: cardOf(1) }));
+    expect(button("Not important")).toBeTruthy();
+    rerender(low({ state, card: cardOf(7), say }, { fact: open }));
+    expect(document.querySelector(".mds-row")).toBeNull();
+    expect(place("check").querySelector(".mds-answers")).not.toBeNull();
+  });
+});
+
 describe.each([
   ["is not open yet", "language", "strip.language", {
     en: "Translation and checks aren't ready for this language yet. Everything else goes on.",
