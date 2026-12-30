@@ -381,9 +381,8 @@ final class AssemblyAiDriver implements SttProvider
             $body['webhook_auth_header_name'] = self::WEBHOOK_HEADER;
             $body['webhook_auth_header_value'] = self::webhookToken($secret, $request->ref());
         }
-        if ($request->clip !== null) {
-            // No transcript names the job of a single line: it is on the list of deletions before it begins, also when the answer gets lost.
-            app(ProviderCopyEraser::class)->expect(SttProviderKey::AssemblyAi, $request->clip);
+        if ($request->begins !== null) {
+            ($request->begins)();
         }
 
         $start = fn (array $body): Response => $this->to($region)->acceptJson()->connectTimeout(15)->timeout(60)

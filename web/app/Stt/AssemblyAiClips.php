@@ -9,6 +9,7 @@ use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Services\Usage\UsageLedger;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Http\Client\ConnectionException;
@@ -21,6 +22,7 @@ use Throwable;
  * and only with its European servers. It does not answer at once: a clip is sent, and another job asks for the answer. Its copy is on
  * the list of deletions from before AssemblyAI is asked to begin, so it goes a few minutes later whatever becomes of the check or the
  * recording. When the answer to that start gets lost, AssemblyAI's callback names the job, and until then the admin's Overview shows it.
+ * What a line costs is in the ledger before the next one goes.
  */
 final class AssemblyAiClips
 {
@@ -33,6 +35,7 @@ final class AssemblyAiClips
         private readonly LanguageRouter $router,
         private readonly ProviderCopyEraser $copies,
         private readonly SttManager $stt,
+        private readonly UsageLedger $ledger,
     ) {}
 
     public function isOn(): bool
@@ -41,21 +44,32 @@ final class AssemblyAiClips
             && $this->router->configured(SttProviderKey::AssemblyAi);
     }
 
-    /** Sends one line of [$transcript]; returns the number of its job. */
-    public function send(Transcript $transcript, string $clip): string
+    /** Sends one line of [$transcript], [$ms] long, whose cost is the row [$row] of its check (UsageLedger::recordCheck); returns the number of its job. */
+    public function send(Transcript $transcript, string $clip, int $ms, string $row): string
     {
         $mark = (string) Str::ulid(); // says nothing about the person or the recording
+        $mayHaveIt = false;
         try {
             $job = (string) $this->driver->submitFinal(new FinalJobRequest(
                 transcript: $transcript, session: $transcript->captureSession, primary: (new Recording)->forceFill(['channels' => 1]), primaryPath: $clip,
                 channel1Path: null, channel2Path: null, channel1Mime: null, channel2Mime: null, keyterms: [], language: $transcript->language,
                 webhookUrl: $this->stt->webhookUrl(SttProviderKey::AssemblyAi, $mark), clip: $mark,
+                begins: function () use ($mark, &$mayHaveIt): void {
+                    $this->copies->expect(SttProviderKey::AssemblyAi, $mark);
+                    $mayHaveIt = true;
+                },
             ))->jobId;
+            $this->copies->arrived(SttProviderKey::AssemblyAi, $mark, $job);
         } catch (Throwable $e) {
-            self::neverBegan($e) ? $this->copies->neverCame(SttProviderKey::AssemblyAi, $mark) : null;
+            if (self::neverBegan($e)) {
+                $this->copies->neverCame(SttProviderKey::AssemblyAi, $mark);
+                $mayHaveIt = false;
+            }
             throw $e;
+        } finally {
+            // Also when only the answer got lost: a line that it took is one that we pay for.
+            $mayHaveIt ? $this->ledger->recordCheck($transcript, SttProviderKey::AssemblyAi, $ms, $row) : null;
         }
-        $this->copies->arrived(SttProviderKey::AssemblyAi, $mark, $job);
 
         return $job;
     }

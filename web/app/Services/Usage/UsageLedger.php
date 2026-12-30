@@ -350,30 +350,30 @@ final class UsageLedger
     }
 
     /**
-     * The clips Double-check sent to a second engine for one transcript (since v1.2): one row per run,
-     * `check/{transcript id}/{time}`.
+     * The clips Double-check sent to a second engine for one transcript (since v1.2): `check/{transcript id}/{engine}/{time}`. A check
+     * that still sends clips names its row itself ([$row]) and gives it again with the length so far: the same row, with the new sum.
      */
-    public function recordCheck(Transcript $transcript, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    public function recordCheck(Transcript $transcript, SttProviderKey $provider, int $billedMs, ?string $row = null): ?UsageLedgerEntry
     {
         $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
         if ($session === null || $billedMs <= 0) {
             return null;
         }
 
-        return UsageLedgerEntry::query()->firstOrCreate(
-            // The engine is in the id: the second engine and the tie-breaker of one note may be billed in the same second.
-            ['user_id' => $session->user_id, 'report_id' => 'check/'.$transcript->id.'/'.$provider->value.'/'.now()->format('YmdHis')],
-            [
-                'workspace_id' => $session->workspace_id,
-                'device_id' => $session->device_id,
-                'capture_session_id' => $session->id,
-                'transcript_id' => $transcript->id,
-                'source' => UsageLedgerEntry::SOURCE_SERVER,
-                ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $billedMs, 1, self::isBillable($provider)),
-                'model' => 'double-check',
-                'occurred_at' => now(),
-            ],
-        );
+        // The engine is in the id: the second engine and the tie-breaker of one note may be billed in the same second.
+        $id = ['user_id' => $session->user_id, 'report_id' => 'check/'.$transcript->id.'/'.$provider->value.'/'.($row ?? now()->format('YmdHis'))];
+        $values = [
+            'workspace_id' => $session->workspace_id,
+            'device_id' => $session->device_id,
+            'capture_session_id' => $session->id,
+            'transcript_id' => $transcript->id,
+            'source' => UsageLedgerEntry::SOURCE_SERVER,
+            ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $billedMs, 1, self::isBillable($provider)),
+            'model' => 'double-check',
+            'occurred_at' => now(),
+        ];
+
+        return $row === null ? UsageLedgerEntry::query()->firstOrCreate($id, $values) : UsageLedgerEntry::query()->updateOrCreate($id, $values);
     }
 
     /**

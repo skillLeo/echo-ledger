@@ -10,6 +10,7 @@ use App\Models\ProviderRequest;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\Accounts\AccountExporter;
+use App\Services\ActivityFeed;
 use App\Services\CredentialVault;
 use App\Services\DoubleCheck;
 use App\Services\InterfaceFlags;
@@ -192,6 +193,12 @@ function laterHeard(array $w): array
 function laterInDoubt(array $w): array
 {
     return array_keys(array_filter(Lines::ofCall($w['transcript']->refresh()->segments), fn ($line): bool => ! $line->clear));
+}
+
+/** @return list<int> the milliseconds in each row of what the check of a call has cost so far, the oldest first */
+function laterCosts(array $w): array
+{
+    return UsageLedgerEntry::query()->where('report_id', 'like', 'check/'.$w['transcript']->id.'/%')->orderBy('id')->pluck('billed_ms')->all();
 }
 
 function laterBilled(array $w): int
@@ -977,14 +984,14 @@ it('puts a line on the list before AssemblyAI is asked to begin, so that nothing
     expect($seen)->toBe([[1, 0], [2, 0], [3, 0]])->and(laterListed())->toBe(['eu_job0', 'eu_job1', 'eu_job2']);
 });
 
-it('puts nothing on the list that AssemblyAI cannot have', function (string $at, Closure $answer) {
+it('puts nothing on the list that AssemblyAI cannot have, and counts no cost for it', function (string $at, Closure $answer) {
     laterAssembly(instead: fn (string $step) => $step === $at ? $answer() : null);
     config(['echoledger.double_check.assemblyai' => true]);
     $w = laterCall(laterLines(3));
     laterFirst($w);
     laterRun();
 
-    expect(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 3])->and(laterInDoubt($w))->toBe([0, 1, 2])->and(laterListed())->toBe([]);
+    expect(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 3])->and(laterInDoubt($w))->toBe([0, 1, 2])->and(laterListed())->toBe([])->and(laterCosts($w))->toBe([]);
 })->with([
     'it refuses the sound' => ['upload', fn () => Http::response(['error' => 'no'], 400)],
     'the sound got lost on its way' => ['upload', fn () => throw new ConnectionException('cURL error 28: Operation timed out after 60001 milliseconds with 0 bytes received')],
@@ -1025,7 +1032,7 @@ it('finds the copy of a lost answer by the callback of AssemblyAI, and has it de
         ->and(json_encode($starts, JSON_THROW_ON_ERROR))->not->toContain($w['transcript']->id)->not->toContain($w['session']->id);
 
     laterReconcile(1);
-    expect(test()->kept)->toHaveCount(0)->and(laterListed())->toBe([]);
+    expect(test()->kept)->toHaveCount(0)->and(laterListed())->toBe([])->and(laterCosts($w))->toBe([4300, 4600]);
 })->with(['it heard the line' => ['completed'], 'it failed' => ['error']]);
 
 it('keeps one line for each copy when AssemblyAI calls back, before its answer to our start or after it', function (bool $before) {
@@ -1049,5 +1056,94 @@ it('keeps one line for each copy when AssemblyAI calls back, before its answer t
     // The copy goes when it was due: a callback puts nothing off.
     $this->travel(3)->minutes();
     $this->artisan('stt:reconcile')->assertSuccessful();
-    expect(test()->kept)->toHaveCount(0)->and(laterListed())->toBe([]);
+    expect(test()->kept)->toHaveCount(0)->and(laterListed())->toBe([])->and(laterCosts($w))->toBe([4300, 4600, 4600]);
 })->with(['before' => [true], 'after' => [false]]);
+
+/*
+| What a check costs is written down when it is spent.
+*/
+
+it('writes down what each line costs before the next one goes to AssemblyAI, a row for each, and never twice', function () {
+    $outside = DB::transactionLevel();
+    $seen = [];
+    $w = laterCall(laterLines(4));
+    laterAssembly(instead: function (string $step) use (&$seen, $outside, $w) {
+        $step === 'upload' ? $seen[] = [laterCosts($w), DB::transactionLevel() - $outside] : null;
+
+        return null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    laterFirst($w);
+    // For everybody to see: a worker that dies now loses nothing.
+    expect($seen)->toBe([[[], 0], [[4300], 0], [[4300, 4600], 0], [[4300, 4600, 4600], 0]])->and(laterCosts($w))->toBe([4300, 4600, 4600, 4600]);
+
+    laterRun();
+    laterReconcile(2);
+    expect(laterSaid($w))->toMatchArray(['checked' => 4, 'failed' => 0])->and(laterCosts($w))->toBe([4300, 4600, 4600, 4600]);
+});
+
+it('counts a line with its own length when AssemblyAI may have taken it and its answer got lost, and never twice', function (Closure $lost) {
+    laterAssembly(instead: laterTakes($lost));
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    expect(laterCosts($w))->toBe([4300, 4600]);
+
+    laterRun();
+    laterReconcile(2);
+    expect(laterCosts($w))->toBe([4300, 4600]);
+})->with('starts without an answer');
+
+it('counts a line too that AssemblyAI called back for before its answer to our start got lost', function () {
+    config(['app.url' => 'https://ledger.example.com', 'echoledger.double_check.assemblyai' => true]);
+    app(CredentialVault::class)->put('assemblyai', 'webhook_secret', 'whsec_later_1234567890');
+    laterAssembly(instead: laterTakes(function (HttpRequest $request) {
+        laterCallsBack($request->data());
+        throw new ConnectionException('cURL error 28: Operation timed out after 60001 milliseconds with 0 bytes received');
+    }));
+    $w = laterCall(laterLines(2));
+    laterFirst($w);
+    laterReconcile(1);
+    expect(laterCosts($w))->toBe([4300, 4600])->and(test()->kept)->toHaveCount(0)->and(laterListed())->toBe([]);
+});
+
+it('counts a line once that AssemblyAI had no room for at first', function () {
+    $refused = 0;
+    laterAssembly(instead: function (string $step, HttpRequest $request) use (&$refused) {
+        return $step === 'start' && basename($request['audio_url']) === '1' && $refused++ === 0 ? Http::response(['error' => 'Too many requests'], 429, ['Retry-After' => '30']) : null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    expect(laterCosts($w))->toBe([4300]);
+
+    laterRun();
+    expect(laterSaid($w))->toMatchArray(['checked' => 3, 'failed' => 0])->and(laterCosts($w))->toBe([4300, 4600, 4600]);
+});
+
+it('writes down what the lines cost before the next one goes to the other engines too, one row for each of them', function () {
+    elevenLabsHearsCustomers(lists: false);
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+    $w = laterCall(laterLines(4));
+    laterUsed(98, 7200);
+    $seen = [];
+    laterHears(function () use (&$seen, $w): string {
+        $seen[] = laterCosts($w);
+
+        return LATER_DAY[1];
+    });
+    laterFirst($w);
+
+    // Groq counts ten seconds for each of its two lines, ElevenLabs the length of the two others.
+    expect($seen)->toBe([[], [10_000], [20_000], [20_000, 4600]])->and(laterCosts($w))->toBe([20_000, 9200])
+        ->and(UsageLedgerEntry::query()->where('report_id', 'like', 'check/%')->orderBy('id')->pluck('provider')->all())->toBe(['groq', 'elevenlabs']);
+});
+
+it('tells that the minutes of the month are used up when the lines of a check reach the limit', function () {
+    app(SettingsRepository::class)->set('budget.monthly_minutes', 1);
+    $w = laterCall(laterLines(8)); // ten seconds each with Groq: the sixth reaches it
+    laterFirst($w);
+
+    expect(laterBilled($w))->toBe(80_000)
+        ->and($w['session']->user->notifications()->get()->map(ActivityFeed::kindOf(...))->all())->toContain('budget_reached');
+});

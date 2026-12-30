@@ -8,6 +8,7 @@ use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Stt\Support\PaidAudio;
+use Closure;
 
 /** Everything a driver needs to transcribe a session. Paths point at decrypted private temp files. */
 final readonly class FinalJobRequest
@@ -29,6 +30,8 @@ final readonly class FinalJobRequest
         public PaidAudio $paid = new PaidAudio,
         /** A single line of the recording (App\Stt\AssemblyAiClips), by a number of our own; null: the whole recording. */
         public ?string $clip = null,
+        /** Called right before the company is asked to begin: from then on it may have the line, whatever becomes of its answer. */
+        public ?Closure $begins = null,
     ) {}
 
     /** Whom the company's callback is about: the transcript, or the single line. */

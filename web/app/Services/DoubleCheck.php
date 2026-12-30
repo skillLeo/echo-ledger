@@ -42,7 +42,7 @@ use Throwable;
  * Double-check (since v1.2, off by default): a second engine listens again to the lines the first one was not sure
  * of. Each such line is cut from its speaker's audio and sent on its own; when the two engines disagree, the second
  * one's words are kept beside the line (`check`) and every app shows them under it. Nothing is merged: the transcript
- * text stays the first engine's. The clips are billed as their own usage row.
+ * text stays the first engine's. What a clip costs is in the usage ledger, in rows of its own, before the next one is sent.
  *
  * Two texts that are nearly the same can still have another number, day or "not" in them ("by 21 August", "by 25 August"). Then the
  * second one stays with the line too, under a key of its own (SECOND_READING) that only Madad reads: no transcript, in an app, on
@@ -288,10 +288,9 @@ final class DoubleCheck
         };
         $left['provider'] ??= ($engines[0] ?? null)?->value;
         $notes = [];
-        $billed = [];
-        $wait = $skip === null ? $this->hear($transcript, $engines, $left, $notes, $billed) : null;
+        $wait = $skip === null ? $this->hear($transcript, $engines, $left, $notes, now()->format('YmdHis')) : null;
 
-        return $this->keep($transcript, $left, $notes, $billed, $wait, $skip);
+        return $this->keep($transcript, $left, $notes, $wait, $skip);
     }
 
     /**
@@ -352,9 +351,9 @@ final class DoubleCheck
      * @param  list<SttProviderKey>  $engines
      * @param  Left  $left
      * @param  array<int, Note>  $notes
-     * @param  array<string, int>  $billed
+     * @param  string  $row  names what this job spends (UsageLedger::recordCheck)
      */
-    private function hear(Transcript $transcript, array $engines, array &$left, array &$notes, array &$billed): ?int
+    private function hear(Transcript $transcript, array $engines, array &$left, array &$notes, string $row): ?int
     {
         $this->collect($transcript, $left, $notes);
         $temps = [];
@@ -365,13 +364,13 @@ final class DoubleCheck
         try {
             $wait = null;
             foreach ($left['lines'] === [] ? [] : $engines as $engine) {
-                $wait = $this->hearBy($engine, $transcript, $left, $notes, $billed, $open, $temps);
+                $wait = $this->hearBy($engine, $transcript, $left, $notes, $row, $open, $temps);
                 if ($wait === null || self::mayWait($left, $wait)) {
                     break;
                 }
             }
             if ($wait !== null && ! self::mayWait($left, $wait)) {
-                $wait = $this->mayAsk($transcript, $left) ? $this->ask($transcript, $left, $billed, $open(), $temps) : null;
+                $wait = $this->mayAsk($transcript, $left) ? $this->ask($transcript, $left, $row, $open(), $temps) : null;
             }
             $wait = $left['asked'] === [] ? $wait : min($wait ?? self::ASK_SECONDS, self::ASK_SECONDS);
 
@@ -395,15 +394,14 @@ final class DoubleCheck
     }
 
     /**
-     * Sends the lines that are left to AssemblyAI, which answers later: collect() asks for it, in another job. What is sent is billed.
+     * Sends the lines that are left to AssemblyAI, which answers later: collect() asks for it, in another job. Each line that is sent is billed as a row of its own.
      *
      * @param  Left  $left
-     * @param  array<string, int>  $billed
      * @param  array<int, string>  $sides
      * @param  list<string>  $temps
      * @return int|null the seconds after which it has room for those that are left
      */
-    private function ask(Transcript $transcript, array &$left, array &$billed, array $sides, array &$temps): ?int
+    private function ask(Transcript $transcript, array &$left, string $row, array $sides, array &$temps): ?int
     {
         $engine = SttProviderKey::AssemblyAi;
         $failed = 0;
@@ -414,7 +412,7 @@ final class DoubleCheck
                     return null;
                 }
                 $until = now()->getTimestamp() + AssemblyAiClips::ANSWER_SECONDS; // from before it was sent: never later than its deletion
-                $left['asked'][$i] = ['of' => $text, 'job' => $this->clips->send($transcript, $clip[0]), 'until' => $until];
+                $left['asked'][$i] = ['of' => $text, 'job' => $this->clips->send($transcript, $clip[0], (int) round($clip[1] * 1000), $row.'/'.$i), 'until' => $until];
             } catch (Throwable $e) {
                 $wait = self::noRoom($e);
                 if ($wait !== null) {
@@ -428,7 +426,6 @@ final class DoubleCheck
                 continue;
             }
             unset($left['lines'][$i]);
-            $billed[$engine->value] = ($billed[$engine->value] ?? 0) + (int) round($clip[1] * 1000);
         }
 
         return null;
@@ -468,16 +465,15 @@ final class DoubleCheck
     }
 
     /**
-     * One engine hears the lines, one after the other. Returns the seconds after which it has room again for those it has left; null
-     * when it is through with them, or two clips failed.
+     * One engine hears the lines, one after the other; what it costs is one row, which grows with each answer. Returns the seconds after
+     * which it has room again for those it has left; null when it is through with them, or two clips failed.
      *
      * @param  Left  $left
      * @param  array<int, Note>  $notes
-     * @param  array<string, int>  $billed
      * @param  Closure(): array<int, string>  $open
      * @param  list<string>  $temps
      */
-    private function hearBy(SttProviderKey $engine, Transcript $transcript, array &$left, array &$notes, array &$billed, Closure $open, array &$temps): ?int
+    private function hearBy(SttProviderKey $engine, Transcript $transcript, array &$left, array &$notes, string $row, Closure $open, array &$temps): ?int
     {
         $driver = $this->stt->driver($engine);
         $wait = $driver instanceof ClipTranscriber ? $this->waitFor($engine) : 0;
@@ -485,7 +481,7 @@ final class DoubleCheck
             return $wait; // before the sound is opened: that takes long, and is for nothing when the day is full
         }
         $sides = $open();
-        $failed = 0;
+        $failed = $billedMs = 0;
         foreach (array_keys($left['lines']) as $i) {
             try {
                 $clip = $this->clipOf($transcript, $i, $sides, $temps);
@@ -506,7 +502,7 @@ final class DoubleCheck
                 continue;
             }
             unset($left['lines'][$i]);
-            $billed[$engine->value] = ($billed[$engine->value] ?? 0) + $answer['billed_ms'];
+            $this->ledger->recordCheck($transcript, $engine, $billedMs += $answer['billed_ms'], $row);
             self::heard($transcript, $engine, $i, $answer['text'], $left, $notes);
         }
 
@@ -613,10 +609,9 @@ final class DoubleCheck
      *
      * @param  Left  $left
      * @param  array<int, Note>  $notes
-     * @param  array<string, int>  $billed
      * @return array<string, mixed>
      */
-    private function keep(Transcript $transcript, array $left, array $notes, array $billed, ?int $wait, ?string $skip): array
+    private function keep(Transcript $transcript, array $left, array $notes, ?int $wait, ?string $skip): array
     {
         $isWhole = $left['checked'] === $left['of'];
         $summary = $skip !== null && $left['rounds'] === 0 ? ['skipped' => $skip] : ['provider' => $left['provider'], 'checked' => $left['checked'], ...($isWhole ? [] : ['of' => $left['of']]), ...($left['beyond'] === 0 ? [] : ['beyond' => $left['beyond']]),
@@ -650,9 +645,6 @@ final class DoubleCheck
 
             return true;
         });
-        foreach ($billed as $engine => $ms) {
-            $this->ledger->recordCheck($transcript, SttProviderKey::from($engine), $ms);
-        }
         if ($isKept && $wait !== null) {
             DoubleCheckJob::dispatch($transcript->id, $left['token'])->delay(now()->addSeconds($wait));
         }
