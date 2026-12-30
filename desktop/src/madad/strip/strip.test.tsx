@@ -9,6 +9,7 @@ import type { AgreedItem, CallState, CheckCard, Fact, FinishedLine, Say } from "
 import { createLineStore, type CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
+import { Coming } from "./Coming";
 import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
 import { answersOf, cardFor, whyNoAsk } from "./shown";
 
@@ -398,6 +399,18 @@ describe("words that need more room than their place has", () => {
     needs({ "": 90 });
     rerender(strip({ call: { state, say: { ...say } } }));
     expect(step()).toBe("");
+  });
+
+  it.each([
+    ["the call window", () => draw({ call: { state, say } })],
+    ["the web page", () => render(<Coming><div className="mdc"><div className="mdc-main" /></div></Coming>)],
+  ])("are measured again in %s when its letters are there: the ones in their place before that are narrower or lower", async (_, show) => {
+    needs({ "": 100 });
+    show();
+    expect(step()).toBe("");
+    needs({ "": 130, small: 100 });
+    await act(async () => {});
+    expect(step()).toBe("small");
   });
 
   it("lose the air between their lines before any letter gets smaller", () => {

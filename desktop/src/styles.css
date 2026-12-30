@@ -9,6 +9,8 @@
    WebKit draws that one, 4 % narrower and with its own digits, for weights 400 and 700 when our face carries its name. */
 @font-face { font-family: "Inter"; src: url("./assets/fonts/inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "EL Nastaliq"; src: url("./assets/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+/* A face for the space alone: it says where Urdu words stand in their line (v2.css, scripts/urduLine.mjs). The call window uses it. */
+@font-face { font-family: "EL Urdu Line"; src: url("./assets/fonts/urdu-line.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+0020; }
 /* The invisible marks around a name (v2.css says why). */
 @font-face { font-family: "EL Nastaliq"; src: url("./assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+200F, U+202A-202E, U+2060, U+2066-2069; }
 @font-face { font-family: "Noto Naskh Arabic"; src: url("./assets/fonts/noto-naskh-arabic-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }

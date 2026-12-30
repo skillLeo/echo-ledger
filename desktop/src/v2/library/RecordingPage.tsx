@@ -781,10 +781,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       sayProblem(onMessage, errorMessage(e));
     }
   };
+  /** The language the transcript is in, when it is known: that of the words a fix quotes, whatever the window's is. */
+  const heardLang = normalizeLanguage(tDetail?.language) ?? undefined;
   /** The fix box's buttons: Review and each decision put the keyboard there, or back on Review. */
   const fixBox = (fix: TranscriptSuggestion) => (
     <div className="el-suggest-pop" role="group" lang={lang} aria-label={t("Suggested fix")} data-fix={fix.id}>
-      <span dir={rtl ? "rtl" : "auto"}>{withParts(t("Change :from to :to?"), { from: <b>{fix.from}</b>, to: <b>{fix.to}</b> })}{fix.reason ? <span className="el-secondary"> ({fix.reason})</span> : null}</span>
+      <span dir={rtl ? "rtl" : "auto"}>{withParts(t("Change :from to :to?"), { from: <b lang={heardLang}>{fix.from}</b>, to: <b lang={heardLang}>{fix.to}</b> })}{fix.reason ? <span className="el-secondary"> ({fix.reason})</span> : null}</span>
       {/* The three stay together when the box has no room for one line: the × never stands alone in the next. */}
       <span className="el-suggest-pop__buttons">
         <Button size="sm" variant="primary" loading={fixBusy} loadingLabel={t("Changing…")} onClick={() => void decideFix(fix, true)}>{t("Accept")}</Button>

@@ -14,6 +14,7 @@ import type { FrameSize } from "../frame/size";
 import { Act } from "../pages/Act";
 import type { AgreedItem, Fact } from "../store/events";
 import type { CallView } from "../store/lineStore";
+import { faces } from "../styles";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, HELP_ME, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
@@ -84,8 +85,9 @@ function Coming({ children }: { children: ReactNode }) {
   useEffect(() => {
     const own = box.current!;
     let here = true;
-    // A font that is read for the first time comes after the first drawing, and is higher or wider than the one in its place.
-    void document.fonts?.ready.then(() => { if (here) fit(own); });
+    // A font that is read for the first time comes after the first drawing, and is higher or wider than the one in its place. WebKit can call
+    // its fonts "ready" before the last of them is there, so the window's own are waited for one by one.
+    void Promise.all([document.fonts?.ready, ...faces]).then(() => { if (here) fit(own); });
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => fit(own));
     watch?.observe(own);
     return () => { here = false; watch?.disconnect(); };

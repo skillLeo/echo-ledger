@@ -11,6 +11,8 @@ const FACES: [face: string, letters: string, weights: number[]][] = [
   // The signs around a name inside an Urdu line have a file of their own under the same name.
   ["EL Nastaliq", "\u2068", [400]],
   ["Caption Signs", "\u2068", [400]],
+  // It draws nothing, but says how far down Urdu words stand (captions.css, --mdw-face-ur-line).
+  ["EL Urdu Line", " ", [400]],
 ];
 /** The first row with a picture beside Arabic letters makes WebKit stop: 20 ms on a quiet Mac, over 100 on a busy one, once for
  *  every weight. So such a row is drawn as the window opens, beyond its edge. A hidden one does not help: it is never drawn. */

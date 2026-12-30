@@ -71,8 +71,8 @@
 .mdc[dir="rtl"] :is(.mdc-quote, .mdc-name) { text-align: right; }
 .mdc[dir="ltr"] :is(.mdc-quote, .mdc-name) { text-align: left; }
 .mdc-quote { font-size: var(--el-desktop-text-secondary-size); font-weight: 500; line-height: var(--el-desktop-text-secondary-line); }
-.mdc-quote[data-face="ur"] { padding-block-start: var(--el-space-4); line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
-.mdc-proof:has(.mdc-quote[data-face="ur"]) { min-block-size: calc(var(--el-space-40) + var(--el-space-8)); }
+.mdc-quote[data-face="ur"] { padding-block: var(--el-space-4); line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
+.mdc-proof:has(.mdc-quote[data-face="ur"]) { min-block-size: calc(var(--el-space-48) + var(--el-space-2)); }
 .mdc-more { flex: none; }
 .mdc-proof:nth-child(n + 3) { display: none; }
 
@@ -103,6 +103,9 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
 .mdc[data-long] .mdc-say { font-size: calc(var(--el-desktop-text-page-title-size) - var(--el-border-hairline)); }
 .mdc-meaning { flex: none; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-row-title-size); line-height: 1.6; overflow-wrap: anywhere; }
 :is(.mdc-say, .mdc-meaning)[data-face="ur"] { line-height: 1.95; }
+/* The letters of Urdu's line reach out of it above and below (captions.css). What the last line reaches over the end of its card is no words
+   without a place, so it does not count when a card looks for the size that fits (CallStrip.tsx, fit). */
+:is(.mdc-say, .mdc-meaning, .mdc-point-says)[data-face="ur"] { contain: layout; }
 /* A sentence of one line stands on the card's side. A longer one fills its place, so each of its lines begins on the side of its own
    language: who reads Arabic looks for the next line at the right. */
 .mdc--say :is(.mdc-say, .mdc-meaning, .mdc-note, .mdc-point-says) { inline-size: fit-content; max-inline-size: 100%; text-align: start; }

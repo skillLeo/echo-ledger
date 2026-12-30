@@ -38,8 +38,8 @@ describe("where Urdu words stand in their line", () => {
     expect(baseline("urdu-line.ttf", 16, 30)).toBe(25);
   });
 
-  it("both style sheets load that face, for the space alone", () => {
-    for (const sheet of [v2, classicForms]) {
+  it("the style sheets that use that face load it, for the space alone", () => {
+    for (const sheet of [v2, classicForms, css("styles.css").replaceAll("./assets/", "../../assets/")]) {
       const face = [...sheet.matchAll(/@font-face \{([^}]*)\}/g)].map((m) => m[1]).filter((one) => one.includes('"EL Urdu Line"'));
       expect(face).toHaveLength(1);
       expect(face[0]).toContain('url("../../assets/fonts/urdu-line.ttf")');
@@ -70,7 +70,7 @@ describe("where Urdu words stand in their line", () => {
   });
 
   it("a count, a key, a clock and an address, which take their face from the words around them, leave that line out", () => {
-    const list = /\.el-root:lang\(ur\) :is\((\.el-titlerow__keys,[^{]*)\) \{ font-family: var\(--el-text-urdu-body-font\); \}/.exec(v2)?.[1].split(/,\s*/) ?? [];
+    const list = /\.el-root:lang\(ur\) :is\((\.el-titlerow__keys,[^{]*)\) \{ font-family: var\(--el-text-urdu-body-font\); \}/.exec(v2)?.[1].split(/,\s*(?![^(]*\))/) ?? [];
     for (const one of [".el-lib-tabs__count", ".el-list-section__count", ".el-people-tools .el-chip__count", ".el-screens-mark", ".el-home-strip__time", ".el-profile__email", ".el-menu__step-value"]) expect(list).toContain(one);
     // Every key hint of the app that has no face of its own.
     const screens = readdirSync(join(src, "v2"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx"));
@@ -78,8 +78,10 @@ describe("where Urdu words stand in their line", () => {
     expect([...keys]).toEqual(expect.arrayContaining(["el-menu__shortcut", "el-pill-menu__key", "el-titlerow__keys"]));
     for (const key of keys) {
       const own = [...v2.matchAll(new RegExp(`^\\.${key} \\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join(" ");
-      if (/font(-family)?: inherit/.test(own)) expect(list, key).toContain(`.${key}`);
+      if (/font(-family)?: inherit/.test(own)) expect(list.filter((one) => one === `.${key}` || one.startsWith(`.${key}:is(kbd`)), key).toHaveLength(1);
     }
+    // At a menu row's end there can be words too: "دستیاب نہیں" (Not available) stands on the line of "30 دن" beside it.
+    expect(list).toContain(".el-menu__shortcut:is(kbd, .el-num)");
   });
 
   it("the Urdu lines of a settings note stand on Urdu's own line, although the box around them says \"auto\" and has no words of its own", () => {
@@ -95,9 +97,9 @@ describe("where Urdu words stand in their line", () => {
     expect(v2.slice(english, v2.indexOf("}", english))).toContain("font-family: var(--el-text-urdu-body-font)");
   });
 
-  it("the classic design keeps its own list", () => {
+  it("the classic design keeps its own list: its sheet loads the face, for the call window, and names it nowhere", () => {
     expect(css("styles.css")).toMatch(/:root:lang\(ur\) \{[^}]*"EL Nastaliq"/);
-    expect(css("styles.css")).not.toContain("EL Urdu Line");
+    expect(css("styles.css").replace(/@font-face \{[^}]*\}/g, "")).not.toContain("EL Urdu Line");
   });
 
   it("a tick box, a radio and a switch stand on the middle of the words beside them", () => {
@@ -208,7 +210,8 @@ describe("what lies beside Urdu words", () => {
 
   it("the recording page's actions hold \"ایکسپورٹ\", the tallest word of a button, and the dots under \"کاپی\"", () => {
     expect(rule(v2, ":lang(ur) .el-recording__actions :is(.el-button, .el-split__main)")).toContain(CAPTION);
-    const lower = space(LOWERED.split("inset-block-start")[1] ?? "");
+    const [, whole, half] = /inset-block-start: calc\(var\((--el-space-\d+)\) - var\((--el-space-\d+)\) \/ 2\);/.exec(LOWERED) ?? [];
+    const lower = px(whole ?? "none") - px(half ?? "none") / 2;
     const { foot, height } = smallFoot(), copy = (HIGH - 28) / 2 + FOOT;
     // Clear of the button's border, which is 1 px.
     expect(foot + lower - 30.3).toBeGreaterThan(1);
@@ -255,19 +258,20 @@ describe("what lies beside Urdu words", () => {
   });
 
   it("the payment windows' buttons are as high as a small button, and hold \"ادائیگی کی رسید شامل کریں\"", () => {
-    const [, one, two, under] = /padding-block: calc\(var\((--el-space-\d+)\) \+ var\((--el-space-\d+)\)\) var\((--el-space-\d+)\)/.exec(rule(classicForms, '[data-design="v2"] .sheet .flow-go > .btn:lang(ur)')) ?? [];
-    const above = px(one ?? "none") + px(two ?? "none"), foot = 1 + above + FOOT, height = above + 28 + px(under ?? "none") + 2;
+    const [above, under] = [...rule(classicForms, '[data-design="v2"] .sheet .flow-go > .btn:lang(ur)').matchAll(/calc\(var\((--el-space-\d+)\) - var\((--el-space-\d+)\) \/ 2\)/g)].map(([, whole, half]) => px(whole) - px(half) / 2);
+    const foot = 1 + above + FOOT, height = above + 28 + under + 2;
     expect(height).toBe(HIGH);
-    expect(Math.abs(foot - 26.7 - (height - foot - 5.1))).toBeLessThanOrEqual(3);
+    expect(Math.abs(foot - 26.7 - (height - foot - 5.1))).toBeLessThanOrEqual(2);
     expect(foot - 26.7).toBeGreaterThan(2);
   });
 
   it("a chip holds \"پروجیکٹس\"", () => {
     const body = rule(v2, ":lang(ur) button.el-chip");
     const height = [.../min-block-size: calc\(([^;]*)\);/.exec(body)![1].matchAll(/var\((--el-space-\d+)\)/g)].reduce((sum, [, name]) => sum + px(name), 0);
-    const above = px(/padding-block: var\((--el-space-\d+)\) 0;/.exec(body)?.[1] ?? "none");
-    // Its 1 px border, the room over the words, and the line in the middle of what is left.
-    const foot = 1 + above + (height - 2 - above - 28) / 2 + FOOT;
+    // Nothing but its border over and under the line, so "Pro" and "3" stand in the middle as well.
+    expect(body).not.toContain("padding");
+    expect(rule(v2, ":lang(ur) .el-chip")).toContain("padding-block: 0;");
+    const foot = height / 2 - 14 + FOOT;
     expect(foot - 27.3).toBeGreaterThan(0);
     expect(height - foot - 4.8).toBeGreaterThan(2);
   });
@@ -281,15 +285,21 @@ describe("what lies beside Urdu words", () => {
     expect(height - foot - 5).toBeGreaterThan(0);
   });
 
-  it("\"Pro\", \"3\" and \"1:35\" keep the middle of a chip, a badge, a small button and a tab: the room for Nastaliq's strokes would push them down", () => {
-    expect(rule(v2, ":lang(ur) :is(button.el-chip, .el-badge):dir(ltr)")).toContain("padding-block-start: 0;");
+  it("a split button's words stand where a plain button's do: a Mac's own room for a button lies more under them than over them", () => {
+    expect(rule(v2, ":lang(ur) .el-split > .el-split__main")).toContain("padding-block: 0;");
+  });
+
+  it("\"Pro\", \"3\" and \"1:35\" keep the middle of a badge, a small button and a tab: the room for Nastaliq's strokes would push them down", () => {
+    expect(rule(v2, ":lang(ur) .el-badge:dir(ltr)")).toContain("padding-block-start: 0;");
     const latin = rule(v2, `${SMALL}:has(> [dir="ltr"])`);
     const both = [...latin.matchAll(/var\((--el-space-\d+)\)( \/ 2)?/g)].reduce((sum, [, name, half]) => sum + px(name) / (half ? 2 : 1), 0);
     // As much over the words as under them, and the button as high as before: 40 px.
     expect(latin).toMatch(/padding-block: calc\([^;]*\); \}$/);
     expect(1 + both + 28 + both + 1).toBe(smallFoot().height);
-    // A count after a tab's name goes up by what the word's foot lies under the sans face's, 25 instead of 21 of 30 px.
-    expect(rule(v2, ":lang(ur) .el-tab__count")).toContain("position: relative; inset-block-end: var(--el-space-4);");
+    // A count after a tab's name goes up by what the word's foot lies under the sans face's, 25 instead of 21 of 30 px. A name in
+    // Latin letters ("Acme") stands on the sans face's line, and its count beside it.
+    expect(rule(v2, ':lang(ur) .el-tab:not([dir="ltr"]) .el-tab__count')).toContain("position: relative; inset-block-end: var(--el-space-4);");
+    expect(rule(v2, ":lang(ur) .el-tab__count")).not.toContain("position");
     expect(px("--el-space-4")).toBe(baseline("urdu-line.ttf", 16, 30) - 21);
   });
 
