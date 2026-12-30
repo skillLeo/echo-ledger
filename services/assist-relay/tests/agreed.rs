@@ -5,7 +5,7 @@
 mod common;
 mod stage;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,9 +22,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use common::SECRET;
 use madad_core::word_marks::{Ear, Lang, Line, Mark, Reading, Word};
+use madad_engines::EngineError;
+use madad_record::Out;
 use madad_sound::Side;
 use serde_json::{Value, json};
-use stage::{App, CALL, Relay, claims, relay_made, says};
+use stage::{App, CALL, Does, Relay, Says, claims, fails, relay_made, says};
 use tokio::time::Instant;
 
 const OFFER: &str = "The website is 5,000 riyals.";
@@ -44,6 +46,8 @@ struct Server {
     faults: AtomicUsize,
     /// Every try, also those that failed.
     tries: AtomicUsize,
+    /// In the file stands a promise that is late.
+    is_owed: AtomicBool,
 }
 
 impl Server {
@@ -85,7 +89,23 @@ async fn pack() -> String {
     .to_string()
 }
 
-/// It says of every number that it is a whole price: the 300 that of the hosting, and all others that of the website.
+/// The same file, and what was promised in it before the call.
+async fn file(Of(server): Of<Arc<Server>>) -> String {
+    let file = pack().await;
+    if !server.is_owed.load(Ordering::SeqCst) {
+        return file;
+    }
+    let mut file: Value = serde_json::from_str(&file).expect("JSON");
+    let names = json!({"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"});
+    file["topics"].as_array_mut().expect("topics").push(json!({"id": "t-logo-payment", "kind": "promise", "names": names, "words": {}}));
+    file["promises"] = json!([{"id": "k_logo", "topic": "t-logo-payment", "by": "them", "what": names, "due": "2026-12-20", "times": 1,
+                               "proof": [{"kind": "call", "recording_id": "r_8dec", "start_ms": 224_000, "end_ms": 227_000, "said_by": "them",
+                                          "quote": "I will pay for the logo next week.", "quote_lang": "en", "at": "2026-12-08T10:03:44+03:00", "playable": true}]}]);
+    file.to_string()
+}
+
+/// It says of every number that it is a whole price: the 300 that of the hosting, and all others that of the website. The line about the logo
+/// has no number and offers nothing.
 async fn model(body: String) -> String {
     // What was said before stands in the question too, and the newest line last.
     let topic = if body.rfind(HOSTING) > body.rfind("The website is") {
@@ -93,8 +113,11 @@ async fn model(body: String) -> String {
     } else {
         "t-website"
     };
-    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}],
-                      "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
+    let mut look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}],
+                          "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
+    if body.rfind(LOGO) > body.rfind("The website is") {
+        (look["act"], look["facts"]) = (json!("statement"), json!([]));
+    }
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
     json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
            "stop_reason": "end_turn", "usage": usage})
@@ -118,7 +141,7 @@ async fn world_of(change: impl FnOnce(&mut RelayConfig)) -> (Relay, Arc<Server>)
     let server = Arc::new(Server::default());
     let router = axum::Router::new()
         .route("/v1/messages", post(model))
-        .route("/api/internal/madad/calls/pack", post(pack))
+        .route("/api/internal/madad/calls/pack", post(file))
         .route("/api/internal/madad/calls/agreement", post(save))
         .with_state(server.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1009,4 +1032,882 @@ async fn a_word_that_an_ear_wrote_in_another_way_changes_nothing_of_a_deal() {
             assert_eq!(on, off, "{name}, {position:?}");
         }
     }
+}
+
+// ---- "Listen again" on a word with a mark of the ears' vote ----
+
+/// It comes up in the call that this payment is late.
+const LOGO: &str = "The logo payment is coming.";
+const LOGO_IN_ARABIC: &str = "دفعة الشعار في الطريق.";
+const EVERY_LINE: &[WordMarks] = &[WordMarks::EveryLine];
+
+/// No answer comes any more.
+fn never() -> Does {
+    says(600_000, "")
+}
+
+/// A call in which the stand-in rule marks the same word of every line, or with the switch "off", where that word is a plain one. Our user
+/// may have a word heard again, and in the file stands a promise that is late.
+struct Talk {
+    position: WordMarks,
+    marks: Votes,
+    relay: Relay,
+    /// The one behind this relay last.
+    servers: Vec<Arc<Server>>,
+    app: App,
+}
+
+impl Talk {
+    async fn begins(position: WordMarks, marks: Votes) -> Talk {
+        let (relay, server) = Talk::world(position, marks).await;
+        let mut app = App::with(&relay, CALL, Talk::ticket(1)).await;
+        app.pass(300).await;
+        Talk { position, marks, relay, servers: vec![server], app }
+    }
+
+    async fn world(position: WordMarks, marks: Votes) -> (Relay, Arc<Server>) {
+        let (relay, server) = world_of(|config| {
+            config.ears.word_marks = position;
+            config.ears.engines.get_mut("assemblyai-sync").expect("its settings").opted_out = true;
+        })
+        .await;
+        server.is_owed.store(true, Ordering::SeqCst);
+        relay.keys(&["assemblyai", "openai"]);
+        relay.ears.vote_by(Rule { marks, needs_ear3: |_: Lang, _: &[Word<'_>], _: &[Word<'_>]| false });
+        (relay, server)
+    }
+
+    fn ticket(n: u64) -> CallClaims {
+        CallClaims { rights: Some(["ear2", "again", "checks", "agreed"].map(str::to_owned).to_vec()), ..with_file(n, "p_1", 1) }
+    }
+
+    /// The call goes on with a relay that was never in it.
+    async fn moves(&mut self) {
+        let (relay, server) = Talk::world(self.position, self.marks).await;
+        if newest(&self.app, "agreed.changed").is_some() {
+            self.app.moves_to(&relay, &Talk::ticket(2)).await;
+        } else {
+            self.app.moves_without_a_deal(&relay, &Talk::ticket(2)).await;
+        }
+        self.app.pass(300).await;
+        self.relay = relay;
+        self.servers.push(server);
+    }
+
+    /// What both ears do from now on.
+    fn ears(&self, does: Does) {
+        self.relay.stage.does("assemblyai-sync", does);
+        self.relay.stage.does("gpt-transcribe", does);
+    }
+
+    /// A line that all ears hear alike, and the moment behind it.
+    async fn says(&mut self, side: Side, text: &'static str) {
+        self.ears(says(300, text));
+        self.app.line_of(side, text, "en", "").await;
+        self.app.pass(A_MOMENT).await;
+    }
+
+    /// The other side names the price, and our user reads it back.
+    async fn offers(&mut self) {
+        self.says(Side::Them, OFFER).await;
+        later(&mut self.app, 8_000).await;
+        self.reads_back().await;
+    }
+
+    async fn reads_back(&mut self) {
+        self.app.command("agreed.read_back", json!({})).await;
+        self.app.pass(100).await;
+        self.says(Side::Me, OFFER).await;
+        self.has("waiting_them", "our user has read it back");
+    }
+
+    async fn agree(&mut self) {
+        self.offers().await;
+        self.says(Side::Them, YES).await;
+        self.has("agreed", "both have said yes");
+    }
+
+    /// Our user has a word of this line heard again, or without a word the whole line.
+    async fn taps(&mut self, line: &str, word: Option<&str>) {
+        self.relay.stage.who();
+        let mut about = json!({"line_id": line});
+        if let Some(word) = word {
+            let from = self.line(line)["shown"]["text"].as_str().and_then(|text| text.find(word)).expect("the word");
+            about["at"] = json!([from, from + word.len()]);
+        }
+        self.app.command("line.listen_again", about).await;
+        self.app.pass(100).await;
+    }
+
+    /// The translation of an old line comes.
+    async fn is_translated(&mut self, line: &str, text: &str) {
+        let made_from = self.line(line)["shown"]["text"].clone();
+        self.app.put("translation", json!({"line_id": line, "made_from": made_from, "text": text, "by": "a-model"})).await;
+        self.app.pass(300).await;
+    }
+
+    /// This line as the windows have it.
+    fn line(&self, id: &str) -> &Value {
+        let mut lines = self.app.seen.iter().rev().filter_map(|(_, message)| message.pointer("/data/line"));
+        lines.find(|line| line["id"] == id).expect("the line")
+    }
+
+    /// The states of the words in doubt that this line has or had.
+    fn words(&self, line: &str) -> Vec<&str> {
+        let facts = self.line(line)["facts"].as_array().into_iter().flatten();
+        facts.filter(|fact| fact["kind"] == "word").map(|fact| fact["state"].as_str().expect("a state")).collect()
+    }
+
+    /// The same of the only one.
+    fn word(&self, line: &str) -> &str {
+        let words = self.words(line);
+        assert_eq!(words.len(), 1, "{:?}: {words:?}", self.position);
+        words[0]
+    }
+
+    /// The ears' vote is over, and the relay has sent its mark for a word of this line. With the switch "off" nobody votes.
+    fn has_voted(&self, line: &str) {
+        let marks = self.app.results.iter().filter(|result| result["line_id"] == line && result["data"]["vote"] == true && result["data"]["by"] == "ears");
+        assert_eq!(marks.count(), usize::from(self.position != WordMarks::Off), "{:?}: the vote is over", self.position);
+    }
+
+    /// The deal on the screen.
+    fn has(&self, deal: &str, when: &str) {
+        assert_eq!(state(&self.app), deal, "{:?}: {when}", self.position);
+    }
+
+    fn saved(&self) -> Vec<Value> {
+        self.servers.iter().flat_map(|server| server.saved()).map(without_the_times).collect()
+    }
+
+    fn tries(&self) -> usize {
+        self.servers.iter().map(|server| server.tries.load(Ordering::SeqCst)).sum()
+    }
+}
+
+/// The same talk with the switch "off" and in these positions of it. In the end the windows and the server have the same.
+async fn as_with_off(positions: &[WordMarks], marks: Votes, talk: impl AsyncFn(&mut Talk)) -> Told {
+    let mut off = None;
+    for position in [&[WordMarks::Off], positions].concat() {
+        let mut now = Talk::begins(position, marks).await;
+        talk(&mut now).await;
+        let now = Told { windows: told(&now.app), saved: now.saved(), tries: now.tries() };
+        assert_eq!(&now, off.get_or_insert_with(|| Told { windows: now.windows.clone(), saved: now.saved.clone(), tries: now.tries }), "{position:?}");
+    }
+    off.expect("the talk with the switch off")
+}
+
+/// Both have said yes, and our user has the marked word of the yes heard again. That is a doubt of their own and no quiet hint any more:
+/// nothing is agreed from the tap on, as with a word without a mark and the switch "off". Whatever the ears answer, nobody has said yes since,
+/// so it does not come back by itself, and nothing goes to the server.
+async fn the_word_of_the_yes_is_heard_again(answer: Does, ends: &str) {
+    as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(answer);
+        talk.taps("them-2", Some("works")).await;
+        talk.has("draft", "from the tap on");
+        talk.app.pass(1_000).await;
+        talk.has("draft", "an answer that is fast has come");
+        // The keeper waits no longer than six seconds.
+        for ms in [6_000, 4_000, 20_000] {
+            later(&mut talk.app, ms).await;
+            talk.has("draft", "nobody has said yes since");
+        }
+        assert_eq!(talk.word("them-2"), ends, "{:?}", talk.position);
+        let mut asked = talk.relay.stage.who();
+        asked.sort_unstable();
+        assert_eq!(asked, ["assemblyai-sync", "gpt-transcribe"], "{:?}: each ear hears it once", talk.position);
+        assert_eq!(talk.tries(), 0, "{:?}", talk.position);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_marked_word_of_the_yes_that_is_heard_again_and_never_answered_takes_the_deal_back() {
+    the_word_of_the_yes_is_heard_again(never(), "unsure").await;
+}
+
+#[tokio::test]
+async fn a_marked_word_of_the_yes_that_is_heard_the_same_again_takes_the_deal_back() {
+    the_word_of_the_yes_is_heard_again(says(300, YES), "clear").await;
+}
+
+#[tokio::test]
+async fn a_marked_word_of_the_yes_that_is_heard_as_another_word_takes_the_deal_back() {
+    the_word_of_the_yes_is_heard_again(says(300, "Yes, that walks."), "clear").await;
+}
+
+#[tokio::test]
+async fn a_marked_word_of_the_yes_whose_answer_comes_too_late_takes_the_deal_back() {
+    the_word_of_the_yes_is_heard_again(says(8_000, YES), "unsure").await;
+}
+
+#[tokio::test]
+async fn a_marked_word_of_the_yes_that_no_ear_can_hear_again_takes_the_deal_back() {
+    the_word_of_the_yes_is_heard_again(fails(100, EngineError::Network), "unsure").await;
+}
+
+/// The other position of the switch that shows marks. And the way to the deal is open: a new reading back and a new yes.
+#[tokio::test]
+async fn a_new_yes_counts_after_a_marked_word_of_the_old_one_was_heard_again() {
+    let told = as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(never());
+        talk.taps("them-2", Some("works")).await;
+        talk.has("draft", "from the tap on");
+        talk.reads_back().await;
+        talk.says(Side::Them, YES).await;
+        talk.has("agreed", "they have said yes once more");
+        later(&mut talk.app, 10_000).await;
+        has_saved(&talk.servers[0], 1).await;
+    })
+    .await;
+    assert_eq!(told.tries, 1);
+}
+
+/// Two taps, and one on the word of a yes that no deal stands on any more.
+#[tokio::test]
+async fn every_tap_on_a_marked_word_of_the_yes_that_counts_takes_the_deal_back() {
+    as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(says(300, YES));
+        talk.taps("them-2", Some("works")).await;
+        talk.has("draft", "the first tap");
+        talk.app.pass(A_MOMENT).await;
+        assert_eq!(talk.word("them-2"), "clear", "{:?}", talk.position);
+        talk.reads_back().await;
+        talk.says(Side::Them, YES).await;
+        talk.has("agreed", "they have said yes once more");
+
+        talk.taps("them-2", Some("works")).await;
+        talk.app.pass(A_MOMENT).await;
+        talk.has("agreed", "nothing stands on the old yes");
+
+        talk.ears(never());
+        for tap in ["the word of the new yes", "the same word once more"] {
+            talk.taps("them-3", Some("works")).await;
+            talk.has("draft", tap);
+        }
+        for _ in 0..3 {
+            later(&mut talk.app, 7_000).await;
+            talk.has("draft", "nobody has said yes since");
+        }
+        assert_eq!(talk.tries(), 0, "{:?}", talk.position);
+    })
+    .await;
+}
+
+/// The word of the old yes is still being heard again while our user reads the price back and the other side says yes once more.
+#[tokio::test]
+async fn an_answer_for_the_old_yes_does_not_touch_the_new_one() {
+    let told = as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(says(4_500, "Yes, that walks."));
+        talk.taps("them-2", Some("works")).await;
+        talk.has("draft", "from the tap on");
+        talk.app.command("agreed.read_back", json!({})).await;
+        talk.ears(says(300, OFFER));
+        talk.app.line_of(Side::Me, OFFER, "en", "").await;
+        talk.app.pass(800).await;
+        talk.has("waiting_them", "read back");
+        assert_eq!(talk.word("them-2"), "checking", "{:?}: nobody has answered yet", talk.position);
+        talk.says(Side::Them, YES).await;
+        assert_eq!(talk.line("them-2")["shown"]["text"], "Yes, that walks.", "{:?}: now it is answered", talk.position);
+        talk.has("agreed", "they have said yes once more");
+        later(&mut talk.app, 10_000).await;
+        has_saved(&talk.servers[0], 1).await;
+        talk.has("agreed", "to the end");
+    })
+    .await;
+    assert_eq!(told.tries, 1);
+}
+
+/// Without a word of the line the app chooses what is heard again: the word with the mark, or with the switch "off" the word that the live
+/// engine is the least sure of.
+#[tokio::test]
+async fn a_whole_line_with_the_yes_that_is_heard_again_takes_the_deal_back() {
+    as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(never());
+        talk.taps("them-2", None).await;
+        talk.has("draft", "from the tap on");
+        for _ in 0..3 {
+            later(&mut talk.app, 7_000).await;
+            talk.has("draft", "nobody has said yes since");
+        }
+        assert_eq!(talk.tries(), 0, "{:?}", talk.position);
+    })
+    .await;
+}
+
+/// The word that names what the price is for, in the line with the offer.
+#[tokio::test]
+async fn a_marked_name_in_the_offer_that_is_heard_again_takes_the_deal_back() {
+    as_with_off(EVERY_LINE, on_word::<1>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(never());
+        talk.taps("them-1", Some("website")).await;
+        talk.has("draft", "from the tap on");
+        for _ in 0..3 {
+            later(&mut talk.app, 7_000).await;
+            talk.has("draft", "nobody has said yes since");
+        }
+        assert_eq!(talk.tries(), 0, "{:?}", talk.position);
+    })
+    .await;
+}
+
+/// However that ends, and also when what the app said of the tap was lost on the way: a relay that sends nothing with a word in doubt in it must
+/// not leave the deal on the screen.
+#[tokio::test]
+async fn a_marked_name_in_the_offer_takes_the_deal_back_however_the_listening_ends() {
+    for (what, answer, has_keys, is_lost) in [
+        ("no ear can hear it", fails(0, EngineError::Network), true, false),
+        ("no engine can be asked", never(), false, false),
+        ("the ears hear another word", says(300, "webcam"), true, false),
+        ("the ears hear the same", says(300, OFFER), true, false),
+        ("the tap is lost, and nobody answers", never(), true, true),
+        ("the tap is lost, and no engine can be asked", never(), false, true),
+    ] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            talk.agree().await;
+            talk.ears(answer);
+            if !has_keys {
+                talk.relay.keys(&[]);
+            }
+            if is_lost {
+                talk.app.held = Some(Vec::new());
+            }
+            talk.taps("them-1", Some("website")).await;
+            for (_, out) in talk.app.held.take().into_iter().flatten().filter(|(_, out)| matches!(out, Out::Do(_))) {
+                talk.app.give(vec![out]).await;
+            }
+            talk.app.pass(300).await;
+            talk.has("draft", what);
+            for _ in 0..3 {
+                later(&mut talk.app, 7_000).await;
+                talk.has("draft", what);
+            }
+            assert_eq!(talk.tries(), 0, "{:?}: {what}", talk.position);
+        })
+        .await;
+    }
+}
+
+/// The other lines and moments of a deal in which our user can tap: what they read back themselves, and when the server has the deal already.
+#[tokio::test]
+async fn a_marked_word_of_the_reading_back_that_is_heard_again_is_a_plain_word_of_it() {
+    as_with_off(EVERY_LINE, on_word::<1>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(never());
+        talk.taps("me-1", Some("website")).await;
+        for _ in 0..3 {
+            later(&mut talk.app, 7_000).await;
+        }
+        talk.app.pass(300).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_marked_word_of_a_yes_that_the_server_has_is_heard_again_as_a_plain_word() {
+    as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        later(&mut talk.app, 10_000).await;
+        has_saved(&talk.servers[0], 1).await;
+        talk.ears(never());
+        talk.taps("them-2", Some("works")).await;
+        talk.has("draft", "from the tap on");
+        for _ in 0..3 {
+            later(&mut talk.app, 7_000).await;
+            talk.has("draft", "nobody has said yes since");
+        }
+        let saved = has_saved(&talk.servers[0], 2).await;
+        let points: Vec<usize> = saved.iter().map(|saved| saved["items"].as_array().expect("the points").len()).collect();
+        assert_eq!(points, [1, 0], "{:?}: what the server has is taken back", talk.position);
+    })
+    .await;
+}
+
+/// While the word is heard again, our user says themselves that it is right. That settles the word, and it is no yes of the other side.
+#[tokio::test]
+async fn a_marked_word_that_our_user_settles_themselves_is_no_new_yes() {
+    as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.ears(never());
+        talk.taps("them-2", Some("works")).await;
+        talk.has("draft", "from the tap on");
+        let fact_id = newest(&talk.app, "fact.checking").expect("it is heard again")["fact_id"].clone();
+        talk.app.command("fact.pick", json!({"line_id": "them-2", "fact_id": fact_id, "reading": 0})).await;
+        talk.app.pass(300).await;
+        assert_eq!(talk.word("them-2"), "clear", "{:?}", talk.position);
+        talk.has("draft", "our user has settled it");
+        later(&mut talk.app, 20_000).await;
+        talk.has("draft", "nobody has said yes since");
+        assert_eq!(talk.tries(), 0, "{:?}", talk.position);
+    })
+    .await;
+}
+
+/// Our user is faster than the vote: they have the word heard again while the second ear still hears the line with the yes for the first time.
+/// The mark of the vote comes in the middle of that, and the keeper leaves it out, for the word is taken. Then it turns out that each of the three
+/// ears has another word there. So a judge is asked, and the word stays our user's doubt until it has answered.
+async fn a_word_is_heard_again_before_the_vote(judge: Option<Says>, ends: &str) {
+    as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.relay.keys(&["assemblyai", "openai", "gemini"]);
+        talk.offers().await;
+        talk.ears(says(2_000, YES));
+        talk.app.line_of(Side::Them, YES, "en", "").await;
+        talk.app.pass(1_200).await;
+        talk.relay.stage.does("assemblyai-sync", says(2_500, "Yes, that walks."));
+        // In the position "every line" the third ear hears the line as well, once the second one has answered.
+        talk.relay.stage.does_first("gpt-transcribe", &[says(2_500, "Yes, that hurts."), says(300, YES)]);
+        talk.relay.stage.judge_says(if judge.is_some() { 1_500 } else { 600_000 }, judge.unwrap_or(Says::CannotTell));
+        talk.taps("them-2", Some("works")).await;
+        talk.app.pass(2_000).await;
+        talk.has_voted("them-2");
+        assert_eq!(talk.relay.stage.judged().len(), 0, "{:?}: the vote is first", talk.position);
+        talk.has("waiting_them", "the word is being heard");
+        let mut waited = 0;
+        while talk.relay.stage.judged().is_empty() && waited < 3_000 {
+            talk.app.pass(50).await;
+            waited += 50;
+        }
+        talk.app.pass(300).await;
+        assert_eq!((talk.relay.stage.judged().len(), talk.word("them-2")), (1, "checking"), "{:?}: the judge hears it", talk.position);
+        talk.has("waiting_them", "nobody knows yet what they said");
+        talk.app.pass(1_500).await;
+        later(&mut talk.app, 6_000).await;
+        talk.has(ends, "it is over");
+        later(&mut talk.app, 10_000).await;
+        talk.app.pass(300).await;
+        talk.has(ends, "to the end");
+        assert_eq!(talk.tries(), usize::from(ends == "agreed"), "{:?}: the server gets what is agreed, and nothing else", talk.position);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_word_of_the_yes_that_was_heard_again_before_the_vote_is_a_doubt_until_it_is_settled() {
+    a_word_is_heard_again_before_the_vote(Some(Says::Reading("works")), "agreed").await;
+}
+
+#[tokio::test]
+async fn a_word_of_the_yes_that_was_heard_again_before_the_vote_and_not_settled_makes_no_deal() {
+    a_word_is_heard_again_before_the_vote(None, "waiting_them").await;
+}
+
+/// Our user has two words of the yes heard again: a plain one before the vote, and then the one that the vote marked. What the app says of the
+/// second tap is lost on the way to the relay, as the app leaves out texts that wait for too long. The first word is settled, and the yes does not
+/// count all the same, because of the other word.
+async fn a_tap_is_lost_on_the_way(but_not_its_job: bool, second: [&str; 2]) {
+    as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.offers().await;
+        talk.ears(says(2_000, YES));
+        talk.app.line_of(Side::Them, YES, "en", "").await;
+        talk.app.pass(1_200).await;
+        talk.relay.stage.does("assemblyai-sync", says(3_500, YES));
+        talk.relay.stage.does_first("gpt-transcribe", &[says(3_500, YES), says(300, YES)]);
+        talk.taps("them-2", Some("that")).await;
+        talk.app.pass(2_000).await;
+        talk.has_voted("them-2");
+        talk.app.held = Some(Vec::new());
+        talk.taps("them-2", Some("works")).await;
+        let lost = talk.app.held.take().expect("what the app said of the tap");
+        talk.has("waiting_them", "both words are being heard");
+        assert_eq!(talk.words("them-2"), ["checking", "checking"], "{:?}", talk.position);
+        if but_not_its_job {
+            // And no engine can be asked now, so the doubt is over at once.
+            talk.relay.keys(&[]);
+            for (_, out) in lost.into_iter().filter(|(_, out)| matches!(out, Out::Do(_))) {
+                talk.app.give(vec![out]).await;
+            }
+            talk.app.pass(300).await;
+        }
+        let mut waited = 0;
+        while talk.words("them-2")[0] == "checking" && waited < 3_000 {
+            talk.app.pass(50).await;
+            waited += 50;
+        }
+        talk.app.pass(100).await;
+        assert_eq!(talk.words("them-2"), ["clear", second[0]], "{:?}: the first word is settled", talk.position);
+        talk.has("waiting_them", "the other word is not");
+        for _ in 0..3 {
+            later(&mut talk.app, 7_000).await;
+            talk.has("waiting_them", "nobody could hear it again");
+        }
+        assert_eq!(talk.words("them-2"), ["clear", second[1]], "{:?}", talk.position);
+        assert_eq!(talk.tries(), 0, "{:?}", talk.position);
+    })
+    .await;
+}
+
+/// By the line that the app says with the first word, the other one is being heard again. So it is no quiet hint any more.
+#[tokio::test]
+async fn a_tap_on_a_marked_word_that_was_lost_on_the_way_is_known_from_the_line() {
+    a_tap_is_lost_on_the_way(false, ["checking", "unsure"]).await;
+}
+
+/// The other word is in doubt as a mark is that nobody has touched. Only the job says that our user wanted it heard again.
+#[tokio::test]
+async fn a_tap_on_a_marked_word_of_which_only_the_job_comes_is_known_from_the_job() {
+    a_tap_is_lost_on_the_way(true, ["unsure", "unsure"]).await;
+}
+
+/// The relay is another one in the middle of the call. The vote of before marked a word of a line whose translation comes only now, and by
+/// that translation the app tells the mark from a doubt. So the card about the late promise comes back, as with the switch "off".
+#[tokio::test]
+async fn a_relay_that_begins_in_the_call_takes_a_mark_of_before_for_no_doubt_in_its_cards() {
+    let told = as_with_off(EVERY_LINE, on_word::<1>, async |talk: &mut Talk| {
+        talk.says(Side::Them, LOGO).await;
+        talk.moves().await;
+        talk.app.pass(3_000).await;
+        talk.is_translated("them-1", LOGO_IN_ARABIC).await;
+        // Twenty seconds behind the first one there is room for a card.
+        later(&mut talk.app, 10_000).await;
+        later(&mut talk.app, 7_000).await;
+    })
+    .await;
+    let cards: Vec<&String> = told.windows.iter().filter(|word| word.starts_with("card") || word.starts_with("check.gone")).collect();
+    assert_eq!(cards, ["card 5 \"amber\"", "check.gone \"expired\"", "card 5 \"amber\""], "{told:#?}");
+}
+
+/// The same when our user had the marked word heard again before, and nobody could hear it: that is a doubt, for the new relay too.
+#[tokio::test]
+async fn a_relay_that_begins_in_the_call_takes_no_doubt_for_a_mark() {
+    let told = as_with_off(EVERY_LINE, on_word::<1>, async |talk: &mut Talk| {
+        talk.says(Side::Them, LOGO).await;
+        talk.ears(fails(100, EngineError::Network));
+        talk.taps("them-1", Some("logo")).await;
+        talk.app.pass(500).await;
+        assert_eq!(talk.word("them-1"), "unsure", "{:?}", talk.position);
+        talk.moves().await;
+        talk.app.pass(2_000).await;
+        talk.is_translated("them-1", LOGO_IN_ARABIC).await;
+        later(&mut talk.app, 10_000).await;
+        later(&mut talk.app, 7_000).await;
+    })
+    .await;
+    let cards: Vec<&String> = told.windows.iter().filter(|word| word.starts_with("card") || word.starts_with("check.gone")).collect();
+    assert_eq!(cards, ["card 5 \"amber\"", "check.gone \"fact_changed\""], "{told:#?}");
+}
+
+/// Our user has a marked word of the offer heard again before anything is read back, and it does not get clear. The app's keeper takes no offer
+/// whose own words are in doubt, but it still knows this one as a quiet mark. So the relay does not send what stands on such a word: no offer
+/// comes back to the screen, and without one nothing is read back and nothing is agreed, as with the switch "off". It is the same for a relay
+/// that begins behind the tap.
+#[tokio::test]
+async fn a_marked_word_of_the_offer_that_is_heard_again_before_the_reading_back_makes_no_deal() {
+    for (what, answer, wait, moves) in [
+        ("while the ears listen", never(), 300, false),
+        ("when nobody has answered", never(), 9_000, false),
+        ("when no ear can hear it", fails(100, EngineError::Network), 9_000, false),
+        ("when the ears hear another word", says(300, "webcam"), 9_000, false),
+        ("with a relay that begins behind it", never(), 9_000, true),
+    ] {
+        let told = as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            talk.says(Side::Them, OFFER).await;
+            talk.has_voted("them-1");
+            talk.ears(answer);
+            talk.taps("them-1", Some("website")).await;
+            talk.app.pass(wait).await;
+            if moves {
+                talk.moves().await;
+            }
+            talk.app.command("agreed.read_back", json!({})).await;
+            talk.app.pass(100).await;
+            for (side, text) in [(Side::Me, OFFER), (Side::Them, YES)] {
+                talk.says(side, text).await;
+                talk.has("draft", what);
+            }
+            later(&mut talk.app, 12_000).await;
+            talk.has("draft", what);
+        })
+        .await;
+        assert!(!told.windows.iter().any(|word| word.starts_with("card 9")), "{what}: {told:#?}");
+    }
+}
+
+/// And when nobody touches the marked word of the offer, the deal is that of the switch "off": the relay holds nothing back because of a mark.
+#[tokio::test]
+async fn a_marked_word_of_the_offer_that_nobody_touches_holds_nothing_back() {
+    let told = as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+        talk.agree().await;
+        later(&mut talk.app, 12_000).await;
+        talk.has("agreed", "to the end");
+    })
+    .await;
+    assert_eq!((told.tries, told.windows.last().map(String::as_str)), (1, Some("card 9 \"green\"")), "{told:#?}");
+}
+
+/// The website is agreed, and right behind their yes our user names a price for the hosting as well. They have the marked word of that
+/// one heard again, and no ear can: the offer is in doubt, and it stays so.
+async fn agrees_beside_an_offer_in_doubt(talk: &mut Talk) {
+    talk.agree().await;
+    talk.says(Side::Me, HOSTING).await;
+    talk.ears(fails(50, EngineError::Network));
+    talk.taps("me-2", Some("hosting")).await;
+    talk.app.pass(400).await;
+    assert_ne!(talk.word("me-2"), "clear", "{:?}: nobody has heard it", talk.position);
+    let at = format!("{:?}: {:#?}", talk.position, told(&talk.app));
+    assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (vec!["t-website"], vec![]), "{at}");
+}
+
+/// The points that the windows show as agreed, and those with an offer that is open.
+fn agreed_on(app: &App) -> Vec<&str> {
+    rows(app).iter().filter(|item| item.get("deal").is_some()).filter_map(|item| item["topic"]["id"].as_str()).collect()
+}
+
+fn offered(app: &App) -> Vec<&str> {
+    rows(app).iter().filter(|item| item.get("offer").is_some()).filter_map(|item| item["topic"]["id"].as_str()).collect()
+}
+
+/// What takes a deal back goes out at once, whatever else is in doubt: all points go in one message, and only the one in doubt is left out of it.
+#[tokio::test]
+async fn a_deal_is_taken_back_also_while_another_offer_is_in_doubt() {
+    for says_no in [false, true] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            agrees_beside_an_offer_in_doubt(talk).await;
+            if says_no {
+                talk.says(Side::Them, "No, wait.").await;
+            } else {
+                talk.ears(never());
+                talk.taps("them-2", Some("that")).await;
+            }
+            talk.app.pass(300).await;
+            for _ in 0..3 {
+                let at = format!("{:?}, says no: {says_no}: {:#?}", talk.position, told(&talk.app));
+                assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (vec![], vec!["t-website"]), "{at}");
+                talk.has("draft", "nothing is agreed any more");
+                later(&mut talk.app, 7_000).await;
+            }
+        })
+        .await;
+    }
+}
+
+/// The offer that was left out comes again when its word is settled. Nobody has said yes to it, so it is an offer and no more.
+#[tokio::test]
+async fn an_offer_that_was_in_doubt_comes_again_when_its_word_is_settled() {
+    as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+        agrees_beside_an_offer_in_doubt(talk).await;
+        later(&mut talk.app, 8_000).await;
+        assert_eq!(talk.word("me-2"), "unsure", "{:?}: nobody has heard it", talk.position);
+        talk.ears(says(2_000, HOSTING));
+        talk.taps("me-2", Some("hosting")).await;
+        assert_eq!((talk.word("me-2"), offered(&talk.app)), ("checking", vec![]), "{:?}", talk.position);
+        talk.app.pass(3_000).await;
+        assert_eq!(talk.word("me-2"), "clear", "{:?}", talk.position);
+        let at = format!("{:?}: {:#?}", talk.position, told(&talk.app));
+        assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (vec!["t-website"], vec!["t-hosting"]), "{at}");
+        talk.has("draft", "the hosting is open");
+    })
+    .await;
+}
+
+/// The windows and the server have the same points as agreed, and the windows these offers.
+async fn is_everywhere(talk: &Talk, state: &str, deals: &[&str], offers: &[&str], when: &str) {
+    is_in_the_windows(talk, state, deals, offers, when);
+    is_at_the_server(talk, deals, when).await;
+}
+
+fn is_in_the_windows(talk: &Talk, state: &str, deals: &[&str], offers: &[&str], when: &str) {
+    talk.has(state, when);
+    let at = format!("{:?}, {when}: {:#?}", talk.position, told(&talk.app));
+    assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (deals.to_vec(), offers.to_vec()), "{at}");
+}
+
+async fn is_at_the_server(talk: &Talk, deals: &[&str], when: &str) {
+    let until = Instant::now() + Duration::from_secs(8);
+    let newest = || talk.servers[0].saved().last().map(|saved| topics(&saved["items"]).into_iter().map(str::to_owned).collect::<Vec<_>>());
+    while newest().is_none_or(|saved| saved != deals) && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(newest().unwrap_or_default(), deals, "{:?}, {when}: the server", talk.position);
+}
+
+/// They agree on the hosting too, or not, and the server has it.
+async fn agree_and_save(talk: &mut Talk, with_hosting: bool) -> &'static [&'static str] {
+    talk.agree().await;
+    later(&mut talk.app, 10_000).await;
+    is_everywhere(talk, "agreed", &["t-website"], &[], "the website").await;
+    if !with_hosting {
+        return &["t-website"];
+    }
+    talk.says(Side::Them, HOSTING).await;
+    talk.app.command("agreed.read_back", json!({})).await;
+    talk.app.pass(100).await;
+    talk.says(Side::Me, HOSTING).await;
+    talk.says(Side::Them, YES).await;
+    later(&mut talk.app, 10_000).await;
+    is_everywhere(talk, "agreed", &["t-website", "t-hosting"], &[], "the hosting too").await;
+    &["t-website", "t-hosting"]
+}
+
+/// Our user has an ordinary word of their own reading heard again. The rules keep the deal, so the windows and the server keep it at
+/// every moment, whatever the ears hear. And the way back is open: the other side takes its yes back, that goes everywhere, and the same
+/// price counts again with the next yes.
+#[tokio::test]
+async fn an_ordinary_word_of_the_reading_back_that_is_heard_again_takes_nothing_back() {
+    for (what, answer, with_hosting) in [
+        ("it is heard the same", says(1_000, OFFER), false),
+        ("it is heard the same", says(1_000, OFFER), true),
+        ("it is heard as another word", says(1_000, "Our"), false),
+        ("it is heard as another word", says(1_000, "Our"), true),
+        ("nobody answers", never(), false),
+        ("no ear can hear it", fails(100, EngineError::Network), true),
+    ] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<0>, async |talk: &mut Talk| {
+            let all = agree_and_save(talk, with_hosting).await;
+            talk.ears(answer);
+            talk.taps("me-1", Some("The")).await;
+            is_everywhere(talk, "agreed", all, &[], &format!("{what}: from the tap on")).await;
+            for ms in [2_000, 7_000] {
+                talk.app.pass(1_200).await;
+                later(&mut talk.app, ms).await;
+                is_everywhere(talk, "agreed", all, &[], what).await;
+            }
+            if with_hosting {
+                return;
+            }
+            talk.says(Side::Them, "No, wait.").await;
+            is_everywhere(talk, "draft", &[], &["t-website"], &format!("{what}: they take it back")).await;
+            later(&mut talk.app, 8_000).await;
+            talk.reads_back().await;
+            talk.says(Side::Them, YES).await;
+            later(&mut talk.app, 10_000).await;
+            is_everywhere(talk, "agreed", all, &[], &format!("{what}: the same price and a new yes")).await;
+        })
+        .await;
+    }
+}
+
+/// The same with a word of the other side's offer. While anything of that line is in doubt, the checks take back what it said, and the rules
+/// lose the deal. So it goes everywhere at once and does not come back by itself, and the same price counts again with the next yes. Of two
+/// points the other one stays on the screen, in a draft, and the server has only what is agreed as a whole: nothing until that yes.
+#[tokio::test]
+async fn an_ordinary_word_of_the_offer_that_is_heard_again_takes_the_deal_back_everywhere() {
+    for (what, answer, with_hosting) in [
+        ("it is heard the same", says(1_000, OFFER), false),
+        ("it is heard the same", says(1_000, OFFER), true),
+        ("it is heard as another word", says(1_000, "Our"), false),
+        ("nobody answers", never(), false),
+    ] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<0>, async |talk: &mut Talk| {
+            let all = agree_and_save(talk, with_hosting).await;
+            let stays = &all[1..];
+            talk.ears(answer);
+            talk.taps("them-1", Some("The")).await;
+            is_in_the_windows(talk, "draft", stays, &["t-website"], &format!("{what}: from the tap on"));
+            is_at_the_server(talk, &[], &format!("{what}: from the tap on")).await;
+            for ms in [2_000, 7_000] {
+                talk.app.pass(1_200).await;
+                later(&mut talk.app, ms).await;
+                is_in_the_windows(talk, "draft", stays, &["t-website"], what);
+                is_at_the_server(talk, &[], what).await;
+            }
+            talk.reads_back().await;
+            talk.says(Side::Them, YES).await;
+            later(&mut talk.app, 10_000).await;
+            is_everywhere(talk, "agreed", all, &[], &format!("{what}: the same price and a new yes")).await;
+        })
+        .await;
+    }
+}
+
+/// The word that names what the price is for matters to the rules. With it the deal goes everywhere at once, a single point or one of two,
+/// also while an ordinary word of the reading back is in doubt. The same price counts again with the next yes.
+#[tokio::test]
+async fn a_word_that_matters_takes_the_deal_back_everywhere_and_a_next_yes_counts() {
+    for with_ordinary in [false, true] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            agree_and_save(talk, false).await;
+            talk.ears(never());
+            if with_ordinary {
+                talk.taps("me-1", Some("The")).await;
+                is_everywhere(talk, "agreed", &["t-website"], &[], "an ordinary word").await;
+            }
+            talk.taps("them-1", Some("website")).await;
+            assert_eq!(agreed_on(&talk.app), Vec::<&str>::new(), "{:?}", talk.position);
+            talk.has("draft", "a word that matters");
+            later(&mut talk.app, 8_000).await;
+            let saved = has_saved(&talk.servers[0], 2).await;
+            assert!(topics(&saved[1]["items"]).is_empty(), "{:?}", talk.position);
+
+            talk.says(Side::Them, OFFER).await;
+            later(&mut talk.app, 8_000).await;
+            talk.reads_back().await;
+            talk.says(Side::Them, YES).await;
+            later(&mut talk.app, 10_000).await;
+            is_everywhere(talk, "agreed", &["t-website"], &[], "the same price and a new yes").await;
+        })
+        .await;
+    }
+}
+
+/// "What did I miss?" tells our user a line with a mark as it tells it with the switch "off", in the relay that has sent the mark and in one that
+/// begins behind it. The app lays a doubt over the whole translation because of the mark, and Madad's rules read the line without the one and
+/// without the other. When our user has the word heard again, the line is in doubt, and nobody tells it, with the switch "off" neither.
+#[tokio::test]
+async fn what_did_i_miss_tells_a_line_with_a_mark_that_nobody_has_touched() {
+    for (what, moves, taps) in [("the same relay", false, false), ("a relay that begins in the call", true, false), ("heard again", false, true)] {
+        let told = as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            talk.says(Side::Them, OFFER).await;
+            talk.has_voted("them-1");
+            if moves {
+                talk.moves().await;
+            }
+            let rights = ["ear2", "again", "checks", "agreed", "sentences"].map(str::to_owned).to_vec();
+            talk.app.renew(&CallClaims { rights: Some(rights), ..Talk::ticket(3) }).await;
+            if taps {
+                talk.ears(never());
+                talk.taps("them-1", Some("website")).await;
+            }
+            talk.is_translated("them-1", "الموقع 5,000 ريال.").await;
+            talk.app.command("say.missed", json!({})).await;
+            talk.app.pass(2_500).await;
+        })
+        .await;
+        assert_eq!(told.windows.iter().any(|word| word == "sentence \"missed\""), !taps, "{what}: {told:#?}");
+    }
+}
+
+/// Another record begins on the same connection, and the app names its lines and its words from the first one on again. What our user had heard
+/// again in the record before says nothing about them.
+#[tokio::test]
+async fn a_word_that_was_heard_again_is_one_of_its_own_record_only() {
+    let mut both = Vec::new();
+    for position in [WordMarks::Off, WordMarks::EveryLine] {
+        let mut talk = Talk::begins(position, on_word::<1>).await;
+        talk.says(Side::Them, LOGO).await;
+        talk.ears(fails(100, EngineError::Network));
+        talk.taps("them-1", Some("logo")).await;
+        talk.app.pass(500).await;
+        assert_eq!(talk.word("them-1"), "unsure", "{position:?}: our user's own doubt");
+        let mut talk = Talk { app: App::over(talk.app.socket, true, "c-2", 0).await, ..talk };
+        talk.app.pass(300).await;
+        talk.says(Side::Them, LOGO).await;
+        talk.has_voted("them-1");
+        later(&mut talk.app, 10_000).await;
+        both.push(told(&talk.app));
+    }
+    assert_eq!(both[1], both[0]);
+    assert_eq!(both[0].last().map(String::as_str), Some("card 5 \"amber\""), "the card of the second record: {both:#?}");
+}
+
+/// And the same with a deal: both said yes before the change, and the translation of the yes comes only now. The deal stays, and the server
+/// gets it once.
+#[tokio::test]
+async fn a_relay_that_begins_behind_a_yes_with_a_mark_saves_the_deal_once() {
+    let told = as_with_off(EVERY_LINE, on_word::<2>, async |talk: &mut Talk| {
+        talk.agree().await;
+        talk.moves().await;
+        talk.is_translated("them-2", "نعم، هذا يناسبني.").await;
+        talk.has("agreed", "with the new relay");
+        later(&mut talk.app, 20_000).await;
+        talk.app.pass(300).await;
+        talk.has("agreed", "to the end");
+    })
+    .await;
+    assert_eq!(told.tries, 1);
 }

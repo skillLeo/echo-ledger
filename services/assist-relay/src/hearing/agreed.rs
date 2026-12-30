@@ -36,7 +36,8 @@ use madad_agreed::{Changed, Deals, FilePoint, KnownPoint, News, Now, Out, ReadPo
 use madad_core::names::NameList;
 use madad_record::input::{Away, Command, FactNews, FromDeal};
 use madad_record::record::{
-    Agreed, AgreedItem, AgreedState, CallState, Checks, Fact, Line, Proof, Shown, Side, Topic,
+    Agreed, AgreedItem, AgreedState, CallState, Checks, Fact, Line, Proof, Shown, Side, State,
+    Topic,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -48,6 +49,7 @@ use self::own::{Own, Trust, short, vetted};
 use self::save::{Agreement, Order, Saver};
 use super::limits::{Hold, Meter};
 use super::lines;
+use super::marks::{overlap, units};
 use crate::checks::run::{News as Found, Point};
 use crate::internal::InternalApi;
 use crate::time::wall;
@@ -110,10 +112,19 @@ struct Row {
     own: Option<Own>,
     /// The rules have it: every change goes there too.
     given: bool,
+    /// What the checks found in it, one for each topic.
+    said: Vec<OfTopic>,
     /// An agreement by hand stands on it as it was then, from the time when no second ear could hear.
     by_hand: Option<Line>,
     /// Where the recording was when something was new about it.
     at_ms: u64,
+}
+
+/// What a side said for a topic.
+struct OfTopic {
+    said: Said,
+    /// The rules do not have it as long as these words are in doubt.
+    waits: Option<Proof>,
 }
 
 /// How it went, for the log.
@@ -163,8 +174,10 @@ pub(super) struct CallAgreed {
     known: Option<Known>,
     /// What both sides agreed on in this call before this relay was there: which one the app has of each topic.
     before: Vec<KnownPoint>,
-    /// The deal as the app has it, and the open green card.
+    /// The deal by the rules, and the open green card. What is agreed, on the screen and at the server, comes only from here.
     deal: Option<FromDeal>,
+    /// The same as the app got it last, with the quotes that its keeper takes ([`Self::for_app`]).
+    told: Option<Value>,
     card: Option<(String, Value)>,
     /// The checks have not heard of the newest deal.
     is_new: bool,
@@ -247,6 +260,7 @@ impl CallAgreed {
             known: None,
             before: Vec::new(),
             deal: None,
+            told: None,
             card: None,
             is_new: false,
             wanted: [Vec::new(), Vec::new()],
@@ -341,6 +355,11 @@ impl CallAgreed {
             self.tell_saver(Order::OtherFile);
             self.wanted = [Vec::new(), Vec::new()];
         }
+        // The rules forget what was said for another file, and nothing that waits may come into the new one.
+        let is_other = |(old, _): &(String, u64)| file.is_none_or(|(id, _)| id != old);
+        if self.file.as_ref().is_some_and(is_other) {
+            self.rows.values_mut().for_each(|row| row.said.clear());
+        }
         self.file = file.map(|(id, number)| (id.to_owned(), number));
         self.before.clear();
         self.tell_state();
@@ -383,6 +402,9 @@ impl CallAgreed {
             let said = match one {
                 Found::Said(said) => said,
                 Found::Unsaid(line_id) => {
+                    if let Some(row) = self.rows.get_mut(&line_id) {
+                        row.said.clear();
+                    }
                     known.push(News::Unsaid(line_id));
                     continue;
                 }
@@ -393,7 +415,7 @@ impl CallAgreed {
                 Some(_) => self.give(&said.line_id),
                 None => continue,
             }
-            known.push(News::Said(Said {
+            let said = Said {
                 line_id: said.line_id,
                 fact_id: said.fact_id,
                 side: said.side,
@@ -401,7 +423,17 @@ impl CallAgreed {
                 topic: said.topic,
                 value: said.value,
                 asked: said.asked,
-            }));
+            };
+            let Some(row) = self.rows.get_mut(&said.line_id) else { continue };
+            if let Some(known) = row.said.iter_mut().find(|known| known.said.topic.id == said.topic.id) {
+                known.said = said.clone();
+                if known.waits.is_some() {
+                    continue;
+                }
+            } else {
+                row.said.push(OfTopic { said: said.clone(), waits: None });
+            }
+            known.push(News::Said(said));
         }
         let pick = self.deals.pick();
         self.step(|deals, now| deals.said(now, pick, known));
@@ -521,7 +553,7 @@ impl CallAgreed {
         let gone = mem::take(&mut self.say)
             .into_iter()
             .filter(|word| matches!(word, Word::Gone(_)));
-        let deal = self.deal.iter().map(|deal| Word::Deal(json!(deal)));
+        let deal = self.told.iter().map(|deal| Word::Deal(deal.clone()));
         self.say = gone.chain(deal).chain(card).collect();
     }
 
@@ -549,7 +581,7 @@ impl CallAgreed {
         self.follows = None;
         self.known = None;
         self.before.clear();
-        (self.deal, self.card, self.to_read) = (None, None, None);
+        (self.deal, self.told, self.card, self.to_read) = (None, None, None, None);
         self.is_new = false;
         self.wanted = [Vec::new(), Vec::new()];
     }
@@ -610,18 +642,24 @@ impl CallAgreed {
             return self.too_much();
         };
         (row.line, row.held, row.at_ms) = (Some(short(line)), Some(held), self.ms);
+        let is_given = row.given;
         let is_followed = self
             .follows
             .is_some_and(|(from, to)| (from..=to.unwrap_or(u64::MAX)).contains(&line.start_ms));
-        if row.given || is_followed {
+        // Before the rules read it: nobody says yes to an offer that is in doubt now.
+        self.hold_offers();
+        if is_given || is_followed {
             self.give(&line.id);
         }
+        self.free_offers(&line.id);
+        self.tell_quotes(&line.id);
         self.tidy();
     }
 
     fn line_gone(&mut self, line_id: &str) {
         if self.rows.remove(line_id).is_some_and(|row| row.given) {
             self.step(|deals, now| deals.line_gone(now, line_id));
+            self.free_offers(line_id);
         }
     }
 
@@ -762,6 +800,7 @@ impl CallAgreed {
             }
         }
         self.follow_no_longer();
+        self.hold_offers();
     }
 
     /// The relay's own clock, in the time zone of the call. Each time is later than the one before: a saved agreement is
@@ -796,9 +835,8 @@ impl CallAgreed {
             made_here,
             before,
         } = changed;
-        // Only the newest one is of use to anybody.
-        self.say.retain(|word| !matches!(word, Word::Deal(_)));
-        self.say.push_back(Word::Deal(json!(deal)));
+        let told = json!(self.for_app(&deal));
+        self.tell_deal(told);
         self.save(&deal.item, &made_here, before);
         (self.deal, self.is_new) = (Some(deal), true);
         // What no agreement stands on any more has to be heard again.
@@ -808,6 +846,145 @@ impl CallAgreed {
                 row.by_hand = row.by_hand.take().filter(|_| stands_on.contains(id));
             }
         }
+    }
+
+    fn tell_deal(&mut self, deal: Value) {
+        // Only the newest one is of use to anybody.
+        self.say.retain(|word| !matches!(word, Word::Deal(_)));
+        self.say.push_back(Word::Deal(deal.clone()));
+        self.told = Some(deal);
+    }
+
+    // ---- a word in doubt
+
+    /// The rules do not count an offer with a word in doubt in its sentence: nobody reads it back or says yes to it, and it is not
+    /// on the screen. What else stands in the line stays, and so does everything that is agreed: that is for the rules alone to say.
+    fn hold_offers(&mut self) {
+        let Some(deal) = &self.deal else { return };
+        let items = &deal.item.items;
+        let mut lines: Vec<String> = Vec::new();
+        for item in items {
+            let Some(offer) = &item.offer else { continue };
+            let Some(in_doubt) = offer.proof.first().filter(|proof| self.is_in_doubt(proof)).cloned() else { continue };
+            // With what our user read back of it.
+            for line_id in offer.proof.iter().filter_map(line_of) {
+                let Some(row) = self.rows.get_mut(line_id) else { continue };
+                let is_of_other = |said: &Said| said.topic.id != item.topic.id && items.iter().any(|other| other.topic.id == said.topic.id);
+                for one in row.said.iter_mut().filter(|one| !is_of_other(&one.said)) {
+                    one.waits.get_or_insert_with(|| in_doubt.clone());
+                }
+                lines.push(line_id.to_owned());
+            }
+        }
+        if lines.is_empty() {
+            return;
+        }
+        let mut news = Vec::new();
+        for line_id in lines {
+            let stays = self.rows.get(&line_id).into_iter().flat_map(|row| &row.said);
+            let stays: Vec<News> = stays.filter(|one| one.waits.is_none()).map(|one| News::Said(one.said.clone())).collect();
+            news.push(News::Unsaid(line_id));
+            news.extend(stays);
+        }
+        let pick = self.deals.pick();
+        self.step(|deals, now| deals.said(now, pick, news));
+    }
+
+    /// Something is new about this line. What waited for a word of it is an offer again when nothing of it is in doubt any more.
+    fn free_offers(&mut self, line_id: &str) {
+        let line = self.rows.get(line_id).and_then(|row| row.line.as_ref());
+        let is_settled = |words: &Proof| {
+            line_of(words) == Some(line_id)
+                && line.is_none_or(|line| match place_of(words, line) {
+                    Some(place) => !has_doubt(line, place),
+                    // It says something else now.
+                    None => line.facts.iter().all(|fact| fact.state == State::Clear),
+                })
+        };
+        let is_free = |one: &OfTopic| one.waits.as_ref().is_some_and(is_settled);
+        let free: Vec<String> = self.rows.iter().filter(|(_, row)| row.said.iter().any(is_free)).map(|(id, _)| id.clone()).collect();
+        let mut news = Vec::new();
+        for id in free {
+            for one in self.rows.get_mut(&id).into_iter().flat_map(|row| &mut row.said) {
+                if one.waits.take_if(|words| line_of(words) == Some(line_id)).is_some() {
+                    news.push(News::Said(one.said.clone()));
+                }
+            }
+        }
+        if !news.is_empty() {
+            let pick = self.deals.pick();
+            self.step(|deals, now| deals.said(now, pick, news));
+        }
+    }
+
+    /// Something is new about this line. The app gets the deal again when its quotes from there are longer or shorter now.
+    fn tell_quotes(&mut self, line_id: &str) {
+        let Some(deal) = self.deal.as_ref().filter(|deal| proofs(&deal.item).any(|proof| line_of(proof) == Some(line_id))) else { return };
+        let told = json!(self.for_app(deal));
+        if self.told.as_ref() != Some(&told) {
+            self.tell_deal(told);
+        }
+    }
+
+    /// The deal as the app gets it: every point, value and state is that of the rules. All of it goes in one message, and the app's keeper
+    /// refuses the whole of it for one quote with a word in doubt. Then a yes that was taken back in the same message would stay on the
+    /// screen. So such a quote is shorter until the word is settled: without that word. Where nothing is left, the proof is missing.
+    fn for_app(&self, deal: &FromDeal) -> FromDeal {
+        let mut deal = deal.clone();
+        for item in &mut deal.item.items {
+            let of_deal = item.deal.iter_mut().map(|deal| &mut deal.proof);
+            for proof in of_deal.chain(item.offer.iter_mut().map(|offer| &mut offer.proof)) {
+                proof.retain_mut(|proof| !self.is_in_doubt(proof) || self.shorten(proof));
+            }
+        }
+        let quoted: HashSet<&str> = proofs(&deal.item).filter_map(line_of).collect();
+        deal.made_from.retain(|made| quoted.contains(made.line_id.as_str()));
+        deal
+    }
+
+    /// Leaves the longest part of the quote that has no word in doubt in it, and the one with the fact if there is one. `false`: there is none.
+    fn shorten(&self, proof: &mut Proof) -> bool {
+        let Some(line) = line_of(proof).and_then(|id| self.rows.get(id)).and_then(|row| row.line.as_ref()) else { return false };
+        let Some([from, to]) = place_of(proof, line) else { return false };
+        let Proof::ThisCall { fact_id, quote, .. } = &mut *proof else { return false };
+        let mut parts: Vec<([usize; 2], String)> = Vec::new();
+        let mut at = 0;
+        let mut is_open = false;
+        for c in line.shown.text.chars() {
+            let place = [at, at + c.len_utf16()];
+            at = place[1];
+            if place[0] < from || place[1] > to || has_doubt(line, place) {
+                is_open = false;
+                continue;
+            }
+            if !mem::replace(&mut is_open, true) {
+                parts.push((place, String::new()));
+            }
+            if let Some((all, words)) = parts.last_mut() {
+                all[1] = place[1];
+                words.push(c);
+            }
+        }
+        let fact = line.facts.iter().find(|fact| Some(&fact.id) == fact_id.as_ref());
+        let has_fact = |place: [usize; 2]| fact.is_some_and(|fact| overlap(fact.in_shown, place));
+        parts.sort_by_key(|(place, _)| std::cmp::Reverse((has_fact(*place), place[1] - place[0])));
+        for (_, words) in parts {
+            let words = words.trim_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '،' | '؛'));
+            // The keeper looks for the first place where these words stand.
+            let is_clear = |from: usize| !has_doubt(line, [from, from + units(words)]);
+            if words.chars().any(char::is_alphanumeric) && line.shown.text.find(words).map(|at| units(&line.shown.text[..at])).is_some_and(is_clear) {
+                *quote = words.to_owned();
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether the app's keeper refuses this proof, as the app has its line now: a word of the quote is in doubt, or the line does not
+    /// say it any more. A mark that nobody has touched is not in the lines that come here.
+    fn is_in_doubt(&self, proof: &Proof) -> bool {
+        let line = line_of(proof).and_then(|id| self.rows.get(id)).and_then(|row| row.line.as_ref());
+        line.is_some_and(|line| place_of(proof, line).is_none_or(|place| has_doubt(line, place)))
     }
 
     // ---- what is saved
@@ -939,6 +1116,32 @@ impl CallAgreed {
             unread = counts.unread,
         );
     }
+}
+
+/// Every proof of a deal.
+fn proofs(deal: &Agreed) -> impl Iterator<Item = &Proof> {
+    deal.items.iter().flat_map(|item| {
+        let of_deal = item.deal.iter().flat_map(|deal| &deal.proof);
+        of_deal.chain(item.offer.iter().flat_map(|offer| &offer.proof))
+    })
+}
+
+fn line_of(proof: &Proof) -> Option<&str> {
+    match proof {
+        Proof::ThisCall { line_id, .. } => Some(line_id),
+        _ => None,
+    }
+}
+
+/// Where the words of this proof stand in the line, as the app's keeper looks for them. `None`: it does not say them any more.
+fn place_of(proof: &Proof, line: &Line) -> Option<[usize; 2]> {
+    let Proof::ThisCall { quote, .. } = proof else { return None };
+    let from = units(&line.shown.text[..line.shown.text.find(quote)?]);
+    Some([from, from + units(quote)])
+}
+
+fn has_doubt(line: &Line, place: [usize; 2]) -> bool {
+    line.facts.iter().any(|fact| fact.state != State::Clear && overlap(fact.in_shown, place))
 }
 
 /// A point as the server takes it. `None`: its value has no words for a card.

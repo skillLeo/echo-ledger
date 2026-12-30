@@ -682,6 +682,252 @@ fn a_line_of_the_deal_that_changes_takes_the_deal_with_it() {
 
 // ---- without a second ear
 
+// ---- a word in doubt
+
+const APP: &str = "The mobile app is 900 riyals.";
+
+/// Something in these words of a line is another one for somebody, or `clear` again.
+fn is_now(talk: &mut Talk, line: &Value, kind: &str, words: &str, state: &str) {
+    let mut line = line.clone();
+    let text = line["shown"]["text"].as_str().unwrap();
+    let from = text.find(words).unwrap();
+    let at = [from, from + words.len()];
+    let fact = json!({"id": format!("{}/f9", line["id"].as_str().unwrap()), "kind": kind, "value": words, "state": state, "ears": 1, "tries": 1,
+        "in_heard": at, "in_shown": at, "readings": []});
+    line["facts"].as_array_mut().unwrap().push(fact);
+    line["rev"] = json!(if state == "clear" { 4 } else { 3 });
+    talk.send(&format!("fact.{state}"), &json!({"line": line}));
+}
+
+/// The state of the deal, the points with an agreed value, and those with an offer.
+fn on_screen(talk: &Talk) -> (&str, Vec<&str>, Vec<&str>) {
+    let items = talk.deal["items"].as_array().unwrap();
+    let with = |key: &str| -> Vec<&str> {
+        let items = items.iter().filter(|item| item.get(key).is_some());
+        items.filter_map(|item| item["topic"]["id"].as_str()).collect()
+    };
+    (talk.state(), with("deal"), with("offer"))
+}
+
+/// All points go in one message, and the keeper refuses the whole of it for one quote with something in doubt. Whatever that is.
+#[test]
+fn what_is_in_doubt_in_one_point_holds_no_other_one_back() {
+    for kind in ["word", "name", "number", "day"] {
+        for state in ["checking", "unsure", "ask", "not_checked"] {
+            let mut talk = Talk::new("en");
+            talk.read_out(OFFER);
+            talk.says(Side::Them, YES, Ear::Same);
+            let app = talk.says(Side::Me, APP, Ear::Same);
+            let both = ("draft", vec!["t-website"], vec!["t-app"]);
+            assert_eq!(on_screen(&talk), both, "{kind} {state}");
+            is_now(&mut talk, &app, kind, "mobile", state);
+            assert_eq!(on_screen(&talk), ("draft", vec!["t-website"], vec![]), "{kind} {state}");
+
+            talk.says(Side::Them, NO, Ear::Same);
+            let left = ("draft", vec![], vec!["t-website"]);
+            assert_eq!(on_screen(&talk), left, "{kind} {state}: the yes is taken back at once");
+            is_now(&mut talk, &app, kind, "mobile", "clear");
+            let left = ("draft", vec![], vec!["t-website", "t-app"]);
+            assert_eq!(on_screen(&talk), left, "{kind} {state}: it is settled");
+        }
+    }
+}
+
+/// The same three things on the screen and in the rules, and what was given to be saved last. The app's keeper refuses a message with a
+/// quote in doubt as a whole, so there is none in it.
+#[track_caller]
+fn is_everywhere(talk: &Talk, state: &str, deals: &[&str], offers: &[&str], saved: &[&str], when: &str) {
+    assert_eq!(on_screen(talk), (state, deals.to_vec(), offers.to_vec()), "the screen, {when}");
+    let of = |item: &AgreedItem| item.topic.id.clone();
+    let rules = &talk.agreed.deal.as_ref().unwrap().item;
+    let agreed: Vec<String> = rules.items.iter().filter(|item| item.deal.is_some()).map(of).collect();
+    let open: Vec<String> = rules.items.iter().filter(|item| item.offer.is_some()).map(of).collect();
+    assert_eq!((json!(rules.state), agreed, open), (json!(state), to_strings(deals), to_strings(offers)), "the rules, {when}");
+    let given: Vec<&str> = talk.agreed.wanted[0].iter().filter_map(|point| point["topic"]["id"].as_str()).collect();
+    assert_eq!(given, saved, "the server, {when}");
+    let told: Agreed = serde_json::from_value(talk.deal.clone()).unwrap();
+    assert!(!proofs(&told).any(|proof| talk.agreed.is_in_doubt(proof)), "a quote in doubt, {when}");
+}
+
+fn to_strings(of: &[&str]) -> Vec<String> {
+    of.iter().map(|one| (*one).to_owned()).collect()
+}
+
+/// Both agree on the website, and `with_app` on the app after it. The line with the offer, the one of our user and the yes.
+fn agreed_on_website(with_app: bool) -> (Talk, [Value; 3]) {
+    let mut talk = Talk::new("en");
+    if with_app {
+        talk.read_out(APP);
+        talk.says(Side::Them, YES, Ear::Same);
+        talk.ms += 60_000;
+    }
+    let offer = talk.says(Side::Them, OFFER, Ear::Same);
+    talk.command("agreed.read_back");
+    let ours = talk.says(Side::Me, OFFER, Ear::Same);
+    let yes = talk.says(Side::Them, YES, Ear::Same);
+    (talk, [offer, ours, yes])
+}
+
+/// Our user reads the same price out once more, and they say yes.
+fn agrees_again(talk: &mut Talk) {
+    talk.ms += 60_000;
+    talk.command("agreed.read_back");
+    talk.says(Side::Me, OFFER, Ear::Same);
+    assert_eq!(talk.state(), "waiting_them");
+    talk.says(Side::Them, YES, Ear::Same);
+}
+
+/// The points that are agreed with and without the website. The app came first.
+fn points_of(with_app: bool) -> (&'static [&'static str], &'static [&'static str]) {
+    if with_app { (&["t-app", "t-website"], &["t-app"]) } else { (&["t-website"], &[]) }
+}
+
+/// The rules keep the deal, so the screen and the server do too, from the tap to the answer and after it. And when they lose it later, the
+/// same price is an offer again and counts with the next yes.
+#[test]
+fn an_ordinary_word_of_a_deal_that_is_heard_again_leaves_it_agreed() {
+    for (with_app, k) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
+        let (mut talk, lines) = agreed_on_website(with_app);
+        let (all, rest) = points_of(with_app);
+        for (n, state) in ["checking", "unsure", "checking", "clear"].into_iter().enumerate() {
+            is_now(&mut talk, &lines[k], "word", "The", state);
+            let when = format!("line {k}, with the app: {with_app}, {n} {state}");
+            is_everywhere(&talk, "agreed", all, &[], all, &when);
+            // It is the same for an app that connects again.
+            talk.deal = Value::Null;
+            talk.agreed.say_again();
+            talk.listen();
+            is_everywhere(&talk, "agreed", all, &[], all, &when);
+        }
+        talk.says(Side::Them, NO, Ear::Same);
+        is_everywhere(&talk, "draft", rest, &["t-website"], rest, "they take their yes back");
+        agrees_again(&mut talk);
+        is_everywhere(&talk, "agreed", all, &[], all, "the same price and a new yes");
+    }
+}
+
+/// While an ordinary word of the offer is in doubt, everything that takes the deal back goes out at once, and to the server. The price is an
+/// offer again as soon as the word is settled.
+#[test]
+fn a_deal_with_an_ordinary_word_in_doubt_is_taken_back_at_once() {
+    for with_app in [false, true] {
+        for by in ["a no", "a word of the yes", "the price"] {
+            let (mut talk, [mut offer, _, yes]) = agreed_on_website(with_app);
+            let (all, rest) = points_of(with_app);
+            let when = format!("{by}, with the app: {with_app}");
+            is_now(&mut talk, &offer, "word", "The", "checking");
+            is_everywhere(&talk, "agreed", all, &[], all, &when);
+            match by {
+                "a no" => drop(talk.says(Side::Them, NO, Ear::Same)),
+                "a word of the yes" => {
+                    let mut line = yes.clone();
+                    line["state"] = json!("checking");
+                    is_now(&mut talk, &line, "word", "works", "checking");
+                }
+                _ => {
+                    let mut line = offer.clone();
+                    line["facts"][0]["state"] = json!("checking");
+                    line["state"] = json!("checking");
+                    is_now(&mut talk, &line, "word", "The", "checking");
+                }
+            }
+            assert!(!on_screen(&talk).1.contains(&"t-website"), "{when}");
+            assert_eq!(talk.state(), "draft", "{when}");
+            assert!(!talk.agreed.wanted[0].iter().any(|point| point["topic"]["id"] == "t-website"), "{when}: the server");
+            assert!(talk.cards.is_empty(), "{when}");
+
+            offer["rev"] = json!(5);
+            talk.send("fact.clear", &json!({"line": offer}));
+            is_everywhere(&talk, "draft", rest, &["t-website"], &topics_saved(&talk), &when);
+            agrees_again(&mut talk);
+            is_everywhere(&talk, "agreed", all, &[], all, &when);
+        }
+    }
+}
+
+fn topics_saved(talk: &Talk) -> Vec<&str> {
+    talk.agreed.wanted[0].iter().filter_map(|point| point["topic"]["id"].as_str()).collect()
+}
+
+/// A word of what is read back: until it is settled there is nothing to say yes to. The file knows the topic, as in a call: its point stays.
+#[test]
+fn an_offer_in_doubt_is_not_waited_for() {
+    let mut talk = Talk::new("en");
+    let topic = serde_json::from_value(names_of("t-website")).unwrap();
+    talk.agreed.points(vec![Point { topic, deal: None }]);
+    let offer = talk.says(Side::Them, OFFER, Ear::Same);
+    talk.command("agreed.read_back");
+    talk.says(Side::Me, OFFER, Ear::Same);
+    assert_eq!(on_screen(&talk), ("waiting_them", vec![], vec!["t-website"]));
+    is_now(&mut talk, &offer, "word", "website", "unsure");
+    assert_eq!(on_screen(&talk), ("draft", vec![], vec![]));
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(on_screen(&talk), ("draft", vec![], vec![]), "their yes is to something in doubt");
+    is_everywhere(&talk, "draft", &[], &[], &[], "their yes is to something in doubt");
+    is_now(&mut talk, &offer, "word", "website", "clear");
+    is_everywhere(&talk, "draft", &[], &["t-website"], &[], "it is settled");
+    agrees_again(&mut talk);
+    is_everywhere(&talk, "agreed", &["t-website"], &[], &["t-website"], "read back once more");
+}
+
+/// What waits for a word belongs to the file that was open when it was said.
+#[test]
+fn an_offer_in_doubt_does_not_come_into_another_file() {
+    for between in [false, true] {
+        let mut talk = Talk::new("en");
+        let offer = talk.says(Side::Them, OFFER, Ear::Same);
+        is_now(&mut talk, &offer, "word", "The", "checking");
+        assert_eq!(on_screen(&talk).2, Vec::<&str>::new());
+        if between {
+            talk.agreed.file(None);
+        }
+        talk.agreed.file(Some(("p_sara", 2)));
+        is_now(&mut talk, &offer, "word", "The", "clear");
+        assert_eq!(on_screen(&talk).2, Vec::<&str>::new(), "it was said to James");
+    }
+}
+
+/// Two prices in one line, and the word in doubt stands in the sentence of one of them.
+#[test]
+fn a_word_in_doubt_holds_back_only_the_offer_of_its_own_sentence() {
+    let mut talk = Talk::new("en");
+    let line = talk.says(Side::Them, "The website is 5,000 riyals. My mobile app is 900 riyals.", Ear::Same);
+    let facts = line["facts"].as_array().unwrap();
+    let said = ["t-website", "t-app"].iter().zip(facts).map(|(topic, fact)| {
+        let said = json!({"line_id": line["id"], "fact_id": fact["id"], "side": "them", "topic": names_of(topic),
+            "value": {"kind": "amount", "value": fact["value"], "unit": "SAR"}});
+        Found::Said(serde_json::from_value::<Said>(said).unwrap())
+    });
+    let said = [Found::Unsaid("them-1".into())].into_iter().chain(said).collect();
+    talk.agreed.news(said);
+    talk.listen();
+    is_everywhere(&talk, "draft", &[], &["t-website", "t-app"], &[], "both are clear");
+    is_now(&mut talk, &line, "word", "My", "checking");
+    is_everywhere(&talk, "draft", &[], &["t-website"], &[], "the app is in doubt");
+    is_now(&mut talk, &line, "word", "My", "clear");
+    is_everywhere(&talk, "draft", &[], &["t-website", "t-app"], &[], "it is settled");
+}
+
+/// Several words of one quote, and words that stand twice in the line: what is left of the quote never has a word in doubt in it.
+#[test]
+fn a_quote_is_as_long_as_it_can_be_without_a_word_in_doubt() {
+    let (mut talk, [mut offer, ..]) = agreed_on_website(false);
+    let quote = |talk: &Talk| talk.deal["items"][0]["deal"]["proof"][0]["quote"].as_str().unwrap_or("").to_owned();
+    assert_eq!(quote(&talk), OFFER);
+    is_now(&mut talk, &offer, "word", "website", "unsure");
+    assert_eq!(quote(&talk), "is 5,000 riyals.");
+    is_now(&mut talk, &offer, "word", "website", "clear");
+    assert_eq!(quote(&talk), OFFER);
+    let fact = |k: usize, at: [usize; 2]| json!({"id": format!("them-1/f{k}"), "kind": "word", "value": "w", "state": "unsure", "ears": 1, "tries": 1, "in_heard": at, "in_shown": at, "readings": []});
+    let price = offer["facts"][0]["in_shown"].clone();
+    let end = price[1].as_u64().unwrap() as usize;
+    offer["facts"].as_array_mut().unwrap().extend([fact(8, [4, 11]), fact(9, [end, OFFER.len()])]);
+    offer["rev"] = json!(6);
+    talk.send("fact.unsure", &json!({"line": offer}));
+    assert_eq!(quote(&talk), format!("is {}", &OFFER[price[0].as_u64().unwrap() as usize..end]));
+    is_everywhere(&talk, "agreed", &["t-website"], &[], &["t-website"], "two words in doubt");
+}
+
 fn agreed_by_hand() -> (Talk, Value) {
     let mut talk = Talk::new("en");
     talk.agreed.hears(false);

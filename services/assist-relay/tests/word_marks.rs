@@ -10,7 +10,7 @@
 mod common;
 mod stage;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use assist_relay::config::RelayConfig;
 use assist_relay::hearing::marks::{Rule, WordMarks};
@@ -858,6 +858,34 @@ async fn when_our_user_asks_for_it_a_marked_word_is_heard_again() {
     let word = app.now_shown()["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "word").cloned().expect("the word");
     assert_eq!((&word["state"], &word["value"]), (&json!("clear"), &json!("blue")), "{}", app.now_shown());
     assert_eq!(app.now_shown()["shown"]["text"], ear1);
+}
+
+/// The same whatever became of the mark: the app shows it, it came a moment too late for the app's keeper, or the relay has sent none any
+/// more. In the second case nobody has seen a mark, and only the relay knows that it has sent one for this place. When our user asks for the
+/// word, the ears listen. Two ears wrote the other word at first. Where the app shows that, two stand against two, and the word stays unsure.
+#[tokio::test(start_paused = true)]
+async fn a_word_is_heard_again_when_our_user_asks_for_it_also_when_its_mark_came_too_late() {
+    let ear1 = "We can deliver the blue chairs on Monday morning.";
+    let other = "We can deliver the new chairs on Monday morning.";
+    let mut became = BTreeSet::new();
+    for last_ear_ms in (4_500..=6_100).step_by(50) {
+        let on = relay_on(WordMarks::AsToday, false);
+        let mut app = one(&on, &them("en", ear1, Timed(1_300, other), Plain(last_ear_ms, other))).await;
+        let is_sent = news(&app).iter().any(|result| result["data"]["vote"] == true);
+        let is_shown = !marks_of(app.now_shown()).is_empty();
+        became.insert((is_sent, is_shown));
+
+        let asked = clips(&on).len();
+        on.stage.does(EAR2, says(300, ear1));
+        on.stage.does(EAR3, says(300, ear1));
+        app.command("line.listen_again", json!({"line_id": "them-1", "at": [19, 23]})).await;
+        app.pass(8_000).await;
+        assert!(clips(&on).len() > asked, "{last_ear_ms} ms: nobody listened");
+        let word = app.now_shown()["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "word").cloned().expect("the word");
+        let ends = if is_shown { "unsure" } else { "clear" };
+        assert_eq!((&word["state"], &word["value"]), (&json!(ends), &json!("blue")), "{last_ear_ms} ms: {}", app.now_shown());
+    }
+    assert_eq!(became, BTreeSet::from([(true, true), (true, false), (false, false)]), "a mark that was sent, and whether the app shows it");
 }
 
 // ---- The whole pretend call with the switch on ----

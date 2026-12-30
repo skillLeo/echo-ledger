@@ -12,10 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use assist_relay::hearing::Until;
+use assist_relay::hearing::marks::WordMarks;
 use assist_relay::hearing::numbers::NUMBERS_PATH;
 use assist_relay::hearing::ticket::CallClaims;
 use axum::http::Method;
-use checks::{A_MOMENT, World, came_until, cards, file_is_there, pack, state, with_file};
+use checks::{A_MOMENT, World, came_until, cards, file_is_there, james, pack, price, state, total_of, with_file};
+use futures_util::future::join_all;
 use hearing::{App, Says, Server, number, signed, ticket};
 use madad_core::key_facts::guess_lang;
 use madad_core::names::NameList;
@@ -23,7 +25,7 @@ use madad_record::facts::{HeardLine, finished};
 use madad_record::record::State;
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 /// What stands in the rule of Sara's file and nowhere else.
 const OF_THE_RULE: [&str; 4] = ["MARKRULE", "4567", "4,567", "at_least"];
@@ -183,6 +185,161 @@ async fn next_week_said_on_a_tuesday_is_a_real_date_on_the_card() {
             assert_eq!((&vars["due"], &vars["new_due"], &vars["times"]), (&json!("2026-12-20"), &json!(last_day), &json!(2)), "{wall}, {text}");
         }
     }
+}
+
+// ---- check 5, in a relay that begins in the middle of a call
+
+/// What the app's keeper says of an old line when its translation has come, letter for letter. The vote of the ears marked the word "logo" in an
+/// earlier relay: one ear wrote nothing there. Nobody has touched that mark, and the translation is unsure as a whole because of it.
+fn with_a_mark_of_before() -> Value {
+    json!({"id": "them-1", "side": "them", "n": 1, "rev": 5, "state": "unsure", "start_ms": 400, "end_ms": 2_400, "lang": "en", "ears": 2,
+           "ear2": {"ms": 303, "agrees": true},
+           "heard": {"text": "The logo payment is coming.", "conf": 0.9},
+           "shown": {"text": "The logo payment is coming.", "from": "ear1"},
+           "translation": {"lang": "ar", "text": "دفعة الشعار في الطريق.", "state": "settled", "doubt": [{"at": [0, 22], "fact_id": "them-1/f1"}]},
+           "facts": [{"id": "them-1/f1", "kind": "word", "value": "logo", "state": "unsure", "ears": 1, "tries": 1, "in_heard": [4, 8], "in_shown": [4, 8],
+                      "missing": ["translation"], "sound": [685, 1_042],
+                      "readings": [{"value": "logo", "text": "logo", "ears": 1}, {"value": null, "text": "…", "ears": 1}]}]})
+}
+
+/// The line that brings up the late promise. A relay with this position of the switch begins in the call and hears these messages and jobs about
+/// the old line, and then our user asks about the payment. A card comes once in a call: behind the old line where its words are sure, and
+/// else behind the question.
+async fn brings_it_up(position: WordMarks, said: &[(&str, Value)]) -> String {
+    let world = world(&sara()).await;
+    let mut config = (*world.relay.config.get()).clone();
+    config.ears.word_marks = position;
+    world.relay.config.set(config);
+    let mut app = world.call(&claims(1, "p_sara")).await;
+    app.at_ms = 9_000;
+    for (k, (kind, data)) in said.iter().enumerate() {
+        let mut data = data.clone();
+        // The keeper raises it with every message about a line, and the checks take no message that is not newer than the last one.
+        if let Some(rev) = data.pointer_mut("/line/rev") {
+            *rev = json!(5 + k);
+        }
+        match *kind {
+            "listen_again" => app.job(kind, data).await,
+            _ => app.say(kind, data).await,
+        }
+    }
+    // The first look at the old line, when its words are sure. Of one in doubt there is none.
+    let (mut came, end) = (app.has_read().await, Instant::now() + A_MOMENT * 3);
+    while (world.model.times() == 0 && Instant::now() < end) || world.is_asked() {
+        came.extend(app.stay(Duration::from_millis(10)).await);
+    }
+    came.extend(app.stay(A_MOMENT).await);
+    let is_it = |message: &Value| !of_check(std::slice::from_ref(message), 5).is_empty();
+    came.extend(say(&mut app, "me", 5, "When will you pay for the logo?").await);
+    if !came.iter().any(is_it) {
+        came.extend(came_until(&mut app, is_it).await);
+    }
+    let id = of_check(&came, 5)[0]["id"].as_str().expect("its name").to_owned();
+    ["them-1", "me-5"].into_iter().find(|line| id.contains(line)).unwrap_or_else(|| panic!("{id}")).to_owned()
+}
+
+/// A mark that nobody touched is a hint beside a word. This relay has not sent it, and knows it by what the keeper says of the line.
+#[tokio::test]
+async fn a_mark_from_before_this_relay_is_no_doubt() {
+    for position in [WordMarks::AsToday, WordMarks::EveryLine] {
+        let said = [("line.translation", json!({"line": with_a_mark_of_before()}))];
+        assert_eq!(brings_it_up(position, &said).await, "them-1", "{position:?}");
+    }
+}
+
+/// One sign is missing, and the same word is one that somebody doubts: our user, who had it heard again, or a relay that is not sure.
+#[tokio::test]
+async fn what_does_not_look_like_a_mark_in_every_point_is_a_doubt() {
+    type Change = fn(&mut Value);
+    let not_quite: [(&str, Change); 10] = [
+        ("heard again", |line| line["facts"][0]["tries"] = json!(2)),
+        ("being heard again", |line| line["facts"][0]["state"] = json!("checking")),
+        ("nobody could look", |line| line["facts"][0]["state"] = json!("not_checked")),
+        ("a word that our user has tapped: one reading", |line| line["facts"][0]["readings"] = json!([{"value": "logo", "text": "logo", "ears": 1}])),
+        ("another word than the live engine wrote", |line| line["facts"][0]["value"] = json!("lego")),
+        ("no translation yet", |line| line["translation"] = Value::Null),
+        ("a translation that still moves", |line| line["translation"]["state"] = json!("moving")),
+        ("a translation that is sure", |line| line["translation"]["doubt"] = json!([])),
+        ("unsure in one word of the translation", |line| line["translation"]["doubt"][0]["at"] = json!([5, 11])),
+        ("unsure because of something else", |line| line["translation"]["doubt"][0]["fact_id"] = json!("them-1/f2")),
+    ];
+    let brought_up = join_all(not_quite.iter().map(async |(_, change)| {
+        let mut line = with_a_mark_of_before();
+        change(&mut line);
+        brings_it_up(WordMarks::EveryLine, &[("line.translation", json!({"line": line}))]).await
+    }));
+    for ((what, _), by) in not_quite.iter().zip(brought_up.await) {
+        assert_eq!(by, "me-5", "{what}");
+    }
+}
+
+/// The keeper brings news about the word itself, or a job: our user had it heard again before the change, and that has ended now with nobody who
+/// could say, or it goes on here. It stays a doubt of theirs, also when the translation of the line comes behind it.
+#[tokio::test]
+async fn a_word_that_the_keeper_has_news_of_is_no_mark_from_before() {
+    let about = |line: Value| json!({"fact_id": "them-1/f1", "line": line});
+    let of_the_line = json!({"line": with_a_mark_of_before()});
+    let job = json!({"line_id": "them-1", "fact_id": "them-1/f1", "round": 2, "side": "them", "lang": "en", "sound": [685, 1_042],
+                     "shown": "The logo payment is coming.", "fact": with_a_mark_of_before()["facts"][0]});
+    for said in [
+        vec![("fact.unsure", about(with_a_mark_of_before()))],
+        vec![("fact.unsure", about(with_a_mark_of_before())), ("line.translation", of_the_line.clone())],
+        vec![("fact.unsure", about(without_the_translation(with_a_mark_of_before()))), ("line.translation", of_the_line.clone())],
+        vec![("listen_again", job), ("line.translation", of_the_line.clone())],
+    ] {
+        assert_eq!(brings_it_up(WordMarks::EveryLine, &said).await, "me-5", "{said:?}");
+    }
+    // The news of another fact says nothing about this one.
+    let of_another = json!({"fact_id": "them-1/f2", "line": with_a_mark_of_before()});
+    assert_eq!(brings_it_up(WordMarks::EveryLine, &[("fact.unsure", of_another)]).await, "them-1");
+}
+
+fn without_the_translation(mut line: Value) -> Value {
+    line.as_object_mut().expect("a line").remove("translation");
+    line
+}
+
+/// They named a price, and later in the call another one, and the card about that quotes the sentence of the first. The price in it is clear and
+/// another word is in doubt. The app's keeper takes no card that quotes such a word, but it reads one that ever had a mark as a quiet mark for
+/// good. So the relay sends no such card when our user has had the word heard again. A mark that nobody touched holds nothing back.
+#[tokio::test]
+async fn a_card_that_quotes_a_word_in_doubt_is_not_sent_and_one_that_quotes_a_mark_is() {
+    for (what, tries, is_sent) in [("a mark that nobody has touched", 1, true), ("a word that our user had heard again", 2, false)] {
+        let world = World::with(|_| total_of("t-website")).await;
+        let mut file = pack("p_james", 5_000);
+        file["topics"][0].as_object_mut().expect("the website").remove("deal");
+        world.files.has(&file);
+        let mut config = (*world.relay.config.get()).clone();
+        config.ears.word_marks = WordMarks::EveryLine;
+        world.relay.config.set(config);
+        let mut app = world.call(&james()).await;
+        let line = |tries: u32| {
+            let mut line = price(1, 5_000, "clear", 2 + tries);
+            line["state"] = json!("unsure");
+            let readings = json!([{"value": "website", "text": "website", "ears": 1}, {"value": "webcam", "text": "webcam", "ears": 1}]);
+            let fact = json!({"id": "them-1/f2", "kind": "word", "value": "website", "state": "unsure", "ears": 1, "tries": tries, "in_heard": [4, 11], "in_shown": [4, 11], "readings": readings});
+            line["facts"].as_array_mut().expect("its facts").push(fact);
+            line
+        };
+        app.say("line.settled", json!({"line": price(1, 5_000, "clear", 2)})).await;
+        app.stay(A_MOMENT).await;
+        app.say("line.translation", json!({"line": line(1)})).await;
+        if tries > 1 {
+            app.say("fact.unsure", json!({"fact_id": "them-1/f2", "line": line(tries)})).await;
+        }
+        let mut came = app.stay(A_MOMENT).await;
+        came.extend(say(&mut app, "me", 2, "How are you today?").await);
+        app.say("line.settled", json!({"line": price(3, 7_000, "clear", 2)})).await;
+        came.extend(app.stay(A_MOMENT * 3).await);
+        assert_eq!(of_check(&came, 2).len(), usize::from(is_sent), "{what}: {came:?}");
+    }
+}
+
+/// With the switch "off" the relay knows of no marks, and every word in doubt is one.
+#[tokio::test]
+async fn with_the_switch_off_a_mark_from_before_is_a_word_in_doubt() {
+    let said = [("line.translation", json!({"line": with_a_mark_of_before()}))];
+    assert_eq!(brings_it_up(WordMarks::Off, &said).await, "me-5");
 }
 
 // ---- check 6
