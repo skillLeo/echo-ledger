@@ -69,6 +69,19 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/\.mdf\[data-side\] \.mdf-strip-cards \{[^}]*overflow: hidden auto/);
   });
 
+  it("show the deal beside an open panel as the narrow window does, one line for each point: four tiles there cut their own words", () => {
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, which, what]) => [which.trim().replace(/\s+/g, " "), what.trim()]);
+    const narrow = '.mdf[data-strip="stack"] .mds-good';
+    const beside = '.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over)';
+    // The card gets this narrow exactly where the panel takes its room from the page.
+    expect(rules.some(([which, what]) => which === `${beside} > .mdf-main` && what.startsWith("margin-inline-end:"))).toBe(true);
+    for (const part of [" > .mds-tiles", " .mds-tile", " .mds-tile > *", " .mds-tile-value"]) {
+      const how = (start: string) => rules.filter(([which]) => which.split(/, (?=\.mdf)/).includes(start + part)).map(([, what]) => what);
+      expect(how(narrow).length, part).toBeGreaterThan(0);
+      expect(how(`${beside} .mds-good`), part).toEqual(how(narrow));
+    }
+  });
+
   it("give a doubt the room of the calm button beside it in a narrow window, where its last words were cut off", () => {
     expect(css).toMatch(/\.mdf\[data-strip="row"\]\[data-stacked\] \.mds-row:has\(\.mds-line\[data-doubt\]\) \+ \.mds-row:not\(\[data-full\]\) \.mds-line > span \{ position: absolute;/);
   });
