@@ -2747,11 +2747,15 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 :lang(ur) .el-shell--nav :is(.el-select__control, .el-tab, .el-split > .el-split__main, .el-split > .el-split__more) { min-block-size: var(--el-component-pill-height-urdu); }
 :lang(ur) .el-shell--nav .el-segmented__item { min-block-size: calc(var(--el-component-pill-height-urdu) - var(--el-space-4)); }
 :lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+/* The panel's rows are 32 in English: the chosen one's grey row would be lower than the strokes of its words. */
+:lang(ur) .el-shell--nav .el-panel .el-nav-item { min-block-size: var(--el-component-button-height); }
 :lang(ur) .el-badge { min-block-size: var(--el-component-pill-height); }
 :lang(ur) .main-share-toggle .share-toggle {
   height: var(--el-component-pill-height); padding-inline: var(--el-space-12);
   font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
 }
+/* This pill says "نظر آتا ہے" or "نجی", neither with a tall stroke: its words stand higher than other words do. */
+:lang(ur) .main-share-toggle .share-toggle-label { margin-block-end: var(--el-space-8); }
 :lang(ur) .main-share { min-height: var(--el-component-pill-height); padding-block: 0; }
 :lang(ur) .main-share .share-line { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 /* The small lines that took English's height: where one is, in a list picked from, a project's name. */

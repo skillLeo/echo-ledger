@@ -94,6 +94,18 @@ describe("what lies beside Urdu words", () => {
     expect(Math.abs(space(rule(classicForms, '[data-design="v2"] .sign-in-accept > input:lang(ur)')) + 8 - words)).toBeLessThanOrEqual(1);
   });
 
+  it("the pill in the title row has as much room under its words as over them: neither of its two has a tall stroke", () => {
+    // "نظر آتا ہے" reaches from 1.18 of the letter's size over its foot to 0.45 under it.
+    const up = space(rule(v2, ":lang(ur) .main-share-toggle .share-toggle-label")) / 2;
+    const foot = 16 - 14 - up + baseline("urdu-line.ttf", 14, 28);
+    expect(Math.abs(foot - 1.18 * 14 - (32 - foot - 0.45 * 14))).toBeLessThanOrEqual(2);
+  });
+
+  it("the panel's rows are as high as a button on both systems, so the chosen one's grey row holds its words", () => {
+    expect(rule(v2, ":lang(ur) .el-shell--nav .el-panel .el-nav-item")).toContain("min-block-size: var(--el-component-button-height);");
+    expect(px("--el-desktop-panel-item-height")).toBeLessThan(px("--el-component-button-height"));
+  });
+
   it("a project icon shows the dots under its letters", () => {
     // "نپ" lost 3 px at the foot of the box that clips the letters.
     expect(space(rule(v2, ".el-project-icon__letters:dir(rtl)"))).toBeGreaterThanOrEqual(3);
