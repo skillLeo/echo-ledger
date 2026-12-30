@@ -14,7 +14,7 @@ import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } fro
 import { fillWidth } from "../../../lib/motion";
 import { setting } from "../../../lib/settingsRegistry";
 import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, planMoveCancelled, planMoveWaiting, requestShown, usageText } from "../../../views/main/Upgrade";
-import { Badge, Button, Card, Dialog, Icons, ListRow } from "../../components";
+import { Badge, Banner, Button, Card, Dialog, Icons, ListRow } from "../../components";
 import { Group, SectionTitle, type Run } from "./rows";
 import { dateLocale, isolate, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
 
@@ -313,6 +313,8 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
   };
   const minutes = e.limits.monthly_minutes;
   const ownKey = isLocked(e, "platform_transcription") || !minutes || minutes.limit === 0;
+  // Without that key nothing is transcribed: said plainly, with the way to it. (An older server doesn't say: no claim.)
+  const keyMissing = ownKey && e.transcription_key?.set === false;
   const uploads = e.limits.uploads_per_day;
   const onUpgrade = next ? () => flow(next.key) : undefined;
   const title = t(":plan plan", { plan: isFree ? planName({ key: "free", name: "" }) : name });
@@ -357,11 +359,16 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
           onAgain={allowed && above.length > 0 ? () => flow(request.plan) : undefined}
           onDismiss={() => { dismissRequest(request.id); rerender((n) => n + 1); }} />
       )}
+      {keyMissing && (
+        <Banner tone="warning" icon={Icons.WarningIcon} live={false} testId="plan-no-key" action={<Button size="sm" onClick={onKey}>{t("Add key")}</Button>}>
+          {t("Your calls are recorded, but they don't become text yet. On this plan you need your own free Groq key for that. It takes about 2 minutes.")}
+        </Banner>
+      )}
       <Group title={t("This month")} footer={!ownKey ? <Line text={t("Minutes reset on the 1st of each month. Unused minutes don't carry over.")} /> : undefined}>
         {ownKey ? (
           <ListRow compact anchor="plan.usage.minutes" title={t("Transcription")} value={t("Your Groq key")}
             meta={e.transcription_key?.set ? t("Key added") : t("Not added")}
-            control={e.transcription_key?.set ? undefined : <Button size="sm" onClick={onKey}>{t("Add key")}</Button>} />
+            control={e.transcription_key?.set || keyMissing ? undefined : <Button size="sm" onClick={onKey}>{t("Add key")}</Button>} />
         ) : <MeterRow id="plan.usage.minutes" label={t("Transcription")} limitKey="monthly_minutes" limit={minutes} quiet={quiet} onUpgrade={onUpgrade} keyGoesOn={goesOnWithOwnKey(e)} />}
         {meters().map(([key, label, id]) => {
           const limit = e.limits[key];

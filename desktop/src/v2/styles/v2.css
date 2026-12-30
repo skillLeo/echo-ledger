@@ -2251,7 +2251,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 }
 .el-settings-v2__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 3), 1fr)); gap: var(--el-space-12); }
 .el-settings-v2__reset { display: flex; justify-content: flex-start; }
-.el-settings-v2 .set-preview { margin: 0; }
+.el-settings-v2 :is(.set-preview, .el-banner) { margin: 0; }
 .el-why { display: grid; gap: var(--el-space-8); padding: var(--el-space-16); }
 .el-why > p { margin: 0; }
 .el-why__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--el-space-8); }

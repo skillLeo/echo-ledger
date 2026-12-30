@@ -998,7 +998,10 @@ describe("Plan & usage v2", () => {
   it("Free: Upgrade opens the flow at Pro, Compare plans, the own key instead of minutes, and every feature in place", async () => {
     await showPlan(sampleEntitlements("free"));
     expect(screen.getByText("Free plan")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    // Without a key no call becomes text: said in plain words, with the one button that leads to it.
+    expect(within(screen.getByTestId("plan-no-key")).getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    expect(screen.getByTestId("plan-no-key")).toHaveTextContent("Your calls are recorded, but they don't become text yet.");
+    expect(screen.getAllByRole("button", { name: "Add key" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|");
     expect(screen.getByTestId("plan-pro")).toHaveTextContent("Choose Pro");
