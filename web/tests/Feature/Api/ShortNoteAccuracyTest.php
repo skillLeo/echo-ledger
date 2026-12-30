@@ -18,6 +18,7 @@ use App\Services\ShortNoteCheck;
 use App\Services\TranscriptStore;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsageReport;
+use App\Stt\Audio\AudioPrep;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use App\Stt\Data\Word;
@@ -249,3 +250,75 @@ it('marks every line unsure and starts a second version when the engines heard d
     Queue::assertPushed(TranscribeFinalJob::class, fn (TranscribeFinalJob $j): bool => $j->transcriptId === $second->id);
     expect(app(ShortNoteCheck::class)->wanted($second->refresh()->forceFill(['status' => TranscriptStatus::Completed, 'text' => 'x'])))->toBeFalse();
 });
+
+it('compares a first run in Hindi letters by its words: the same ones are sure, another number and a "not" are to be seen in Urdu letters', function (string $said, string $heard, array $marks, ?string $check) {
+    Queue::fake();
+    $transcript = voiceNoteTranscript($this, 'ur', 'groq');
+    $words = array_map(static fn (string $word): array => ['text' => $word, 'start_ms' => 0, 'end_ms' => 2000, 'confidence' => 0.95], explode(' ', $said));
+    $transcript->update(['status' => TranscriptStatus::Completed, 'text' => 'Speaker: '.$said,
+        'segments' => [['channel' => 1, 'speaker' => 'Speaker', 'start_ms' => 0, 'end_ms' => 2000, 'text' => $said, 'words' => $words]],
+        'meta' => ['first_run' => ['provider' => 'soniox', 'channels' => ['1' => $heard]]]]);
+
+    $summary = app(ShortNoteCheck::class)->run($transcript->refresh());
+
+    $line = $transcript->refresh()->segments[0];
+    expect($summary)->toMatchArray(['provider' => 'soniox', 'reused_first_run' => true, 'unreliable' => [], 'disputed' => count($marks)])
+        ->and($line['text'])->toBe($said)
+        ->and(array_column($line['words'], 'alt', 'text'))->toBe($marks)
+        ->and(array_column(array_filter($line['words'], static fn (array $word): bool => Word::isUncertain($word['confidence'])), 'text'))->toBe(array_map(strval(...), array_keys($marks)))
+        ->and($line['check']['text'] ?? null)->toBe($check);
+    Queue::assertNotPushed(TranscribeFinalJob::class);
+})->with([
+    'the same words' => ['کل دو بجے نئی میٹنگ ہے', 'कल दो बजे नई मीटिंग है।', [], null],
+    'another number' => ['کل دو بجے نئی میٹنگ ہے', 'कल दस बजे नई मीटिंग है।', ['دو' => 'دس'], 'کل دس بجے نئی میٹنگ ہے۔'],
+    'another number in Hindi digits' => ['کل 2 بجے نئی میٹنگ ہے', 'कल १० बजे नई मीटिंग है।', ['2' => '10'], 'کل 10 بجے نئی میٹنگ ہے۔'],
+    'a "not"' => ['کل نئی میٹنگ ہے', 'कल नई मीटिंग नहीं है।', [], 'کل نئی میٹنگ نہیں ہے۔'],
+]);
+
+it('compares what the second engine hears in Hindi letters by its words, and gives a third one that writes them no vote', function (string $third, float $confidence, ?string $probably) {
+    app()->instance(AudioPrep::class, new class(app(SettingsRepository::class)) extends AudioPrep
+    {
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function extractChannel(string $input, ?int $channel, string $out): string
+        {
+            file_put_contents($out, 'side');
+
+            return $out;
+        }
+
+        public function durationSeconds(string $wav): float
+        {
+            return 2.0;
+        }
+    });
+    Http::fake([
+        'api.groq.com/*' => Http::response(['language' => 'hindi', 'duration' => 2.0, 'text' => $third, 'segments' => [['id' => 0, 'start' => 0.0, 'end' => 2.0, 'text' => $third,
+            'avg_logprob' => -0.2, 'compression_ratio' => 1.2, 'no_speech_prob' => 0.01]], 'words' => []]),
+        'api.soniox.com/v1/files' => Http::response(['id' => 'file_1']),
+        'api.soniox.com/v1/transcriptions' => Http::response(['id' => 'job_1']),
+        'api.soniox.com/v1/transcriptions/job_1' => Http::response(['status' => 'completed']),
+        'api.soniox.com/v1/transcriptions/job_1/transcript' => Http::response(['tokens' => [['text' => 'कल दस बजे नई मीटिंग है।', 'start_ms' => 0, 'end_ms' => 2000, 'confidence' => 0.9]]]),
+        '*' => Http::response([], 204),
+    ]);
+    $transcript = voiceNoteTranscript($this, 'ur', 'assemblyai');
+    $words = array_map(static fn (string $word): array => ['text' => $word, 'start_ms' => 0, 'end_ms' => 2000, 'confidence' => 0.95], explode(' ', 'کل دو بجے نئی میٹنگ ہے'));
+    $transcript->update(['status' => TranscriptStatus::Completed, 'text' => 'Speaker: کل دو بجے نئی میٹنگ ہے',
+        'segments' => [['channel' => 1, 'speaker' => 'Speaker', 'start_ms' => 0, 'end_ms' => 2000, 'text' => 'کل دو بجے نئی میٹنگ ہے', 'words' => $words]]]);
+
+    app(ShortNoteCheck::class)->run($transcript->refresh());
+
+    $line = $transcript->refresh()->segments[0];
+    expect($line['words'][1])->toMatchArray(['text' => 'دو', 'confidence' => $confidence, 'alt' => 'دس', 'alt_by' => 'soniox', 'tie_by' => 'groq'])
+        ->and($line['words'][1]['probably'] ?? null)->toBe($probably)
+        ->and($line['check']['text'])->toBe('کل دس بجے نئی میٹنگ ہے۔')
+        ->and(array_values(array_filter($line['words'], static fn (array $word): bool => isset($word['alt']))))->toHaveCount(1);
+})->with([
+    'the third sides with the second' => ['کل دس بجے نئی میٹنگ ہے۔', 0.2, 'دس'],
+    'the third sides with the first' => ['کل دو بجے نئی میٹنگ ہے۔', 0.95, null],
+    'the third sounds like the second' => ['कल दस बजे नई मीटिंग है।', 0.2, null],
+    'the third sounds like the first' => ['कल दो बजे नई मीटिंग है।', 0.2, null],
+]);

@@ -27,6 +27,7 @@ use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\GroqPacer;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
+use App\Support\HindiLetters;
 use App\Support\UrduText;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
@@ -52,7 +53,7 @@ use Throwable;
  * transcripts. `meta.double_check` says how many lines were heard, and a line that nobody heard again stays in doubt for Madad (NOT_HEARD).
  *
  * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string, until: int}>, of: int, beyond: int, provider: string|null, checked: int, disagreements: int, failed: int}
- * @phpstan-type Note array{of: string, key: string|null, value: array<string, string>}
+ * @phpstan-type Note array{of: string, isHindi: bool, key: string|null, value: array<string, string>}
  */
 final class DoubleCheck
 {
@@ -195,8 +196,8 @@ final class DoubleCheck
         return $out;
     }
 
-    /** Whether two engines heard the same words (case, punctuation and Urdu spelling variants aside). */
-    public static function agrees(string $a, string $b): bool
+    /** Whether two engines heard the same words, [$at] of them (case, punctuation and Urdu spelling variants aside). */
+    public static function agrees(string $a, string $b, float $at = self::AGREE_AT): bool
     {
         $words = fn (string $t): array => array_values(array_filter(preg_split('/\s+/u', trim((string) preg_replace('/[\p{P}\p{S}]+/u', ' ', mb_strtolower(UrduText::fold($t))))) ?: []));
         $x = $words($a);
@@ -206,7 +207,7 @@ final class DoubleCheck
             return true;
         }
 
-        return 1 - self::distance($x, $y) / $longest >= self::AGREE_AT;
+        return 1 - self::distance($x, $y) / $longest >= $at;
     }
 
     /**
@@ -566,10 +567,13 @@ final class DoubleCheck
      */
     private static function note(array $segment, string $heard, SttProviderKey $engine): array
     {
+        // Of what it wrote in Hindi letters we know the sound alone. Then nearly the same is not enough: each other word is shown.
+        $isHindi = HindiLetters::inWords($heard);
+        $heard = HindiLetters::inUrdu($heard);
         $mended = RiyalWords::asMended($heard, [$segment]);
 
-        return ['of' => self::textOf($segment), ...match (true) {
-            ! self::agrees((string) $segment['text'], $mended) => ['key' => 'check', 'value' => ['provider' => $engine->value, 'label' => $engine->getLabel(), 'text' => $heard]],
+        return ['of' => self::textOf($segment), 'isHindi' => $isHindi, ...match (true) {
+            ! self::agrees((string) $segment['text'], $mended, $isHindi ? 1.0 : self::AGREE_AT) => ['key' => 'check', 'value' => ['provider' => $engine->value, 'label' => $engine->getLabel(), 'text' => $heard]],
             self::isInDoubt($segment, $mended) => ['key' => self::SECOND_READING, 'value' => ['provider' => $engine->value, 'text' => $heard]],
             default => ['key' => null, 'value' => []],
         }];
@@ -617,7 +621,9 @@ final class DoubleCheck
                 if (! isset($segments[$i]) || self::textOf($segments[$i]) !== $note['of']) {
                     continue;
                 }
-                unset($segments[$i][self::NOT_HEARD]);
+                if (! $note['isHindi']) { // in those letters it makes no line surer, for Madad
+                    unset($segments[$i][self::NOT_HEARD]);
+                }
                 if ($note['key'] === 'check') {
                     unset($segments[$i][self::SECOND_READING]);
                 }
