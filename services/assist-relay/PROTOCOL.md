@@ -1226,14 +1226,26 @@ others vote, and nothing of it is shown. A line of more than 300 words, a langua
 the two, a rule that needs more than half a second, and a line whose engines are not through while the app's keeper still takes
 a mark (5.95 s after its end) keep today's marks and get no other. In the position `every_line` the third ear also hears a line
 of the other side when the second one has answered and the rule says that the two differ: the same clip, through the same limits
-of money, never more than two engines at once. No rule of Madad reads such a mark: the relay hands a line to its checks, its
-sentences and its deals without the marks, with the state that the line has without them, and the app's keeper takes no proof
-away because of one. A card, a sentence and a deal are those of the switch "off", on the screen and at the server, also after our
-user had the word heard again. The relay knows a mark by the id that the keeper gave it, from the keeper's first word about the
-fact (`fact_id`, `by` the ears, a word where a mark was sent); a relay that begins in the middle of a call does not know the marks
-from before and reads them as words in doubt. An app of before shows the mark on the word and the translation of that line as
-sure, and it takes a deal off its screen whose line has such a mark while the server keeps it: the switch is only for apps that
-are built with the keeper of this version.
+of money, never more than two engines at once.
+
+**Who reads a mark.** No rule of Madad reads one that nobody has touched: the relay hands a line to its checks, its sentences
+and its deals without the marks and without the doubts that they lay on the translation, with the state that the line has
+without them, and the app's keeper takes no proof away because of one. A card, a sentence and a deal are then those of the
+switch "off", on the screen and at the server. **When our user has a marked word heard again** ("Listen again", on the word or
+on the whole line), it is their own doubt from then on, until the record ends, and every rule of the relay reads it as it
+reads a word without a mark with the switch "off". So with the tap on the marked word of a yes the deal is not agreed any
+more, whatever the ears answer, and nothing of it goes to the server (what is there already is taken back). It is agreed again
+only with a new reading back and a new yes. The relay knows a mark by the id that the keeper gave it, from the keeper's first
+word about the fact (`fact_id`, `by` the ears, its first try, a word where a mark was sent).
+
+**A mark from before.** A relay that begins in the middle of a call, or that has forgotten the line (after 90 seconds), knows
+no such id. Its checks and its sentences leave a word out only when the line itself says that this is a mark which nobody has
+touched: the word is `unsure` after its first try, it has two readings or more, the first of which stands in the line, and the
+finished translation is unsure as a whole because of this very `fact_id`. When one of these signs is missing, or when there is
+news of the word itself, it is a word in doubt. For a deal it always is one: nothing is agreed that is not sure.
+
+An app of before shows the mark on the word and the translation of that line as sure, and it takes a deal off its screen whose
+line has such a mark while the server keeps it: the switch is only for apps that are built with the keeper of this version.
 
 **Listening again.** A fact that two ears heard differently (`checking`) is listened to up to three more times within
 six seconds, on the sound of its line: by the second engine with 1.8 s around the line, by an engine of another company,

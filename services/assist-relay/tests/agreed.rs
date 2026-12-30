@@ -1385,7 +1385,9 @@ async fn a_marked_word_of_a_yes_that_the_server_has_is_heard_again_as_a_plain_wo
             later(&mut talk.app, 7_000).await;
             talk.has("draft", "nobody has said yes since");
         }
-        talk.app.pass(300).await;
+        let saved = has_saved(&talk.servers[0], 2).await;
+        let points: Vec<usize> = saved.iter().map(|saved| saved["items"].as_array().expect("the points").len()).collect();
+        assert_eq!(points, [1, 0], "{:?}: what the server has is taken back", talk.position);
     })
     .await;
 }
