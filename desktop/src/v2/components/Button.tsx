@@ -1,4 +1,5 @@
 import type { ComponentPropsWithRef, ComponentType, MouseEvent, ReactNode } from "react";
+import { latinDir } from "../../i18n";
 import { MIRRORED_IN_RTL } from "./icons";
 
 export type IconType = ComponentType<{ className?: string }>;
@@ -39,6 +40,7 @@ export function Button({
   const iconOnly = children === undefined || children === null || children === false;
   const cls = ["el-button", `el-button--${variant}`, size !== "md" && `el-button--${size}`, iconOnly && "el-button--icon", className]
     .filter(Boolean).join(" ");
+  const words = loading && loadingLabel ? loadingLabel : children;
   const handle = (e: MouseEvent<HTMLButtonElement>) => {
     if (loading) {
       e.preventDefault();
@@ -49,7 +51,7 @@ export function Button({
   return (
     <button type={type} className={cls} onClick={handle} aria-busy={loading || undefined} aria-disabled={loading || undefined} {...rest}>
       {icon && <Icon icon={icon} size={size === "lg" ? "md" : "sm"} directional={directional} />}
-      {!iconOnly && <span>{loading && loadingLabel ? loadingLabel : children}</span>}
+      {!iconOnly && <span dir={latinDir(words)}>{words}</span>}
       {iconEnd && <Icon icon={iconEnd} directional={directional} />}
     </button>
   );

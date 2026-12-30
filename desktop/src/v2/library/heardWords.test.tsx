@@ -144,6 +144,14 @@ describe("the words as heard", () => {
     expect(screen.getByRole("button", { name: "Bilal Usmani" })).toHaveFocus();
   });
 
+  it("the fix box is in the window's language, whatever the transcript is in: its words are drawn and read out as such", async () => {
+    // An Urdu transcript says so to its lines, and the box stands inside one of them.
+    await open(makeTranscript({ id: "tr-1", language: "ur", segments: SEGMENTS, suggestions: [{ id: 0, index: 0, from: "Omer", to: "Omar", reason: null, status: "open" }] }));
+    expect(screen.getByRole("list", { name: "Transcript" }).closest("[lang]")).toHaveAttribute("lang", "ur");
+    fireEvent.click(within(line(0)).getByRole("button", { name: "Suggested fix: Omer to Omar" }));
+    expect(screen.getByRole("group", { name: "Suggested fix" })).toHaveAttribute("lang", "en");
+  });
+
   it("a long transcript plays without drawing every line again: only the line being played follows the audio", async () => {
     const long: TranscriptDetail["segments"] = Array.from({ length: 2000 }, (_, i) => ({
       channel: (i % 2) + 1, speaker: i % 2 ? "Client" : "Me", start_ms: i * 3000, end_ms: i * 3000 + 2500, text: `Line ${i} with five words`,

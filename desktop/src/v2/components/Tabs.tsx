@@ -1,4 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { latinDir } from "../../i18n";
 
 /** `badge`: the plan a locked tab's feature is in ("Pro"), shown after its name. */
 /** `count`: how many the tab lists (a project's recordings, its files), after its name. */
@@ -39,7 +40,7 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, children 
     <div className="el-tabs">
       <div className="el-tabs__list" role="tablist" aria-label={label} ref={list} onKeyDown={keyDown}>
         {tabs.map((t, i) => (
-          <button key={t.value} type="button" role="tab" className="el-tab" id={`${id}-tab-${t.value}`}
+          <button key={t.value} type="button" role="tab" className="el-tab" dir={latinDir(t.label)} id={`${id}-tab-${t.value}`}
             aria-describedby={t.count !== undefined && t.count !== null ? `${id}-count-${t.value}` : undefined}
             aria-selected={i === at} aria-controls={`${id}-panel`} tabIndex={i === at ? 0 : -1} onClick={() => onChange(t.value)}>
             {t.label}
@@ -80,7 +81,7 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
   return (
     <div className="el-segmented" role="radiogroup" aria-label={label} ref={group} onKeyDown={keyDown}>
       {options.map((o, i) => (
-        <button key={o.value} type="button" role="radio" className="el-segmented__item" aria-checked={i === at}
+        <button key={o.value} type="button" role="radio" className="el-segmented__item" dir={latinDir(o.label)} aria-checked={i === at}
           tabIndex={i === at ? 0 : -1} onClick={() => onChange(o.value)}>
           {/* D-223: each label in its own direction (an English "12-hour" stays left to right in an Urdu window), and in
               its own language when it says one (Nastaliq at the Urdu size for "اردو"). */}

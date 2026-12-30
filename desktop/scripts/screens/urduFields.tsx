@@ -5,15 +5,17 @@
 // strokes: words that start with ک or گ, a ے, a final م. "&lang=en" is the same window in English, and "&values=ur" puts
 // the Urdu values in it (Urdu typed with the app in English). scripts/urduFields.mjs takes its pictures and measures each
 // field's ink, not focused and focused. "&part=controls" is the page of the other controls instead: buttons, tabs, a menu's
-// rows and the rest, each with the same seven words of the catalogue, for the room over and under those words.
+// rows and the rest, each with the same seven words of the catalogue and then with seven in Latin letters and digits (a
+// number, a time, a plan, a price), for the room over and under those words; and the places that say only one thing.
 //   urduFields.html?platform=macos|windows&theme=light|dark&lang=ur|en&values=ur|en[&part=controls]
 import React, { useState, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
+import "../../src/v2/styles/classicForms.css";
 import { applyTitlebar, titlebarMode } from "../../src/lib/titlebar";
 import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import { fieldDir, setLanguage, t } from "../../src/i18n";
-import { Badge, Button, Card, Chip, List, ListRow, SearchField, Segmented, Select, SplitButton, Tabs, TextArea, TextField } from "../../src/v2/components";
+import { Badge, Button, Card, Chip, Icon, Icons, List, ListRow, Menu, SearchField, Segmented, Select, SplitButton, Tabs, TextArea, TextField } from "../../src/v2/components";
 
 const params = new URLSearchParams(location.search);
 const platform = params.get("platform") === "windows" ? "windows" : "macos";
@@ -73,34 +75,36 @@ function Fields() {
   );
 }
 
-/** One control with several words: `box` is what the eye sees as the control, the words' room is measured inside it. */
-function Line({ name, box, children }: { name: string; box: string; children: ReactNode }) {
+/** One control with several words: `box` is what the eye sees as the control, the words' room is measured inside it; `part`: only that part's words (a key, a count). */
+function Line({ name, box, part, children }: { name: string; box: string; part?: string; children: ReactNode }) {
   return (
-    <div data-control={name} data-box={box} style={{ display: "grid", gridTemplateColumns: "160px 1fr", alignItems: "center", gap: 16 }}>
+    <div data-control={name} data-box={box} data-part={part} style={{ display: "grid", gridTemplateColumns: "160px 1fr", alignItems: "center", gap: 16 }}>
       <span lang="en" dir="ltr" className="el-caption">{name}</span>
       <div style={{ display: "flex", alignItems: "center", gap: 24 }}>{children}</div>
     </div>
   );
 }
 
-/** The other controls, in the app's shell (its rules set their heights). The words: tall strokes, none, a deep last letter. */
-function Controls() {
-  const words = [t("Save"), t("Cancel"), t("Share"), t("Unread"), t("Copy"), t("Details"), t("Help")];
-  const none = () => undefined;
+/** What stands among Urdu words in the app: a number, a time, a plan, a price, keys, a language, a project. */
+const LATIN = ["3", "1:35", "Pro", "US$12", "Ctrl+K", "English", "Acme"];
+const none = () => undefined;
+
+/** Every control with each of these words. */
+function Shared({ words, kind = "" }: { words: string[]; kind?: string }) {
   const items = words.map((label, i) => ({ value: String(i), label }));
   return (
-    <div className="el-shell--nav" style={{ padding: 48, display: "grid", gridTemplateColumns: "1fr", gap: 32 }}>
-      <Line name="main button" box=".el-button">{words.map((w) => <Button key={w} variant="primary">{w}</Button>)}</Line>
-      <Line name="button" box=".el-button">{words.map((w) => <Button key={w}>{w}</Button>)}</Line>
-      <Line name="quiet button" box=".el-button">{words.map((w) => <Button key={w} variant="quiet">{w}</Button>)}</Line>
-      <Line name="small button" box=".el-button">{words.map((w) => <Button key={w} size="sm">{w}</Button>)}</Line>
-      <Line name="split button" box=".el-split__main">{words.map((w) => <SplitButton key={w} label={w} menuLabel={t("More")} items={[]} onClick={none} />)}</Line>
-      <Line name="select" box=".el-select__control">{words.map((w) => <Select key={w} label={w} hideLabel value={w} options={[{ value: w, label: w }]} onChange={none} />)}</Line>
-      <Line name="chip" box=".el-chip">{words.map((w, i) => <Chip key={w} label={w} selected={i === 1} onToggle={none} />)}</Line>
-      <Line name="badge" box=".el-badge">{words.map((w, i) => <Badge key={w} tone={i % 2 ? "accent" : "neutral"}>{w}</Badge>)}</Line>
-      <Line name="tab" box=".el-tab"><Tabs label={t("Details")} tabs={items} value="1" onChange={none} /></Line>
-      <Line name="choice" box=".el-segmented__item"><Segmented label={t("Details")} options={items} value="1" onChange={none} /></Line>
-      <Line name="menu row" box=".el-menu__option">
+    <>
+      <Line name={`main button${kind}`} box=".el-button">{words.map((w) => <Button key={w} variant="primary">{w}</Button>)}</Line>
+      <Line name={`button${kind}`} box=".el-button">{words.map((w) => <Button key={w}>{w}</Button>)}</Line>
+      <Line name={`quiet button${kind}`} box=".el-button">{words.map((w) => <Button key={w} variant="quiet">{w}</Button>)}</Line>
+      <Line name={`small button${kind}`} box=".el-button">{words.map((w) => <Button key={w} size="sm">{w}</Button>)}</Line>
+      <Line name={`split button${kind}`} box=".el-split__main">{words.map((w) => <SplitButton key={w} label={w} menuLabel={t("More")} items={[]} onClick={none} />)}</Line>
+      <Line name={`select${kind}`} box=".el-select__control">{words.map((w) => <Select key={w} label={w} hideLabel value={w} options={[{ value: w, label: w }]} onChange={none} />)}</Line>
+      <Line name={`chip${kind}`} box=".el-chip">{words.map((w, i) => <Chip key={w} label={w} selected={i === 1} onToggle={none} />)}</Line>
+      <Line name={`badge${kind}`} box=".el-badge">{words.map((w, i) => <Badge key={w} tone={i % 2 ? "accent" : "neutral"}>{w}</Badge>)}</Line>
+      <Line name={`tab${kind}`} box=".el-tab"><Tabs label={t("Details")} tabs={items} value="1" onChange={none} /></Line>
+      <Line name={`choice${kind}`} box=".el-segmented__item"><Segmented label={t("Details")} options={items} value="1" onChange={none} /></Line>
+      <Line name={`menu row${kind}`} box=".el-menu__option">
         <ul className="el-menu" role="menu" aria-label={t("More")} style={{ position: "static", minInlineSize: 240 }}>
           {words.map((w, i) => (
             <li key={w} role="none" className="el-menu__item">
@@ -109,8 +113,44 @@ function Controls() {
           ))}
         </ul>
       </Line>
-      <Line name="row" box=".el-row"><List label={t("Library")}>{words.map((w, i) => <ListRow key={w} title={w} selected={i === 1} onClick={none} />)}</List></Line>
-      <Line name="row of two lines" box=".el-row"><List label={t("Settings")}>{words.map((w) => <ListRow key={w} title={w} meta={w} onClick={none} />)}</List></Line>
+      <Line name={`row${kind}`} box=".el-row"><List label={t("Library")}>{words.map((w, i) => <ListRow key={w} title={w} selected={i === 1} onClick={none} />)}</List></Line>
+      <Line name={`row of two lines${kind}`} box=".el-row"><List label={t("Settings")}>{words.map((w) => <ListRow key={w} title={w} meta={w} onClick={none} />)}</List></Line>
+    </>
+  );
+}
+
+/** The other controls, in the app's shell (its rules set their heights). The words: tall strokes, none, a deep last letter. */
+function Controls() {
+  const words = [t("Save"), t("Cancel"), t("Share"), t("Unread"), t("Copy"), t("Details"), t("Help")];
+  return (
+    <div className="el-shell--nav" style={{ padding: 48, display: "grid", gridTemplateColumns: "1fr", gap: 32 }}>
+      <Shared words={words} />
+      <Shared words={LATIN} kind=", Latin" />
+      {/* A key or a count beside an Urdu word, and the two buttons with the tallest words. */}
+      <Line name="title row's keys" box=".el-titlerow__search" part=".el-titlerow__keys">
+        {["Ctrl+K", "⌘K"].map((keys) => (
+          <button key={keys} type="button" className="el-titlerow__search el-titlerow__search--button" style={{ inlineSize: 240 }}>
+            <Icon icon={Icons.SearchIcon} /><span className="el-titlerow__placeholder">{t("Search")}</span><kbd className="el-titlerow__keys" dir="ltr" data-keys={keys} aria-hidden="true" />
+          </button>
+        ))}
+      </Line>
+      <Line name="menu row's key and count" box=".el-menu__option" part=".el-menu__shortcut">
+        <ul className="el-menu" role="menu" aria-label={t("More")} style={{ position: "static", minInlineSize: 240 }}>
+          <li role="none" className="el-menu__item"><div role="menuitem" className="el-menu__option"><span className="el-menu__label"><bdi>{t("Copy")}</bdi></span><kbd className="el-menu__shortcut el-caption" dir="ltr">Ctrl+K</kbd></div></li>
+          <li role="none" className="el-menu__item"><div role="menuitem" className="el-menu__option"><span className="el-menu__label"><bdi>{t("Share")}</bdi></span><span className="el-menu__shortcut el-caption el-num">3</span></div></li>
+        </ul>
+      </Line>
+      <Line name="tab's count" box=".el-tab" part=".el-tab__count"><Tabs label={t("Details")} tabs={words.map((label, i) => ({ value: String(i), label, count: i + 1 }))} value="1" onChange={none} /></Line>
+      <Line name="Library tab's count" box=".el-lib-tabs__tab" part=".el-lib-tabs__count">
+        <div className="el-lib-tabs">{words.map((w, i) => <button key={w} type="button" className="el-lib-tabs__tab">{w}<span className="el-lib-tabs__count el-num">{i + 1}</span></button>)}</div>
+      </Line>
+      <Line name="recording's Export" box=".el-button">
+        <div className="el-recording__actions"><Menu label={t("Export")} items={[]} button={{ icon: Icons.DownloadIcon, iconEnd: Icons.ChevronDownIcon, text: t("Export") }} /></div>
+      </Line>
+      <Line name="payment window's button" box=".btn">
+        {/* A classic window: it stands on the page itself, whose words are 14 px. */}
+        <div data-design="v2"><div className="sheet-backdrop" style={{ position: "static", padding: 0, fontSize: 14 }}><div className="sheet"><div className="flow-go"><button type="button" className="btn primary">{t("Add payment receipt")}</button></div></div></div></div>
+      </Line>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { latinDir } from "../../i18n";
 import { Icon, type IconType } from "./Button";
 import { MenuList, type MenuItem } from "./Menu";
 import { ChevronDownIcon } from "./icons";
@@ -57,7 +58,7 @@ export function SplitButton({ label, icon, onClick, mainLabel, menuLabel, items,
     <div className={`el-menu-anchor el-split el-split--${variant}`} ref={root}>
       <button type="button" className="el-split__main" aria-label={mainLabel} disabled={disabled} onClick={onClick}>
         {icon && <Icon icon={icon} />}
-        <span>{label}</span>
+        <span dir={latinDir(label)}>{label}</span>
       </button>
       <button type="button" ref={opener} className="el-split__more" aria-label={menuLabel} aria-haspopup="menu" aria-expanded={!!open}
         aria-controls={open ? `${id}-menu` : undefined} disabled={disabled} onClick={() => setOpen(open ? false : { at: 0 })} onKeyDown={chevronKey}>

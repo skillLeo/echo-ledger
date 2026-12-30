@@ -7,4 +7,5 @@
 .el-doubt-note { display: inline-block; max-inline-size: 100%; margin-inline-start: 0; color: var(--el-role-warning-default); font-weight: var(--el-text-label-weight); }
 /* The original's words in the letters of their language, whatever the line's is. */
 .el-root .el-doubt-note__heard:lang(ur) { font-family: var(--el-text-urdu-body-font); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+.el-root:lang(ur) .el-doubt-note__heard:lang(ur) { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); }
 .el-root .el-doubt-note__heard:lang(ar) { font-family: var(--el-text-arabic-body-font); font-size: var(--el-text-arabic-caption-size); line-height: var(--el-text-arabic-caption-line); }

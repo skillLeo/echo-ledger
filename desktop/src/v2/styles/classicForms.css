@@ -135,6 +135,8 @@
 /* One column with even distances: the forms' own margins go. */
 [data-design="v2"] :is(.sign-in, .pairing) { display: flex; flex-direction: column; gap: var(--el-space-12); color: var(--el-role-text-primary); }
 [data-design="v2"] :is(.sign-in, .pairing) > * { margin-block: 0; }
+/* Urdu lines are higher and have room of their own: with 12 px between them the card's foot lay under the smallest window's edge. */
+[data-design="v2"] .gate :is(.sign-in, .pairing):lang(ur) { gap: var(--el-space-8); }
 [data-design="v2"] .gate :is(.sign-in, .pairing) {
   --surface: var(--el-role-bg-surface);
   padding: var(--el-space-24);
