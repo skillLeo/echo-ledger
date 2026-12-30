@@ -129,6 +129,15 @@
     <string name="v2_ws_notes_nothing">اس میں نوٹ کرنے کو کچھ نہیں۔</string>
     <string name="v2_ws_open_rec">%1$s کھولیں</string>
     <string name="v2_ws_verify">اسے چیک کریں</string>
+    <!-- The call notes: what a call did to something agreed before, and (note_h) the headings the server sends in English. -->
+    <string name="v2_ws_note_added">اضافہ</string>
+    <string name="v2_ws_note_removed">حذف</string>
+    <string name="v2_ws_note_changed">ترمیم</string>
+    <string name="v2_ws_note_h_asked_for">کیا مانگا گیا</string>
+    <string name="v2_ws_note_h_new_items">نیا، بریف میں نہیں</string>
+    <string name="v2_ws_note_h_to_confirm">کلائنٹ سے تصدیق کرنی ہے</string>
+    <string name="v2_ws_note_h_numbers">آخری تاریخیں، قیمتیں، اعداد</string>
+    <string name="v2_ws_note_h_my_actions">میرے کام</string>
     <string name="v2_ws_call">کال</string>
     <string name="v2_ws_screens_none_title">یہاں کوئی اسکرین نہیں</string>
     <string name="v2_ws_screens_none_body">اس پروجیکٹ کی میٹنگز میں رکھی گئی اسکرینز یہاں نظر آتی ہیں۔</string>
