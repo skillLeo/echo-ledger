@@ -11,7 +11,7 @@ import "../pages/pages.css";
 import "./agreed.css";
 
 /** The newest thing known about the card's page. `ready`: there is a link, and nobody knows whether it was sent. `at`: date and time
- *  with offset. */
+ *  with offset, as the server writes it: in world time. */
 export type PageAnswer =
   | { state: "ready"; version: number; at: string }
   | { state: "sent"; version: number; at: string }
@@ -37,10 +37,18 @@ const LOOK: Record<PageAnswer["state"], { icon: FrameIconName; tone: "agreed" | 
   ended: { icon: "clock", tone: "open", title: "agreed.pageEnded" },
 };
 
+/** The server's moment as the clock of this computer shows it. Read as it stands, a yes from Riyadh would be three hours older than the
+ *  deal it answers, and after midnight its day would be wrong too. */
+function onThisClock(at: string): string {
+  const moment = /(?:Z|[+-]\d{2}:?\d{2})$/.test(at) ? Date.parse(at) : NaN;
+  return Number.isNaN(moment) ? at : new Date(moment - new Date(moment).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 export function ClientAnswer({ answer, lang, digits, onTakeBack, onSendAgain }: ClientAnswerProps) {
   const { icon, tone, title } = LOOK[answer.state];
   const open = answer.state !== "taken_back" && answer.state !== "ended";
-  const when = open && [word("agreed.pageVersion", lang, { n: answer.version }), dayOf(answer.at, lang, { short: true, year: true }), clockOf(answer.at, lang)].filter(Boolean).join(" · ");
+  const at = open ? onThisClock(answer.at) : undefined;
+  const when = open && [word("agreed.pageVersion", lang, { n: answer.version }), dayOf(at, lang, { short: true, year: true }), clockOf(at, lang)].filter(Boolean).join(" · ");
   return (
     <section className="mdg mdg-answer" data-tone={tone} {...menuProps(lang)}>
       <p className="mdg-answer-title" role="status"><FrameIcon name={icon} /><Said text={word(title, lang)} lang={lang} own /></p>

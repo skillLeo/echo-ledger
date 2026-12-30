@@ -275,12 +275,23 @@ describe("a whole call", () => {
 });
 
 describe("what came back from the client's page", () => {
-  const at = "2027-01-05T08:14:00+03:00";
+  // The server writes in world time.
+  const at = "2027-01-05T05:14:00+00:00";
   const answers: PageAnswer[] = [{ state: "sent", version: 1, at }, { state: "yes", version: 2, at }, { state: "different", version: 1, at, words: "The price was 4,500" }, { state: "taken_back" }, { state: "ended" }, { state: "ready", version: 1, at }];
 
-  it("says that someone with the link confirmed it, with the version and the time", () => {
-    const { container } = render(<ClientAnswer answer={answers[1]} lang="en" />);
-    expect(plain(container.textContent)).toBe("Confirmed on the page by someone with the linkVersion 2 · Tue 5 Jan 2027 · 8:14 AM");
+  it("says that someone with the link confirmed it, with the version and the time on this computer's clock", () => {
+    const riyadh = vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-180);
+    try {
+      const { container, rerender } = render(<ClientAnswer answer={answers[1]} lang="en" />);
+      expect(plain(container.textContent)).toBe("Confirmed on the page by someone with the linkVersion 2 · Tue 5 Jan 2027 · 8:14 AM");
+      // Half past one at night there, and still the day before in world time.
+      rerender(<ClientAnswer answer={{ state: "yes", version: 2, at: "2027-01-04T22:30:00Z" }} lang="en" />);
+      expect(plain(container.textContent)).toContain("Tue 5 Jan 2027 · 1:30 AM");
+      rerender(<ClientAnswer answer={{ state: "yes", version: 2, at: "" }} lang="en" />);
+      expect(plain(container.textContent)).toBe("Confirmed on the page by someone with the linkVersion 2");
+    } finally {
+      riyadh.mockRestore();
+    }
   });
 
   it("takes the link back while it is open, and offers to send again after", () => {
