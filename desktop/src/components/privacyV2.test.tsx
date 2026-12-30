@@ -65,6 +65,30 @@ describe("the main window's switch and line", () => {
 });
 
 describe("the main window's switch in the title row", () => {
+  it("says what is seen and where (new design), and marks when it matters; elsewhere its short word stays", async () => {
+    const shown = { shown: true, line: "visible" as const, inCall: false, chosen: false };
+    respond("privacy_window_share", view(shown));
+    render(<MainShareToggle whole />);
+    await act(flushAsync);
+    expect(screen.getByRole("switch")).toHaveTextContent("Shown in screen shares");
+    expect(screen.getByRole("switch").title).toContain("Shown in screen shares");
+    expect(screen.getByTestId("main-share-toggle-box")).not.toHaveAttribute("data-said");
+    cleanup();
+    respond("privacy_window_share", view({ ...shown, inCall: true }));
+    render(<MainShareToggle whole />);
+    await act(flushAsync);
+    expect(screen.getByTestId("main-share-toggle-box")).toHaveAttribute("data-said");
+    cleanup();
+    respond("privacy_window_share", view());
+    render(<MainShareToggle whole />);
+    await act(flushAsync);
+    expect(screen.getByRole("switch")).toHaveTextContent("Hidden from screen shares");
+    cleanup();
+    render(<MainShareToggle />);
+    await act(flushAsync);
+    expect(screen.getByRole("switch")).toHaveTextContent("Private");
+  });
+
   // What a press's composedPath would be: the element, its ancestors, the document and the window.
   const pathOf = (el: Element): EventTarget[] => {
     const out: EventTarget[] = [];

@@ -213,15 +213,16 @@ export const TOGGLE_LABEL = "Hide this window from screen shares";
 
 /** `PrivacyToggle` (CA-A4), the same on every window and in Settings: a lock and "Private", or an eye and "Visible". A
  * real switch (`role="switch"`, on while private); its tip says what a press does. `compact`: the lock alone (the pill).
- * A hit region (`data-hit`), so it stays clickable in a click-through window. */
-export function ShareToggle({ view, onToggle, compact = false, testId = "share-toggle", hit = true }: {
-  view: WindowShareView; onToggle: () => void; compact?: boolean; testId?: string;
+ * `whole`: what is seen and where ("Shown in screen shares"), on its own in the title row; "Visible" alone reads as a
+ * warning about the recordings. A hit region (`data-hit`), so it stays clickable in a click-through window. */
+export function ShareToggle({ view, onToggle, compact = false, whole = false, testId = "share-toggle", hit = true }: {
+  view: WindowShareView; onToggle: () => void; compact?: boolean; whole?: boolean; testId?: string;
   /** A hit region (default); false while its toolbar is hidden, so the window lets the click through. */
   hit?: boolean;
 }) {
   const hidden = !view.shown;
   const Icon = hidden ? LucideLockIcon : LucideEyeIcon;
-  const word = hidden ? t("Private") : t("Visible");
+  const word = whole ? (hidden ? t("Hidden from screen shares") : t("Shown in screen shares")) : hidden ? t("Private") : t("Visible");
   return (
     <button type="button" role="switch" aria-checked={hidden} className={`share-toggle share-toggle--${hidden ? "private" : "visible"}${compact ? " share-toggle--compact" : ""}`}
       data-hit={hit || undefined} data-testid={testId} data-tone={lineTone(view.line)} aria-label={t(TOGGLE_LABEL)} title={`${word} · ${t(view.switchLabel)}`} onClick={onToggle}>

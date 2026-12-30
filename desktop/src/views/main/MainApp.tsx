@@ -1711,7 +1711,7 @@ export default function MainApp() {
               projectsError: projects === null ? projectsError : null,
               layoutFor: liveViews ?? lastViews,
               // The status items: Restart to update, then the zoom's chip while it isn't 100% (UX-07).
-              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}<MainShareToggle /></>,
+              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}<MainShareToggle whole /></>,
               // Windows has no menu bar: one menu with every command at the title row's start (PARITY 46).
               titleStart: status.platform === "windows" ? <AppMenu /> : undefined,
               placeRequest,

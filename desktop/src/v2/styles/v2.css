@@ -3771,6 +3771,17 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-titlerow--below .el-titlerow__middle { margin-inline-start: auto; }
 /* Narrow, the zoom chip says its percentage without its icon (its name and menu are unchanged). */
 .el-titlerow--narrow .el-zoom-chip .el-icon { display: none; }
+/* The window's own screen-share switch (MainShareStrip.tsx): as high as the search, and quiet like it while nothing is
+   recorded or shared; its warning colour only when it matters. Without room for its words the eye (or lock) alone. */
+.main-share-toggle--whole .share-toggle {
+  min-inline-size: var(--el-desktop-search-height); block-size: var(--el-desktop-search-height); padding: 0 var(--el-space-12);
+  font-size: var(--el-desktop-text-small-size); font-weight: var(--el-text-label-weight); white-space: nowrap;
+}
+.main-share-toggle--whole:not([data-said]) .share-toggle { color: var(--el-role-text-secondary); border-color: var(--el-role-border-default); }
+@media (width < 1280px) {
+  .main-share-toggle--whole .share-toggle { min-inline-size: var(--el-desktop-control-height-small); block-size: var(--el-desktop-control-height-small); padding: 0; }
+  .main-share-toggle--whole .share-toggle-label { display: none; }
+}
 .el-titlerow__search {
   display: flex; align-items: center; gap: var(--el-space-8); box-sizing: border-box;
   inline-size: 100%; block-size: var(--el-desktop-search-height);
