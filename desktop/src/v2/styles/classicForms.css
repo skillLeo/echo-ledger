@@ -120,9 +120,6 @@
 [data-design="v2"] .sign-in-advanced > .btn[aria-expanded="true"] > svg { transform: rotate(180deg); }
 /* The code from the email is digits only: as high as the other fields in every language. */
 [data-design="v2"] .sign-in .sign-in-code { line-height: var(--el-text-body-line); }
-/* A typed password in Urdu, in every field for one: dots of the system's own font. With the Urdu font first, Safari's engine
-   (the Mac app) draws striped boxes instead. An empty field keeps the Urdu font for its hint. */
-[data-design="v2"] input[type="password"]:lang(ur):not(:placeholder-shown) { font-family: var(--el-font-family-sans); }
 /* "I accept the Terms and Privacy": one sentence with a space between its words, its two links as close as its words. */
 [data-design="v2"] .sign-in-accept { flex-wrap: nowrap; gap: var(--el-space-8); }
 [data-design="v2"] .sign-in .sign-in-accept-words > .btn.compact, [data-design="v2"] .sign-in .sign-in-accept-words > bdi > .btn.compact { display: inline; min-block-size: 0; padding: 0; font-size: inherit; line-height: inherit; }
