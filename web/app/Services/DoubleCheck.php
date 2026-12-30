@@ -26,6 +26,7 @@ use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\GroqPacer;
 use App\Stt\LanguageRouter;
+use App\Stt\SameLine;
 use App\Stt\SttManager;
 use App\Support\HindiLetters;
 use App\Support\UrduText;
@@ -51,9 +52,10 @@ use Throwable;
  * check is queued again for the lines that are left (LEFT), never later than WAIT_MINUTES after the first try. When there is no room for
  * longer than that, the next ready engine of CHECKERS takes them. The job itself never waits: its worker also makes everybody's
  * transcripts. `meta.double_check` says how many lines were heard, and a line that nobody heard again stays in doubt for Madad (NOT_HEARD).
+ * So does one for which an engine wrote what cannot be that line ("Thank you for watching."): App\Stt\SameLine.
  *
  * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string, until: int}>, of: int, beyond: int, provider: string|null, checked: int, disagreements: int, failed: int}
- * @phpstan-type Note array{of: string, isHindi: bool, key: string|null, value: array<string, string>}
+ * @phpstan-type Note array{of: string, isHeard: bool, key: string|null, value: array<string, string>}
  */
 final class DoubleCheck
 {
@@ -74,7 +76,7 @@ final class DoubleCheck
     /** The key of a line for what the second engine heard where only a number, a day, a time or a "not" is different. */
     public const SECOND_READING = 'second_reading';
 
-    /** The key of an unsure line, for Madad only, that no second engine has heard, also of one behind the first MAX_LINES: true. */
+    /** The key of an unsure line, for Madad only, that no second engine has heard for sure, also of one behind the first MAX_LINES: true. */
     public const NOT_HEARD = 'not_heard_again';
 
     /**
@@ -572,11 +574,23 @@ final class DoubleCheck
         $heard = HindiLetters::inUrdu($heard);
         $mended = RiyalWords::asMended($heard, [$segment]);
 
-        return ['of' => self::textOf($segment), 'isHindi' => $isHindi, ...match (true) {
+        return ['of' => self::textOf($segment), 'isHeard' => ! $isHindi && self::isHeard($segment, $mended), ...match (true) {
             ! self::agrees((string) $segment['text'], $mended, $isHindi ? 1.0 : self::AGREE_AT) => ['key' => 'check', 'value' => ['provider' => $engine->value, 'label' => $engine->getLabel(), 'text' => $heard]],
             self::isInDoubt($segment, $mended) => ['key' => self::SECOND_READING, 'value' => ['provider' => $engine->value, 'text' => $heard]],
             default => ['key' => null, 'value' => []],
         }];
+    }
+
+    /**
+     * Whether a line that waits for a second engine was heard by it: only what can be this line at all takes its doubt away.
+     *
+     * @param  array<string, mixed>  $segment
+     */
+    private static function isHeard(array $segment, string $heard): bool
+    {
+        $language = is_string($segment['language'] ?? null) ? $segment['language'] : null;
+
+        return isset($segment[self::NOT_HEARD]) && rescue(static fn (): bool => SameLine::canBe((string) $segment['text'], $heard, $language), false);
     }
 
     /**
@@ -621,7 +635,7 @@ final class DoubleCheck
                 if (! isset($segments[$i]) || self::textOf($segments[$i]) !== $note['of']) {
                     continue;
                 }
-                if (! $note['isHindi']) { // in those letters it makes no line surer, for Madad
+                if ($note['isHeard']) {
                     unset($segments[$i][self::NOT_HEARD]);
                 }
                 if ($note['key'] === 'check') {

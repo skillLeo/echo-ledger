@@ -490,6 +490,116 @@ it('saves nothing of a line that only one engine heard as known, and saves it wh
     'ur: a day' => ['اچھا میں 21 اگست تک نئی تصویریں بھیج دوں گا۔', 'میں 21 اگست تک نئی تصویریں بھیج دوں گا', 'promise'],
 ]);
 
+/** What the second engine writes for each line of a call that the first one wrote in [$language]: line => answer, one after the other. */
+function laterAnswers(string $language, array $said): array
+{
+    app(SettingsRepository::class)->set('groq.plan', 'developer'); // room for all
+    laterHears(fn (int $n): string => $said[$n][1]);
+    $w = laterCall(array_map(fn (array $pair): array => ['Me', $pair[0]], $said));
+    $w['transcript']->update(['segments' => array_map(fn (array $line): array => [...$line, 'language' => $language], $w['transcript']->segments)]);
+    laterFirst($w);
+
+    return $w;
+}
+
+// This table is the rule (App\Stt\SameLine): "Thank you for watching." says nothing about a roof, and one line too many in doubt is better than one that is falsely sure.
+it('takes the doubt from a line only when what the second engine heard can be that line', function (string $language, bool $counts, array $said) {
+    $w = laterAnswers($language, $said);
+
+    expect(laterSaid($w))->toMatchArray(['checked' => count($said), 'failed' => 0])
+        ->and(array_map(fn (int $i): array => $said[$i], laterInDoubt($w)))->toBe($counts ? [] : $said);
+})->with([
+    'en: the same line, written another way' => ['en', true, [
+        ['We will do the roof tomorrow.', 'we will do the roof tomorrow'],
+        ['We will do the roof tomorrow.', "We'll do the roof tomorrow."],
+        ['We will do the roof tomorrow.', 'will do the roof tomorrow'],
+        ['The price is nine thousand riyals.', 'The price is 9,000 SAR.'],
+        ['The colour is grey.', 'The color is gray.'],
+        ['So, nine thousand.', 'Nine thousand.'],
+        ['Nine thousand.', '9000'],
+        ['Okay, sure.', 'OK, sure.'],
+        ['Yeah.', 'Yes.'],
+        ['No, no, no.', 'No.'],
+    ]],
+    'en: something else' => ['en', false, [
+        ['We will do the roof tomorrow.', 'Thank you for watching.'],
+        ['We will do the roof tomorrow.', 'Subtitles by the Amara.org community'],
+        ['We will do the roof tomorrow.', 'We will call the office later.'],
+        ['We will do the roof tomorrow.', 'Tomorrow.'],
+        ['We will do the roof tomorrow.', ''],
+        ['We will do the roof tomorrow.', '...'],
+        ['The price is nine thousand riyals.', '9,000 riyals.'],
+        ['Thank you.', 'Thank you for watching.'],
+        ['Good.', 'Good. Thank you for watching.'],
+        ['Nine thousand.', '5000'],
+        ['Yes.', 'No.'],
+    ]],
+    'en: other letters, and a "not" that nobody sees who reads English' => ['en', false, [
+        ['We will do the roof tomorrow.', 'ہم کل چھت کا کام کریں گے'],
+        ['We will do the roof tomorrow.', 'Спасибо за просмотр'],
+        ['We will do the roof tomorrow.', 'हम कल छत का काम करेंगे'],
+        ['OK, I agree.', 'OK, 不 agree.'],
+        ['OK sir theek hai done', 'OK sir theek nahi hai done'],
+    ]],
+    'ur: the same line, written another way' => ['ur', true, [
+        ['ہم چھت کا کام کریں گے', 'hum chhat ka kaam karenge'],
+        ['ہم چھت کا کام نہیں کریں گے', 'hum chhat ka kaam nahi karen ge'],
+        ['قیمت نو ہزار ریال ہے', 'قیمت 9,000 ریال ہے'],
+        ['کل meeting ہے', 'کل میٹنگ ہے'],
+        ['کل میٹنگ ہے', 'کل meeting ہے'],
+        ['پیر کو آئیں گے', 'پیر کو آئینگے'],
+        ['یہ کام کردیں', 'یہ کام کر دیں'],
+        ['ٹھیک ہے', 'ٹھیک'],
+        ['ہاں', 'haan'],
+        ['نہیں', 'nahi'],
+    ]],
+    'ur: something else' => ['ur', false, [
+        ['ہم کل چھت کا کام کریں گے', 'شکریہ دیکھنے کے لیے'],
+        ['ہم کل چھت کا کام کریں گے', 'ہم کل دفتر میں بات کریں گے'],
+        ['ہم کل چھت کا کام کریں گے', 'ہاں'],
+        ['ہم کل چھت کا کام کریں گے', 'We will do the roof work'],
+        ['قیمت نو ہزار ریال ہے', '9000'],
+        ['ہاں', 'nahi'],
+        ['نہیں', 'haan'],
+    ]],
+    'ur: a word in Roman letters that nobody sees who reads Urdu' => ['ur', false, [
+        ['ہم چھت کا کام کریں گے', 'hum chhat ka kaam nahi karenge'],
+        ['ہم چھت کا کام کریں گے', 'ہم چھت کا کام nahi کریں گے'],
+        ['ہم چھت کا کام کریں گے', 'ہم چھت کا کام not کریں گے'],
+        ['ہم چھت کا کام nahi کریں گے', 'ہم چھت کا کام کریں گے'],
+        ['قیمت نو ہزار ریال ہے', 'qeemat paanch hazar riyal hai'],
+        ['مجھے ستر چاہیے', 'mujhe satrah chahiye'],
+        ['مجھے saat چاہیے', 'مجھے saath چاہیے'],
+    ]],
+    'ar: the same line, written another way' => ['ar', true, [
+        ['السعر تسعة آلاف ريال', 'السعر 9000 ريال'],
+        ['نبدأ يوم الاثنين', 'نبدأ يوم الإثنين'],
+        ['سنرسل الصور الجديدة غدا', 'سنرسل الصور الجديده غداً'],
+        ['نعم', 'نعم، نعم'],
+    ]],
+    'ar: something else' => ['ar', false, [
+        ['السعر تسعة آلاف ريال', 'شكرا على المشاهدة'],
+        ['السعر تسعة آلاف ريال', 'ترجمة نانسي قنقر'],
+        ['السعر تسعة آلاف ريال', 'اشترك في القناة'],
+        ['السعر تسعة آلاف ريال', 'تسعة آلاف'],
+        ['نبدأ يوم الاثنين', 'We start on Monday'],
+        ['نعم', 'لا'],
+        ['لا', 'na'],
+    ]],
+]);
+
+// The first word is the one the engine was not sure of, so it stands in front of what is quoted.
+it('saves a fact of a line only when what the second engine heard can be that line, and shows what it heard as before', function (string $language, string $first, string $quote, string $kind, string $same, string $other, ?string $shown) {
+    expect(laterGate(laterAnswers($language, [[$first.$quote, $first.$same]]), $quote, $kind))->toBe([1, []]);
+
+    $w = laterAnswers($language, [[$first.$quote, $other]]);
+    expect(laterGate($w, $quote, $kind))->toBe([0, ['unclear' => 1]])->and($w['transcript']->segments[0]['check']['text'] ?? null)->toBe($shown);
+})->with([
+    'en: words of nobody' => ['en', 'Well, ', 'I will send the photos to you', 'promise', "I'll send the photos to you.", 'Thank you for watching.', 'Thank you for watching.'],
+    'ur: a "not" in Roman letters' => ['ur', 'اچھا ', 'اگر بل ادا ہوا تو ہم چھت کا کام کریں گے', 'condition', 'اگر بل ادا ہوا تو ہم چھت کا کام کرینگے', 'اچھا اگر بل ادا ہوا تو ہم چھت کا کام nahi کریں گے', null],
+    'ar: words of nobody' => ['ar', 'طيب ', 'سأرسل لك الصور', 'promise', 'سأرسل لك الصور.', 'شكرا على المشاهدة', 'شكرا على المشاهدة'],
+]);
+
 it('reads a call for facts only when its last line was heard, and then finds all of them', function () {
     $w = laterCall([...array_fill(0, 11, ['Me', 'Well, let us see.']), ['Me', LATER_PRICE]]);
     laterHears(fn (int $n): string => $n === 11 ? LATER_PRICE : 'Well, let us see.');
