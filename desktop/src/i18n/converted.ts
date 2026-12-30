@@ -26,6 +26,8 @@ export const CONVERTED: readonly string[] = [
   // the request's card (RequestCard) sits in Upgrade.tsx with classic's Plan & usage, still English, and the sentences
   // the core says too are English keys in lib/receipts.ts (runtimeKeys.test.ts); upgradeUrdu.test.tsx reads all of it.
   "views/main/UpgradeFlow.tsx",
+  // The windows of Account and Security (name, picture, email, password, two-step sign-in, passkeys), drawn by both designs.
+  "views/main/AccountFlows.tsx",
   "v2/workspace/Rules.tsx",
   // D-259: the All projects page (its cards, the tree, the name dialog) and the app's two message regions' names.
   "v2/workspace/ProjectsListV2.tsx",

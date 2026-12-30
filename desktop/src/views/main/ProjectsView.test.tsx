@@ -379,8 +379,8 @@ describe("the project menu", () => {
   });
 
   it("says what a delete moved", () => {
-    expect(deletedText("Acme", {})).toBe("Deleted Acme");
-    expect(deletedText("Acme", { moved_sessions: 1, moved_projects: 2 })).toBe("Deleted Acme · 1 recording moved to the Inbox · 2 folders moved up");
+    expect(deletedText("Acme", {}, "en")).toBe("Deleted Acme");
+    expect(deletedText("Acme", { moved_sessions: 1, moved_projects: 2 }, "en")).toBe("Deleted Acme · 1 recording moved to the Inbox · 2 folders moved up");
   });
 });
 

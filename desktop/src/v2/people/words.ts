@@ -368,6 +368,8 @@ const LINES = {
 
   // The first time.
   firstAbout: ["Everything about one person or project, in one place.", "كل ما يخص شخصًا أو مشروعًا في مكان واحد.", "ایک شخص یا پروجیکٹ کی ہر بات ایک جگہ۔"],
+  firstKinds: ["For example: {kinds}", "مثال: {kinds}", "مثال: {kinds}"],
+  firstExample: ["Example", "مثال", "مثال"],
   firstAgreed: ["You agreed {value}", "اتفقتما على {value}", "{value} طے ہوئے تھے"],
   first1: ["Put calls, voice notes and files inside.", "ضع فيه المكالمات والرسائل الصوتية والملفات.", "کالز، وائس نوٹس اور فائلیں اس میں رکھیں۔"],
   first2: ["{assistant} reads them before your call.", "يقرؤها {assistant} قبل مكالمتك.", "{assistant} کال سے پہلے سب پڑھ لیتا ہے۔"],

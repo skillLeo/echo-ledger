@@ -380,14 +380,14 @@ describe("the Library's places", () => {
     }
   });
 
-  it("in the app, in a narrow window the Library's rail icon still starts it over, and opens its flyout (the way back)", async () => {
+  it("in the app, in a narrow window the Library's rail icon still starts it over, and shows the whole page (the way back)", async () => {
     Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true, writable: true });
     respond("projects_list", { data: [] });
     inTheApp();
     await settle();
     const rail = () => within(screen.getByRole("navigation", { name: "Main" }));
-    // The panel is a flyout: open it, choose Unread, filter.
-    fireEvent.click(rail().getByRole("button", { name: /^Library/ }));
+    // The panel is a flyout: open it with its button, choose Unread, filter.
+    fireEvent.click(document.querySelector(".el-titlerow__toggle")!);
     await settle();
     fireEvent.click(within(screen.getByTestId("nav-panel")).getByRole("button", { name: /^Unread, / }));
     await act(() => new Promise((r) => setTimeout(r, 20)));
@@ -400,6 +400,10 @@ describe("the Library's places", () => {
     await settle();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^All recordings/);
     expect(screen.queryByRole("group", { name: "Filters on" })).toBeNull();
+    // Nothing lies over the page that was asked for; its list comes with its button.
+    expect(screen.queryByTestId("nav-panel")).toBeNull();
+    fireEvent.click(document.querySelector(".el-titlerow__toggle")!);
+    await settle();
     expect(screen.getByTestId("nav-panel")).toHaveClass("el-panel--flyout");
   });
 

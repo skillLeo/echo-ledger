@@ -79,15 +79,40 @@ describe("the panel can always be opened (UX-02)", () => {
     expect(toggle()).toBeNull();
   });
 
-  it.each([[1024, "beside the page"], [860, "over the page"]])("at %i every panel item is two clicks away (%s): the toggle (or the place in the rail), then the item", (width) => {
+  const rail = (name: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name });
+
+  it.each([[1024, "beside the page"], [860, "over the page"]])("at %i every panel item is two clicks away (%s): the toggle, then the item", (width) => {
     setWidth(width);
     render(<App />);
     fireEvent.click(toggle()!);
     expect(panel()!.classList.contains("el-panel--flyout")).toBe(width < 900);
     expect(within(panel()!).getByRole("button", { name: "Second Library view" })).toBeVisible();
-    // Another place: one click on it in the rail opens its panel, the second picks.
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Projects" }));
+  });
+
+  it("with room for both, a place pressed in the rail opens its panel beside the page too", () => {
+    setWidth(1024);
+    render(<App />);
+    fireEvent.click(rail("Projects"));
     expect(within(panel()!).getByRole("button", { name: "Second Projects view" })).toBeInTheDocument();
+    expect(rail("Projects")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  // Over the page it covered half of what was just asked for, after every press.
+  it("without that room a place pressed shows its whole page: no panel over it, also when one was open or the place is pressed again", () => {
+    setWidth(860);
+    render(<App page={<Beside />} />);
+    fireEvent.click(rail("Projects"));
+    expect(panel()).toBeNull();
+    expect(screen.getByText("I stand alone")).toBeInTheDocument();
+    fireEvent.click(rail("Projects"));
+    expect(panel()).toBeNull();
+    // The rail does not open it, so it does not say that it could.
+    expect(rail("Projects")).not.toHaveAttribute("aria-expanded");
+    fireEvent.click(toggle()!);
+    expect(within(panel()!).getByRole("button", { name: "Second Projects view" })).toBeInTheDocument();
+    fireEvent.click(rail("Ask"));
+    expect(panel()).toBeNull();
+    expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
   });
 
   it("a page is told whether the panel stands beside it or lies over it", () => {

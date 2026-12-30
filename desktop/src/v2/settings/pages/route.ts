@@ -35,7 +35,8 @@ export function sectionTarget(sectionId: string, grouped = false): { page: strin
     const group = grouped && entry.kind !== "page" ? groupOf(entry.id) : null;
     return group ? { page: entryOf(group), setting: id ?? entry.id } : null;
   }
-  return { page, setting: id ?? (entry.kind === "page" ? null : entry.id) };
+  // Language is a page and a setting at once: opened from the list there is nothing to point at.
+  return { page, setting: id ?? (entry.kind === "page" || entry.id === page ? null : entry.id) };
 }
 
 /** Whether a section opens a v2 page (in two levels, a root switch's group page too). */

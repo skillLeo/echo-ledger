@@ -2,20 +2,21 @@
 // Settings › Keyboard shortcuts, and where to read more (answers to common questions in Settings › Help); how to get a
 // screenshot of EchoLedger and what to send for support. It fits the window: the lists scroll, the title and buttons stay.
 import { useEffect, useState } from "react";
-import { t } from "../../i18n";
+import { t, type Lang } from "../../i18n";
 import { api, type Settings, type ShortcutAction } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { placeEnglish } from "../../lib/placeNames";
 import { paletteKeys } from "../../lib/shell";
 import { PLAYER_KEYS } from "../../lib/player";
+import { keyedPlaceNames, keyedPlaces } from "../../v2/shell/NavRail";
 import { Sheet } from "./ProjectDialogs";
 
 /**
  * The keys of the main window (they work while EchoLedger is in front, never while typing in a field). `threeLevels`:
- * the rail · panel · page layout (ui_v2.library), whose keys replace the sidebar's "[".
+ * the rail · panel · page layout (ui_v2.library), whose keys replace the sidebar's "[". The lines are English keys of the
+ * catalogue; `lang` is for the one that lists the rail's places, which are joined here.
  */
 import { usePrivacyMode } from "../../components/ShareVisibility";
-export function windowKeys(platform: string, threeLevels = false, zoom = false): readonly (readonly [string, string])[] {
+export function windowKeys(platform: string, threeLevels = false, zoom = false, lang: Lang = "en"): readonly (readonly [string, string])[] {
   const mod = platform === "macos" ? "⌘" : "Ctrl+";
   const keys: [string, string][] = [
     [paletteKeys(platform), "Search recordings, transcripts and pages, or run a command"],
@@ -34,15 +35,16 @@ export function windowKeys(platform: string, threeLevels = false, zoom = false):
   ];
   // UX-07: zoom, like Chrome (Ctrl + the mouse wheel too, off a Mac).
   if (zoom) keys.push([`${mod}+ / ${mod}− / ${mod}0`, platform === "macos" ? "Zoom in, zoom out, or back to 100%" : "Zoom in, zoom out, or back to 100% (Ctrl + the mouse wheel too)"]);
-  return threeLevels ? keys.flatMap((row) => (row[0] === "[" ? navKeys(platform) : [row])) : keys;
+  return threeLevels ? keys.flatMap((row) => (row[0] === "[" ? navKeys(platform, lang) : [row])) : keys;
 }
 
 /** The three levels' own keys (PLAN_NAV_3_LEVELS §6), in place of the sidebar's "[" (one list for Help and Settings). */
-export function navKeys(platform: string): readonly [string, string][] {
+export function navKeys(platform: string, lang: Lang = "en"): readonly [string, string][] {
   const mod = platform === "macos" ? "⌘" : "Ctrl+";
   const alt = platform === "macos" ? "⌥" : "Alt+";
   return [
-    [`${mod}1 … ${mod}6`, placeEnglish("keys")],
+    [`${mod}1 … ${mod}${keyedPlaces().length}`, keyedPlaceNames(lang)],
+    [`${mod},`, "Open Settings"],
     [`${alt}1 … ${alt}9`, "The panel's views: the Library's, then My views"],
     [`${mod}\\`, "Hide or show the panel"],
     [`${mod}[ / ${mod}]`, "Back or forward through the Library's views and filters"],

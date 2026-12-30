@@ -48,6 +48,8 @@ import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
+import { createLoneKey } from "../../lib/loneKey";
+import { createAskMemory } from "../../v2/ask/askMemory";
 import { SPEAK_EVENT } from "../../lib/speak";
 import { createRecordedClock, RecordedClockContext } from "../../lib/recordedClock";
 import { LibraryView } from "./LibraryView";
@@ -191,10 +193,11 @@ async function placeOfRecording(id: string): Promise<{ in: "library" } | { in: "
   return saved(await api.refreshLibrary().catch(() => [])) ? { in: "library" } : null;
 }
 
-/** A key typed into a field, a select or editable text is the field's, never a shortcut. */
+/** A key typed into a field, a select or editable text is the field's, never a shortcut; the same in an open dialog, menu or list. */
 export function typingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+    || !!target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 }
 
 /** The menu bar's commands the main window answers itself (FIX-05); the shell (NavShell) and the pages add theirs. */
@@ -223,7 +226,14 @@ export default function MainApp() {
     if (wasPaired.current && !pairedNow) forgetStorageMemory();
     wasPaired.current = pairedNow;
   }, [pairedNow]);
-  const [tab, setTab] = useState<Tab>("library");
+  const [tab, setTabNow] = useState<Tab>("library");
+  // Counts every opening of a page, also of the one that is set already: it may stand behind Live, Ask or the assistant
+  // (the shell's own pages), which leave for it.
+  const [opened, setOpened] = useState(0);
+  const setTab = useCallback((next: Tab) => {
+    setTabNow(next);
+    setOpened((n) => n + 1);
+  }, []);
   // Interface flags: read at start (in a call too), on each page change and when a recording ends, else never while
   // recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts). At start the window
@@ -374,6 +384,8 @@ export default function MainApp() {
   const lastSettings = useRef<string | null>(null);
   const [activityShow, setActivityShow] = useState<ActivityShow>("all");
   const [askProject, setAskProject] = useState<{ id: string | null; seq: number; question?: string }>({ id: null, seq: 0 });
+  // The question and its answer stay while other pages are open; each new `seq` is a new question.
+  const askMemory = useMemo(() => createAskMemory({ projectId: askProject.id, question: askProject.question ?? "" }), [askProject.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   // The title row's search asks for a place (Ask about "…", UX-20).
   const [placeRequest, setPlaceRequest] = useState<{ place: NavPlace; seq: number } | null>(null);
   /** Practice an Interview… from a menu: counted, so each pick opens the practice on the assistant's page. */
@@ -478,11 +490,11 @@ export default function MainApp() {
   useEffect(() => setPickedHandler(runPicked), []);
   const menuCommands = useRef<Partial<Record<(typeof MENU_COMMANDS)[number], () => void>>>({});
   // The panel tree's project menu (3b): what the window can do for a project from there; the rest are the Projects page's.
-  const projectCommands = useRef<{ open: (id: string) => void; requestFiles: (id: string) => void; tab: (id: string, tab: "memory" | "members") => void; archive: (id: string, archived: boolean) => Promise<void> }>({
+  const projectCommands = useRef<{ open: (id: string) => void; requestFiles: (id: string) => void; tab: (id: string, tab: "memory" | "members" | "files") => void; archive: (id: string, archived: boolean) => Promise<void> }>({
     open: () => undefined, requestFiles: () => undefined, tab: () => undefined, archive: async () => undefined,
   });
   /** A project opened on one of its tabs (the project menu's Instructions & memory… and Members…, UX-09). */
-  const [projectTab, setProjectTab] = useState<{ id: string; tab: "memory" | "members"; seq: number } | null>(null);
+  const [projectTab, setProjectTab] = useState<{ id: string; tab: "memory" | "members" | "files"; seq: number } | null>(null);
   // What Live's hiding items follow, as the core works it out (privacy_status): the main window hidden from screen
   // shares now (an expired 15 minutes is not), the person's Hide EchoLedger windows, and its shortcut.
   const [privacyNow, setPrivacyNow] = useState({ hiding: false, windowsHidden: false, hideAllShortcut: "", captureScreenShortcut: "" });
@@ -605,11 +617,13 @@ export default function MainApp() {
     };
   }, []);
 
-  // Ctrl / Cmd + K opens search (the command palette) from anywhere in the window; N starts or stops a voice note.
+  // Ctrl / Cmd + K opens search (the command palette) from anywhere in the window; N alone starts or stops a voice note
+  // (never as a letter of a word typed before a field had the cursor: lib/loneKey).
   // Space and J / L belong to the player of the open recording (LibraryView).
   const statusRef = useRef(status);
   statusRef.current = status;
   useEffect(() => {
+    const lone = createLoneKey();
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -619,7 +633,9 @@ export default function MainApp() {
         setPalette((open) => !open);
         return;
       }
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typingIn(e.target)) return;
+      const typing = typingIn(e.target);
+      const alone = lone.press(e.key, typing);
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing) return;
       const open = !!document.querySelector(".palette-backdrop, .sheet-backdrop");
       // "[" folds the sidebar to its rail and back; "?" lists every key (v1.6, P4.1).
       // Not with the three levels: the panel's ⊟ and ⌘\ hide it there (a single key never folds it).
@@ -628,12 +644,12 @@ export default function MainApp() {
         toggleSidebar();
         return;
       }
-      if (e.key === "?" && statusRef.current?.paired && !open) {
+      if (e.key === "?" && alone && statusRef.current?.paired && !open) {
         e.preventDefault();
         openHelpRef.current();
         return;
       }
-      if (e.key.toLowerCase() === "n" && statusRef.current?.paired && !open) {
+      if (e.key.toLowerCase() === "n" && alone && statusRef.current?.paired && !open) {
         const recording = statusRef.current.recording;
         e.preventDefault();
         // Like the Record page: a call, a captured voice note or Record now's recording in the room has to stop first.
@@ -641,14 +657,19 @@ export default function MainApp() {
           showToast(t("A recording is running. Stop it before starting a voice note."), true, { kind: "page", page: "record" });
           return;
         }
-        setTab("record");
-        // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
-        void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
-          .then((started) => { if (started && !recording) setSpoken(t("Recording a voice note. Press N again to stop.")); });
+        lone.whenAlone(e.key, () => {
+          setTab("record");
+          // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
+          void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
+            .then((started) => { if (started && !recording) setSpoken(t("Recording a voice note. Press N again to stop.")); });
+        });
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      lone.stop();
+      window.removeEventListener("keydown", onKey);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1194,6 +1215,7 @@ export default function MainApp() {
   const goTo = (id: Tab) => {
     // Settings again from inside one of its pages (the sidebar's Settings or the profile button): its list, not nothing.
     if (id === "settings" && tab === "settings") {
+      setTab(id);
       setSettingsSection(null);
       setSettingsVisit((n) => n + 1);
       return;
@@ -1359,7 +1381,7 @@ export default function MainApp() {
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
   const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, settingsV2: ui.flags["ui_v2.settings"], screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating, callWindow: hears, mdWindow: ui.flags.md_window && ui.flags["ui_v2.settings"] });
-  const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
+  const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount, ui.flags["ui_v2.settings"]);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's
   // language with its English as its name (D-253: found by either); a project's name is its own, in both.
@@ -1376,7 +1398,7 @@ export default function MainApp() {
     // name and open By me at their section. Classic keeps its three tabs.
     ...(ui.flags["ui_v2.shell"] ? [...SHARED_PLACES, ...SHARED_TABS.filter(([id]) => id !== "with-me")] : SHARED_TABS).map(([id, label]) => ({ id: `shared-${id}`, ...named(label), group: t("Shared"), keywords: "share links shared request", open: () => openShared(id) })),
     ...(canRecord ? [{ id: "upload", ...named("Upload", "palette_context.upload"), keywords: "import files audio video", open: () => void pickImport() }] : []),
-    ...palettePages(settingsAvailable, openAccount),
+    ...palettePages(settingsAvailable, openAccount, ui.flags["ui_v2.settings"]),
     { id: "help", ...named("Help & shortcuts"), keywords: "keys keyboard", open: openKeys },
   ];
   const pageWidth = windowWidth - (collapsed ? SIDEBAR_RAIL : sidebarWidth);
@@ -1585,10 +1607,12 @@ export default function MainApp() {
           <div className="el-root el-embedded">
             <SettingsV2 key={settingsVisit} available={settingsAvailable} section={settingsSection} onSignOut={() => void signOut()} setupHealth={ui.flags["ui_v2.setup_health"]}
               inPanel={ui.flags["ui_v2.library"]} onOpen={openAccount}
+              onHome={ui.flags["ui_v2.library"] ? () => { lastSettings.current = null; setSettingsSection(null); } : undefined}
               footer={<ClassicSwitchV2 state={ui} onState={setUi} />}
-              renderPage={(section, onHome) => section.id === "setup_health" && ui.flags["ui_v2.setup_health"]
-                // Two levels (UX-11): Setup & health is a Settings group of its own page (DES-07), with no "‹ Settings".
-                ? <SetupHealthV2 platform={status.platform} onBack={ui.flags["ui_v2.library"] ? undefined : onHome} />
+              renderPage={(section, onHome, onUp) => section.id === "setup_health" && ui.flags["ui_v2.setup_health"]
+                // Two levels (UX-11): Setup & health is a Settings group of its own page (DES-07), with "‹ Settings" only
+                // while the panel is not beside it.
+                ? <SetupHealthV2 platform={status.platform} onBack={ui.flags["ui_v2.library"] ? onUp : onHome} />
                 : section.id === "help" && helpV2Reachable(ui.flags)
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} screenHelp={ui.flags.ca_screen_help} compactFloating={ui.flags.ui_compact_floating} onMacCheck={() => setSettingsSection({ id: deviceCheckSection(status.platform), seq: ++navigations.current })}
                     start={helpStart} onSettings={openAccount}
@@ -1599,7 +1623,7 @@ export default function MainApp() {
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])
                     ? <SettingsPagesV2 section={section} threeLevels={ui.flags["ui_v2.library"]} grouped={ui.flags["ui_v2.library"]} available={settingsAvailable} zoom={ui.flags.v21_zoom}
                       language={urdu && account ? { value: accountLanguage(account) ?? lang, onChange: (l) => void changeLanguage(l), error: languageError } : undefined}
-                      onHome={onHome} onSection={(id) => openAccount(id)} run={run} status={status} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} />
+                      onHome={onHome} onUp={onUp} onSection={(id) => openAccount(id)} run={run} status={status} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} />
                     : <SettingsView status={status} run={run} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} section={section} pageOnly={{ onHome }} callRules={ui.flags.call_rules} />} />
           </div>
         </Suspense>
@@ -1677,7 +1701,7 @@ export default function MainApp() {
         {!ui.flags["ui_v2.library"] && <div className="el-titlebar" data-tauri-drag-region aria-hidden="true" data-testid="titlebar-strip" />}
         {!ui.flags["ui_v2.library"] && <div className="titlebar-drag" data-tauri-drag-region aria-hidden="true" />}
         <Suspense fallback={null}>
-          <ShellV2 tab={tab} onGo={goTo} status={shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app))}
+          <ShellV2 tab={tab} opened={opened} onGo={goTo} status={shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app))}
             rail={collapsed} onRail={toggleSidebar} width={sidebarWidth} onWidth={resizeSidebar} uploading={uploadingIn()} uploadsWait={!!waitingFor}
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
             onRecordOffered={canRecord ? recordOffered : undefined}
@@ -1709,7 +1733,7 @@ export default function MainApp() {
               projectsError: projects === null ? projectsError : null,
               layoutFor: liveViews ?? lastViews,
               // The status items: Restart to update, then the zoom's chip while it isn't 100% (UX-07).
-              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}<MainShareToggle /></>,
+              titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}<MainShareToggle whole /></>,
               // Windows has no menu bar: one menu with every command at the title row's start (PARITY 46).
               titleStart: status.platform === "windows" ? <AppMenu /> : undefined,
               placeRequest,
@@ -1777,7 +1801,8 @@ export default function MainApp() {
               panels: {
                 live: <Suspense fallback={null}><LivePanelV2 status={status} onPart={showLivePart} current={livePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
-                  onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
+                  // Another project under the same words, as the page's own list does.
+                  onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1, question: id ? askMemory.read().question : undefined }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
                 settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable}
                   setup={setupPage === "setup_health" ? { attention: setupNeeded } : undefined} /></Suspense>,
@@ -1807,8 +1832,9 @@ export default function MainApp() {
             </div></Suspense>}
             ask={ui.flags["ui_v2.ask"] ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
-                <AskV2 key={askProject.seq} initialProjectId={askProject.id} initialQuestion={askProject.question} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} onOpenAt={(id, ms) => openRecording(id, ms)}
-                  onOpenProject={(id) => openProject(id)} onLibrary={() => openFolder(null)} />
+                <AskV2 key={askProject.seq} memory={askMemory} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} onOpenAt={(id, ms) => openRecording(id, ms)}
+                  // A source that is a document: the project at its Files.
+                  onOpenProject={(id) => projectCommands.current.tab(id, "files")} onLibrary={() => openFolder(null)} />
               </div></Suspense>
             ) : undefined}
             live={ui.flags["ui_v2.live"] ? (

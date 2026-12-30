@@ -11,7 +11,9 @@ import { makeSettings, makeStatus } from "../../test/fixtures";
 import { ProfilePage, SecurityPage } from "./AccountSettings";
 import { ProfilePageV2 } from "../../v2/settings/pages/ProfileV2";
 import { SecurityPageV2 } from "../../v2/settings/pages/SecurityV2";
-import { EMAIL_POLL_MS } from "./AccountFlows";
+import { AccountFlow, EMAIL_POLL_MS, type Flow } from "./AccountFlows";
+import { V2_KIT } from "../../v2/settings/accountKit";
+import { resetLanguageForTests, setLanguage, stripIsolates, t } from "../../i18n";
 import type { AccountReply, SecurityInfo } from "../../lib/account";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -437,5 +439,54 @@ describe.each(["classic", "v2"] as const)("Sign-in & security, %s", (design) => 
     expect(said.ok).toEqual(["Passkey renamed", "Passkey removed"]);
     await openRow("Add a passkey on the website");
     expect(callsOf("server_page_open")).toEqual([{ page: "app/settings/security/passkeys", serverUrl: null }]);
+  });
+});
+
+describe("the windows in an Urdu app", () => {
+  const PASSKEY = { id: "p1", name: "MacBook" } as SecurityInfo["passkeys"][number];
+  const NEW_EMAIL = "new@example.com";
+  /** Names and values that stay as they are; every other Latin letter is an English word left in the window. */
+  const KEPT = ["Google Authenticator", "Microsoft Authenticator", "1Password", "EchoLedger", "Google", "QR", "JBSW Y3DP EHPK 3PXP", ME.email, ME.name, NEW_EMAIL, PASSKEY.name, ...CODES];
+  const english = (words: string) => /[A-Za-z]/.test(KEPT.reduce((rest, name) => rest.split(name).join(""), stripIsolates(words)));
+  const wordsIn = (root: HTMLElement) => [
+    ...[...root.querySelectorAll("*")].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "")),
+    ...[root, ...root.querySelectorAll("*")].flatMap((e) => ["aria-label", "title", "placeholder"].map((a) => e.getAttribute(a) ?? "")),
+  ];
+
+  beforeEach(() => act(() => setLanguage("ur")));
+  afterEach(() => resetLanguageForTests());
+
+  /** What is typed by the field's name and which button is pressed, in English here as the keys are; one entry per step. */
+  type Step = { type?: Record<string, string>; press: string };
+  const code = { "Two-step code": "123456" };
+  const password = { "Your password": "secret" };
+  it.each<[string, Flow, Partial<Account>, Step[], string]>([
+    ["name", { kind: "name" }, {}, [{ type: { Name: "Ayesha S" }, press: "Save" }], "Name changed"],
+    ["picture", { kind: "remove_picture" }, {}, [{ press: "Remove" }], "Picture removed"],
+    ["email", { kind: "email" }, {}, [{ type: { "New email": NEW_EMAIL, ...password }, press: "Send code" }, { type: { "Code from the email": "123456" }, press: "Confirm" }], "Email changed"],
+    ["email, a change taken back", { kind: "email" }, { pending_email: NEW_EMAIL }, [{ press: "Cancel the change" }], "Email change cancelled"],
+    ["password", { kind: "password" }, { two_factor: true }, [{ type: { "Current password": "secret", ...code, "New password": "a-long-new-password-9" }, press: "Change password" }], "Password changed"],
+    ["first password, proof by email", { kind: "password" }, { has_password: false },
+      [{ press: "Send me a code" }, { type: { "Code from your email": "123456", "New password": "a-long-new-password-9" }, press: "Set password" }], "Password set"],
+    ["two-step on", { kind: "two_step_on" }, {}, [{ type: password, press: "Continue" }, { type: { "Code from the app": "123456" }, press: "Turn on" }, { press: "I've saved them" }], "Two-step sign-in is on"],
+    ["two-step off", { kind: "two_step_off" }, { two_factor: true }, [{ type: code, press: "Turn off" }], "Two-step sign-in is off"],
+    ["recovery codes", { kind: "recovery_codes" }, { two_factor: true }, [{ type: code, press: "Make new codes" }, { press: "I've saved them" }], "New recovery codes made"],
+    ["Google", { kind: "google" }, {}, [{ type: password, press: "Unlink" }], "Google is unlinked"],
+    ["a passkey's name", { kind: "rename_passkey", passkey: PASSKEY }, {}, [{ type: { "Passkey name": "MacBook" }, press: "Save" }], "Passkey renamed"],
+    ["a passkey", { kind: "remove_passkey", passkey: PASSKEY }, {}, [{ type: password, press: "Remove" }], "Passkey removed"],
+  ])("%s: no English word at any step, nor in what is said after it", async (_name, flow, patch, steps, message) => {
+    const done = ok({ name: ME.name, email: NEW_EMAIL, pending_email: NEW_EMAIL, recovery_codes: CODES, ceremony: "c1", secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://x" }, 200, { qr: ["1110", "1010", "1110", "0001"] });
+    respondWith("account_call", () => done);
+    const onDone = vi.fn();
+    render(<div className="el-root"><AccountFlow kit={V2_KIT} flow={flow} account={{ ...ME, ...patch }} onClose={() => undefined} onDone={onDone} /></div>);
+    await act(flushAsync);
+    for (const step of steps) {
+      expect(wordsIn(dialog()).filter(english)).toEqual([]);
+      for (const [label, value] of Object.entries(step.type ?? {})) type(t(label), value);
+      await press(t(step.press));
+    }
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone.mock.calls[0][0]).toBe(t(message));
+    expect(english(onDone.mock.calls[0][0])).toBe(false);
   });
 });

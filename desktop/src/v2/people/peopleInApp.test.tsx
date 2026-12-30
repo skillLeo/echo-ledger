@@ -88,6 +88,20 @@ describe("People & projects in the app", () => {
     await waitFor(() => expect(document.querySelector(".el-people-today")).toBeNull());
   }, 120_000);
 
+  it("opens the project's Files, not what is known of the person, from the document under an answer of Ask", async () => {
+    app({ md_people: true });
+    respond("client_ask", { data: { answer: "On December 2.", citations: [{ type: "file", file_id: "f1", title: "Offer.pdf", page: 2 }] } });
+    await openPlace("Ask");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Your question" }, WAIT), { target: { value: "When?" } });
+    fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Ask" }));
+    await settle();
+    fireEvent.click(await screen.findByRole("button", { name: /Offer\.pdf/ }, WAIT));
+    await settle();
+    expect(await screen.findByRole("tab", { name: /^Files/ }, WAIT)).toHaveAttribute("aria-selected", "true");
+    await back("Back to Omar Trading");
+    expect(await screen.findByRole("heading", { name: "Omar Trading" }, WAIT)).toBeInTheDocument();
+  }, 120_000);
+
   // One address of the new pages that fails must not take today's projects away.
   it("keeps today's list and today's page of a project in reach when the new pages cannot be opened", async () => {
     app({ md_people: true });

@@ -101,6 +101,9 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.labelsV2 && !ctx.labelsV2) return false;
     if (r?.sidebar && !sidebarActive()) return false;
     switch (entry.id) {
+      // The colour of the classic sidebar: a window with the rail has none.
+      case "appearance.sidebar":
+        return !ctx.rail;
       // The person's own sidebar has Show names under icons in its place (2.0.0-cg).
       case "appearance.compact_rail":
         return !sidebarActive();

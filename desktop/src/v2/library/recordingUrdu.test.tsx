@@ -452,6 +452,10 @@ describe("the words the page shows, from lib", () => {
     const skipped = makeSkippedItem("s", { callerName: "Omar", title: null, reason: "too_short" });
     expect(skippedMeta(skipped, NOW).startsWith(`${iso("Omar")} کے ساتھ کال · ${formatWhen(skipped.startedAt, NOW)}`)).toBe(true);
     expect(skippedMeta(skipped, NOW).endsWith(" · بہت مختصر")).toBe(true);
+    // A Latin title or app first: a run of its own, or it would change places with the length behind it.
+    const line = (over: object) => skippedMeta({ ...skipped, callerName: null, ...over }, NOW);
+    expect(line({ title: "Stand-up" }).startsWith(`${iso("Stand-up")} · ${formatWhen(skipped.startedAt, NOW)} · `)).toBe(true);
+    expect(line({ sourceApp: "whatsapp" }).startsWith(`${iso("WhatsApp")} · `)).toBe(true);
   });
 
   it("asked in English (a classic caller's \"en\"), the same words in an Urdu window are exactly the English", () => {

@@ -12,10 +12,10 @@ import { checklist, type ChecklistItem } from "../home/HomeV2";
 import { Button, Card, Icon, Icons } from "../components";
 import type { IconType } from "../components/Button";
 import { trialOffer, useEntitlements } from "../../lib/entitlements";
-import { startTrialInBrowser } from "../../lib/trial";
+import { startTrialInBrowser, trialLine } from "../../lib/trial";
 import { decideFirstDay, markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
 import { SampleRecording } from "./SampleRecording";
-import { t, tc, useLanguage } from "../../i18n";
+import { t, useLanguage } from "../../i18n";
 
 const HIDDEN_KEY = "echoledger-library-setup-hidden";
 const readHidden = () => {
@@ -70,13 +70,6 @@ const useCases = (): readonly { id: UseCase; icon: IconType; title: string; line
   { id: "meetings", icon: Icons.UsersIcon, title: t("Meetings"), line: t("Teams, Meet and Zoom meetings") },
   { id: "interviews", icon: Icons.BriefcaseIcon, title: t("Interviews"), line: t("Practice, and get ready for the real one") },
 ];
-
-/** The free Pro trial's line (plan.trial from the server, since 2.2): the days left, or that it ends today. */
-export function trialLine(trial: { days_left: number } | null | undefined): string | null {
-  if (!trial || !Number.isFinite(trial.days_left)) return null;
-  const days = Math.max(0, Math.floor(trial.days_left));
-  return days === 0 ? t("Your free Pro trial ends today") : tc(":count day left in your free Pro trial|:count days left in your free Pro trial", days);
-}
 
 export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onAutoRecord, onCoach, onPlan, account = null, synced = false }: LibraryTopProps) {
   useLanguage();

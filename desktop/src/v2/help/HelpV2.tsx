@@ -10,7 +10,7 @@ import { DURING_CALLS, SHORTCUT_ACTIONS, WINDOW_SIZE_KEYS, shortcutWhen } from "
 import { usePrivacyMode } from "../../components/ShareVisibility";
 import { rowDate, sentenceDate } from "../../lib/format";
 import { Button, Card, Checkbox, Chip, EmptyState, Icons, List, ListRow, Loading, SearchField, Sheet, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
-import { Markdown } from "./markdown";
+import { Markdown, previewLine } from "./markdown";
 import { t as tNow, tc as tcNow, useT } from "../../i18n";
 
 export type HelpTab = "guides" | "shortcuts" | "whats_new" | "contact";
@@ -79,7 +79,7 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
   platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean; screenHelp?: boolean; compactFloating?: boolean;
 }) {
   const privacyMode = usePrivacyMode();
-  const { t } = useT();
+  const { t, lang } = useT();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState(false);
   useEffect(() => {
@@ -102,7 +102,7 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
     <div className="el-help-keys">
       <h2 className="el-title-s">{t("In this window")}</h2>
       <p className="el-caption el-secondary">{t("They work while EchoLedger is in front, never while you type in a field.")}</p>
-      {keyList(t("In this window"), windowKeys(platform, threeLevels, zoom))}
+      {keyList(t("In this window"), windowKeys(platform, threeLevels, zoom, lang))}
       <h2 className="el-title-s">{t("Anywhere on this computer")}</h2>
       {/* Shortcuts that couldn't be read are said to be so, never shown as "Not set". */}
       {unread && <p className="el-caption el-row__error" role="status" data-testid="shortcuts-unread">{t("Your shortcuts couldn't be read. See them in Keyboard shortcuts.")}</p>}
@@ -118,6 +118,12 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
       </Card>
     </div>
   );
+}
+
+/** The guides and the release notes are the server's, in English only: in another language the page says so above them. */
+function EnglishOnly() {
+  const { t, lang } = useT();
+  return lang === "en" ? null : <p className="el-caption el-secondary">{t("These texts are only in English for now.")}</p>;
 }
 
 /** The guide's sections, searched on the server as the person types; one opens to read. */
@@ -159,12 +165,15 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
           <EmptyState icon={Icons.HelpIcon} title={t("No guides yet")} body={t("The user guide isn't here yet. Contact support can help.")} />
         )
       ) : (
-        <Card>
-          <List label={query.trim() ? t("Matching guides") : t("Guides")} className="el-group__rows">
-            {/* The guides are the server's, in English in every language (their titles and lines too): said so. */}
-            {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={g.excerpt || undefined} lang="en" chevron onClick={() => setOpenId(g.id)} />)}
-          </List>
-        </Card>
+        <>
+          <EnglishOnly />
+          <Card>
+            <List label={query.trim() ? t("Matching guides") : t("Guides")} className="el-group__rows">
+              {/* The guides are the server's, in English in every language (their titles and lines too): said so. */}
+              {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={previewLine(g.excerpt ?? "") || undefined} lang="en" chevron onClick={() => setOpenId(g.id)} />)}
+            </List>
+          </Card>
+        </>
       )}
       {(platform === "macos" || platform === "windows") && onMacCheck && (
         <Card>
@@ -245,6 +254,7 @@ function WhatsNew() {
   if (releases.value.length === 0) return <EmptyState icon={Icons.HelpIcon} title={t("No release notes yet")} body={t("Notes for each new version of the app appear here.")} />;
   return (
     <div className="el-help">
+      <EnglishOnly />
       {releases.value.map((r) => (
         <Card key={`${r.platform}-${r.version}`}>
           <section className="el-help__release" aria-labelledby={`release-${r.version}`}>

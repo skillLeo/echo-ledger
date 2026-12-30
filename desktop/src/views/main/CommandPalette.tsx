@@ -297,6 +297,9 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   const [found, setFound] = useState<SearchResult["data"]>([]);
   // The recordings' search is still out: "Nothing matches" waits for it.
   const [lookingUp, setLookingUp] = useState(false);
+  // It did not come back (no connection, the server): nothing is known about the recordings then, and that is said.
+  const [failed, setFailed] = useState(false);
+  const unsearched = look === "v2" && failed && !lookingUp;
   const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Under the three levels' title row (UX-20) the results drop down from its search field, 560 px wide and centred on
@@ -331,6 +334,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     const q = query.trim();
     if (q.length < 2) {
       setFound([]);
+      setFailed(false);
       setLookingUp(false);
       return;
     }
@@ -338,8 +342,16 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     setLookingUp(true);
     const timer = window.setTimeout(() => {
       api.searchLibrary({ q })
-        .then((r) => alive && setFound(r.data.slice(0, 6)))
-        .catch(() => alive && setFound([]))
+        .then((r) => {
+          if (!alive) return;
+          setFound(r.data.slice(0, 6));
+          setFailed(false);
+        })
+        .catch(() => {
+          if (!alive) return;
+          setFound([]);
+          setFailed(true);
+        })
         .finally(() => alive && setLookingUp(false));
     }, 250);
     return () => {
@@ -387,7 +399,8 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
           run: () => void runAction(a.id, ctx) } as PaletteCommand,
         score,
       }));
-    const showAll: PaletteCommand[] = onShowAll && q.length >= 2 ? [{ id: "show-all", label: t("Show all in the list"), run: () => onShowAll(q) }] : [];
+    // Only with something to show: "all" of nothing would lead to an empty Library.
+    const showAll: PaletteCommand[] = onShowAll && recordings.length > 0 ? [{ id: "show-all", label: t("Show all in the list"), run: () => onShowAll(q) }] : [];
     const ask: PaletteCommand[] = onAsk && q.length >= 2
       ? [{ id: "ask", label: t("Ask about “:q”", { q }), view: <>{withParts(t("Ask about “:q”"), { q: <bdi>{q}</bdi> })}</>, run: () => onAsk(q) }] : [];
     const otherHits = otherPages.map(({ row: p }) => ({ id: `page-${p.id}`, label: goToLine(p), run: p.open }));
@@ -413,16 +426,19 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   const scores: number[] = shownGroups.flatMap(([, , s]) => s);
   // Enter runs the best match (the first of the best, in the order shown) until the arrows move. Recordings come in later
   // (from 250 ms): they never take the highlight from a row already shown for what was typed, so Enter runs what was on
-  // screen; they (or "Show all in the list") are the best match only when nothing else is listed.
+  // screen; they (or "Show all in the list") are the best match only when nothing else is listed. Ask is offered for
+  // every word, so it is no match: it is highlighted only when the search is back and found nothing at all.
+  const isAsk = (o: PaletteCommand) => o.id === "ask";
   const late = (o: PaletteCommand) => o.id.startsWith("rec-") || o.id === "show-all";
-  const settled = options.map((o, i) => (late(o) ? -1 : scores[i]));
-  const pool = settled.some((s) => s >= 0) ? settled : scores;
+  const settled = options.map((o, i) => (late(o) || isAsk(o) ? -1 : scores[i]));
+  const pool = settled.some((s) => s >= 0) ? settled : options.map((o, i) => (isAsk(o) ? -1 : scores[i]));
   const best = pool.reduce((at, s, i) => (s > pool[at] ? i : at), 0);
+  const nothing = options.every(isAsk);
   const chosenAt = chosenId === null ? -1 : options.findIndex((o) => o.id === chosenId);
   // Opened from the title row's Search with nothing typed, no row is highlighted until the person types or uses the
   // arrows, so a stray Enter runs nothing (Record would otherwise be one key away). Cmd+K keeps its best-match default.
   const idle = inRow && q === "" && chosenAt < 0;
-  const selected = chosenAt >= 0 ? chosenAt : idle ? -1 : Math.min(best, Math.max(0, options.length - 1));
+  const selected = chosenAt >= 0 ? chosenAt : idle || (nothing && lookingUp) ? -1 : Math.min(best, Math.max(0, options.length - 1));
   const choice = (at: number) => setChosen(options[at]?.id ?? null);
 
   // The pointer chooses a row only by moving: rows re-ranked or arriving under a still pointer (recordings coming in, a
@@ -440,6 +456,13 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     if (option.feature && isLocked(entitlements, option.feature)) openUpgradeSheet(option.feature);
     else option.run();
   };
+  // Enter pressed before the search is back, with no row to run yet: it runs what the search brings.
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (!entered || lookingUp) return;
+    setEntered(false);
+    if (!unsearched) choose(options[selected]);
+  });
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -453,7 +476,8 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
       choice(selected < 0 ? options.length - 1 : (selected - 1 + options.length) % Math.max(1, options.length));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      choose(options[selected]);
+      if (selected < 0 && q !== "" && lookingUp) setEntered(true);
+      else choose(options[selected]);
     }
   };
 
@@ -469,11 +493,11 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
           <LucideSearchIcon size={16} />
           <input ref={inputRef} className="input palette-input" autoFocus value={query} placeholder={t("Search recordings, settings, pages… or type a command")}
             role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={options[selected] ? `${listId}-${options[selected].id}` : undefined}
-            dir={fieldDir(query, t("Search recordings, settings, pages… or type a command"))} onChange={(e) => { setQuery(e.target.value); setChosen(null); }} />
+            dir={fieldDir(query, t("Search recordings, settings, pages… or type a command"))} onChange={(e) => { setQuery(e.target.value); setChosen(null); setEntered(false); }} />
           {query && <button type="button" className="btn ghost icon-only palette-clear" aria-label={t("Clear")} onMouseDown={(e) => e.preventDefault()} onClick={() => { setQuery(""); setChosen(null); inputRef.current?.focus(); }}><LucideXIcon size={14} /></button>}
         </div>
         <div id={listId} className="palette-list" role="listbox" aria-label={t("Results")}>
-          {options.length === 0 && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp)}</div>}
+          {nothing && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp, unsearched)}</div>}
           {groups.map(([name, list]) => (
             <div key={name} role="group" aria-labelledby={groupId(name)} className="palette-group">
               <div id={groupId(name)} className="palette-group-head" role="presentation">{t(name)}</div>
@@ -497,6 +521,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
               })}
             </div>
           ))}
+          {!nothing && unsearched && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp, true)}</div>}
         </div>
         <div className="palette-foot small muted">{t("↑ ↓ to choose · Enter to run · Esc to close")}</div>
       </div>
@@ -526,10 +551,11 @@ export function marked(title: string, query: string): ReactNode {
 }
 
 /** What the palette says when nothing is listed (pure): recordings are searched from two letters, so one letter asks
- * for another rather than saying nothing matches. */
-export function emptyLine(query: string, lookingUp: boolean): string {
+ * for another rather than saying nothing matches; and a search that did not come back is no "nothing matches" either. */
+export function emptyLine(query: string, lookingUp: boolean, unsearched = false): string {
   const q = query.trim();
   if (q.length === 1) return t("Type one more letter to search recordings.");
   if (lookingUp) return t("Searching recordings and transcripts…");
+  if (unsearched) return t("Couldn't search your recordings. Try again in a moment.");
   return t("Nothing matches “:q” in recordings, transcripts, settings or pages.", { q });
 }

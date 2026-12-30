@@ -370,7 +370,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   cursor: pointer;
   white-space: nowrap;
 }
-.el-menu__option[data-active="true"] { background: var(--el-role-bg-subtle); }
+/* The marked row (the pointer's or the arrow keys'): bg-subtle would be the menu's own colour in dark. */
+.el-menu__option[data-active="true"] { background: var(--el-role-state-selected); }
 .el-menu__option[aria-selected="true"] { font-weight: var(--el-text-body-strong-weight); }
 .el-menu-anchor { position: relative; }
 .el-menu--end { inset-inline-start: auto; inset-inline-end: 0; min-inline-size: calc(var(--el-space-64) * 3.5); }
@@ -887,7 +888,7 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-segmented {
   display: inline-flex; gap: var(--el-space-2);
   padding: var(--el-space-2);
-  background: var(--el-role-bg-subtle);
+  background: var(--el-role-bg-panel);
   border-radius: var(--el-radius-sm);
 }
 .el-segmented__item {
@@ -897,8 +898,9 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   background: transparent; color: var(--el-role-text-secondary);
   white-space: nowrap; cursor: pointer;
 }
+/* The chosen part is raised out of its track, in dark too: lighter than the track, never a hole in it. */
 .el-segmented__item[aria-checked="true"] {
-  background: var(--el-role-bg-surface);
+  background: var(--el-role-bg-overlay);
   color: var(--el-role-text-primary);
   font-weight: var(--el-text-body-strong-weight);
   box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-border-default);
@@ -1045,7 +1047,9 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-sidebar .el-avatar { background: var(--el-role-border-default); }
 .el-shell__me-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-2); min-inline-size: 0; }
 .el-shell__me-name { font-weight: var(--el-text-body-strong-weight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
-.el-shell__main { position: relative; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
+/* clip, not only hidden: a page that brings a line into view (scrollIntoView) scrolls every box above it, a hidden one
+   too, and pushed the title row out of the window for good. A clipped box cannot be scrolled by anything. */
+.el-shell__main { position: relative; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; overflow: clip; }
 .el-shell__main > .el-empty { margin-block: auto; }
 .el-shell__main > .content { flex: 1 1 auto; min-block-size: 0; }
 
@@ -1448,7 +1452,7 @@ button.el-step__head { cursor: pointer; }
   border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary);
   font: inherit; text-align: start; cursor: pointer;
 }
-.el-pill-menu__item:hover { background: var(--el-role-bg-subtle); }
+.el-pill-menu__item:hover { background: var(--el-role-state-selected); }
 /* The chosen call choice in the accent; a ticked checkbox (Show captions, Capture slides automatically) keeps the text's
    colour: only its tick says it is on. */
 .el-pill-menu__item[role="menuitemradio"][aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
@@ -1758,7 +1762,7 @@ button.el-step__head { cursor: pointer; }
 .el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }
 .el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }
 .el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
-.el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
+.el-assist__item:hover:not(:disabled) { background: var(--el-role-state-selected); }
 .el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }
 .el-assist__item > .el-assist__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
 .el-assist__heading { color: var(--el-role-text-secondary); }
@@ -2255,7 +2259,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 [data-focus="quiet"]:focus-visible { outline: none; }
 .el-settings-kept[hidden] { display: none; }
 .el-settings-part__title { color: var(--el-role-text-primary); padding-inline: var(--el-space-4); }
-.el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 5); }
+.el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 6.5); }
 .el-range { inline-size: calc(var(--el-space-64) * 2.5); accent-color: var(--el-role-accent-default); cursor: pointer; margin: 0; }
 .el-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-swatch {
@@ -2275,7 +2279,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 }
 .el-settings-v2__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 3), 1fr)); gap: var(--el-space-12); }
 .el-settings-v2__reset { display: flex; justify-content: flex-start; }
-.el-settings-v2 .set-preview { margin: 0; }
+.el-settings-v2 :is(.set-preview, .el-banner) { margin: 0; }
 .el-why { display: grid; gap: var(--el-space-8); padding: var(--el-space-16); }
 .el-why > p { margin: 0; }
 .el-why__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--el-space-8); }
@@ -2377,7 +2381,8 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
    right one) still lines up with the column it sits in, at the window's start edge. */
 /* Chromium (WebView2) and WebKit read only the prefixed value; others read the standard one. */
 .el-row__title, .el-row__meta-text, .el-row__value-text, .el-group__note, .el-plan-card__body p, .el-health__title,
-.el-filter__label, .el-import__file > span, .el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub, .el-nav-item__line {
+.el-filter__label, .el-import__file > span, .el-select__value, .el-palette .palette-detail,
+.el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub, .el-nav-item__line {
   text-align: match-parent;
   text-align: -webkit-match-parent;
 }
@@ -2407,6 +2412,69 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 /* The two level bars shrink with a narrow row rather than run past the card's edge. */
 .el-meters { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; max-inline-size: 100%; }
 .el-meters .el-meter { inline-size: calc(var(--el-space-64) * 1.5); flex: 0 1 auto; min-inline-size: var(--el-space-32); }
+
+/* ---- Share, Move and Delete a project (classic's .sheet; its look stands in classicForms.css) ------------------------ */
+/* Higher than the window: the middle scrolls, the title and the row with Close stay where they are and end softly over
+   what goes on under them, as a Dialog's do. */
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) { display: flex; flex-direction: column; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > * { flex: none; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > .segmented { align-self: flex-start; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > .sheet-title {
+  position: sticky; inset-block-start: calc(-1 * var(--el-space-24)); z-index: var(--el-layer-sticky);
+  margin: calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-24)) 0; padding: var(--el-space-24) var(--el-space-24) 0;
+  background: var(--el-role-bg-overlay);
+  box-shadow: 0 var(--el-space-12) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
+}
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet) > .sheet-actions {
+  position: sticky; inset-block-end: calc(-1 * var(--el-space-24)); z-index: var(--el-layer-sticky);
+  margin: 0 calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-24)); padding: 0 var(--el-space-24) var(--el-space-24);
+  background: var(--el-role-bg-overlay);
+  box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
+}
+/* Two-step sign-in's key, typed by hand: never broken over two lines; it takes a line of its own when it doesn't fit. */
+[data-design="v2"] .account-key code { display: inline-block; }
+/* Paying: the window takes the height there is, its head and foot reach its edges; whose account it must be stands above
+   the account, as a caution, not below the edge; and a button on the line of the foot says that there is more. */
+[data-design="v2"] .sheet.upgrade-sheet.flow-sheet { max-height: 100%; padding: 0; gap: 0; }
+/* The plans to choose from: a row each, its name and price; what is in the chosen one stands under them, in one place. */
+[data-design="v2"] .flow-sheet .plan-radios { gap: var(--el-space-8); }
+[data-design="v2"] .flow-sheet .plan-radio { align-items: center; padding-block: var(--el-space-12); }
+[data-design="v2"] .flow-sheet .plan-radio.chosen { padding-block: calc(var(--el-space-12) - var(--el-border-hairline)); }
+[data-design="v2"] .flow-sheet .plan-radio-main { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--el-space-16); }
+[data-design="v2"] .flow-sheet .plan-radio:not(.chosen) .radio-dot { border-color: var(--el-role-border-strong); }
+[data-design="v2"] .flow-sheet .plan-included { display: grid; padding-inline: var(--el-space-16); }
+[dir="rtl"][data-design="v2"] .flow-sheet .plan-included { text-align: right; }
+[data-design="v2"] .flow-sheet .plan-included > .plan-lines { grid-area: 1 / 1; align-content: start; }
+/* What our team wrote (why a receipt was not enough, how to pay), in its own frame: room round it, at the reading side. */
+[data-design="v2"] .flow-group > .set-block { padding: var(--el-space-12) var(--el-space-16); }
+[dir="rtl"][data-design="v2"] .flow-group > .set-block { display: block; text-align: right; }
+[data-design="v2"] .flow-body > .pay-amount { order: -2; }
+[data-design="v2"] .flow-body > .pay-check {
+  order: -1; padding: var(--el-space-8) var(--el-space-16);
+  border-radius: var(--el-desktop-control-radius); background: var(--el-role-warning-soft); color: var(--el-role-text-primary);
+}
+[data-design="v2"] .flow-foot { position: relative; }
+[data-design="v2"] .flow-more {
+  position: absolute; inset-block-end: calc(100% - var(--el-space-12)); inset-inline-start: calc(50% - var(--el-space-16));
+  inline-size: var(--el-space-32); block-size: var(--el-space-32); display: grid; place-items: center; padding: 0;
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); cursor: pointer;
+}
+[data-design="v2"] .flow-more:hover { background: var(--el-role-bg-panel); }
+[data-design="v2"] .flow-more:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+/* Share's two parts: the chosen one lighter than its track, also on the dark window (bg-subtle is that window's colour). */
+[data-design="v2"] .sheet.share-sheet .segmented { background: var(--el-role-bg-panel); }
+[data-design="v2"] .sheet.share-sheet .segmented > button[aria-pressed="true"] { background: var(--el-role-bg-overlay); }
+/* Where to move it: the ring of Share's choices; a place it can't go to has none, only its grey name and the reason. */
+[data-design="v2"] .sheet .pick-row input {
+  appearance: none;
+  inline-size: var(--el-space-16); block-size: var(--el-space-16);
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface);
+  cursor: pointer;
+}
+[data-design="v2"] .sheet .pick-row input:checked { border-color: var(--el-role-accent-default); border-width: calc(var(--el-space-4) + var(--el-space-2) / 2); }
+[data-design="v2"] .sheet .pick-row input:disabled { visibility: hidden; }
 
 /* ---- The command palette in the new design (CommandPalette look="v2"): the same rows, keys and ranking ------------ */
 .el-palette.palette-backdrop { z-index: var(--el-layer-dialog); background: var(--el-role-scrim-default); padding: calc(var(--el-space-64) * 1.5) var(--el-space-16) var(--el-space-16); animation: none; }
@@ -2714,8 +2782,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   inline-size: var(--el-space-40); block-size: var(--el-space-40); padding: 0;
   border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary); cursor: pointer;
 }
-.el-icon-picker__choice:hover { background: var(--el-role-bg-subtle); }
-.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-bg-subtle); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
+.el-icon-picker__choice:hover { background: var(--el-role-state-selected); }
+.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-state-selected); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
 .el-icon-picker__choice--none { inline-size: auto; padding-inline: var(--el-space-12); }
 .el-icon-picker__empty { margin: 0; color: var(--el-role-text-secondary); }
 /* Settings › Labels (labels_v2): each label with its mark, its count and Edit / Delete; New label and the suggested ones. */
@@ -3122,7 +3190,8 @@ span.el-projects__fold { cursor: default; }
 .el-nav-list--sub .el-nav-item--row { padding-inline-start: calc(var(--el-space-8) + var(--el-space-24)); }
 .el-nav-item--row { inline-size: 100%; min-block-size: var(--el-space-32); gap: var(--el-space-8); font-size: var(--el-text-body-size); }
 .el-nav-item--row .el-icon > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
-.el-nav-item--row[aria-current="page"] { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
+/* The chosen row in the same grey in every panel (People & projects' too): white on a white panel said nothing. */
+.el-nav-item--row[aria-current="page"] { background: var(--el-role-state-selected); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
 .el-nav-item--row .el-nav-item__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* In Urdu the label clips as a row's title does and takes the same room for its ink (D-262). */
 :lang(ur) .el-nav-item--row .el-nav-item__label {
@@ -3474,7 +3543,7 @@ span.el-rec__label { pointer-events: none; }
 .el-filter__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); }
 .el-filter__options { display: flex; flex-direction: column; gap: var(--el-border-hairline); padding: var(--el-space-2) var(--el-space-8) var(--el-space-8) calc(var(--el-space-8) + var(--el-space-16)); max-block-size: calc(var(--el-space-64) * 5); overflow-y: auto; }
 .el-filter__option { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-32); padding-inline: var(--el-space-4); border-radius: var(--el-radius-sm); cursor: pointer; }
-.el-filter__option:hover { background: var(--el-role-bg-subtle); }
+.el-filter__option:hover { background: var(--el-role-state-selected); }
 .el-filter__option > input { accent-color: var(--el-role-accent-default); margin: 0; flex: none; }
 .el-filter__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-filter__count { color: var(--el-role-text-secondary); }
@@ -3816,6 +3885,20 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-titlerow--below .el-titlerow__middle { margin-inline-start: auto; }
 /* Narrow, the zoom chip says its percentage without its icon (its name and menu are unchanged). */
 .el-titlerow--narrow .el-zoom-chip .el-icon { display: none; }
+/* The window's own screen-share switch (MainShareStrip.tsx): as high as the search, and quiet like it while nothing is
+   recorded or shared; its warning colour only when it matters. Without room for its words the eye (or lock) alone. */
+.main-share-toggle--whole .share-toggle {
+  min-inline-size: var(--el-desktop-search-height); block-size: var(--el-desktop-search-height); padding: 0 var(--el-space-12);
+  font-size: var(--el-desktop-text-small-size); font-weight: var(--el-text-label-weight); white-space: nowrap;
+}
+/* Seen, or nobody can say that it is hidden: the colours of the line at the foot of the window. */
+.main-share-toggle--whole .share-toggle:is([data-tone="visible"], [data-tone="caution"]) { color: var(--el-role-warning-default); }
+.main-share-toggle--whole .share-toggle[data-tone="failed"] { color: var(--el-role-danger-default); border-color: color-mix(in srgb, var(--el-role-danger-default) 45%, transparent); }
+.main-share-toggle--whole:not([data-said]) .share-toggle { color: var(--el-role-text-secondary); border-color: var(--el-role-border-default); }
+@media (width < 1280px) {
+  .main-share-toggle--whole .share-toggle { min-inline-size: var(--el-desktop-control-height-small); block-size: var(--el-desktop-control-height-small); padding: 0; }
+  .main-share-toggle--whole .share-toggle-label { display: none; }
+}
 .el-titlerow__search {
   display: flex; align-items: center; gap: var(--el-space-8); box-sizing: border-box;
   inline-size: 100%; block-size: var(--el-desktop-search-height);

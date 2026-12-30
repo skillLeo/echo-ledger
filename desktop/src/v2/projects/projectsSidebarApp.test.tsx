@@ -45,6 +45,9 @@ const openProjects = async () => {
   const rail = await screen.findByRole("navigation", { name: "Main" }, { timeout: 15_000 });
   fireEvent.click(within(rail).getByRole("button", { name: "Projects" }));
   await settle();
+  // This window is a small one: the panel comes with its own button.
+  fireEvent.click(document.querySelector(".el-titlerow__toggle")!);
+  await settle();
   return await screen.findByRole("complementary", { name: "Projects panel" }, { timeout: 10_000 });
 };
 

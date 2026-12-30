@@ -134,7 +134,7 @@ describe("the Move dialog", () => {
 
   it("writes where they went", () => {
     expect(movedText(1, "Call", PROJECTS, "c3")).toBe("Moved “Call” to Acme › Invoices");
-    expect(movedText(3, null, PROJECTS, null)).toBe("Moved 3 recordings to the Inbox");
+    expect(movedText(3, null, PROJECTS, null, "en")).toBe("Moved 3 recordings to the Inbox");
   });
 });
 

@@ -15,6 +15,9 @@ import { renameNoticeShows } from "../v2/live/CoachV2";
 import { setting, titleOf } from "../lib/settingsRegistry";
 import { GOAL_GROUPS } from "../v2/settings/groups";
 import { modeNote } from "../v2/assist/card";
+import { setPeopleNames } from "../lib/placeNames";
+import { appKeys } from "../views/main/AppSettings";
+import { windowKeys } from "../views/main/HelpDialog";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 const catalogue = ur as Record<string, string>;
@@ -40,6 +43,7 @@ function shownStrings(file: string): string[] {
 
 afterEach(() => {
   setNewNames(false);
+  setPeopleNames(false);
   resetLanguageForTests();
 });
 
@@ -96,6 +100,24 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(placeKey("coach")).toMatch(/3$/);
     expect(placeKey("live")).toMatch(/5$/);
     expect(placeSpokenName("coach")).toBe("Call Assistant: help in interviews and client meetings");
+  });
+
+  it("Help's and Settings' lists of keys name the places ⌘1…⌘6 open, in the keys' own order and by today's names", async () => {
+    const listed = (lang: "en" | "ur") => [windowKeys("macos", true, false, lang), appKeys("macos", true)].map((rows) => {
+      // Settings has a key of its own, said once in each list.
+      expect(rows.filter(([keys]) => keys === "⌘,").map(([, what]) => t(what))).toEqual([t("Open Settings")]);
+      return stripIsolates(rows.find(([keys]) => keys === "⌘1 … ⌘6")![1]);
+    });
+    const opened = () => keyedPlaces().map(placeName);
+    expect(listed("en")).toEqual(Array(2).fill("Library, Projects, Live, Ask, Activity, Settings"));
+    setNewNames(true);
+    setPeopleNames(true);
+    expect(listed("en")).toEqual(Array(2).fill("Library, People & projects, Assistant, Ask, Tools, Activity"));
+    expect(listed("en")[0].split(", ")).toEqual(opened());
+    resetLanguageForTests(catalogue);
+    await act(() => setLanguage("ur", { root: false }));
+    expect(listed("ur")).toEqual(Array(2).fill("لائبریری، لوگ اور پروجیکٹ، اسسٹنٹ، پوچھیں، ٹولز، سرگرمی"));
+    expect(listed("ur")[0].split("، ")).toEqual(opened().map(stripIsolates));
   });
 
   it("Settings' Live & overlays is Tools & overlays, in the side bar's word for Tools, in English and Urdu", async () => {

@@ -484,6 +484,14 @@ export function sampleEntitlements(planKey: "free" | "pro" | "business"): Entitl
   };
 }
 
+/** The free Pro trial as the server sends it: Pro without an end date, `trial` with the days left and the plan after it,
+ * and each plan's place counted from Pro. */
+export function trialEntitlements(daysLeft = 5): Entitlements {
+  const e = sampleEntitlements("pro");
+  const place: Record<string, "lower" | "current" | "higher"> = { free: "lower", pro: "current", business: "higher" };
+  return { ...e, plan: { ...e.plan!, expires_at: null, trial: { days_left: daysLeft, after: "free" } }, plans: e.plans.map((p) => ({ ...p, change: place[p.key] })) };
+}
+
 /** An upgrade request at a stage, as the v1.7 server sends it (`upgradeStages.json`: real answers of the server for each
  * stage). The proofs' URLs need the device token; the core reads them, the page never does. */
 export function makeUpgradeRequest(stage: "awaiting_payment" | "in_review" | "needs_receipt" | "approved" | "declined" | "cancelled", overrides: Partial<UpgradeRequest> = {}): UpgradeRequest {

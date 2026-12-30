@@ -2,7 +2,7 @@
 // recording and of a project (audience, downloads, expiry, the link shown once, the list with views and Revoke), Send to
 // a teammate, the v1.1 dialog on an older server, and Request files.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { ShareDialog } from "./ShareDialog";
 import { RequestLinksSheet } from "./RequestLinks";
@@ -38,9 +38,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function renderShare(target: Parameters<typeof ShareDialog>[0]["target"] = session, links: unknown = { data: [LINK, OLD_LINK] }, start: "link" | "send" = "link") {
+async function renderShare(target: Parameters<typeof ShareDialog>[0]["target"] = session, links: unknown = { data: [LINK, OLD_LINK] }, start: "link" | "send" = "link", more: { saysWhat?: boolean } = {}) {
   respond("shares_of", links);
-  const props = { notify: vi.fn(), onClose: vi.fn() };
+  const props = { notify: vi.fn(), onClose: vi.fn(), ...more };
   render(<ShareDialog target={target} start={start} {...props} />);
   await flushAsync();
   return props;
@@ -154,6 +154,25 @@ describe("the share dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make link" }));
     await waitFor(() => expect((callsOf("share_link_create")[0] as { kind: string; id: string }).kind).toBe("project"));
     expect(await screen.findByText("https://ledger.example.test/p/tok")).toBeInTheDocument();
+  });
+
+  it("says in the new design what of a project the other person gets: a link follows the project, a sending does not", async () => {
+    const project = { kind: "project" as const, id: "c1", name: "Acme" };
+    respond("sent_of", { data: [] });
+    await renderShare(project, { data: [] }, "link", { saysWhat: true });
+    expect(screen.getByText(/every recording in this project and its folders, also ones you add later\. Your notes and files are not shared\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send to a teammate" }));
+    expect(screen.getByText(/in this project and its folders now, not ones you add later\. Your notes and files are not shared\./)).toBeInTheDocument();
+    expect(screen.queryByText(/also ones you add later/)).not.toBeInTheDocument();
+    await flushAsync();
+  });
+
+  it("says nothing of a project for one recording, nor in classic", async () => {
+    await renderShare(session, { data: [] }, "link", { saysWhat: true });
+    expect(screen.queryByText(/are not shared/)).not.toBeInTheDocument();
+    cleanup();
+    await renderShare({ kind: "project", id: "c1", name: "Acme" }, { data: [] });
+    expect(screen.queryByText(/are not shared/)).not.toBeInTheDocument();
   });
 });
 

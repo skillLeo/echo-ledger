@@ -707,6 +707,12 @@ describe("the first time, waiting and failing", () => {
     open({}, { empty: true });
     expect(await screen.findByText("Everything about one person or project, in one place.")).toBeTruthy();
     expect(screen.queryByRole("searchbox")).toBeNull();
+    // The kinds are words of one line, not six frames that look like buttons and do nothing.
+    expect(plain(document.querySelector(".el-people-first__kinds")?.textContent)).toBe("For example: Client · Supplier · Developer · Team · Project · Interview");
+    // What there is to do stands above the three lines that explain it: in a small window it was below the edge.
+    const add = screen.getByRole("button", { name: "Add a person or project" });
+    expect(add.compareDocumentPosition(screen.getByText("Put calls, voice notes and files inside.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("You agreed 5,000").parentElement, "nobody looks for that call").toHaveTextContent(/^Example/);
   });
 
   it("shows somebody who has calls and nobody yet the calls too, and puts them in the file of a new person", async () => {
@@ -719,6 +725,7 @@ describe("the first time, waiting and failing", () => {
     expect(await screen.findByText("Everything about one person or project, in one place.")).toBeTruthy();
     expect(screen.getByText("2 calls are not in a file yet")).toBeTruthy();
     expect(screen.queryByText("Nothing found")).toBeNull();
+    expect([...document.querySelectorAll(".el-button--primary")].map((b) => b.textContent), "one main button").toEqual(["Add a person or project"]);
     press("Choose myself");
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /A short question/ }));

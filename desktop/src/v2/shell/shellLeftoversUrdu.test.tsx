@@ -98,7 +98,8 @@ describe("the Projects panel in Urdu", () => {
     render(<Shell tab="projects" onGo={vi.fn()} status={{ kind: "ready", text: "x" }} library={<p>views</p>} onProject={vi.fn()}
       projectTree={[{ id: "p1", name: "Acme", pinned: false }, { id: "p2", name: "Contracts", parent_id: "p1" }]}
       nav={{ layoutFor: "ledger.example.test|ayesha@example.test|w1" }}><p>page</p></Shell>);
-    fireEvent.click(screen.getByRole("button", { name: "پروجیکٹس" }));
+    // A small window: the panel comes with its own button.
+    fireEvent.click(document.querySelector(".el-titlerow__toggle")!);
     const fold = screen.getAllByRole("button", { name: new RegExp("Acme") }).find((b) => b.classList.contains("el-nav-tree__fold"))!;
     expect(stripIsolates(fold.getAttribute("aria-label") ?? "")).toBe("Acme کے فولڈرز سمیٹیں");
     fireEvent.click(fold);

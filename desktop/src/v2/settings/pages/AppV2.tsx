@@ -63,7 +63,7 @@ export function AppearancePageV2({ theme, onTheme, rail = false, zoom = false, l
       )}
       <Group footer={<p>{t("Kept on this computer. Times follow your choice everywhere in the app.")}</p>}>
         <SegmentedSetting id="appearance.theme" value={theme} onChange={onTheme} />
-        <SegmentedSetting id="appearance.sidebar" value={prefs.sidebarStyle} onChange={(v) => setPref({ sidebarStyle: v })} />
+        {!rail && <SegmentedSetting id="appearance.sidebar" value={prefs.sidebarStyle} onChange={(v) => setPref({ sidebarStyle: v })} />}
         <SegmentedSetting id="appearance.density" value={prefs.density} onChange={(v) => setPref({ density: v })} />
         {/* With the person's own sidebar (2.0.0-cg), Show names under icons below takes its place. */}
         {rail && !sidebar.layout && <SwitchSetting id="appearance.compact_rail" on={prefs.compactRail} onChange={(on) => setPref({ compactRail: on })} />}

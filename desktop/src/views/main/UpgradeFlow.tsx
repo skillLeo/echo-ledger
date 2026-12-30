@@ -6,17 +6,18 @@
 // it: there is never a second request or an "Upgrade". Its words are in the window's language (t, tc); what staff or the
 // server wrote is shown as it came, in its own direction, and numbers people copy stay left to right (<bdi dir="ltr">).
 import { createPortal } from "react-dom";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, listenForFileDrops, type Entitlements, type OfferedPlan, type PaymentAccount, type PromoCheck, type Proof, type UpgradeRequest } from "../../lib/ipc";
 import {
-  closeUpgradeSheet, featureWords, isLocked, lowestPlan, monthlyPrice, noteUpgradeRequest, openRequest, planName, plansAbove, promoCodesMissing, notePromoCodesMissing,
+  afterTrial, closeUpgradeSheet, featureWords, isLocked, lowestPlan, monthlyPrice, noteUpgradeRequest, openRequest, planName, plansAbove, promoCodesMissing, notePromoCodesMissing,
   refreshEntitlements, refreshUpgradeRequest, requestStage, useEntitlements, useUpgradeSheet, type SheetStep,
 } from "../../lib/entitlements";
+import { trialLine } from "../../lib/trial";
 import { claimFileDrops } from "../../lib/dropTarget";
 import { count, fileSize, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../lib/format";
 import { reducedMotion } from "../../lib/motion";
 import { NO_PROOF, receiptProblem, REFERENCE_SHAPE, referenceFine, ROUND_FULL, ROUND_MAX, TOO_LARGE, WRONG_TYPE } from "../../lib/receipts";
-import { CheckIcon } from "../../components/ControlIcons";
+import { CheckIcon, ChevronDownIcon } from "../../components/ControlIcons";
 import { LucideCopyIcon, LucideCheckIcon, LucideFileTextIcon, LucideXIcon, LucideUploadIcon } from "../../components/Icons";
 import { ConfirmDialog, useCopied } from "./SettingsControls";
 import { RequestCard } from "./Upgrade";
@@ -61,6 +62,19 @@ function FlowSheet({ title, onClose, guard, footer, children }: { title: string;
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  // In the new design a button at the lower edge says that there is more below: a Mac draws no scroll bar, and a line
+  // cut there was the only sign (the bank and the warning of the Pay step stood under it).
+  const body = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const look = () => {
+    const b = body.current;
+    if (b) setMore(document.documentElement.dataset.design === "v2" && b.scrollHeight - b.scrollTop - b.clientHeight > 8);
+  };
+  useLayoutEffect(look);
+  useEffect(() => {
+    window.addEventListener("resize", look);
+    return () => window.removeEventListener("resize", look);
+  }, []);
   return createPortal(
     // A click beside the sheet is ignored while a field has text (nothing typed is lost by a stray click).
     <div className="sheet-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) void guard().then((yes) => { if (yes) onClose(); }); }}>
@@ -69,8 +83,17 @@ function FlowSheet({ title, onClose, guard, footer, children }: { title: string;
           <h2 id={titleId} className="sheet-title">{title}</h2>
           <button type="button" className="btn ghost icon-only" aria-label={t("Close")} onClick={close}><LucideXIcon size={18} /></button>
         </div>
-        <div className="flow-body">{children}</div>
-        {footer && <div className="flow-foot">{footer}</div>}
+        <div className="flow-body" ref={body} onScroll={look}>{children}</div>
+        {footer && (
+          <div className="flow-foot">
+            {more && (
+              <button type="button" className="flow-more" aria-label={t("Show more")} onClick={() => body.current?.scrollBy({ top: body.current.clientHeight * 0.8, behavior: reducedMotion() ? "auto" : "smooth" })}>
+                <ChevronDownIcon size={18} />
+              </button>
+            )}
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,
@@ -238,10 +261,20 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
   const discounted = codeFits && promo?.final_price ? Number(promo.final_price.replace(/[^\d]/g, "")) : null;
   const free = codeFits && promo?.free;
   const words = feature ? featureWords(e, feature) : null;
-  const here = current ? t("You're on :plan.", { plan: current }) : t("You're on your plan.");
+  // In the free Pro trial Pro is on offer too: the days left stand here, not "You're on Pro."
+  const here = (afterTrial(e) && trialLine(e.plan?.trial)) || (current ? t("You're on :plan.", { plan: current }) : t("You're on your plan."));
   const proToBusiness = e.plan && e.plan.key !== "free" && e.plan.expires_at;
   const codePlan = codeFits ? planName(plans.find((p) => p.key === promo!.plan) ?? { key: promo!.plan, name: promo!.plan_name ?? "" }) : "";
   const noteHint = t("For example, an invoice in my company's name");
+  const included = (p: (typeof plans)[number], i: number) => (
+    <>
+      {i > 0 && <span className="muted">{t("Everything in :plan, plus:", { plan: planName(plans[i - 1]) })}</span>}
+      {highlightsFor(e, p, i > 0 ? plans[i - 1] : null).map((l) => <span key={l} dir={isRtl() ? lineDir(l) : undefined}>{l}</span>)}
+    </>
+  );
+  // In the new design each plan is a short row, and what is in the chosen one stands under them: in a small window the
+  // second plan stood below the edge. The lists share one place, so nothing moves when the choice changes.
+  const short = document.documentElement.dataset.design === "v2";
   const footer = (
     <div className="flow-actions">
       <div className="flow-pay">
@@ -278,21 +311,23 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
           const said = { plan: planName(p), price: price ?? t("price not set") };
           return (
             <button key={p.key} type="button" role="radio" aria-checked={selected} className={`plan-radio ${selected ? "chosen" : ""}`}
-              aria-label={selected ? t(":plan, :price, selected", said) : t(":plan, :price", said)}
+              aria-label={selected ? t(":plan, :price, selected", said) : t(":plan, :price", said)} aria-describedby={short && selected ? `${noteId}-${p.key}` : undefined}
               onClick={() => { setChosen(p.key); setPromoProblem(promo && promo.plan !== p.key ? otherPlanCode(planName(plans.find((x) => x.key === promo.plan) ?? { key: promo.plan, name: "" })) : null); }}>
               <span className="radio-dot" aria-hidden="true" />
               <span className="plan-radio-main">
                 <span className="plan-card-name">{planName(p)}</span>
                 {price && <span className="muted tabular">{price}</span>}
-                <span className="plan-lines">
-                  {i > 0 && <span className="muted">{t("Everything in :plan, plus:", { plan: planName(plans[i - 1]) })}</span>}
-                  {highlightsFor(e, p, i > 0 ? plans[i - 1] : null).map((l) => <span key={l} dir={isRtl() ? lineDir(l) : undefined}>{l}</span>)}
-                </span>
+                {!short && <span className="plan-lines">{included(p, i)}</span>}
               </span>
             </button>
           );
         })}
       </div>
+      {short && plans.length > 0 && (
+        <div className="plan-included">
+          {plans.map((p, i) => <div key={p.key} id={`${noteId}-${p.key}`} className="plan-lines" style={{ visibility: chosen === p.key ? undefined : "hidden" }}>{included(p, i)}</div>)}
+        </div>
+      )}
       {!promoGone && plans.length > 0 && (
         <div className="set-group flow-group">
           {promoOpen ? (
@@ -438,8 +473,8 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
         </section>
       )}
       <p>{onlyJazzCash ? t("Send to this JazzCash number from JazzCash or any app that sends to JazzCash.") : t("Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.")}</p>
-      {bankTitle && <p>{t("Your app shows the account title before you confirm. It should say :title. If it doesn't, stop and contact us.", { title: bankTitle })}</p>}
-      {jazzCashName && <p>{t("Your app shows the account name before you confirm. It should say :name. If it doesn't, stop and contact us.", { name: jazzCashName })}</p>}
+      {bankTitle && <p className="pay-check">{t("Your app shows the account title before you confirm. It should say :title. If it doesn't, stop and contact us.", { title: bankTitle })}</p>}
+      {jazzCashName && <p className="pay-check">{t("Your app shows the account name before you confirm. It should say :name. If it doesn't, stop and contact us.", { name: jazzCashName })}</p>}
       {accounts.length > 0 && note && <p className="pre-line muted" data-testid="payment-note" dir="auto">{note}</p>}
     </FlowSheet>
   );

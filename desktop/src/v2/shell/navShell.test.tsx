@@ -1,6 +1,7 @@
 // The three levels (PLAN_NAV_3_LEVELS §2, §3, §6): the rail's places with their badges, dots and ⌘1…⌘6; the selected
 // place pressed again starts it over; the panel hidden by ⊟ or ⌘\ and remembered per place; under 1100 px a flyout
-// from the rail that closes once something is chosen; Record's menu with call recording (REC-01: Home is not in it).
+// over the page, opened by its button and closed once something is chosen; Record's menu with call recording (REC-01:
+// Home is not in it).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +45,8 @@ function App({ onPlace = vi.fn(), onHome = vi.fn(), toggleCalls = vi.fn(), avata
 }
 const rail = () => within(screen.getByRole("navigation", { name: "Main" }));
 const panel = () => screen.queryByTestId("nav-panel");
+/** ⊟ in the title row: what opens the panel in a small window. */
+const panelButton = () => document.querySelector<HTMLElement>(".el-titlerow__toggle")!;
 
 describe("the three levels", () => {
   afterEach(() => {
@@ -129,7 +132,7 @@ describe("the three levels", () => {
     expect(panel()).toBeNull();
   });
 
-  it("under 1100 px the panel is a flyout from the rail that closes once something is chosen, or on Esc", async () => {
+  it("under 1100 px a place pressed shows its page alone; the panel is a flyout from its button that closes once something is chosen, or on Esc", async () => {
     // The width is the token's: tokens.css --el-breakpoint-flyout.
     const tokens = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tokens.css"), "utf8");
     expect(tokens).toContain(`--el-breakpoint-flyout: ${FLYOUT_BELOW}px;`);
@@ -138,51 +141,57 @@ describe("the three levels", () => {
     render(<App onPlace={onPlace} />);
     expect(panel()).toBeNull();
     const library = rail().getByRole("button", { name: "Library" });
-    expect(library).toHaveAttribute("aria-expanded", "false");
-    // The selected place's icon starts it over (the way back) and opens its flyout.
+    // The selected place's icon starts it over (the way back); nothing lies over the page that was asked for.
     fireEvent.click(library);
     expect(onPlace).toHaveBeenLastCalledWith("library", true);
+    expect(panel()).toBeNull();
+    expect(library).not.toHaveAttribute("aria-expanded");
+    // The panel's own button opens it; the place pressed while it is open shows the page again.
+    expect(panelButton()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(panelButton());
     expect(panel()).toHaveClass("el-panel--flyout");
-    expect(library).toHaveAttribute("aria-expanded", "true");
-    // Pressed again while open: it starts over again and stays open.
+    expect(panelButton()).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(library);
     expect(onPlace).toHaveBeenCalledTimes(2);
-    expect(panel()).not.toBeNull();
+    expect(panel()).toBeNull();
+    fireEvent.click(panelButton());
     // A fold stays open; a view chosen closes it.
     fireEvent.click(within(panel()!).getByRole("button", { name: "A group" }));
     expect(panel()).not.toBeNull();
     fireEvent.click(within(panel()!).getByRole("button", { name: "First Library view" }));
     await act(() => new Promise((r) => setTimeout(r, 10)));
     expect(panel()).toBeNull();
-    // Another place: it goes there and its flyout opens.
+    // Another place: it goes there, and the flyout that was open is gone.
+    fireEvent.click(panelButton());
     fireEvent.click(rail().getByRole("button", { name: "Projects" }));
     expect(onPlace).toHaveBeenLastCalledWith("projects", false);
+    expect(panel()).toBeNull();
+    fireEvent.click(panelButton());
     expect(panel()).toHaveClass("el-panel--flyout");
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(panel()).toBeNull();
   });
 
-  it("the flyout's focus: back to its rail item on Esc, a press outside or ⊟; to the page after a choice", async () => {
+  it("the flyout's focus: back to the button that opened it on Esc, a press outside or ⊟; to the page after a choice", async () => {
     setWidth(1024);
     render(<App />);
-    const library = () => rail().getByRole("button", { name: "Library" });
     const open = () => {
-      library().focus();
-      fireEvent.click(library());
+      panelButton().focus();
+      fireEvent.click(panelButton());
       expect(panel()).not.toBeNull();
       // Focus moves into it.
       expect(panel()!.contains(document.activeElement)).toBe(true);
     };
     open();
     fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(library()).toHaveFocus();
+    expect(panelButton()).toHaveFocus();
     open();
     fireEvent.pointerDown(screen.getByText("The page"));
     expect(panel()).toBeNull();
-    expect(library()).toHaveFocus();
+    expect(panelButton()).toHaveFocus();
     open();
     fireEvent.click(within(panel()!).getByRole("button", { name: "Close panel" }));
-    expect(library()).toHaveFocus();
+    expect(panelButton()).toHaveFocus();
     open();
     fireEvent.click(within(panel()!).getByRole("button", { name: "First Library view" }));
     await act(() => new Promise((r) => setTimeout(r, 20)));
