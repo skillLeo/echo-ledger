@@ -14,6 +14,7 @@ import { PROJECT_SORTS, projectOrder, useProjectSort } from "./projectSort";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { isolate, isRtl, t } from "../../i18n";
 import { newNames } from "../../i18n/names";
+import { overPage } from "../../lib/overPage";
 import { ariaKeys } from "../actions/registry";
 
 /** UX-03: the panel's width, dragged or set from the keyboard, from 200 to 360 px; let go below 160 px it closes. */
@@ -25,6 +26,12 @@ export const panelDefault = (flyouts: boolean) => (flyouts ? 240 : 260);
 
 /** Shows the place's panel, in a narrow window its flyout: sent by a page, or by the checks that measure it (scripts/). */
 export const SHOW_PANEL_EVENT = "echoledger:show-panel";
+/**
+ * Something in the panel was chosen without a press on its row: a line of the row's menu, or the window that made a new
+ * label. A panel that lies over the page closes then, as it does after a press on the row.
+ */
+const PANEL_CHOSEN_EVENT = "echoledger:panel-chosen";
+export const panelChosen = () => void window.dispatchEvent(new Event(PANEL_CHOSEN_EVENT));
 
 /** The rail's places, in their order (⌘1…⌘6); Home is the logo's, Record the round button's. */
 export type Place = "library" | "projects" | "live" | "coach" | "ask" | "activity" | "settings";
@@ -284,7 +291,8 @@ export function PlacePanel({ place, menu, actions, onHide, flyout, onClose, chil
     // menus); from outside it (the rail, or nothing focused), this listener does, before anyone else, unless a menu or
     // a dialog there has it.
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // A window or a menu open over the flyout, or drawn in it (New label), has the key, wherever the keyboard stands.
+      if (e.key !== "Escape" || e.defaultPrevented || overPage()) return;
       const target = e.target instanceof Element ? e.target : null;
       if (target && (box.current?.contains(target) || target.closest('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]'))) return;
       e.preventDefault();
@@ -299,13 +307,23 @@ export function PlacePanel({ place, menu, actions, onHide, flyout, onClose, chil
       document.removeEventListener("keydown", esc, true);
     };
   }, [flyout, onClose]);
-  // A flyout closes once something is chosen: a press on a button that isn't a fold, a menu or a field.
+  // A flyout closes once something is chosen: a press on a button that isn't a fold, a menu or a field. The menus and
+  // windows of its own rows (New label) are drawn in it and would go with it: the button that opens one keeps the panel,
+  // and so does a press in the window. The head's buttons keep it too, unless what they open is a window of the page
+  // (New project, `data-chooses`): that would lie under the panel.
   const chose = (e: React.MouseEvent) => {
     if (!flyout) return;
     const button = (e.target as HTMLElement).closest("button");
-    if (!button || button.hasAttribute("aria-expanded") || button.hasAttribute("aria-haspopup") || button.closest(".el-panel__head")) return;
+    if (!button || button.hasAttribute("aria-expanded") || button.hasAttribute("aria-haspopup") || button.closest('[role="dialog"], [role="alertdialog"]')) return;
+    if (button.closest(".el-panel__head") && !button.hasAttribute("data-chooses")) return;
     window.setTimeout(() => onClose("chose"), 0);
   };
+  useEffect(() => {
+    if (!flyout) return;
+    const done = () => onClose("chose");
+    window.addEventListener(PANEL_CHOSEN_EVENT, done);
+    return () => window.removeEventListener(PANEL_CHOSEN_EVENT, done);
+  }, [flyout, onClose]);
   return (
     <aside ref={box} className={`el-panel${flyout ? " el-panel--flyout" : ""}`} aria-label={t(":place panel", { place: placeName(place) })} onClickCapture={chose}
       style={width ? { ["--el-panel-width" as string]: `${width}px` } : undefined}

@@ -254,7 +254,13 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     if (!next) return;
     focusNext.current = null;
     const toggle = () => main.current?.querySelector<HTMLElement>(".el-titlerow__toggle") ?? null;
-    if (next === "main") return main.current?.focus();
+    if (next === "main") {
+      // A window the choice opened in the page (New project, New view) could not take the keyboard while the page still
+      // lay behind the panel: it gets it now, not the page behind it.
+      const dialog = main.current?.querySelector<HTMLElement>('[aria-modal="true"]');
+      if (dialog?.contains(document.activeElement)) return;
+      return (dialog?.querySelector<HTMLElement>("input, textarea, select") ?? dialog ?? main.current)?.focus();
+    }
     if (next === "opener") return (opener.current?.isConnected ? opener.current : toggle())?.focus();
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;

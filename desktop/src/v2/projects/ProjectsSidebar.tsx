@@ -131,7 +131,7 @@ export function ProjectsSidebar({ projects, items, current, currentItem = null, 
             <span className="el-pv2-row__name" dir="auto">{p.name}</span>
           </button>
           {onMenu && (
-            <button type="button" className="el-pv2-row__more" aria-label={t("More for :name", { name: p.name })} title={t("More for :name", { name: p.name })} tabIndex={-1}
+            <button type="button" className="el-pv2-row__more" aria-label={t("More for :name", { name: p.name })} title={t("More for :name", { name: p.name })} tabIndex={-1} aria-haspopup="menu"
               onClick={(e) => onMenu(p, menuPointFor(e.currentTarget))}>
               <Icon icon={Icons.ChevronDownIcon} />
             </button>
