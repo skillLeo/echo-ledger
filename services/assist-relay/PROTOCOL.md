@@ -1211,6 +1211,30 @@ Anything else in `do` is left alone. A job is done once. After a break the app g
 open again: a line whose results came meanwhile, or got lost with the connection, gets them again without being heard
 again, one that is being heard gets them when they are there, and one that is gone gets nothing.
 
+**The marks of the ears' vote** (`word_marks` under `[ears]` in `config/relay.toml`: `"off"`, and so it stays until the owner says
+yes; `"as_today"`; `"every_line"`). With the switch on, the words that the second ear (AssemblyAI) and the third one (OpenAI) wrote
+for a line are compared with the live engine's by one rule (`madad_core::word_marks`). Today's rules come first and keep all they
+have: every answer goes out as it does today, and the ears vote once, when no engine hears the line any more, so that what a
+later ear brings (another number, a new number, a "not") finds no mark in its way. The vote never touches a fact of the line, in
+whatever state it is: a number, a day, a name and a "not" are today's alone, with today's checks. Each other place that the rule
+names comes as a `result` of `fact` with `"vote": true`: a new fact without `id`, of the kind `word` and `unsure`, with what each
+ear wrote there as its readings (`…` for an ear that wrote nothing or letters that may not be shown). No word of the line changes,
+in no message. The relay never listens again by itself to such a word: when the app says it back as open, the answer is at once
+that nobody solved it, and it costs nothing. Our user's own "Listen again" is heard as ever. An answer in the wrong letters (Urdu
+talk in Hindi ones) or with more than twice the words of the line and twenty is, for the rule, an ear that said nothing: the
+others vote, and nothing of it is shown. A line of more than 300 words, a language without a table, an engine that is neither of
+the two, a rule that needs more than half a second, and a line whose engines are not through while the app's keeper still takes
+a mark (5.95 s after its end) keep today's marks and get no other. In the position `every_line` the third ear also hears a line
+of the other side when the second one has answered and the rule says that the two differ: the same clip, through the same limits
+of money, never more than two engines at once. No rule of Madad reads such a mark: the relay hands a line to its checks, its
+sentences and its deals without the marks, with the state that the line has without them, and the app's keeper takes no proof
+away because of one. A card, a sentence and a deal are those of the switch "off", on the screen and at the server, also after our
+user had the word heard again. The relay knows a mark by the id that the keeper gave it, from the keeper's first word about the
+fact (`fact_id`, `by` the ears, a word where a mark was sent); a relay that begins in the middle of a call does not know the marks
+from before and reads them as words in doubt. An app of before shows the mark on the word and the translation of that line as
+sure, and it takes a deal off its screen whose line has such a mark while the server keeps it: the switch is only for apps that
+are built with the keeper of this version.
+
 **Listening again.** A fact that two ears heard differently (`checking`) is listened to up to three more times within
 six seconds, on the sound of its line: by the second engine with 1.8 s around the line, by an engine of another company,
 and then by a judge, an AI that hears the clip and chooses one of the two readings. So is a fact that both heard the
