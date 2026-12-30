@@ -150,6 +150,7 @@
   "Couldn't load the activity. :error": "سرگرمی لوڈ نہیں ہو سکی۔ :error",
   "Loading activity…": "سرگرمی لوڈ ہو رہی ہے…",
   "Skipped calls": "چھوڑی گئی کالز",
+  ":count call was not kept. It is deleted for good 24 hours after it ended.|:count calls were not kept. Each is deleted for good 24 hours after it ended.": ":count کال محفوظ نہیں کی گئی۔ ختم ہونے کے 24 گھنٹے بعد یہ ہمیشہ کے لیے مٹ جائے گی۔|:count کالز محفوظ نہیں کی گئیں۔ ختم ہونے کے 24 گھنٹے بعد ہر کال ہمیشہ کے لیے مٹ جاتی ہے۔",
   "Restore :meta": "واپس لائیں: :meta",
   "All caught up": "سب دیکھ لیا",
   "Nothing yet. Finished transcripts, failed uploads and new devices show up here.": "ابھی کچھ نہیں۔ مکمل ٹرانسکرپٹس، ناکام اپ لوڈز اور نئی ڈیوائسز یہاں نظر آتی ہیں۔",

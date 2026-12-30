@@ -55,7 +55,7 @@ describe("the v2 Activity page", () => {
     expect(screen.getByRole("button", { name: "سب پڑھی ہوئی کریں" })).toBeInTheDocument();
     const page = (document.querySelector('[data-v2="activity"]') as HTMLElement).textContent ?? "";
     for (const english of ["Activity", "Mark all read", "Needs action", "Transcribe or delete", "Review", "Uploads that need you", "finish uploading",
-      "Open", "Skipped", "short call", "Show", "Today", "Earlier", "Unread", "need you", "waiting"]) expect(page).not.toContain(english);
+      "Open", "Skipped", "short call", "not kept", "deleted for good", "Show", "Today", "Earlier", "Unread", "need you", "waiting"]) expect(page).not.toContain(english);
     expect(page).toContain("Transcript ready");
   });
 
@@ -195,17 +195,19 @@ describe("the v2 Activity page", () => {
     expect(onOpenRecording).toHaveBeenCalledWith("s9");
   });
 
-  it("Skipped short calls: one line, Show / Hide, Restore says what happened", async () => {
-    respond("skipped_list", [makeSkippedItem("a"), makeSkippedItem("b", { callerName: "Omar Khan" })]);
+  it("Calls that were not kept: a line that says so and when they are deleted, Show / Hide, Restore says what happened", async () => {
+    respond("skipped_list", [makeSkippedItem("a", { expiresAt: new Date(NOW.getTime() + 5.5 * 3_600_000).toISOString() }),
+      makeSkippedItem("b", { callerName: "Omar Khan", expiresAt: new Date(NOW.getTime() + 60_000).toISOString() })]);
     const { say } = await show();
     const line = screen.getByTestId("skipped-calls");
-    expect(line).toHaveTextContent("Skipped 2 short calls");
+    expect(line).toHaveTextContent("2 calls were not kept. Each is deleted for good 24 hours after it ended.");
     fireEvent.click(within(line).getByRole("button", { name: "Show" }));
     expect(within(line).getByRole("button", { name: "Hide" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(line).getAllByRole("listitem").map((li) => li.querySelector(".el-row__meta-text")?.textContent)).toEqual(["erased in 5 hours", "erased soon"]);
     fireEvent.click(within(line).getByRole("button", { name: /^Restore Call with Omar Khan/ }));
     await act(flushAsync);
     expect(callsOf("skipped_restore")).toEqual([{ id: "b" }]);
-    expect(line).toHaveTextContent("Skipped 1 short call");
+    expect(line).toHaveTextContent("1 call was not kept. It is deleted for good 24 hours after it ended.");
     expect(say).toHaveBeenCalledWith("Restored. It uploads now and shows in the Library.");
   });
 
