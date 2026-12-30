@@ -1257,12 +1257,14 @@ checks and the server all get it from there.
 - While the rules keep a deal, it stays agreed everywhere. So it is with an ordinary word of what our user read back that is heard
   again, whether the ears hear the same word or another one: nothing is taken back, and the server keeps what it has. The app's
   keeper refuses the whole message for one quote in which something is in doubt. So until the word is settled,
-  such a quote is sent shorter, without that word, and a proof of which nothing is left is missing.
+  such a quote is sent shorter, without that word, and a proof of which nothing is left is missing. One exception: a reading back
+  that has only a value in words, no number, can be lost by such a tap. Then the next point holds.
 - When the rules lose a deal, that goes out at once, whatever else is in doubt. They lose it when a word of the yes, any word of
-  the other side's offer or another word that matters is heard again, also when the ears hear the same, or when the other side
+  the line with the offer (the other side's or our user's own) or another word that matters is heard again, also when the ears hear the same, or when the other side
   says "No, wait". The value is not in `items` as agreed any more, the `state` is `draft` (`none` when no point is left) unless
   another reading back runs, and what the server has is taken back: it goes back to what was saved before when all of that still
-  stands, and otherwise keeps nothing of this call until everything is agreed again. The deal does not come back by itself. As
+  stands, and otherwise keeps nothing of this call until everything is agreed again. The deal does not come back by itself,
+  except when their "No, wait" is heard as something else afterwards. As
   soon as the same price is clear again or is said again, it is an offer again and counts with a next reading back and a next
   yes. This is the same for a single point and for one of several. Of several, a point that still stands stays in `items` as
   agreed, in the draft, while the server waits for the whole.
