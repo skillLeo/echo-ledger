@@ -42,7 +42,8 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/\.mdf:not\(\[data-stacked\]\) \.mds-row \.mdc-line \{ flex: 1 0 100%/);
   });
 
-  it("leave the newest sentence free in a narrow window too, when a place of the strip is opened there", () => {
+  // On a low laptop a long card, such as the one with the week, still lies on the newest sentence until it is closed.
+  it("let an opened place of the strip in a narrow window lie over the captions from the top, never over the strip", () => {
     const [, opened] = /\.mdf:is\(\[data-side\], \[data-stacked\]\) \.mdf-over\.mds-over \{([^}]*)\}/.exec(css) ?? [];
     expect(opened).toMatch(/inset: [^;]* auto; max-block-size: calc\(54%/);
   });
