@@ -122,7 +122,8 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   /**
    * Which parts it shows (PLAN_LIBRARY_FILTERS): "needs", what needs the person (calls waiting for a decision, uploads
    * that failed, recordings waiting for another account: Needs you's own list); "progress", what is on its way
-   * (imports with Cancel, uploads being checked: every other view); "all", both.
+   * (imports with Cancel, uploads being checked: every other view) and the recordings that failed to upload, so one keeps
+   * its place when its upload stops; "all", both.
    */
   parts?: "all" | "needs" | "progress";
 }) {
@@ -168,7 +169,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   const needs = parts !== "progress";
   const progress = parts !== "needs";
   // Recordings kept here for full storage show in every part: on their way, and waiting on the person to free up space.
-  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0 && !claim)) && (!progress || (verifying.length === 0 && importing.length === 0)) && storageFull.length === 0) return null;
+  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0 && !claim)) && (!progress || (verifying.length === 0 && importing.length === 0 && failed.length === 0)) && storageFull.length === 0) return null;
   const shown = open && pending.length > 0;
 
   const review = () => {
@@ -320,6 +321,17 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           ))}
         </Section>
       ))}
+      {!needs && failed.length > 0 && (
+        <List label={t("Not uploaded")}>
+          {failed.map((item) => (
+            <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs, item.lastError)}
+              control={<>
+                <Status kind="setup">{t("Not uploaded")}</Status>
+                <Button size="sm" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</Button>
+              </>} />
+          ))}
+        </List>
+      )}
       {progress && verifying.length > 0 && (
         <List label={t("Checking uploads")}>
           {verifying.map((item) => (

@@ -5,7 +5,8 @@
 // the badge, and from a new sign-in until its own number is read, when the window counts its own (lib/badge.ts
 // `railBadge`): one account's number never shows for another.
 import { useEffect, useState } from "react";
-import { api, listenTo, type ActivityBadge } from "../../lib/ipc";
+import { api, listenTo, type ActivityBadge, type ActivityItem, type UploadItem } from "../../lib/ipc";
+import { failedUploads } from "../../lib/pending";
 import { useWindowShown } from "../../lib/visibility";
 
 const valid = (b: unknown): b is ActivityBadge =>
@@ -34,4 +35,30 @@ export function useActivityBadge(signedIn: boolean, signIn: string | null = null
     };
   }, [signedIn, shown, signIn]);
   return badge;
+}
+
+/**
+ * How many recordings of this account failed to upload on this computer and aren't in the server's number (`railBadge`'s
+ * failedHere): not another account's, which wait for their own sign-in, and not one Activity has a line of the server's
+ * for (`items`: the server counts that itself while it is unread). `failed`: how many the core knows of (AppStatus);
+ * the list is read only while there are some, and again when the uploads change. A list that can't be read counts none.
+ */
+export function useFailedHere(failed: number, items: readonly Pick<ActivityItem, "kind" | "resolved" | "session_id">[], signIn: string | null = null): number {
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  useEffect(() => {
+    if (failed <= 0) {
+      setUploads([]);
+      return;
+    }
+    let alive = true;
+    const read = () => api.uploadList().then((list) => alive && setUploads(Array.isArray(list) ? list : []), () => alive && setUploads([]));
+    void read();
+    const un = listenTo("uploads:changed", () => void read());
+    return () => {
+      alive = false;
+      un.then((f) => f()).catch(() => undefined);
+    };
+  }, [failed, signIn]);
+  const listed = new Set(items.filter((i) => i.kind === "upload_failed" && !i.resolved).map((i) => i.session_id));
+  return failedUploads(uploads).filter((u) => !u.sessionId || !listed.has(u.sessionId)).length;
 }

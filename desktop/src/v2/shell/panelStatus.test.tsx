@@ -8,6 +8,7 @@ import { PanelStatus, panelLine, type PanelLineInput } from "./PanelStatus";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { resetSyncClock, syncLibrary, syncSaid } from "../library/syncClock";
 import { paletteCommands } from "../../views/main/CommandPalette";
+import { closeFreeUp, useFreeUpRequest } from "../../lib/storage";
 import { makeStatus } from "../../test/fixtures";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
@@ -60,7 +61,7 @@ describe("the panel's status line (UX-05)", () => {
     expect(panelLine({ ...base, syncing: true })).toEqual({ tone: "busy", text: "Syncing…" });
     expect(panelLine({ ...base, pending: 2 })).toEqual({ tone: "busy", text: "Uploading 2 recordings…" });
     expect(panelLine({ ...base, syncError: "offline" })).toEqual({ tone: "problem", text: "Couldn't sync", action: "sync" });
-    expect(panelLine({ ...base, failed: 2 })).toEqual({ tone: "problem", text: "2 recordings didn't upload", action: "retry" });
+    expect(panelLine({ ...base, failed: 2 })).toEqual({ tone: "problem", text: "2 recordings didn't upload", short: "2 not uploaded", action: "retry" });
     expect(panelLine({ ...base, failed: 2, status: { kind: "setup", text: "Needs setup" } })).toEqual({ tone: "problem", text: "Calls won't record", action: "fix" });
     expect(panelLine({ ...base, failed: 2, status: { kind: "recording", text: "Recording · Zoom", time: "1:40" } }))
       .toEqual({ tone: "recording", text: "Recording · Zoom", time: "1:40" });
@@ -101,7 +102,7 @@ describe("the panel's status line (UX-05)", () => {
     fireEvent.keyDown(menu, { key: "Escape" });
     // Held for maintenance behind another problem: the details say why.
     rerender(<PanelStatus {...p} failed={1} />);
-    fireEvent.click(within(line()).getByRole("button", { name: /^1 recording didn't upload/ }));
+    fireEvent.click(within(line()).getByRole("button", { name: /^1 not uploaded/ }));
     expect(screen.getByRole("menu").querySelector(".el-menu__title"))
       .toHaveTextContent(/^1 recording didn't upload · Not synced yet · 3 recordings wait: the server is in maintenance$/);
   });
@@ -161,6 +162,55 @@ describe("the panel's status line (UX-05)", () => {
     expect(title).toContain("نہیں ہوئیں");
   });
 
+  it("recordings that didn't upload: a few words that fit beside Try again; the details and a screen reader get the sentence", async () => {
+    const { rerender } = render(<PanelStatus {...props()} />);
+    rerender(<PanelStatus {...props({ failed: 1 })} />);
+    expect(line().querySelector(".el-panel-status__text")).toHaveTextContent(/^1 not uploaded$/);
+    await frame();
+    expect(said()).toHaveTextContent("1 recording didn't upload");
+    fireEvent.click(within(line()).getByRole("button", { name: /^1 not uploaded/ }));
+    expect(screen.getByRole("menu").querySelector(".el-menu__title")).toHaveTextContent(/^1 recording didn't upload · /);
+  });
+
+  it("recordings kept on this computer for space: never \"Synced\"; how many wait, and Free up opens Free up space", async () => {
+    // Not while a recording runs, after a setup problem and after uploads that failed; before a sync and "Synced".
+    expect(panelLine({ ...base, held: 2 })).toEqual({ tone: "problem", text: "2 recordings wait for space", short: "2 wait for space", action: "space" });
+    expect(panelLine({ ...base, held: 1, auto: null, syncing: true })).toMatchObject({ short: "1 waits for space", action: "space" });
+    expect(panelLine({ ...base, held: 2, failed: 1 })).toMatchObject({ short: "1 not uploaded", action: "retry" });
+    expect(panelLine({ ...base, held: 0 })).toEqual({ tone: "ok", text: "Synced · Auto-record on" });
+    const Sheet = () => <output data-testid="free-up">{useFreeUpRequest() > 0 ? "open" : "closed"}</output>;
+    render(<><PanelStatus {...props({ held: 2, syncedAt: null })} /><Sheet /></>);
+    expect(screen.getByTestId("free-up")).toHaveTextContent("closed");
+    expect(line()).toHaveTextContent("2 wait for space · Free up");
+    expect(line()).not.toHaveTextContent("Synced");
+    expect(line().querySelector(".el-panel-status__mark svg")).not.toBeNull();
+    fireEvent.click(within(line()).getByRole("button", { name: "Free up" }));
+    expect(screen.getByTestId("free-up")).toHaveTextContent("open");
+    act(closeFreeUp);
+    // Its details: the whole sentence, where they are and why, and the same way out.
+    fireEvent.click(within(line()).getByRole("button", { name: /^2 wait for space/ }));
+    const menu = screen.getByRole("menu", { name: "Status and sync" });
+    expect(items(menu)).toEqual(["Free up space", "Sync now", "Auto-record calls & meetings"]);
+    expect(menu.querySelector(".el-menu__title")).toHaveTextContent(/^2 recordings wait for space · On this computer only · storage full · Not synced yet$/);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Free up space" }));
+    expect(screen.getByTestId("free-up")).toHaveTextContent("open");
+    act(closeFreeUp);
+  });
+
+  it("the short words in Urdu, for one and for several", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    const short = (over: Partial<PanelLineInput>) => stripIsolates(panelLine({ ...base, ...over }).short ?? "");
+    expect(short({ failed: 1 })).toBe("1 اپ لوڈ ناکام");
+    expect(short({ failed: 2 })).toBe("2 اپ لوڈ ناکام");
+    // The whole sentence stays for the details and a screen reader.
+    expect(stripIsolates(panelLine({ ...base, failed: 2 }).text)).toBe("2 ریکارڈنگز اپ لوڈ نہیں ہوئیں");
+    expect(short({ held: 1 })).toBe("1 جگہ کے انتظار میں");
+    expect(short({ held: 2 })).toBe("2 جگہ کے انتظار میں");
+    expect(stripIsolates(panelLine({ ...base, held: 2 }).text)).toBe("2 ریکارڈنگز جگہ کے انتظار میں");
+    render(<PanelStatus {...props({ held: 2 })} />);
+    expect(within(line()).getByRole("button", { name: "خالی کریں" })).toBeInTheDocument();
+  });
+
   it("a press on the line while its details are open closes them (they don't open again)", () => {
     render(<PanelStatus {...props()} />);
     const button = within(line()).getByRole("button", { name: /^Synced/ });
@@ -201,7 +251,7 @@ describe("the panel's status line (UX-05)", () => {
     fireEvent.click(within(line()).getByRole("button", { name: "Try again" }));
     expect(p.onRetry).toHaveBeenCalledTimes(1);
     // The details say it too, with Sync now.
-    fireEvent.click(within(line()).getByRole("button", { name: /^2 recordings didn't upload/ }));
+    fireEvent.click(within(line()).getByRole("button", { name: /^2 not uploaded/ }));
     expect(items(screen.getByRole("menu"))).toEqual(["Try again", "Sync now", "Auto-record calls & meetings"]);
   });
 
@@ -218,7 +268,7 @@ describe("the panel's status line (UX-05)", () => {
     expect(retry).toHaveAttribute("aria-disabled", "true");
     expect(retry).toBeEnabled();
     expect(retry).toHaveFocus();
-    fireEvent.click(within(line()).getByRole("button", { name: /^2 recordings didn't upload/ }));
+    fireEvent.click(within(line()).getByRole("button", { name: /^2 not uploaded/ }));
     expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Try again" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await act(async () => {
@@ -460,7 +510,7 @@ describe("the panel's status line (UX-05)", () => {
     await act(() => setLanguage("ur", { root: false }));
     expect(stripIsolates(panelLine(base).text)).toBe("سنک ہو گیا · خودکار ریکارڈنگ آن");
     expect(stripIsolates(panelLine({ ...base, status: { kind: "setup", text: "" } }).text)).toBe("کالز ریکارڈ نہیں ہوں گی");
-    expect(stripIsolates(panelLine({ ...base, pending: 3, waiting: "update_required" }).text)).toBe("3 اپ لوڈ کے انتظار میں");
+    expect(stripIsolates(panelLine({ ...base, pending: 3, waiting: "update_required" }).text)).toBe("3 اپ لوڈ باقی");
     expect(stripIsolates(panelLine({ ...base, pending: 3, waiting: "maintenance" }).text)).toBe("سرور کی دیکھ بھال: 3 انتظار میں");
     expect(stripIsolates(panelLine({ ...base, syncedAt: null }).text)).toBe("ابھی سنک نہیں ہوا · خودکار ریکارڈنگ آن");
     const { rerender } = render(<PanelStatus {...props({ status: { kind: "setup", text: "" } })} />);

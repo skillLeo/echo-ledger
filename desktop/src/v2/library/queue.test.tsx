@@ -465,7 +465,7 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
   const title = () => screen.getByRole("heading", { level: 1 });
   const held = makeUploadItem("h1", { title: "Other account's call", heldFor: "bina@example.com" });
 
-  it("All shows neither the calls waiting nor the uploads that need you: they are Needs you's, which lists them with its own Review", async () => {
+  it("All shows neither the calls waiting nor Needs you's list of uploads: Needs you has them with its own Review", async () => {
     const view = await open("all", [makePendingItem("p1"), makePendingItem("p2")], [makeUploadItem("u1", { state: "failed", title: "Board call" })]);
     expect(screen.queryByTestId("waiting-line")).toBeNull();
     expect(screen.queryByRole("heading", { name: /^Uploads that need you/ })).toBeNull();
@@ -476,6 +476,30 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
     // The calls' list is open: Needs you is where they are decided.
     expect(within(waiting()).getAllByRole("listitem")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: /^(Review|Hide)$/ })).toHaveLength(1);
+  });
+
+  it("a recording whose upload failed keeps its place in every view: \"Not uploaded\" and Try again, which tries that one", async () => {
+    await open("all", [], [
+      makeUploadItem("u1", { state: "failed", title: "Board call", lastError: "The server could not verify this upload." }),
+      makeUploadItem("u2", { state: "failed", title: "Other account's failed call", heldFor: "bina@example.com" }),
+    ]);
+    respond("upload_retry", undefined);
+    const list = screen.getByRole("list", { name: "Not uploaded" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const row = rowOf("Board call");
+    expect(row).toHaveTextContent("Not uploaded");
+    expect(row).toHaveTextContent("The server could not verify this upload.");
+    fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);
+    // Needs you lists it once, in its own list with Discard, not here again.
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+  });
+
+  it("Needs you lists a failed upload once", async () => {
+    await open("needs", [], [makeUploadItem("u1", { state: "failed", title: "Board call" })]);
+    expect(screen.getAllByText("Board call")).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Not uploaded" })).toBeNull();
   });
 
   it("counts what it lists: the calls waiting, the uploads that need you, the recordings waiting for another account, and the recordings that need you", async () => {

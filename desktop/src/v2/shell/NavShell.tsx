@@ -158,9 +158,10 @@ export type NavShellProps = {
   account?: MenuItem[];
   /**
    * The panel's status line (UX-05): auto-record (null where nothing records), the uploads on their way (`waiting`: why
-   * the server holds them), the failed ones, and what Sync now, Retry (the failed uploads) and Update do.
+   * the server holds them), the failed ones, those kept here for space (`held`), and what Sync now, Retry (the failed
+   * uploads) and Update do.
    */
-  upkeep?: { auto: boolean | null; pending: number; waiting: UploadsWait; failed: number; onSync: () => void; onRetry: () => Promise<unknown> | void; onUpdate: () => void };
+  upkeep?: { auto: boolean | null; pending: number; waiting: UploadsWait; failed: number; held?: number; onSync: () => void; onRetry: () => Promise<unknown> | void; onUpdate: () => void };
   /** The status line's "Record this call?": records the call that goes on after its question. */
   onRecordOffered?: () => unknown;
   notices?: ReactNode;
@@ -741,7 +742,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
             {feet?.[place!]}
             {/* UX-05: one status line for what was "Ready to record", "Synced 2 min ago" and the uploads' line. */}
             <PanelStatus status={status} auto={upkeep ? upkeep.auto : callRecording ? callRecording.on : null} pending={upkeep?.pending ?? 0} waiting={upkeep?.waiting ?? null}
-              failed={upkeep?.failed ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary({ asked: true }).catch(() => undefined))} onFix={onSetupHealth}
+              failed={upkeep?.failed ?? 0} held={upkeep?.held ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary({ asked: true }).catch(() => undefined))} onFix={onSetupHealth}
               onRetry={upkeep?.onRetry ?? (() => undefined)} onUpdate={upkeep?.onUpdate ?? (() => undefined)} onRecordOffered={onRecordOffered} onAutoRecord={callRecording?.toggle} />
           </>}>
           {panels[place!]}
