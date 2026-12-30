@@ -70,7 +70,7 @@ describe("where Urdu words stand in their line", () => {
   });
 
   it("a count, a key, a clock and an address, which take their face from the words around them, leave that line out", () => {
-    const list = /\.el-root:lang\(ur\) :is\((\.el-titlerow__keys,[^{]*)\) \{ font-family: var\(--el-text-urdu-body-font\); \}/.exec(v2)?.[1].split(/,\s*/) ?? [];
+    const list = /\.el-root:lang\(ur\) :is\((\.el-titlerow__keys,[^{]*)\) \{ font-family: var\(--el-text-urdu-body-font\); \}/.exec(v2)?.[1].split(/,\s*(?![^(]*\))/) ?? [];
     for (const one of [".el-lib-tabs__count", ".el-list-section__count", ".el-people-tools .el-chip__count", ".el-screens-mark", ".el-home-strip__time", ".el-profile__email", ".el-menu__step-value"]) expect(list).toContain(one);
     // Every key hint of the app that has no face of its own.
     const screens = readdirSync(join(src, "v2"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx"));
@@ -78,8 +78,10 @@ describe("where Urdu words stand in their line", () => {
     expect([...keys]).toEqual(expect.arrayContaining(["el-menu__shortcut", "el-pill-menu__key", "el-titlerow__keys"]));
     for (const key of keys) {
       const own = [...v2.matchAll(new RegExp(`^\\.${key} \\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join(" ");
-      if (/font(-family)?: inherit/.test(own)) expect(list, key).toContain(`.${key}`);
+      if (/font(-family)?: inherit/.test(own)) expect(list.filter((one) => one === `.${key}` || one.startsWith(`.${key}:is(kbd`)), key).toHaveLength(1);
     }
+    // At a menu row's end there can be words too: "دستیاب نہیں" (Not available) stands on the line of "30 دن" beside it.
+    expect(list).toContain(".el-menu__shortcut:is(kbd, .el-num)");
   });
 
   it("the Urdu lines of a settings note stand on Urdu's own line, although the box around them says \"auto\" and has no words of its own", () => {
@@ -288,8 +290,10 @@ describe("what lies beside Urdu words", () => {
     // As much over the words as under them, and the button as high as before: 40 px.
     expect(latin).toMatch(/padding-block: calc\([^;]*\); \}$/);
     expect(1 + both + 28 + both + 1).toBe(smallFoot().height);
-    // A count after a tab's name goes up by what the word's foot lies under the sans face's, 25 instead of 21 of 30 px.
-    expect(rule(v2, ":lang(ur) .el-tab__count")).toContain("position: relative; inset-block-end: var(--el-space-4);");
+    // A count after a tab's name goes up by what the word's foot lies under the sans face's, 25 instead of 21 of 30 px. A name in
+    // Latin letters ("Acme") stands on the sans face's line, and its count beside it.
+    expect(rule(v2, ':lang(ur) .el-tab:not([dir="ltr"]) .el-tab__count')).toContain("position: relative; inset-block-end: var(--el-space-4);");
+    expect(rule(v2, ":lang(ur) .el-tab__count")).not.toContain("position");
     expect(px("--el-space-4")).toBe(baseline("urdu-line.ttf", 16, 30) - 21);
   });
 
