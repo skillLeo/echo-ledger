@@ -108,6 +108,10 @@
 .el-bubble__icon { display: inline-flex; padding-block-start: var(--el-space-2); color: var(--el-role-text-secondary); }
 .el-bubble__text { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
 .el-bubble__title { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* Urdu letters stand above and below their line, and a first ک before it: room for them inside the cut, all of it given
+   back, so no word moves. In an Urdu window they hang lower. */
+.el-bubble__title:dir(rtl) { padding: var(--el-space-8) var(--el-space-8) var(--el-space-2); margin: calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-2)); }
+.el-bubble__title:lang(ur):dir(rtl) { padding-block-end: var(--el-space-4); margin-block-end: calc(-1 * var(--el-space-4)); }
 .el-bubble__meta { color: var(--el-role-text-secondary); }
 .el-bubble__meta--error { color: var(--el-role-danger-default); }
 .el-bubble__edit { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1; }

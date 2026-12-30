@@ -30,8 +30,8 @@ const sides = (value: string) => {
 };
 const value = (body: string, name: string) => new RegExp(`(?:^|;) ?${name}: ([^;]+);`).exec(body)?.[1];
 /** The room a rule gives on each side, all of it given back by the margin. */
-const room = (selector: string) => {
-  const { body } = rule(selector);
+const room = (selector: string, from = rules) => {
+  const { body } = rule(selector, from);
   const inside = sides(value(body, "padding") ?? "none"), outside = sides(value(body, "margin") ?? "none");
   for (const side of ["above", "end", "below", "start"] as const) expect(outside[side] + inside[side], `${selector}: ${side}`).toBe(0);
   return inside;
@@ -157,6 +157,20 @@ describe("Urdu names in both windows", () => {
     expect(length(value(body, "margin-inline")!)).toBe(-start);
     expect(length(value(body, "max-inline-size")!.replace("100% + ", ""))).toBe(2 * start);
     expect(body).toContain("overflow: clip visible; text-overflow: ellipsis;");
+  });
+
+  it("what was typed for the Assistant (\"What did they ask for?\"), four lines of it at most: the first and the last are whole", () => {
+    const from = rulesOf(read("assistant/assistant.css"));
+    expect(rule(".el-bubble__title", from).body).toContain("-webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;");
+    const { above, start, below } = room(".el-bubble__title:dir(rtl)", from);
+    expect(above).toBeGreaterThanOrEqual(5);
+    expect(start).toBeGreaterThanOrEqual(6);
+    expect(below).toBeGreaterThanOrEqual(1);
+    // In an Urdu window the letters hang lower.
+    const { at, body } = rule(".el-bubble__title:lang(ur):dir(rtl)", from);
+    expect(at).toBeGreaterThan(rule(".el-bubble__title:dir(rtl)", from).at);
+    expect(length(value(body, "padding-block-end")!)).toBeGreaterThanOrEqual(4);
+    expect(length(value(body, "margin-block-end")!)).toBe(-length(value(body, "padding-block-end")!));
   });
 
   it("the account's circle in the rail takes the computer's own letters, as a project's square does", () => {
