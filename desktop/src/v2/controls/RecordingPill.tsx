@@ -611,9 +611,9 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dispatch({ type: "focus", inside: false });
       }}>
-      <div ref={pillRef} className={`el-pill${marked ? " el-pill--captured" : ""}${model.share?.toggle ? ` el-share-frame el-share-frame--${model.share.shown ? "shown" : "hidden"}` : ""}`} style={pinned ? { alignSelf: "flex-end", marginInlineEnd: `${pinned.end}px`, maxInlineSize: `calc(100% - ${pinned.end}px)`, minInlineSize: `${pinned.width}px` } : undefined} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
+      <div ref={pillRef} className={`el-pill${marked ? " el-pill--captured" : ""}${model.share?.toggle ? ` el-share-frame el-share-frame--${model.share.shown ? "shown" : "hidden"}` : ""}`} style={pinned ? { alignSelf: "flex-end", marginInlineEnd: `${pinned.end}px`, maxInlineSize: `calc(100% - ${pinned.end}px)`, minInlineSize: `${pinned.width}px` } : undefined} data-hit data-material role="toolbar" aria-label={t("Recording controls")} data-testid="recording-pill-v2">
         <span className="el-visually-hidden" role="status">
-          {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
+          {captured ? tc("Screen kept. :count screen in this recording.|Screen kept. :count screens in this recording.", captured.count) : model.notice ?? ""}
         </span>
         {model.problem?.retry && !model.saving && !assistShown && (
           // Beside the line, never inside the pill's own button, and before it: the pill grows away from its face, so
@@ -623,7 +623,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         )}
         <button ref={faceRef} type="button" className="el-pill__summary"
           style={pinned?.face ? { minInlineSize: `${pinned.face}px` } : undefined} {...(problemWhole && !model.saving ? tipFor(problemWhole) : {})} data-drag aria-expanded={open} aria-controls="el-pill-controls"
-          aria-label={model.saving ? "Saving…" : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
+          aria-label={model.saving ? t("Saving…") : `${status}, ${problemWhole ?? model.name}. ${clickSays}`} onClick={press}>
           {assistShown ? (
             // Beside the Live Assist button the face keeps one width whatever it says: its time, then one place for the
             // name, a short status, the storage, a kept screen or a word from the core, the widest of them setting it,

@@ -24,7 +24,7 @@ import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, Replac
 import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
-import { openSettingsSection } from "../../lib/entitlements";
+import { openSettings, openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
@@ -1353,7 +1353,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             {detail.state === "ready" && detail.value.sizeBytes ? <><dt>{t("File size")}</dt><dd><span className="el-num">{fileSize(detail.value.sizeBytes)}</span></dd></> : null}
             {item.transcript?.final_provider_label || item.transcript?.final_provider
               ? <><dt>{t("Transcription engine")}</dt><dd><span dir="auto">{item.transcript.final_provider_label || providerName(item.transcript.final_provider)}</span></dd></> : null}
-            <dt>{t("Kept")}</dt><dd>{item.keep ? t("Forever") : t("Until auto clean-up (Settings › Storage)")}</dd>
+            <dt>{t("Kept")}</dt><dd>{item.keep ? t("Forever")
+              : <button type="button" className="el-details__link" onClick={() => openSettings("storage", "storage.retention")}>{t("Until auto clean-up (Settings › Storage)")}</button>}</dd>
             <dt>{t("Labels")}</dt><dd><span dir="auto">{item.labels?.length ? item.labels.join(", ") : t("None")}</span></dd>
             <dt>{t("Pinned")}</dt><dd>{item.pinned ? t("Yes") : t("No")}</dd>
           </dl>

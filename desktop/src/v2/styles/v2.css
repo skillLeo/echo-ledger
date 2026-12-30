@@ -1921,6 +1921,10 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-details { display: grid; grid-template-columns: max-content 1fr; gap: var(--el-space-8) var(--el-space-24); margin: 0; }
 .el-details > dt { color: var(--el-role-text-secondary); }
 .el-details > dd { margin: 0; }
+/* A number is in the type of the values beside it. */
+.el-details .el-num { font: inherit; }
+.el-details__link { border: 0; padding: 0; background: transparent; font: inherit; color: var(--el-role-accent-text); text-align: start; cursor: pointer; }
+.el-details__link:hover { text-decoration: underline; }
 .el-profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-16); padding: var(--el-space-16); }
 .el-profile__who { flex: 1 1 calc(var(--el-space-64) * 4); display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 /* Start your free trial beside Upgrade (2.0.0-bt), wrapping under the name in a narrow window. */

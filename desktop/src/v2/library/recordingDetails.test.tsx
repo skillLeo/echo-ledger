@@ -4,6 +4,9 @@
 // Recovered chip.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { OPEN_SECTION_EVENT } from "../../lib/entitlements";
 import type { LibraryItem } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
@@ -61,6 +64,22 @@ describe("the recording page's details", () => {
     expect(value("Kept")).toBe("Forever");
     expect(value("Labels")).toBe("Q4, VIP");
     expect(value("Pinned")).toBe("Yes");
+  });
+
+  it("Details: \"Until auto clean-up (Settings › Storage)\" opens that setting; every value is in one type, a number too", async () => {
+    respond("library_list", [{ ...ITEM, keep: false }]);
+    respond("library_refresh", [{ ...ITEM, keep: false }]);
+    const opened: unknown[] = [];
+    const seen = (e: Event) => opened.push((e as CustomEvent).detail);
+    window.addEventListener(OPEN_SECTION_EVENT, seen);
+    render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Until auto clean-up (Settings › Storage)" }));
+    expect(opened).toEqual(["storage#storage.retention"]);
+    window.removeEventListener(OPEN_SECTION_EVENT, seen);
+    expect(readFileSync(join(process.cwd(), "src/v2/styles/v2.css"), "utf8")).toContain(".el-details .el-num { font: inherit; }");
   });
 
   it("Share opens classic's dialog: a view-only link (who may open it, downloads, when it stops) or send to a teammate", async () => {
