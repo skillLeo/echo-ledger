@@ -111,10 +111,7 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
       </Group>
 
       {mac && status && (
-        <Group title={t("Meeting apps")} footer={<>
-          <p>{t("Each app captures your screen its own way. A 1-minute test with your phone tells you for sure.")}</p>
-          <p>{setting("share_privacy.one_window").description}</p>
-        </>}>
+        <Group title={t("Meeting apps")} footer={<p>{t("Each app captures your screen its own way. A 1-minute test with your phone tells you for sure.")}</p>}>
           {status.apps.filter((a) => a.version || a.app === "meet").map((a) => <AppRow key={a.app} row={a} />)}
           {status.zoomInstalled && (
             <>
@@ -122,7 +119,10 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
               {zoomOpen && <li className="el-row el-row--compact el-row--note" data-testid="zoom-steps"><p className="el-secondary">{t(ZOOM_SETTING)}</p></li>}
             </>
           )}
-          <SwitchSetting id="share_privacy.one_window" on={settings.shareOneWindow} onChange={(v) => void patch({ shareOneWindow: v })} hint={null} />
+          {/* The registry's own line ("EchoLedger stays on screen when you share your whole screen.") is true only while this
+              is on; off, the private windows leave the screen (privacy/watch.rs should_hide). */}
+          <SwitchSetting id="share_privacy.one_window" on={settings.shareOneWindow} onChange={(v) => void patch({ shareOneWindow: v })} metaLines={2}
+            hint={t("With this on, EchoLedger stays on screen even when you share your whole screen.")} />
         </Group>
       )}
 
@@ -192,13 +192,16 @@ function WindowShareRow({ which, accountPrivate = true }: { which: PinnedWindow;
   );
 }
 
-/** A meeting app on a Mac: what is known about it, the version that result is kept for, and Hidden or Visible. */
+/** What is known about a meeting app on this Mac, in the window's language (the core's own line is English). */
+function AppState({ row }: { row: MeetingAppRow }) {
+  if (row.state === "hidden") return <Badge tone="success">{t("Hidden")}</Badge>;
+  if (row.state === "visible") return <Badge tone="warning">{t("Visible")}</Badge>;
+  return <>{row.state === "share_tab" ? t("Share a tab") : t("Not checked yet")}</>;
+}
+
+/** A meeting app on a Mac: its name, the version that result is kept for, and what is known about it. */
 function AppRow({ row }: { row: MeetingAppRow }) {
-  const version = versionLine(row);
-  return (
-    <ListRow compact title={row.line} meta={version ?? undefined}
-      badge={row.state === "hidden" ? <Badge tone="success">{t("Hidden")}</Badge> : row.state === "visible" ? <Badge tone="warning">{t("Visible")}</Badge> : undefined} />
-  );
+  return <ListRow compact title={row.name} meta={versionLine(row) ?? undefined} value={<AppState row={row} />} />;
 }
 
 /** Screen-share privacy › Check screen-share privacy. */
@@ -291,7 +294,7 @@ export function ShareCheckPageV2() {
             ) : status.apps.some((a) => a.version) ? (
               <List label={t("Meeting apps to test")} className="el-group__rows">
                 {status.apps.filter((a) => a.version).map((a) => (
-                  <ListRow key={a.app} compact title={a.line} meta={versionLine(a) ?? undefined}
+                  <ListRow key={a.app} compact title={a.name} meta={versionLine(a) ?? undefined} value={<AppState row={a} />}
                     control={<Button size="sm" onClick={() => void startGuided(a.app)} disabled={busy} aria-label={a.needsTest ? t("Test :app", { app: a.name }) : t("Test again for :app", { app: a.name })}>{a.needsTest ? t("Test") : t("Test again")}</Button>} />
                 ))}
               </List>
