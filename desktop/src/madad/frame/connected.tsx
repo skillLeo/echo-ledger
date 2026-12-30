@@ -8,7 +8,7 @@ import { SendCard, toSend } from "../agreed";
 import { CallLines, Guard, LiveCall, type LiveView } from "../live";
 import { NowOf } from "../now";
 import { AfterOf, calledName, FileOf, LiveBefore } from "../pages";
-import { hasChoice, LiveKeep, LiveReadOnlyStrip, LiveReadOnlyYes, readWaits, useReadOnly } from "../readonly";
+import { hasChoice, LiveKeep, LiveReadOnlyStrip, LiveReadOnlyYes, readWaits, readYesAt, useReadOnly } from "../readonly";
 import { SideOf } from "../side";
 import { callFor, CallStrip, inDigits, stripOpen } from "../strip";
 import { word, type WindowLang } from "../words";
@@ -95,7 +95,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         <NowOf lang={lang} call={call} them={who.file?.called ?? calledName({ name: live.them, kind: null })} over={live.moment === "after"} keepsNothing={keepsNothing} after={after} choices={choices} onChange={change} onHear={side.hear}>{(now) => (
         <RecorderOf lang={lang} moment={live.moment} waits={waits} captionsOn={live.captionsOn} read={keepsNothing ? read : null}>{(recorder) => (
         <FrameView {...live} lang={lang} assistant={assistant} file={who.file && { name: who.file.name ?? (live.them || word("before.they", lang)), about: who.facts?.about && inDigits(who.facts.about, lang, choices.digits) }} picker={who.picker} fileFixed={live.moment === "after" || (keepsNothing && !isBefore)} keepsNothing={keepsNothing} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
-          signs={keepsNothing ? <LiveReadOnlyYes lang={lang} read={read} onFailed={recorder.failed} /> : <LiveTheirYes lang={lang} yes={yes} />} startReason={keepsNothing ? readWaits(read, lang) : startWhy(yes.step, lang)}
+          signs={keepsNothing ? readYesAt(read) !== null && <LiveReadOnlyYes lang={lang} read={read} onFailed={recorder.failed} /> : yes.given && <LiveTheirYes lang={lang} yes={yes} />} startReason={keepsNothing ? readWaits(read, lang) : startWhy(yes.step, lang)}
           noRecording={!openRecording} toSend={toSend(side.card)} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff} onlyYou={onlyYou}
           onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : isRecorder(action) ? recorder.press(action) : act(action))} ownButtons={drawsButtons()} panelShown={choices.panel} noStrip={now.asks}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}

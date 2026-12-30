@@ -77,6 +77,26 @@ describe("the parts that the call window's pages load", () => {
     expect(screen.queryByText("Only you can see this")).toBeNull();
   });
 
+  it("says Private in a word in a side view of 380 px, and gives the word up only while the sign of a yes stands beside it", async () => {
+    vi.stubGlobal("innerWidth", 380);
+    vi.stubGlobal("innerHeight", 860);
+    const at = new Date(2026, 11, 28, 16, 20).getTime();
+    const reads = { moment: "live", run: 1, says: null, asks: false, back: false, untranslated: false, refused: false, yesAt: at, elapsedMs: 0, offered: true };
+    const nobody = { call_facts: { side: true, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true }, call_yes: { step: null, given: null }, read_only: { ...reads, moment: "off", yesAt: null } };
+    const told: [string, object, number][] = [
+      ["no yes yet", {}, 0], ["a recording after a yes", { call_yes: { step: null, given: { kind: "recording", pressedAt: at } } }, 1],
+      ["read only, not begun", { read_only: { ...reads, moment: "before", yesAt: null } }, 0], ["read only after a yes", { read_only: reads }, 1],
+    ];
+    for (const [name, answers, signs] of told) {
+      respondAll({ ...nobody, ...answers });
+      const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+      await act(flushAsync);
+      expect(document.querySelectorAll(".mdy-sign"), name).toHaveLength(signs);
+      expect(document.querySelector(".mdf-sign[data-tone]")!.textContent, name).toBe(signs ? "" : word("side.private", "en"));
+      page.unmount();
+    }
+  });
+
   it("says on the small bar what the recording does, also after the window failed while paused", () => {
     const says = (paused: boolean, why: "closed" | "failed" | "away") => {
       const { unmount } = render(<SmallBar news={{ paused, why }} onOpen={() => {}} />);
