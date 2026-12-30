@@ -72,8 +72,14 @@
 .mdf:is([data-stacked], [data-side]) .mdn { flex-direction: column; overflow: hidden auto; }
 .mdf:is([data-stacked], [data-side]) .mdn[data-asks] > .mdn-main { flex: none; }
 .mdf:is([data-stacked], [data-side]) .mdn-question { overflow: visible; padding: var(--el-space-20) var(--el-space-16); gap: var(--el-space-16); }
-.mdf:is([data-stacked], [data-side]) .mdn-heard { flex: none; overflow: visible; padding: var(--el-space-16); border-inline-start: 0; border-block-start: var(--mdf-line); }
+.mdf:is([data-stacked], [data-side]) .mdn-heard { flex: none; gap: var(--el-space-12); overflow: visible; padding: var(--el-space-16); border-inline-start: 0; border-block-start: var(--mdf-line); }
 .mdf:is([data-stacked], [data-side]) .mdn:not([data-asks]) { overflow: hidden; }
-.mdf:is([data-stacked], [data-side]) .mdn:not([data-asks]) > .mdn-heard { flex: 0 1 auto; max-block-size: 50%; overflow: hidden auto; }
+/* The page keeps room for two lines of the call; the list has all the rest it needs, and scrolls where that is not enough. */
+.mdf:is([data-stacked], [data-side]) .mdn:not([data-asks]) > .mdn-main { min-block-size: min(50%, calc(var(--el-space-64) * 3)); }
+.mdf:is([data-stacked], [data-side]) .mdn:not([data-asks]) > .mdn-heard { flex: 0 1 auto; overflow: hidden auto; }
+/* Once the call was read there is a page instead of its lines, and the list goes on under it: one page that scrolls, as with the question. */
+.mdf:is([data-stacked], [data-side]) .mdn:has(> .mdn-main > .mdp--after) { overflow: hidden auto; }
+.mdf:is([data-stacked], [data-side]) .mdn:has(> .mdn-main > .mdp--after) > :is(.mdn-main, .mdn-heard) { flex: none; min-block-size: auto; overflow: visible; }
+.mdf:is([data-stacked], [data-side]) .mdn > .mdn-main > .mdp--after { flex: none; overflow: visible; }
 .mdf[data-side] .mdn-ways { grid-template-columns: minmax(0, 1fr); gap: var(--el-space-12); }
 .mdf[data-side] .mdn-title { font-size: var(--el-text-title-l-size); line-height: var(--el-text-title-l-line); }

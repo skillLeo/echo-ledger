@@ -143,7 +143,10 @@ describe("the moment a call ends", () => {
     const { page } = await ended();
     await screen.findByRole("heading", { name: TITLE });
     expect(within(heard()!).getByRole("heading", { name: say("who", "en") })).toBeTruthy();
+    // The small window was scrolled down to this button; the page that comes begins at its top.
+    document.querySelector(".mdn")!.scrollTop = 300;
     fireEvent.click(way(say("keep", "en")));
+    expect(document.querySelector(".mdn")!.scrollTop).toBe(0);
     expect(question()).toBeNull();
     expect(screen.getByRole("heading", { name: word("L.next", "en") })).toBeTruthy();
     // Today's page has the steps itself, so they are not there twice; the prices stay.
@@ -349,5 +352,12 @@ describe("the look of What now?", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const known = readFileSync(join(here, "../../tokens.css"), "utf8") + readFileSync(join(here, "../frame/frame.css"), "utf8") + css;
     expect([...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name))].filter((name) => !known.includes(`${name}:`))).toEqual([]);
+  });
+
+  it("gives the list all its height in a narrow window: it was cut through its second row over 200 px of nothing", () => {
+    const rules = (text: string) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, of, says]) => ({ of: of.trim(), says }));
+    expect(rules(css).filter(({ of, says }) => of.endsWith(".mdn-heard") && says.includes("max-block-size"))).toEqual([]);
+    const frame = rules(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../frame/frame.css"), "utf8"));
+    expect(frame.find(({ of }) => of === '.mdf[data-side][data-moment="after"] .mdf-strip')?.says).toContain("flex: 0 1 auto");
   });
 });

@@ -182,7 +182,8 @@ function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHe
   // Without a file the server has no page for the call, and before the call is there nothing can be opened at all.
   const reason = data === null ? say("wait", lang) : data.them?.id === undefined ? say("noFile", lang) : null;
   return (
-    <div className="mdn" data-asks={best ? true : undefined}>
+    // The question and the page after it each begin at their top: in a small window the question was scrolled down to its last button.
+    <div key={best ? "question" : "page"} className="mdn" data-asks={best ? true : undefined}>
       <div className="mdn-main">
         {best ? (
           <Question lang={lang} name={them || word("before.they", lang)} best={best.best} why={best.why} sample={priceIn(points)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
