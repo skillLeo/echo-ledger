@@ -63,6 +63,19 @@ describe("step 1: Upgrade", () => {
     expect(sheet()).toHaveTextContent("You'll see our payment details on the next screen.");
   });
 
+  it("in the new design both plans are short rows, and what is in the chosen one stands under them", () => {
+    document.documentElement.dataset.design = "v2";
+    const sheet = open(sampleEntitlements("free"));
+    const [pro, business] = within(sheet()).getAllByRole("radio");
+    expect([pro, business].map((r) => r.textContent)).toEqual(["ProRs 2,999 a month", "BusinessRs 12,499 a month"]);
+    expect(pro).toHaveAccessibleDescription(/600 transcription minutes a month/);
+    expect(within(sheet()).getByText("Everything in Pro, plus:")).not.toBeVisible();
+    fireEvent.click(business);
+    expect(within(sheet()).getByText("Everything in Pro, plus:")).toBeVisible();
+    expect(business).toHaveAccessibleDescription(/3,000 transcription minutes a month/);
+    expect(pro).not.toHaveAttribute("aria-describedby");
+  });
+
   it("opens on the plan a locked feature needs, and Pro sees only Business with what happens to its days", () => {
     const sheet = open(sampleEntitlements("free"), {}, "live_translate");
     expect(sheet()).toHaveTextContent("Live Translate is in Business. You're on Free.");
@@ -74,19 +87,6 @@ describe("step 1: Upgrade", () => {
     expect(pro()).toHaveTextContent("Days left on Pro aren't refunded.");
   });
 
-  it("requests the plan with the note and goes on to the bank details", async () => {
-    respondWith("upgrade_request_create", ({ plan }) => makeUpgradeRequest("awaiting_payment", { plan: String(plan) }));
-    const sheet = open(sampleEntitlements("free"));
-    fireEvent.change(within(sheet()).getByLabelText(/Note for our team/), { target: { value: "Invoice for Acme" } });
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Request Pro" }));
-    await waitFor(() => expect(callsOf("upgrade_request_create")).toEqual([{ plan: "pro", message: "Invoice for Acme", promoCode: null }]));
-    expect(await screen.findByRole("dialog", { name: "Pay for Pro" })).toBeInTheDocument();
-  });
-
-  it("asks before closing with something typed, from × and Escape alike; Escape answers the question, not the sheet", async () => {
-    render(<ConfirmHost />);
-    const sheet = open(sampleEntitlements("free"));
-    fireEvent.change(within(sheet()).getByLabelText(/Note for our team/), { target: { value: "Invoice for Acme" } });
   it("in the free Pro trial the new design offers Pro too, with the days left; the classic window stays as it was", () => {
     document.documentElement.dataset.design = "v2";
     const sheet = open(trialEntitlements());
@@ -102,6 +102,19 @@ describe("step 1: Upgrade", () => {
     expect(classic()).toHaveTextContent("You're on Pro.");
   });
 
+  it("requests the plan with the note and goes on to the bank details", async () => {
+    respondWith("upgrade_request_create", ({ plan }) => makeUpgradeRequest("awaiting_payment", { plan: String(plan) }));
+    const sheet = open(sampleEntitlements("free"));
+    fireEvent.change(within(sheet()).getByLabelText(/Note for our team/), { target: { value: "Invoice for Acme" } });
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Request Pro" }));
+    await waitFor(() => expect(callsOf("upgrade_request_create")).toEqual([{ plan: "pro", message: "Invoice for Acme", promoCode: null }]));
+    expect(await screen.findByRole("dialog", { name: "Pay for Pro" })).toBeInTheDocument();
+  });
+
+  it("asks before closing with something typed, from × and Escape alike; Escape answers the question, not the sheet", async () => {
+    render(<ConfirmHost />);
+    const sheet = open(sampleEntitlements("free"));
+    fireEvent.change(within(sheet()).getByLabelText(/Note for our team/), { target: { value: "Invoice for Acme" } });
     fireEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
     expect(await screen.findByRole("alertdialog", { name: "Close without sending?" })).toBeInTheDocument();
     // What the person typed would be lost: the red button.

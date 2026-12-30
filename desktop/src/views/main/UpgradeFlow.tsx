@@ -266,6 +266,15 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
   const proToBusiness = e.plan && e.plan.key !== "free" && e.plan.expires_at;
   const codePlan = codeFits ? planName(plans.find((p) => p.key === promo!.plan) ?? { key: promo!.plan, name: promo!.plan_name ?? "" }) : "";
   const noteHint = t("For example, an invoice in my company's name");
+  const included = (p: (typeof plans)[number], i: number) => (
+    <>
+      {i > 0 && <span className="muted">{t("Everything in :plan, plus:", { plan: planName(plans[i - 1]) })}</span>}
+      {highlightsFor(e, p, i > 0 ? plans[i - 1] : null).map((l) => <span key={l} dir={isRtl() ? lineDir(l) : undefined}>{l}</span>)}
+    </>
+  );
+  // In the new design each plan is a short row, and what is in the chosen one stands under them: in a small window the
+  // second plan stood below the edge. The lists share one place, so nothing moves when the choice changes.
+  const short = document.documentElement.dataset.design === "v2";
   const footer = (
     <div className="flow-actions">
       <div className="flow-pay">
@@ -302,21 +311,23 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
           const said = { plan: planName(p), price: price ?? t("price not set") };
           return (
             <button key={p.key} type="button" role="radio" aria-checked={selected} className={`plan-radio ${selected ? "chosen" : ""}`}
-              aria-label={selected ? t(":plan, :price, selected", said) : t(":plan, :price", said)}
+              aria-label={selected ? t(":plan, :price, selected", said) : t(":plan, :price", said)} aria-describedby={short && selected ? `${noteId}-${p.key}` : undefined}
               onClick={() => { setChosen(p.key); setPromoProblem(promo && promo.plan !== p.key ? otherPlanCode(planName(plans.find((x) => x.key === promo.plan) ?? { key: promo.plan, name: "" })) : null); }}>
               <span className="radio-dot" aria-hidden="true" />
               <span className="plan-radio-main">
                 <span className="plan-card-name">{planName(p)}</span>
                 {price && <span className="muted tabular">{price}</span>}
-                <span className="plan-lines">
-                  {i > 0 && <span className="muted">{t("Everything in :plan, plus:", { plan: planName(plans[i - 1]) })}</span>}
-                  {highlightsFor(e, p, i > 0 ? plans[i - 1] : null).map((l) => <span key={l} dir={isRtl() ? lineDir(l) : undefined}>{l}</span>)}
-                </span>
+                {!short && <span className="plan-lines">{included(p, i)}</span>}
               </span>
             </button>
           );
         })}
       </div>
+      {short && plans.length > 0 && (
+        <div className="plan-included">
+          {plans.map((p, i) => <div key={p.key} id={`${noteId}-${p.key}`} className="plan-lines" style={{ visibility: chosen === p.key ? undefined : "hidden" }}>{included(p, i)}</div>)}
+        </div>
+      )}
       {!promoGone && plans.length > 0 && (
         <div className="set-group flow-group">
           {promoOpen ? (

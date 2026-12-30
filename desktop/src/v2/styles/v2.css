@@ -2400,9 +2400,21 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
   background: var(--el-role-bg-overlay);
   box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
 }
-/* Paying: the window takes the height there is; whose account it must be stands above the account, as a caution, not
-   below the edge; and a button at the lower edge says that there is more. */
-[data-design="v2"] .sheet.flow-sheet { max-height: 100%; }
+/* Paying: the window takes the height there is, its head and foot reach its edges; whose account it must be stands above
+   the account, as a caution, not below the edge; and a button on the line of the foot says that there is more. */
+[data-design="v2"] .sheet.upgrade-sheet.flow-sheet { max-height: 100%; padding: 0; gap: 0; }
+/* The plans to choose from: a row each, its name and price; what is in the chosen one stands under them, in one place. */
+[data-design="v2"] .flow-sheet .plan-radios { gap: var(--el-space-8); }
+[data-design="v2"] .flow-sheet .plan-radio { align-items: center; padding-block: var(--el-space-12); }
+[data-design="v2"] .flow-sheet .plan-radio.chosen { padding-block: calc(var(--el-space-12) - var(--el-border-hairline)); }
+[data-design="v2"] .flow-sheet .plan-radio-main { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--el-space-16); }
+[data-design="v2"] .flow-sheet .plan-radio:not(.chosen) .radio-dot { border-color: var(--el-role-border-strong); }
+[data-design="v2"] .flow-sheet .plan-included { display: grid; padding-inline: var(--el-space-16); }
+[dir="rtl"][data-design="v2"] .flow-sheet .plan-included { text-align: right; }
+[data-design="v2"] .flow-sheet .plan-included > .plan-lines { grid-area: 1 / 1; align-content: start; }
+/* What our team wrote (why a receipt was not enough, how to pay), in its own frame: room round it, at the reading side. */
+[data-design="v2"] .flow-group > .set-block { padding: var(--el-space-12) var(--el-space-16); }
+[dir="rtl"][data-design="v2"] .flow-group > .set-block { display: block; text-align: right; }
 [data-design="v2"] .flow-body > .pay-amount { order: -2; }
 [data-design="v2"] .flow-body > .pay-check {
   order: -1; padding: var(--el-space-8) var(--el-space-16);
@@ -2410,7 +2422,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 }
 [data-design="v2"] .flow-foot { position: relative; }
 [data-design="v2"] .flow-more {
-  position: absolute; inset-block-end: calc(100% + var(--el-space-8)); inset-inline-start: calc(50% - var(--el-space-16));
+  position: absolute; inset-block-end: calc(100% - var(--el-space-12)); inset-inline-start: calc(50% - var(--el-space-16));
   inline-size: var(--el-space-32); block-size: var(--el-space-32); display: grid; place-items: center; padding: 0;
   border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
   background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); cursor: pointer;
