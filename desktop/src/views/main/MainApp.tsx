@@ -223,7 +223,14 @@ export default function MainApp() {
     if (wasPaired.current && !pairedNow) forgetStorageMemory();
     wasPaired.current = pairedNow;
   }, [pairedNow]);
-  const [tab, setTab] = useState<Tab>("library");
+  const [tab, setTabNow] = useState<Tab>("library");
+  // Counts every opening of a page, also of the one that is set already: it may stand behind Live, Ask or the assistant
+  // (the shell's own pages), which leave for it.
+  const [opened, setOpened] = useState(0);
+  const setTab = useCallback((next: Tab) => {
+    setTabNow(next);
+    setOpened((n) => n + 1);
+  }, []);
   // Interface flags: read at start (in a call too), on each page change and when a recording ends, else never while
   // recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts). At start the window
@@ -1194,6 +1201,7 @@ export default function MainApp() {
   const goTo = (id: Tab) => {
     // Settings again from inside one of its pages (the sidebar's Settings or the profile button): its list, not nothing.
     if (id === "settings" && tab === "settings") {
+      setTab(id);
       setSettingsSection(null);
       setSettingsVisit((n) => n + 1);
       return;
@@ -1679,7 +1687,7 @@ export default function MainApp() {
         {!ui.flags["ui_v2.library"] && <div className="el-titlebar" data-tauri-drag-region aria-hidden="true" data-testid="titlebar-strip" />}
         {!ui.flags["ui_v2.library"] && <div className="titlebar-drag" data-tauri-drag-region aria-hidden="true" />}
         <Suspense fallback={null}>
-          <ShellV2 tab={tab} onGo={goTo} status={shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app))}
+          <ShellV2 tab={tab} opened={opened} onGo={goTo} status={shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app))}
             rail={collapsed} onRail={toggleSidebar} width={sidebarWidth} onWidth={resizeSidebar} uploading={uploadingIn()} uploadsWait={!!waitingFor}
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
             onRecordOffered={canRecord ? recordOffered : undefined}
