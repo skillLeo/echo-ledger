@@ -253,6 +253,19 @@ fn only_registered_commands_are_granted_and_the_dangerous_ones_only_to_the_main_
     }
 }
 
+/// While the app lock is on, a recording's details and names and the Library's own views are neither read nor changed.
+#[test]
+fn a_recordings_details_and_names_and_the_librarys_views_wait_for_the_lock() {
+    let commands = read(&root().join("src/commands.rs"));
+    for name in ["session_detail", "speakers_rename", "view_create", "view_update", "view_delete", "views_order"] {
+        let start = commands.find(&format!("pub async fn {name}(")).unwrap_or_else(|| panic!("{name}"));
+        let body = &commands[start..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let lock = body.find("ensure_unlocked(&").unwrap_or_else(|| panic!("{name} looks at the lock"));
+        assert!(lock < body.find(".await").unwrap(), "{name} looks at the lock first");
+    }
+}
+
 #[test]
 fn every_window_has_one_capability_and_it_names_that_windows_commands() {
     let mut holders: BTreeMap<String, Vec<String>> = BTreeMap::new();

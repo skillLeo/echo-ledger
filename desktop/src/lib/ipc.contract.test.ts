@@ -205,9 +205,13 @@ for (const known of ["views/main/MainApp.tsx", "lib/ipc.ts", "v2/shell/NavShell.
   if (!(known in appSources)) throw new Error(`the app's sources were not all read: ${known} is missing`);
 }
 
+/** The kind between `invoke` and its bracket: also one with kinds of its own, and one written over several lines. It never
+    reaches over a bracket, so a call is never taken for the next one. */
+const KIND = "<[^()]*?>";
+
 /** The api wrappers in ipc.ts that invoke `command` ("liveTranslateStatus" for live_translate_status). */
 function wrappersOf(command: string, ipc: string = ipcTs): string[] {
-  return [...ipc.matchAll(new RegExp(`^\\s*(\\w+):[^\\n]*?invoke(?:<[^\\n]*?>)?\\(\\s*"${command}"`, "gm"))].map((m) => m[1]);
+  return [...ipc.matchAll(new RegExp(`^\\s*(\\w+):[^\\n]*?invoke(?:${KIND})?\\(\\s*"${command}"`, "gm"))].map((m) => m[1]);
 }
 
 /** Source files that call an awaited command (its name in an invoke, or one of its wrappers) but aren't its callers. */
@@ -215,7 +219,7 @@ export function strayCalls(sources: Record<string, string>, awaited: readonly Aw
   const stray: string[] = [];
   for (const c of awaited) {
     const wrappers = wrappersOf(c.name, ipc);
-    const callsIt = (text: string) => new RegExp(`\\binvoke(?:<[^\\n]*?>)?\\(\\s*["'\`]${c.name}["'\`]`).test(text)
+    const callsIt = (text: string) => new RegExp(`\\binvoke(?:${KIND})?\\(\\s*["'\`]${c.name}["'\`]`).test(text)
       || wrappers.some((w) => new RegExp(`\\.${w}\\s*\\(`).test(text));
     for (const [path, text] of Object.entries(sources)) if (callsIt(text) && !c.callers.includes(path)) stray.push(`${c.name} in ${path}`);
   }
@@ -224,8 +228,7 @@ export function strayCalls(sources: Record<string, string>, awaited: readonly Aw
 
 /** Source files other than lib/ipc.ts that call Tauri's invoke, or import it to call it (aliased or not). */
 export function invokeOutsideIpc(sources: Record<string, string>): string[] {
-  // `<[^\n]*?>` also reads a kind that has kinds of its own: invoke<Record<string, unknown>>("x").
-  const calls = /(^|[^\w.])invoke\s*(<[^\n]*?>)?\s*\(/m;
+  const calls = new RegExp(`(^|[^\\w.])invoke\\s*(${KIND})?\\s*\\(`, "m");
   const imports = /import\s*\{[^}]*\binvoke\b[^}]*\}\s*from\s*["']@tauri-apps\/api\/core["']/;
   const namespace = /import\s*\*\s*as\s+\w+\s+from\s*["']@tauri-apps\/api\/core["']/;
   return Object.entries(sources)
@@ -248,7 +251,8 @@ describe("every command goes through lib/ipc.ts", () => {
       "d.ts": 'import * as core from "@tauri-apps/api/core";',
       "e.ts": "api.invokeLater(); x.invoke(); invokeAll();",
       "f.ts": 'const s = await invoke<Record<string, unknown>>("session_detail", { id });',
-    })).toEqual(["a.ts", "b.tsx", "c.ts", "d.ts", "f.ts"]);
+      "g.ts": 'const s = await invoke<{\n  names: string[];\n}>("session_detail", { id });',
+    })).toEqual(["a.ts", "b.tsx", "c.ts", "d.ts", "f.ts", "g.ts"]);
   });
 });
 
