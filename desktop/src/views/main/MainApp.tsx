@@ -7,6 +7,7 @@ import { loadMainView, rememberMainView, restoreScroll, trackScroll, type MainTa
 import { activityReporter, LockScreen } from "./LockScreen";
 import { ActivityView, useActivityItems } from "./ActivityCentre";
 import { needsAction as needsActionItem, railBadge } from "../../lib/badge";
+import { notUploaded } from "../../lib/pending";
 import { AUTO_RAIL_BELOW, COLUMN_CONTENT, loadCollapsed, loadSidebarWidth, NARROW_CONTENT, paletteKeys, saveCollapsed, saveSidebarWidth, SIDEBAR_RAIL, sidebarFolded } from "../../lib/shell";
 import { classicSharedTab, sharedPlace, Sidebar, SHARED_PLACES, SHARED_TABS, type SharedTab, type ShellPage } from "./Sidebar";
 import { TopBar, workspacesOf } from "./TopBar";
@@ -1331,7 +1332,9 @@ export default function MainApp() {
     "help.setupHealth": () => openAccount(setupPage),
   };
   const signOut = async () => {
-    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(status.pendingUploads) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
+    // Every recording that isn't in the account yet counts, those that failed or wait for space too.
+    const uploads = await api.uploadList().then((list) => (Array.isArray(list) ? list : null), () => null);
+    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(notUploaded(status, uploads)) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
     const next = await run(api.unpair);
     if (next) setStatus(next);
   };

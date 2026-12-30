@@ -14,6 +14,7 @@ import {
   bulkNotice,
   discardAllQuestion,
   failedUploads,
+  notUploaded,
   pendingTitle,
   skippedLine,
   skippedMeta,
@@ -24,7 +25,7 @@ import {
   waitingLine,
   waitingSummary,
 } from "./pending";
-import { makePendingItem, makeSkippedItem, makeUploadItem } from "../test/fixtures";
+import { makePendingItem, makeSkippedItem, makeStatus, makeUploadItem } from "../test/fixtures";
 
 describe("waitingSummary", () => {
   const call = (id: string, startedAt: string, durationMs: number) => makePendingItem(id, { startedAt, durationMs });
@@ -171,6 +172,29 @@ describe("upload filters", () => {
     expect(failedUploads(items).map((i) => i.id)).toEqual(["b", "e"]);
     expect(verifyingUploads(items).map((i) => i.id)).toEqual(["c"]);
     expect(failedUploads([])).toEqual([]);
+  });
+});
+
+describe("the recordings not in the account yet (what Sign out says of them)", () => {
+  const held = (count: number) => ({ count, bytes: 1 });
+
+  it("counts those on their way, those that failed and those kept here for space", () => {
+    expect(notUploaded(makeStatus({ pendingUploads: 0 }))).toBe(0);
+    expect(notUploaded(makeStatus({ pendingUploads: 2 }))).toBe(2);
+    expect(notUploaded(makeStatus({ pendingUploads: 0, failedUploads: 2 }))).toBe(2);
+    expect(notUploaded(makeStatus({ pendingUploads: 1, failedUploads: 2, storageHeld: held(3) }))).toBe(6);
+  });
+
+  it("with the list read, exactly this account's own: another account's wait for their own sign-in", () => {
+    const status = makeStatus({ pendingUploads: 1, failedUploads: 2, storageHeld: held(1) });
+    const uploads = [
+      makeUploadItem("a", { state: "queued" }), makeUploadItem("b", { state: "failed" }), makeUploadItem("c", { state: "storage_full" }),
+      makeUploadItem("d", { state: "failed", heldFor: "bina@example.test" }),
+    ];
+    expect(notUploaded(status, uploads)).toBe(3);
+    expect(notUploaded(status, [])).toBe(0);
+    // A list that couldn't be read: what the status knows.
+    expect(notUploaded(status, null)).toBe(4);
   });
 });
 

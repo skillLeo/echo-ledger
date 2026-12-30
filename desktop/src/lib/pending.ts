@@ -2,7 +2,7 @@
 // The words are read when they are asked for, in the account's language (src/i18n), or in English when the caller says
 // `lang` "en": a window still in English (classic's) keeps exactly the English it always had.
 import { formatDuration, formatWhen, sourceAppLabel, whenPart } from "./format";
-import type { PendingItem, SkipReason, SkippedItem, UploadItem } from "./ipc";
+import type { AppStatus, PendingItem, SkipReason, SkippedItem, UploadItem } from "./ipc";
 import type { ConfirmQuestion } from "./confirm";
 import { language, wordsIn, type Lang } from "../i18n";
 
@@ -145,6 +145,15 @@ export const pendingTitle = (item: PendingItem, lang?: Lang): string => recordin
 export const uploadTitle = (item: UploadItem, lang?: Lang): string => recordingTitle(item.title, item.sourceApp, inPerson(item) ? "in_person" : "call", null, lang);
 
 const ours = (items: readonly UploadItem[]): UploadItem[] => items.filter((i) => !i.heldFor);
+
+/**
+ * How many recordings are on this computer and not in the account yet: on their way, failed, or kept back for space. From
+ * the list of uploads when it is given (this account's own); without it, from the status, whose failed and kept back ones
+ * are every account's on this computer.
+ */
+export function notUploaded(status: Pick<AppStatus, "pendingUploads" | "failedUploads" | "storageHeld">, uploads?: readonly UploadItem[] | null): number {
+  return uploads ? ours(uploads).length : status.pendingUploads + status.failedUploads + (status.storageHeld?.count ?? 0);
+}
 
 /** Uploads that stopped for good and wait for Retry or Discard, oldest first (the queue order). */
 export const failedUploads = (items: readonly UploadItem[]): UploadItem[] => ours(items).filter((i) => i.state === "failed");
