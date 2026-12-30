@@ -26,6 +26,7 @@
 /* On a Mac they get no picture of their own: with 60 lines it is as high as many windows, and each word draws in it. Windows
    keeps it: there it also decides how the edges of the letters look. */
 [data-platform="macos"] .mdb-page > .mdw-lines { will-change: auto; }
+[data-platform="macos"] .mdb-page > .mdw-lines > :not([data-far]) { will-change: transform; }
 /* A line above those that are seen (stayPut.ts). All its words stay where they are, for whoever copies them or listens to the
    screen, and so do "Listen again" and "Add a name" for the arrow keys: they have their names, but nothing in them is drawn. The
    line is a plain block as high as before. With places and layers of their own these lines took a fifth of the browser's work for
