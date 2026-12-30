@@ -3,6 +3,8 @@
 
 .mdk { display: flex; flex: none; flex-direction: column; gap: var(--el-space-4); }
 :where(.mdk, .mdk-strip) :where(h3, p) { margin: 0; padding: 0; font: inherit; }
+.mdk-last { flex: none; margin: 0; margin-block-end: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-call); font-weight: 500; text-wrap: balance; }
+.mdk-last:empty { display: none; }
 .mdk-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-12); }
 .mdk-row > h3 { flex: 1 1 auto; font-family: inherit; font-weight: 600; }
 .mdk-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
