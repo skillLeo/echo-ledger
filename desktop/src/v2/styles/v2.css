@@ -1019,7 +1019,9 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-sidebar .el-avatar { background: var(--el-role-border-default); }
 .el-shell__me-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-2); min-inline-size: 0; }
 .el-shell__me-name { font-weight: var(--el-text-body-strong-weight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
-.el-shell__main { position: relative; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
+/* clip, not only hidden: a page that brings a line into view (scrollIntoView) scrolls every box above it, a hidden one
+   too, and pushed the title row out of the window for good. A clipped box cannot be scrolled by anything. */
+.el-shell__main { position: relative; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; overflow: clip; }
 .el-shell__main > .el-empty { margin-block: auto; }
 .el-shell__main > .content { flex: 1 1 auto; min-block-size: 0; }
 

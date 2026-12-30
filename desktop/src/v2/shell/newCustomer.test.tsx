@@ -162,6 +162,11 @@ describe("the look", () => {
     }
   });
 
+  it("a page that brings a line into view cannot push the title row out of the window: the main column is no box that scrolls", () => {
+    const rule = readFileSync(join(src, "v2/styles/v2.css"), "utf8").match(/^\.el-shell__main \{([^}]*)\}/m)?.[1] ?? "";
+    expect(rule.match(/overflow: [a-z]+/g)?.at(-1)).toBe("overflow: clip");
+  });
+
   it("a long list of matches does not squeeze the search field above it", () => {
     expect(readFileSync(join(src, "v2/styles/v2.css"), "utf8")).toMatch(/\.el-panel__search \{ flex: none;/);
   });
