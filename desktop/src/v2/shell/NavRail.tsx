@@ -9,10 +9,10 @@ import type { IconType } from "../components/Button";
 import { Menu, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
-import { peopleNames, placeText } from "../../lib/placeNames";
+import { peopleNames, placeEnglish, placeText } from "../../lib/placeNames";
 import { PROJECT_SORTS, projectOrder, useProjectSort } from "./projectSort";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
-import { isolate, isRtl, t } from "../../i18n";
+import { isolate, isRtl, t, wordsIn, type Lang } from "../../i18n";
 import { newNames } from "../../i18n/names";
 import { ariaKeys } from "../actions/registry";
 
@@ -48,10 +48,12 @@ export type RailEntry = Place | "help";
 /** An item's name in the window's language: a place's, or Help. */
 export const entryName = (entry: RailEntry): string => (entry === "help" ? t("Help") : placeName(entry));
 /** A place's name in the window's language (the rail, its tooltips, More's menu, the panel's head). */
-export function placeName(place: Place): string {
+export const placeName = (place: Place): string => nameIn(place);
+function nameIn(place: Place, lang?: Lang): string {
+  const { t } = wordsIn(lang);
   switch (place) {
     case "library": return t("Library");
-    case "projects": return placeText("name");
+    case "projects": return lang === "en" ? placeEnglish("name") : placeText("name");
     case "live": return newNames() ? t("Tools") : t("Live");
     case "coach": return t("Coach");
     case "ask": return t("Ask");
@@ -59,6 +61,8 @@ export function placeName(place: Place): string {
     case "settings": return t("Settings");
   }
 }
+/** The places ⌘1…⌘6 reach, in the keys' own order, as one line for the lists of keys (Help, Settings). */
+export const keyedPlaceNames = (lang?: Lang): string => keyedPlaces().map((place) => nameIn(place, lang)).join(wordsIn(lang).t("shell_context.separator"));
 /** An item's name under its icon in the rail: its own, or a shorter one where that does not fit. */
 export const railName = (entry: RailEntry): string => (entry === "projects" ? placeText("rail") : entryName(entry));
 /** A name read out in parts ("Activity, 3, something failed"), joined as the window's language joins them. */

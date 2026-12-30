@@ -79,7 +79,7 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
   platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean; screenHelp?: boolean; compactFloating?: boolean;
 }) {
   const privacyMode = usePrivacyMode();
-  const { t } = useT();
+  const { t, lang } = useT();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState(false);
   useEffect(() => {
@@ -102,7 +102,7 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
     <div className="el-help-keys">
       <h2 className="el-title-s">{t("In this window")}</h2>
       <p className="el-caption el-secondary">{t("They work while EchoLedger is in front, never while you type in a field.")}</p>
-      {keyList(t("In this window"), windowKeys(platform, threeLevels, zoom))}
+      {keyList(t("In this window"), windowKeys(platform, threeLevels, zoom, lang))}
       <h2 className="el-title-s">{t("Anywhere on this computer")}</h2>
       {/* Shortcuts that couldn't be read are said to be so, never shown as "Not set". */}
       {unread && <p className="el-caption el-row__error" role="status" data-testid="shortcuts-unread">{t("Your shortcuts couldn't be read. See them in Keyboard shortcuts.")}</p>}

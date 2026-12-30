@@ -9,9 +9,10 @@ import { resetTauriMock, respond } from "../../test/tauri";
 import { missingShort } from "../../lib/controls";
 import type { MissingPermission } from "../../lib/ipc";
 import { scriptWarning } from "../../lib/languages";
-import { PLACE_LINES } from "../../lib/placeNames";
+import { setPeopleNames } from "../../lib/placeNames";
 import { titleOf } from "../../lib/settingsRegistry";
 import { CommandPalette } from "../../views/main/CommandPalette";
+import { navKeys } from "../../views/main/HelpDialog";
 import { lostLine } from "../../views/main/Permissions";
 import { makeStatus } from "../../test/fixtures";
 import { StoragePageV2 } from "../settings/pages/StorageV2";
@@ -30,7 +31,7 @@ const LATIN = /[A-Za-z]{2,}/g;
 const english = (text: string) => (text.match(LATIN) ?? []).filter((word) => !["EchoLedger", "macOS", "System", "Settings", "Audio", "Recording", "Screen", "Mac"].includes(word));
 
 beforeEach(() => { resetTauriMock(); resetLanguageForTests(); });
-afterEach(() => { cleanup(); resetLanguageForTests(); });
+afterEach(() => { cleanup(); setPeopleNames(false); resetLanguageForTests(); });
 
 const missing = (kind: MissingPermission["kind"], otherSide?: MissingPermission["otherSide"]): MissingPermission => ({ kind, sentence: "", ...(otherSide ? { otherSide } : {}) });
 
@@ -115,8 +116,10 @@ describe("what reads wrong in Urdu", () => {
     expect(stripIsolates(row.textContent ?? "")).toMatch(/^10 GB میں سے 774/);
   });
 
-  it("the list of shortcuts names the places in Urdu, under the name People & projects too", () => {
-    expect(lines[PLACE_LINES.keys.on]).toBe(PLACE_LINES.keys.ur);
+  it("the list of shortcuts names the places in Urdu, under the name People & projects too", async () => {
+    await urdu();
+    setPeopleNames(true);
+    expect(navKeys("windows", "ur")[0][1]).toBe("لائبریری، لوگ اور پروجیکٹ، لائیو، پوچھیں، سرگرمی، ترتیبات");
   });
 
   it("the list of file types runs from left to right as one piece", () => {
