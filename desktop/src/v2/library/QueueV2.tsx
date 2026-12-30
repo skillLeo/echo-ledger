@@ -5,8 +5,8 @@
 // (desktop Urdu, D1b): its own words through t() and tc(), lib's (the waiting line, the titles, the import's progress,
 // the call choice's buttons) from their helpers in the same language, and the hook's (useLibraryQueue: its questions,
 // its notices, the language question) in the window's language, as the v2 Library asks it.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import type { PendingItem, UploadItem } from "../../lib/ipc";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { LibraryItem, PendingItem, UploadItem } from "../../lib/ipc";
 import type { NoticeTarget } from "../../lib/notice";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
@@ -15,6 +15,7 @@ import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, Progress, Status, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "./SourceAvatar";
+import { rowState } from "./model";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
 import "../storage/storage.css";
@@ -103,6 +104,30 @@ export function queueFor(q: LibraryQueueState, projectId: string): LibraryQueueS
   };
 }
 
+/** The recordings with a failed upload that are in the server's list too, by their id there (useNotUploaded). */
+export type NotUploaded = {
+  /** Its sound isn't there yet: it stands in "Not uploaded", which opens its page, and its own row is left out. */
+  queued: ReadonlySet<string>;
+  /** The server has its sound after all: its own row says how far it is, and "Not uploaded" would not be true. */
+  listed: ReadonlySet<string>;
+};
+const WITHOUT_SOUND: readonly (string | undefined)[] = ["waiting_to_upload", "waiting", "failed"];
+
+/**
+ * Where a recording whose upload failed here stands when the server's list (`items`) has it too: once, never in both.
+ * The ids are one text, so an upload's percent never builds a list anew.
+ */
+export function useNotUploaded(q: LibraryQueueState, items: readonly LibraryItem[] | null): NotUploaded {
+  const ids = q.failed.map((u) => u.sessionId).filter(Boolean).join(" ");
+  return useMemo(() => {
+    const failed = new Set(ids.split(" "));
+    const queued = new Set<string>();
+    const listed = new Set<string>();
+    for (const i of items ?? []) if (failed.has(i.id) && !i.deleted) (WITHOUT_SOUND.includes(rowState(i)?.key) ? queued : listed).add(i.id);
+    return { queued, listed };
+  }, [ids, items]);
+}
+
 /**
  * A notice of the queue's (classic's Notify) in a page's toast (the Library's, a project's). A fix done in place
  * ("Deleted · Undo", its target an action) becomes the toast's own button: "Deleted" with Undo, which runs it; the
@@ -119,7 +144,7 @@ export function queueNotice(say: (text: string, action?: { label: string; run: (
  * follows the core's events while this list is away (Trash, a selection, a recording open), so what the header says
  * about it is right the moment the list is back. `openWaiting`: the Waiting place is open, so its calls are listed.
  */
-export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = "all" }: {
+export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = "all", known, onOpen }: {
   queue: LibraryQueueState;
   reviewRequest?: { seq: number } | null;
   openWaiting?: boolean;
@@ -130,8 +155,13 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
    * its place when its upload stops; "all", both.
    */
   parts?: "all" | "needs" | "progress";
+  /** The failed uploads the server's list has too, so none stands twice, and what opens the page of one. */
+  known?: NotUploaded;
+  onOpen?: (sessionId: string) => void;
 }) {
-  const { pending, failed, verifying, importing, clients, busy, bulkBusy, learn } = q;
+  const { pending, verifying, importing, clients, busy, bulkBusy, learn } = q;
+  // Needs you has them all; beside the server's list one that stands there is left to it.
+  const failed = parts === "progress" && known?.listed.size ? q.failed.filter((u) => !u.sessionId || !known.listed.has(u.sessionId)) : q.failed;
   const held = heldGroups(q);
   const claim = claimShown(q);
   // Recordings kept here while the account's storage is full (STO-C), and how long the plan keeps them here.
@@ -331,6 +361,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
             <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs, item.lastError)}
               control={<>
                 <Status kind="setup">{t("Not uploaded")}</Status>
+                {onOpen && item.sessionId && known?.queued.has(item.sessionId) && <Button size="sm" variant="quiet" onClick={() => onOpen(item.sessionId!)}>{t("Open")}</Button>}
                 <Button size="sm" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</Button>
               </>} />
           ))}

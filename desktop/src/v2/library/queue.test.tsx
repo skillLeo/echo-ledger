@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PendingItem, UploadItem } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeItem, makePendingItem, makeUploadItem } from "../../test/fixtures";
+import { makeItem, makePendingItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { dayMonth } from "../../lib/format";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
@@ -507,7 +507,7 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
   });
 
-  it("a failed upload the server lists too stands once: its row there comes back when the upload goes on, or while recordings are picked", async () => {
+  it("a failed upload the server lists too stands once: its row there comes back when the upload goes on, or while recordings are picked; one whose sound the server has keeps that row alone", async () => {
     const list = [
       makeItem("a", { title: "Zoom with Acme" }),
       makeItem("s1", { title: "Board call", status: "uploading", transcript: null }),
@@ -526,8 +526,8 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
     await act(flushAsync);
     const rows = () => screen.getAllByRole("button", { name: /call$|Acme$/ }).filter((b) => b.dataset.rowId).map((b) => b.dataset.rowId);
     const queued = () => within(screen.getByRole("list", { name: "Not uploaded" })).getAllByRole("group").map((g) => g.getAttribute("aria-label"));
-    expect(queued()).toEqual(["Board call", "Budget call", "Design call"]);
-    // The server says of these two that they wait or failed; the third is there to read, so its row stays.
+    // The server says of two that they wait or failed; it has the third to read, so "Not uploaded" would not be true of it.
+    expect(queued()).toEqual(["Board call", "Budget call"]);
     expect(rows().sort()).toEqual(["a", "s3"]);
     expect(title()).toHaveTextContent(/^All recordings4$/);
     // Picking puts the queue away: every recording is in the list.
@@ -539,6 +539,29 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
     await act(() => emitEvent("uploads:changed", [{ ...failed[0], state: "queued" }, failed[1]]));
     await waitFor(() => expect(queued()).toEqual(["Budget call"]));
     expect(rows().sort()).toEqual(["a", "s1", "s3"]);
+  });
+
+  it("a failed upload's row opens its page, where the words heard during the call are: the list has no other way there", async () => {
+    const call = makeItem("s1", { title: "Board call", status: "uploading", transcript: { final_status: null, final_transcript_id: null, live_available: true, live_transcript_id: "t-live", preview: null } });
+    const list = [makeItem("a", { title: "Zoom with Acme" }), call];
+    respond("library_list", list);
+    respond("library_refresh", list);
+    respond("bin_list", { data: [] });
+    respond("pending_list", []);
+    // The second was never known to the server: it has no page yet.
+    respond("upload_list", [makeUploadItem("u1", { sessionId: "s1", title: "Board call", state: "failed" }), makeUploadItem("u2", { title: "Budget call", state: "failed" })]);
+    respond("list_clients", CLIENTS);
+    respond("session_detail", { playback_url: null, speaker_names: {} });
+    respond("transcript_detail", makeTranscript({ id: "t-live", segments: [{ speaker: "You", channel: "mic", start_ms: 0, end_ms: 4000, text: "We ship on Friday." }] }));
+    render(<LibraryV2 scopeRequest={{ scope: { kind: "view", view: "all" }, seq: 1 }} />);
+    await act(flushAsync);
+    expect(document.querySelector("button[data-row-id=s1]")).toBeNull();
+    expect(within(rowOf("Budget call")).queryByRole("button", { name: "Open" })).toBeNull();
+    fireEvent.click(within(rowOf("Board call")).getByRole("button", { name: "Open" }));
+    await act(flushAsync);
+    expect(callsOf("session_detail")).toEqual([{ id: "s1" }]);
+    expect(callsOf("transcript_detail")).toEqual([{ id: "t-live" }]);
+    expect(await screen.findByText("We ship on Friday.")).toBeVisible();
   });
 
   it("Needs you lists a failed upload once", async () => {

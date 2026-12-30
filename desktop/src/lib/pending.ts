@@ -40,7 +40,9 @@ export function discardAllQuestion(count: number, lang?: Lang): ConfirmQuestion 
 
 /**
  * The same before recordings that are not uploaded are thrown away, in the new design: it says that this computer has
- * the only copy, and whose they are when they wait for another account. Classic ("en") keeps its words.
+ * the only copy, and whose they are when they wait for another account. Once the server knows a recording (`sessionId`:
+ * a call with live captions, an upload that had begun) the account may hold its transcript, and Discard deletes that
+ * too: only its audio is on this computer alone. Classic ("en") keeps its words.
  */
 export function discardUploadQuestion(items: readonly UploadItem[], lang?: Lang): ConfirmQuestion {
   const question = discardAllQuestion(items.length, lang);
@@ -48,10 +50,19 @@ export function discardUploadQuestion(items: readonly UploadItem[], lang?: Lang)
   const { t, tc } = wordsIn(lang);
   // What was recorded before any sign-in names its server, not an account.
   const account = items[0].claimable ? null : items[0].heldFor;
+  const known = items.some((i) => i.sessionId);
+  if (account && known) {
+    return { ...question, body: tc("It belongs to :account. Its audio is only on this computer, and any transcript of it in that account is deleted too. This can't be undone.|They belong to :account. Their audio is only on this computer, and any transcripts of them in that account are deleted too. This can't be undone.", items.length, { account }) };
+  }
   if (account) {
     return { ...question, body: tc("It belongs to :account and is only on this computer. This can't be undone.|They belong to :account and are only on this computer. This can't be undone.", items.length, { account }) };
   }
-  return items.length === 1 ? { ...question, body: t("It's only on this computer and was never saved to your account. This can't be undone.") } : question;
+  if (items.length > 1) return question;
+  return {
+    ...question,
+    body: known ? t("Its audio is only on this computer. Any transcript of it in your account is deleted too. This can't be undone.")
+      : t("It's only on this computer and was never saved to your account. This can't be undone."),
+  };
 }
 
 /** The waiting list's Delete (the call choice's words, docs/v2/copy/call-choice.md): the question before one or several

@@ -4490,5 +4490,10 @@
   "Click outside the line to save it. Esc puts it back.": "محفوظ کرنے کے لیے لائن سے باہر کلک کریں۔ Esc دبانے سے پہلے جیسی ہو جائے گی۔",
   "Stop (:keys) or pause…": "بند کریں (:keys) یا روکیں…",
   "Paused. Resume or stop…": "رکی ہوئی ہے۔ جاری رکھیں یا بند کریں…",
-  "The audio didn't load.": "آڈیو لوڈ نہیں ہوئی۔"
+  "The audio didn't load.": "آڈیو لوڈ نہیں ہوئی۔",
+  "Its audio is only on this computer. Any transcript of it in your account is deleted too. This can't be undone.": "اس کی آڈیو صرف اس کمپیوٹر پر ہے۔ آپ کے اکاؤنٹ میں اس کا ٹرانسکرپٹ ہوا تو وہ بھی حذف ہو جائے گا۔ اسے واپس نہیں لایا جا سکتا۔",
+  "This is taking longer than usual. You can write them again.": "اس میں معمول سے زیادہ وقت لگ رہا ہے۔ آپ انہیں دوبارہ لکھوا سکتے ہیں۔",
+  "Couldn't check how far the notes are. EchoLedger keeps trying.": "پتا نہیں چل سکا کہ نوٹس کہاں تک پہنچے۔ EchoLedger کوشش جاری رکھے ہوئے ہے۔",
+  "The transcript is not ready yet.": "ٹرانسکرپٹ ابھی تیار نہیں ہے۔",
+  "It belongs to :account. Its audio is only on this computer, and any transcript of it in that account is deleted too. This can't be undone.|They belong to :account. Their audio is only on this computer, and any transcripts of them in that account are deleted too. This can't be undone.": "یہ :account کی ہے۔ اس کی آڈیو صرف اس کمپیوٹر پر ہے، اور اُس اکاؤنٹ میں اس کا ٹرانسکرپٹ ہوا تو وہ بھی حذف ہو جائے گا۔ اسے واپس نہیں لایا جا سکتا۔|یہ :account کی ہیں۔ ان کی آڈیو صرف اس کمپیوٹر پر ہے، اور اُس اکاؤنٹ میں ان کے ٹرانسکرپٹس ہوئے تو وہ بھی حذف ہو جائیں گے۔ انہیں واپس نہیں لایا جا سکتا۔"
 }

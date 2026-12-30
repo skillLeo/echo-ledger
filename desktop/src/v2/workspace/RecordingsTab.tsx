@@ -28,7 +28,7 @@ const hitName = (title: string | null | undefined): string => title?.trim() || t
 /** A line of the app's own words around a name, read in its own words' direction (dir="auto" in English, as before). */
 const Said = ({ children }: { children: string }) => <span dir={lineDir(children)}>{children}</span>;
 
-export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay, labelsV2 = false }: {
+export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay, inQueue, labelsV2 = false }: {
   project: { id: string; name: string };
   projects: readonly ClientFolder[];
   items: LibraryItem[] | null;
@@ -44,6 +44,8 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   summaryFor?: (item: LibraryItem) => ViewsSummary | null;
   /** What is on its way into the project (the Library's queue, only this project's): above the list. */
   onTheirWay?: ReactNode;
+  /** The recordings that stand up there ("Not uploaded"): their own rows are left out, so none stands twice. */
+  inQueue?: ReadonlySet<string>;
   /** labels_v2: the rows' labels as the Library's chips (icon and name), not dots. */
   labelsV2?: boolean;
 }) {
@@ -56,6 +58,7 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   const withFolders = nested && folders.length > 0;
   const all = useMemo(() => (items ? projectRecordings(items, projects.length ? projects : [project as ClientFolder], project.id, withFolders) : null), [items, projects, project, withFolders]);
   const shown = useMemo(() => (all ? sortItems(searchItems(all, query), sort) : null), [all, query, sort]);
+  const rows = inQueue?.size ? (shown ?? []).filter((i) => !inQueue.has(i.id)) : shown ?? [];
 
   // What was said: the server's transcript search in this project.
   useEffect(() => {
@@ -137,10 +140,10 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
       ) : sort === "newest" || sort === "oldest" ? (
         <List label={t("Recordings")}>
           {/* The day headings are the app's words (Today, Yesterday, This week, Earlier), said in the window's language. */}
-          {dayGroups(shown).map((g) => [<ListSection key={g.label} title={t(g.label)} />, ...g.items.map((item) => row(item))])}
+          {dayGroups(rows).map((g) => [<ListSection key={g.label} title={t(g.label)} />, ...g.items.map((item) => row(item))])}
         </List>
       ) : (
-        <List label={t("Recordings")}>{shown.map((item) => row(item))}</List>
+        <List label={t("Recordings")}>{rows.map((item) => row(item))}</List>
       )}
       {rules}
       {(shown?.length ?? 0) > 0 && <BackToTop first=".el-row__hit" />}
