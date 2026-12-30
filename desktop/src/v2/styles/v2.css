@@ -2988,29 +2988,43 @@ span.el-projects__fold { cursor: default; }
 .el-banner--app .btn:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-banner--app .btn.primary:hover:not(:disabled) { background: var(--el-role-accent-hover, var(--el-role-accent-default)); }
 
-/* The first-run wizard (OnboardingV2): one card in the middle of the window, the steps across its top. */
-.el-wizard { box-sizing: border-box; min-block-size: 100%; display: flex; align-items: center; justify-content: center; padding: var(--el-space-32) var(--el-space-16); background: var(--el-role-bg-canvas); }
-.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 10); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
-.el-wizard__brand { margin: 0; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-accent-text); }
-.el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin: 0; padding: 0; list-style: none; }
+/* The first-run wizard (OnboardingV2): one card in the middle of the window, below the window's own title strip and never
+   higher than the room there. Its name, its steps and its buttons always stay in sight; what a step says scrolls between
+   them. Every step has the same lowest height, so the buttons stand at one place from step to step. */
+.el-wizard { position: fixed; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; padding: var(--el-space-24) var(--el-space-16); background: var(--el-role-bg-canvas); }
+[data-titlebar="win"] .el-wizard { padding-block-start: calc(var(--el-desktop-titlerow-height-windows) / var(--el-zoom, 1)); }
+[data-titlebar="strip"] .el-wizard { padding-block-start: var(--el-layout-titlebar-macos); }
+.el-wizard__card { box-sizing: border-box; inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 10); min-block-size: min(100%, calc(var(--el-space-64) * 9)); max-block-size: 100%; margin-block: auto; display: flex; flex-direction: column; }
+.el-wizard__card > .wordmark { flex: none; margin: var(--el-space-24) var(--el-space-24) var(--el-space-16); }
+.el-wizard__steps { flex: none; display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin: 0 var(--el-space-24) var(--el-space-8); padding: 0; list-style: none; }
 .el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .el-wizard__step--current { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
-.el-wizard__step--done { color: var(--el-role-success-default); }
-/* The tick is as wide as the dot with its margins: the line keeps its length, and "Done" does not jump to a second line. */
+/* The tick (and the dash of a step that was passed without doing it) is as wide as the dot with its margins: the line
+   keeps its length, and "Done" does not jump to a second line. */
 .el-wizard__step > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); flex: none; }
 .el-wizard__dot { margin-inline: var(--el-space-2); inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
-.el-wizard__body { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
+/* The room at the sides is the scrolling part's own, so the focus ring of a field in it is not cut. Where there is more
+   to scroll to, the edge says so, as a dialog's does. */
+.el-wizard__body {
+  --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
+  flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start;
+  padding: var(--el-space-8) var(--el-space-24) var(--el-space-16); border-block: var(--el-border-hairline) solid transparent;
+}
+.el-wizard__body > * { flex: none; }
+.el-wizard__body[data-more-above] { border-block-start-color: var(--el-role-border-default); }
+.el-wizard__body[data-more-below] { border-block-end-color: var(--el-role-border-default); box-shadow: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade); }
 .el-wizard__body > :is(h2, .el-wizard__group):not(:first-child) { margin-block-start: var(--el-space-12); }
 .el-wizard__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }
-.el-wizard__consent { padding: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); align-self: stretch; }
+.el-wizard__consent { padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); align-self: stretch; }
 .el-wizard__consent > p { margin: 0; }
 .el-wizard__consent > .el-wizard__legal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-start: var(--el-space-8); }
 /* The two links stay together; their words, not their padding, stand at the text's edge. */
 .el-wizard__links { display: inline-flex; margin-inline-start: calc(-1 * var(--el-space-8)); }
 .el-wizard__group { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; align-self: stretch; }
 .el-wizard__verdict { margin: 0; padding-inline-start: var(--el-space-20); }
-.el-wizard__actions { display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); align-self: stretch; margin-block-start: var(--el-space-8); }
+.el-wizard__actions { flex: none; display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-24) var(--el-space-24); }
 .el-wizard__actions--end { justify-content: flex-end; }
 /* "Skip setup" has no frame: its words, not its padding, stand at the text's edge. */
 .el-wizard__actions > .el-button--quiet:first-child { margin-inline-start: calc(-1 * var(--el-component-button-padding-x)); }

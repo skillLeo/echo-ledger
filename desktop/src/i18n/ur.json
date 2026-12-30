@@ -4385,5 +4385,9 @@
   "the microphone": "مائیکروفون",
   "system audio": "سسٹم آڈیو",
   "Not heard clearly": "صاف سنائی نہیں دیا",
-  "Listen again": "دوبارہ سنیں"
+  "Listen again": "دوبارہ سنیں",
+  "Almost done": "بس تھوڑا باقی ہے",
+  "Not done yet: :steps": "ابھی باقی ہے: :steps",
+  "(not done)": "(باقی ہے)",
+  "You are signed in": "آپ سائن اِن ہیں"
 }

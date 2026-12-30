@@ -257,7 +257,19 @@ function measure({ lang, known }) {
     const b = el.getBoundingClientRect();
     if (b.right > innerWidth + 1 || b.left < -1) found.push(`OUTSIDE the window "${says(el)}" (${String(el.className).slice(0, 50)})`);
   }
-  const buttons = [...document.querySelectorAll("button, [role=button], a[href]")].filter(seen).map((el) => [el, el.getBoundingClientRect()]);
+  // Only the part of a button that shows: what a scrolling box has cut off lies on nothing.
+  const shown = (el) => {
+    const b = el.getBoundingClientRect();
+    const part = { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+      if (getComputedStyle(at).overflowY === "visible") continue;
+      const c = at.getBoundingClientRect();
+      part.top = Math.max(part.top, c.top);
+      part.bottom = Math.min(part.bottom, c.bottom);
+    }
+    return part;
+  };
+  const buttons = [...document.querySelectorAll("button, [role=button], a[href]")].filter(seen).map((el) => [el, shown(el)]);
   for (let i = 0; i < buttons.length; i++) for (let j = i + 1; j < buttons.length; j++) {
     const [one, a] = buttons[i], [two, b] = buttons[j];
     if (one.contains(two) || two.contains(one)) continue;
