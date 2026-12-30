@@ -5,246 +5,169 @@ declare(strict_types=1);
 namespace App\Stt;
 
 use App\Services\Madad\Facts\Line;
-use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
+use IntlChar;
+use Normalizer;
 
 /**
- * Whether what a second engine heard can be the same line at all. Only then may it take away the doubt that the first engine left on it:
- * "Thank you for watching." says nothing about the roof. One line too many in doubt is better than one that is falsely sure.
+ * Whether two engines wrote the same words in the same order. Only then does the second one take away the doubt that the first one left on
+ * a line. One line too many in doubt is better than one that is falsely sure.
  *
- * At least 60 % of the letters of each of the two have to stand in words that the other one has too, in the same order. A number is one word,
- * however it is written, a yes is a yes, and a known other spelling counts as the same. A word in other letters (Urdu and Roman Urdu) is never
- * the same word: by its sound alone "حسن" may be Hasan or Hussain. A word that only one of the two has must be one of SMALL, and may not stand
- * where the other one has another word: "Ahmed" and "Hamad", "twice" and "once", "before" and "after" say something else, and nobody but us
- * sees it. (Another number, day or "not", also "a third" for "a quarter", the gates of Madad's facts see themselves: DoubleCheck::isInDoubt.)
- * And no "not" may be in only one of the two that nobody sees who reads the line in its own language: "nahi".
- *
- * @phpstan-type Word array{word: string, text: string, size: int, script: string, answer: string|null, fact: Fact|null}
- * @phpstan-type Gap array{0: list<Word>, 1: list<Word>}
+ * The same word is the same word: no list of fillers, short forms, spellings or words for "yes" is here, for each such list let through a
+ * line that says something else. Only the writing may differ: capital letters, punctuation at the ends of a word, vowel marks, tatweel, a
+ * letter with another code point (LETTERS), and a number in digits or in words.
  */
 final class SameLine
 {
-    private const SHARE = 0.6;
-
-    /** What a number counts, in letters: "9,000" and "nine thousand" are as long as each other. */
-    private const NUMBER = 4;
-
     /**
-     * Sounds of somebody who thinks, and "the". Nothing else: the loss of a word in this list may never change who, what, when, how much, "if",
-     * "or", "may" or "not". So "will" (a name), "is" ("Ahmed is paid"), "um" ("Um Ahmed", another person), "uh" ("uh uh" is a no), "ہے" ("دیتا ہے",
-     * he pays; "دیتا", he would pay) and "قد" (may) are not in it.
+     * One letter, two code points. Not here is what only looks alike or is often mixed up, for it can be another word: "ابنه" (his son) and
+     * "ابنة" (daughter), "ادفع" (pay!) and "أدفع" (I pay), "دی" (gave) and "دے" (give), "کہا" (said) and "کھا" (eat).
      */
-    private const SMALL = [
-        'en' => ['the', 'uhm', 'hm', 'hmm'],
-        'ur-Latn' => ['hm', 'hmm'],
-        'ur' => ['اہ', 'ہمم'],
-        'ar' => ['اه', 'همم'],
-    ];
+    private const LETTERS = ['ی' => 'ي', 'ک' => 'ك', 'ہ' => 'ه', 'ۃ' => 'ة', '’' => "'"];
 
-    /** Two words in one, as English writes them. */
-    private const SHORT = ["/^can't$/" => 'can not', "/^won't$/" => 'will not', "/^shan't$/" => 'shall not', "/^(\\w+)n't$/" => '$1 not', "/^(\\w+)'ll$/" => '$1 will', "/^(\\w+)'re$/" => '$1 are',
-        "/^(\\w+)'ve$/" => '$1 have', "/^i'm$/" => 'i am', "/^let's$/" => 'let us', "/^(it|that|he|she|there|here|what|who|where)'s$/" => '$1 is'];
+    /** In Urdu ى is the same letter as ی; in Arabic "على" (on) is not "علي" (a name). */
+    private const URDU_LETTERS = ['ى' => 'ي'];
 
-    /** British and American: a name is never here, for "Ahmad" may be another person than "Ahmed". */
-    private const SPELLINGS = ['/^(col|fav|hon|lab|neighb|harb|hum|rum|flav|behavi)our/' => '$1or', '/^(cent|theat|met|lit|kilomet|millimet|centimet|fib)re(s?)$/' => '$1er$2',
-        '/^grey/' => 'gray', '/^cheque/' => 'check', '/^programme(s?)$/' => 'program$1', '/^aluminium$/' => 'aluminum', '/^catalogue(s?)$/' => 'catalog$1',
-        '/^(organ|real|final|recogn|apolog|author|special|custom|summar)is(e|es|ed|ing|ation)$/' => '$1iz$2', '/^(cancel|travel|label|model)l(ed|ing|er|ers)$/' => '$1$2'];
+    private const PUNCTUATION = '.,!?;:…"“”„\'‘’()\[\]«»،؛؟۔';
 
-    /** Nobody says more words in the 30 seconds of a clip: an engine that says the same again and again. */
-    private const MOST_WORDS = 300;
+    private const SIGNS = '$€£₹%٪';
 
-    /** So many words of the one and of the other that stand beside each other: a word that only one of them has, the same word, two words written as one. */
-    private const STEPS = [[1, 0], [0, 1], [1, 1], [1, 2], [2, 1]];
+    private const DASH = '\-–—';
+
+    /** So many words of a fact are not its number at most: "nine thousand" in "nine thousand Saudi riyals". */
+    private const MOST_BESIDE = 3;
 
     /** @param  string|null  $language  what the engine said about the line */
     public static function canBe(string $line, string $heard, ?string $language = null): bool
     {
         $lang = (new Line(ref: '', text: $line, language: $language))->lang();
-        $other = (new Line(ref: '', text: $heard, language: $language))->lang();
-        $langs = array_intersect(['ur', 'ur-Latn'], [$lang, $other]) === [] ? ['Latin' => 'en', 'Arabic' => 'ar'] : ['Latin' => 'ur-Latn', 'Arabic' => 'ur'];
-        $own = in_array($lang, ['en', 'ur-Latn'], true) ? 'Latin' : 'Arabic';
-        [$share, $gaps] = self::compared(self::words($line, $lang, $langs), self::words($heard, $other, $langs), $langs);
+        $words = self::words($line, $lang, $lang);
 
-        return $share >= self::SHARE
-            && ! array_any($gaps, static fn (array $gap): bool => array_any($gap[1], static fn (array $w): bool => ! in_array($w['script'], [$own, ''], true)))
-            && ! self::hasOther($gaps, KeyFacts::notHeardTwice($line, $heard, $lang), $langs)
-            && ! self::hidesANot($line, $heard, $lang);
+        return $words !== [] && $words === self::words($heard, (new Line(ref: '', text: $heard, language: $language))->lang(), $lang);
     }
 
     /**
-     * Whether one of the two says something that the other one does not, and that is not among the [$doubts] of the gates.
+     * The words of a text as they are compared, each number as one.
      *
-     * @param  list<Gap>  $gaps  what only the line and what only the answer has, place by place
-     * @param  list<Doubt>  $doubts
-     * @param  array<string, string>  $langs
+     * @param  string  $lang  the language its numbers are read in
+     * @param  string  $letters  the language of the line, for its letters
+     * @return list<string>
      */
-    private static function hasOther(array $gaps, array $doubts, array $langs): bool
+    private static function words(string $text, string $lang, string $letters): array
     {
-        $rest = static fn (array $words, string $side): array => array_filter($words, static fn (array $w): bool => $w['fact'] === null
-            || ! array_any($doubts, static fn (Doubt $d): bool => $d->{$side} !== null && $d->{$side}->start < $w['fact']->end && $w['fact']->start < $d->{$side}->end));
-
-        return array_any($gaps, static function (array $gap) use ($rest, $langs): bool {
-            [$x, $y] = [$rest($gap[0], 'first'), $rest($gap[1], 'second')];
-
-            return ($x !== [] && $y !== []) || ! array_all([...$x, ...$y], static fn (array $w): bool => self::isSmall($w, $langs));
-        });
-    }
-
-    /**
-     * @param  Word  $word
-     * @param  array<string, string>  $langs
-     */
-    private static function isSmall(array $word, array $langs): bool
-    {
-        $lang = $langs[$word['script']] ?? null;
-
-        return $lang !== null && $word['fact'] === null
-            && in_array($word['word'], array_map(static fn (string $small): string => Text::fold($small, $lang), self::SMALL[$lang]), true);
-    }
-
-    /** A "not" in only one of the two that is none for the line's own language: "theek nahi hai" in a line that is read as English. */
-    private static function hidesANot(string $line, string $heard, string $lang): bool
-    {
-        $isSeen = static fn (string $reader): bool => array_any(KeyFacts::compare($line, $heard, $reader), static fn (Doubt $d): bool => $d->kind === 'not');
-
-        return ! $isSeen($lang) && array_any(['en', 'ur-Latn', 'ar', 'ur'], $isSeen);
-    }
-
-    /**
-     * Lines up the words of the two so that as many letters as possible stand in the same words.
-     *
-     * @param  list<Word>  $a
-     * @param  list<Word>  $b
-     * @param  array<string, string>  $langs
-     * @return array{0: float, 1: list<Gap>} the share of the same words in the one that has less of them, and what only one of them has
-     */
-    private static function compared(array $a, array $b, array $langs): array
-    {
-        if ($a === [] || $b === []) {
-            return [0.0, [[$a, $b]]];
-        }
-        $size = static fn (array $words): int => array_sum(array_column($words, 'size'));
-        [$n, $m] = [count($a), count($b)];
-        $best = array_fill(0, $n + 1, array_fill(0, $m + 1, -1));
-        $steps = [];
-        for ($i = 0; $i <= $n; $i++) {
-            for ($j = 0; $j <= $m; $j++) {
-                if ($i + $j === 0) {
-                    $best[0][0] = 0;
-                }
-                foreach (self::STEPS as $step) {
-                    [$di, $dj] = $step;
-                    if ($di > $i || $dj > $j) {
-                        continue;
-                    }
-                    $same = $best[$i - $di][$j - $dj];
-                    if ($di * $dj > 0) {
-                        [$x, $y] = [array_slice($a, $i - $di, $di), array_slice($b, $j - $dj, $dj)];
-                        if (! self::isAlike($x, $y, $langs)) {
-                            continue;
-                        }
-                        $same += $size($x) + $size($y);
-                    }
-                    if ($same > $best[$i][$j]) {
-                        [$best[$i][$j], $steps[$i][$j]] = [$same, $step];
-                    }
-                }
-            }
-        }
-        [$inA, $inB, $gaps] = [0, 0, [[[], []]]];
-        for ([$i, $j] = [$n, $m]; $i + $j > 0; [$i, $j] = [$i - $di, $j - $dj]) {
-            [$di, $dj] = $steps[$i][$j];
-            [$x, $y] = [array_slice($a, $i - $di, $di), array_slice($b, $j - $dj, $dj)];
-            if ($di * $dj > 0) {
-                [$inA, $inB] = [$inA + $size($x), $inB + $size($y)];
-                array_unshift($gaps, [[], []]);
-            } else {
-                $gaps[0] = [[...$x, ...$gaps[0][0]], [...$y, ...$gaps[0][1]]];
-            }
-        }
-
-        return [min($inA / $size($a), $inB / $size($b)), $gaps];
-    }
-
-    /**
-     * The same word, or the same two words written as one. A yes is a yes ("Okay", "OK"), and no two words are the same that say another
-     * number, day or "not".
-     *
-     * @param  non-empty-list<Word>  $x
-     * @param  non-empty-list<Word>  $y
-     * @param  array<string, string>  $langs
-     */
-    private static function isAlike(array $x, array $y, array $langs): bool
-    {
-        [$one, $other] = [implode('', array_column($x, 'word')), implode('', array_column($y, 'word'))];
-        $isSingle = count($x) + count($y) === 2;
-        if ($isSingle && ($one === $other || ($x[0]['answer'] !== null && $x[0]['answer'] === $y[0]['answer']))) {
-            return true;
-        }
-        if ($isSingle && $x[0]['fact'] !== null && $y[0]['fact'] !== null) {
-            // "nine thousand" and "nine thousand dollars": only one of them heard the dollars.
-            return ($x[0]['fact']->unit === null) === ($y[0]['fact']->unit === null) && KeyFacts::same($x[0]['fact'], $y[0]['fact']);
-        }
-        if (array_any([...$x, ...$y], static fn (array $w): bool => $w['fact'] !== null || ! isset($langs[$w['script']]))) {
-            return false;
-        }
-        if ($one !== $other || $x[0]['script'] !== $y[0]['script']) {
-            return false;
-        }
-        [$said, $otherSaid] = [implode(' ', array_column($x, 'text')), implode(' ', array_column($y, 'text'))];
-        $lang = $langs[$x[0]['script']];
-
-        return KeyFacts::compare($said, $otherSaid, $lang) === [] && KeyFacts::answer($said, $lang) === KeyFacts::answer($otherSaid, $lang);
-    }
-
-    /**
-     * The words of a text, each number as one. What is said twice at once ("no, no") counts once.
-     *
-     * @param  array<string, string>  $langs  the language of each kind of letters
-     * @return list<Word>
-     */
-    private static function words(string $text, string $lang, array $langs): array
-    {
+        $words = self::cut($text);
+        $out = array_map(static fn (array $w): string => self::letters($w[0], $letters), $words);
         $line = (new Reader($text, $lang))->line();
-        if (count($line->toks) > self::MOST_WORDS) {
-            return [];
-        }
-        $facts = array_map(static fn (Fact $fact): array => [$fact, ...$line->span($fact)], $line->of(KeyFacts::COUNT));
-        $out = [];
-        for ($i = 0; $i < count($line->toks); $i = $to) {
-            [$fact, , $to] = array_find($facts, static fn (array $f): bool => $f[1] <= $i && $i < $f[2]) ?? [null, $i, $i + 1];
-            if ($fact !== null) {
-                $toks = array_slice($line->toks, $i, $to - $i);
-                $said = implode(' ', array_column($toks, 'text'));
-                $out[] = ['word' => implode('', array_column($toks, 'word')), 'text' => $said, 'size' => self::NUMBER, 'script' => self::script($said), 'answer' => null, 'fact' => $fact];
-
-                continue;
-            }
-            $said = (string) preg_replace(array_keys(self::SHORT), array_values(self::SHORT), $line->toks[$i]->word);
-            foreach (preg_split('/ |(?<=\p{Latin})(?=\p{Arabic})|(?<=\p{Arabic})(?=\p{Latin})/u', $said) ?: [] as $word) { // الـprice
-                $word = (string) preg_replace(array_keys(self::SPELLINGS), array_values(self::SPELLINGS), $word);
-                if ($out === [] || $word !== $out[count($out) - 1]['word']) {
-                    $script = self::script($word);
-                    $out[] = ['word' => $word, 'text' => $word, 'size' => mb_strlen($word), 'script' => $script,
-                        'answer' => isset($langs[$script]) ? KeyFacts::answer($word, $langs[$script]) : null, 'fact' => null];
+        foreach ($line->of(KeyFacts::COUNT) as $fact) {
+            $in = array_keys(array_filter($words, static fn (array $w): bool => $w[1] < $fact->end && $fact->start < $w[2]));
+            [$at, $count, $value] = self::number($text, $lang, $fact, array_map(static fn (int $i): array => $words[$i], $in));
+            if ($count > 0) {
+                $out[$in[$at]] = 'number '.$value; // no word has a space
+                foreach (array_slice($in, $at + 1, $count - 1) as $i) {
+                    $out[$i] = '';
                 }
             }
+        }
+
+        return array_values(array_filter($out, static fn (string $word): bool => $word !== ''));
+    }
+
+    /**
+     * Where in the words of a fact its bare number stands, without the "riyals", which is a word like any other.
+     *
+     * @param  list<array{0: string, 1: int, 2: int}>  $words
+     * @return array{0: int, 1: int, 2: string} the first word, how many, and the number; 0 words when it is not plain
+     */
+    private static function number(string $text, string $lang, Fact $fact, array $words): array
+    {
+        $isCount = in_array($fact->kind, ['number', 'amount', 'percent', 'duration'], true);
+        if ($isCount && ! self::isClear($fact)) {
+            return [0, 0, ''];
+        }
+        $all = count($words);
+        for ($count = $all; $count > 0 && $count >= $all - self::MOST_BESIDE; $count--) {
+            for ($at = 0; $at + $count <= $all; $at++) {
+                $start = $words[$at][1];
+                $said = mb_substr($text, $start, $words[$at + $count - 1][2] - $start);
+                $value = self::value($said, $lang);
+                if ($value === null || self::saysMore($said, $lang, $value)) {
+                    continue;
+                }
+                // In a time or a day only a whole number: "3.30" is no 3.3.
+                if ($isCount ? Text::same($fact->value, $value) : Text::isWhole($value) && preg_match('/\p{Nd}\p{P}/u', $said) !== 1) {
+                    return [$at, $count, Text::str($value)];
+                }
+            }
+        }
+
+        return [0, 0, ''];
+    }
+
+    /** The number that [$said] is, when it is nothing else: "nine fifty" can be 9:50 too, and "007" is not 7. */
+    private static function value(string $said, string $lang): int|float|null
+    {
+        $line = (new Reader($said, $lang))->line();
+        $facts = $line->of(KeyFacts::COUNT);
+        $is = count($facts) === 1 && $facts[0]->kind === 'number' && self::isClear($facts[0]) && $facts[0]->also === []
+            && $line->span($facts[0]) === [0, count($line->toks)] && preg_match('/^[0٠۰]\p{Nd}/u', $said) !== 1;
+
+        return $is ? Text::number($facts[0]->value) : null;
+    }
+
+    /** Whether the number is the same without its first or last word, or without what Arabic writes in front of it: "وتسعة" is "and nine". */
+    private static function saysMore(string $said, string $lang, int|float $value): bool
+    {
+        [$first, $rest] = [...explode(' ', $said, 2), ''];
+        $without = $rest === '' ? [] : [$rest, (string) preg_replace('/ [^ ]*$/', '', $said)];
+        foreach ($lang === 'ar' ? Text::arabicPrefixes(Text::fold($first)) : [] as [, $word]) {
+            $without[] = trim($word.' '.$rest);
+        }
+
+        return array_any($without, static fn (string $other): bool => Text::same(self::value($other, $lang), $value));
+    }
+
+    /** Whether the reader is sure of a number. */
+    private static function isClear(Fact $fact): bool
+    {
+        return Text::number($fact->value) !== null && $fact->withOne === null && ! $fact->odd && ! $fact->late && ! $fact->maybe && ! $fact->bare;
+    }
+
+    /**
+     * What stands between two spaces, without the punctuation at its ends, and where. A dash beside a digit stays ("-5", "5 - 10"), and a sign
+     * like "$" or "%" is a word of its own.
+     *
+     * @return list<array{0: string, 1: int, 2: int}>
+     */
+    private static function cut(string $text): array
+    {
+        [$ends, $dash] = [self::PUNCTUATION, self::DASH];
+        preg_match_all('/['.self::SIGNS.']|[^\s\p{Z}'.self::SIGNS.']+/u', $text, $found, PREG_OFFSET_CAPTURE);
+        $out = [];
+        foreach ($found[0] as $n => [$raw, $byte]) {
+            $word = (string) preg_replace(["/^(?:[{$ends}](?!\\p{Nd})|[\"“”„'‘’(\\[«:;]|[{$dash}](?!\\p{Nd}))+/u", "/(?:[{$ends}]|(?<!\\p{Nd})[{$dash}])+$/u"], '', $raw);
+            if ($word === '') {
+                $beside = [$found[0][$n - 1][0] ?? '', $found[0][$n + 1][0] ?? ''];
+                if (preg_match("/[{$dash}]/u", $raw) !== 1 || (preg_match('/\p{Nd}$/u', $beside[0]) !== 1 && preg_match('/^\p{Nd}/u', $beside[1]) !== 1)) {
+                    continue;
+                }
+                $word = '-';
+            }
+            $start = mb_strlen(substr($text, 0, $byte + max(0, (int) strpos($raw, $word))));
+            $out[] = [$word, $start, $start + mb_strlen($word)];
         }
 
         return $out;
     }
 
-    /** Latin, Arabic, '' for what has no letters, and "other" for all other letters and for a word of both. */
-    private static function script(string $word): string
+    /** A word without its vowel marks and tatweel, in small letters, each letter and digit with one code point. */
+    private static function letters(string $word, string $lang): string
     {
-        return match (true) {
-            preg_match('/\p{L}/u', $word) !== 1 => '',
-            preg_match('/(?!\p{Latin})\p{L}/u', $word) !== 1 => 'Latin',
-            preg_match('/(?!\p{Arabic})\p{L}/u', $word) !== 1 => 'Arabic',
-            default => 'other',
-        };
+        $word = (string) preg_replace('/['.Text::MARKS.']/u', '', (string) Normalizer::normalize($word, Normalizer::FORM_C));
+        $word = strtr($word, $lang === 'ur' ? [...self::LETTERS, ...self::URDU_LETTERS] : self::LETTERS);
+
+        return mb_strtolower((string) preg_replace_callback('/\p{Nd}/u', static fn (array $m): string => (string) IntlChar::charDigitValue($m[0]), $word));
     }
 }

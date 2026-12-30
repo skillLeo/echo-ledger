@@ -343,7 +343,8 @@ describe('a long recording', function () {
         keepsCheck($call);
 
         keepsRestore($call);
-        expect(keepsInDoubt($call))->toBe([1])->and($call->segments[2])->toHaveKey('second_reading');
+        // The third line too: another day was heard there.
+        expect(keepsInDoubt($call))->toBe([1, 2])->and($call->segments[2])->toHaveKey('second_reading');
     });
 
     it('compares the first words of a line with what was heard there', function (string $second, ?string $key) {

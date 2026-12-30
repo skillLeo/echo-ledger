@@ -201,6 +201,12 @@ function laterInDoubt(array $w): array
     return array_keys(array_filter(Lines::ofCall($w['transcript']->refresh()->segments), fn ($line): bool => ! $line->clear));
 }
 
+/** @return list<int> the lines in doubt for which there is no answer; a line that another day was heard for is in doubt too, but has one */
+function laterUnheard(array $w): array
+{
+    return array_values(array_diff(laterInDoubt($w), laterHeard($w)));
+}
+
 /** @return list<int> the milliseconds in each row of what the check of a call has cost so far, the oldest first */
 function laterCosts(array $w): array
 {
@@ -226,14 +232,14 @@ function laterGate(array $w, string $quote, string $kind): array
 
 it('hears the two lines that found no room in the first minute a minute later, and no line twice', function () {
     $w = laterCall(laterLines(12));
-    expect(laterFirst($w))->toBe([])->and(laterSent())->toHaveCount(10)->and(laterHeard($w))->toBe(range(0, 9))->and(laterInDoubt($w))->toBe([10, 11]);
+    expect(laterFirst($w))->toBe([])->and(laterSent())->toHaveCount(10)->and(laterHeard($w))->toBe(range(0, 9))->and(laterUnheard($w))->toBe([10, 11]);
     $job = laterWaiting()[0];
     expect(laterWaiting())->toHaveCount(1)->and($job->delay->getTimestamp() - now()->getTimestamp())->toBe(60);
 
     laterRun();
 
     expect(laterSent())->toBe(array_map(fn (int $n): array => ['groq', $n], range(0, 11)))
-        ->and(laterHeard($w))->toBe(range(0, 11))->and(laterInDoubt($w))->toBe([])->and(laterWaiting())->toBe([])
+        ->and(laterHeard($w))->toBe(range(0, 11))->and(laterUnheard($w))->toBe([])->and(laterInDoubt($w))->toBe(range(0, 11))->and(laterWaiting())->toBe([])
         ->and(laterSaid($w))->toBe(['provider' => 'groq', 'checked' => 12, 'disagreements' => 0, 'failed' => 0, 'at' => now()->toAtomString()])
         ->and(laterBilled($w))->toBe(120_000)
         ->and($w['transcript']->meta)->not->toHaveKey('double_check_left');
@@ -243,11 +249,11 @@ it('hears all lines when others have used nine of the ten requests of this minut
     $w = laterCall(laterLines(12));
     laterUsed(9, 10);
     laterFirst($w);
-    expect(laterSent())->toHaveCount(1)->and(laterInDoubt($w))->toBe(range(1, 11));
+    expect(laterSent())->toHaveCount(1)->and(laterUnheard($w))->toBe(range(1, 11));
 
     laterRun();
 
-    expect(array_column(laterSent(), 1))->toBe(range(0, 11))->and(laterHeard($w))->toBe(range(0, 11))->and(laterInDoubt($w))->toBe([])
+    expect(array_column(laterSent(), 1))->toBe(range(0, 11))->and(laterHeard($w))->toBe(range(0, 11))->and(laterUnheard($w))->toBe([])
         ->and(laterSaid($w))->toMatchArray(['checked' => 12, 'failed' => 0])
         ->and(now()->diffInMinutes('2027-08-03 10:00:00', true))->toBeLessThanOrEqual(15);
 });
@@ -276,7 +282,7 @@ it('gives the lines to the next engine that may hear customers when the first on
     expect(laterFirst($w))->toMatchArray(['checked' => 12, 'failed' => 0])
         ->and(array_count_values(array_column(laterSent(), 0)))->toBe(['groq' => 5, 'elevenlabs' => 7])
         ->and(array_column(laterSent(), 1))->toBe(range(0, 11))
-        ->and(laterInDoubt($w))->toBe([])->and(laterWaiting())->toBe([])
+        ->and(laterUnheard($w))->toBe([])->and(laterWaiting())->toBe([])
         ->and($w['transcript']->segments[4]['second_reading']['provider'])->toBe('groq')->and($w['transcript']->segments[5]['second_reading']['provider'])->toBe('elevenlabs')
         ->and(UsageLedgerEntry::query()->where('report_id', 'like', 'check/%')->orderBy('provider')->pluck('provider')->all())->toBe(['elevenlabs', 'groq']);
 });
@@ -339,7 +345,7 @@ it('still hears the lines when the worker comes late, and does not wait once mor
     laterUsed(9, 5);
     laterRun();
 
-    expect(laterSent())->toHaveCount(11)->and(laterSaid($w))->toMatchArray(['checked' => 11, 'of' => 12])->and(laterInDoubt($w))->toBe([11])->and(laterWaiting())->toBe([]);
+    expect(laterSent())->toHaveCount(11)->and(laterSaid($w))->toMatchArray(['checked' => 11, 'of' => 12])->and(laterUnheard($w))->toBe([11])->and(laterWaiting())->toBe([]);
 });
 
 it('sends nothing twice when the queue brings the same job two times', function () {
@@ -376,7 +382,7 @@ it('leaves a line alone that a person corrected while it waited, and takes no th
 
     expect(array_column(laterSent(), 1))->toBe([...range(0, 9), 11])->and(laterSaid($w))->toMatchArray(['checked' => 11, 'failed' => 0])->not->toHaveKey('of');
     $line = $w['transcript']->refresh()->segments[10];
-    expect($line)->not->toHaveKey('second_reading')->not->toHaveKey('check')->not->toHaveKey('not_heard_again')->and(laterInDoubt($w))->toBe([12, 13, 14, 15]); // nobody hears those behind the twelfth
+    expect($line)->not->toHaveKey('second_reading')->not->toHaveKey('check')->not->toHaveKey('not_heard_again')->and(laterUnheard($w))->toBe([12, 13, 14, 15]); // nobody hears those behind the twelfth
 });
 
 it('keeps an unsure line behind the twelfth in doubt, and says how many there are', function () {
@@ -425,7 +431,7 @@ it('stops when the check is switched off or the money is used up while lines wai
     $stop();
     laterRun();
 
-    expect(laterSent())->toHaveCount(10)->and(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'skipped' => $why])->and(laterInDoubt($w))->toBe([10, 11])->and(laterWaiting())->toBe([]);
+    expect(laterSent())->toHaveCount(10)->and(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'skipped' => $why])->and(laterUnheard($w))->toBe([10, 11])->and(laterWaiting())->toBe([]);
 })->with([
     'switched off' => [function () {
         app(SettingsRepository::class)->set('accuracy.double_check', false);
@@ -452,7 +458,7 @@ it('keeps the lines in doubt when the job dies, and pays for none of them again'
 it('keeps a line in doubt whose clip got lost, does not send it again, and stops after two', function () {
     $w = laterCall(laterLines(3));
     laterHears(fn (int $n): string|array => $n === 1 ? [['error' => ['message' => 'gone']], 400] : LATER_DAY[1]);
-    expect(laterFirst($w))->toMatchArray(['checked' => 2, 'of' => 3, 'failed' => 1])->and(laterInDoubt($w))->toBe([1])->and(laterWaiting())->toBe([]);
+    expect(laterFirst($w))->toMatchArray(['checked' => 2, 'of' => 3, 'failed' => 1])->and(laterUnheard($w))->toBe([1])->and(laterWaiting())->toBe([]);
 
     $w = laterCall(laterLines(5));
     laterHears(fn (): array => [['error' => ['message' => 'gone']], 400]);
@@ -519,19 +525,26 @@ function laterAnswers(string $language, array $said): array
     return $w;
 }
 
-// This table is the rule (App\Stt\SameLine): "Thank you for watching." says nothing about a roof, and one line too many in doubt is better than one that is falsely sure.
-it('takes the doubt from a line only when what the second engine heard can be that line', function (string $language, bool $counts, array $said) {
+// This table is the rule (App\Stt\SameLine): the same words in the same order, or the doubt stays. One line too many in doubt is better than one that is falsely sure.
+it('takes the doubt from a line only when both engines wrote the same words in the same order', function (string $language, bool $counts, array $said) {
     $w = laterAnswers($language, $said);
 
     expect(laterSaid($w))->toMatchArray(['checked' => count($said), 'failed' => 0])
         ->and(array_map(fn (int $i): array => $said[$i], laterInDoubt($w)))->toBe($counts ? [] : $said);
 })->with([
-    'en: the same line, written another way' => ['en', true, [
+    'en: the same words' => ['en', true, [
         ['We will do the roof tomorrow.', 'we will do the roof tomorrow'],
+        ['We will do the roof tomorrow.', ' "We will do the roof, tomorrow!" '],
+        ['Send the photos to Ahmed.', 'send the photos to ahmed'],
+        ["It's the same roof.", 'it’s the same roof'],
+        ['Nine thousand.', '9000'],
+        ['The price is nine thousand riyals.', 'The price is 9,000 riyals.'],
+        ['They pay $9,000 at five.', 'They pay $9000 at 5'],
+    ]],
+    'en: the same line, written another way' => ['en', false, [
         ['We will do the roof tomorrow.', "We'll do the roof tomorrow."],
         ['The price is nine thousand riyals.', 'The price is 9,000 SAR.'],
         ['The colour is grey.', 'The color is gray.'],
-        ['Nine thousand.', '9000'],
         ['Okay, sure.', 'OK, sure.'],
         ['Yeah.', 'Yes.'],
         ['No, no, no.', 'No.'],
@@ -556,8 +569,11 @@ it('takes the doubt from a line only when what the second engine heard can be th
         ['OK, I agree.', 'OK, 不 agree.'],
         ['OK sir theek hai done', 'OK sir theek nahi hai done'],
     ]],
-    'ur: the same line, written another way' => ['ur', true, [
+    'ur: the same words' => ['ur', true, [
         ['قیمت نو ہزار ریال ہے', 'قیمت 9,000 ریال ہے'],
+        ['ہم چھت کا کام کریں گے۔', 'هم چھت كا كام كريں گے'],
+    ]],
+    'ur: the same line, written another way' => ['ur', false, [
         ['پیر کو آئیں گے', 'پیر کو آئینگے'],
         ['یہ کام کردیں', 'یہ کام کر دیں'],
         ['ہاں', 'haan'],
@@ -581,8 +597,13 @@ it('takes the doubt from a line only when what the second engine heard can be th
         ['مجھے ستر چاہیے', 'mujhe satrah chahiye'],
         ['مجھے saat چاہیے', 'مجھے saath چاہیے'],
     ]],
-    'ar: the same line, written another way' => ['ar', true, [
+    'ar: the same words' => ['ar', true, [
         ['السعر تسعة آلاف ريال', 'السعر 9000 ريال'],
+        ['السعر تسعة آلاف ريال', 'السعر ٩٠٠٠ ريال'],
+        ['سنرسل الصور الجديدة غدا.', 'سَنُرسل الصّور الجديـدة غدًا'],
+        ['سنرسل الصور في المكتب', 'سنرسل الصور فی المکتب'],
+    ]],
+    'ar: the same line, written another way' => ['ar', false, [
         ['نبدأ يوم الاثنين', 'نبدأ يوم الإثنين'],
         ['سنرسل الصور الجديدة غدا', 'سنرسل الصور الجديده غداً'],
         ['نعم', 'نعم، نعم'],
@@ -631,19 +652,18 @@ it('takes the doubt from a line only when what the second engine heard can be th
         ['أرسل الفاتورة إلى جمال قبل الاجتماع في المكتب', 'أرسل الفاتورة إلى كمال قبل الاجتماع في المكتب'],
         ['نبدأ العمل في السقف قبل العيد', 'نبدأ العمل في السقف بعد العيد'],
     ]],
-    'en: the same words, short or long, British or American' => ['en', true, [
+    'en: the same words, short or long, British or American' => ['en', false, [
         ["It's the same roof, and they're at the office.", 'It is the same roof, and they are at the office.'],
         ["We don't do the walls.", 'We do not do the walls.'],
         ['The theatre is in the centre.', 'The theater is in the center.'],
-        ['Send the photos to Ahmed.', 'send the photos to ahmed'],
     ]],
-    'en: a sound of somebody who thinks' => ['en', true, [
+    'en: a sound of somebody who thinks' => ['en', false, [
         ['Uhm, we will do the roof tomorrow.', 'We will do the roof tomorrow.'],
         ['We will do the roof tomorrow.', 'Hmm, we will do the roof tomorrow.'],
         ['We will do the roof tomorrow.', 'We will do roof tomorrow.'],
     ]],
-    'ur: a sound of somebody who thinks' => ['ur', true, [['ہمم ہم چھت کا کام کریں گے', 'ہم چھت کا کام کریں گے']]],
-    'ar: a sound of somebody who thinks' => ['ar', true, [['آه سنرسل الصور الجديدة غدا', 'سنرسل الصور الجديدة غدا']]],
+    'ur: a sound of somebody who thinks' => ['ur', false, [['ہمم ہم چھت کا کام کریں گے', 'ہم چھت کا کام کریں گے']]],
+    'ar: a sound of somebody who thinks' => ['ar', false, [['آه سنرسل الصور الجديدة غدا', 'سنرسل الصور الجديدة غدا']]],
     'en: a small word may say who, or that something follows from it' => ['en', false, [
         ['We will do the roof tomorrow.', 'will do the roof tomorrow'],
         ['So, nine thousand.', 'Nine thousand.'],
@@ -657,6 +677,38 @@ it('takes the doubt from a line only when what the second engine heard can be th
         ['کل میٹنگ ہے', 'کل meeting ہے'],
         ['یہ بل احمد کو دینا ہے', 'یہ بل Ahmed کو دینا ہے'],
         ['یہ بل جمال کو دینا ہے', 'یہ بل Jamal کو دینا ہے'],
+    ]],
+    'en: a number that is not plainly the same one' => ['en', false, [
+        ['They want nine fifty for the roof.', 'They want 950 for the roof.'],
+        ['The roof is nine thousand and the wall.', 'The roof is 9,000 the wall.'],
+        ['Bring the keys of the flat 12B.', 'Bring the keys of the flat 12.'],
+        ['The code of the door is 0900.', 'The code of the door is 900.'],
+        ['The photos are for Sara & Ali.', 'The photos are for Sara Ali.'],
+    ]],
+    'en: another day, price or "not"' => ['en', false, [
+        LATER_DAY,
+        [LATER_PRICE, 'So the website is nine thousand riyals.'],
+        ['We can do the roof before the summer.', 'We cannot do the roof before the summer.'],
+    ]],
+    'ur: another day, price or "not"' => ['ur', false, [
+        ['میں 21 اگست تک نئی تصویریں بھیج دوں گا', 'میں 25 اگست تک نئی تصویریں بھیج دوں گا'],
+        ['نئی ویب سائٹ پانچ ہزار ریال کی ہے', 'نئی ویب سائٹ نو ہزار ریال کی ہے'],
+        ['ہم چھت کا کام کریں گے', 'ہم چھت کا کام نہیں کریں گے'],
+    ]],
+    'ar: another day, price or "not"' => ['ar', false, [
+        ['سأرسل كل الصور الجديدة يوم 21 أغسطس', 'سأرسل كل الصور الجديدة يوم 25 أغسطس'],
+        ['سعر الموقع الجديد خمسة آلاف ريال', 'سعر الموقع الجديد تسعة آلاف ريال'],
+        ['سنرسل الصور الجديدة غدا', 'لن نرسل الصور الجديدة غدا'],
+    ]],
+    'ar: one letter, or an "and" before a number' => ['ar', false, [
+        ['سنرسل الصور إلى ابنه', 'سنرسل الصور إلى ابنة'],
+        ['ادفع السعر غدا', 'أدفع السعر غدا'],
+        ['السعر على المكتب', 'السعر علي المكتب'],
+        ['السعر وتسعة آلاف ريال', 'السعر 9000 ريال'],
+    ]],
+    'ur: one letter' => ['ur', false, [
+        ['احمد نے پیسے دی', 'احمد نے پیسے دے'],
+        ['احمد نے کہا', 'احمد نے کھا'],
     ]],
 ]);
 
@@ -735,6 +787,26 @@ it('keeps the doubt, the words of the line and what was heard when only one of t
     'en: a zero' => ['en', 'The code of the office door on the roof.', 'The code of the office door on the roof oh.'],
 ]);
 
+// Lists of words that count as the same let each of these through once, so there is no list any more.
+it('has no two words that count as the same: it keeps the doubt, the words of the line and what was heard', function (string $language, string $line, string $heard) {
+    foreach ([[$line, $heard], [$heard, $line]] as [$one, $other]) {
+        $w = laterAnswers($language, [[$one, $other]]);
+        $kept = $w['transcript']->segments[0];
+
+        expect(laterInDoubt($w))->toBe([0])->and($kept['text'])->toBe($one)->and($kept['check']['text'] ?? $kept['second_reading']['text'] ?? null)->toBe($other);
+    }
+})->with([
+    'en: done, good' => ['en', 'The roof of the office is done.', 'The roof of the office is good.'],
+    'en: agreed, great' => ['en', 'The new price for the roof is agreed.', 'The new price for the roof is great.'],
+    'en: maybe, inshallah' => ['en', 'We will do the roof tomorrow maybe.', 'We will do the roof tomorrow inshallah.'],
+    'en: he has paid, he is paid' => ['en', "He's paid for the roof of the office.", 'He is paid for the roof of the office.'],
+    'en: not able, notable' => ['en', 'The work on the roof is not able.', 'The work on the roof is notable.'],
+    'en: now here, nowhere' => ['en', 'The photos of the roof are now here.', 'The photos of the roof are nowhere.'],
+    'ar: a name, good' => ['ar', 'أرسل الفاتورة إلى زين', 'أرسل الفاتورة إلى طيب'],
+    'ur: now and then, ever' => ['ur', 'وہ کبھی کبھی چھت کا کام کرتے ہیں', 'وہ کبھی چھت کا کام کرتے ہیں'],
+    'ur: done, good' => ['ur', 'چھت کا کام done ہے', 'چھت کا کام theek ہے'],
+]);
+
 it('never takes a word in other letters for the same word: it may be another name', function (string $line, string $heard) {
     $w = laterAnswers('ur', [[$line, $heard]]);
     $kept = $w['transcript']->segments[0];
@@ -757,15 +829,16 @@ it('holds back a quarter that the second engine heard as a third, as any other n
 ]);
 
 // The first word is the one the engine was not sure of, so it stands in front of what is quoted.
-it('saves a fact of a line only when what the second engine heard can be that line, and shows what it heard as before', function (string $language, string $first, string $quote, string $kind, string $same, string $other, ?string $shown) {
-    expect(laterGate(laterAnswers($language, [[$first.$quote, $first.$same]]), $quote, $kind))->toBe([1, []]);
+it('saves a fact of a line only when the second engine wrote the same words, and shows what it heard as before', function (string $language, string $first, string $quote, string $kind, string $same, string $near, string $other, ?string $shown) {
+    expect(laterGate(laterAnswers($language, [[$first.$quote, $first.$same]]), $quote, $kind))->toBe([1, []])
+        ->and(laterGate(laterAnswers($language, [[$first.$quote, $first.$near]]), $quote, $kind))->toBe([0, ['unclear' => 1]]);
 
     $w = laterAnswers($language, [[$first.$quote, $other]]);
     expect(laterGate($w, $quote, $kind))->toBe([0, ['unclear' => 1]])->and($w['transcript']->segments[0]['check']['text'] ?? null)->toBe($shown);
 })->with([
-    'en: words of nobody' => ['en', 'Well, ', 'I will send the photos to you', 'promise', "I'll send the photos to you.", 'Thank you for watching.', 'Thank you for watching.'],
-    'ur: a "not" in Roman letters' => ['ur', 'اچھا ', 'اگر بل ادا ہوا تو ہم چھت کا کام کریں گے', 'condition', 'اگر بل ادا ہوا تو ہم چھت کا کام کرینگے', 'اچھا اگر بل ادا ہوا تو ہم چھت کا کام nahi کریں گے', null],
-    'ar: words of nobody' => ['ar', 'طيب ', 'سأرسل لك الصور', 'promise', 'سأرسل لك الصور.', 'شكرا على المشاهدة', 'شكرا على المشاهدة'],
+    'en: words of nobody' => ['en', 'Well, ', 'I will send the photos to you', 'promise', 'i will send the photos to you.', "I'll send the photos to you.", 'Thank you for watching.', 'Thank you for watching.'],
+    'ur: a "not" in Roman letters' => ['ur', 'اچھا ', 'اگر بل ادا ہوا تو ہم چھت کا کام کریں گے', 'condition', 'اگر بل ادا ہوا تو ہم چھت کا کام کریں گے۔', 'اگر بل ادا ہوا تو ہم چھت کا کام کرینگے', 'اچھا اگر بل ادا ہوا تو ہم چھت کا کام nahi کریں گے', null],
+    'ar: words of nobody' => ['ar', 'طيب ', 'سأرسل لك الصور', 'promise', 'سأرسل لك الصور.', 'سأرسل لكم الصور.', 'شكرا على المشاهدة', 'شكرا على المشاهدة'],
 ]);
 
 it('reads a call for facts only when its last line was heard, and then finds all of them', function () {
@@ -956,7 +1029,7 @@ it('sends the lines that nobody has room for to AssemblyAI, asks for the answers
         ->and(ProviderDeletion::query()->where('provider', 'assemblyai')->count())->toBe(12)->and(laterInDoubt($w))->toBe(range(0, 11));
 
     expect(laterRun())->toBe(2)->and(laterSent())->toHaveCount(12)->and(laterSaid($w))->toMatchArray(['provider' => 'assemblyai', 'checked' => 12, 'failed' => 0])->not->toHaveKey('of')
-        ->and(laterHeard($w))->toBe(range(0, 11))->and(laterInDoubt($w))->toBe([])->and(laterBilled($w))->toBe(12 * 4600 - 300);
+        ->and(laterHeard($w))->toBe(range(0, 11))->and(laterUnheard($w))->toBe([])->and(laterBilled($w))->toBe(12 * 4600 - 300);
 
     $this->travel(5)->minutes();
     $this->artisan('stt:reconcile')->assertSuccessful();
@@ -984,7 +1057,7 @@ it('asks AssemblyAI once more for an answer that it could not give at this momen
     laterFirst($w);
     laterRun();
 
-    expect(laterSaid($w))->toMatchArray(['checked' => 2, 'failed' => 0])->and(laterSent())->toHaveCount(2)->and(laterInDoubt($w))->toBe([]);
+    expect(laterSaid($w))->toMatchArray(['checked' => 2, 'failed' => 0])->and(laterSent())->toHaveCount(2)->and(laterUnheard($w))->toBe([]);
 });
 
 it('takes nothing for an answer once the copy at AssemblyAI may be deleted', function () {
@@ -1334,7 +1407,7 @@ it('keeps the number of a job at AssemblyAI when its cost cannot be written down
     expect(laterListed())->toBe(['eu_job0', 'eu_job1', 'eu_job2']);
     laterRun();
 
-    expect(laterSaid($w))->toMatchArray(['checked' => 3, 'failed' => 0])->and(laterSent())->toHaveCount(3)->and(laterInDoubt($w))->toBe([])->and(laterCosts($w))->toHaveCount(2)
+    expect(laterSaid($w))->toMatchArray(['checked' => 3, 'failed' => 0])->and(laterSent())->toHaveCount(3)->and(laterUnheard($w))->toBe([])->and(laterCosts($w))->toHaveCount(2)
         ->and(array_column($log->getArrayCopy(), 0))->toBe(['The cost of a check was not written down'])
         ->and($log[0][1])->toMatchArray(['transcript' => $w['transcript']->id, 'provider' => 'assemblyai'])->toHaveKey('billed_ms')
         ->and(json_encode($log, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR))->not->toContain('photos')->not->toContain('0a1b2c3d');
@@ -1417,7 +1490,7 @@ it('stops after the second question that gets no answer in time, asks again in t
     $held = laterHeld($w);
 
     expect(max($held))->toBeLessThanOrEqual(40.0)->and(max(array_count_values($unanswered)))->toBe(2)
-        ->and(laterSaid($w))->toMatchArray(['provider' => 'assemblyai', 'checked' => 12, 'failed' => 0])->and(laterInDoubt($w))->toBe([])
+        ->and(laterSaid($w))->toMatchArray(['provider' => 'assemblyai', 'checked' => 12, 'failed' => 0])->and(laterUnheard($w))->toBe([])
         ->and(laterSent())->toHaveCount(12)->and(laterBilled($w))->toBe(12 * 4600 - 300);
 });
 
@@ -1428,7 +1501,7 @@ it('asks for the other lines first when two of them never get an answer', functi
     $held = laterHeld($w);
 
     expect(max($held))->toBeLessThanOrEqual(40.0)
-        ->and(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'failed' => 2])->and(laterInDoubt($w))->toBe([0, 1]);
+        ->and(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'failed' => 2])->and(laterUnheard($w))->toBe([0, 1]);
 });
 
 it('has the worker for 40 seconds at most when AssemblyAI takes a line slowly or never says that it has it, and gives up after two lines', function (array $seconds, int $copies) {
@@ -1454,7 +1527,7 @@ it('hears every line of a slow company, each once, and has the worker for 40 sec
 
     expect(max($held))->toBeLessThanOrEqual(40.0)
         ->and(laterSent())->toBe(array_map(fn (int $n): array => ['assemblyai', $n], range(0, 11)))
-        ->and(laterSaid($w))->toMatchArray(['checked' => 12, 'failed' => 0])->and(laterInDoubt($w))->toBe([])->and(laterCosts($w))->toHaveCount(12)
+        ->and(laterSaid($w))->toMatchArray(['checked' => 12, 'failed' => 0])->and(laterUnheard($w))->toBe([])->and(laterCosts($w))->toHaveCount(12)
         ->and(now()->diffInMinutes('2027-08-03 10:00:00', true))->toBeLessThanOrEqual(15);
 })->with(['a second for each step' => 1, 'four seconds' => 4, 'seven seconds' => 7]);
 
@@ -1478,7 +1551,7 @@ it('sends no line in a job in which AssemblyAI was not there, and loses none by 
     $isAway = false;
     laterRun();
 
-    expect(laterSaid($w))->toMatchArray(['checked' => 8, 'failed' => 0])->and(laterInDoubt($w))->toBe([])->and(laterSent())->toHaveCount(8);
+    expect(laterSaid($w))->toMatchArray(['checked' => 8, 'failed' => 0])->and(laterUnheard($w))->toBe([])->and(laterSent())->toHaveCount(8);
 })->with(['one answer is open' => 1, 'four are' => 4])->with([
     'nobody answers' => fn () => throw new ConnectionException('cURL error 7: Failed to connect to api.eu.assemblyai.com port 443 after 3 ms: Couldn\'t connect to server'),
     'it answers with an error of its own' => fn () => Http::response('Service Unavailable', 503),
@@ -1495,7 +1568,7 @@ it('sends the lines that are left once AssemblyAI is back, and loses no more tha
     expect(laterSent())->toHaveCount(4)->and($tries)->toBe(6); // the second line that is lost ends the sending in this job
     laterRun();
 
-    expect(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'failed' => 2])->and(laterInDoubt($w))->toBe([4, 5])->and(laterSent())->toHaveCount(10);
+    expect(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'failed' => 2])->and(laterUnheard($w))->toBe([4, 5])->and(laterSent())->toHaveCount(10);
 });
 
 it('leaves a whole recording the time it had for each step', function () {
@@ -1527,7 +1600,7 @@ it('lets no job pause for an answer that came without its words: the next one re
     laterHeld($w);
 
     Sleep::assertNeverSlept();
-    expect(laterSaid($w))->toMatchArray(['checked' => $heard, 'failed' => 3 - $heard])->and(laterInDoubt($w))->toBe($heard === 3 ? [] : [1]);
+    expect(laterSaid($w))->toMatchArray(['checked' => $heard, 'failed' => 3 - $heard])->and(laterUnheard($w))->toBe($heard === 3 ? [] : [1]);
 })->with(['twice' => [2, 3], 'always' => [1000, 2]]);
 
 /*
@@ -1555,7 +1628,7 @@ it('still fetches the answers that are paid for when the limit of the month is r
     laterRun();
 
     expect(laterSent())->toHaveCount($taken)->and(laterBilled($w))->toBe($cost)->and(laterSaid($w))->toBe([...$said, 'at' => now()->toAtomString()])
-        ->and(laterHeard($w))->toBe(range(0, $taken - 1))->and(laterInDoubt($w))->toBe(array_slice(range(0, 7), $taken))->and(laterWaiting())->toBe([]);
+        ->and(laterHeard($w))->toBe(range(0, $taken - 1))->and(laterUnheard($w))->toBe(array_slice(range(0, 7), $taken))->and(laterWaiting())->toBe([]);
 })->with([
     'all lines were sent' => [8, ['provider' => 'assemblyai', 'checked' => 8, 'disagreements' => 0, 'failed' => 0]],
     'four lines still waited for room' => [4, ['provider' => 'assemblyai', 'checked' => 4, 'of' => 8, 'disagreements' => 0, 'failed' => 0, 'skipped' => 'limit_reached']],
@@ -1574,7 +1647,7 @@ it('goes on with the lines that are left when there are minutes again', function
     app(SettingsRepository::class)->set('budget.monthly_minutes', 1000);
     laterRun();
 
-    expect(laterSaid($w))->toMatchArray(['checked' => 8, 'failed' => 0])->not->toHaveKey('skipped')->and(laterSent())->toHaveCount(8)->and(laterInDoubt($w))->toBe([]);
+    expect(laterSaid($w))->toMatchArray(['checked' => 8, 'failed' => 0])->not->toHaveKey('skipped')->and(laterSent())->toHaveCount(8)->and(laterUnheard($w))->toBe([]);
 });
 
 it('fetches no answer once the second engine is switched off, also when the limit of the month is reached', function (Closure $off) {

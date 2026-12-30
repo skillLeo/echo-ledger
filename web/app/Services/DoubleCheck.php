@@ -53,7 +53,7 @@ use Throwable;
  * longer than that, the next ready engine of CHECKERS takes them. The job itself never waits: its worker also makes everybody's
  * transcripts. For the same reason AssemblyAI, however slow it is, has a job for HOLD_SECONDS at most. `meta.double_check` says how
  * many lines were heard, and a line that nobody heard again stays in doubt for Madad (NOT_HEARD). So does one for which an engine
- * wrote what cannot be that line ("Thank you for watching."): App\Stt\SameLine.
+ * wrote other words than the line has ("Thank you for watching."): App\Stt\SameLine.
  *
  * @phpstan-type Left array{run: string, token: string|null, first_at: int, rounds: int, lines: array<int, string>, asked: array<int, array{of: string, job: string, until: int}>, lost?: int, of: int, beyond: int, provider: string|null, checked: int, disagreements: int, failed: int}
  * @phpstan-type Note array{of: string, isHeard: bool, key: string|null, value: array<string, string>}
