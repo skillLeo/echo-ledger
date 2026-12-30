@@ -2483,6 +2483,7 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-line-editing:not(:focus-within) > .el-line-editor:read-write ~ .el-line-editor__why + .el-line-editor__how { visibility: hidden; }
 /* A window's own line over its buttons (how many places, what failed): kept free, so the buttons never move. */
 .el-dialog__line { display: flex; align-items: center; gap: var(--el-space-8); margin: var(--el-space-12) 0 0; min-block-size: var(--el-space-20); }
+.el-dialog__line:empty::before { content: "\200b"; }
 .el-history { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-history > li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--el-space-12); }
 .el-notes { display: flex; flex-direction: column; gap: var(--el-space-12); }

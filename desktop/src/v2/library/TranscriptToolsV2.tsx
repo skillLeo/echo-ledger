@@ -108,7 +108,8 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: { text: string; 
         autoFocus={!why} readOnly={saving} onChange={(e) => setValue(e.target.value)} onBlur={() => finish(true)} />
       {why && (
         <span className="el-line-editor__why el-caption el-row__error" lang={lang}>
-          <Icon icon={Icons.ErrorIcon} size="sm" /><span id={`${id}why`} role="alert" dir={lineDir(why)}>{why}</span>
+          {/* A new one at every refusal, so a screen reader says it each time. */}
+          <Icon icon={Icons.ErrorIcon} size="sm" /><span key={saving ? "again" : "refused"} id={`${id}why`} role={saving ? undefined : "alert"} dir={lineDir(why)}>{why}</span>
           <Button size="sm" loading={saving} onClick={() => finish(true)}>{t("Try again")}</Button>
         </span>
       )}

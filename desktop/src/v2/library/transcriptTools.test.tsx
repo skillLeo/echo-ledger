@@ -359,14 +359,21 @@ describe("transcript tools", () => {
         await open();
         type();
         await act(flushAsync);
-        // Said once to a screen reader, by the line itself.
+        // Said to a screen reader by the line itself, and at every try anew.
+        const said = screen.getByRole("alert");
+        expect(lineOne()).toContainElement(said);
+        expect(said).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+        expect(document.querySelector(".el-toast")).toBeNull();
+        fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
+        expect(screen.queryByRole("alert")).toBeNull();
+        await act(flushAsync);
         expect(screen.getByRole("alert")).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
-        expect(lineOne()).toContainElement(screen.getByRole("alert"));
+        expect(screen.getByRole("alert")).not.toBe(said);
         expect(document.querySelector(".el-toast")).toBeNull();
         under.mockReturnValue(document.querySelector(".el-page"));
         fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
         await act(flushAsync);
-        expect(callsOf("transcript_edit")).toHaveLength(2);
+        expect(callsOf("transcript_edit")).toHaveLength(3);
         expect(document.querySelector(".el-toast")).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
       } finally {
         Reflect.deleteProperty(document, "elementFromPoint");
