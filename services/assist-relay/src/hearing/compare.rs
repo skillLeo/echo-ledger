@@ -21,10 +21,12 @@ use madad_record::input::{HeardWord, Settled};
 use madad_record::output::SecondEar;
 use madad_record::record::{Fact, Reading, Side, State};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::again::{Wrote, a_quarter_more, place_in, stands_at};
 use super::ears::BEFORE_MS;
+use super::marks::{Answered, More};
 use super::pause::EDGE_MS;
 use super::row::{Question, Row};
 
@@ -138,6 +140,19 @@ pub fn heard(
     own: &str,
     no_more: Arc<AtomicBool>,
 ) -> impl Stream<Item = (Instant, Heard)> + Send + use<> {
+    heard_and(row, question, clip_from_ms, at_ms, own, no_more, None)
+}
+
+/// [`heard`], and `more` may bring the third ear ([`Row::hear_and`]).
+pub fn heard_and(
+    row: &Row,
+    question: Question,
+    clip_from_ms: u64,
+    at_ms: (u64, u64),
+    own: &str,
+    no_more: Arc<AtomicBool>,
+    more: Option<oneshot::Receiver<More>>,
+) -> impl Stream<Item = (Instant, Heard)> + Send + use<> {
     let language = Language::new(&question.language, false).code;
     // One whose words all belong to the lines beside this one has not heard it either.
     let own = own.to_owned();
@@ -145,8 +160,13 @@ pub fn heard(
         let (text, _) = of_the_line(heard, clip_from_ms, at_ms, (&own, &language));
         is_heard(&text, &language)
     };
-    row.hear_until(question, is_answer, no_more)
+    row.hear_and(question, is_answer, no_more, more)
         .map(|heard| (Instant::now(), heard))
+}
+
+/// The words of an answer that belong to the line at `at_ms`, as [`heard`] counts them. `own`: what ear 1 wrote there, and its language.
+pub fn words_of_the_line(heard: &Heard, clip_from_ms: u64, at_ms: (u64, u64), own: (&str, &str)) -> (String, Vec<HeardWord>) {
+    of_the_line(heard, clip_from_ms, at_ms, own)
 }
 
 /// What the app's keeper takes for the line of `job`, for each answer of the engines, with what that engine wrote. `before`: the
@@ -170,6 +190,22 @@ pub fn compared(
             &names,
             before.as_ref(),
         ))
+    })
+}
+
+/// [`compared`], and with `votes` beside each answer what the vote of the ears needs of it ([`super::marks`]).
+pub fn compared_for_a_vote(
+    heard: impl Stream<Item = (Instant, Heard)> + Send,
+    job: SecondEar,
+    clip_from_ms: u64,
+    names: NameList,
+    before: Option<LineBefore>,
+    votes: bool,
+) -> impl Stream<Item = (Value, Wrote, Option<Answered>)> + Send {
+    let asked = Instant::now();
+    heard.filter_map(move |(at, heard)| {
+        let after = at.saturating_duration_since(asked);
+        ready(answer_of(&job, &heard, clip_from_ms, after, &names, before.as_ref(), votes))
     })
 }
 
@@ -234,6 +270,19 @@ fn answer(
     names: &NameList,
     before: Option<&LineBefore>,
 ) -> Option<(Value, Wrote)> {
+    answer_of(job, heard, clip_from_ms, after, names, before, false).map(|(data, wrote, _)| (data, wrote))
+}
+
+/// `votes`: also the engine's words of the line and the line by today's rules, for the vote of the ears.
+fn answer_of(
+    job: &SecondEar,
+    heard: &Heard,
+    clip_from_ms: u64,
+    after: Duration,
+    names: &NameList,
+    before: Option<&LineBefore>,
+    votes: bool,
+) -> Option<(Value, Wrote, Option<Answered>)> {
     let lang = job.lang.as_deref().unwrap_or_default();
     let place = (job.start_ms, job.end_ms);
     let (first, behind) = beside(heard, clip_from_ms, place, (&job.heard, lang));
@@ -249,16 +298,18 @@ fn answer(
             words,
             ms: after.as_millis().try_into().unwrap_or(u64::MAX),
         };
-        (with_ear2(job, &ear2, names), ear2.text)
+        (with_ear2(job, &ear2, names), ear2)
     };
     let lost = lost(heard, clip_from_ms, (first, behind), lang, before);
-    let (mut line, mut text) = settled(first - lost);
+    let (mut line, mut ear2) = settled(first - lost);
     if lost > 0 {
         let without = settled(first);
         if is_one_not_twice(&without.0, &line) {
-            (line, text) = without;
+            (line, ear2) = without;
         }
     }
+    let Ear2Words { text, words, ms, .. } = ear2;
+    let answered = votes.then(|| Answered { engine: heard.engine, after_ms: ms, text: text.clone(), words, line: line.clone() });
     let wrote = Wrote {
         family: family(Some(heard.engine)),
         text,
@@ -267,7 +318,7 @@ fn answer(
     let fields = settled.as_object_mut()?;
     fields.remove("line_id");
     fields.remove("made_from");
-    Some((settled, wrote))
+    Some((settled, wrote, answered))
 }
 
 /// Ear 1 wrote the "not" into its first word (ماني), and ear 2 has it as a word before that one (ما عني): with it the line has two

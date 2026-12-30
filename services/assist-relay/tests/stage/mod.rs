@@ -385,6 +385,10 @@ pub struct App<S = DuplexStream> {
     pub no_clip: Vec<String>,
     /// Each fact the relay has listened to again, as the relay itself says it. The keeper may end it in another way.
     pub facts: Vec<Value>,
+    /// Everything the relay said, as it came and in its order, apart from its tickets.
+    pub results: Vec<Value>,
+    /// An app of today, built before the marks of the ears' vote: its keeper does not know the word `vote` in news about a fact.
+    pub of_today: bool,
     /// What the relay said about the checks of this call: the code, and the words for the user.
     pub told: Vec<(String, String)>,
     /// Which names the relay said it works with, each time: the file they are of, and every spelling.
@@ -543,6 +547,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             seen: Vec::new(),
             no_clip: Vec::new(),
             facts: Vec::new(),
+            results: Vec::new(),
+            of_today: false,
             told: Vec::new(),
             names: Vec::new(),
             written: Vec::new(),
@@ -684,6 +690,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
 
     /// A result of the relay, as the app gives it to its keeper.
     pub async fn on_result(&mut self, result: &Value) {
+        self.results.push(result.clone());
         if result["type"] == "checks" {
             let word = |name: &str| result[name].as_str().unwrap_or_default().to_owned();
             self.told.push((word("code"), word("message")));
@@ -723,6 +730,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
         }
         if name == "fact" {
             self.facts.push(data["fact"].clone());
+            if let Some(news) = data.as_object_mut().filter(|_| self.of_today) {
+                news.remove("vote");
+            }
         }
         if name == "settled" {
             data["line_id"] = result["line_id"].clone();
