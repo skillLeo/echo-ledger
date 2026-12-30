@@ -356,6 +356,34 @@ describe('what only Madad reads', function () {
         expect($new)->not->toHaveKey(DoubleCheck::SECOND_READING)->not->toHaveKey(DoubleCheck::NOT_HEARD);
     })->with(['Ahmed will bring the signed papers to the office tomorrow.', 'ahmed will bring the signed papers to the office, today']);
 
+    it('never loses a "not" or a name that the second engine heard beside a replaced word', function (string $said, string $heard, string $from, string $to, string $language, string $key) {
+        $line = swappedLine($said, ['language' => $language, DoubleCheck::NOT_HEARD => true, $key => ['provider' => 'soniox', 'label' => 'Soniox', 'text' => $heard]]);
+        $transcript = swappedCall([$line], ['double_check' => ['checked' => 1]]);
+        $new = swapped($transcript, $from, $to)->segments[0];
+
+        expect($new['text'])->toContain($to)->and($new[$key]['text'] ?? null)->toBe($heard)->and($new[DoubleCheck::NOT_HEARD] ?? false)->toBeTrue()
+            ->and(Lines::ofCall($transcript->segments)[0]->clear)->toBeFalse();
+
+        // What people see beside the line stays there while Madad is shut too.
+        config(['madad.open' => false]);
+        expect(swapped(swappedCall([$line], ['double_check' => ['checked' => 1]]), $from, $to)->segments[0][$key]['text'] ?? null)->toBe($heard);
+    })->with([
+        'a "not" behind it' => ['They [?dit] pay for the car', 'They did not pay for the car', 'dit', 'did', 'en'],
+        'a "not" behind another word of the person' => ['They [?dit] pay for the car', 'They did not pay for the car', 'dit', 'should', 'en'],
+        'a "will not"' => ['We [?wil] send the papers to your office', 'We will not send the papers to your office', 'wil', 'will', 'en'],
+        'an Arabic one' => ['نحن [?قدد] ندفع ثمن الأوراق غدا', 'نحن قد لا ندفع ثمن الأوراق غدا', 'قدد', 'قد', 'ar'],
+        'a name in a short line' => ['Ahmed [?wil] pay tomorrow', 'Hamad will pay tomorrow', 'wil', 'will', 'en'],
+        'a number in a short line' => ['Pay five [?dolars] tomorrow', 'Pay nine dollars tomorrow', 'dolars', 'dollars', 'en'],
+        'an Urdu name' => ['احمد کل دفتر میں [?آے] گا', 'حامد کل دفتر میں آئے گا', 'آے', 'آئے', 'ur'],
+    ])->with(['check', DoubleCheck::SECOND_READING]);
+
+    it('is settled when a person wrote every word that was in dispute', function (string $key) {
+        $line = swappedLine('I [?wanna] pay for the signed papers', [DoubleCheck::NOT_HEARD => true, $key => ['provider' => 'soniox', 'label' => 'Soniox', 'text' => 'I want to pay for the signed papers']]);
+
+        expect(swapped(swappedCall([$line], ['double_check' => ['checked' => 1]]), 'wanna', 'would like to')->segments[0])
+            ->not->toHaveKey($key)->not->toHaveKey(DoubleCheck::NOT_HEARD)->not->toHaveKey('uncertain');
+    })->with(['check', DoubleCheck::SECOND_READING]);
+
     it('keeps what the second engine heard while Madad is shut, for then nobody can say what is meant by it', function () {
         config(['madad.open' => false]);
         $second = ['provider' => 'groq', 'text' => 'The website is nine thousand riyals.'];

@@ -38,6 +38,7 @@ final class ReplacedWords
         if (! self::says($text, $stays)) {
             return $new; // a person wrote all of it
         }
+        $isTyped = array_map(static fn (array $place): bool => ! self::says($text, self::ofEngine($heard, $place[2])), $places);
         $words = $heard === [] ? [] : self::words($line, $text, $shown, $places, $heard);
         $marks = $words === [] ? [] : ['words' => $words];
         // Whether the line is unsure for its words alone. An engine that scores none (Whisper) is not sure of a line as a whole, and where two
@@ -51,7 +52,7 @@ final class ReplacedWords
             $second = RiyalWords::asMended((string) ($line[$key]['text'] ?? ''), [$line]);
             if (! self::differ($key, $line, (string) $new['text'], $second)) {
                 $isForWords = $isForWords || $key === 'check'; // the person wrote what the second engine heard
-            } elseif (self::isDisputed($key, $line, (string) $new['text'], $second, $stays)) {
+            } elseif (self::isDisputed($key, $line, $shown, $isTyped, $second)) {
                 $marks[$key] = $line[$key];
             }
         }
@@ -63,7 +64,7 @@ final class ReplacedWords
         $new = [...$new, ...$marks];
 
         // Also when no word is unsure any more, but the second engine heard another one in what nobody replaced.
-        $isInDoubt = isset($marks[DoubleCheck::SECOND_READING]) || ShortNoteCheck::wasToHear($new, $meta);
+        $isInDoubt = isset($marks['check']) || isset($marks[DoubleCheck::SECOND_READING]) || ShortNoteCheck::wasToHear($new, $meta);
 
         return isset($line[DoubleCheck::NOT_HEARD]) && $isInDoubt ? [...$new, DoubleCheck::NOT_HEARD => $line[DoubleCheck::NOT_HEARD]] : $new;
     }
@@ -201,26 +202,21 @@ final class ReplacedWords
     }
 
     /**
-     * Whether what a second engine heard ([$heard]) still says something else than the words of the first one that stay. Where a person
-     * has written another one it is settled. A word that only the second engine heard, a "not", is settled when the line says it [$now].
+     * Whether what a second engine heard ([$heard]) still says something else than the words of the new line ([$shown]) that no person
+     * wrote. A word that a person wrote settles the one that was heard in its place, and no other: a "not" beside it stays in dispute.
      *
      * @param  array<string, mixed>  $line
-     * @param  array<int, Place>  $stays
+     * @param  list<string>  $shown
+     * @param  list<bool>  $isTyped  whether a person wrote it, for each of them
      */
-    private static function isDisputed(string $key, array $line, string $now, string $heard, array $stays): bool
+    private static function isDisputed(string $key, array $line, array $shown, array $isTyped, string $heard): bool
     {
-        $text = (string) ($line['text'] ?? '');
-        $first = $isSettled = $mine = $theirs = [];
-        foreach (self::split($text) as [$word, $from]) {
-            if (WordAlign::key($word) !== '') {
-                $first[] = $word;
-                $isSettled[] = ! self::says($text, array_filter($stays, static fn (array $place): bool => $place[0] >= $from && $place[1] <= $from + strlen($word)));
-            }
-        }
+        $at = array_keys(array_filter($shown, static fn (string $word): bool => WordAlign::key($word) !== ''));
+        $first = array_map(static fn (int $i): string => $shown[$i], $at);
         $second = WordAlign::tokens($heard);
-        $isSaid = array_column(array_filter(WordAlign::align(WordAlign::tokens($now), $second), static fn (array $at): bool => $at['op'] === 'same'), 'b', 'b');
+        $mine = $theirs = [];
         foreach (WordAlign::align($first, $second) as ['a' => $a, 'b' => $b]) {
-            if ($a === null ? isset($isSaid[$b]) : $isSettled[$a]) {
+            if ($a !== null && ($isTyped[$at[$a]] ?? false)) {
                 continue;
             }
             $mine = $a === null ? $mine : [...$mine, $first[$a]];
