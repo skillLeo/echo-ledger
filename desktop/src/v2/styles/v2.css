@@ -2758,11 +2758,11 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 /* A choice and a chosen value are 14/28, as the small button beside them: at 16 "12 گھنٹے" (12-hour) and "کچھ نہیں" (Nothing) cross their frame. */
 :lang(ur) .el-shell--nav :is(.el-segmented__item, .el-segmented__item [lang="ur"], .el-select__value) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 /* "ایکسپورٹ" (Export), "کیپچر" (Capture) and "ڈکٹیشن" (Dictation) climb highest of all words. Where a button always says one of
-   them, the words stand 2 px lower: a recording's Export menu, on Home the second button of a card, on Tools the last two cards.
+   them, the words stand 3 px lower: a recording's Export menu, on Home the second button of a card, on Tools the last two cards.
    No other word does, or the dots under "کاپی" (Copy) reach the frame. The recording page's actions are as small as the tools under
    them. */
 :lang(ur) .el-recording__actions :is(.el-button, .el-split__main) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
-:lang(ur) :is(.el-recording__actions > .el-menu-anchor:not(.el-split) > .el-button, [data-setting="privacy.export"] .el-button, .el-record__actions > .el-button + .el-button, .el-live-card:nth-last-child(-n + 2) .el-button) > span:not(.el-icon) { position: relative; inset-block-start: var(--el-space-2); }
+:lang(ur) :is(.el-recording__actions > .el-menu-anchor:not(.el-split) > .el-button, [data-setting="privacy.export"] .el-button, .el-record__actions > .el-button + .el-button, .el-live-card:nth-last-child(-n + 2) .el-button) > span:not(.el-icon) { position: relative; inset-block-start: calc(var(--el-space-4) - var(--el-space-2) / 2); }
 /* Tools' rows: the first stroke of the title "ڈکٹیشن" (Dictation) stood on the line over it. */
 :lang(ur) .el-live-card { padding-block-start: var(--el-space-16); }
 /* The large buttons that end a window, a card or an empty page: "اپ گریڈ کریں" (Upgrade) reaches from edge to edge of 40 px and
@@ -2770,16 +2770,16 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 :lang(ur) .el-shell--nav :is(.el-dialog__actions, .el-empty__action, .el-plan-card__actions, .el-profile__actions, .el-help__sent, .el-how__actions, .el-understood__go, .el-prose, .el-pv2-step) .el-button:not(.el-button--sm, .el-button--icon) {
   min-block-size: calc(var(--el-space-40) + var(--el-space-4)); padding-block: calc(var(--el-space-4) + var(--el-space-2)) var(--el-space-4);
 }
-/* A chip's words stand 1 px lower than its middle: "پروجیکٹس" (Projects) crossed the upper edge by a hair. */
-:lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block: var(--el-space-2) 0; font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+/* A chip that is pressed is 38 px: "پروجیکٹس" (Projects) crossed the upper edge of 36 by a hair. */
+:lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4) + var(--el-space-2)); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 /* The panel's rows are 32 in English: the chosen one's grey row would be lower than the strokes of its words. */
 :lang(ur) .el-shell--nav .el-panel .el-nav-item { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); }
 /* The row over the projects always says "تمام پروجیکٹس", with its first kaf one of the tallest words: it is as high as a control. */
 :lang(ur) .el-pv2-all { min-block-size: var(--el-component-pill-height-urdu); }
 :lang(ur) .el-pv2-all .el-pv2-row__name { margin-block-start: calc(var(--el-space-2) - var(--el-space-16)); }
 :lang(ur) .el-badge { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block-start: var(--el-space-2); }
-/* That is for Nastaliq's strokes: a chip, a badge or a small button that says "Pro", "3" or "1:35" keeps its words in the middle. */
-:lang(ur) :is(button.el-chip, .el-badge):dir(ltr) { padding-block-start: 0; }
+/* That is for Nastaliq's strokes: a badge or a small button that says "Pro", "3" or "1:35" keeps its words in the middle. */
+:lang(ur) .el-badge:dir(ltr) { padding-block-start: 0; }
 :lang(ur) .el-shell--nav :is(.el-button--sm:not(.el-button--icon), .el-recording__actions .el-button):has(> [dir="ltr"]) { padding-block: calc(var(--el-space-4) + var(--el-space-2) / 2); }
 :lang(ur) .main-share-toggle .share-toggle {
   height: var(--el-component-pill-height); padding-inline: var(--el-space-12);
@@ -2816,6 +2816,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   font-weight: var(--el-text-body-strong-weight);
   cursor: pointer;
 }
+/* A Mac gives a button 1 px more under its words than over them; Urdu's stand in the middle only without it. */
+:lang(ur) .el-split > .el-split__main { padding-block: 0; }
 /* Only the outer corners are round; the hairline between the parts is drawn on the chevron's start edge. */
 .el-split > .el-split__main {
   padding-inline: var(--el-component-button-padding-x) var(--el-space-16);
@@ -2872,10 +2874,10 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-suggest[aria-expanded="true"] { background: var(--el-role-accent-soft); border-radius: var(--el-radius-sm); }
 .el-suggest-pop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); }
 /* Under its line's words, not in the narrow column of the names; the line's own row gap is halved over it. */
-.el-segment > .el-suggest-pop { grid-column: 2; justify-self: start; margin-block: calc(var(--el-space-8) * -1) 0; }
-.el-suggestions { display: flex; align-items: center; gap: var(--el-space-8); }
 /* The words of an English transcript say that they are English; in an Urdu window's sentence they keep its line all the same. */
 .el-root:lang(ur) .el-suggest-pop [lang="en"] { font-family: inherit; }
+.el-segment > .el-suggest-pop { grid-column: 2; justify-self: start; margin-block: calc(var(--el-space-8) * -1) 0; }
+.el-suggestions { display: flex; align-items: center; gap: var(--el-space-8); }
 
 /* The word being heard now, on the line being played (parity DT-REC-110). */
 .el-word--on { background: var(--el-role-accent-soft); border-radius: var(--el-radius-sm); box-shadow: 0 0 0 var(--el-space-2) var(--el-role-accent-soft); }

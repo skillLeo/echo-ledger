@@ -210,7 +210,8 @@ describe("what lies beside Urdu words", () => {
 
   it("the recording page's actions hold \"ایکسپورٹ\", the tallest word of a button, and the dots under \"کاپی\"", () => {
     expect(rule(v2, ":lang(ur) .el-recording__actions :is(.el-button, .el-split__main)")).toContain(CAPTION);
-    const lower = space(LOWERED.split("inset-block-start")[1] ?? "");
+    const [, whole, half] = /inset-block-start: calc\(var\((--el-space-\d+)\) - var\((--el-space-\d+)\) \/ 2\);/.exec(LOWERED) ?? [];
+    const lower = px(whole ?? "none") - px(half ?? "none") / 2;
     const { foot, height } = smallFoot(), copy = (HIGH - 28) / 2 + FOOT;
     // Clear of the button's border, which is 1 px.
     expect(foot + lower - 30.3).toBeGreaterThan(1);
@@ -257,19 +258,20 @@ describe("what lies beside Urdu words", () => {
   });
 
   it("the payment windows' buttons are as high as a small button, and hold \"ادائیگی کی رسید شامل کریں\"", () => {
-    const [, one, two, under] = /padding-block: calc\(var\((--el-space-\d+)\) \+ var\((--el-space-\d+)\)\) var\((--el-space-\d+)\)/.exec(rule(classicForms, '[data-design="v2"] .sheet .flow-go > .btn:lang(ur)')) ?? [];
-    const above = px(one ?? "none") + px(two ?? "none"), foot = 1 + above + FOOT, height = above + 28 + px(under ?? "none") + 2;
+    const [above, under] = [...rule(classicForms, '[data-design="v2"] .sheet .flow-go > .btn:lang(ur)').matchAll(/calc\(var\((--el-space-\d+)\) - var\((--el-space-\d+)\) \/ 2\)/g)].map(([, whole, half]) => px(whole) - px(half) / 2);
+    const foot = 1 + above + FOOT, height = above + 28 + under + 2;
     expect(height).toBe(HIGH);
-    expect(Math.abs(foot - 26.7 - (height - foot - 5.1))).toBeLessThanOrEqual(3);
+    expect(Math.abs(foot - 26.7 - (height - foot - 5.1))).toBeLessThanOrEqual(2);
     expect(foot - 26.7).toBeGreaterThan(2);
   });
 
   it("a chip holds \"پروجیکٹس\"", () => {
     const body = rule(v2, ":lang(ur) button.el-chip");
     const height = [.../min-block-size: calc\(([^;]*)\);/.exec(body)![1].matchAll(/var\((--el-space-\d+)\)/g)].reduce((sum, [, name]) => sum + px(name), 0);
-    const above = px(/padding-block: var\((--el-space-\d+)\) 0;/.exec(body)?.[1] ?? "none");
-    // Its 1 px border, the room over the words, and the line in the middle of what is left.
-    const foot = 1 + above + (height - 2 - above - 28) / 2 + FOOT;
+    // Nothing but its border over and under the line, so "Pro" and "3" stand in the middle as well.
+    expect(body).not.toContain("padding");
+    expect(rule(v2, ":lang(ur) .el-chip")).toContain("padding-block: 0;");
+    const foot = height / 2 - 14 + FOOT;
     expect(foot - 27.3).toBeGreaterThan(0);
     expect(height - foot - 4.8).toBeGreaterThan(2);
   });
@@ -283,8 +285,12 @@ describe("what lies beside Urdu words", () => {
     expect(height - foot - 5).toBeGreaterThan(0);
   });
 
-  it("\"Pro\", \"3\" and \"1:35\" keep the middle of a chip, a badge, a small button and a tab: the room for Nastaliq's strokes would push them down", () => {
-    expect(rule(v2, ":lang(ur) :is(button.el-chip, .el-badge):dir(ltr)")).toContain("padding-block-start: 0;");
+  it("a split button's words stand where a plain button's do: a Mac's own room for a button lies more under them than over them", () => {
+    expect(rule(v2, ":lang(ur) .el-split > .el-split__main")).toContain("padding-block: 0;");
+  });
+
+  it("\"Pro\", \"3\" and \"1:35\" keep the middle of a badge, a small button and a tab: the room for Nastaliq's strokes would push them down", () => {
+    expect(rule(v2, ":lang(ur) .el-badge:dir(ltr)")).toContain("padding-block-start: 0;");
     const latin = rule(v2, `${SMALL}:has(> [dir="ltr"])`);
     const both = [...latin.matchAll(/var\((--el-space-\d+)\)( \/ 2)?/g)].reduce((sum, [, name, half]) => sum + px(name) / (half ? 2 : 1), 0);
     // As much over the words as under them, and the button as high as before: 40 px.

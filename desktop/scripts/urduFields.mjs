@@ -67,16 +67,6 @@ const problems = [];
  * and the rounding to half pixels make by themselves, and nobody sees a word that stands 1 px off the middle.
  */
 const LIMIT = 2;
-/** The controls that are further off, each with its own most and the reason. */
-const KNOWN = {
-  // 1 px lower than its middle for "پروجیکٹس" (Projects), which would cross the upper edge.
-  "macos chip": 3.5,
-  // The same words as in a plain button, half a pixel higher in WebKit.
-  "macos split button": 2.5,
-  // One word, the tallest there is; 2 px lower already.
-  "windows recording's Export": 4,
-  "windows payment window's button": 3.5,
-};
 
 /** What is measured: text inputs and text areas, and the title row's words that clip for an ellipsis. */
 const HOLDERS = "input, textarea, .el-titlerow__placeholder, .el-titlerow__scope > span";
@@ -333,10 +323,10 @@ const SCENES = {
       const px = (n) => Math.round(n * 10) / 10;
       const middle = (key) => px(rooms.map((r) => r[key]).sort((a, b) => a - b)[rooms.length >> 1]);
       const least = (key) => px(Math.min(...rooms.map((r) => r[key])));
-      const off = px(Math.abs(middle("over") - middle("under") - rooms[0].edges)), allowed = KNOWN[`${platform} ${control}`] ?? LIMIT;
+      const off = px(Math.abs(middle("over") - middle("under") - rooms[0].edges));
       const note = `${label} ${control}, ${px(rooms[0].height)} px: ${middle("over")} over its words and ${middle("under")} under them (least ${least("over")} and ${least("under")})`;
       console.log(`  ${note}${off > LIMIT ? `, off the middle by ${off}` : ""}`);
-      if (lang === "ur" && off > allowed) problems.push(`${note}: ${off} px apart, ${allowed} at most`);
+      if (lang === "ur" && off > LIMIT) problems.push(`${note}: ${off} px apart, ${LIMIT} at most`);
       for (const r of rooms) if (r.lost > 0.5) problems.push(`${label} ${control}: “${r.words}” ink lost ${px(r.lost)} px (cut)`);
     }
     await page.close();
@@ -549,4 +539,4 @@ if (problems.length) {
   console.error(`\n${problems.join("\n")}`);
   process.exit(1);
 }
-console.log(`\nNo field cut its words or changed height${lang === "ur" ? ", and every control has its words in the middle" : ""}; pictures in ${out}`);
+console.log(`\nNo field cut its words or changed height${lang === "ur" ? `, and every control has its words within ${LIMIT} px of the middle` : ""}; pictures in ${out}`);
