@@ -646,8 +646,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const typed = typedIn(i).now;
     // A line that couldn't be saved is open whatever the page shows (Done editing pressed, or come back to it later).
     if ((typed && (typed.why !== null || !typed.saving)) || (editing && editLine === i)) return (
-      <LineEditor text={rawText(i)} unsaved={typed} onSave={(text, base) => void saveLine(i, { text, base }, typed)}
-        onCancel={() => { closeLine(i); if (tDetail) giveUpLine(tDetail.id, i, typed); }} />
+      <LineEditor text={rawText(i)} unsaved={typed} onSave={(text, base, was) => void saveLine(i, { text, base }, was)}
+        onCancel={(was) => { closeLine(i); if (tDetail) giveUpLine(tDetail.id, i, was); }} />
     );
     // On its way to the server: what was typed, never the old words again.
     const words = typed?.text ?? rawText(i);
