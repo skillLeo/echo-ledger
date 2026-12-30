@@ -283,16 +283,24 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
 const changeWord = (kind: NonNullable<NoteItem["kind"]>): string =>
   kind === "add" ? t("notes_context.added") : kind === "remove" ? t("notes_context.removed") : t("notes_context.changed");
 
+/** How long notes may be on their way before they can be ordered again: the server's own limit for writing them. */
+export const NOTES_WAIT_MS = 10 * 60_000;
+/** Since when this window has seen each recording's notes on their way: leaving its page doesn't begin the wait anew. */
+const notesSince = new Map<string, number>();
+
 /**
  * The call notes of a recording in a project: written on the server, in English or Roman Urdu; a line plays its moment.
  * The switch only chooses the language, the button beside it writes. The notes in sight stay until newer ones are there,
- * also when those could not be written: the server keeps the earlier lines with its answer.
+ * also when those could not be written: the server keeps the earlier lines with its answer. Notes that never come
+ * (NOTES_WAIT_MS) don't hold the button: they can be ordered again, while the page goes on asking.
  */
 export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onSeek: (ms: number) => void; say: Say }) {
   const [notes, setNotes] = useState<CallNotes | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [language, setLanguage] = useState<AnswerLanguage>("en");
   const [busy, setBusy] = useState(false);
+  const [late, setLate] = useState(false);
+  const [ordered, setOrdered] = useState(0);
   const load = async () => {
     try {
       const answer = await api.sessionNotes(sessionId);
@@ -312,11 +320,29 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
   }, [notes?.id, notes?.language]);
   const working = notesWorking(notes);
   usePoll(working, load);
+  const known = notes !== undefined;
+  useEffect(() => {
+    if (!known) return;
+    setLate(false);
+    if (!working) {
+      notesSince.delete(sessionId);
+      return;
+    }
+    const since = notesSince.get(sessionId) ?? Date.now();
+    notesSince.set(sessionId, since);
+    const timer = window.setTimeout(() => setLate(true), Math.max(0, since + NOTES_WAIT_MS - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [sessionId, known, working, ordered]);
+  const waiting = working && !late;
   const write = async () => {
-    if (busy || working) return;
+    if (busy || waiting) return;
     setBusy(true);
     try {
       setNotes((await api.writeSessionNotes(sessionId, language)).data);
+      setError(null);
+      // The wait is this order's own.
+      notesSince.delete(sessionId);
+      setOrdered((n) => n + 1);
     } catch (e) {
       sayProblem(say, errorMessage(e));
     } finally {
@@ -335,11 +361,16 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
       <div className="el-notes__bar">
         <Segmented label={t("Notes language")} value={language} onChange={setLanguage}
           options={[{ value: "en" as AnswerLanguage, label: t("English") }, { value: "roman_urdu" as AnswerLanguage, label: t("Roman Urdu") }]} />
-        {(lines || notes?.status === "ready") && (
-          <Button loading={busy || working} onClick={() => void write()}>{language === "roman_urdu" ? t("Write again in Roman Urdu") : t("Write again in English")}</Button>
+        {(lines || notes?.status === "ready" || (working && late)) && (
+          <Button loading={busy || waiting} onClick={() => void write()}>{language === "roman_urdu" ? t("Write again in Roman Urdu") : t("Write again in English")}</Button>
         )}
       </div>
-      {working && <p className="el-secondary" role="status">{t("Writing the call notes… this takes a minute.")}</p>}
+      {working && (
+        <p className="el-secondary" role="status">
+          {error ? t("Couldn't check how far the notes are. EchoLedger keeps trying.")
+            : late ? t("This is taking longer than usual. You can write them again.") : t("Writing the call notes… this takes a minute.")}
+        </p>
+      )}
       {stopped && lines && (
         <Banner tone="warning" icon={Icons.WarningIcon}>
           <strong>{t("The notes could not be written")}</strong>

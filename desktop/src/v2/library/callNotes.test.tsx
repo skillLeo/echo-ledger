@@ -6,7 +6,7 @@ import type { CallNotes, NoteSection } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { POLL_MS } from "../../lib/usePoll";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
-import { CallNotesV2 } from "./TranscriptToolsV2";
+import { CallNotesV2, NOTES_WAIT_MS } from "./TranscriptToolsV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -150,6 +150,84 @@ describe("writing the call notes again", () => {
     respond("session_notes", { data: notes({ language: "roman_urdu" }) });
     await ask();
     expect(screen.queryByText(WRITING)).toBeNull();
+  });
+
+  it("when it can't ask how far they are, one line says so in place of \"a minute\"; it goes again with the next answer", async () => {
+    await open(notes());
+    await order();
+    fail("session_notes", "The server didn't answer.");
+    await ask();
+    expect(screen.getByRole("status")).toHaveTextContent(/^Couldn't check how far the notes are\. EchoLedger keeps trying\.$/);
+    respond("session_notes", { data: notes({ status: "pending", language: "roman_urdu" }) });
+    await ask();
+    expect(screen.getByRole("status")).toHaveTextContent(WRITING);
+  });
+
+  it("notes that never come don't hold the button: after 10 minutes they can be ordered again, and the wait is the new order's", async () => {
+    await open(notes());
+    await order();
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await wait(NOTES_WAIT_MS - 60_000);
+    expect(again()).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(again());
+    expect(orders()).toHaveLength(1);
+    await wait(60_000);
+    expect(NOTES_WAIT_MS).toBe(600_000);
+    expect(screen.getByRole("status")).toHaveTextContent(/^This is taking longer than usual\. You can write them again\.$/);
+    expect(again()).not.toHaveAttribute("aria-busy");
+    expect(lineOf("Air freight")).toBeVisible();
+    fireEvent.click(again());
+    await wait(0);
+    expect(orders()).toHaveLength(2);
+    expect(screen.getByRole("status")).toHaveTextContent(WRITING);
+    expect(again()).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(again());
+    expect(orders()).toHaveLength(2);
+    // It never stopped asking: when they come after all, they are there.
+    respond("session_notes", { data: notes({ language: "roman_urdu" }) });
+    await ask();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(again()).not.toHaveAttribute("aria-busy");
+  });
+
+  it("leaving the recording and coming back doesn't begin the 10 minutes anew; without earlier notes the button is there too", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const pending = { data: notes({ id: "n9", session_id: "s9", status: "pending", sections: [] }) };
+    respond("session_notes", pending);
+    const page = () => render(<CallNotesV2 sessionId="s9" onSeek={onSeek} say={say} />);
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const first = page();
+    await wait(0);
+    await wait(NOTES_WAIT_MS / 2);
+    expect(screen.getByRole("status")).toHaveTextContent(WRITING);
+    expect(screen.queryByRole("button", { name: /^Write again/ })).toBeNull();
+    first.unmount();
+    await wait(NOTES_WAIT_MS / 2);
+    page();
+    await wait(0);
+    await wait(0);
+    expect(screen.getByRole("status")).toHaveTextContent("This is taking longer than usual.");
+    respond("session_notes_write", pending);
+    fireEvent.click(again());
+    await wait(0);
+    expect(orders()).toEqual([{ id: "s9", language: "en" }]);
+  });
+
+  it("in Urdu these lines are Urdu, and so is the server's reason that there is no transcript yet", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    respond("session_notes", { data: notes({ id: "n8", session_id: "s8", status: "pending" }) });
+    render(<CallNotesV2 sessionId="s8" onSeek={onSeek} say={say} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTES_WAIT_MS); });
+    expect(screen.getByRole("status").textContent).toBe("اس میں معمول سے زیادہ وقت لگ رہا ہے۔ آپ انہیں دوبارہ لکھوا سکتے ہیں۔");
+    fail("session_notes", "The server didn't answer.");
+    await ask();
+    expect(screen.getByRole("status").textContent).toBe("پتا نہیں چل سکا کہ نوٹس کہاں تک پہنچے۔ EchoLedger کوشش جاری رکھے ہوئے ہے۔");
+    respond("session_notes", { data: notes({ id: "n8", session_id: "s8", status: "skipped", error: "The transcript is not ready yet." }) });
+    await ask();
+    expect(screen.getByRole("alert")).toHaveTextContent("ٹرانسکرپٹ ابھی تیار نہیں ہے۔");
+    expect(screen.queryByText("The transcript is not ready yet.")).toBeNull();
   });
 
   it("nothing earlier to show: the reason has the page, with Try again in the chosen language", async () => {
