@@ -8,6 +8,8 @@
 // changed here keep their exact English. English is the area's own tests', unchanged.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { useState } from "react";
 import type { ClientFolder, LibraryItem, ListItem, ServerView } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -503,6 +505,26 @@ describe("the queue at the top of the Library in Urdu", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "پروجیکٹ چنیں" }));
     expect(within(screen.getByRole("menu", { name: "پروجیکٹ چنیں" })).getAllByRole("menuitemradio").map((m) => m.textContent))
       .toEqual(["کوئی پروجیکٹ نہیں", "Acme Holdings", "Northwind"]);
+  });
+
+  it("a waiting call's first words: a line of their own, so the dots stand at their end and never eat their beginning", async () => {
+    const said = "Assalam o alaikum, kya aap ne invoice dekha?";
+    await show([
+      makePendingItem("p1", { title: "Board call", sourceApp: "zoom", clientName: "Acme Holdings", durationMs: 750_000, firstLine: said }),
+      makePendingItem("p2", { title: "Silent", sourceApp: "zoom", clientName: "Acme Holdings", durationMs: 36_000, firstLine: null }),
+      makePendingItem("p3", { title: "Came back", sourceApp: "zoom", durationMs: 36_000, firstLine: null, recovered: true }),
+    ]);
+    const line = (title: string) => rowOf(title).querySelector<HTMLElement>(".el-row__meta-text [dir=rtl]")!;
+    const words = line("Board call").querySelector<HTMLElement>(".el-queue-words")!;
+    expect(words).toHaveTextContent(said);
+    // Its own line: no dot leads to it, and nothing comes after it.
+    expect(line("Board call").textContent!.endsWith(`Acme Holdings ${said}`)).toBe(true);
+    expect(line("Board call").lastElementChild).toBe(words);
+    // A project's name or "Recovered after a problem" stays in the line, as before.
+    for (const title of ["Silent", "Came back"]) expect(line(title).querySelector(".el-queue-words")).toBeNull();
+    expect(line("Silent").textContent!.endsWith(" · Acme Holdings")).toBe(true);
+    const css = readFileSync(join(process.cwd(), "src/v2/styles/v2.css"), "utf8");
+    expect(css).toMatch(/\.el-queue-words \{\s*display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
   });
 
   it("Language ▸ then Remember the language, asked in Urdu with Yes and No; Rename… in Urdu", async () => {

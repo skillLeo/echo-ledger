@@ -66,6 +66,19 @@ describe("the recording page's details", () => {
     expect(value("Pinned")).toBe("Yes");
   });
 
+  it("Share opens classic's dialog: a view-only link (who may open it, downloads, when it stops) or send to a teammate", async () => {
+    render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await act(flushAsync);
+    const dialog = screen.getByRole("dialog", { name: "Share Payment terms" });
+    expect(callsOf("shares_of")).toEqual([{ sessionId: "s1", clientId: null }]);
+    expect(dialog).toHaveTextContent("Anyone with the link");
+    expect(dialog).toHaveTextContent("Only people I choose");
+    expect(within(dialog).getByRole("button", { name: /Send to a teammate/ })).toBeInTheDocument();
+  });
+
   it("Details: \"Until auto clean-up (Settings › Storage)\" opens that setting; every value is in one type, a number too", async () => {
     respond("library_list", [{ ...ITEM, keep: false }]);
     respond("library_refresh", [{ ...ITEM, keep: false }]);
@@ -80,18 +93,5 @@ describe("the recording page's details", () => {
     expect(opened).toEqual(["storage#storage.retention"]);
     window.removeEventListener(OPEN_SECTION_EVENT, seen);
     expect(readFileSync(join(process.cwd(), "src/v2/styles/v2.css"), "utf8")).toContain(".el-details .el-num { font: inherit; }");
-  });
-
-  it("Share opens classic's dialog: a view-only link (who may open it, downloads, when it stops) or send to a teammate", async () => {
-    render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} />);
-    await act(flushAsync);
-    await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    await act(flushAsync);
-    const dialog = screen.getByRole("dialog", { name: "Share Payment terms" });
-    expect(callsOf("shares_of")).toEqual([{ sessionId: "s1", clientId: null }]);
-    expect(dialog).toHaveTextContent("Anyone with the link");
-    expect(dialog).toHaveTextContent("Only people I choose");
-    expect(within(dialog).getByRole("button", { name: /Send to a teammate/ })).toBeInTheDocument();
   });
 });

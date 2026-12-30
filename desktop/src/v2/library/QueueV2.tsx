@@ -25,13 +25,17 @@ const MAX_TITLE_CHARS = 200;
 /**
  * A row's line: its app, when, how long, then what else it has (a project, its first words, why it failed), joined by
  * dots. In Urdu the pieces read right to left from the first, each in its own isolate (a Latin app name and a number
- * would otherwise run together left to right); English as always.
+ * would otherwise run together left to right), and a waiting call's first words stand on a line of their own, cut at
+ * their own end: at the end of a right-to-left line the dots ate the beginning of English words. English as always.
  */
 function meta(item: PendingItem | UploadItem, startedAt: string, durationMs: number, ...extra: (string | null | undefined)[]): ReactNode {
   // Its Source as its title names it (one name per row, REC-02).
   const parts = [queueSource(item), formatWhen(startedAt), formatDuration(durationMs) || "0:00", ...extra].filter((p): p is string => !!p);
   if (!isRtl()) return parts.join(" · ");
-  return <span dir="rtl">{parts.map((part, i) => <Fragment key={i}>{i > 0 && " · "}<bdi>{part}</bdi></Fragment>)}</span>;
+  const words = "firstLine" in item && item.firstLine ? parts.lastIndexOf(item.firstLine) : -1;
+  return <span dir="rtl">{parts.map((part, i) => (i === words
+    ? <Fragment key={i}>{" "}<bdi className="el-queue-words">{part}</bdi></Fragment>
+    : <Fragment key={i}>{i > 0 && " · "}<bdi>{part}</bdi></Fragment>))}</span>;
 }
 /**
  * How many lines a row's line may take: in Urdu two, so a long one (its first words, why it failed) wraps before it is
