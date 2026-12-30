@@ -15,7 +15,8 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $host
  * @property Carbon $checked_at
- * @property string $source scheduled (assist:relay-check) or manual ("Check the relay now")
+ * @property string $source scheduled (assist:relay-check), manual ("Check the relay now"), or second: one more row for a
+ *                          check of either kind that the second question's answer decided, the first being still silent
  * @property bool $ok
  * @property int $ms
  * @property string|null $version
@@ -31,6 +32,8 @@ class AssistRelayCheck extends Model
     public const SCHEDULED = 'scheduled';
 
     public const MANUAL = 'manual';
+
+    public const SECOND = 'second';
 
     protected $fillable = ['host', 'checked_at', 'source', 'ok', 'ms', 'version', 'error'];
 

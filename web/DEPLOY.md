@@ -140,12 +140,15 @@ A newer qpdf later: steps 2 to 4 with its version. `ASSIST_QPDF_BINARY` stays as
 ## Live Assist monitoring (plan B4)
 - **Migration `2026_12_22_000001`:** the new table `assist_relay_checks` (one row every 5 minutes while a relay address
   is set, one when its answer changes, and one for each "Check the relay now": host, time, scheduled or manual, ok, milliseconds, version, the
-  check's own sentence; 7 days kept), and two indexes on `assist_sessions` (`status, ended_at` and `started_at`) for the
-  page's counts. Nothing existing changes. Rollback (`migrate:rollback --step=1`) drops the table, the uptime history
-  with it, and the two indexes.
+  check's own sentence; one more, `second`, for each answer that came to the second question; 7 days kept), and two
+  indexes on `assist_sessions` (`status, ended_at` and `started_at`) for the page's counts. Nothing existing changes.
+  Rollback (`migrate:rollback --step=1`) drops the table, the uptime history with it, and the two indexes.
 - **Scheduler:** `assist:relay-check` every minute (in the same `schedule:run` cron as the rest). Each run asks
-  `https://<relay host>/healthz` once (3 s at most, no retry, public addresses only), so the server must be able to
-  reach the relay over HTTPS, as Live Assist itself already needs.
+  `https://<relay host>/healthz` once (3 s at most, a second time only after 1.2 s of silence, public addresses only), so
+  the server must be able to reach the relay over HTTPS, as Live Assist itself already needs. The second question needs
+  seven `curl_multi_*` functions of PHP (`RelayHealth::FOR_TWO_AT_A_TIME`); where one of them is switched off, the relay
+  is asked once. When asking twice breaks on our side, it is asked once as well, and the log gets one line with the class
+  of the error alone.
 - **Check after:** Admin → Usage → Call Assistant stats shows "Relay" with a state, and within 5 minutes a first check; "Check the
   relay now" adds one at once. No content is shown or stored: states, times and numbers only.
 
@@ -182,8 +185,9 @@ The scheduler (`routes/console.php`) runs:
   looks for calls that still wait
 - `stt:reconcile` every 5 minutes (recovers missed webhooks, retries provider-side deletes)
 - since B4, `assist:relay-check`, now every minute (`withoutOverlapping(5)`): one health check of the Live Assist relay
-  (3 s, no retry, public addresses only); one in 5 minutes and each change is kept 7 days for Admin → Usage → Call
-  Assistant stats. 3 misses in a row are a problem for the alarms, 3 answers in a row end it; nothing when no relay is set
+  (3 s, a second question only after 1.2 s of silence, public addresses only); one in 5 minutes and each change is kept 7
+  days for Admin → Usage → Call Assistant stats. 3 misses in a row are a problem for the alarms, 3 answers in a row end
+  it; nothing when no relay is set
 - `echoledger:alarms` every minute (`withoutOverlapping(5)`): sends the alarms' mails that wait, says what is over, and by
   hand lists the open problems with their technical words (docs/runbooks/MONITORING.md). The open problems are in
   `storage/framework/alerts`: `optimize:clear` leaves them, so leave `ERROR_ALERT_CACHE_STORE` out of the `.env`

@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 use App\Services\SettingsRepository;
+use GuzzleHttp\Handler\CurlMultiHandler;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -32,9 +38,20 @@ class RelayHealth
     /** At most this many features are kept from a report, each at most 32 characters. */
     private const MAX_FEATURES = 16;
 
+    /** How long the relay has for its answer, both questions together: nobody waits longer than this for it. */
     public const TIMEOUT_SECONDS = 3;
 
-    /** The check's lock lasts at most this long: the probe's name lookup and its request, with room to spare. */
+    /**
+     * After this long without an answer the relay is asked a second time (ask()). A good answer takes 0.8 s and a lost first
+     * packet one second more: the second question still has time for both.
+     */
+    public const ASK_AGAIN_AFTER_SECONDS = 1.2;
+
+    /** What PHP needs for two questions at a time: CurlMultiHandler calls each of them, and a host can have any switched off. */
+    private const FOR_TWO_AT_A_TIME = ['curl_multi_init', 'curl_multi_add_handle', 'curl_multi_exec', 'curl_multi_select',
+        'curl_multi_info_read', 'curl_multi_remove_handle', 'curl_multi_close'];
+
+    /** The check's lock lasts at most this long: the probe's name lookup and its questions, with room to spare. */
     private const LOCK_SECONDS = 10;
 
     public function __construct(private readonly SettingsRepository $settings) {}
@@ -101,9 +118,10 @@ class RelayHealth
      * Asks the relay now and remembers the answer. With no relay set: not ok, nothing asked. One request at a time asks
      * (a lock per relay host): on shared hosting every worker would otherwise ask once the minute runs out. A request
      * that finds another one asking reads the last report, however old, or with none, answers not ok (so a phone's token
-     * is refused and a start says the relay is unavailable) without asking.
+     * is refused and a start says the relay is unavailable) without asking. Only a report asked for right now has a
+     * `second` (the answer came to the second question), so whoever counts them counts each one once.
      *
-     * @return array{ok: bool, host: string, version: ?string, contract: ?string, features: list<string>, ms: int, error: ?string, at: int}
+     * @return array{ok: bool, host: string, version: ?string, contract: ?string, features: list<string>, ms: int, error: ?string, at: int, second?: bool}
      */
     public function check(): array
     {
@@ -135,9 +153,9 @@ class RelayHealth
     /**
      * One health check of [$host], guarded against reaching anything inside the server's own network: the host is
      * resolved here, refused when any of its addresses is private, loopback, link-local or reserved, and the request
-     * goes to the checked address only (pinned, no redirects).
+     * goes to the checked address only (pinned, no redirects). `second` says that the answer came to the second question.
      *
-     * @return array{ok: bool, version: ?string, contract?: ?string, features?: list<string>, ms: int, error: ?string, at: int}
+     * @return array{ok: bool, version: ?string, contract?: ?string, features?: list<string>, second?: bool, ms: int, error: ?string, at: int}
      */
     public static function probe(string $host): array
     {
@@ -156,17 +174,105 @@ class RelayHealth
         }
         $ip = $addresses[0];
         try {
-            $response = Http::timeout(self::TIMEOUT_SECONDS)->connectTimeout(self::TIMEOUT_SECONDS)->acceptJson()
-                ->withOptions(['allow_redirects' => false, 'curl' => [CURLOPT_RESOLVE => ["{$host}:443:".(str_contains($ip, ':') ? "[{$ip}]" : $ip)]]])
-                ->get("https://{$host}/healthz");
-            $ok = $response->status() === 200 && $response->json('status') === 'ok';
+            [$response, $second] = self::ask("https://{$host}/healthz", "{$host}:443:".(str_contains($ip, ':') ? "[{$ip}]" : $ip));
+            $ok = self::saysOk($response);
             $version = is_string($response->json('version')) ? mb_substr((string) $response->json('version'), 0, 40) : null;
 
             return $done($ok, $version, $ok ? null : "The relay answered HTTP {$response->status()}.",
-                ['contract' => self::contract($response->json('contract')), 'features' => self::features($response->json('features'))]);
+                ['contract' => self::contract($response->json('contract')), 'features' => self::features($response->json('features')), 'second' => $second]);
         } catch (Throwable) {
             return $done(false, null, 'The relay did not answer.');
         }
+    }
+
+    /**
+     * The relay's answer to the health question, asked a second time when the first meets with silence (askTwice()). Where
+     * PHP lacks a function for that, the relay is asked once. When asking twice breaks on our side, so not for a silence or a
+     * no of the relay, it is asked once as well, in the time that is left, and the log gets the class of the fault alone.
+     *
+     * @param  string  $pinned  the checked address, as CURLOPT_RESOLVE takes it
+     * @return array{Response, bool} the answer, and whether it came to the second question
+     *
+     * @throws Throwable when there was none in time
+     */
+    private static function ask(string $url, string $pinned): array
+    {
+        $question = fn (int|float $seconds): PendingRequest => Http::timeout($seconds)->connectTimeout($seconds)->acceptJson()
+            ->withOptions(['allow_redirects' => false, 'curl' => [CURLOPT_RESOLVE => [$pinned], CURLOPT_FRESH_CONNECT => true, CURLOPT_FORBID_REUSE => true]]);
+        $seconds = self::TIMEOUT_SECONDS;
+        if (array_all(self::FOR_TWO_AT_A_TIME, fn (string $function): bool => function_exists($function))) {
+            $started = microtime(true);
+            try {
+                return self::askTwice($question, $url);
+            } catch (ConnectionException $silence) {
+                throw $silence;
+            } catch (Throwable $fault) {
+                rescue(fn () => Log::warning('The relay health check could not ask two questions at a time and asked one instead', ['error' => $fault::class]), report: false);
+                $seconds = max(0.01, $seconds - (microtime(true) - $started));
+            }
+        }
+
+        return [$question($seconds)->send('GET', $url), false];
+    }
+
+    /**
+     * One question, and a second one when the first meets with silence: packets get lost on the way, and a connection that
+     * lost some can stay silent to its end while a new one at the same moment is answered. The second question goes out beside
+     * the first, on a connection of its own and with the same guards. The first one decides as if it were alone, as soon as it
+     * is over: with an answer, or with a no and none (refused, a wrong certificate), which is never asked again. While it is
+     * silent, the second one is enough to know that the relay is up; any other answer to it counts when the first stays silent
+     * to the end. So the second question can save a check and never spoil one.
+     *
+     * @param  \Closure(int): PendingRequest  $question  one question, with its time limit in seconds
+     * @return array{Response, bool} the answer, and whether it came to the second question
+     *
+     * @throws ConnectionException when there was none in time; anything else it throws is a fault on our side
+     */
+    private static function askTwice(\Closure $question, string $url): array
+    {
+        $line = new CurlMultiHandler(['select_timeout' => 0.01]);
+        // The loop keeps the time and hangs up on both. Their own limit is a second longer, so that it never comes first.
+        $send = fn (): PromiseInterface => $question(self::TIMEOUT_SECONDS + 1)->setHandler($line)->async()->send('GET', $url)->buildPromise();
+        $started = microtime(true);
+        try {
+            $first = $send();
+            $second = null;
+            while (($gone = microtime(true) - $started) < self::TIMEOUT_SECONDS
+                && $first->getState() === PromiseInterface::PENDING && ! self::saysOk(self::answer($second))) {
+                if ($gone >= self::ASK_AGAIN_AFTER_SECONDS) {
+                    $second ??= $send();
+                }
+                $line->tick(); // moves both on, and waits 0.01 s at most for news
+            }
+            $silent = $first->getState() === PromiseInterface::PENDING;
+
+            return [self::answer($silent ? $second : $first) ?? throw new ConnectionException('The relay did not answer.'), $silent];
+        } finally {
+            $line->close();
+        }
+    }
+
+    /**
+     * The answer to [$question], if it has one by now. One that was cut off in the middle is none.
+     *
+     * @throws Throwable the fault on our side, when that is why there is none
+     */
+    private static function answer(?PromiseInterface $question): ?Response
+    {
+        if ($question === null || $question->getState() === PromiseInterface::PENDING) {
+            return null;
+        }
+        $answer = $question->wait(); // it is over: nothing is waited for
+        if ($answer instanceof Throwable && ! $answer instanceof ConnectionException) {
+            throw $answer; // the client hands on a fault like an answer
+        }
+
+        return $answer instanceof Response && ! $answer->transferStats?->getHandlerErrorData() ? $answer : null;
+    }
+
+    private static function saysOk(?Response $answer): bool
+    {
+        return $answer?->status() === 200 && $answer->json('status') === 'ok';
     }
 
     /** Resolves [$host] to its IPv4 and IPv6 addresses (tests replace this with $resolveUsing). */
@@ -252,15 +358,15 @@ class RelayHealth
     /**
      * Remembers [$result] as the relay's latest check (also how tests say the relay is up or down).
      *
-     * @param  array{ok: bool, host?: string, version?: ?string, contract?: mixed, features?: mixed, ms?: int, error?: ?string, at?: int}  $result
-     * @return array{ok: bool, host: string, version: ?string, contract: ?string, features: list<string>, ms: int, error: ?string, at: int}
+     * @param  array{ok: bool, host?: string, version?: ?string, contract?: mixed, features?: mixed, second?: bool, ms?: int, error?: ?string, at?: int}  $result
+     * @return array{ok: bool, host: string, version: ?string, contract: ?string, features: list<string>, ms: int, error: ?string, at: int, second: bool}
      */
     public function record(array $result): array
     {
         $host = $this->host() ?? '';
         $result = ['ok' => $result['ok'], 'host' => $host, 'version' => $result['version'] ?? null,
             'contract' => self::contract($result['contract'] ?? null), 'features' => self::features($result['features'] ?? null),
-            'ms' => $result['ms'] ?? 0, 'error' => $result['error'] ?? null, 'at' => $result['at'] ?? now()->getTimestamp()];
+            'ms' => $result['ms'] ?? 0, 'error' => $result['error'] ?? null, 'at' => $result['at'] ?? now()->getTimestamp(), 'second' => $result['second'] ?? false];
         if ($host !== '') {
             Cache::put(self::key($host), $result, 3600);
         }
