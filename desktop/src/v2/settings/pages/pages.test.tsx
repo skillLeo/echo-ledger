@@ -24,6 +24,7 @@ import type { CheckItem, CheckReport } from "../../../lib/ipc";
 import { ExcludedAppsPage, MONTHLY_NOTE, ScreenMomentsPage, TARGET_HINT, WINDOWS_WHOLE_SCREEN, screensBlocked } from "../../../views/main/ScreenSettings";
 import { setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { HistoryPage, ReplacementsPage, SnippetsPage, VoicePage } from "../../../views/main/DictationSettings";
+import { settingsAvailability } from "../../../views/main/SettingsView";
 import { SettingsPagesV2 } from "./SettingsPagesV2";
 import { hasV2Page, sectionTarget } from "./route";
 
@@ -92,6 +93,8 @@ describe("which sections open a v2 page", () => {
     expect(sectionTarget("voice")).toEqual({ page: "voice", setting: null });
     expect(sectionTarget("voice#voice.cleanup")).toEqual({ page: "voice", setting: "voice.cleanup" });
     expect(sectionTarget("captions.opacity")).toEqual({ page: "captions.style", setting: "captions.opacity" });
+    // Language is a setting with a page of its own: opened as a page, no row on it is marked.
+    expect(sectionTarget("transcription.language")).toEqual({ page: "transcription.language", setting: null });
     expect(hasV2Page("voice.history")).toBe(true);
     expect(hasV2Page("captions")).toBe(true);
     expect(hasV2Page("calls")).toBe(true);
@@ -842,6 +845,16 @@ describe("Appearance v2", () => {
     } finally {
       window.removeEventListener("echoledger:preferences", listen);
     }
+  });
+
+  it("Sidebar style (the classic sidebar's colour): not on the page, and not found by search, in a window with the rail", async () => {
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "appearance", seq: 1 }} onHome={vi.fn()} run={run} status={makeStatus()} onUnpaired={vi.fn()} threeLevels /></div>);
+    await act(flushAsync);
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Sidebar style" })).toBeNull();
+    const ctx = { platform: "macos", account: null, entitlements: null, role: "owner" as const };
+    expect(settingsAvailability({ ...ctx, rail: true })(setting("appearance.sidebar"))).toBe(false);
+    expect(settingsAvailability(ctx)(setting("appearance.sidebar"))).toBe(true);
   });
 
   it("the app's theme is the one shown, and a change goes to the app (the top bar's toggle agrees)", async () => {
