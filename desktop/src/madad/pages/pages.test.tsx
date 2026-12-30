@@ -208,6 +208,8 @@ describe("after the call", () => {
     expect(note.querySelector(".mdp-asks")?.textContent).toMatch(/[?؟]$/);
     expect(note.firstChild!.textContent).toMatch(/[.۔]$/);
     expect(note.textContent).toBe(word("X.learned", lang, { assistant: "Madad", count: after(lang, "agreed").learned.length }));
+    // "Madad: 3" in one piece runs from left to right: in an Arabic line the number then came before the name.
+    if (lang !== "en") expect([...note.querySelectorAll("bdi")].map((one) => one.textContent).sort()).toEqual(["3", "Madad"]);
   });
 
   it.each([
