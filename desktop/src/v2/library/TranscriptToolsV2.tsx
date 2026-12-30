@@ -285,8 +285,9 @@ const changeWord = (kind: NonNullable<NoteItem["kind"]>): string =>
 
 /** How long notes may be on their way before they can be ordered again: the server's own limit for writing them. */
 export const NOTES_WAIT_MS = 10 * 60_000;
-/** Since when this window has seen each recording's notes on their way: leaving its page doesn't begin the wait anew. */
-const notesSince = new Map<string, number>();
+/** Since when, and when last, this window has seen each recording's notes on their way: leaving its page doesn't begin the
+ * wait anew. */
+const notesSince = new Map<string, { since: number; last: number }>();
 
 /**
  * The call notes of a recording in a project: written on the server, in English or Roman Urdu; a line plays its moment.
@@ -328,10 +329,16 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
       notesSince.delete(sessionId);
       return;
     }
-    const since = notesSince.get(sessionId) ?? Date.now();
-    notesSince.set(sessionId, since);
-    const timer = window.setTimeout(() => setLate(true), Math.max(0, since + NOTES_WAIT_MS - Date.now()));
-    return () => window.clearTimeout(timer);
+    const now = Date.now();
+    const kept = notesSince.get(sessionId);
+    // Last seen longer ago than the whole wait: these are a later order's notes, and that one has its own 10 minutes.
+    const since = kept && now - kept.last <= NOTES_WAIT_MS ? kept.since : now;
+    notesSince.set(sessionId, { since, last: now });
+    const timer = window.setTimeout(() => setLate(true), Math.max(0, since + NOTES_WAIT_MS - now));
+    return () => {
+      window.clearTimeout(timer);
+      if (notesSince.has(sessionId)) notesSince.set(sessionId, { since, last: Date.now() });
+    };
   }, [sessionId, known, working, ordered]);
   const waiting = working && !late;
   const write = async () => {
