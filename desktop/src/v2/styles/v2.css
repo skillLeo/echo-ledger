@@ -724,6 +724,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-dialog__body > .el-check-row:has(+ .el-check-row) { margin-inline-end: var(--el-space-16); }
 /* A form that is the window's whole body starts where its title starts: the body has the distance already. */
 .el-dialog__body > .el-form { padding: 0; }
+/* And so does a message that is all there is (Speakers: the names didn't load). */
+.el-dialog__body > .el-banner:only-child { margin: 0; }
 .el-dialog__actions {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8);
   padding: var(--el-space-16) var(--el-space-24) var(--el-space-24);
@@ -1926,6 +1928,8 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-page__tools > .el-search { max-inline-size: calc(var(--el-space-64) * 8); }
 .el-page__player > .el-player { flex-wrap: wrap; }
 .el-page__player > .el-loading { padding: var(--el-space-12); }
+/* The audio didn't load: that line is the whole card, so it takes the card's own edge. */
+.el-page__player > .el-banner:only-child { margin: 0; border: 0; }
 .el-page__speed { inline-size: calc(var(--el-space-64) + var(--el-space-24)); }
 .el-row__buttons { display: flex; align-items: center; gap: var(--el-space-4); }
 .el-details { display: grid; grid-template-columns: max-content 1fr; gap: var(--el-space-8) var(--el-space-24); margin: 0; }

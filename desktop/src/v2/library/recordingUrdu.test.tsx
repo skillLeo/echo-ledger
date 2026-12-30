@@ -126,6 +126,20 @@ describe("the recording page in Urdu", () => {
     expect(within(transcript).getAllByRole("button")[0]).toHaveAccessibleName(`${iso("0:00")} سے چلائیں · Me`);
   });
 
+  it("the audio didn't load: one line in the player's place with its button, the words as they are; Speakers says it too", async () => {
+    await open(call());
+    respondWith("session_detail", () => Promise.reject("The server is unreachable."));
+    fireEvent.click(screen.getByRole("button", { name: "لائبریری" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
+    await act(flushAsync);
+    const line = screen.getByTestId("audio-error");
+    expect(within(line).getByText("آڈیو لوڈ نہیں ہوئی۔")).toHaveAttribute("dir", "rtl");
+    expect(within(line).getByRole("button", { name: "دوبارہ کوشش کریں" })).toBeInTheDocument();
+    expect(screen.getByText("Hello, this is Sam.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "بولنے والے" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("نام لوڈ نہیں ہو سکے۔");
+  });
+
   it("Copy and its menu, the copy messages, Export's hint, the transcript's tools and the details", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.assign(navigator, { clipboard: { writeText } });

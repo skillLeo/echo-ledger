@@ -1093,6 +1093,19 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     window.requestAnimationFrame?.(() => page.current?.querySelector(".el-segment--active")?.scrollIntoView?.({ block: "center" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startAt?.seq, detail.state, transcript.state]);
+  // An audio that comes once the page has a place in it (Try again, a fresh link, a copy made first) starts there.
+  const audioUrl = detail.state === "ready" ? detail.value.url : null;
+  useEffect(() => {
+    if (audioUrl && audio.current && position > 0) audio.current.currentTime = position;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioUrl]);
+  // Try again on the audio's line, pressed with the keyboard: its place is then Play, or the button again.
+  const askedAgain = useRef(false);
+  useEffect(() => {
+    if (detail.state === "loading" || !askedAgain.current) return;
+    askedAgain.current = false;
+    if (document.activeElement === document.body) page.current?.querySelector<HTMLElement>(".el-page__player :is(.el-player__play, .el-banner button)")?.focus();
+  }, [detail.state]);
   // Follow: the line being played stays in view.
   useEffect(() => {
     if (!follow || active < 0 || !playing) return;
@@ -1127,7 +1140,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   /** Where it was recorded, in words (an id the app doesn't know yet as it is). */
   const deviceWords = (device: string) => (device === "phone" ? t("Phone") : device === "desktop" ? t("Computer") : device === "web" ? t("Web") : device);
 
-  if (detail.state === "error" && transcript.state !== "ready") {
+  // Only when nothing came at all; with the words here, or on their way, the player's place says what is missing.
+  if (detail.state === "error" && transcript.state === "error") {
     return (
       <div className="el-page">
         {!inPane && !alone && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Library")}</Button>}
@@ -1226,6 +1240,13 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             }} />
         ) : detail.state === "loading" ? (
           <Loading label={t("Loading the audio")}><Skeleton shape="block" /></Loading>
+        ) : detail.state === "error" ? (
+          <Banner tone="danger" icon={Icons.ErrorIcon} testId="audio-error" action={
+            <Button size="sm" onClick={(e) => {
+              askedAgain.current = document.activeElement === e.currentTarget;
+              setDetailAttempt((n) => n + 1);
+            }}>{t("Try again")}</Button>
+          }>{t("The audio didn't load.")}</Banner>
         ) : (
           <>
             {detail.state === "ready" && detail.value.url && (
