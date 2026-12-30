@@ -108,6 +108,7 @@
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side + .mdc-side::before { content: ""; flex: 1; border-block-end: var(--el-border-hairline) dashed var(--mdc-edge); }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) .mdc-value { font-size: var(--el-desktop-text-page-title-size); }
 .mdf[data-strip="stack"] .mds-in :is(.mdc-pair:not(:has([data-words])) dd:has(> .mdc-under), .mdc-pair:not(:has([data-words])) + .mdc-main > .mdc-sentence, .mdc-proof:nth-child(n + 2), .mdc:not(.mdc--say) .mdc-quote:not(:only-child)) { display: none; }
+.mdf[data-strip="stack"] .mds-in .mdc:not(.mdc--say) .mdc-proof { min-block-size: calc(var(--el-space-40) + var(--el-space-4)); }
 .mdf[data-strip="stack"] :is(.mds-good, .mds-ask) { padding-block: var(--el-space-8); gap: var(--el-space-4); }
 /* The deal as a short list, and only its heading while there is something to say. */
 .mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
