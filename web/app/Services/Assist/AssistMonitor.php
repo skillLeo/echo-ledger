@@ -49,9 +49,11 @@ class AssistMonitor
     }
 
     /**
-     * Asks the relay once now (RelayHealth::probe: public addresses only, pinned, no redirects, 3 s, no retry) and keeps
-     * the result: the scheduled check and "Check the relay now" both come here. The scheduled one asks every minute and
-     * keeps an answer every 5 minutes, and one that differs from the last kept. Null with no relay set.
+     * Asks the relay once now (RelayHealth::probe: public addresses only, pinned, no redirects, 3 s, a second
+     * question only when the first meets with silence) and keeps the result: the scheduled check and "Check the relay now"
+     * both come here. The scheduled one asks every minute and keeps an answer every 5 minutes, and one that differs from the
+     * last kept. An answer to the second question is kept once more each time, as `second`, so they can be counted. Null
+     * with no relay set.
      *
      * @return array{ok: bool, host: string, version: ?string, ms: int, error: ?string, at: int}|null
      */
@@ -61,6 +63,9 @@ class AssistMonitor
             return null;
         }
         $result = $this->health->check();
+        if ($result['second'] ?? false) {
+            self::keep($result, AssistRelayCheck::SECOND);
+        }
         if ($source === AssistRelayCheck::SCHEDULED) {
             $last = AssistRelayCheck::query()->where('host', $result['host'])->where('source', $source)->latest('checked_at')->first(['checked_at', 'ok']);
             // Half a minute early is in time: cron never starts to the second.
@@ -68,18 +73,24 @@ class AssistMonitor
                 return $result;
             }
         }
+        self::keep($result, $source === AssistRelayCheck::SCHEDULED ? AssistRelayCheck::SCHEDULED : AssistRelayCheck::MANUAL);
+
+        return $result;
+    }
+
+    /** @param  array{ok: bool, host: string, version: ?string, ms: int, error: ?string, at: int}  $result */
+    private static function keep(array $result, string $source): void
+    {
         AssistRelayCheck::query()->create([
             'host' => $result['host'],
             'checked_at' => Carbon::createFromTimestamp($result['at']),
-            'source' => $source === AssistRelayCheck::SCHEDULED ? AssistRelayCheck::SCHEDULED : AssistRelayCheck::MANUAL,
+            'source' => $source,
             'ok' => $result['ok'],
             'ms' => max(0, $result['ms']),
             'version' => $result['ok'] ? $result['version'] : null,
             // The check's own sentence (RelayHealth), never what the relay sent back.
             'error' => $result['ok'] ? null : mb_substr((string) $result['error'], 0, 120),
         ]);
-
-        return $result;
     }
 
     /** Drops the checks older than 7 days; returns how many. */
