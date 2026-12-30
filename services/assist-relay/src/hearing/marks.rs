@@ -20,7 +20,7 @@
 //!
 //! Nothing here writes a word, a name or a number into a log.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -712,6 +712,47 @@ impl Tapped {
     }
 }
 
+/// The words that somebody doubts and that are more than a quiet mark, line by line, as the app has them now. The app's keeper takes no card, no
+/// sentence and no deal that quotes a word in doubt. Once a word had a mark, it takes them all the same, also when our user has had that word
+/// heard again since. So the relay does not send them.
+#[derive(Debug, Default)]
+pub(super) struct Doubted {
+    lines: HashMap<String, (String, Vec<Place>)>,
+}
+
+impl Doubted {
+    /// This is how the line stands now. `places`: its words in doubt, in what the screen shows.
+    pub(super) fn line(&mut self, id: &str, shown: &str, places: Vec<Place>) {
+        if places.is_empty() {
+            self.lines.remove(id);
+        } else {
+            self.lines.insert(id.to_owned(), (shown.to_owned(), places));
+        }
+    }
+
+    /// Whether something of this card, sentence or deal stands on such a word: a proof from this call whose quote has it.
+    pub(super) fn carries(&self, said: &Value) -> bool {
+        if self.lines.is_empty() {
+            return false;
+        }
+        match said {
+            Value::Array(all) => all.iter().any(|one| self.carries(one)),
+            Value::Object(all) => self.is_quoted(said) || all.values().any(|one| self.carries(one)),
+            _ => false,
+        }
+    }
+
+    fn is_quoted(&self, proof: &Value) -> bool {
+        let text = |key: &str| proof.get(key).and_then(Value::as_str);
+        let (Some("this_call"), Some(id), Some(quote)) = (text("kind"), text("line_id"), text("quote")) else { return false };
+        self.lines.get(id).is_some_and(|(shown, places)| {
+            // A quote that is not in the line any more: the keeper refuses that by itself.
+            let from = shown.find(quote).map(|at| units(&shown[..at]));
+            from.is_some_and(|from| places.iter().any(|place| overlap(*place, [from, from + units(quote)])))
+        })
+    }
+}
+
 /// Whether this word is as the keeper leaves a mark that nobody touches: in doubt, and the vote was the only try. `brought`: the keeper says
 /// that the ears doubt this very fact now. Its first word about a mark is that it is being checked, and the next one that it is in doubt.
 pub(super) fn is_quiet(fact: &Fact, brought: bool) -> bool {
@@ -1114,6 +1155,33 @@ mod tests {
         assert!(!tapped.has("them-1/f2"));
         tapped.takes(&"f".repeat(MAX_ID_BYTES + 1));
         assert!(tapped.has("them-1/f2"), "one that is too long to keep");
+    }
+
+    /// What quotes a word in doubt is held back, wherever the quote stands in it, and nothing else is.
+    #[test]
+    fn only_what_quotes_a_word_in_doubt_carries_it() {
+        // "Größe 😀 " has nine units, so the word stands at 9 to 16.
+        let shown = "Größe 😀 website costs 5000";
+        let said = |kind: &str, line: &str, quote: &str| json!({"items": [{"offer": {"proof": [{"kind": "user"}, {"kind": kind, "line_id": line, "quote": quote}]}}]});
+        let mut doubted = Doubted::default();
+        assert!(!doubted.carries(&said("this_call", "them-1", shown)), "nothing is in doubt");
+        doubted.line("them-1", shown, vec![[9, 16]]);
+        for quote in [shown, "website", "😀 website", "site costs"] {
+            assert!(doubted.carries(&said("this_call", "them-1", quote)), "{quote}");
+        }
+        for (kind, line, quote) in [
+            ("this_call", "them-1", "costs 5000"),
+            ("this_call", "them-1", "Größe 😀"),
+            ("this_call", "them-1", "webcam"),
+            ("this_call", "them-2", "website"),
+            ("file", "them-1", "website"),
+        ] {
+            assert!(!doubted.carries(&said(kind, line, quote)), "{kind} {line} {quote}");
+        }
+        doubted.line("them-2", shown, vec![[9, 16]]);
+        doubted.line("them-1", shown, Vec::new());
+        assert!(!doubted.carries(&said("this_call", "them-1", shown)), "the word is clear again");
+        assert!(doubted.carries(&said("this_call", "them-2", shown)), "and the other line is not");
     }
 
     /// A line as the app's keeper leaves it with a mark on "closed" that nobody touches.

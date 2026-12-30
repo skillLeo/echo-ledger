@@ -868,7 +868,7 @@ async fn a_word_is_heard_again_when_our_user_asks_for_it_also_when_its_mark_came
     let ear1 = "We can deliver the blue chairs on Monday morning.";
     let other = "We can deliver the new chairs on Monday morning.";
     let mut became = BTreeSet::new();
-    for last_ear_ms in (5_000..=6_100).step_by(50) {
+    for last_ear_ms in (4_500..=6_100).step_by(50) {
         let on = relay_on(WordMarks::AsToday, false);
         let mut app = one(&on, &them("en", ear1, Timed(1_300, other), Plain(last_ear_ms, other))).await;
         let is_sent = news(&app).iter().any(|result| result["data"]["vote"] == true);

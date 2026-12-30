@@ -1357,6 +1357,43 @@ async fn a_marked_name_in_the_offer_that_is_heard_again_takes_the_deal_back() {
     .await;
 }
 
+/// However that ends, and also when what the app said of the tap was lost on the way: a relay that sends nothing with a word in doubt in it must
+/// not leave the deal on the screen.
+#[tokio::test]
+async fn a_marked_name_in_the_offer_takes_the_deal_back_however_the_listening_ends() {
+    for (what, answer, has_keys, is_lost) in [
+        ("no ear can hear it", fails(0, EngineError::Network), true, false),
+        ("no engine can be asked", never(), false, false),
+        ("the ears hear another word", says(300, "webcam"), true, false),
+        ("the ears hear the same", says(300, OFFER), true, false),
+        ("the tap is lost, and nobody answers", never(), true, true),
+        ("the tap is lost, and no engine can be asked", never(), false, true),
+    ] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            talk.agree().await;
+            talk.ears(answer);
+            if !has_keys {
+                talk.relay.keys(&[]);
+            }
+            if is_lost {
+                talk.app.held = Some(Vec::new());
+            }
+            talk.taps("them-1", Some("website")).await;
+            for (_, out) in talk.app.held.take().into_iter().flatten().filter(|(_, out)| matches!(out, Out::Do(_))) {
+                talk.app.give(vec![out]).await;
+            }
+            talk.app.pass(300).await;
+            talk.has("draft", what);
+            for _ in 0..3 {
+                later(&mut talk.app, 7_000).await;
+                talk.has("draft", what);
+            }
+            assert_eq!(talk.tries(), 0, "{:?}: {what}", talk.position);
+        })
+        .await;
+    }
+}
+
 /// The other lines and moments of a deal in which our user can tap: what they read back themselves, and when the server has the deal already.
 #[tokio::test]
 async fn a_marked_word_of_the_reading_back_that_is_heard_again_is_a_plain_word_of_it() {
@@ -1553,6 +1590,54 @@ async fn a_relay_that_begins_in_the_call_takes_no_doubt_for_a_mark() {
     .await;
     let cards: Vec<&String> = told.windows.iter().filter(|word| word.starts_with("card") || word.starts_with("check.gone")).collect();
     assert_eq!(cards, ["card 5 \"amber\"", "check.gone \"fact_changed\""], "{told:#?}");
+}
+
+/// Our user has a marked word of the offer heard again before anything is read back, and it does not get clear. The app's keeper takes no offer
+/// whose own words are in doubt, but it still knows this one as a quiet mark. So the relay does not send what stands on such a word: no offer
+/// comes back to the screen, and without one nothing is read back and nothing is agreed, as with the switch "off". It is the same for a relay
+/// that begins behind the tap.
+#[tokio::test]
+async fn a_marked_word_of_the_offer_that_is_heard_again_before_the_reading_back_makes_no_deal() {
+    for (what, answer, wait, moves) in [
+        ("while the ears listen", never(), 300, false),
+        ("when nobody has answered", never(), 9_000, false),
+        ("when no ear can hear it", fails(100, EngineError::Network), 9_000, false),
+        ("when the ears hear another word", says(300, "webcam"), 9_000, false),
+        ("with a relay that begins behind it", never(), 9_000, true),
+    ] {
+        let told = as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            talk.says(Side::Them, OFFER).await;
+            talk.has_voted("them-1");
+            talk.ears(answer);
+            talk.taps("them-1", Some("website")).await;
+            talk.app.pass(wait).await;
+            if moves {
+                talk.moves().await;
+            }
+            talk.app.command("agreed.read_back", json!({})).await;
+            talk.app.pass(100).await;
+            for (side, text) in [(Side::Me, OFFER), (Side::Them, YES)] {
+                talk.says(side, text).await;
+                talk.has("draft", what);
+            }
+            later(&mut talk.app, 12_000).await;
+            talk.has("draft", what);
+        })
+        .await;
+        assert!(!told.windows.iter().any(|word| word.starts_with("card 9")), "{what}: {told:#?}");
+    }
+}
+
+/// And when nobody touches the marked word of the offer, the deal is that of the switch "off": the relay holds nothing back because of a mark.
+#[tokio::test]
+async fn a_marked_word_of_the_offer_that_nobody_touches_holds_nothing_back() {
+    let told = as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+        talk.agree().await;
+        later(&mut talk.app, 12_000).await;
+        talk.has("agreed", "to the end");
+    })
+    .await;
+    assert_eq!((told.tries, told.windows.last().map(String::as_str)), (1, Some("card 9 \"green\"")), "{told:#?}");
 }
 
 /// "What did I miss?" tells our user a line with a mark as it tells it with the switch "off", in the relay that has sent the mark and in one that

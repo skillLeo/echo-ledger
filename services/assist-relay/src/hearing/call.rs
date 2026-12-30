@@ -38,7 +38,7 @@ use super::lines::{
     Answer, Checks, Heard, Line, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State,
     Unread, read,
 };
-use super::marks::{self, Tapped, WordMarks};
+use super::marks::{self, Doubted, Tapped, WordMarks};
 use super::named::{self, Named};
 use super::piece::{OldLine, OlderLines, Took};
 use super::ring::{CallSound, NotKept, Span};
@@ -349,6 +349,8 @@ pub(super) struct Call {
     named: usize,
     /// The words that our user had heard again in this record, for the marks of the ears' vote.
     tapped: Tapped,
+    /// The words that somebody doubts and that are no quiet mark, for what is sent.
+    doubted: Doubted,
     /// What the app said last.
     state: State,
     /// Where the recording was when the app said so last. It is never further than that and the time since.
@@ -471,6 +473,7 @@ impl Call {
             record: None,
             named: 0,
             tapped: Tapped::default(),
+            doubted: Doubted::default(),
             state: UNSAID,
             recording: (0, now),
             paused: None,
@@ -775,6 +778,7 @@ impl Call {
         self.sound = CallSound::new(&self.held, self.place.calls.cutter);
         self.lines = Lines::default();
         self.tapped = Tapped::default();
+        self.doubted = Doubted::default();
         self.forget_names();
         self.pausing = Pausing::default();
         self.again.begin();
@@ -966,6 +970,9 @@ impl Call {
         while self.wire.is_some()
             && let Some(say) = self.checks.next_to_say()
         {
+            if matches!(say, Say::Card(said) | Say::Sentence(said) if self.doubted.carries(said)) {
+                continue;
+            }
             let away;
             let (of, data) = match say {
                 Say::Card(card) => ("card", card),
@@ -989,6 +996,9 @@ impl Call {
         while self.wire.is_some()
             && let Some((of, data)) = self.agreed.next_word().or_else(|| self.answers.next_word())
         {
+            if self.doubted.carries(&data) {
+                continue;
+            }
             let call = self.record.as_deref();
             let data = &data;
             let reply = Reply::Checked { call, of, data }.text();
@@ -2172,7 +2182,7 @@ impl Call {
         let by_ears = data.get("by").and_then(Value::as_str) == Some("ears");
         let line = data.get("line")?;
         let id = line.get("id")?.as_str()?;
-        let (mut own, mut before) = (Vec::new(), Vec::new());
+        let (mut own, mut before, mut doubted) = (Vec::new(), Vec::new(), Vec::new());
         for (k, fact) in line.get("facts")?.as_array()?.iter().enumerate() {
             let Ok(fact) = record::Fact::deserialize(fact) else { continue };
             if fact.kind != "word" {
@@ -2184,16 +2194,18 @@ impl Call {
                 // "Listen again".
                 self.tapped.takes(&fact.id);
             }
-            if self.tapped.has(&fact.id) {
-                continue;
-            }
-            if self.lines.is_a_mark(id, &fact, brought) {
-                if marks::is_quiet(&fact, brought) {
+            // A mark that nobody has touched, or a word that nothing tells from one.
+            let is_hint = if self.tapped.has(&fact.id) {
+                false
+            } else if self.lines.is_a_mark(id, &fact, brought) {
+                let is_quiet = marks::is_quiet(&fact, brought);
+                if is_quiet {
                     own.push(k);
                 } else {
                     // Only our user makes anything else of a mark. What the app said of that is lost.
                     self.tapped.takes(&fact.id);
                 }
+                is_quiet
             } else if marks::looks_like_a_mark(&fact) {
                 if is_about_it {
                     // News of the word itself: our user had it heard again before this relay came.
@@ -2201,8 +2213,16 @@ impl Call {
                 } else if record::Line::deserialize(line).is_ok_and(|line| marks::is_from_before(&line, &fact)) {
                     before.push(k);
                 }
+                !is_about_it
+            } else {
+                false
+            };
+            if !is_hint && fact.state != record::State::Clear {
+                doubted.push(fact.in_shown);
             }
         }
+        let shown = line.pointer("/shown/text").and_then(Value::as_str).unwrap_or_default();
+        self.doubted.line(id, shown, doubted);
         let deals = if own.is_empty() { None } else { without(&said, kind, &own) };
         let checks = if before.is_empty() { None } else { without(&said, kind, &[own, before].concat()) };
         Some(WithoutMarks { deals, checks })
