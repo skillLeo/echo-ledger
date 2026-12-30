@@ -2,8 +2,9 @@
 // item being edited, a transcript line being edited, the title row's search and the command palette). A field draws its
 // words inside a line box of its own that clips at the line's edges, wherever the field's padding is, and Nastaliq
 // reaches well past an ordinary line: at 16 px a word starting with ک or گ climbs about 35 px above its baseline
-// ("کیجیے", "کٹھمنڈو"), past the face's own 30 px ascent; a ے or a final م falls about 9.5 px below it; a starting ک's
-// stroke reaches about 5.5 px past where the words start (scripts/urduFields.mjs measures these in WebKit and Chromium).
+// ("کیجیے", "کٹھمنڈو"), past the face's own 30 px ascent; a ے or a final م falls 9.5 px below it, the deepest words
+// nearly 14; a starting ک's stroke reaches about 5.5 px past where the words start (scripts/urduFields.mjs measures
+// these in WebKit and Chromium).
 // The input used to take 100% of its 32 or 36 px frame on the body's 30 px line: Chromium then drew the face's 40 px
 // line and cut it at the box, and WebKit, which never draws a field's line shorter than the face's, squeezed that line
 // into the box and showed its foot only while the field had focus. A text area scrolls, so it clips at its own padding
@@ -13,9 +14,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { lineOf, tablesOf } from "../../../scripts/urduLine.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = readFileSync(join(here, "v2.css"), "utf8");
+const classicForms = readFileSync(join(here, "classicForms.css"), "utf8");
 const assistant = readFileSync(join(here, "..", "assistant", "assistant.css"), "utf8");
 const tokens = readFileSync(join(here, "..", "..", "tokens.css"), "utf8");
 
@@ -62,7 +65,7 @@ const value = (selector: string, property: string, from = rules) => {
     .map((r) => r.style.getPropertyValue(property).trim()).filter(Boolean);
   return found[found.length - 1] ?? "";
 };
-/** A length made of tokens ("var(--el-space-8)", "calc((var(--el-text-urdu-caption-line) - var(--el-text-urdu-caption-size) * 2.9375) / 2)"), in px. */
+/** A length made of tokens ("var(--el-space-8)", "calc((var(--el-text-urdu-caption-line) - var(--el-text-urdu-caption-size) * 3.375) / 2)"), in px. */
 const resolve = (css: string): number => {
   const expression = css.trim().replace(/^calc(?=\()/, "").replace(/var\((--[\w-]+)\)/g, (_, name: string) => String(px(name)));
   expect(expression, css).toMatch(/^[\d.\s*/+()-]+$/);
@@ -92,39 +95,56 @@ const resolve = (css: string): number => {
 };
 /** A padding written as tokens ("var(--el-space-16) var(--el-space-12) var(--el-space-8)"), each in px. */
 const sides = (css: string) => css.split(/\s+/).map((v) => (/^0(px)?$/.test(v) ? 0 : resolve(v)));
+/** The same, as [top, inline, bottom], and a padding-block as [top, bottom] (one value stands for all). */
+const box = (css: string) => { const [top, inline = top, bottom = top] = sides(css); return [top, inline, bottom]; };
+const block = (css: string) => { const [top, bottom = top] = sides(css); return [top, bottom]; };
 
-/** The field face's ascent and descent, as parts of its size. */
-const overrides = () => {
-  const field = face("Noto Nastaliq Urdu Field");
-  return { field, ascent: Number.parseFloat(descriptor(field, "ascent-override")) / 100, descent: Number.parseFloat(descriptor(field, "descent-override")) / 100 };
+/** The font file a face names (its url is written from styles/), and that file's line in parts of the letter's size. */
+const fileOf = (family: string) => readFileSync(join(here, /url\("([^"]+)"\)/.exec(descriptor(face(family), "src"))![1]));
+const line = (family: string) => {
+  const { up, down, gap } = lineOf(fileOf(family));
+  // The Mac reads one of the file's three ways of saying it, Windows another: all three say the same.
+  expect([new Set(up).size, new Set(down).size, ...gap], family).toEqual([1, 1, 0, 0]);
+  return { ascent: up[0], descent: down[0] };
 };
+const FIELD = line("Noto Nastaliq Urdu Field");
 /** The field face's line at a size, in px. */
-const faceLine = (size: number) => {
-  const { ascent, descent } = overrides();
-  return (ascent + descent) * size;
-};
+const faceLine = (size: number) => (FIELD.ascent + FIELD.descent) * size;
+/** How far into a line of a fixed height Urdu words have their baseline: both engines take it from the space's face. */
+const LABEL = line("EL Urdu Line");
+const baseline = (height: number, size: number) => height / 2 + ((LABEL.ascent - LABEL.descent) / 2) * size;
 
 const SINGLE = ':lang(ur) :is(.el-input > input, input.el-input:not([type="date"]), .el-menu__search-field)';
 const BORDERED = ':lang(ur) :is(input.el-input:not([type="date"]), .el-menu__search-field)';
 const AREAS = ":lang(ur) :is(.el-input > textarea, textarea.el-input)";
-/** Room a text area's first line needs above it: Chromium puts its baseline about 21 px into the 30 px line (the system
- * face's place for it; WebKit about 25), so a 35 px stroke needs 14 above the line, and a pixel to spare. */
-const ABOVE = 15;
-/** Below its last line: WebKit's last baseline sits 5 px above the line's foot, so a 9.5 px stroke needs 5, and a few to spare. */
-const BELOW = 8;
+/** The tallest and the deepest stroke at the body size, in px. */
+const TALLEST = 35, DEEPEST = 14;
+/** Room a text area's first line needs above it: its baseline is 25 px into the 30 px line, so a 35 px stroke needs 10. */
+const ABOVE = TALLEST - baseline(px("--el-text-urdu-body-line"), BODY);
+/** Below its last line, 5 px under the baseline: a 14 px stroke needs 9. */
+const BELOW = DEEPEST - (px("--el-text-urdu-body-line") - baseline(px("--el-text-urdu-body-line"), BODY));
 /** At the start of each line: a starting ک's stroke reaches 5.5 px past it. */
 const START = 6;
 
 describe("Urdu in a text field", () => {
   it("has a field face: the same Nastaliq, the same letters, a line with room for its tallest and deepest strokes", () => {
     const nastaliq = face("EL Nastaliq");
-    const { field, ascent, descent } = overrides();
-    expect(descriptor(field, "src")).toBe(descriptor(nastaliq, "src"));
+    const field = face("Noto Nastaliq Urdu Field");
     expect(descriptor(field, "unicode-range")).toBe(descriptor(nastaliq, "unicode-range"));
     expect(descriptor(field, "font-weight")).toBe(descriptor(nastaliq, "font-weight"));
-    // 35 px above the baseline at 16 px, with a pixel to spare; 9.5 px below, with a pixel and a half.
-    expect(ascent * BODY).toBeGreaterThanOrEqual(36);
-    expect(descent * BODY).toBeGreaterThanOrEqual(11);
+    // 35 px above the baseline at 16 px, with a pixel to spare; nearly 14 below, with four, so that the words' middle
+    // (about 9 px above their baseline) is the line's.
+    expect(FIELD.ascent * BODY).toBeGreaterThanOrEqual(TALLEST + 1);
+    expect(FIELD.descent * BODY).toBeGreaterThanOrEqual(DEEPEST);
+    expect(Math.abs(((FIELD.ascent - FIELD.descent) / 2) * BODY - 9)).toBeLessThanOrEqual(0.5);
+    // Its own file, with the same letters: only the two tables that hold the line's heights differ.
+    const letters = tablesOf(fileOf("EL Nastaliq")), typed = tablesOf(fileOf("Noto Nastaliq Urdu Field"));
+    expect(Object.keys(typed)).toEqual(Object.keys(letters));
+    expect(Object.keys(letters).filter((table) => !letters[table].equals(typed[table])).sort()).toEqual(["OS/2", "hhea"]);
+  });
+
+  it("keeps every line's heights in the font files: a Mac's web view follows no ascent-override", () => {
+    for (const css of [v2, classicForms]) expect(css.replace(/\/\*[^]*?\*\//g, "")).not.toMatch(/(ascent|descent|line-gap)-override/);
   });
 
   it("draws a single-line field in that face, on that face's own line, never shorter than the line", () => {
@@ -138,8 +158,32 @@ describe("Urdu in a text field", () => {
     expect(value(SINGLE, "padding-block")).toMatch(/^0(px)?$/);
     // At least the face's line: the same height at rest and focused, empty or typed in.
     expect(resolve(value(SINGLE, "min-block-size"))).toBeCloseTo(faceLine(BODY), 3);
-    // A field with its own border holds the line inside it.
-    expect(resolve(value(BORDERED, "min-block-size"))).toBeCloseTo(faceLine(BODY) + 2 * px("--el-border-hairline"), 3);
+    // A field with its own border holds the line inside it, at the caption size: 49 px, not 56.
+    expect(value(BORDERED, "font-size")).toBe("var(--el-text-urdu-caption-size)");
+    expect(resolve(value(BORDERED, "min-block-size"))).toBeCloseTo(faceLine(CAPTION) + 2 * px("--el-border-hairline"), 3);
+  });
+
+  it("lets the line reach over its frame by as much above as below, so the frame is as high as the buttons beside it", () => {
+    const reach = resolve(value(":lang(ur) .el-input > input", "margin-block"));
+    expect(reach).toBeLessThan(0);
+    expect(faceLine(BODY) + 2 * reach + 2 * px("--el-border-hairline")).toBe(px("--el-component-pill-height-urdu"));
+    expect(px("--el-component-pill-height-urdu")).toBeGreaterThanOrEqual(px("--el-component-field-height"));
+    // Nothing of it is cut there: the frame clips nothing.
+    expect(value(".el-input", "overflow")).toBe("");
+  });
+
+  it("writes a password's dots, a time and digits in the computer's own face, and what stands there while it is empty in Urdu's", () => {
+    const own = ':lang(ur) :is(.el-input > input, input.el-input):is([type="password"], [type="time"], [type="date"], [type="number"], [type="email"], [type="url"], [type="tel"])';
+    expect(value(own, "font-family")).toBe("var(--el-text-body-font)");
+    // It stands after the rule it changes, and says as much about the field.
+    const at = (selector: string) => rules.findIndex((r) => selectors(r.selectorText).includes(selector));
+    expect(at(own)).toBeGreaterThan(at(SINGLE));
+    const empty = rules.find((r) => r.selectorText.includes('[type="password"]') && r.selectorText.startsWith(":lang(ur) ") && r.selectorText.endsWith("::placeholder"));
+    expect(empty?.style.getPropertyValue("font-family")).toBe(FIELD_FONT);
+    // Classic's forms in the new design (sign in, Share), and its lock page.
+    const forms = rulesOf(classicForms).filter((r) => /input\[type="password"\]\.input:lang\(ur\)$/.test(r.selectorText));
+    expect(forms.map((r) => r.style.getPropertyValue("font-family"))).toEqual(["var(--el-text-body-font)"]);
+    for (const place of [".sheet", ".sign-in", ".pairing", ".lock-card"]) expect(forms[0].selectorText).toContain(place);
   });
 
   it("starts the words far enough inside the line's box for a starting ک's stroke, where they started before", () => {
@@ -157,7 +201,7 @@ describe("Urdu in a text field", () => {
 
   it("gives a text area's lines room inside its own box: above the first, below the last, at the start of each", () => {
     expect(value(":lang(ur) .el-input--area", "padding")).toMatch(/^0(px)?$/);
-    const [top, inline, bottom] = sides(value(AREAS, "padding"));
+    const [top, inline, bottom] = box(value(AREAS, "padding"));
     expect(top).toBeGreaterThanOrEqual(ABOVE);
     expect(bottom).toBeGreaterThanOrEqual(BELOW);
     expect(inline).toBe(px("--el-space-12"));
@@ -190,7 +234,7 @@ describe("Urdu in a text field", () => {
 
 describe("Urdu in the other fields that clip it", () => {
   it("gives the Assistant's Composer room inside its own box, its frame keeping its look", () => {
-    const [top, inline, bottom] = sides(value(":lang(ur) .el-box__field", "padding"));
+    const [top, inline, bottom] = box(value(":lang(ur) .el-box__field", "padding"));
     expect(top).toBeGreaterThanOrEqual(ABOVE);
     expect(bottom).toBeGreaterThanOrEqual(BELOW);
     expect(inline).toBeGreaterThanOrEqual(START);
@@ -202,7 +246,7 @@ describe("Urdu in the other fields that clip it", () => {
   });
 
   it("gives a sent item being edited room above its first line and below its last (its sides have room already)", () => {
-    const [top, bottom] = sides(value(":lang(ur) .el-bubble__field", "padding-block"));
+    const [top, bottom] = block(value(":lang(ur) .el-bubble__field", "padding-block"));
     expect(top).toBeGreaterThanOrEqual(ABOVE);
     expect(bottom).toBeGreaterThanOrEqual(BELOW);
     expect(sides(value(".el-bubble__field", "padding", assistantRules))[1]).toBeGreaterThanOrEqual(START);
@@ -210,20 +254,31 @@ describe("Urdu in the other fields that clip it", () => {
 
   it("gives a transcript line being edited the same room, by the line's own language (an Urdu transcript in an English window too)", () => {
     // On the editor itself, not an ancestor: in an Urdu window an English transcript's line keeps its own look.
-    const [top, bottom] = sides(value(".el-line-editor:lang(ur)", "padding-block"));
+    const [top, bottom] = block(value(".el-line-editor:lang(ur)", "padding-block"));
     expect(top).toBeGreaterThanOrEqual(ABOVE);
     expect(bottom).toBeGreaterThanOrEqual(BELOW);
+    // Also at the transcript's own, larger letters.
+    const size = px("--el-text-urdu-transcript-size"), height = px("--el-text-urdu-transcript-line"), part = size / BODY;
+    expect(top).toBeGreaterThanOrEqual(TALLEST * part - baseline(height, size));
+    expect(bottom).toBeGreaterThanOrEqual(DEEPEST * part - (height - baseline(height, size)));
     expect(sides(value(".el-line-editor", "padding"))[1]).toBeGreaterThanOrEqual(START);
+    // The paragraph around it has only this field, so dir="auto" makes it left to right and it has the Latin words' face.
+    expect(value(".el-line-editor:lang(ur)", "font-family")).toMatch(/^"EL Urdu Line", var\(--el-text-urdu-body-font\)$/);
   });
 
-  it("keeps the title row's height: its search box is the field face's line at urdu.caption, with its border", () => {
+  it("keeps the title row's height: its search box is no higher than the controls beside it, its line reaches over it inside the row", () => {
     const box = resolve(value(":root:lang(ur)", "--el-desktop-search-height"));
-    expect(box).toBeCloseTo(faceLine(CAPTION) + 2 * px("--el-border-hairline"), 3);
-    // D4: Urdu is never under 14 px; the row is 52 px on a Mac and 48 with Windows' own title row, and holds the box.
+    expect(box).toBe(px("--el-component-field-height"));
+    // D4: Urdu is never under 14 px; the row is 52 px on a Mac and 48 with Windows' own title row, and holds the box and
+    // the field face's whole line, which stands in the box's middle.
     expect(CAPTION).toBeGreaterThanOrEqual(14);
     expect(value(":lang(ur) .el-titlerow__search", "font-size")).toBe("var(--el-text-urdu-caption-size)");
-    expect(box).toBeLessThanOrEqual(px("--el-desktop-titlerow-height-windows"));
-    expect(box).toBeLessThanOrEqual(px("--el-desktop-titlerow-height"));
+    expect(value(".el-titlerow__search", "align-items")).toBe("center");
+    expect(value(".el-titlerow__search", "overflow")).toBe("");
+    for (const height of [box, faceLine(CAPTION)]) {
+      expect(height).toBeLessThanOrEqual(px("--el-desktop-titlerow-height-windows"));
+      expect(height).toBeLessThanOrEqual(px("--el-desktop-titlerow-height"));
+    }
     // One token sets the box and the least height of the row (zoomed, the row is never shorter than the box).
     const uses = rules.filter((r) => Array.from({ length: r.style.length }, (_, i) => r.style.getPropertyValue(r.style[i])).some((v) => v.includes("--el-desktop-search-height")));
     expect(uses.map((r) => r.selectorText)).toEqual(expect.arrayContaining([".el-titlerow__search", '[data-platform="macos"] .el-rail__top, [data-platform="macos"] .el-titlerow, [data-platform="macos"] .el-panel__head']));
@@ -245,12 +300,12 @@ describe("Urdu in the other fields that clip it", () => {
     expect(value(":lang(ur) .el-titlerow__scope", "font-size")).toBe("var(--el-text-urdu-caption-size)");
     // The field is never shorter than the face's line: a field's own height follows the system face's line otherwise.
     expect(resolve(value(":lang(ur) .el-titlerow__field", "min-block-size"))).toBeCloseTo(faceLine(CAPTION), 3);
-    // The scope chip is an Urdu chip's height (D4 §3: the caption line and its padding), inside the box; its words keep
-    // the face's whole line and reach past the chip by as much above as below.
+    // The scope chip is an Urdu chip's height (D4 §3: the caption line), inside the box; its words keep the face's whole
+    // line and reach past the chip by as much above as below.
     const [chipBlock] = sides(value(":lang(ur) .el-titlerow__scope", "padding-block"));
     const reach = resolve(value(":lang(ur) .el-titlerow__scope > span", "margin-block"));
     const chip = faceLine(CAPTION) + 2 * reach + 2 * chipBlock;
-    expect(chip).toBeCloseTo(px("--el-text-urdu-caption-line") + 2 * px("--el-space-4"), 3);
+    expect(chip).toBeCloseTo(px("--el-text-urdu-caption-line"), 3);
     expect(chip).toBeLessThanOrEqual(resolve(value(":root:lang(ur)", "--el-desktop-search-height")) - 2 * px("--el-border-hairline"));
     expect(reach).toBeLessThan(0);
     // Beside that chip the field is narrower: its clear button (the field's own, at its end) keeps a gap from the words,
@@ -272,8 +327,12 @@ describe("Urdu in the other fields that clip it", () => {
     expect(value(".el-palette .palette-field", "gap")).toBe("var(--el-space-8)");
     // From the title row (v2's), at the desktop body size, with no padding of its own.
     const row = ":lang(ur) .el-palette--row .palette-input";
-    expect(value(row, "padding-block")).toMatch(/^0(px)?$/);
+    expect(block).toBe(0);
+    expect(value(row, "padding-block")).toBe("");
     expect(resolve(value(row, "min-block-size"))).toBeCloseTo(faceLine(px("--el-desktop-text-body-size")), 3);
+    // It reaches over its row by as much above as below, no more than a tall word leaves free.
+    const reach = resolve(value(row, "margin-block"));
+    expect(-reach).toBeLessThanOrEqual((FIELD.ascent - TALLEST / BODY) * px("--el-desktop-text-body-size") + 4);
   });
 });
 
@@ -286,8 +345,13 @@ describe("Urdu typed with the window in English", () => {
       expect(value(single, property), property).toBe(value(SINGLE, property));
     }
     expect(value(single, "font-size")).toBe("var(--el-text-urdu-body-size)");
-    expect(value(`.el-input > input${RTL}`, "margin-inline-start")).toBe(value(":lang(ur) .el-input > input", "margin-inline-start"));
-    expect(value(`:is(input.el-input:not([type="date"]), .el-menu__search-field)${RTL}`, "min-block-size")).toBe(value(BORDERED, "min-block-size"));
+    for (const property of ["margin-block", "margin-inline-start"]) {
+      expect(value(`.el-input > input${RTL}`, property), property).toBe(value(":lang(ur) .el-input > input", property));
+    }
+    expect(value(`.el-input > input[type="password"]${RTL}`, "font-family")).toBe("var(--el-text-body-font)");
+    for (const property of ["font-size", "min-block-size"]) {
+      expect(value(`:is(input.el-input:not([type="date"]), .el-menu__search-field)${RTL}`, property), property).toBe(value(BORDERED, property));
+    }
     expect(value(`input.el-input:not([type="date"])${RTL}`, "padding-inline-start")).toBe(value(':lang(ur) input.el-input:not([type="date"])', "padding-inline-start"));
     expect(value(`.el-menu__search-field${RTL}`, "padding-inline-start")).toBe(value(":lang(ur) .el-menu__search-field", "padding-inline-start"));
   });
@@ -306,14 +370,15 @@ describe("Urdu typed with the window in English", () => {
     for (const property of ["font-family", "line-height", "min-block-size", "padding-block", "text-indent", "margin-inline-start"]) {
       expect(value(`.el-palette .palette-input${RTL}`, property), property).toBe(value(":lang(ur) .el-palette .palette-input", property));
     }
-    for (const property of ["min-block-size", "padding-block"]) {
+    for (const property of ["min-block-size", "margin-block"]) {
       expect(value(`.el-palette--row .palette-input${RTL}`, property), property).toBe(value(":lang(ur) .el-palette--row .palette-input", property));
     }
   });
 
   it("gives a text area written right to left the Urdu body and the Urdu room", () => {
     const areas = `:is(.el-input > textarea, textarea.el-input, .el-box__field, .el-bubble__field, .el-line-editor)${RTL}`;
-    expect(value(areas, "font-family")).toBe("var(--el-text-urdu-body-font)");
+    // With the face that puts the words in the middle of their line, as the window in Urdu has it on its root.
+    expect(value(areas, "font-family")).toBe('"EL Urdu Line", var(--el-text-urdu-body-font)');
     expect(value(areas, "font-size")).toBe("var(--el-text-urdu-body-size)");
     expect(value(areas, "line-height")).toBe("var(--el-text-urdu-body-line)");
     expect(value(`.el-input--area:has(> textarea:dir(rtl)):not(:lang(ur))`, "padding")).toMatch(/^0(px)?$/);

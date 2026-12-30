@@ -4,7 +4,10 @@
 // a box of its own that clips at the line's edges, whatever its padding, and Nastaliq reaches far past an ordinary line:
 // up to about 35 px above its baseline at 16 px where a word starts with ک or گ ("کیجیے"), almost 10 px below for a ے
 // or a final م, and about 6 px past where the words start for a starting ک's stroke.
-// Scenes: the fields' own page (scripts/screens/urduFields.html: every shared field, Urdu words with those strokes); in
+// The other controls (buttons, a split button, a select, chips, badges, tabs, choices, a menu's rows, list rows of one and
+// two lines) are measured for the room they leave over and under their words, seven words each: "محفوظ کریں" fills a
+// button nearly to its edges, "مدد" leaves room over it, so the seven together stand in the middle or they don't.
+// Scenes: the controls' own page (the same page, "&part=controls"); the fields' own page (scripts/screens/urduFields.html: every shared field, Urdu words with those strokes); in
 // the screens fixture (every v2 flag; in Urdu v21_urdu on and the account's language Urdu, "&applang=ur") Settings'
 // search, a recording's Rename dialog, Ask's question, a row's Labels list with its search field, the Assistant's
 // Composer and a sent item's words being edited, a transcript line being edited (an Urdu recording's in Urdu, an English
@@ -17,7 +20,7 @@
 // docs/design/screens/desktop/urdu-fields/<lang> unless --out says) and fails when a field loses more than half a pixel
 // of ink or its height changes with focus (with Urdu typed in an English window a field grows for its words, as it
 // should, so its empty and typed heights aren't compared).
-//   node scripts/urduFields.mjs [--lang=ur|en] [--words=ur|en] [--out=<folder>] [--only=macos,windows] [--themes=light,dark] [--scenes=fields,settings]
+//   node scripts/urduFields.mjs [--lang=ur|en] [--words=ur|en] [--out=<folder>] [--only=macos,windows] [--themes=light,dark] [--scenes=controls,fields,settings]
 import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -78,30 +81,37 @@ const markFields = (page) => page.evaluate((holders) => {
 const INK_STYLE = `[data-ink], [data-ink]::placeholder { color: #ff00ff !important; -webkit-text-fill-color: #ff00ff !important; caret-color: transparent !important; opacity: 1 !important; }
 [data-ink-hide], [data-ink-hide]::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; caret-color: transparent !important; }`;
 
+/** The rows a magenta ink covers in each part (CSS px) of a picture `width` wide; null for a part without any. */
+const inkIn = (page, png, width, parts) => page.evaluate(async ({ png, width, parts }) => {
+  const img = new Image();
+  img.src = `data:image/png;base64,${png}`;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  const scale = img.width / width;
+  return parts.map((part) => {
+    const [x, y, w, h] = [part.x, part.y, part.width, part.height].map((n) => Math.round(n * scale));
+    const d = ctx.getImageData(x, y, w, h).data;
+    let top = null;
+    let bottom = null;
+    for (let row = 0; row < h; row++) {
+      for (let col = 0; col < w; col++) {
+        const i = (row * w + col) * 4;
+        if (d[i] > 150 && d[i + 2] > 150 && d[i + 1] < 110 && d[i] - d[i + 1] > 80) { top ??= row; bottom = row; break; }
+      }
+    }
+    return top === null ? null : { top: part.y + top / scale, bottom: part.y + (bottom + 1) / scale };
+  });
+}, { png, width, parts });
+
 /** The rows a magenta ink covers in a part of the window (CSS px), read back from a picture of it. */
 async function inkRows(page, clip) {
   const png = (await page.screenshot({ clip })).toString("base64");
-  return page.evaluate(async ({ png, clip }) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${png}`;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(img, 0, 0);
-    const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const scale = img.width / clip.width;
-    let top = null;
-    let bottom = null;
-    for (let y = 0; y < canvas.height; y++) {
-      for (let x = 0; x < canvas.width; x++) {
-        const i = (y * canvas.width + x) * 4;
-        if (d[i] > 150 && d[i + 2] > 150 && d[i + 1] < 110 && d[i] - d[i + 1] > 80) { top ??= y; bottom = y; break; }
-      }
-    }
-    return top === null ? null : { top: clip.y + top / scale, bottom: clip.y + (bottom + 1) / scale };
-  }, { png, clip });
+  const [rows] = await inkIn(page, png, clip.width, [{ x: 0, y: 0, width: clip.width, height: clip.height }]);
+  return rows && { top: clip.y + rows.top, bottom: clip.y + rows.bottom };
 }
 
 /**
@@ -197,6 +207,45 @@ async function measureAll(page, label, onlyFocused = false) {
   return results;
 }
 
+/**
+ * The room over and under the words of every control on the controls' page: their words in magenta as the control draws
+ * them, then once more with nothing clipped (what is missing in the first picture was cut). Neighbours take turns, so
+ * the strokes of one menu row are never read as the next one's.
+ */
+async function controlRooms(page) {
+  await page.addStyleTag({ content: "[data-ink] svg { visibility: hidden !important; } [data-ink-free] [data-control] * { overflow: visible !important; }" });
+  const { width } = page.viewportSize();
+  const read = async (turn, free) => {
+    const boxes = await page.evaluate(([turn, free]) => {
+      document.documentElement.toggleAttribute("data-ink-free", free);
+      return [...document.querySelectorAll("[data-control]")].flatMap((line) => [...line.querySelectorAll(line.dataset.box)].flatMap((el, i) => {
+        el.toggleAttribute("data-ink", i % 2 === turn);
+        const r = el.getBoundingClientRect();
+        return i % 2 === turn ? [{ control: line.dataset.control, words: el.innerText.trim().split("\n")[0], x: r.left, y: r.top, width: r.width, height: r.height }] : [];
+      }));
+    }, [turn, free]);
+    await page.waitForTimeout(100);
+    const png = (await page.screenshot()).toString("base64");
+    const ink = await inkIn(page, png, width, boxes.map((b) => ({ ...b, y: b.y - 14, height: b.height + 28 })));
+    return boxes.map((b, i) => ({ ...b, ink: ink[i] }));
+  };
+  const rooms = [];
+  for (const turn of [0, 1]) {
+    const drawn = await read(turn, false);
+    const whole = await read(turn, true);
+    drawn.forEach((b, i) => {
+      if (!b.ink || !whole[i].ink) return problems.push(`${b.control}: “${b.words}” isn't drawn`);
+      const tall = (ink) => ink.bottom - ink.top;
+      rooms.push({ ...b, over: b.ink.top - b.y, under: b.y + b.height - b.ink.bottom, lost: Math.max(0, tall(whole[i].ink) - tall(b.ink)) });
+    });
+  }
+  await page.evaluate(() => {
+    document.documentElement.removeAttribute("data-ink-free");
+    document.querySelectorAll("[data-ink]").forEach((el) => el.removeAttribute("data-ink"));
+  });
+  return rooms;
+}
+
 /** Heights at rest and focused must be the same (nothing jumps when a field takes focus). */
 function sameHeights(label, rest, focused) {
   for (const [name, m] of focused) {
@@ -246,6 +295,25 @@ async function prep(browser, platform, theme) {
 }
 
 const SCENES = {
+  /** Every other control on its own page: the room over and under its words, and that it draws them whole. */
+  async controls(browser, platform, theme, label) {
+    const page = await browser.newPage({ viewport: { width: 1600, height: 2300 }, deviceScaleFactor: 2, reducedMotion: "reduce", colorScheme: theme });
+    await page.goto(`${base}scripts/screens/urduFields.html?part=controls&platform=${platform}&theme=${theme}&lang=${lang}`);
+    await page.locator('[data-ready="true"]').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await page.addStyleTag({ content: INK_STYLE });
+    await shot(page, platform, "controls", "rest", theme);
+    const byControl = Map.groupBy(await controlRooms(page), (r) => r.control);
+    for (const [control, rooms] of byControl) {
+      const px = (n) => Math.round(n * 10) / 10;
+      const middle = (key) => px(rooms.map((r) => r[key]).sort((a, b) => a - b)[rooms.length >> 1]);
+      const least = (key) => px(Math.min(...rooms.map((r) => r[key])));
+      const note = `${label} ${control}, ${px(rooms[0].height)} px: ${middle("over")} over its words and ${middle("under")} under them (least ${least("over")} and ${least("under")})`;
+      console.log(`  ${note}`);
+      for (const r of rooms) if (r.lost > 0.5) problems.push(`${label} ${control}: “${r.words}” ink lost ${px(r.lost)} px (cut)`);
+    }
+    await page.close();
+  },
   /** Every shared field on its own page, at rest; then each one focused in turn (the picture: the title's). */
   async fields(browser, platform, theme, label) {
     const page = await browser.newPage({ viewport: { width: 1024, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce", colorScheme: theme });

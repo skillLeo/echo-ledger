@@ -419,6 +419,9 @@ select.chip { appearance: none; -webkit-appearance: none; padding-right: 28px; b
 select.chip.active { background-color: var(--accent-soft); }
 select.chip option { color: var(--text); background: var(--surface); }
 .select { height: 36px; background: var(--surface); border: 1px solid var(--border-strong); color: var(--text); border-radius: var(--radius-field); padding: 0 var(--space-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+/* The new design's windows in Urdu: the computer's own select cuts the feet of the letters and puts its arrow on the edge.
+   This one keeps the words in the line around them and its arrow 12px inside. */
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .select:lang(ur) { appearance: none; -webkit-appearance: none; padding-inline: 12px 32px; line-height: inherit; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: 12px 50%, 17px 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
 
 .library { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.45fr); gap: var(--space-4); min-height: 280px; }
 .list { overflow: auto; display: flex; flex-direction: column; gap: var(--space-3); padding-right: var(--space-1); scroll-padding-block-start: var(--group-head-h, 0px); }
