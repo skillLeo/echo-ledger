@@ -1,0 +1,87 @@
+// Where Urdu words stand in buttons, pills, tabs, menus and rows. A line's words stand where the face of the SPACE has
+// its baseline, and the Nastaliq has no space of its own, so the computer's own face set it and the tall letters stood
+// 4 px too high, over the upper edge of the button. "EL Urdu Line" (scripts/urduLine.mjs) is a face for the space alone,
+// first in every list of Urdu words. The numbers must stand in the font file: a Mac's web view does not read them from
+// the css (ascent-override).
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gainsOf, lineOf } from "../../../scripts/urduLine.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url)), src = join(here, "..", "..");
+const css = (...path: string[]) => readFileSync(join(src, ...path), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const font = (name: string) => readFileSync(join(src, "assets", "fonts", name));
+const v2 = css("v2", "styles", "v2.css"), classicForms = css("v2", "styles", "classicForms.css"), tokens = css("tokens.css");
+const px = (name: string) => Number(new RegExp(`${name}:\\s*([\\d.]+)px;`).exec(tokens)![1]);
+
+/** How far down its line the words' baseline stands, in px. */
+const baseline = (file: string, size: number, line: number) => { const { up, down } = lineOf(font(file)); return line / 2 + ((up[0] - down[0]) / 2) * size; };
+
+describe("where Urdu words stand in their line", () => {
+  const SIZES = [["body", 16, 30], ["caption", 14, 28], ["title-s", 16, 30], ["title-m", 20, 40], ["title-l", 24, 44]] as const;
+
+  // Measured in both engines, in parts of the letter's size above and below the baseline: "کریں" and "سائن اِن".
+  const TALL = [1.69, 0.35], SHORT = [1.2, 0.35];
+  /** The middle of a word's ink over its baseline. */
+  const over = ([above, below]: number[]) => (above - below) / 2;
+
+  it.each(SIZES)("a word with a tall stroke stands a little over the middle, one without a little under it (%s)", (name, size, line) => {
+    expect([px(`--el-text-urdu-${name}-size`), px(`--el-text-urdu-${name}-line`)]).toEqual([size, line]);
+    const foot = baseline("urdu-line.ttf", size, line);
+    const both = (foot - over(TALL) * size + foot - over(SHORT) * size) / 2;
+    // On the computer's own face the two stood 0.14 of the size over it, the tall ones past the button's edge.
+    expect(Math.abs(both - line / 2)).toBeLessThanOrEqual(size / 10);
+  });
+
+  it("the baseline of a label is a whole pixel, 25 of its 30, so that both engines put the words on the same one", () => {
+    expect(baseline("urdu-line.ttf", 16, 30)).toBe(25);
+  });
+
+  it("both style sheets load that face, for the space alone", () => {
+    for (const sheet of [v2, classicForms]) {
+      const face = [...sheet.matchAll(/@font-face \{([^}]*)\}/g)].map((m) => m[1]).filter((one) => one.includes('"EL Urdu Line"'));
+      expect(face).toHaveLength(1);
+      expect(face[0]).toContain('url("../../assets/fonts/urdu-line.ttf")');
+      expect(face[0]).toMatch(/unicode-range: U\+0020;/);
+      expect(face[0]).not.toContain("-override");
+    }
+  });
+
+  it("every list of Urdu words starts with a face that says where they stand", () => {
+    // The rules that keep the computer's own face first: names in Latin letters, which it draws, and a pill's problem.
+    const LATIN = [/:dir\(ltr\)/, /^\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\)$/];
+    for (const sheet of [v2, classicForms]) {
+      const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => /font-family:[^;]*var\(--el-[\w-]*urdu[\w-]*-font\)/.test(body));
+      expect(rules.length).toBeGreaterThanOrEqual(4);
+      for (const [, selector, body] of rules) {
+        if (LATIN.some((one) => one.test(selector.trim()))) continue;
+        expect(body, selector.trim()).toMatch(/font-family: "(EL Urdu Line|Noto Nastaliq Urdu Field)", var\(/);
+      }
+    }
+  });
+
+  it("the classic design keeps its own list", () => {
+    expect(css("styles.css")).toMatch(/:root:lang\(ur\) \{[^}]*"EL Nastaliq"/);
+    expect(css("styles.css")).not.toContain("EL Urdu Line");
+  });
+
+  it("a tick box, a radio and a switch stand on the middle of the words beside them", () => {
+    const top = (selector: string) => {
+      const rule = v2.split("\n").find((line) => line.startsWith(`:lang(ur) .el-check-row > ${selector} {`))!;
+      return [...rule.matchAll(/var\((--el-space-\d+)\)/g)].reduce((all, [, name]) => all + px(name), 0);
+    };
+    const words = baseline("urdu-line.ttf", 16, 30) - ((over(TALL) + over(SHORT)) / 2) * 16;
+    const own = px("--el-space-2");
+    expect(Math.abs(top(".el-check") + 8 - words)).toBeLessThanOrEqual(1);
+    expect(Math.abs(top(":is(.el-check-box, .el-toggle)") + own + 8 - words)).toBeLessThanOrEqual(1);
+    expect(Math.abs(top(":is(.el-check-box, .el-toggle)") + 10 - words)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("the Nastaliq's bold", () => {
+  it.each(["noto-nastaliq-urdu-arabic.woff2", "noto-nastaliq-urdu-field.woff2"])("tears no word: no letter of %s gets wider by more than half its size", (name) => {
+    // The ھ of پڑھی gained 0.834 and left a hole as wide as a word space behind it.
+    expect(Math.max(...gainsOf(font(name)))).toBeLessThanOrEqual(0.5);
+  });
+});
