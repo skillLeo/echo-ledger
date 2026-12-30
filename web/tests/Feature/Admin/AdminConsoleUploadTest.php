@@ -399,6 +399,46 @@ describe('the same sound when the server does not have it whole', function () {
         ($this->takesItIn)();
     });
 
+    it('takes the file in when the stored file is damaged, and what is sent again plays whole', function (Closure $damage) {
+        $damaged = $this->readyRecording($this->earlier, $this->sound);
+        $disk = Storage::disk('recordings');
+        $disk->put($damaged->stored_path, $left = $damage($disk->get($damaged->stored_path)));
+
+        $kept = Recording::query()->findOrFail(uplWhole($this, $this->sound));
+        expect($kept->isReady())->toBeTrue()->and($kept->capture_session_id)->not->toBe($this->earlier->id);
+        $plain = app(ChunkedUploadService::class)->decryptToTemp($kept);
+        expect(file_get_contents($plain))->toBe($this->sound);
+        @unlink($plain);
+        // The damaged file and its recording stay as they were, and from now on the whole one is in the Library.
+        expect($disk->get($damaged->stored_path))->toBe($left)
+            ->and($damaged->fresh()->getAttributes())->toBe($damaged->getAttributes());
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $kept->capture_session_id);
+    })->with([
+        'emptied' => [fn (string $stored): string => ''],
+        'cut to 1000 bytes' => [fn (string $stored): string => substr($stored, 0, 1000)],
+        'one byte short' => [fn (string $stored): string => substr($stored, 0, -1)],
+        'with bytes added' => [fn (string $stored): string => $stored.'x'],
+    ]);
+
+    it('goes by the size another recording carries for a shared file: whole it counts, cut short it does not', function () {
+        $first = $this->readyRecording($this->earlier, $this->sound);
+        $this->travel(1)->minutes();
+        $other = $this->readyRecording(CaptureSession::factory()->create(['user_id' => $this->admin->id]), $this->sound);
+        $other->update(['stored_path' => $first->stored_path, 'shared_file_of' => $first->id]);
+        $first->update(['stored_size_bytes' => 0]);
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $this->earlier->id);
+
+        $disk = Storage::disk('recordings');
+        $disk->put($first->stored_path, substr($disk->get($first->stored_path), 0, 1000));
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in when no size was written down for an old recording', function () {
+        $this->readyRecording($this->earlier, $this->sound)->update(['stored_size_bytes' => null]);
+
+        ($this->takesItIn)();
+    });
+
     it('takes the file in when the storage does not answer', function () {
         $this->readyRecording($this->earlier, $this->sound);
         $disk = Mockery::mock(Storage::disk('recordings'))->makePartial();

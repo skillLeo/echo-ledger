@@ -265,3 +265,10 @@ describe('keys', function () {
         expect(new RecordingCipher((string) base64_decode($a, true)))->toBeInstanceOf(RecordingCipher::class);
     });
 });
+
+it('knows the size of an encrypted file from the size of its sound', function (int $size) {
+    [$in, $enc] = cipherFiles(bytesOf($size));
+    freshCipher()->encryptFile($in, $enc, 'rec');
+
+    expect(RecordingCipher::encryptedSize($size))->toBe(filesize($enc));
+})->with([0, 1, 3000, RecordingCipher::CHUNK - 1, RecordingCipher::CHUNK, RecordingCipher::CHUNK + 1, 3 * RecordingCipher::CHUNK, 3 * RecordingCipher::CHUNK + 5]);

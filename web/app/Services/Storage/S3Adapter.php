@@ -318,7 +318,8 @@ final class S3Adapter implements FilesystemAdapter
             throw UnableToRetrieveMetadata::create($path, $type, $e->getMessage(), $e);
         }
         if (! $response->successful()) {
-            throw UnableToRetrieveMetadata::create($path, $type, self::reason($response));
+            // The status goes along, so a file that is not there can be told from a bucket in trouble (RecordingFiles::size()).
+            throw UnableToRetrieveMetadata::create($path, $type, self::reason($response), new RuntimeException(self::reason($response), $response->status()));
         }
 
         return $response;

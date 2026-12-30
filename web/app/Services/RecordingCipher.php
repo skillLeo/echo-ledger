@@ -60,6 +60,13 @@ final class RecordingCipher
         return base64_encode(sodium_crypto_secretstream_xchacha20poly1305_keygen());
     }
 
+    /** The size encryptFile() gives a file of [$plainBytes]: a frame per CHUNK, and a last one that is never full. */
+    public static function encryptedSize(int $plainBytes): int
+    {
+        return strlen(self::MAGIC) + SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES + $plainBytes
+            + (intdiv($plainBytes, self::CHUNK) + 1) * SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES;
+    }
+
     /** @return int bytes of plaintext encrypted */
     public function encryptFile(string $srcPath, string $dstPath, string $recordingId): int
     {

@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\ChunkedUploadService;
 use App\Services\Storage\AudioBin;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\Storage;
@@ -156,6 +157,72 @@ describe('a recording the server does not have whole', function () {
     it('does not count a recording whose stored file is gone', function () {
         $session = $this->makeReadySession($this->device, $this->sound);
         Storage::disk('recordings')->delete((string) $session->primaryRecording->stored_path);
+
+        ($this->again)()->assertCreated();
+    });
+
+    it('does not count a recording whose stored file is damaged, and what is sent again plays whole', function (Closure $damage) {
+        $damaged = $this->makeReadySession($this->device, $this->sound)->primaryRecording()->first();
+        $disk = Storage::disk('recordings');
+        $disk->put($damaged->stored_path, $left = $damage($disk->get($damaged->stored_path)));
+
+        $create = ($this->again)()->assertCreated();
+        $id = (string) $create->json('recordings.0.id');
+        $this->uploadAll($id, $this->sound, (int) $create->json('recordings.0.upload.chunk_size_bytes'));
+        $this->postJson("/api/recordings/{$id}/complete")->assertStatus(202)->assertJsonPath('status', 'ready');
+
+        $kept = Recording::query()->findOrFail($id);
+        $plain = app(ChunkedUploadService::class)->decryptToTemp($kept);
+        expect(file_get_contents($plain))->toBe($this->sound);
+        @unlink($plain);
+        // The damaged file and its recording stay as they were, and from now on the whole one is the duplicate.
+        expect($disk->get($damaged->stored_path))->toBe($left)
+            ->and($damaged->fresh()->getAttributes())->toBe($damaged->getAttributes());
+        ($this->again)()->assertStatus(409)->assertJsonPath('session_id', $create->json('session.id'));
+    })->with([
+        'emptied' => [fn (string $stored): string => ''],
+        'cut to 1000 bytes' => [fn (string $stored): string => substr($stored, 0, 1000)],
+        'one byte short' => [fn (string $stored): string => substr($stored, 0, -1)],
+        'with bytes added' => [fn (string $stored): string => $stored.'x'],
+    ]);
+
+    describe('that shares its file with another one', function () {
+        beforeEach(function () {
+            $first = $this->uploadRecording($this->sound);
+            $this->travel(1)->minutes();
+            $second = Recording::query()->findOrFail($this->uploadRecording($this->sound)['recording']);
+            $this->earliest = $first['session'];
+            $this->file = Recording::query()->findOrFail($first['recording']);
+            expect($second->stored_path)->toBe($this->file->stored_path);
+            // The later one carries the size, the one that is matched has 0.
+            $second->update(['stored_size_bytes' => $this->file->stored_size_bytes]);
+            $this->file->update(['stored_size_bytes' => 0]);
+        });
+
+        it('counts it while the file is whole', function () {
+            ($this->again)()->assertStatus(409)->assertJsonPath('session_id', $this->earliest);
+        });
+
+        it('does not count it once the file is cut short', function () {
+            $disk = Storage::disk('recordings');
+            $disk->put($this->file->stored_path, substr($disk->get($this->file->stored_path), 0, 1000));
+
+            ($this->again)()->assertCreated();
+        });
+    });
+
+    it('does not count an old recording of which no size was written down', function (?int $size) {
+        $this->makeReadySession($this->device, $this->sound)->primaryRecording()->update(['stored_size_bytes' => $size]);
+
+        ($this->again)()->assertCreated();
+    })->with(['none' => [null], 'zero' => [0]]);
+
+    it('does not count a damaged file whose size was written down after the damage', function () {
+        // As the nightly count does for a shared file whose size no recording carries any more (StorageMeter).
+        $recording = $this->makeReadySession($this->device, $this->sound)->primaryRecording()->first();
+        $disk = Storage::disk('recordings');
+        $disk->put($recording->stored_path, substr($disk->get($recording->stored_path), 0, -10));
+        $recording->update(['stored_size_bytes' => $disk->size($recording->stored_path)]);
 
         ($this->again)()->assertCreated();
     });

@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Storage;
 use League\Flysystem\FileAttributes;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 use League\Flysystem\UnableToReadFile;
+use League\Flysystem\UnableToRetrieveMetadata;
 use RuntimeException;
 use SplTempFileObject;
 use Throwable;
@@ -97,6 +98,21 @@ final class RecordingFiles
     public function exists(string $relative): bool
     {
         return $this->disk()->getDriver()->fileExists($relative);
+    }
+
+    /**
+     * The bytes a stored file takes, null when it is not there: one request on a bucket, nothing is read. A bucket that
+     * does not answer throws, as in exists().
+     */
+    public function size(string $relative): ?int
+    {
+        try {
+            return $this->disk()->getDriver()->fileSize($relative);
+        } catch (UnableToRetrieveMetadata $e) {
+            $gone = $this->isLocal() ? ! is_file($this->disk()->path($relative)) : $e->getPrevious()?->getCode() === 404;
+
+            return $gone ? null : throw $e;
+        }
     }
 
     /** @return int plaintext bytes written */
