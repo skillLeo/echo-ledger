@@ -38,6 +38,7 @@ use super::lines::{
     Answer, Checks, Heard, Line, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State,
     Unread, read,
 };
+use super::marks::{self, Tapped, WordMarks};
 use super::named::{self, Named};
 use super::piece::{OldLine, OlderLines, Took};
 use super::ring::{CallSound, NotKept, Span};
@@ -287,6 +288,35 @@ fn next_answer(line_id: String, first: bool, mut rest: Listening, until: Instant
     })
 }
 
+/// What Madad's rules read of a message about a line, where that is not what the app has sent.
+#[derive(Default)]
+struct WithoutMarks {
+    /// For the deals: without the marks that this relay knows as its own.
+    deals: Option<Vec<u8>>,
+    /// For the checks and the sentences: without the marks from before it too. `None`: they read what the deals read.
+    checks: Option<Vec<u8>>,
+}
+
+/// This message about a line without these facts and without the doubts that they lay on its translation, and with the state that the keeper
+/// gives a line with the others.
+fn without(said: &Value, kind: &str, gone: &[usize]) -> Option<Vec<u8>> {
+    let mut said = said.clone();
+    let line = said.get_mut("data")?.get_mut("line")?;
+    let facts = line.get_mut("facts")?.as_array_mut()?;
+    let ids: Vec<Value> = gone.iter().filter_map(|k| facts.get(*k)?.get("id").cloned()).collect();
+    let mut places = 0..;
+    facts.retain(|_| places.next().is_some_and(|k| !gone.contains(&k)));
+    if let Some(doubts) = line.pointer_mut("/translation/doubt").and_then(Value::as_array_mut) {
+        doubts.retain(|doubt| doubt.get("fact_id").is_none_or(|id| !ids.contains(id)));
+    }
+    if let Ok(read) = record::Line::deserialize(&*line)
+        && read.state != record::State::Moving
+    {
+        line["state"] = json!(state_of_line(&read, kind != "line.final"));
+    }
+    serde_json::to_vec(&said).ok()
+}
+
 /// The sound of a line whose facts are listened to again.
 enum LineSound {
     /// What it is cut for.
@@ -317,8 +347,8 @@ pub(super) struct Call {
     record: Option<String>,
     /// How often this connection has named a record. 0: nobody knows yet what its sound belongs to.
     named: usize,
-    /// The marks of the ears' vote that this call has sent.
-    marks: usize,
+    /// The words that our user had heard again in this record, for the marks of the ears' vote.
+    tapped: Tapped,
     /// What the app said last.
     state: State,
     /// Where the recording was when the app said so last. It is never further than that and the time since.
@@ -440,7 +470,7 @@ impl Call {
             left: Some(now),
             record: None,
             named: 0,
-            marks: 0,
+            tapped: Tapped::default(),
             state: UNSAID,
             recording: (0, now),
             paused: None,
@@ -744,6 +774,7 @@ impl Call {
         self.forget();
         self.sound = CallSound::new(&self.held, self.place.calls.cutter);
         self.lines = Lines::default();
+        self.tapped = Tapped::default();
         self.forget_names();
         self.pausing = Pausing::default();
         self.again.begin();
@@ -1220,11 +1251,12 @@ impl Call {
             }
             self.file_changed();
         }
-        let without_marks = self.without_marks(&kind, message.as_ref());
-        let said = without_marks.as_deref().unwrap_or(message.as_ref());
-        self.checks.message(said, at_ms, now);
-        self.agreed.message(said, at_ms);
-        self.answers.message(said, at_ms);
+        let without_marks = self.without_marks(&kind, message.as_ref()).unwrap_or_default();
+        let for_deals = without_marks.deals.as_deref().unwrap_or(message.as_ref());
+        let for_checks = without_marks.checks.as_deref().unwrap_or(for_deals);
+        self.checks.message(for_checks, at_ms, now);
+        self.agreed.message(for_deals, at_ms);
+        self.answers.message(for_checks, at_ms);
         if let Some((text, command_id)) = self.answers.wish() {
             self.checks.wish(&text, command_id);
         }
@@ -1425,11 +1457,11 @@ impl Call {
         let is_word = open.iter().all(|open| open.fact.kind == "word");
         let mut sound = LineSound::NotCut(if is_word { ClipFor::Words } else { ClipFor::Again });
         for mut open in open {
-            if open.round <= 1 && self.lines.wears_a_mark(&open.line_id, &open.fact) {
+            if open.round <= 1 && !self.tapped.has(&open.fact.id) && self.lines.wears_a_mark(&open.line_id, &open.fact) {
                 // The mark of a word on which the ears do not agree ([`super::marks`]), said back by the app. No engine settles that by
                 // listening once more by itself: the doubt ends here, as one that nobody could solve, and it costs nothing. When our user
-                // asks for it (a later round), it is heard again as every other word. A number, a day, a name or a "not" never wears
-                // such a mark, so today's checks of those are not in here.
+                // asks for it (a later round), it is heard again as every other word, and from then on it is one. A number, a day, a name
+                // or a "not" never wears such a mark, so today's checks of those are not in here.
                 self.again.left(&open);
                 let answer = open.stays_open().map(as_a_mark);
                 self.say_fact(&open.line_id, answer).await;
@@ -1452,6 +1484,10 @@ impl Call {
     async fn on_listen_again(&mut self, open: Open, old: Option<Box<OldLine>>, now: Instant) {
         if let Some(ear1) = &open.ear1 {
             self.lines.ear1(&open.line_id, Some(ear1));
+        }
+        if self.config.ears.word_marks != WordMarks::Off && open.fact.kind == "word" {
+            // The app has said so before, and that may be lost.
+            self.tapped.takes(&open.fact.id);
         }
         let is_wanted = self.again.wants(&open);
         let (side, sound) = match &old {
@@ -2119,40 +2155,61 @@ impl Call {
         }
     }
 
-    /// The ears do not agree on a word of this line ([`super::marks`]). The app hears it as news about one fact, behind the answer it was
-    /// found in, and gets it again with that answer when it comes back.
-    /// What the app says about a line, as Madad's rules read it: without the marks of the ears' vote. Such a mark is a hint beside a
-    /// word. Today's rules have never read one, and they get the line as it is with the switch "off": its other facts, and the
-    /// state that the keeper gives a line with those. So a mark changes no card, no sentence and no deal. `None`: nothing in this
-    /// message is such a mark, and it goes on as it came.
-    fn without_marks(&mut self, kind: &str, message: &[u8]) -> Option<Vec<u8>> {
-        if self.marks == 0 || !(kind.starts_with("line.") || kind.starts_with("fact.")) {
+    /// What the app says about a line, as Madad's rules read it: without the marks of the ears' vote that nobody has touched. Such a mark
+    /// is a hint beside a word. Today's rules have never read one, and they get the line as it is with the switch "off": its other facts,
+    /// and the state that the keeper gives a line with those. So a mark changes no card, no sentence and no deal.
+    ///
+    /// Once our user has the word heard again, it is their own doubt ([`Tapped`]), and every rule reads it as it reads a word without a mark
+    /// with the switch "off". A mark that this relay does not know as its own ([`marks::is_from_before`]) is a doubt for the deals: nothing
+    /// may be agreed that is not sure. `None`: nothing in this message is a mark, and it goes on as it came.
+    fn without_marks(&mut self, kind: &str, message: &[u8]) -> Option<WithoutMarks> {
+        if self.config.ears.word_marks == WordMarks::Off || !(kind.starts_with("line.") || kind.starts_with("fact.")) {
             return None;
         }
-        let mut said: Value = serde_json::from_slice(message).ok()?;
-        let data = said.get_mut("data")?;
-        let brought = (data.get("by").and_then(Value::as_str) == Some("ears")).then(|| data.get("fact_id").and_then(Value::as_str).map(str::to_owned)).flatten();
-        let line = data.get_mut("line")?;
-        let id = line.get("id")?.as_str()?.to_owned();
-        let facts = line.get_mut("facts")?.as_array_mut()?;
-        let before = facts.len();
-        facts.retain(|fact| {
-            let Ok(fact) = record::Fact::deserialize(fact) else {
-                return true;
-            };
-            !self.lines.is_a_mark(&id, &fact, brought.as_deref() == Some(fact.id.as_str()))
-        });
-        if facts.len() == before {
-            return None;
+        let said: Value = serde_json::from_slice(message).ok()?;
+        let data = said.get("data")?;
+        let is_checking = kind == "fact.checking";
+        let by_ears = data.get("by").and_then(Value::as_str) == Some("ears");
+        let line = data.get("line")?;
+        let id = line.get("id")?.as_str()?;
+        let (mut own, mut before) = (Vec::new(), Vec::new());
+        for (k, fact) in line.get("facts")?.as_array()?.iter().enumerate() {
+            let Ok(fact) = record::Fact::deserialize(fact) else { continue };
+            if fact.kind != "word" {
+                continue;
+            }
+            let is_about_it = data.get("fact_id").and_then(Value::as_str) == Some(fact.id.as_str());
+            let brought = is_checking && by_ears && is_about_it;
+            if is_checking && !by_ears && is_about_it {
+                // "Listen again".
+                self.tapped.takes(&fact.id);
+            }
+            if self.tapped.has(&fact.id) {
+                continue;
+            }
+            if self.lines.is_a_mark(id, &fact, brought) {
+                if marks::is_quiet(&fact, brought) {
+                    own.push(k);
+                } else {
+                    // Only our user makes anything else of a mark. What the app said of that is lost.
+                    self.tapped.takes(&fact.id);
+                }
+            } else if marks::looks_like_a_mark(&fact) {
+                if is_about_it {
+                    // News of the word itself: our user had it heard again before this relay came.
+                    self.tapped.takes(&fact.id);
+                } else if record::Line::deserialize(line).is_ok_and(|line| marks::is_from_before(&line, &fact)) {
+                    before.push(k);
+                }
+            }
         }
-        if let Ok(read) = record::Line::deserialize(&*line)
-            && read.state != record::State::Moving
-        {
-            line["state"] = json!(state_of_line(&read, kind != "line.final"));
-        }
-        serde_json::to_vec(&said).ok()
+        let deals = if own.is_empty() { None } else { without(&said, kind, &own) };
+        let checks = if before.is_empty() { None } else { without(&said, kind, &[own, before].concat()) };
+        Some(WithoutMarks { deals, checks })
     }
 
+    /// The ears do not agree on a word of this line ([`super::marks`]). The app hears it as news about one fact, behind the answer it was
+    /// found in, and gets it again with that answer when it comes back.
     async fn on_mark(&mut self, line_id: &str, answer: Answer) {
         let Answer { of, mut data, .. } = answer;
         if let Some(news) = data.as_object_mut() {
@@ -2164,7 +2221,6 @@ impl Call {
         let Some(line) = self.lines.heard(line_id) else {
             return;
         };
-        self.marks += 1;
         let result = Reply::Result {
             call: self.record.as_deref(),
             line_id: &line.id,

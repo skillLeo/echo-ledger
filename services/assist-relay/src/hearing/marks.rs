@@ -20,6 +20,7 @@
 //!
 //! Nothing here writes a word, a name or a number into a log.
 
+use std::collections::HashSet;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,13 +30,13 @@ use madad_core::key_facts::wrong_script;
 use madad_core::word_marks::{self, Changed, Ear, Lang, Mark, Word};
 use madad_engines::Heard;
 use madad_record::input::{By, FactNews, HeardWord, Settled};
-use madad_record::record::{Fact, Place, Reading, State};
+use madad_record::record::{self, Fact, Place, Reading, State, TranslationState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, mpsc};
 
 use super::compare::family;
-use super::lines::Answer;
+use super::lines::{Answer, MAX_ID_BYTES};
 
 /// So many words in one ear at most. The vote lines the ears up word against word, so its time grows with the square of this: 26 to 36 ms
 /// for 1,000 words were measured, which is 3 ms here. A line of a call is at most 18 seconds long and has about 60.
@@ -50,6 +51,8 @@ const KEEPER_TAKES_MS: u64 = 5_950;
 const NO_WORDS: &str = "…";
 /// A line has no more facts than this in the app (`madad_record`), so no more marks are kept for one.
 const MOST_MARKS: usize = 32;
+/// So many words that our user had heard again are known in one record. When there are more, every mark is a word in doubt.
+const MOST_TAPPED: usize = 256;
 
 /// relay.toml, `[ears] word_marks`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -663,13 +666,13 @@ impl Marked {
         fact.kind == "word" && fact.in_heard.is_some_and(|at| self.words.iter().any(|known| overlap(*known, at)))
     }
 
-    /// Whether this fact of the app's own record of the line is such a mark, by the id that the keeper gave it. `brought`: this is
-    /// the keeper's first word about the fact, and it says that the ears brought it. Then a word where a mark was sent is that mark,
-    /// and from now on its id says so. A word that our user tapped at the same place, when the keeper did not take the mark, is their
-    /// own doubt and never one of these.
+    /// Whether this fact of the app's own record of the line is such a mark, by the id that the keeper gave it. `brought`: the keeper
+    /// says that the ears doubt this very fact now. When that is its first word about the fact ([`is_quiet`]), a word where a mark was
+    /// sent is that mark, and from now on its id says so. A word that our user tapped at the same place, when the keeper did not take
+    /// the mark, is their own doubt and never one of these: what the ears say of it are later tries.
     pub(super) fn names(&mut self, fact: &Fact, brought: bool) -> bool {
         let is_known = self.ids.contains(&fact.id);
-        if brought && !is_known && !fact.id.is_empty() && self.has(fact) && self.ids.len() < 4 * MOST_MARKS {
+        if brought && !is_known && !fact.id.is_empty() && is_quiet(fact, true) && self.has(fact) && self.ids.len() < 4 * MOST_MARKS {
             self.ids.push(fact.id.clone());
             return true;
         }
@@ -679,6 +682,59 @@ impl Marked {
     pub(super) fn bytes(&self) -> usize {
         self.words.len() * size_of::<Place>() + self.ids.iter().map(|id| size_of::<String>() + id.len()).sum::<usize>()
     }
+}
+
+/// The words that our user had heard again ("Listen again") in this record, by the ids that the app's keeper gave them. From the tap on
+/// such a word is their own doubt and no quiet hint any more, whatever comes of it. A line and its marks are forgotten after a while
+/// ([`super::lines`]), and this is not.
+#[derive(Debug, Default)]
+pub(super) struct Tapped {
+    ids: HashSet<String>,
+    /// There were more than are kept, or one with an id that is too long to keep. Nobody can say any more which mark was left alone, so
+    /// none was.
+    is_full: bool,
+}
+
+impl Tapped {
+    pub(super) fn takes(&mut self, fact_id: &str) {
+        if self.has(fact_id) {
+            return;
+        }
+        if self.ids.len() < MOST_TAPPED && fact_id.len() <= MAX_ID_BYTES {
+            self.ids.insert(fact_id.to_owned());
+        } else {
+            self.is_full = true;
+        }
+    }
+
+    pub(super) fn has(&self, fact_id: &str) -> bool {
+        self.is_full || self.ids.contains(fact_id)
+    }
+}
+
+/// Whether this word is as the keeper leaves a mark that nobody touches: in doubt, and the vote was the only try. `brought`: the keeper says
+/// that the ears doubt this very fact now. Its first word about a mark is that it is being checked, and the next one that it is in doubt.
+pub(super) fn is_quiet(fact: &Fact, brought: bool) -> bool {
+    let is_in_doubt = fact.state == State::Unsure || (brought && fact.state == State::Checking);
+    fact.kind == "word" && is_in_doubt && fact.tries.unwrap_or(1) <= 1
+}
+
+/// Whether a word that this relay has not marked looks like a mark all the same: nobody has touched it, and it has what two ears wrote
+/// there, the word of the line first ([`word`]).
+pub(super) fn looks_like_a_mark(fact: &Fact) -> bool {
+    is_quiet(fact, false) && !fact.id.is_empty() && fact.readings.len() >= 2 && fact.readings[0].value == fact.value
+}
+
+/// Whether this word has a mark of a relay that was in the call before this one, or of this one, which has forgotten the line since. The
+/// keeper says so in the line: while such a mark is there, the finished translation is unsure as a whole because of this very fact. It says
+/// that of another word only when its text was changed, and then it is not what the first ear wrote. While one of these signs is missing, the
+/// word is one that somebody doubts.
+pub(super) fn is_from_before(line: &record::Line, fact: &Fact) -> bool {
+    looks_like_a_mark(fact)
+        && line.translation.as_ref().is_some_and(|now| {
+            let is_its_own = |doubt: &record::TranslationDoubt| doubt.at == [0, units(&now.text)] && doubt.fact_id.as_deref() == Some(fact.id.as_str());
+            now.state == TranslationState::Settled && !now.text.is_empty() && now.doubt.iter().any(is_its_own)
+        })
 }
 
 #[cfg(test)]
@@ -1021,5 +1077,87 @@ mod tests {
         assert!(marked.names(&fact("them-1/f3", [38, 44]), true), "the keeper's first word about the mark");
         assert!(marked.names(&fact("them-1/f3", [38, 44]), false), "from now on its id says so");
         assert!(!marked.names(&fact("them-1/f2", [38, 44]), false), "and the other word is still no mark");
+    }
+
+    /// Our user was faster than the vote: they had the word heard again already, so the keeper left its mark out. What the ears say of that word
+    /// later is one more try of the same listen, also where a mark was sent. The keeper's first word about a mark knows of one try.
+    #[test]
+    fn a_later_try_of_a_word_that_is_heard_again_is_never_known_as_a_mark() {
+        let sent = word("closed", ([38, 44], [38, 44]), &[], None);
+        let mut marked = Marked::default();
+        marked.takes(&json!({"line_id": "them-1", "made_from": "", "round": 1, "by": "ears", "vote": true, "fact": sent}));
+        let after = |tries: u32| Fact { id: format!("them-1/f{tries}"), state: State::Checking, tries: Some(tries), ..sent.clone() };
+        for tries in [2, 3] {
+            assert!(!marked.names(&after(tries), true), "try {tries}");
+            assert!(!marked.names(&after(tries), false), "try {tries}, and later");
+        }
+        assert!(marked.names(&after(1), true), "the mark");
+    }
+
+    /// What our user had heard again stays known, as long as the record is the same. When there is no room for one more, every mark is a word in
+    /// doubt, and never the other way round.
+    #[test]
+    fn a_word_that_was_heard_again_is_never_forgotten() {
+        let id = |k: usize| format!("them-1/f{k}");
+        let mut tapped = Tapped::default();
+        for k in 0..MOST_TAPPED {
+            assert!(!tapped.has(&id(k)), "nobody has touched it yet");
+            tapped.takes(&id(k));
+            tapped.takes(&id(0));
+        }
+        assert!((0..MOST_TAPPED).all(|k| tapped.has(&id(k))) && !tapped.has("them-2/f2"));
+        tapped.takes("them-2/f3");
+        assert!(tapped.has("them-2/f3") && tapped.has("them-2/f2"), "one too many: nobody can say any more which mark was left alone");
+
+        let mut tapped = Tapped::default();
+        tapped.takes(&"f".repeat(MAX_ID_BYTES));
+        assert!(!tapped.has("them-1/f2"));
+        tapped.takes(&"f".repeat(MAX_ID_BYTES + 1));
+        assert!(tapped.has("them-1/f2"), "one that is too long to keep");
+    }
+
+    /// A line as the app's keeper leaves it with a mark on "closed" that nobody touches.
+    fn left_alone() -> (record::Line, Fact) {
+        let fact = Fact { id: "them-1/f2".to_owned(), tries: Some(1), ..word("closed", ([38, 44], [38, 44]), &[], None) };
+        let translation = json!({"lang": "de", "text": "die grüne Tür bleibt zu", "state": "settled", "doubt": [{"at": [0, 23], "fact_id": fact.id}]});
+        let line = json!({"id": "them-1", "side": "them", "n": 1, "rev": 5, "state": "unsure", "start_ms": 0, "end_ms": 3_000, "ears": 3,
+            "heard": {"text": EAR1}, "shown": {"text": EAR1, "from": "ear1"}, "translation": translation, "facts": [fact]});
+        (serde_json::from_value(line).expect("a line"), fact)
+    }
+
+    /// A relay that begins in the middle of a call has sent no mark yet. A word of before is a mark only when nothing speaks against it.
+    #[test]
+    fn a_mark_from_before_has_every_sign_of_one() {
+        type Change = fn(&mut record::Line, &mut Fact);
+        fn translated(line: &mut record::Line) -> &mut record::Translation {
+            line.translation.as_mut().expect("a translation")
+        }
+        let (line, fact) = left_alone();
+        assert!(is_from_before(&line, &fact));
+        let changes: [(&str, Change); 18] = [
+            ("heard again", |_, fact| fact.tries = Some(2)),
+            ("being heard again", |_, fact| fact.state = State::Checking),
+            ("not looked at yet", |_, fact| fact.state = State::Held),
+            ("settled", |_, fact| fact.state = State::Clear),
+            ("a question", |_, fact| fact.state = State::Ask),
+            ("not checked", |_, fact| fact.state = State::NotChecked),
+            ("a number", |_, fact| fact.kind = "amount".to_owned()),
+            ("one ear alone", |_, fact| fact.readings.truncate(1)),
+            ("no ear at all", |_, fact| fact.readings.clear()),
+            ("another word than the first ear's", |_, fact| fact.value = fact.readings[1].value.clone()),
+            ("no translation", |line, _| line.translation = None),
+            ("a translation on its way", |line, _| translated(line).state = TranslationState::Moving),
+            ("a translation without a word", |line, _| (translated(line).text, translated(line).doubt[0].at) = (String::new(), [0, 0])),
+            ("a sure translation", |line, _| translated(line).doubt.clear()),
+            ("unsure at one place", |line, _| translated(line).doubt[0].at = [0, 13]),
+            ("unsure because of another fact", |line, _| translated(line).doubt[0].fact_id = Some("them-1/f3".to_owned())),
+            ("unsure because of no fact", |line, _| translated(line).doubt[0].fact_id = None),
+            ("without an id", |line, fact| (translated(line).doubt[0].fact_id, fact.id) = (Some(String::new()), String::new())),
+        ];
+        for (what, change) in changes {
+            let (mut line, mut fact) = left_alone();
+            change(&mut line, &mut fact);
+            assert!(!is_from_before(&line, &fact), "{what}");
+        }
     }
 }
