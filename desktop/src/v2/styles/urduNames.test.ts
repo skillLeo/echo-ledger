@@ -9,14 +9,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(join(here, "v2.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const read = (file: string) => readFileSync(join(here, "..", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = read("styles/v2.css");
 const tokens = readFileSync(join(here, "..", "..", "tokens.css"), "utf8");
 const px = (name: string) => Number(new RegExp(`${name}:\\s*([\\d.]+)px;`).exec(tokens)![1]);
 
-const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body], at) => ({ at, selector: selector.trim().replace(/\s+/g, " "), body: body.replace(/\s+/g, " ") }));
+const rulesOf = (styles: string) => [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body], at) => ({ at, selector: selector.trim().replace(/\s+/g, " "), body: body.replace(/\s+/g, " ") }));
+const rules = rulesOf(css);
 /** The one rule with this selector. */
-const rule = (selector: string) => {
-  const found = rules.filter((one) => one.selector === selector);
+const rule = (selector: string, from = rules) => {
+  const found = from.filter((one) => one.selector === selector);
   expect(found, selector).toHaveLength(1);
   return found[0];
 };
@@ -145,6 +147,16 @@ describe("Urdu names in both windows", () => {
     expect(above).toBeGreaterThanOrEqual(15);
     expect(start).toBeGreaterThanOrEqual(6.5);
     expect(below).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the People page: a name on a card is whole at its edge, as wide as before, and is still cut only sideways", () => {
+    const { body } = rule(".el-people-card__open", rulesOf(read("people/people.css")));
+    const { start, end } = sides(value(body, "padding")!);
+    expect(start).toBeGreaterThanOrEqual(8);
+    expect(end).toBe(start);
+    expect(length(value(body, "margin-inline")!)).toBe(-start);
+    expect(length(value(body, "max-inline-size")!.replace("100% + ", ""))).toBe(2 * start);
+    expect(body).toContain("overflow: clip visible; text-overflow: ellipsis;");
   });
 
   it("the account's circle in the rail takes the computer's own letters, as a project's square does", () => {

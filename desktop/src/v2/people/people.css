@@ -92,7 +92,9 @@
 .el-people-card__who { flex: 1; min-inline-size: 0; }
 .el-people-card__who h2 { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
 .el-people:lang(ur) .el-people-card__who h2 { line-height: var(--el-text-urdu-title-s-line); }
-.el-people-card__open { display: block; max-inline-size: 100%; padding: 0; border: 0; background: none; text-align: start; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+/* A name is cut only sideways, and an Urdu one begins with an arm that reaches past the name's own edge ("کیپیٹل" would
+   read "لیپیٹل"): room for it on both sides inside the cut. The words stand where they stood and end where they ended. */
+.el-people-card__open { display: block; max-inline-size: calc(100% + 2 * var(--el-space-8)); margin-inline: calc(-1 * var(--el-space-8)); padding: 0 var(--el-space-8); border: 0; background: none; text-align: start; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 /* Nastaliq hangs below its line: room for it inside the cut, and the card stays as high as it was. */
 .el-people:lang(ur) .el-people-card__open { padding-block-end: var(--el-space-4); margin-block-end: calc(-1 * var(--el-space-4)); }
 .el-people:lang(ur) .el-people-card__who .el-caption { margin-block-start: var(--el-space-4); }
