@@ -3,6 +3,11 @@
   "identifier": "com.echoledger.desktop.test",
   "mainBinaryName": "echoledger-test",
   "app": {
+    "security": {
+      "csp": {
+        "media-src": "'self' https: asset: http://localhost:* http://127.0.0.1:*"
+      }
+    },
     "windows": [
       {
         "label": "main",

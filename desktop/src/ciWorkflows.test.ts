@@ -381,6 +381,13 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     expect(read("workflows/desktop-windows-parts.yml")).not.toMatch(/SIGNING|UPDATER_CONFIG|CERTIFICATE/);
   });
 
+  it("EchoLedger Test alone plays sound from a practice server on this computer; EchoLedger plays it over https only", () => {
+    const security = (file: string) => JSON.parse(readFileSync(join(root, "desktop/src-tauri", file), "utf8")).app.security as { csp: Record<string, string> };
+    const https = security("tauri.conf.json").csp["media-src"];
+    expect(https).not.toContain("http:");
+    expect(security("tauri.test.conf.json")).toEqual({ csp: { "media-src": `${https} http://localhost:* http://127.0.0.1:*` } });
+  });
+
   it("a build of a branch ci/madad-… is EchoLedger Test, an app of its own; every other build is EchoLedger by its own names", () => {
     const on = "startsWith(github.ref, 'refs/heads/ci/madad-')";
     /** What such an expression gives on a ref (GitHub's && and || keep the operand, as JavaScript's do). */
