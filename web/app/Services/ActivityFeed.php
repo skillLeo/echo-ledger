@@ -139,6 +139,8 @@ final class ActivityFeed
         Screen::created(fn (Screen $s) => $feed()->planLimitChanged($s->workspace_id, self::LIMIT_STORAGE));
         Device::created(fn (Device $d) => $feed()->post($d->user, 'device_paired', self::line(':name signed in', ['name' => $d->readableName()]), self::line('It can now record, sync and see the library.'), null, $d->sourceDevice() === SourceDevice::Desktop ? 'heroicon-o-computer-desktop' : 'heroicon-o-device-phone-mobile'));
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => $feed()->budgetChanged($e));
+        // The row of a double-check grows with every line it hears (UsageLedger::recordCheck).
+        UsageLedgerEntry::updated(fn (UsageLedgerEntry $e) => $e->model === 'double-check' && $e->wasChanged('billed_ms') ? $feed()->budgetChanged($e) : null);
         // The server's monthly budget alert for staff (since v1.6, P2.6) runs hourly since launch (usage:spend-alerts).
         // Since PR-C02: a person's Call Assistant spend past 80% of their month's budget, for staff.
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => app(AssistBudgetAlerts::class)->check($e));

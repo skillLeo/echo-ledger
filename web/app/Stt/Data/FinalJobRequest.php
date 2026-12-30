@@ -8,6 +8,7 @@ use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Stt\Support\PaidAudio;
+use Closure;
 
 /** Everything a driver needs to transcribe a session. Paths point at decrypted private temp files. */
 final readonly class FinalJobRequest
@@ -27,7 +28,17 @@ final readonly class FinalJobRequest
         public ?string $webhookUrl,
         /** What the engine answered so far, for a run that fails before its end. */
         public PaidAudio $paid = new PaidAudio,
+        /** A single line of the recording (App\Stt\AssemblyAiClips), by a number of our own; null: the whole recording. */
+        public ?string $clip = null,
+        /** Called right before the company is asked to begin: from then on it may have the line, whatever becomes of its answer. */
+        public ?Closure $begins = null,
     ) {}
+
+    /** Whom the company's callback is about: the transcript, or the single line. */
+    public function ref(): string
+    {
+        return $this->clip ?? $this->transcript->id;
+    }
 
     public function isStereo(): bool
     {
@@ -42,11 +53,11 @@ final readonly class FinalJobRequest
     /**
      * Whether the engine is asked to tell the speakers apart on one channel (since 2.1): a recording of several people in
      * one room (REC-02, `in_person`), or an Improve whose Speakers was picked (RTX-01). A call's two channels already
-     * tell its sides apart; a voice note is one speaker.
+     * tell its sides apart; a voice note is one speaker, and so is a single line of any recording.
      */
     public function separatesSpeakers(): bool
     {
-        return ! $this->isStereo() && self::asksSpeakers($this->session, $this->transcript);
+        return $this->clip === null && ! $this->isStereo() && self::asksSpeakers($this->session, $this->transcript);
     }
 
     /**

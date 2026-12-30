@@ -15,6 +15,7 @@ use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\FinalTranscriptCoordinator;
+use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\NormalizedTranscript;
@@ -24,7 +25,9 @@ use App\Stt\Support\PaidAudio;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Writes the usage ledger (docs/API.md "Usage and monthly limit"): streaming periods reported by devices and final
@@ -350,30 +353,43 @@ final class UsageLedger
     }
 
     /**
-     * The clips Double-check sent to a second engine for one transcript (since v1.2): one row per run,
-     * `check/{transcript id}/{time}`.
+     * The clips Double-check sent to a second engine for one transcript (since v1.2): `check/{transcript id}/{engine}/{time}`. A check
+     * that still sends clips names its row itself ([$row]) and gives it again with the length so far: the same row, with the new sum.
      */
-    public function recordCheck(Transcript $transcript, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    public function recordCheck(Transcript $transcript, SttProviderKey $provider, int $billedMs, ?string $row = null): ?UsageLedgerEntry
     {
         $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
         if ($session === null || $billedMs <= 0) {
             return null;
         }
 
-        return UsageLedgerEntry::query()->firstOrCreate(
-            // The engine is in the id: the second engine and the tie-breaker of one note may be billed in the same second.
-            ['user_id' => $session->user_id, 'report_id' => 'check/'.$transcript->id.'/'.$provider->value.'/'.now()->format('YmdHis')],
-            [
-                'workspace_id' => $session->workspace_id,
-                'device_id' => $session->device_id,
-                'capture_session_id' => $session->id,
-                'transcript_id' => $transcript->id,
-                'source' => UsageLedgerEntry::SOURCE_SERVER,
-                ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $billedMs, 1, self::isBillable($provider)),
-                'model' => 'double-check',
-                'occurred_at' => now(),
-            ],
-        );
+        // The engine is in the id: the second engine and the tie-breaker of one note may be billed in the same second.
+        $id = ['user_id' => $session->user_id, 'report_id' => 'check/'.$transcript->id.'/'.$provider->value.'/'.($row ?? now()->format('YmdHis'))];
+        $values = [
+            'workspace_id' => $session->workspace_id,
+            'device_id' => $session->device_id,
+            'capture_session_id' => $session->id,
+            'transcript_id' => $transcript->id,
+            'source' => UsageLedgerEntry::SOURCE_SERVER,
+            ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $billedMs, 1, self::isBillable($provider)),
+            'model' => 'double-check',
+            'occurred_at' => now(),
+        ];
+
+        return $row === null ? UsageLedgerEntry::query()->firstOrCreate($id, $values) : UsageLedgerEntry::query()->updateOrCreate($id, $values);
+    }
+
+    /**
+     * recordCheck() for a check that is still at work: what was heard is paid for, so it is worth more than its row. A row that cannot be
+     * written stops nothing; the log says how much is missing, until the same row is written again with its new sum.
+     */
+    public function noteCheck(Transcript $transcript, SttProviderKey $provider, int $billedMs, string $row): void
+    {
+        try {
+            $this->recordCheck($transcript, $provider, $billedMs, $row);
+        } catch (Throwable $e) {
+            Log::warning('The cost of a check was not written down', ['transcript' => $transcript->id, 'provider' => $provider->value, 'billed_ms' => $billedMs, 'error' => ProviderCopyEraser::reason($e)]);
+        }
     }
 
     /**

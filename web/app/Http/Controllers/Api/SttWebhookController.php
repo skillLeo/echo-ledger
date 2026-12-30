@@ -52,7 +52,7 @@ final class SttWebhookController extends Controller
             // (its answer to our start may have been lost) and keeps a copy, which is queued for deletion. An id that is
             // not one of ours means a job that another system started at ElevenLabs with the same webhook.
             if (($unknown || $mismatch) && Str::isUlid((string) $envelope->transcriptRef)) {
-                $copies->eraseStray($key, WebhookJob::named($key, $envelope->payload));
+                $copies->eraseStray($key, WebhookJob::named($key, $envelope->payload), $envelope->transcriptRef);
             }
             if ($unknown) {
                 return response()->json(['received' => true, 'ignored' => 'unknown transcript']); // 2xx: never retry
