@@ -117,6 +117,12 @@ describe("what lies beside Urdu words", () => {
     expect(space(rule(classicForms, '[data-design="v2"] :is(.sheet, .sign-in, .pairing) .field:lang(ur)'))).toBeGreaterThan(4 + 6);
   });
 
+  it("the sign-in card stands whole in the smallest window, 620 px high", () => {
+    // Its ten parts and the card's own edges are 493 px high in both engines; the page keeps 24 px over and under the card.
+    const between = space(rule(classicForms, '[data-design="v2"] .gate :is(.sign-in, .pairing):lang(ur)'));
+    expect(493 + 9 * between + 2 * 24).toBeLessThanOrEqual(620);
+  });
+
   it("the tick box of the sign-in page goes down to its words", () => {
     const words = baseline("urdu-line.ttf", 16, 30) - ((over(TALL) + over(SHORT)) / 2) * 16;
     expect(Math.abs(space(rule(classicForms, '[data-design="v2"] .sign-in-accept > input:lang(ur)')) + 8 - words)).toBeLessThanOrEqual(1);
