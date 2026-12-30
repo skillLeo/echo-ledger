@@ -42,6 +42,17 @@ describe("Help in Urdu", () => {
     expect(document.querySelector(".el-page__back")?.textContent).toBe("ترتیبات");
   });
 
+  it("says above the guides that they are in English only; an English window has no such line", async () => {
+    respondWith("help_guides", () => ({ data: [{ id: "g1", title: "Your first recording", excerpt: "Press Record." }] }));
+    render(<HelpV2 platform="windows" onBack={() => undefined} />);
+    await act(flushAsync);
+    const said = screen.getByText("یہ تحریریں ابھی صرف انگریزی میں ہیں۔");
+    expect(said.compareDocumentPosition(screen.getByText("Your first recording")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(() => setLanguage("en", { root: false }));
+    expect(screen.getByText("Your first recording")).toBeInTheDocument();
+    expect(screen.queryByText("These texts are only in English for now.")).toBeNull();
+  });
+
   it("says its title, tabs, shortcuts, What's new and Contact support in Urdu", async () => {
     render(<HelpV2 platform="windows" onBack={() => undefined} onSettings={() => undefined} threeLevels />);
     await act(flushAsync);
@@ -63,6 +74,8 @@ describe("Help in Urdu", () => {
     fireEvent.click(screen.getByRole("tab", { name: "نیا کیا ہے" }));
     await act(flushAsync);
     expect(screen.getByRole("region", { name: /^ورژن\s*\S*2\.0\.1/ })).toBeInTheDocument();
+    // The notes themselves are the server's English: the page says so.
+    expect(screen.getByText("یہ تحریریں ابھی صرف انگریزی میں ہیں۔")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "سپورٹ سے رابطہ کریں" }));
     await act(flushAsync);

@@ -120,6 +120,12 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
   );
 }
 
+/** The guides and the release notes are the server's, in English only: in another language the page says so above them. */
+function EnglishOnly() {
+  const { t, lang } = useT();
+  return lang === "en" ? null : <p className="el-caption el-secondary">{t("These texts are only in English for now.")}</p>;
+}
+
 /** The guide's sections, searched on the server as the person types; one opens to read. */
 function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () => void }) {
   const { t } = useT();
@@ -159,12 +165,15 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
           <EmptyState icon={Icons.HelpIcon} title={t("No guides yet")} body={t("The user guide isn't here yet. Contact support can help.")} />
         )
       ) : (
-        <Card>
-          <List label={query.trim() ? t("Matching guides") : t("Guides")} className="el-group__rows">
-            {/* The guides are the server's, in English in every language (their titles and lines too): said so. */}
-            {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={g.excerpt || undefined} lang="en" chevron onClick={() => setOpenId(g.id)} />)}
-          </List>
-        </Card>
+        <>
+          <EnglishOnly />
+          <Card>
+            <List label={query.trim() ? t("Matching guides") : t("Guides")} className="el-group__rows">
+              {/* The guides are the server's, in English in every language (their titles and lines too): said so. */}
+              {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={g.excerpt || undefined} lang="en" chevron onClick={() => setOpenId(g.id)} />)}
+            </List>
+          </Card>
+        </>
       )}
       {(platform === "macos" || platform === "windows") && onMacCheck && (
         <Card>
@@ -245,6 +254,7 @@ function WhatsNew() {
   if (releases.value.length === 0) return <EmptyState icon={Icons.HelpIcon} title={t("No release notes yet")} body={t("Notes for each new version of the app appear here.")} />;
   return (
     <div className="el-help">
+      <EnglishOnly />
       {releases.value.map((r) => (
         <Card key={`${r.platform}-${r.version}`}>
           <section className="el-help__release" aria-labelledby={`release-${r.version}`}>
