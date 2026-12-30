@@ -28,7 +28,7 @@ $urdu = 'حسن علی'
 
 # ---- What was seen ---------------------------------------------------------------------------------------------------------
 $results = [Collections.Generic.List[object]]::new()
-$case = ''; $pictures = 0
+$case = ''; $pictures = 0; $broke = $null
 function Check([string]$what, [bool]$good, [string]$detail = '') {
   $results.Add([pscustomobject]@{ Case = $case; What = $what; Good = $good; Detail = $detail })
   Write-Host "$(if ($good) { 'ok    ' } else { 'FAILED' }) $what$(if ($detail -and -not $good) { "  <- $detail" })"
@@ -207,11 +207,25 @@ Note "$((Get-CimInstance Win32_OperatingSystem).Caption), build $([Environment]:
 $explorer = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer'
 $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
 Note "warnings before: SmartScreenEnabled=$((Get-ItemProperty $explorer).SmartScreenEnabled), EnableSmartScreen=$((Get-ItemProperty $policy -ErrorAction SilentlyContinue).EnableSmartScreen), smartscreen.exe is there: $(Test-Path C:\Windows\System32\smartscreen.exe)"
+$control = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
+$accounts = (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA
+Note "Smart App Control (0 off, 1 on, 2 watching): $control, EnableLUA=$accounts"
 foreach ($rules in 'Attachments', 'Associations') { # they can switch these questions off
   foreach ($hive in 'HKLM:', 'HKCU:') {
     $there = Get-Item "$hive\Software\Microsoft\Windows\CurrentVersion\Policies\$rules" -ErrorAction SilentlyContinue
     if ($there) { Note "rules before: $($there.Name) $(($there.Property | ForEach-Object { "$_=$($there.GetValue($_))" }) -join ', ')" }
   }
+}
+foreach ($of in 'Process', 'User', 'Machine') {
+  if ($off = [Environment]::GetEnvironmentVariable('SEE_MASK_NOZONECHECKS', $of)) {
+    Note "questions switched off before: SEE_MASK_NOZONECHECKS=$off ($of)"
+    [Environment]::SetEnvironmentVariable('SEE_MASK_NOZONECHECKS', $null, $of)
+  }
+}
+foreach ($zone in 'HKCU:\Software', 'HKLM:\Software', 'HKCU:\Software\Policies', 'HKLM:\Software\Policies' | ForEach-Object { "$_\Microsoft\Windows\CurrentVersion\Internet Settings\Zones\3" }) {
+  $launch = (Get-ItemProperty $zone -ErrorAction SilentlyContinue).'1806' # programs from the internet: 0 starts them, 1 asks
+  if ($null -ne $launch) { Note "programs from the internet before: $launch in $zone" }
+  if ($launch -eq 0) { Set-ItemProperty $zone 1806 1 -Type DWord }
 }
 function Warnings([bool]$on) {
   Set-ItemProperty $explorer SmartScreenEnabled $(if ($on) { 'Warn' } else { 'Off' })
@@ -228,6 +242,17 @@ foreach ($time in 1..3) {
   Tops | Where-Object Class -eq 'UserOOBEWindowClass' | ForEach-Object { [Computer]::Hide($_.Handle) }
   Start-Sleep -Seconds 2
 }
+# GitHub's Windows 11 opens a console now and then ("Windows Subsystem for Linux must be updated") and lays it over everything.
+$console = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+if (-not (Test-Path $console)) { $null = New-Item $console }
+Set-ItemProperty $console Debugger 'C:\Windows\System32\systray.exe' # this one ends at once and shows nothing
+foreach ($one in Get-CimInstance Win32_Process -Filter "Name='wsl.exe'") {
+  $by = Get-CimInstance Win32_Process -Filter "ProcessId=$($one.ParentProcessId)"
+  Note "a console of this machine: $($one.CommandLine), started by $($by.Name) $($by.CommandLine)"
+}
+Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 1
+Tops | Where-Object Title -like '*wsl.exe*' | ForEach-Object { [Computer]::Hide($_.Handle) }
 $front = [Computer]::GetForegroundWindow()
 if (Tops | Where-Object { $_.Handle -eq $front -and $_.Class -eq 'Windows.UI.Core.CoreWindow' }) { [Computer]::Key(27); Start-Sleep -Seconds 1 } # the Start menu
 Note "on the screen: $((Tops | ForEach-Object { "$($_.Title) [$($_.Class)]" }) -join '; ')"
@@ -521,8 +546,16 @@ Case 'an account with an Urdu name' {
 
   # Now only the first account may read the key.
   Lay open
-  $null = icacls $place /inheritance:r /grant:r "$env:USERDOMAIN\${env:USERNAME}:(F)"
+  $rights = [Security.AccessControl.FileSecurity]::new()
+  $rights.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value))")
+  Set-Acl $place $rights
   Remember $place
+  # Another program of the second account cannot read it either; otherwise this case would say nothing.
+  $other = 'C:\Users\Public\other.txt'
+  Start-Process cmd.exe "/c type `"$place`" > $other 2>&1" @asThem -WindowStyle Hidden
+  $said = Wait 20 { Get-Content $other -Raw -ErrorAction SilentlyContinue }
+  Remove-Item $other -Force -ErrorAction SilentlyContinue
+  Check 'Windows keeps every program of this account away from the key' ("$said" -like '*denied*') "$((Get-Acl $place).Sddl) $((net user $urdu | Select-String 'Group') -replace '\s+', ' ')"
   Start-Process $theirs @asThem
   Press (Expect "Code: $($expect.code)" $start -atMost 60) 'Yes, sign now'
   $window = Expect 'Windows does not let me open the key file.' @('Please sign in to Windows with the account that made the key, and start the program again.', $place, $photo) -picture 'refused'
@@ -547,6 +580,7 @@ if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     Sign-With $exeWithPassword $expect.codeWithPassword
     $null = Expect 'The key file has a password. Please type it.'
     $one = (Programs)[0]; $null = $one.Handle
+    $script:broke = Get-Date
     $null = [Computer]::Break($one.Handle)
     Check 'this program ends at once' ([bool](Wait 10 { $one.HasExited }))
     Note "it ended with $($one.ExitCode)"
@@ -583,6 +617,10 @@ Case 'afterwards: the network, what was left on the disk, Windows Defender' {
   Check 'the search finds what it is meant to find' ($found -contains $probe) "$holding"
   Remove-Item $probe
   Check "none of the other $looked files written meanwhile holds a part of a key or the password" (-not ($found | Where-Object { $_ -ne $probe })) "$found"
+  if ($broke) {
+    $new = @($closed | Where-Object { $_ -like '*\WER\*' -and (Get-Item -LiteralPath $_ -Force -ErrorAction SilentlyContinue).CreationTime -ge $broke })
+    Check 'no error report was begun when this program broke' (-not $new) "$new"
+  }
   Note "$($closed.Count) files could not be read: $(($closed | Select-Object -First 15) -join '; ')"
 
   $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
