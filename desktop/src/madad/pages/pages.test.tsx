@@ -380,6 +380,26 @@ describe("what was learned", () => {
     expect(screen.getByRole("status").textContent).toBe(word("X.learned", "en", { assistant: "Madad", count: 3 }));
   });
 
+  // 418 x 860: the cards took the lower half of the window, and of the agreement only its heading was left in sight.
+  it.each(LANGS)("waits in one line over an agreement in the side view, opens there, and loses nothing that was typed: %s", (lang) => {
+    const data = after(lang, "agreed");
+    const says = word("X.learned", lang, { assistant: "Madad", count: 3 });
+    const strip = (now: typeof data) => <AfterStrip lang={lang} assistant="Madad" as="stack" data={now} onAnswer={() => {}} />;
+    const { rerender } = render(strip(data));
+    expect([button(says).getAttribute("aria-expanded"), screen.queryAllByRole("region").length]).toEqual(["false", 0]);
+    fireEvent.click(button(says));
+    expect([button(says).getAttribute("aria-expanded"), screen.getAllByRole("region").length]).toEqual(["true", 3]);
+    fireEvent.click(screen.getAllByRole("button", { name: new RegExp(`^${word("L.fix", lang)}: `) })[0]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "4,750" } });
+    fireEvent.click(button(says));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(button(says));
+    expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("4,750");
+    // Without an agreement nothing else needs the place: the question and its cards stand there as they are.
+    rerender(strip({ ...data, card: { state: "none", sides: [] } }));
+    expect([screen.queryByRole("button", { name: says }), screen.getByRole("status").textContent, screen.getAllByRole("region").length]).toEqual([null, says, 3]);
+  });
+
   it("an answer that was not saved is asked again, and Fix begins with what was typed", () => {
     const [first] = after("en", "agreed").learned;
     render(<LearnedCards lang="en" learned={[{ ...first, failed: { typed: "40%" } }]} onAnswer={() => {}} />);

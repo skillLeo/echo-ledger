@@ -158,6 +158,13 @@ label.mdp-step { cursor: pointer; }
 .mdf[data-moment="after"] .mdf-strip-cards { overflow: auto hidden; }
 .mdf[data-moment="after"][data-side] .mdf-strip-cards { overflow: hidden auto; }
 .mdf[data-side] .mdp-learned, .mdp-learned-inside > .mdp-learned { flex: none; }
+/* The side view over an agreement: one line that opens what was learned, and stays in sight above the cards. */
+.mdp-fold { position: sticky; z-index: 1; inset-block-start: 0; display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--mdf-press); padding: var(--el-space-4) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); text-align: start; }
+.mdp-fold > span { flex: 1; min-inline-size: 0; }
+.mdp-fold > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); color: var(--el-role-text-secondary); rotate: 180deg; }
+.mdp-fold[aria-expanded="true"] > .mdf-icon { rotate: none; }
+.mdp-fold-cards { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }
+.mdp-fold-cards[hidden] { display: none; }
 
 /* The choice of the person or project */
 .mdp-pick { display: flex; flex: 1; flex-direction: column; gap: var(--el-space-8); min-block-size: 0; min-inline-size: 0; padding: var(--el-space-16) var(--el-space-16) var(--el-space-16); }
@@ -177,6 +184,8 @@ label.mdp-step { cursor: pointer; }
 
 /* Small windows: one side under the other, and the page of the middle scrolls as one. */
 .mdf:is([data-stacked], [data-side]) .mdp { flex-direction: column; overflow: hidden auto; }
+/* Where the page goes on under its edge, its end is soft here too. */
+.mdf:is([data-stacked], [data-side]) .mdp--after::after { content: ""; position: sticky; inset-block-end: 0; flex: none; block-size: var(--el-space-16); margin-block-start: calc(-1 * var(--el-space-16)); background: linear-gradient(transparent, var(--el-role-bg-call-raised)); pointer-events: none; }
 .mdf:is([data-stacked], [data-side]) .mdp-side { flex: none; padding-inline: var(--el-space-16); overflow: visible; }
 .mdf:is([data-stacked], [data-side]) .mdp-side--me { border-inline-end: 0; }
 .mdf:is([data-stacked], [data-side]) .mdp-side + .mdp-side { border-block-start: var(--mdf-line); }
