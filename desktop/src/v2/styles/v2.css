@@ -2231,7 +2231,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 [data-focus="quiet"]:focus-visible { outline: none; }
 .el-settings-kept[hidden] { display: none; }
 .el-settings-part__title { color: var(--el-role-text-primary); padding-inline: var(--el-space-4); }
-.el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 5); }
+.el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 6.5); }
 .el-range { inline-size: calc(var(--el-space-64) * 2.5); accent-color: var(--el-role-accent-default); cursor: pointer; margin: 0; }
 .el-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-swatch {
