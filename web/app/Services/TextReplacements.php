@@ -68,7 +68,7 @@ final class TextReplacements
                 $changed = preg_replace_callback($pattern, static fn (): string => $rule['to'], $was, -1, $n) ?? $was;
                 $count += $n;
                 if ($changed !== $was) {
-                    $line = ReplacedWords::in($line, [...array_diff_key($line, ['words' => true]), 'text' => $changed], $pattern, $rule['to'], $meta);
+                    $line = ReplacedWords::in($line, [...array_diff_key($line, ['words' => true]), 'text' => $changed], $pattern, $rule['to'], $meta, isRule: true);
                 }
             }
             $clean = TranscriptEditor::cleanText((string) ($line['text'] ?? ''));

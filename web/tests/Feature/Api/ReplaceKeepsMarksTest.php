@@ -372,17 +372,28 @@ describe('what only Madad reads', function () {
         'a "not" behind another word of the person' => ['They [?dit] pay for the car', 'They did not pay for the car', 'dit', 'should', 'en'],
         'a "will not"' => ['We [?wil] send the papers to your office', 'We will not send the papers to your office', 'wil', 'will', 'en'],
         'an Arabic one' => ['نحن [?قدد] ندفع ثمن الأوراق غدا', 'نحن قد لا ندفع ثمن الأوراق غدا', 'قدد', 'قد', 'ar'],
+        'a "never" beside one word that became two' => ['He [?paidit] today', 'He never paid today', 'paidit', 'paid it', 'en'],
+        'a "did not" beside one word that became two' => ['They [?realydid] pay for it', 'They did not pay for it', 'realydid', 'really did', 'en'],
+        'an Urdu "not" beside one word that became two' => ['وہ کل پیسے [?دےگا] ہمیں', 'وہ کل پیسے نہیں دے ہمیں', 'دےگا', 'دے گا', 'ur'],
+        'an Urdu "not" in Latin letters' => ['Woh paise [?dega] kal', 'Woh paise nahi de kal', 'dega', 'de ga', 'en'],
+        'a number beside one word that became two' => ['We [?payit] tomorrow', 'We nine pay tomorrow', 'payit', 'pay it', 'en'],
+        'a "not" in the place of the word itself' => ['They are [?definitly] coming to the office', 'They are not coming to the office', 'definitly', 'definitely', 'en'],
+        'a number in the place of the word itself' => ['We need [?sum] papers for the office', 'We need nine papers for the office', 'sum', 'some', 'en'],
         'a name in a short line' => ['Ahmed [?wil] pay tomorrow', 'Hamad will pay tomorrow', 'wil', 'will', 'en'],
         'a number in a short line' => ['Pay five [?dolars] tomorrow', 'Pay nine dollars tomorrow', 'dolars', 'dollars', 'en'],
         'an Urdu name' => ['احمد کل دفتر میں [?آے] گا', 'حامد کل دفتر میں آئے گا', 'آے', 'آئے', 'ur'],
     ])->with(['check', DoubleCheck::SECOND_READING]);
 
-    it('is settled when a person wrote every word that was in dispute', function (string $key) {
-        $line = swappedLine('I [?wanna] pay for the signed papers', [DoubleCheck::NOT_HEARD => true, $key => ['provider' => 'soniox', 'label' => 'Soniox', 'text' => 'I want to pay for the signed papers']]);
+    it('is settled when a person wrote every word that was in dispute', function (string $said, string $heard, string $from, string $to, string $key) {
+        $line = swappedLine($said, [DoubleCheck::NOT_HEARD => true, $key => ['provider' => 'soniox', 'label' => 'Soniox', 'text' => $heard]]);
 
-        expect(swapped(swappedCall([$line], ['double_check' => ['checked' => 1]]), 'wanna', 'would like to')->segments[0])
+        expect(swapped(swappedCall([$line], ['double_check' => ['checked' => 1]]), $from, $to)->segments[0])
             ->not->toHaveKey($key)->not->toHaveKey(DoubleCheck::NOT_HEARD)->not->toHaveKey('uncertain');
-    })->with(['check', DoubleCheck::SECOND_READING]);
+    })->with([
+        'one word that became more' => ['I [?wanna] pay for the signed papers', 'I want to pay for the signed papers', 'wanna', 'would like to'],
+        'two words that became one' => ['Our [?web] [?sight] is ready for you', 'Our web site is ready for you', 'web sight', 'website'],
+        'a "not" for a "not"' => ['They [?cant] pay for the signed papers', 'They didn’t pay for the signed papers', 'cant', 'cannot'],
+    ])->with(['check', DoubleCheck::SECOND_READING]);
 
     it('keeps what the second engine heard while Madad is shut, for then nobody can say what is meant by it', function () {
         config(['madad.open' => false]);
@@ -534,6 +545,29 @@ describe('a rule of the vocabulary', function () {
         $line = swappedLine('[?ehm] ehm');
         expect(swappedByRules($line, ['ehm' => ''])->segments[0])->toBe($line);
     });
+
+    it('settles nothing that a second engine heard, for nobody looked at the line', function (string $key) {
+        $second = ['provider' => 'soniox', 'label' => 'Soniox', 'text' => 'Omar will pay tomorrow'];
+        $transcript = swappedByRules(swappedLine('Hamed will pay [?tomorow]', [DoubleCheck::NOT_HEARD => true, $key => $second]), ['Hamed' => 'Ahmed']);
+        $transcript->update(['meta' => ['double_check' => ['checked' => 1]]]);
+        expect($transcript->segments[0]['text'])->toBe('Ahmed will pay tomorow')->and($transcript->segments[0][$key] ?? null)->toBe($second);
+
+        // A person repairs another word alone: the name is still the rule's.
+        $new = swapped($transcript, 'tomorow', 'tomorrow')->segments[0];
+        expect($new[$key] ?? null)->toBe($second)->and($new[DoubleCheck::NOT_HEARD] ?? false)->toBeTrue()
+            ->and(Lines::ofCall($transcript->segments)[0]->clear)->toBeFalse();
+
+        // Once they write the name themselves it is theirs.
+        expect(swapped($transcript, 'Ahmed will', 'Ahmed, will')->segments[0])->not->toHaveKey($key);
+    })->with(['check', DoubleCheck::SECOND_READING]);
+
+    it('is settled when a person writes the word of the rule anew', function (string $key) {
+        $line = swappedLine('Hamed will pay tomorrow', [$key => ['provider' => 'soniox', 'label' => 'Soniox', 'text' => 'Omar will pay tomorrow']]);
+        $transcript = swappedByRules($line, ['Hamed' => 'Ahmed']);
+        expect($transcript->segments[0]['words'][0])->toMatchArray(['text' => 'Ahmed', 'typed' => true, 'rule' => true])
+            ->and(swapped($transcript, 'Ahmed', 'Hamad')->segments[0])->not->toHaveKey($key)
+            ->and($transcript->segments[0]['words'][0])->toBe(['text' => 'Hamad', 'start_ms' => 0, 'end_ms' => 400, 'confidence' => null, 'typed' => true]);
+    })->with(['check', DoubleCheck::SECOND_READING]);
 
     it('marks its own word in a line that came in Hindi letters, and leaves each other word its time', function () {
         $line = swappedLine('ویب سائٹ [?پانچ] ہزار ریال کی ہے', ['language' => 'ur', 'raw_text' => 'वेब साइट पांच हज़ार रियाल की है', 'uncertain' => true]);

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Madad\KeyFacts\Doubt;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Stt\Data\Word;
 use App\Stt\WordAlign;
 
@@ -20,15 +22,19 @@ final class ReplacedWords
     /** A word that a person wrote, or a rule of theirs: what an engine heard there says nothing about it. No app reads it. */
     public const TYPED = 'typed';
 
+    /** Beside TYPED: a rule of the vocabulary wrote it, and nobody looked at this line. So it settles nothing that a second engine heard. */
+    public const RULE = 'rule';
+
     /**
      * [$line] with the text of [$new], in which [$replace] stands wherever [$pattern] was found.
      *
      * @param  array<string, mixed>  $line
      * @param  array<string, mixed>  $new  the line as an edit leaves it, without any mark
      * @param  array<string, mixed>  $meta  of its transcript
+     * @param  bool  $isRule  whether a rule of the vocabulary does it, and no person
      * @return array<string, mixed>
      */
-    public static function in(array $line, array $new, string $pattern, string $replace, array $meta): array
+    public static function in(array $line, array $new, string $pattern, string $replace, array $meta, bool $isRule = false): array
     {
         $text = (string) ($line['text'] ?? '');
         $heard = self::heard($line, $text);
@@ -38,8 +44,8 @@ final class ReplacedWords
         if (! self::says($text, $stays)) {
             return $new; // a person wrote all of it
         }
-        $isTyped = array_map(static fn (array $place): bool => ! self::says($text, self::ofEngine($heard, $place[2])), $places);
-        $words = $heard === [] ? [] : self::words($line, $text, $shown, $places, $heard);
+        $isByPerson = array_map(static fn (array $place): bool => ! self::says($text, self::ofEngine($heard, $place[2], true)) && ! ($isRule && ! self::says($text, $place[2])), $places);
+        $words = $heard === [] ? [] : self::words($line, $text, $shown, $places, $heard, $isRule);
         $marks = $words === [] ? [] : ['words' => $words];
         // Whether the line is unsure for its words alone. An engine that scores none (Whisper) is not sure of a line as a whole, and where two
         // engines heard different things altogether no line is sure.
@@ -52,7 +58,7 @@ final class ReplacedWords
             $second = RiyalWords::asMended((string) ($line[$key]['text'] ?? ''), [$line]);
             if (! self::differ($key, $line, (string) $new['text'], $second)) {
                 $isForWords = $isForWords || $key === 'check'; // the person wrote what the second engine heard
-            } elseif (self::isDisputed($key, $line, $shown, $isTyped, $second)) {
+            } elseif (self::isDisputed($key, $line, $shown, $isByPerson, $second)) {
                 $marks[$key] = $line[$key];
             }
         }
@@ -137,18 +143,19 @@ final class ReplacedWords
     }
 
     /**
-     * Those of [$places] that an engine heard, and no person wrote when something was replaced there before.
+     * Those of [$places] that an engine heard, and no person wrote when something was replaced there before. [$orRule]: also those that a
+     * rule of the vocabulary wrote.
      *
      * @param  list<Heard>  $heard
      * @param  list<Place>  $places
      * @return array<int, Place>
      */
-    private static function ofEngine(array $heard, array $places): array
+    private static function ofEngine(array $heard, array $places, bool $orRule = false): array
     {
-        return array_filter($places, static function (array $place) use ($heard): bool {
+        return array_filter($places, static function (array $place) use ($heard, $orRule): bool {
             $there = self::over($heard, ...$place);
 
-            return $there === [] || array_any($there, static fn (array $word): bool => ! isset($word[2][self::TYPED]));
+            return $there === [] || array_any($there, static fn (array $word): bool => ! isset($word[2][self::TYPED]) || ($orRule && isset($word[2][self::RULE])));
         });
     }
 
@@ -163,7 +170,7 @@ final class ReplacedWords
      * @param  non-empty-list<Heard>  $heard
      * @return list<array<string, mixed>>
      */
-    private static function words(array $line, string $text, array $shown, array $places, array $heard): array
+    private static function words(array $line, string $text, array $shown, array $places, array $heard, bool $isRule): array
     {
         $old = array_column(self::split($text), 0, 1);
         $words = [];
@@ -195,7 +202,9 @@ final class ReplacedWords
                 array_push($sure, ...array_filter(array_map(static fn (array $word): mixed => $word[2]['confidence'] ?? null, self::over($heard, ...$place)), is_numeric(...)));
             }
             $word = new Word($shown[$i], (int) ($start ?? $line['start_ms'] ?? 0), $end, $sure === [] ? null : (float) min($sure));
-            $words[] = [...$word->toArray(), ...($isTyped ? [self::TYPED => true] : [])];
+            // What is left of a rule's word is still the rule's.
+            $isOfRule = $isTyped && (self::says($text, $stays) ? self::says($text, self::ofEngine($heard, $stays, true)) : $isRule);
+            $words[] = [...$word->toArray(), ...($isTyped ? [self::TYPED => true] : []), ...($isOfRule ? [self::RULE => true] : [])];
         }
 
         return $words;
@@ -203,27 +212,85 @@ final class ReplacedWords
 
     /**
      * Whether what a second engine heard ([$heard]) still says something else than the words of the new line ([$shown]) that no person
-     * wrote. A word that a person wrote settles the one that was heard in its place, and no other: a "not" beside it stays in dispute.
+     * wrote. Between the words that both have, a person settles only what they wrote all of (isSettled); the rest stays in dispute.
      *
      * @param  array<string, mixed>  $line
      * @param  list<string>  $shown
-     * @param  list<bool>  $isTyped  whether a person wrote it, for each of them
+     * @param  list<bool>  $isByPerson  whether a person wrote it, for each of them
      */
-    private static function isDisputed(string $key, array $line, array $shown, array $isTyped, string $heard): bool
+    private static function isDisputed(string $key, array $line, array $shown, array $isByPerson, string $heard): bool
     {
         $at = array_keys(array_filter($shown, static fn (string $word): bool => WordAlign::key($word) !== ''));
         $first = array_map(static fn (int $i): string => $shown[$i], $at);
         $second = WordAlign::tokens($heard);
+        $language = is_string($line['language'] ?? null) ? $line['language'] : null;
         $mine = $theirs = [];
-        foreach (WordAlign::align($first, $second) as ['a' => $a, 'b' => $b]) {
-            if ($a !== null && ($isTyped[$at[$a]] ?? false)) {
-                continue;
+        [$i, $j] = [0, 0];
+        foreach ([...self::inBoth($first, $second), [count($first), count($second)]] as [$a, $b]) {
+            $one = array_slice($first, $i, $a - $i);
+            $other = array_slice($second, $j, $b - $j);
+            $isAllByPerson = ! in_array(false, array_map(static fn (int $k): bool => $isByPerson[$k] ?? false, array_slice($at, $i, $a - $i)), true);
+            if (! $isAllByPerson || ! self::isSettled($one, $other, $language)) {
+                array_push($mine, ...$one);
+                array_push($theirs, ...$other);
             }
-            $mine = $a === null ? $mine : [...$mine, $first[$a]];
-            $theirs = $b === null ? $theirs : [...$theirs, $second[$b]];
+            array_push($mine, ...array_slice($first, $a, 1)); // the word that both have
+            array_push($theirs, ...array_slice($second, $b, 1));
+            [$i, $j] = [$a + 1, $b + 1];
         }
 
         return self::differ($key, $line, implode(' ', $mine), implode(' ', $theirs));
+    }
+
+    /**
+     * Whether the words that a person wrote ([$typed]) settle what a second engine heard in their place ([$heard]). Not when it heard more
+     * words there, for one of them can stand beside what was replaced; and never a "not", a number or a day that they have nothing for.
+     *
+     * @param  list<string>  $typed
+     * @param  list<string>  $heard
+     */
+    private static function isSettled(array $typed, array $heard, ?string $language): bool
+    {
+        [$one, $other] = [implode(' ', $typed), implode(' ', $heard)];
+        if (WordAlign::key($one) === WordAlign::key($other)) {
+            return true; // "website" and "web site"
+        }
+        $isMore = static fn (Doubt $doubt): bool => $doubt->first === null;
+
+        // Urdu in Latin letters ("nahi") often stands in a line of another language.
+        return count($heard) <= count($typed) && rescue(static fn (): bool => ! array_any(KeyFacts::compare($one, $other, $language), $isMore)
+            && ! array_any(KeyFacts::compare($one, $other, 'ur'), static fn (Doubt $doubt): bool => $doubt->kind === 'not' && $isMore($doubt)), false);
+    }
+
+    /**
+     * The most words that [$a] and [$b] have in the same order, by where each stands in the one and in the other. WordAlign::align() looks
+     * for the fewest changes instead, and so it can put two different words together although one of them stands beside it.
+     *
+     * @param  list<string>  $a
+     * @param  list<string>  $b
+     * @return list<Place>
+     */
+    private static function inBoth(array $a, array $b): array
+    {
+        [$a, $b] = [array_map(WordAlign::key(...), $a), array_map(WordAlign::key(...), $b)];
+        $most = array_fill(0, count($a) + 1, array_fill(0, count($b) + 1, 0)); // from there to the end
+        for ($i = count($a) - 1; $i >= 0; $i--) {
+            for ($j = count($b) - 1; $j >= 0; $j--) {
+                $most[$i][$j] = $a[$i] === $b[$j] ? $most[$i + 1][$j + 1] + 1 : max($most[$i + 1][$j], $most[$i][$j + 1]);
+            }
+        }
+        $both = [];
+        for ($i = $j = 0; $i < count($a) && $j < count($b);) {
+            if ($a[$i] === $b[$j]) {
+                $both[] = [$i++, $j++];
+            } elseif ($most[$i + 1][$j] >= $most[$i][$j + 1]) {
+                $i++;
+            } else {
+                $j++;
+            }
+        }
+
+        return $both;
     }
 
     /**

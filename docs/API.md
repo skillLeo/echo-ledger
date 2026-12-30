@@ -3181,7 +3181,8 @@ v1.1, `null` unless `failed`; since v1.5 also `backup_engine`, `backup_reason`, 
 Only `completed` transcripts can be edited (`409 transcript_not_ready` otherwise). Timings never change: an edited
 segment keeps `start_ms` / `end_ms` and loses its `words` (their timings no longer match). A replacement (`replace`, an
 accepted suggestion, a rule of the vocabulary) keeps the other words with their times and marks, and a replaced word can
-have `typed: true`: no engine heard it, so its `confidence` is `null`. The first edit keeps the
+have `typed: true`: no engine heard it, so its `confidence` is `null`. When a rule wrote it, it also has `rule: true`: nobody
+looked at that line, so the word settles nothing that a second engine heard there. The first edit keeps the
 provider's text as the `original` revision; every change adds a revision (the newest 50 are kept besides the
 original). Each change bumps the session's `updated_at`, so other devices sync it.
 

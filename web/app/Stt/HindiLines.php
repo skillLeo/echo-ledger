@@ -136,7 +136,7 @@ final class HindiLines
         $sure = array_diff(array_column($before, 'text'), self::unsure($before));
 
         return [...$line, 'words' => array_map(static fn (array $word): array => ! isset($word[ReplacedWords::TYPED]) || in_array($word['text'], $sure, true) ? $word
-            : [...array_diff_key($word, [ReplacedWords::TYPED => true]), 'confidence' => ShortNoteCheck::UNSURE_CONFIDENCE], self::words($line['words']))];
+            : [...array_diff_key($word, [ReplacedWords::TYPED => true, ReplacedWords::RULE => true]), 'confidence' => ShortNoteCheck::UNSURE_CONFIDENCE], self::words($line['words']))];
     }
 
     /**
