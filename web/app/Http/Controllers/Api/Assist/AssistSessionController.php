@@ -29,6 +29,7 @@ use App\Services\Assist\PrepKeyTerms;
 use App\Services\Assist\RelayToken;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\AskOnce;
+use App\Support\HindiLetters;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -206,7 +207,9 @@ final class AssistSessionController extends Controller
         foreach ($data['turns'] as $turn) {
             $stored = AssistTurn::query()->firstOrCreate(
                 ['assist_session_id' => $session->id, 'client_ref' => (string) $turn['client_ref']],
-                ['channel' => $turn['channel'], 'start_ms' => (int) $turn['start_ms'], 'end_ms' => (int) $turn['end_ms'], 'text' => (string) $turn['text'],
+                ['channel' => $turn['channel'], 'start_ms' => (int) $turn['start_ms'], 'end_ms' => (int) $turn['end_ms'],
+                    // An engine that takes Urdu for Hindi writes Hindi letters: what is stored and reported is in Urdu letters.
+                    'text' => HindiLetters::inUrdu((string) $turn['text']),
                     'language' => $turn['language'] ?? null, 'is_question' => (bool) ($turn['is_question'] ?? false)],
             );
             $accepted += $stored->wasRecentlyCreated ? 1 : 0;
