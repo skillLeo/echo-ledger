@@ -688,7 +688,7 @@ describe('labels v2: suggested labels, the label editor, the limit and Undo (con
     });
 });
 
-describe('the eleven Madad flags, which only the server reads (gt_ and md_)', function () {
+describe('the eleven Madad flags, outside the apps\' own list (gt_ and md_)', function () {
     $eleven = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_ear2', 'md_check', 'md_people', 'md_agreed', 'md_page', 'md_sign'];
 
     it('starts every one off, turns each on by itself for the admin\'s lists or everyone, never opt-in', function () use ($eleven) {
@@ -714,7 +714,7 @@ describe('the eleven Madad flags, which only the server reads (gt_ and md_)', fu
         }
     });
 
-    it('never sends one to the apps, not even with all eleven on for everyone', function () use ($eleven) {
+    it('never sends one to the apps while Madad is shut, not even with all eleven on for everyone', function () use ($eleven) {
         $person = Fx::user();
         $api = $this->api(Fx::token(Fx::device($person, ['workspace_id' => $person->current_workspace_id])));
         $expectNone = function () use ($api, $eleven): void {
@@ -731,6 +731,50 @@ describe('the eleven Madad flags, which only the server reads (gt_ and md_)', fu
             app(InterfaceFlags::class)->set($flag, true, 0, [], []);
         }
         $expectNone();
+    });
+
+    it('tells a person\'s app the ones an app draws, once Madad is open and only while each is on for that person', function () use ($eleven) {
+        config(['madad.open' => true]);
+        [$listed, $other] = [Fx::user(), Fx::user()];
+        $flags = app(InterfaceFlags::class);
+        $inside = ['md_ear2', 'md_sign', 'md_ear2_me', 'md_every_line', 'madad_trial'];
+        $all = [...array_diff($eleven, $inside), ...$inside];
+        $told = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_check', 'md_people', 'md_agreed', 'md_page'];
+
+        expect(InterfaceFlags::MADAD_TOLD)->toBe($told)
+            ->and(uiFlagsOf($listed)[0])->toBe(flagsWith());
+        foreach ($all as $flag) {
+            $flags->set($flag, false, 0, [], [$listed->id]);
+        }
+        // The listed person's app hears the nine it draws, at the end of the list; nobody else's hears a name of Madad.
+        expect(uiFlagsOf($listed)[0])->toBe([...flagsWith(), ...array_fill_keys($told, true)])
+            ->and(uiFlagsOf($other)[0])->toBe(flagsWith());
+        $api = $this->api(Fx::token(Fx::device($listed, ['workspace_id' => $listed->current_workspace_id])));
+        expect($api->getJson('/api/account/ui')->assertOk()->json('ui_flags'))->toBe([...flagsWith(), ...array_fill_keys($told, true)]);
+
+        // Off again, one by one: a switch that is off is not in the answer, not even as `false`.
+        foreach ($told as $i => $flag) {
+            $flags->set($flag, false, 0, [], []);
+            expect(uiFlagsOf($listed)[0])->toBe([...flagsWith(), ...array_fill_keys(array_slice($told, $i + 1), true)]);
+        }
+
+        // The door shut again takes all of it away, whatever the switches say.
+        $flags->set('md_window', true, 0, [], []);
+        expect(uiFlagsOf($other)[0])->toBe([...flagsWith(), 'md_window' => true]);
+        config(['madad.open' => false]);
+        expect(uiFlagsOf($other)[0])->toBe(flagsWith());
+    });
+
+    it('tells every app that numbers are kept from the engines while that is on for everyone, with Madad open or shut', function () {
+        $person = Fx::user();
+        $flags = app(InterfaceFlags::class);
+        foreach ([false, true] as $open) {
+            config(['madad.open' => $open]);
+            $flags->set('gt_numbers', false, 0, [], [$person->id]);
+            expect(uiFlagsOf($person)[0])->toBe(flagsWith());
+            $flags->set('gt_numbers', true, 0, [], []);
+            expect(uiFlagsOf($person)[0])->toBe([...flagsWith(), 'gt_numbers' => true]);
+        }
     });
 
     it('lists each on the admin page with its own line, Off until the admin switches it on', function () use ($eleven) {

@@ -157,8 +157,8 @@ final class InterfaceFlags
     /**
      * Madad, the help during calls that is being built: nine switches, one for each part (LABELS says what each turns
      * on). Each is off (the admin's lists) or everyone, like V21, and off until the admin turns it on; the design choice
-     * does not change it. Only the server reads them for now: they are not in `ui_flags` (SERVER_ONLY), so the apps'
-     * payload stays as it is. The first app that reads one moves it to names().
+     * does not change it. They are not in names() (SERVER_ONLY), so the apps' payload stays as it is; the ones an app
+     * may know (MADAD_TOLD) are told to a person's app only while they are on for that person.
      */
     public const GT_CAPTIONS = 'gt_captions';
 
@@ -205,11 +205,22 @@ final class InterfaceFlags
      */
     public const LISTS_ONLY = [self::MADAD_TRIAL];
 
-    /** The flags only the server reads: the admin page lists them, `ui_flags` (for()) leaves them out. */
+    /** The flags outside names(): the admin page lists them, `ui_flags` (for()) leaves them out, but for MADAD_TOLD while on. */
     public const SERVER_ONLY = [
         self::CARD_PAYMENTS, self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
         self::MD_WINDOW, self::MD_EAR2, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED, self::MD_PAGE, self::MD_SIGN, self::GT_NUMBERS,
         self::MD_EAR2_ME, self::MD_EVERY_LINE, self::MADAD_TRIAL,
+    ];
+
+    /**
+     * Madad's switches that an app may know. `ui_flags` has one of them only as `true`: while Madad's door is open
+     * (MADAD_OPEN) and the switch is on for the person who asks. In every other answer its name is not there at all.
+     * With MD_WINDOW the computer app records a call only after everybody's yes. For GT_DOUBT, GT_VOICE and MD_AGREED no
+     * app does anything yet. The second ear, every line, the signing and the trial's list stay with the server and the relay.
+     */
+    public const MADAD_TOLD = [
+        self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
+        self::MD_WINDOW, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED, self::MD_PAGE,
     ];
 
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
@@ -336,7 +347,9 @@ final class InterfaceFlags
     }
 
     /**
-     * Every flag's answer for [$user] in [$workspaceId] (their current workspace when null), as `ui_flags` gives it.
+     * Every flag's answer for [$user] in [$workspaceId] (their current workspace when null), as `ui_flags` gives it: the
+     * apps' own (names()), then those of Madad's that are on for this person now (MADAD_TOLD). `gt_numbers` is one switch
+     * for the whole server and has nothing to do with the door (NumberChecks), so it is told while it is on for everyone.
      *
      * @return array<string, bool>
      */
@@ -346,6 +359,16 @@ final class InterfaceFlags
         $answers = [];
         foreach (self::names() as $name) {
             $answers[$name] = Feature::for($scope)->active($name);
+        }
+        if (config('madad.open') === true) {
+            foreach (self::MADAD_TOLD as $name) {
+                if (Feature::for($scope)->active($name)) {
+                    $answers[$name] = true;
+                }
+            }
+        }
+        if (NumberChecks::on()) {
+            $answers[self::GT_NUMBERS] = true;
         }
 
         return $answers;
