@@ -274,6 +274,28 @@ describe("Calls & meetings v2", () => {
     expect(screen.getByRole("switch", { name: "Read browser tab addresses" })).toBeInTheDocument();
   });
 
+  it("Call sites' row says as many sites as its page lists, the built-in ones too (designer-2 #74)", async () => {
+    const listed = async (siteRules: Settings["siteRules"]) => {
+      respond("get_settings", { ...SETTINGS, siteRules });
+      await show("calls");
+      const row = screen.getByRole("button", { name: "Call sites" });
+      const said = row.closest("li")?.textContent;
+      fireEvent.click(row);
+      const sites = [screen.getByRole("list", { name: "Call sites" }), screen.getByRole("list", { name: "Never record" })].flatMap((list) => within(list).getAllByRole("listitem"));
+      cleanup();
+      return [said, sites.length];
+    };
+    const own = { titlePrefix: null, titleContains: null, titleEquals: null, enabled: true };
+    // Nothing added yet: it said "0 rules" while the page listed eight sites.
+    expect(await listed([])).toEqual(["Call sites8 sites", 8]);
+    // One added to each list, and a built-in one switched off, which stays in its list.
+    expect(await listed([
+      { ...own, id: "u1", app: "zoom", host: "calls.example.org", priority: 50 },
+      { ...own, id: "u2", app: "never", host: "rooms.example.org", priority: 100 },
+      { ...own, id: "builtin.zoom", app: "zoom", host: "zoom.us", priority: 30, enabled: false },
+    ])).toEqual(["Call sites10 sites", 10]);
+  });
+
   it("call sites: a built-in rule switched off and a site added", async () => {
     await show("calls.sites");
     fireEvent.click(screen.getByRole("switch", { name: "Record calls on zoom.us" }));

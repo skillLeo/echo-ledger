@@ -29,7 +29,8 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
   /** Call rules (contract 2.0.0-w), while the person's flag is on. */
   onRules?: () => void;
 }) {
-  const sites = settings.siteRules.filter((r) => !isNeverRule(r)).length;
+  // As many as the page behind the row lists: the built-in sites, also one switched off, and the person's own.
+  const sites = BUILTIN_SITE_RULES.length + customRules(settings.siteRules).length;
   // While the person's call_rules flag is on, After each call, When to ask and Short calls are the account's, the same
   // on every device; this computer's own apply again when it is off.
   const { rules: account, set: setAccount } = useCallRules();
@@ -102,7 +103,7 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
         </Group>
       )}
       <Group title={t("Websites")}>
-        <LinkSetting id="calls.sites" value={tc(":count rule|:count rules", sites)} onOpen={onSites} />
+        <LinkSetting id="calls.sites" value={tc(":count site|:count sites", sites)} onOpen={onSites} />
       </Group>
       <WhyNotRecordedV2 />
       {!settings.consentAcknowledged && (
