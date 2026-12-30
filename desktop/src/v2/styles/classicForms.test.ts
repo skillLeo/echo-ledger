@@ -58,3 +58,21 @@ describe("the classic windows over the new design", () => {
     expect(busy(".btn.ghost").borderTopColor).toBe("rgb(2, 2, 2)");
   });
 });
+
+describe("a password in Urdu", () => {
+  afterAll(() => document.documentElement.removeAttribute("lang"));
+
+  it("is drawn as dots of the system's own font, not with the Urdu font first (Safari's engine then draws striped boxes)", () => {
+    const fields = '<input class="input" id="typed" type="password" value="wrong"><input class="input" id="hint" type="password" placeholder="لنک کا پاس ورڈ"><input class="input" id="name" type="text" value="آمنہ">';
+    document.documentElement.lang = "ur";
+    const urdu = draw("v2", fields);
+    expect(urdu("#typed").fontFamily).toBe("var(--el-font-family-sans)");
+    // A hint is words, not dots: it stays in the Urdu font, as every other field does.
+    expect(urdu("#hint").fontFamily).not.toBe("var(--el-font-family-sans)");
+    expect(urdu("#name").fontFamily).not.toBe("var(--el-font-family-sans)");
+    // English, and classic, as they were.
+    expect(draw("", fields)("#typed").fontFamily).not.toBe("var(--el-font-family-sans)");
+    document.documentElement.lang = "en";
+    expect(draw("v2", fields)("#typed").fontFamily).not.toBe("var(--el-font-family-sans)");
+  });
+});
