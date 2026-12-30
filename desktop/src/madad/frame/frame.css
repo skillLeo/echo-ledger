@@ -31,7 +31,9 @@
 .mdf-page { position: relative; display: flex; flex: 1; min-block-size: 0; }
 .mdf-main { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 .mdf-middle { position: relative; display: flex; flex: 1; flex-direction: column; min-block-size: 0; overflow: hidden; }
-.mdf-notice { position: absolute; inset-inline: 0; inset-block-end: var(--el-space-24); margin: 0; padding-inline: var(--el-space-24); color: var(--el-role-text-secondary); text-align: center; }
+/* In a box of its own over the oldest lines: at the foot it lay on the words that were just said. */
+.mdf-notice { position: absolute; inset-inline: var(--el-space-16); inset-block-start: calc(var(--el-space-48) + var(--el-space-8)); z-index: 3; inline-size: fit-content; margin: 0; margin-inline: auto; padding: var(--el-space-8) var(--el-space-16); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-call-raised); box-shadow: var(--el-shadow-1); text-align: center; text-wrap: balance; }
+.mdf[data-side] .mdf-notice { inset-block-start: var(--el-space-8); }
 /* The window's edge says the same as the privacy sign: broken green only when it is proven private. */
 .mdf-edge { position: absolute; inset: 0; z-index: 10; pointer-events: none; border: var(--mdf-edge-width) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); }
 [data-edge="private"] > .mdf-edge { border-style: dashed; border-color: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); }

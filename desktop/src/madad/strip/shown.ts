@@ -72,9 +72,18 @@ export function whyNoAsk(state: CallState | undefined): WordKey {
   return state.sentences === "off" ? "strip.noAnswers" : "strip.firstWords";
 }
 
+/** Nothing is checked for a moment. While the line is lost no captions come either, and then nothing says that they go on. */
+const noChecks = (state: CallState, lang: WindowLang) =>
+  state.captions === "on" ? word("strip.noChecks", lang) : word("strip.noChecks", lang).replace(word("strip.captionsGoOn", lang), "").trim();
+
+export function whyNoAskWords(state: CallState | undefined, lang: WindowLang): string {
+  const why = whyNoAsk(state);
+  return state && why === "strip.noChecks" ? noChecks(state, lang) : word(why, lang);
+}
+
 /** The words for it. That the rest goes on stands there only while it does. */
 export const usedUpWords = (state: CallState, lang: WindowLang) =>
-  [word("strip.usedUp", lang), ...(state.state === "live" && state.captions !== "off" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
+  [word("strip.usedUp", lang), ...(state.state === "live" && state.captions === "on" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
 
 /** Why nothing is checked now. A pause for a moment ends by itself; checks that are used up do not, so our user is told. */
 const noChecksWords = (state: CallState, lang: WindowLang) =>
@@ -82,8 +91,8 @@ const noChecksWords = (state: CallState, lang: WindowLang) =>
     // Not "the captions go on": in Arabic and Urdu that is the word for the translation, and there is none.
     ? [word(notReady(state) ? "strip.language" : "strip.languageUnknown", lang), ...(state.state === "live" ? [word("strip.restGoesOn", lang)] : [])].join(" ")
     : checksUsedUp(state)
-    ? [word("strip.checksUsedUp", lang), ...(state.state === "live" && state.captions !== "off" ? [word("strip.captionsGoOn", lang)] : [])].join(" ")
-    : word("strip.noChecks", lang);
+    ? [word("strip.checksUsedUp", lang), ...(state.state === "live" && state.captions === "on" ? [word("strip.captionsGoOn", lang)] : [])].join(" ")
+    : noChecks(state, lang);
 
 /** What is not checked now, while the call runs: these words stand there and never "nothing to fix". `null`: all of it is checked. */
 export function notChecked(state: CallState | undefined, lang: WindowLang): string | null {
@@ -93,6 +102,10 @@ export function notChecked(state: CallState | undefined, lang: WindowLang): stri
   if (state.pack?.state !== "ready") return word(state.file_id ? "strip.fileNotRead" : "strip.noFile", lang);
   return state.looks === "off" ? word("strip.notAll", lang) : null;
 }
+
+/** The same in the word or two of a small place: that nothing is checked, or that there is no file to compare with, says itself there. */
+export const notCheckedKey = (state: CallState | undefined): WordKey =>
+  !state ? "switch.check" : state.checks !== "on" ? "line.notChecked" : state.pack?.state === "ready" || state.file_id ? "switch.check" : "L.noFile";
 
 const OPEN: Record<Doubt, WordKey> = { listening: "line.listening", unclear: "strip.unclear", translation: "strip.mayBeWrong", notChecked: "strip.someNotChecked" };
 

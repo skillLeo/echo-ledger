@@ -128,6 +128,7 @@ label.mdp-step { cursor: pointer; }
 .mdp-act:is(.mdp-act--outlined, .mdp-act--quiet):hover, .mdp-check:hover, label.mdp-step:hover, .mdp-person:hover { background: var(--el-role-state-hover); }
 .mdp-act[aria-pressed="true"]:not(.mdp-act--tint) { border-color: var(--el-role-accent-default); color: var(--el-role-accent-text); }
 .mdp-act[aria-disabled="true"] { border-color: var(--el-role-border-default); background: transparent; color: var(--el-role-text-secondary); cursor: default; }
+.mdp-act--quiet[aria-disabled="true"] { border-color: transparent; }
 
 /* The strip's cards */
 .mdp-practice { display: flex; flex: 0 1 calc(var(--el-space-64) * 4); flex-direction: column; justify-content: center; gap: var(--el-space-8); min-inline-size: 0; text-align: center; }

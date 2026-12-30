@@ -42,6 +42,22 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/\.mdf:not\(\[data-stacked\]\) \.mds-row \.mdc-line \{ flex: 1 0 100%/);
   });
 
+  it("leave the newest sentence free in a narrow window too, when a place of the strip is opened there", () => {
+    const [, opened] = /\.mdf:is\(\[data-side\], \[data-stacked\]\) \.mdf-over\.mds-over \{([^}]*)\}/.exec(css) ?? [];
+    expect(opened).toMatch(/inset: [^;]* auto; max-block-size: calc\(54%/);
+  });
+
+  it("give a doubt the room of the calm button beside it in a narrow window, where its last words were cut off", () => {
+    expect(css).toMatch(/\.mdf\[data-strip="row"\]\[data-stacked\] \.mds-row:has\(\.mds-line\[data-doubt\]\) \+ \.mds-row:not\(\[data-full\]\) \.mds-line > span \{ position: absolute;/);
+  });
+
+  it("say what is wrong with the captions in a box at their top: at the foot, and without one, it lay on the words that were just said", () => {
+    const [, notice] = /^\.mdf-notice \{([^}]*)\}/m.exec(css) ?? [];
+    expect(notice).toMatch(/inset-block-start: [^;]*; z-index: 3;/);
+    expect(notice).toMatch(/background: var\(--el-role-bg-call-raised\)/);
+    expect(notice).not.toMatch(/inset-block-end/);
+  });
+
   it("draw no ring around all of a proof: it cannot be pressed, it is only read from there", () => {
     expect(css).toMatch(/\.mdf-proof:focus \{ outline: none; \}/);
     expect(css).not.toMatch(/\.mdf-proof:focus-visible/);

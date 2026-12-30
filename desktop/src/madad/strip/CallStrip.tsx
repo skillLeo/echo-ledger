@@ -17,7 +17,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, HELP_ME, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, notKnown, notReady, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
+import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, notCheckedKey, notKnown, notReady, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAskWords, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -154,20 +154,24 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
   }
   const sides = state?.sides;
   const hint = sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
+  const why = whyNoAskWords(state, lang);
+  // Nothing can go out now: the field says so before anybody writes, and what is written waits under the reason.
+  const cannot = actions.onAsk ? null : why;
   return (
     <section className="mds-ask">
       <div className="mds-ask-head">
         <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
-        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : word(whyNoAsk(state), lang)} onPress={ask} />}
+        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : why} onPress={ask} />}
       </div>
       {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
       {state && used ? <p className="mds-quiet mds-used">{usedUpWords(state, lang)}</p> : (
         <>
           {helps && now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
           {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
+          <p className="mds-why" role="status">{text.trim() && cannot}</p>
           <AskRow onSubmit={() => { if (!actions.onAsk || (!helps && !text.trim())) return; actions.onAsk(text.trim()); onText(""); }}>
-            <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
-            {helps && <Act look="tint" submit reason={actions.onAsk ? null : word(whyNoAsk(state), lang)}>{word("L.helpMe", lang)}</Act>}
+            <input type="text" aria-label={hint} placeholder={cannot ?? hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
+            {helps && <Act look="tint" submit reason={cannot}>{word("L.helpMe", lang)}</Act>}
           </AskRow>
         </>
       )}
@@ -188,9 +192,12 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
   const from = { check: useRef<HTMLSpanElement>(null), say: useRef<HTMLSpanElement>(null) };
   const id = useId();
   const over = isOver(state);
+  const unchecked = notChecked(state, lang);
   // After the call the tick is the yes of both sides, and a deal without it only waits.
   const calm: ReturnType<typeof calmOf> = over ? (agreed?.state === "agreed" ? { icon: "check", key: "L.deal", tone: "good" } : { icon: "clock", key: "L.deal", tone: "busy" })
-    : notChecked(state, lang) ? { icon: "warn", key: "switch.check", tone: "busy" } : calmOf(call);
+    : unchecked ? { icon: "warn", key: notCheckedKey(state), tone: state ? "care" : "busy" } : calmOf(call);
+  /** A doubt is a whole sentence, and its last word says what is wrong: in a narrow window the calm button beside it makes room. */
+  const isDoubt = !over && !unchecked && calm.tone === "care";
   // What was opened closes when it goes, and what comes next never opens by itself over the captions. One that only takes the other's
   // place ("Say it another way") is there again before that.
   const has = open === "check" ? !!card : open === "say" && !!say;
@@ -202,7 +209,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
     return () => clearTimeout(end);
   }, [open, has]);
   const line: Record<"check" | "say", { full: boolean; name: string; content: ReactNode }> = {
-    check: { full: !!card, name: word("switch.check", lang), content: card ? <Found row card={card} agreed={agreed} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-tone={calm.tone}><FrameIcon name={calm.icon} /><span>{word(calm.key, lang)}</span></span> },
+    check: { full: !!card, name: word("switch.check", lang), content: card ? <Found row card={card} agreed={agreed} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-tone={calm.tone} data-doubt={isDoubt || undefined}><FrameIcon name={calm.icon} /><span>{word(calm.key, lang)}</span></span> },
     say: { full: !!say, name: word("L.whatT", lang), content: say ? <SayCard row say={say} lang={lang} digits={digits} /> : <span className="mds-line"><FrameIcon name="say" /><span>{word("L.whatT", lang)}</span></span> },
   };
   return (

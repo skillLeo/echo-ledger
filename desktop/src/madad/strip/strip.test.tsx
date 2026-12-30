@@ -125,14 +125,30 @@ describe("while no card is open", () => {
   });
 
   it("says the same in a low window, where the tick is the sign for it", () => {
+    // In a word or two: the name of the place alone would not say that nothing is checked, or that there is no file.
+    const SHORT: Partial<Record<WordKey, WordKey>> = { "L.okQuiet": "L.okQuiet", "strip.noChecks": "line.notChecked", "strip.noFile": "L.noFile" };
     for (const lang of LANGS) {
       for (const [change, key] of CASES) {
         draw({ lang, as: "row", call: { state: change ? { ...state, ...change } : undefined } });
         const line = document.querySelector(".mds-row .mds-line")!;
         const isGood = key === "L.okQuiet";
-        expect([line.getAttribute("data-tone") === "good", line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(isGood ? key : "switch.check", lang)]);
+        expect([line.getAttribute("data-tone") === "good", line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(SHORT[key] ?? "switch.check", lang)]);
         fireEvent.click(document.querySelector(".mds-row button")!);
         expect(document.querySelector(".mds-over")!.textContent).toContain(word(key, lang));
+        cleanup();
+      }
+    }
+  });
+
+  it("says that the captions go on only while they do", () => {
+    const OFF = { en: "Checks are off right now.", ar: "التنبيهات متوقفة الآن.", ur: "ابھی تنبیہات بند ہیں۔" };
+    const GO_ON = { en: "The captions go on", ar: "الترجمة مستمرة", ur: "ترجمہ جاری ہے" };
+    for (const lang of LANGS) {
+      for (const captions of ["on", "reconnecting", "off"] as const) {
+        draw({ lang, call: { state: { ...state, checks: "paused", captions } } });
+        const why = screen.getByRole<HTMLInputElement>("textbox").placeholder;
+        expect([text().includes(OFF[lang]), why.includes(OFF[lang])], `${lang} ${captions}`).toEqual([true, true]);
+        expect([text().includes(GO_ON[lang]), why.includes(GO_ON[lang])], `${lang} ${captions}`).toEqual([captions === "on", captions === "on"]);
         cleanup();
       }
     }
@@ -214,6 +230,8 @@ describe("while a line of the call is still open", () => {
           if (as === "row") {
             fireEvent.click(document.querySelector(".mds-row button")!);
             expect(document.querySelector(".mds-over")!.textContent, `${when}: opened, ${lang}`).toContain(word(key, lang));
+            // The sentence of a doubt is read to its end in a narrow window too: "What to say" beside it is only its sign there.
+            expect(document.querySelector(".mds-line")!.hasAttribute("data-doubt"), `${when}: ${lang}`).toBe(key !== "line.listening");
           }
           cleanup();
         }
@@ -585,6 +603,18 @@ describe("a question of the user", () => {
     expect(field().value).toBe("");
   });
 
+  it("says before anybody writes why it cannot go out now, and what is written waits under that reason", () => {
+    const { rerender } = draw({ call: { state: { ...state, sentences: "off" } }, actions: { ...all(), onAsk: null } });
+    const reason = document.querySelector(".mds-why")!;
+    const NO_ANSWERS = "Suggested answers are off right now.";
+    expect([field().placeholder, reason.getAttribute("role"), reason.textContent]).toEqual([NO_ANSWERS, "status", ""]);
+    fireEvent.change(field(), { target: { value: "Tomorrow is fine" } });
+    fireEvent.submit(field().form!);
+    expect([field().value, reason.textContent]).toEqual(["Tomorrow is fine", NO_ANSWERS]);
+    rerender(strip({ actions: all() }));
+    expect([field().value, field().placeholder, reason.textContent, reason.isConnected]).toEqual(["Tomorrow is fine", "Write in Arabic, get polite English", "", true]);
+  });
+
   it("is not lost when a sentence takes its place, nor when it cannot be sent", () => {
     const { rerender } = draw();
     fireEvent.change(field(), { target: { value: "VAT" } });
@@ -756,7 +786,7 @@ describe.each([
     for (const lang of LANGS) {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ lang, as, actions: all(), call: { state: closed } });
-        if (as === "row") fireEvent.click(button(word("switch.check", lang)));
+        if (as === "row") fireEvent.click(button(word("line.notChecked", lang)));
         expect(place().textContent, `${lang} ${as}`).toContain(WORDS[lang]);
         for (const not of ["strip.noChecks", "strip.captionsGoOn", "L.okQuiet", other] as const) expect(document.body.textContent, `${lang} ${as} ${not}`).not.toContain(word(not, lang));
         expect(place().querySelectorAll("section input, section button, [role=alert], a, [data-tone]").length, `${lang} ${as}`).toBe(0);
@@ -789,7 +819,7 @@ describe("when the checks of the call are used up", () => {
     for (const lang of LANGS) {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ lang, as, actions: all(), call: { state: used } });
-        if (as === "row") fireEvent.click(button(word("switch.check", lang)));
+        if (as === "row") fireEvent.click(button(word("line.notChecked", lang)));
         expect(place().textContent, `${lang} ${as}`).toContain(WORDS[lang]);
         expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("strip.noChecks", lang));
         expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("L.okQuiet", lang));
@@ -821,7 +851,7 @@ describe("when the checks of the call are used up", () => {
 
   it("says only what is true: that captions go on while they do, another pause as before, and nothing once the call is over", () => {
     const says = (change: Partial<CallState>) => { draw({ call: { state: { ...used, ...change } } }); const is = [text().includes("used up"), text().includes("The captions go on"), text().includes("off right now")]; cleanup(); return is; };
-    expect([says({}), says({ captions: "reconnecting" }), says({ captions: "off" }), says({ state: "paused" })]).toEqual([[true, true, false], [true, true, false], [true, false, false], [true, false, false]]);
+    expect([says({}), says({ captions: "reconnecting" }), says({ captions: "off" }), says({ state: "paused" })]).toEqual([[true, true, false], [true, false, false], [true, false, false], [true, false, false]]);
     expect([says({ checks_why: undefined }), says({ checks: "off", checks_why: undefined })]).toEqual([[false, true, true], [false, true, true]]);
     expect([says({ state: "after" }), says({ state: "ended" })]).toEqual([[false, false, false], [false, false, false]]);
     // With "Captions only" nobody waits for a check.
@@ -882,7 +912,7 @@ describe("when the suggested answers of the call are used up", () => {
 
   it("says that captions and checks go on only while they do, and nothing of it once the call is over", () => {
     const says = (change: Partial<CallState>) => { draw({ call: { state: { ...used, ...change }, say: change.state ? say : undefined } }); const is = [text().includes("used up"), text().includes("Captions and checks go on")]; cleanup(); return is; };
-    expect([says({}), says({ checks: "paused" }), says({ captions: "off" }), says({ captions: "reconnecting" }), says({ state: "paused" })]).toEqual([[true, true], [true, false], [true, false], [true, true], [true, false]]);
+    expect([says({}), says({ checks: "paused" }), says({ captions: "off" }), says({ captions: "reconnecting" }), says({ state: "paused" })]).toEqual([[true, true], [true, false], [true, false], [true, false], [true, false]]);
     expect([says({ state: "after" }), says({ state: "ended" })]).toEqual([[false, false], [false, false]]);
     // Off for another reason: these words would be wrong.
     expect(says({ sentences_why: undefined })).toEqual([false, false]);
