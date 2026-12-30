@@ -42,6 +42,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Monolog\Handler\NullHandler;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -839,12 +840,15 @@ const SHORT_SPILL = 'Cannot read https://cdn.example.com/upload/0a1b2c3d for "'.
 it('writes only a short reason into the log when a step of the check fails, and nothing of the customer', function (string $writer, Closure $breaks, string $message, string $reason) {
     $breaks();
     $w = shortCall(writer: $writer);
+    // Every line is seen here, whatever LOG_LEVEL this machine has: a line below that level makes no event.
+    config(['logging.default' => 'every_line', 'logging.channels.every_line' => ['driver' => 'monolog', 'handler' => NullHandler::class, 'handler_with' => ['level' => 'debug']]]);
     $log = new ArrayObject;
-    Event::listen(MessageLogged::class, fn (MessageLogged $event) => $log->append([$event->message, $event->context['error'] ?? null, json_encode($event->context, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]));
+    Event::listen(MessageLogged::class, fn (MessageLogged $event) => $log->append([$event->message, $event->context['error'] ?? null, json_encode($event->context, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), $event->level]));
     shortFirst($w);
     $lines = array_values(array_filter($log->getArrayCopy(), fn (array $line): bool => $line[0] === $message));
 
-    expect($lines)->toHaveCount(1)->and($lines[0][1])->toStartWith($reason)
+    // A server keeps warnings and worse (LOG_LEVEL in .env.example): a step that failed is never less than that.
+    expect($lines)->toHaveCount(1)->and($lines[0][1])->toStartWith($reason)->and($lines[0][3])->toBe('warning')
         ->and(implode("\n", array_column($log->getArrayCopy(), 2)))->not->toContain('thousand')->not->toContain('cdn.example.com')->not->toContain('0a1b2c3d');
 })->with([
     'the second engine refuses the sound' => ['soniox', fn () => shortHears(fn (): array => [['error' => ['message' => SHORT_SPILL]], 400]), 'Short-note check failed', 'HTTP 400'],

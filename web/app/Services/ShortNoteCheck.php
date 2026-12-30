@@ -620,7 +620,7 @@ final class ShortNoteCheck
             try {
                 $summary['second_version'] = app(Retranscriber::class)->start($transcript->captureSession, SttProviderKey::from((string) $left['provider']), $transcript->language)->id;
             } catch (Throwable $e) {
-                Log::info('Short-note check: no second version', ['transcript' => $transcript->id, 'error' => ProviderCopyEraser::reason($e)]);
+                Log::warning('Short-note check: no second version', ['transcript' => $transcript->id, 'error' => ProviderCopyEraser::reason($e)]);
             }
             Transcript::query()->find($transcript->id)?->changeMeta(fn (array $meta): array => [...$meta, 'short_check' => $summary]);
         }
