@@ -42,7 +42,10 @@ final class KeytermPolicy
         'روبية', 'روپے', 'روپیہ', 'روپیے', 'پیسے', 'پیسہ', 'ڈالر',
     ];
 
-    /** Whose currency it is: "Saudi riyals", "ريال سعودي". Alone they are no currency, and are sent. */
+    /**
+     * Whose currency it is: "Saudi riyals", "ريال سعودي". Alone they are no currency, and are sent. Each stands in the shared table
+     * too (`hint_words.no_name`): of "5,000 Omani rials" no "Omani" is left.
+     */
     private const WHOSE = [
         'saudi', 'qatari', 'omani', 'emirati', 'uae', 'kuwaiti', 'bahraini', 'jordanian', 'iraqi', 'yemeni', 'iranian', 'egyptian', 'pakistani', 'indian',
         'us', 'american', 'canadian', 'australian', 'swiss', 'chinese', 'japanese', 'and', 'or',

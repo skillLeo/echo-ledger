@@ -97,6 +97,19 @@ it('sends no word of the list, neither alone nor beside a name', function () {
     expect(count($words))->toBeGreaterThan(2500)->and($wrong)->toBe([]);
 });
 
+it('sends no country of a price, though it goes alone', function () {
+    $countries = array_diff((new ReflectionClassConstant(KeytermPolicy::class, 'WHOSE'))->getValue(), ['and', 'or']);
+    $wrong = [];
+    foreach ($countries as $country) {
+        $prices = ["{$country} riyals", "5,000 {$country} riyals", "five thousand {$country} riyals", "ريال {$country}", "خمسة آلاف ريال {$country}"];
+        if (KeytermPolicy::forEngines($prices) !== [] || KeytermPolicy::forEngines([$country]) !== [$country]) {
+            $wrong[] = $country;
+        }
+    }
+
+    expect(count($countries))->toBeGreaterThan(30)->and($wrong)->toBe([]);
+});
+
 it('counts a number in words as a number', function (string $term) {
     expect(KeytermPolicy::carriesNumber($term))->toBeTrue();
 })->with(['Budget five thousand', 'five thousand', 'خمستعش', 'بجٹ پانچ ہزار', 'paanch hazaar', 'half past three', 'two weeks', 'أسبوعين', "پانچ\u{200C}ہزار"]);
