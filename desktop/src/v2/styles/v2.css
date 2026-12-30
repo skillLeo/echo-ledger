@@ -2460,7 +2460,11 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-history > li { display: flex; justify-content: space-between; gap: var(--el-space-12); }
 .el-notes { display: flex; flex-direction: column; gap: var(--el-space-12); }
 .el-notes__list { display: flex; flex-direction: column; }
-.el-notes__line { display: flex; gap: var(--el-space-8); align-items: baseline; inline-size: 100%; text-align: start; border: 0; padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-sm); background: transparent; cursor: pointer; }
+/* One edge for the switch, the headings and the lines' times: a line's hover reaches out of it on both sides. */
+.el-notes .el-group__title { padding-inline: 0; }
+.el-notes__line { display: flex; gap: var(--el-space-8); align-items: baseline; inline-size: calc(100% + var(--el-space-16)); margin-inline: calc(-1 * var(--el-space-8)); text-align: start; border: 0; padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-sm); background: transparent; cursor: pointer; }
+/* What the call did to a thing (Added, Removed, Changed): one width, so the things themselves start under each other. */
+.el-notes__line > .el-num + .el-badge { flex: none; justify-content: center; min-inline-size: calc(var(--el-space-64) + var(--el-space-8)); }
 .el-notes__line:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-notes__line:disabled { cursor: default; }
 /* The Library as a table (Show as: Table). */

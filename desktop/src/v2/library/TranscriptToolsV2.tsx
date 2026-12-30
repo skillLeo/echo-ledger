@@ -3,7 +3,7 @@
 // original, a line edited in place, and the call notes of a recording filed under a project. Same commands as classic.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  api, errorMessage, type AnswerLanguage, type CallNotes, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
+  api, errorMessage, type AnswerLanguage, type CallNotes, type NoteItem, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
 } from "../../lib/ipc";
 import { convertFailedText, convertingText } from "../../lib/progress";
 import { formatWhen, timestamp } from "../../lib/format";
@@ -279,6 +279,10 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
   );
 }
 
+/** What the call did to a thing, said in front of its line: a thing taken out must never read like a thing that is wanted. */
+const changeWord = (kind: NonNullable<NoteItem["kind"]>): string =>
+  kind === "add" ? t("notes_context.added") : kind === "remove" ? t("notes_context.removed") : t("notes_context.changed");
+
 /** The call notes of a recording in a project: written on the server, in English or Roman Urdu; a line plays its moment. */
 export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onSeek: (ms: number) => void; say: Say }) {
   const [notes, setNotes] = useState<CallNotes | null | undefined>(undefined);
@@ -335,26 +339,32 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
       ) : notes.sections.length === 0 ? (
         <p className="el-secondary">{t("Nothing to note from this call.")}</p>
       ) : (
-        notes.sections.map((section) => (
-          <section key={section.key} className="el-group" aria-label={section.heading}>
-            <h3 className="el-caption el-body-strong el-group__title">{section.heading}</h3>
-            <ul className="el-notes__list">
-              {section.items.map((item, i) => {
-                const at = item.at_ms ?? null;
-                return (
-                  <li key={i}>
-                    <button type="button" className="el-notes__line" disabled={at === null} onClick={() => at !== null && onSeek(at)}
-                      aria-label={at !== null ? t(":text · Play from :time", { text: item.text, time: timestamp(at) }) : undefined}>
-                      <span className="el-num el-caption el-secondary">{at !== null ? timestamp(at) : ""}</span>
-                      <span dir="auto">{item.text}</span>
-                      {item.verify && <Badge tone="warning">{t("Verify")}</Badge>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))
+        notes.sections.map((section) => {
+          // The server's headings (Asked for, Changes, Decisions…) in the window's language; one the app doesn't know stays.
+          const heading = section.heading ? t(section.heading) : section.heading;
+          return (
+            <section key={section.key} className="el-group" aria-label={heading}>
+              <h3 className="el-caption el-body-strong el-group__title">{heading}</h3>
+              <ul className="el-notes__list">
+                {section.items.map((item, i) => {
+                  const at = item.at_ms ?? null;
+                  const change = item.kind ? changeWord(item.kind) : null;
+                  return (
+                    <li key={i}>
+                      <button type="button" className="el-notes__line" disabled={at === null} onClick={() => at !== null && onSeek(at)}
+                        aria-label={at !== null ? t(":text · Play from :time", { text: change ? `${change}: ${item.text}` : item.text, time: timestamp(at) }) : undefined}>
+                        <span className="el-num el-caption el-secondary">{at !== null ? timestamp(at) : ""}</span>
+                        {change && <Badge tone={item.kind === "remove" ? "danger" : "neutral"}>{change}</Badge>}
+                        <span dir="auto">{item.text}</span>
+                        {item.verify && <Badge tone="warning">{t("Verify")}</Badge>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })
       )}
     </div>
   );

@@ -73,6 +73,11 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   "notes_context.change_add": "Add",
   "notes_context.change_remove": "Remove",
   "notes_context.change_modify": "Change",
+  // The same three in front of a line of a recording's Call notes tab (CallNotesV2), where the line is a button: what has
+  // happened to the thing, so that "Remove" is never read as something to press.
+  "notes_context.added": "Added",
+  "notes_context.removed": "Removed",
+  "notes_context.changed": "Changed",
   // D-264: a paid feature's tag when the plan that has it isn't named: the adjective (پیڈ, as "کسی پیڈ پلان میں"), not
   // a payment made (ur.json's "Paid until :date", ادائیگی ہو چکی).
   "plan_context.paid": "Paid",
