@@ -144,6 +144,54 @@ describe("what lies beside Urdu words", () => {
     expect(Math.abs(foot - 29.3 - (row - foot - 9.3))).toBeLessThanOrEqual(2);
   });
 
+  // Controls with words of 14/28. How far a word reaches over its foot and under it, in px at 14: the more of both engines.
+  const HIGH = px("--el-component-pill-height-urdu"), FOOT = baseline("urdu-line.ttf", 14, 28), CAPTION = "font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);";
+  const SMALL = ":lang(ur) .el-shell--nav :is(.el-button--sm:not(.el-button--icon), .el-recording__actions .el-button)";
+  const smallFoot = () => {
+    const [, one, two, under] = /padding-block: calc\(var\((--el-space-\d+)\) \+ var\((--el-space-\d+)\)\) var\((--el-space-\d+)\)/.exec(rule(v2, SMALL)) ?? [];
+    const above = px(one ?? "none") + px(two ?? "none");
+    return { foot: 1 + above + FOOT, height: 1 + above + 28 + px(under ?? "none") + 1 };
+  };
+
+  it("a small button is as high as a control, and \"شروع کریں\" has as much room over it as under it", () => {
+    const { foot, height } = smallFoot();
+    expect(height).toBe(HIGH);
+    expect(Math.abs(foot - 24.4 - (height - foot - 5.9))).toBeLessThanOrEqual(2);
+  });
+
+  it("a choice and a chosen value hold the tallest words they have", () => {
+    const high = v2.split("\n").find((line) => line.startsWith(":lang(ur) .el-shell--nav :is(") && line.includes("min-block-size: var(--el-component-pill-height-urdu)"))!;
+    const small = v2.split("\n").find((line) => line.startsWith(":lang(ur) .el-shell--nav :is(") && line.includes(CAPTION))!;
+    for (const one of [".el-segmented__item", ".el-select__control"]) expect(high).toContain(one);
+    // The choice "اردو" has a language of its own, and with it a size of its own.
+    for (const one of [".el-segmented__item,", '.el-segmented__item [lang="ur"]', ".el-select__value"]) expect(small).toContain(one);
+    const foot = (HIGH - 28) / 2 + FOOT;
+    // "12 گھنٹے" stands in the choice's grey frame, 2 px round it; "کچھ نہیں" in the frame of its field.
+    expect(foot + 2 - 30).toBeGreaterThan(0);
+    expect(foot - 28).toBeGreaterThan(0);
+    expect(HIGH - foot - 4.8).toBeGreaterThan(0);
+  });
+
+  it("the recording page's actions hold \"ایکسپورٹ\", the tallest word of a button, and the dots under \"کاپی\"", () => {
+    expect(rule(v2, ":lang(ur) .el-recording__actions :is(.el-button, .el-split__main)")).toContain(CAPTION);
+    const lower = space(v2.split("\n").find((line) => line.startsWith(":lang(ur) :is(.el-record__actions, .el-recording__actions,"))?.split("inset-block-start")[1] ?? "");
+    const { foot, height } = smallFoot(), copy = (HIGH - 28) / 2 + FOOT;
+    // Clear of the button's border, which is 1 px.
+    expect(foot + lower - 30.3).toBeGreaterThan(1);
+    expect(height - foot - lower - 3.5).toBeGreaterThan(1);
+    expect(copy + lower - 16).toBeGreaterThan(1);
+    expect(HIGH - copy - lower - 7.8).toBeGreaterThan(1);
+  });
+
+  it("a badge holds \"نہ پڑھی گئی\"", () => {
+    const all = v2.split("\n").filter((line) => line.startsWith(":lang(ur) .el-badge {")).join(" ");
+    const height = [.../min-block-size: calc\(([^;]*)\);/.exec(all)![1].matchAll(/var\((--el-space-\d+)\)/g)].reduce((sum, [, name]) => sum + px(name), 0);
+    const above = px(/padding-block-start: var\((--el-space-\d+)\)/.exec(all)?.[1] ?? "none");
+    const foot = above + (height - above - 28) / 2 + FOOT;
+    expect(foot - 27.5).toBeGreaterThan(0);
+    expect(height - foot - 5).toBeGreaterThan(0);
+  });
+
   it("a project icon shows the dots under its letters", () => {
     // "نپ" lost 3 px at the foot of the box that clips the letters.
     expect(space(rule(v2, ".el-project-icon__letters:dir(rtl)"))).toBeGreaterThanOrEqual(3);
