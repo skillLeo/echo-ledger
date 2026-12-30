@@ -175,6 +175,12 @@ function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHe
   const [opened, setOpened] = useState<{ of: string; is: "busy" | "window" | "browser" | "failed" | "wait" } | null>(null);
   const points = useMemo(() => agreedIn(call, lines, lang), [call, lines, lang]);
   const is = opened?.of === of ? opened.is : null;
+  /** Why the recording did not open. */
+  const [refused, setRefused] = useState<{ of: string; says: "after.gone" | "agreed.failed" } | null>(null);
+  const openRecording = () => {
+    setRefused(null);
+    api.madadOpenRecording(of).catch((error: { code?: unknown } | null) => setRefused({ of, says: error?.code === "not_found" ? "after.gone" : "agreed.failed" }));
+  };
   const open = (copy: boolean) => {
     setOpened({ of, is: "busy" });
     api.madadPageOpen(of, lang, copy).then((is) => setOpened({ of, is }), (error: { code?: unknown } | null) => setOpened({ of, is: error?.code === "not_yet" ? "wait" : "failed" }));
@@ -187,7 +193,7 @@ function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHe
       <div className="mdn-main">
         {best ? (
           <Question lang={lang} name={them || word("before.they", lang)} best={best.best} why={best.why} sample={priceIn(points)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
-            onChoose={data !== null && reason !== null ? () => void api.madadOpenRecording(of).catch(() => undefined) : undefined}
+            onChoose={data !== null && reason !== null ? openRecording : undefined} refused={refused?.of === of ? word(refused.says, lang) : null}
             said={is === "browser" || is === "window" ? { text: say(is === "window" ? "openedHere" : "opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
             onOpen={open} onKeep={onKeep} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
         ) : today}
