@@ -70,7 +70,7 @@ afterEach(async () => {
 });
 
 describe("the recording page in Urdu", () => {
-  it("its head: back, the meta line in the window's direction, the badges, Transcribed in, the project, Share and the ⋮ with Export ▸", async () => {
+  it("its head: back, the meta line in the window's direction with its chips, the project, Share and the ⋮ with Export ▸", async () => {
     await open(call({ client: ACME, title_auto: true, labels: ["Invoices"] }));
     expect(screen.getByRole("button", { name: "لائبریری" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Bilal Usmani" })).toHaveAttribute("title", "نام بدلیں");
@@ -84,9 +84,10 @@ describe("the recording page in Urdu", () => {
     expect([...meta.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["WhatsApp", formatWhen(STARTED), "1:02:10"]);
     expect(within(document.querySelector(".el-page__meta") as HTMLElement).getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("خودکار عنوان")).toBeInTheDocument();
-    expect(screen.getByText("ٹرانسکرپٹ تیار")).toBeInTheDocument();
+    // A finished transcript needs no chip, and its language stands in Details.
+    expect(screen.queryByText("ٹرانسکرپٹ تیار")).toBeNull();
     expect(screen.getByRole("list", { name: "لیبلز" })).toHaveTextContent("Invoices");
-    expect(screen.getByText(`${iso("اردو")} میں ٹرانسکرائب ہوئی`)).toBeInTheDocument();
+    expect(screen.queryByText(/ٹرانسکرائب ہوئی/)).toBeNull();
     expect(screen.getByRole("button", { name: "شیئر کریں" })).toHaveAttribute("title", "صرف دیکھنے کا لنک شیئر کریں یا کسی ساتھی کو بھیجیں");
 
     fireEvent.click(screen.getByRole("button", { name: "ریکارڈنگ کے اختیارات" }));
@@ -165,10 +166,12 @@ describe("the recording page in Urdu", () => {
     fireEvent.click(screen.getByRole("tab", { name: "تفصیلات" }));
     const details = document.querySelector("dl.el-details") as HTMLElement;
     expect([...details.querySelectorAll("dt")].map((d) => d.textContent)).toEqual([
-      "ریکارڈ کا وقت", "دورانیہ", "ذریعہ", "کہاں ریکارڈ ہوئی", "پروجیکٹ", "کب تک رکھی جائے گی", "لیبلز", "پن شدہ",
+      "ریکارڈ کا وقت", "دورانیہ", "ذریعہ", "کہاں ریکارڈ ہوئی", "پروجیکٹ", "زبان", "کب تک رکھی جائے گی", "لیبلز", "پن شدہ",
     ]);
     const value = (term: string) => [...details.querySelectorAll("dt")].find((d) => d.textContent === term)!.nextElementSibling!.textContent;
     expect(value("ریکارڈ کا وقت")).toBe(formatWhen(STARTED));
+    // The language of the words by its name (it stood under the title before).
+    expect(value("زبان")).toBe("اردو");
     expect(value("کہاں ریکارڈ ہوئی")).toBe("کمپیوٹر");
     expect(value("کب تک رکھی جائے گی")).toBe("خودکار صفائی تک (ترتیبات › اسٹوریج)");
     expect(value("لیبلز")).toBe("کچھ نہیں");
@@ -269,7 +272,9 @@ describe("the recording page in Urdu", () => {
     const retry = screen.getByText(/ٹرانسکرپشن کا انتظار/);
     expect(retry.textContent).toBe(`ٹرانسکرپشن کا انتظار — ${iso(whenParts(at, NOW)!.time)} پر دوبارہ کوشش ہو گی`);
     expect(retry).toHaveAttribute("dir", "rtl");
-    expect(screen.getByText(/غلط رسم الخط ملا/)).toHaveTextContent("غلط رسم الخط ملا: اردو انگریزی حروف میں لکھی گئی۔ دوبارہ کوشش کے لیے ⋯ مینو میں “دوبارہ ٹرانسکرائب کریں…” استعمال کریں۔");
+    const wrong = screen.getByText("غلط رسم الخط ملا: اردو انگریزی حروف میں لکھی گئی۔");
+    expect(wrong.closest("p")).toHaveAttribute("dir", "rtl");
+    expect(within(wrong.closest("p")!).getByRole("button", { name: "دوبارہ ٹرانسکرائب کریں…" })).toBeInTheDocument();
   });
 
   it("live captions say the parts whole", async () => {

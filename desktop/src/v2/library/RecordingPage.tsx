@@ -806,8 +806,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const improveBanner = line && <ImproveBanner line={line} onImprove={() => setLanguageOpen(true)} onCancel={cancelImprove} onTryAgain={improveAgain} cancelProblem={cancelProblem} />;
   // Classic offers Re-transcribe only on a recording that has a final transcript and some audio (LibraryView 1452).
   const canChangeLanguage = item.transcript?.final_error_code !== "no_audio" && !!item.transcript?.final_status;
-  // The way out is named only while the ⋯ menu has it.
-  const warning = scriptWarning(item.transcript?.script_warning, canChangeLanguage && improveOwn && !improving ? "menu" : null);
+  // The way out is a button beside it, not a place to look for.
+  const warning = scriptWarning(item.transcript?.script_warning, null);
   const bookmarks = detail.state === "ready" ? detail.value.bookmarks : [];
 
   // Copy: the lines in the view on screen, with unsure words marked as the console says; Copy for AI starts with a short
@@ -1158,7 +1158,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               {title}
             </button>
           </h1>
-          <p className="el-page__meta el-secondary">
+          {/* One line of facts, then the chips. What is as it should be (transcribed) needs none; the language and why it
+              stands in its project are in Details, so the first window shows words of the transcript. */}
+          <div className="el-page__meta el-secondary">
             <SourceAvatar item={item} size="sm" />
             {/* Pieces joined by dots: in Urdu the list reads right to left from its first piece, each piece in its own
                 isolate (a Latin app name and a number would otherwise run together left to right); English as always. */}
@@ -1167,22 +1169,20 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               ? <Button size="sm" variant="quiet" icon={Icons.FolderIcon} onClick={() => onOpenProject(item.client!.id)} aria-label={t("Open project :name", { name: item.client.name })}>{item.client.name}</Button>
               : <span dir="auto">{item.client.name}</span>)}
             {item.title_auto && item.title?.trim() && <Badge>{t("Automatic title")}</Badge>}
-            {state === "ready" ? <Badge tone="success">{t("Transcribed")}</Badge>
+            {state === "ready" ? null
               : state === "failed" ? <Badge tone="danger">{t("Transcription failed")}</Badge>
                 : state === "no_audio" ? <Badge>{t("Nothing was heard")}</Badge>
                   : item.transcript?.final_status ? <Badge tone="accent">{t("Transcribing…")}</Badge> : <Badge>{rowState(item)?.text ?? STATE_WORDS.audio_only}</Badge>}
-          </p>
-          {(item.labels?.length ?? 0) > 0 && (
-            <ul className="el-recording__labels" aria-label={t("Labels")}>
-              {item.labels!.map((l) => {
-                const look = labelLook?.(l);
-                return <li key={l}><LabelChip name={l} colour={look ? look.colour : item.label_colors?.[l] ?? null} icon={look?.icon} onRemove={() => void removeLabel(l)} /></li>;
-              })}
-            </ul>
-          )}
+            {(item.labels?.length ?? 0) > 0 && (
+              <ul className="el-recording__labels" aria-label={t("Labels")}>
+                {item.labels!.map((l) => {
+                  const look = labelLook?.(l);
+                  return <li key={l}><LabelChip name={l} colour={look ? look.colour : item.label_colors?.[l] ?? null} icon={look?.icon} onRemove={() => void removeLabel(l)} /></li>;
+                })}
+              </ul>
+            )}
+          </div>
           <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} say={onMessage} />
-          {engine && <p className="el-caption el-secondary">{t("Transcribed in :engine", { engine })}</p>}
-          <FiledByLineV2 item={item} />
           {/* What the plan leaves out here, each with the plan that has it (classic's locked chips; none when all are in). */}
           <p className="el-recording__locked el-caption" data-testid="locked-chips">
             {item.transcript?.final_status && <LockedChip feature="premium_engines" label={t("Premium engines")} />}
@@ -1192,7 +1192,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             <LockedChip feature="connector" label={t("Ask an AI assistant")} />
           </p>
           {engineRetry && <p className="el-caption el-secondary" role="status" dir={lineDir(engineRetry)}>{engineRetry}</p>}
-          {warning && <p className="el-caption el-row__error" role="status" dir={lineDir(warning)}>{warning}</p>}
+          {warning && (
+            <p className="el-suggestions el-caption el-row__error" role="status" dir={lineDir(warning)}>
+              <span>{warning}</span>
+              {canChangeLanguage && improveOwn && !improving && (
+                <Button size="sm" onClick={(e) => {
+                  // As the title above: a Mac gives a clicked button no focus, and the window gives it back here.
+                  e.currentTarget.focus();
+                  setLanguageOpen(true);
+                }}>{t("Re-transcribe…")}</Button>
+              )}
+            </p>
+          )}
         </div>
         <div className="el-page__actions">
           <Button variant="quiet" icon={Icons.LinkIcon} onClick={() => setSharing(true)} title={t("Share a view-only link or send to a teammate")}>{t("Share")}</Button>
@@ -1360,8 +1371,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             {item.file_name && <><dt>{t("File name")}</dt><dd><span dir="auto">{item.file_name}</span></dd></>}
             {item.source_device && <><dt>{t("Recorded on")}</dt><dd>{deviceWords(item.source_device)}</dd></>}
             {item.device?.name && <><dt>{t("Device")}</dt><dd><span dir="auto">{item.device.name}</span></dd></>}
-            {item.client?.name && <><dt>{t("Project")}</dt><dd><span dir="auto">{item.client.name}</span></dd></>}
-            {item.language_chip && <><dt>{t("Language")}</dt><dd>{item.language_chip}</dd></>}
+            {item.client?.name && <><dt>{t("Project")}</dt><dd><span dir="auto">{item.client.name}</span><FiledByLineV2 item={item} /></dd></>}
+            {/* The language the words are in, by its name; the short code only while there is no transcript. */}
+            {(engine || item.language_chip) && <><dt>{t("Language")}</dt><dd>{engine ?? item.language_chip}</dd></>}
             {detail.state === "ready" && detail.value.sizeBytes ? <><dt>{t("File size")}</dt><dd><span className="el-num">{fileSize(detail.value.sizeBytes)}</span></dd></> : null}
             {item.transcript?.final_provider_label || item.transcript?.final_provider
               ? <><dt>{t("Transcription engine")}</dt><dd><span dir="auto">{item.transcript.final_provider_label || providerName(item.transcript.final_provider)}</span></dd></> : null}
