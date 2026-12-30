@@ -52,8 +52,8 @@
 :is(.mdw, .mdw *)[data-face="ur"] { font-family: var(--mdw-face-ur); --mdw-big-default: var(--el-call-caption-big-urdu); }
 
 /* The lines of one side, the newest at the bottom. Under it the place of its small words is always free, so
-   "Listening again" comes and goes and no caption moves. */
-.mdw-lines { --mdw-between: var(--el-call-caption-gap-them); display: flex; flex-direction: column; justify-content: flex-end; gap: var(--mdw-between); padding-block-end: var(--el-call-caption-note-room); }
+   "Listening again" comes and goes and no caption moves. Below them there is air before the strip begins. */
+.mdw-lines { --mdw-between: var(--el-call-caption-gap-them); display: flex; flex-direction: column; justify-content: flex-end; gap: var(--mdw-between); padding-block-end: calc(var(--el-call-caption-note-room) + var(--el-space-8)); }
 .mdw-lines--me { --mdw-between: var(--el-call-caption-gap-me); }
 
 /* One sentence. Theirs: their words small and grey above, your language big below. Yours the other way round: your
@@ -140,8 +140,9 @@
 /* Thinner under small words. */
 .mdw-line .mdw-small .mdw-w[data-mark="diff"], .mdw-line--old .mdw-w[data-mark="diff"] { text-decoration-thickness: var(--el-call-mark-line-small); }
 .mdw-w[data-mark="agreed"] { color: var(--el-role-success-default); }
-/* A word that changed once after Listen again: a soft background for a moment, then it never moves again. */
-.mdw-w[data-corrected] { margin-inline: -4px; padding-inline: 4px; border-radius: var(--el-radius-sm); background: var(--el-role-call-word-changed); }
+/* A word that changed once after Listen again: a soft background for a moment, then it never moves again. It takes none of the space to the
+   words beside it, or it would touch them. */
+.mdw-w[data-corrected] { margin-inline: -1px; padding-inline: 1px; border-radius: var(--el-radius-sm); background: var(--el-role-call-word-changed); }
 /* Words the second engine heard better: they change once, in one soft step. */
 .mdw-w[data-soft] { animation: mdw-settle var(--el-call-motion-settle) ease-out; }
 @keyframes mdw-settle { from { opacity: 0.35; } }

@@ -98,7 +98,7 @@
 .mdw-line[data-opens] { cursor: pointer; }
 .mdw-line[data-opens]:hover .mdw-cut { color: var(--el-role-accent-text); }
 /* 150px: above them there is always room for who it is and two small rows. */
-.mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) var(--el-call-caption-note-room); }
+.mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) calc(var(--el-call-caption-note-room) + var(--el-space-8)); }
 .mdb-last .mdw-small { --mdw-small: var(--el-call-box-focus-original); --mdw-small-line: var(--el-call-box-focus-original-line); }
 .mdb-last > .mdw-line { max-inline-size: var(--el-call-box-focus-max); margin-inline: auto; animation: mdw-settle var(--el-call-motion-settle) ease-out; }
 .mdb-last > .mdw-line .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)), 1px); }

@@ -55,10 +55,12 @@ interface Around {
 }
 type Place = CallStripProps & { card: Card | undefined; around: Around };
 
-/** Its place keeps its height, so many words get smaller letters; only what does not fit even then can be scrolled. Nothing is cut off. */
-const FITS = ["", "small", "scroll"] as const;
+/** Its place keeps its height, so many words get smaller letters; only what does not fit even then can be scrolled. Nothing is cut off.
+ *  Each size is tried with more air first (`data-airy`): lines farther apart. */
+const FITS = [["", true], ["", false], ["small", true], ["small", false], ["scroll", false]] as const;
 function fit(box: HTMLElement) {
-  for (const step of FITS) {
+  for (const [step, airy] of FITS) {
+    box.toggleAttribute("data-airy", airy);
     box.dataset.fit = step;
     if (![...box.querySelectorAll(".mdc, .mdc-main, .mdc-pair, .mdc-points")].some((el) => el.scrollHeight > el.clientHeight + 1)) return;
   }

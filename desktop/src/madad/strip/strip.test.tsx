@@ -399,6 +399,22 @@ describe("words that need more room than their place has", () => {
     rerender(strip({ call: { state, say: { ...say } } }));
     expect(step()).toBe("");
   });
+
+  it("lose the air between their lines before any letter gets smaller", () => {
+    const heights: Record<string, number> = {};
+    const box = () => document.querySelector<HTMLElement>(".mds-in")!;
+    const at = (el: HTMLElement) => (el.hasAttribute("data-airy") ? "airy " : "") + el.dataset.fit;
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return this.matches(".mdc-main") ? heights[at(this.closest<HTMLElement>(".mds-in")!)] : 100; });
+    const found = [];
+    const { rerender } = draw({ call: { state, say } });
+    for (const now of [{ "airy ": 100 }, { "airy ": 120, "": 100 }, { "airy ": 180, "": 150, "airy small": 100 }, { "airy ": 180, "": 150, "airy small": 120, small: 100 }]) {
+      Object.assign(heights, now);
+      rerender(strip({ call: { state, say: { ...say } } }));
+      found.push(at(box()));
+    }
+    expect(found).toEqual(["airy ", "", "airy small", "small"]);
+  });
 });
 
 it("shows under the green card the points that both said yes to, and no other", () => {
