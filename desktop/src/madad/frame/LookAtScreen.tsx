@@ -1,7 +1,7 @@
 // What stands over the button "Look at screen", and the answer on the right side. A look needs a press on "Look at this window" every time, and
 // the window it goes by is named beside it. What stands in the way is said here, in the window's own words. The title of a window can be an
 // email's subject or a client's name: it stands here only while nobody else sees this window.
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { Switch } from "../adjust/Switch";
 import { Said } from "../cards/Said";
 import { Act } from "../pages/Act";
@@ -49,6 +49,7 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
 }) {
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const { state, step, windows, watch } = look;
+  const title = useId();
   useEffect(() => watch(), [watch]);
   const go = async (anyway: boolean) => { if (await look.look(anyway)) onSent(); };
   const first = FIRST[step];
@@ -92,13 +93,16 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
       )}
       {canLook && windows === "coming" && <p className="mdt-quiet" role="status">{w("pick.loading")}</p>}
       {canLook && Array.isArray(windows) && (windows.length === 0 ? <p className="mdt-quiet" role="status">{w("look.noWindows")}</p> : (
-        <ul className="mdt-windows" aria-label={w("look.pick")}>
-          {windows.map((one) => (
-            <li key={one.id}>
-              <button type="button" onClick={() => look.pick(one.id)}><Named at={{ ...one, kind: one.meeting ? "meeting" : "window" }} lang={lang} isMine={isMine} nth={nthOf(one, windows)} /></button>
-            </li>
-          ))}
-        </ul>
+        <div className="mdt-row">
+          <span id={title}>{w("look.pick")}</span>
+          <ul className="mdt-windows" aria-labelledby={title}>
+            {windows.map((one) => (
+              <li key={one.id}>
+                <button type="button" onClick={() => look.pick(one.id)}><Named at={{ ...one, kind: one.meeting ? "meeting" : "window" }} lang={lang} isMine={isMine} nth={nthOf(one, windows)} /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ))}
       {canLook && namesOne && !isMine && <p className="mdt-quiet">{w("look.noTitles")}</p>}
       {look.why && !first && <p className="mdt-why" role="alert">{w(look.why, { assistant })}</p>}
