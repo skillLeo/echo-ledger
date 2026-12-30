@@ -52,6 +52,18 @@ describe("the checklist follows what EchoLedger is for", () => {
     expect(items.find((i) => i.id === "auto")).toMatchObject({ done: false, title: "Record calls and meetings by themselves" });
     expect(items.filter((i) => i.done)).toHaveLength(4);
   });
+
+  it("recording by themselves is done only when calls really can be recorded; its button opens what is missing", () => {
+    const calls = { permissionsOk: true, ready: true, recordings: 0, autoRecord: true, sample: false, useCase: "calls" as const };
+    const auto = (over: Partial<Parameters<typeof checklist>[0]>) => checklist({ ...calls, ...over })!.find((i) => i.id === "auto");
+    expect(auto({})).toMatchObject({ done: true });
+    // The switch alone is no tick: the microphone is not allowed, or the Ready check found something.
+    expect(auto({ permissionsOk: false })).toMatchObject({ done: false, action: "Set up" });
+    expect(auto({ ready: false })).toMatchObject({ done: false, action: "Check" });
+    expect(auto({ autoRecord: false, permissionsOk: false })).toMatchObject({ done: false, action: "Turn on" });
+    // Not known yet whether the Ready check passes: the switch and the permissions count.
+    expect(auto({ ready: null })).toMatchObject({ done: true });
+  });
 });
 
 describe("the top of the Library on the first day", () => {

@@ -134,7 +134,7 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
         <span className="el-rec__line el-rec__line--2 el-caption">
           <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}<RowMetaText r={r} /></span>
           <span className="el-rec__end" id={`${id}-length`}><bdi>{r.duration}</bdi></span>
-          {/* Its room is kept when hidden, so the row never moves as the pointer comes and goes. */}
+          {/* It stands over the length's end and takes its place under the pointer, so the row never moves as that comes and goes. */}
           {menu && (
             <button type="button" className="el-rec__chevron" aria-label={menu.label} title={menu.label} aria-haspopup="menu" aria-expanded={menu.open}
               onClick={(e) => { e.stopPropagation(); menu.onOpen(e.currentTarget); }}>

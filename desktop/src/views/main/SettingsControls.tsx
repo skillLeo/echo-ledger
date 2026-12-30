@@ -6,9 +6,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 import { titleOf } from "../../lib/settingsRegistry";
 import { reducedMotion } from "../../lib/motion";
-import { LucideChevronRightIcon, LucideExternalLinkIcon } from "../../components/Icons";
+import { LucideChevronRightIcon, LucideExternalLinkIcon, LucideXIcon } from "../../components/Icons";
 import { confirmAction } from "../../lib/confirm";
-import { t } from "../../i18n";
+import { lineDir, t } from "../../i18n";
 import { revealInScroller } from "../../lib/revealInScroller";
 
 /** The attributes that make a row a search target. */
@@ -381,6 +381,32 @@ export function ConfirmDialog({ title, body, cancel = t("Cancel"), confirm, onCo
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+  // The new design has one kind of question window: its Dialog's frame, sizes and × (v2/components/Dialog).
+  if (document.documentElement.dataset.design === "v2") {
+    return createPortal(
+      <div className="el-root el-embedded">
+        <div className="el-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+          <div ref={box} className="el-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={body ? bodyId : undefined}>
+            <div className="el-dialog__head">
+              <div className="el-dialog__titles">
+                <h2 id={titleId} className="el-title-s">{title}</h2>
+                {body && <p id={bodyId} className="el-secondary" dir={lineDir(body)}>{body}</p>}
+                {error && <p className="el-row__error" role="alert" dir={lineDir(error)}>{error}</p>}
+              </div>
+              <button type="button" className="el-button el-button--quiet el-button--icon" aria-label={t("Close")} onClick={onClose} disabled={busy}>
+                <span className="el-icon" aria-hidden="true"><LucideXIcon /></span>
+              </button>
+            </div>
+            <div className="el-dialog__actions">
+              <button ref={cancelRef} type="button" className="el-button el-button--secondary" onClick={onClose} disabled={busy}><span>{cancel}</span></button>
+              <button type="button" className={`el-button el-button--${tone}`} onClick={onConfirm} disabled={busy}><span>{confirm}</span></button>
+            </div>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
   return createPortal(
     <div className="sheet-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div ref={box} className="sheet card confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={body ? bodyId : undefined}>

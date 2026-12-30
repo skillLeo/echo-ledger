@@ -1,7 +1,7 @@
 // The first-run wizard in the new design (classic's OnboardingView, the same steps, rules, words and commands):
 // permissions (on a Mac a welcome, then each permission as its own step), sign in, a 10-second test, done with the
-// recording-consent notice and the screen-share privacy check. Skip setup on every step; the same controls stay in
-// Settings. Finishing (or skipping) saves onboardingDone, with the consent tick when it was ticked. Its words are in the
+// recording-consent notice and the screen-share privacy check. Skip setup on every step, and a way back: Back, or a press
+// on a step already seen; the same controls stay in Settings. Finishing (or skipping) saves onboardingDone, with the consent tick when it was ticked. Its words are in the
 // window's language (after signing in, the account's).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, type AppStatus, type PermissionKind, type PermissionsStatus, type ShareCheckView, type TestResult } from "../../lib/ipc";
@@ -156,7 +156,15 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
     }
   };
   const index = steps.indexOf(step);
-  const next = () => setStep(steps[Math.min(index + 1, steps.length - 1)]);
+  // The furthest step seen: every step up to it opens again, from the list above or with Back.
+  const [reached, setReached] = useState(0);
+  const go = (to: number) => {
+    const at = Math.max(0, Math.min(to, steps.length - 1));
+    setReached((far) => Math.max(far, at));
+    setStep(steps[at]);
+  };
+  const next = () => go(index + 1);
+  const back = index > 0 ? <Button variant="quiet" onClick={() => go(index - 1)}>{t("Back")}</Button> : null;
   const kind = PERMISSION_OF[step];
   /** Whether what a step is for is there: allowed, signed in, both sides heard. Pressing Continue is not enough. */
   const settled = (s: Step): boolean => {
@@ -174,7 +182,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
   const actions = (primary: ReactNode) => (
     <div className="el-wizard__actions">
       <Button variant="quiet" onClick={() => void finish()}>{t("Skip setup")}</Button>
-      {primary}
+      <div className="el-wizard__on">{back}{primary}</div>
     </div>
   );
   const title = (text: string) => <h1 className="el-title-l" ref={heading} tabIndex={-1}>{text}</h1>;
@@ -208,12 +216,20 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
         <Wordmark />
         <ol className="el-wizard__steps" aria-label={t("Setup steps")}>
           {steps.map((s, i) => {
-            const done = i < index && settled(s);
+            const seen = i <= reached && i !== index;
+            // The last step has nothing of its own to be done: it keeps its dot when someone goes back from it.
+            const passed = seen && i < steps.length - 1;
+            const done = passed && settled(s);
+            const words = (
+              <>
+                {passed ? <Icon icon={done ? Icons.CheckIcon : Icons.MinusIcon} /> : <span className="el-wizard__dot" aria-hidden="true" />}
+                <span>{nameOf(s)}</span>
+                {passed && <span className="el-visually-hidden"> {done ? t("(done)") : t("(not done)")}</span>}
+              </>
+            );
             return (
               <li key={s} className={`el-wizard__step${i === index ? " el-wizard__step--current" : ""}`} aria-current={i === index ? "step" : undefined}>
-                {i < index ? <Icon icon={done ? Icons.CheckIcon : Icons.MinusIcon} /> : <span className="el-wizard__dot" aria-hidden="true" />}
-                <span>{nameOf(s)}</span>
-                {i < index && <span className="el-visually-hidden"> {done ? t("(done)") : t("(not done)")}</span>}
+                {seen ? <button type="button" className="el-wizard__step-go" onClick={() => go(i)}>{words}</button> : words}
               </li>
             );
           })}
@@ -260,8 +276,8 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
         })()}
 
         {step === "Sign in" && (
-          // Not signed in there is nothing to skip here: the app asks for the same sign-in next.
-          <Page name={t("Sign in")} foot={form ? null : actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}>
+          // Not signed in there is nothing to skip here: the app asks for the same sign-in next. Only the way back.
+          <Page name={t("Sign in")} foot={form ? <div className="el-wizard__actions">{back}</div> : actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}>
             {title(form ? t("Sign in or create your account") : t("You are signed in"))}
             {status.paired
               ? <p className="el-secondary">{t("You're signed in on :device.", { device: status.deviceName })}</p>
@@ -281,14 +297,14 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
         {step === "Done" && (
           <Page name={t("Done")} foot={(
             <div className="el-wizard__actions el-wizard__actions--end">
-              <Button variant="primary" onClick={() => void finish(true)}>{t("Start using EchoLedger")}</Button>
+              <div className="el-wizard__on">{back}<Button variant="primary" onClick={() => void finish(true)}>{t("Start using EchoLedger")}</Button></div>
             </div>
           )}>
             {title(open.length ? t("Almost done") : t("You are set"))}
             {open.length > 0 && (
               <div className="el-wizard__row" data-testid="setup-open">
                 <span>{t("Not done yet: :steps", { steps: open.map((s) => t(s === "Permissions" ? "Microphone" : s)).join(t(", ")) })}</span>
-                <Button size="sm" onClick={() => setStep(open[0])}>{t("Set up")}</Button>
+                <Button size="sm" onClick={() => go(steps.indexOf(open[0]))}>{t("Set up")}</Button>
               </div>
             )}
             <h2 className="el-body-strong">{t("Recording and consent")}</h2>

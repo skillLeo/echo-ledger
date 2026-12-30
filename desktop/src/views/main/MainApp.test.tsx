@@ -460,6 +460,17 @@ describe("MainApp sidebar and keys", () => {
     expect(within(palette).queryByText("No page matches.")).not.toBeInTheDocument();
   });
 
+  it("? opens nothing behind an open window, also one of the new design", async () => {
+    await renderPaired();
+    const over = document.createElement("div");
+    over.innerHTML = '<div role="dialog" aria-modal="true"><button type="button">OK</button></div>';
+    document.body.append(over);
+    fireEvent.keyDown(document.body, { key: "?" });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByRole("dialog", { name: "Help & shortcuts" })).toBeNull();
+    over.remove();
+  });
+
   it("opens Help & shortcuts with ? and from the sidebar", async () => {
     await renderPaired();
     fireEvent.keyDown(document.body, { key: "?" });

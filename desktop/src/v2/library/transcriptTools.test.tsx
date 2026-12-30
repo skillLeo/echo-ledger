@@ -124,6 +124,18 @@ describe("transcript tools", () => {
     expect(screen.queryByRole("button", { name: /^Edit line/ })).toBeNull();
   });
 
+  it("while a line is edited the page says how it is saved, and Done editing is the button that stands out; Find's arrows point up and down", async () => {
+    await open();
+    fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+    expect(within(tools()).getByRole("button", { name: "Done editing" }).className).toContain("el-button--primary");
+    fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+    expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveAccessibleDescription("Click outside the line to save it. Esc puts it back.");
+    fireEvent.click(within(tools()).getByRole("button", { name: "Find" }));
+    const points = (name: string) => screen.getByRole("button", { name }).querySelector("path")?.getAttribute("d");
+    expect(points("Previous match")).toBe("m7 14 5-5 5 5");
+    expect(points("Next match")).toBe("m7 10 5 5 5-5");
+  });
+
   it("an edit's answer after another recording opened is dropped; a line being edited is saved when the page closes", async () => {
     const other = makeItem("s2", { title: "Standup", transcript: { final_status: "completed", final_transcript_id: "tr-2", live_available: false, preview: "Hi" } });
     respond("library_list", [ITEM, other]);

@@ -277,7 +277,7 @@ describe("the Library's places", () => {
     expect(rail().getByRole("button", { name: /^Library/ })).toHaveAttribute("aria-current", "page");
   });
 
-  it("in the app, ⌘F is the title row's: its field searches this view and says In: All recordings (the Library has no field of its own there)", async () => {
+  it("in the app, ⌘F is the title row's: its field searches this view and, of all recordings, says no place (the Library has no field of its own there)", async () => {
     inTheApp();
     await settle();
     await screen.findByRole("list", { name: "Library views" });
@@ -286,7 +286,8 @@ describe("the Library's places", () => {
     await settle();
     const field = screen.getByRole("searchbox", { name: "Search recordings" });
     expect(field).toHaveFocus();
-    expect(document.querySelector(".el-titlerow__scope")).toHaveTextContent("In: All recordings");
+    // All is all: a chip saying so left the typed word no room.
+    expect(document.querySelector(".el-titlerow__scope")).toBeNull();
     fireEvent.change(field, { target: { value: "weekly" } });
     await act(() => new Promise((r) => setTimeout(r, 800)));
     expect(rows()).toEqual(["zoom"]);

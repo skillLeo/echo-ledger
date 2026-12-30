@@ -376,6 +376,38 @@ describe("the Library's right-click menus (UX-22)", () => {
     answerConfirmForTests(null);
   });
 
+  it("Trash: its button Empty Trash… stands by the sentence, asks first, and erases every one only after a yes", async () => {
+    respond("bin_list", { data: [
+      { id: "old1", title: "Old call", deleted_at: "2026-11-23T09:00:00Z", erase_at: "2026-11-25T09:00:00Z", duration_ms: 60_000 },
+      { id: "old2", title: "Older call", deleted_at: "2026-11-23T08:00:00Z", erase_at: "2026-11-25T08:00:00Z", duration_ms: 60_000 },
+    ] });
+    respond("bin_erase", null);
+    const asked: string[] = [];
+    let yes = false;
+    answerConfirmForTests((q) => {
+      asked.push(q.title);
+      return yes;
+    });
+    const view = render(<LibraryV2 />);
+    await act(flushAsync);
+    view.rerender(<LibraryV2 scopeRequest={{ scope: { kind: "trash" }, seq: 1 }} />);
+    await act(flushAsync);
+    const empty = screen.getByRole("button", { name: "Empty Trash…" });
+    expect(empty.parentElement).toHaveTextContent(/^Deleted recordings stay here for .+ are erased\.Empty Trash…$/);
+    fireEvent.click(empty);
+    await act(flushAsync);
+    expect(asked).toEqual(["Empty the Trash?"]);
+    expect(callsOf("bin_erase")).toEqual([]);
+    yes = true;
+    respond("bin_list", { data: [] });
+    fireEvent.click(empty);
+    await act(flushAsync);
+    expect(callsOf("bin_erase")).toEqual([{ id: "old1" }, { id: "old2" }]);
+    expect(screen.getByText("Trash is empty")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Empty Trash…" })).toBeNull();
+    answerConfirmForTests(null);
+  });
+
   it("on a Mac: the system's menu (native_menu_popup) at the pointer, in Title Case, with no shortcuts; a title line for several; a pick runs it", async () => {
     setPlatform("MacIntel");
     respond("native_menu_popup", null);

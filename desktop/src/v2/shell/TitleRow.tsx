@@ -196,9 +196,10 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
     setDraft(value);
     search?.setQuery(value);
   };
-  // Searching this view: the scope chip shows while the field has focus or a query.
+  // Searching this view: the scope chip shows while the field has focus or a query. A page that searches everything it
+  // has (all recordings) names no scope, and no chip takes the room of what is typed.
   const [scoped, setScoped] = useState(false);
-  const shownScope = !!search && (scoped || !!draft);
+  const shownScope = !!search?.scope && (scoped || !!draft);
   useEffect(() => {
     const follow = () => setNarrow(narrowNow());
     window.addEventListener("resize", follow);
@@ -246,7 +247,7 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
   const shortWords = t(SHORT_WORDS);
   const everyKeys = MAC ? "⌘K" : "Ctrl+K";
   // "In: Clients": the scope the field searches, its name a value of the line (dir: Urdu's, or auto as before).
-  const scopeWords = search ? t("In: :scope", { scope: search.scope }) : "";
+  const scopeWords = search?.scope ? t("In: :scope", { scope: search.scope }) : "";
   const scopeDir = lineDir(scopeWords);
   const everything = (typed: string) => {
     if (search && typed) type("");
@@ -254,7 +255,7 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
     onEverything(typed);
   };
   return (
-    <header ref={row} className={`el-titlerow${scrolled ? " el-titlerow--scrolled" : ""}${narrow ? " el-titlerow--narrow" : fits ? "" : " el-titlerow--compact"}${tight && fieldShown ? " el-titlerow--searching" : ""}${tight && below ? " el-titlerow--below" : ""}`}
+    <header ref={row} className={`el-titlerow${scrolled ? " el-titlerow--scrolled" : ""}${narrow ? " el-titlerow--narrow" : fits ? "" : " el-titlerow--compact"}${tight && fieldShown ? " el-titlerow--searching" : ""}${short ? " el-titlerow--short" : ""}${tight && below ? " el-titlerow--below" : ""}`}
       data-tauri-drag-region="deep" data-testid="title-row">
       <div ref={start} className="el-titlerow__start">
         {menu}
@@ -287,7 +288,13 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
             aria-keyshortcuts={search ? "Meta+F Control+F" : "Meta+K Control+K"} onClick={() => (search ? setOpen(true) : everything(""))} />
         ) : search ? (
           <div className="el-titlerow__search" role="search" data-tauri-drag-region="false">
-            <Icon icon={Icons.SearchIcon} />
+            {search.scope || !(scoped || draft) ? <Icon icon={Icons.SearchIcon} /> : (
+              // No scope to take away: the magnifier itself leads to the search of everything, with what is typed.
+              <button type="button" className="el-titlerow__unscope" aria-label={t("Search everything instead")} title={t("Search everything (:keys)", { keys: everyKeys })}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => everything(draft)}>
+                <Icon icon={Icons.SearchIcon} />
+              </button>
+            )}
             {shownScope && (
               <span className="el-titlerow__scope">
                 <span dir={scopeDir}>{scopeWords}</span>

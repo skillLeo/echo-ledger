@@ -469,7 +469,7 @@ function ShellNav({ tab, opened, onGo, status, me, live, ask, coach, notices, ba
     <>
       <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={t("Find a project")} title={t("Find a project")} aria-pressed={projectSearch}
         onClick={() => setProjectSearch((s) => !s)} />
-      {onNewProject && <Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New project")} title={t("New project")} onClick={onNewProject} />}
+      {onNewProject && <Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New project")} title={t("New project")} data-chooses="true" onClick={onNewProject} />}
     </>
   ) : undefined;
   return (

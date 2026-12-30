@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { Button } from "./Button";
 import { Menu, type MenuItem } from "./Menu";
 import { CloseIcon, MoreIcon } from "./icons";
+import { overPage } from "../../lib/overPage";
 
 /** One action of the selection: a menu item with an id, so a page can name the ones that get their own button. */
 export type SelectionAction = MenuItem & { id: string };
@@ -66,7 +67,7 @@ export function SelectionBar({ label, count, allSelected, onToggleAll, onExit, a
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || typing(e.target) || document.querySelector("[aria-modal=true]")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || typing(e.target) || overPage()) return;
       e.preventDefault();
       exit.current();
     };

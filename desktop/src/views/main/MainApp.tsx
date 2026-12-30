@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { setNewNames } from "../../i18n/names";
+import { newNames, setNewNames } from "../../i18n/names";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { announceReady, api, errorMessage, listenForFileDrops, listenTo, type AppStatus, type ClientFolder, type LibraryItem, type LibraryViews, type LockStatus, type SmartFolder } from "../../lib/ipc";
@@ -101,6 +101,7 @@ import { placeEnglish, placeText, setPeopleNames } from "../../lib/placeNames";
 import { setNumbersKept } from "../../lib/hintWords";
 import { retryAllWords } from "../../lib/retryWords";
 import { useHears } from "../../lib/hears";
+import { overPage } from "../../lib/overPage";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
@@ -639,7 +640,7 @@ export default function MainApp() {
       const typing = typingIn(e.target);
       const alone = lone.press(e.key, typing);
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing) return;
-      const open = !!document.querySelector(".palette-backdrop, .sheet-backdrop");
+      const open = overPage();
       // "[" folds the sidebar to its rail and back; "?" lists every key (v1.6, P4.1).
       // Not with the three levels: the panel's ⊟ and ⌘\ hide it there (a single key never folds it).
       if (e.key === "[" && statusRef.current?.paired && !open && !threeLevels.current) {
@@ -997,7 +998,7 @@ export default function MainApp() {
   useEffect(() => {
     if (!toast) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".palette-backdrop, .sheet-backdrop, .menu-pop, .row-menu-pop")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || overPage()) return;
       e.preventDefault();
       e.stopPropagation();
       setToast(null);
@@ -1744,8 +1745,9 @@ export default function MainApp() {
               placeRequest,
               onPlace: openNavPlace,
               libraryCount: libraryCounts?.needs || undefined,
-              liveDot: !!status.recording || status.captionsLive || status.dictationActive,
-              liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
+              // A recording is on the page called Live only: as "Tools" it holds captions and dictation, nothing of the call.
+              liveDot: (!!status.recording && !newNames()) || status.captionsLive || status.dictationActive,
+              liveDotWords: status.recording && !newNames() ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
               setupAttention: setupNeeded,
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
               // Record's menu while recording (REC-01): the core's own commands, as the pill's controls use them.

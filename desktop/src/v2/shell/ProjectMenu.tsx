@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { ContextMenu, menuPointFor } from "../components/Menu";
 import { canRun, menuItems, type ActionContext } from "../actions/registry";
 import { currentPlatform, popupNative } from "../actions/popup";
+import { panelChosen } from "./NavRail";
 
 export const PROJECT_MENU = [
   "project.open", "project.pin", "-",
@@ -24,7 +25,11 @@ const mac = () => currentPlatform() === "macos";
  */
 export const projectItems = (ctx: ActionContext) =>
   menuItems(PROJECT_MENU.filter((id) => id === "-" || canRun(id, ctx.kind)), { ...ctx, context: true })
-    .map((i) => ({ ...i, shortcut: undefined }));
+    .map((i) => ({ ...i, shortcut: undefined, onPick: () => {
+      i.onPick?.();
+      // What the page shows next (the project, a window about it) is not to lie under a side panel that is over the page.
+      if (i.action !== "project.pin" && i.action !== "project.archive") panelChosen();
+    } }));
 
 /** The menu for one project, and what opens it at a point (the pointer) or under an element (the keyboard). */
 export function useProjectMenu(): { openAt: (project: { id: string; name: string; pinned?: boolean; archived?: boolean }, at: { x: number; y: number }) => void; view: ReactNode } {

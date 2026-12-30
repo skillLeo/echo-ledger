@@ -172,6 +172,33 @@ describe("the three levels", () => {
     expect(panel()).toBeNull();
   });
 
+  it("in a narrow window Library shows the recordings, not its panel over their names; the title row's own button opens it", () => {
+    setWidth(1024);
+    const onPlace = vi.fn();
+    render(<App onPlace={onPlace} />);
+    const library = () => rail().getByRole("button", { name: "Library" });
+    // From another place, and pressed again on it: the list alone.
+    fireEvent.click(rail().getByRole("button", { name: "Projects" }));
+    expect(panel()).toBeNull();
+    fireEvent.click(library());
+    expect(onPlace).toHaveBeenLastCalledWith("library", false);
+    expect(panel()).toBeNull();
+    fireEvent.click(library());
+    expect(onPlace).toHaveBeenLastCalledWith("library", true);
+    expect(panel()).toBeNull();
+    // The panel's own button opens it, and one more press on Library takes it away again.
+    fireEvent.click(screen.getByRole("button", { name: "Show the Library panel" }));
+    expect(panel()).toHaveClass("el-panel--flyout");
+    expect(panelButton()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(library());
+    expect(panel()).toBeNull();
+    // With room for both, the panel stands beside the list as before.
+    act(() => setWidth(1280));
+    expect(panel()).not.toBeNull();
+    fireEvent.click(library());
+    expect(panel()).not.toBeNull();
+  });
+
   it("the flyout's focus: back to the button that opened it on Esc, a press outside or ⊟; to the page after a choice", async () => {
     setWidth(1024);
     render(<App />);

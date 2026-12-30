@@ -68,7 +68,7 @@ describe("rows with one menu (row_menu_v2)", () => {
     expect(chevron).toHaveClass("el-rec__chevron");
     expect(chevron).toHaveAttribute("aria-haspopup", "menu");
     expect(chevron).toHaveAttribute("aria-expanded", "false");
-    // Line 2's end: the length, then the chevron (its room kept, so nothing moves on hover).
+    // Line 2's end: the length, then the chevron (over the length's end, so nothing moves on hover).
     const line2 = li.querySelector(".el-rec__line--2") as HTMLElement;
     expect(line2.lastElementChild).toBe(chevron);
   });

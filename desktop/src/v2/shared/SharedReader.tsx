@@ -27,6 +27,7 @@ import { FindBar } from "../library/TranscriptToolsV2";
 import { aiHeader } from "../library/organise";
 import { quoted, sentLine, sharedTitle, when } from "./model";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
+import { overPage } from "../../lib/overPage";
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
 type ShowAs = "original" | TranscriptView;
@@ -64,6 +65,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // Ask for the audio and the names again, with the words left as they are.
+  const [detailAttempt, setDetailAttempt] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [mediaSeconds, setMediaSeconds] = useState<number | null>(null);
@@ -86,7 +89,6 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   useEffect(() => {
     let live = true;
     setDetail({ state: "loading" });
-    setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     setPlaybackExpired(false);
     refreshed.current = false;
     api.session(session.id).then((d) => {
@@ -103,6 +105,13 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
         },
       });
     }).catch((e) => live && setDetail({ state: "error", message: errorMessage(e) }));
+    return () => {
+      live = false;
+    };
+  }, [session.id, transcriptId, attempt, detailAttempt]);
+  useEffect(() => {
+    let live = true;
+    setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
       api.transcript(transcriptId).then((t) => live && setTranscript({ state: "ready", value: t }))
         .catch((e) => live && setTranscript({ state: "error", message: errorMessage(e) }));
@@ -184,6 +193,11 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     setPosition(to);
     if (audio.current) audio.current.currentTime = to;
   };
+  // An audio that comes once the page has a place in it (Try again, a fresh link, a copy made first) starts there.
+  useEffect(() => {
+    if (url && audio.current && position > 0) audio.current.currentTime = position;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
   const playFrom = (i: number) => {
     seek(segments[i]?.start ?? 0);
     void audio.current?.play().catch(() => undefined);
@@ -211,6 +225,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   // Space plays or pauses, the arrows jump 5 s and Shift with an arrow 10 s; Cmd/Ctrl+F opens Find. Never while typing.
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e: KeyboardEvent) => {
+    // Behind a window or a menu nothing plays and nothing opens, wherever the keyboard stands.
+    if (overPage()) return;
     // Nothing to find (no transcript): Cmd/Ctrl+F is left to app search, as on the recording page.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.altKey && !inField(e.target)) {
       if (!segments.length) return;
@@ -273,7 +289,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const kindLine = tDetail?.kind === "final" ? (tDetail.edited_at ? t("Final transcript · edited") : t("Final transcript"))
     : parts ? t("Live captions (final transcript pending · :parts)", { parts }) : t("Live captions (final transcript pending)");
 
-  if (detail.state === "error" && transcript.state !== "ready") {
+  if (detail.state === "error" && transcript.state === "error") {
     return (
       <div className="el-page" data-v2="shared-reader">
         <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Shared")}</Button>
@@ -286,7 +302,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   return (
     <div className="el-page" data-v2="shared-reader" ref={page}>
       <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Shared")}</Button>
-      <header className="el-page__head el-page__head--top">
+      <header className="el-page__head el-page__head--top el-recording__head">
         <div className="el-page__titles">
           <p className="el-page__meta el-secondary" data-testid="source-line" dir={pieces}>
             <SourceAvatar item={session} size="sm" />
@@ -318,7 +334,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
           <Loading label={t("Loading the audio")}><Skeleton shape="block" /></Loading>
         ) : detail.state === "error" ? (
           // The transcript came, the recording's details (its audio) did not: say why, with one way to try again.
-          <Banner tone="danger" icon={Icons.ErrorIcon} testId="audio-error" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>{t("Try again")}</Button>}>
+          <Banner tone="danger" icon={Icons.ErrorIcon} testId="audio-error" action={<Button size="sm" onClick={() => setDetailAttempt((n) => n + 1)}>{t("Try again")}</Button>}>
             {t("The audio didn't load. :error", { error: detail.message })}
           </Banner>
         ) : (

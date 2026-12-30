@@ -13,6 +13,7 @@ import { Toast, ToastRegion } from "../components/Toast";
 import { confirmAction } from "../../lib/confirm";
 import { isolate, isRtl, t } from "../../i18n";
 import { middleItems, movedBy, movedTo, sameOrder, toggledHidden, withDrawnOrder, type SidebarLayout } from "../../lib/sidebar";
+import { overPage } from "../../lib/overPage";
 import { customizeSidebar, saveSidebar } from "./sidebarStore";
 import { entryName, railName, type RailEntry } from "./NavRail";
 
@@ -138,7 +139,7 @@ export function SidebarEditor({ layout, available, icons, onSaved }: {
       doneRef.current();
     };
     const esc = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || asking.current) return;
+      if (e.key !== "Escape" || e.defaultPrevented || asking.current || overPage()) return;
       e.preventDefault();
       doneRef.current();
     };

@@ -175,21 +175,32 @@ describe("the recording page's engine and versions", () => {
 });
 
 describe("the recording page's project lines and transcript", () => {
+  /** Why it stands in its project is said in Details, under the project. */
+  const details = async () => {
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    await act(flushAsync);
+  };
+
   it("DT-REC-049: Filed by rule names the project's rule that matched; Filed by contact says why", async () => {
     respond("client_rules", { data: [{ id: 7, kind: "title", value: "Bilal" }] });
     await open(call({ client: ACME, filed_by: "rule" }));
+    expect(screen.queryByTestId("filed-by")).toBeNull();
+    await details();
     expect(callsOf("client_rules")).toEqual([{ id: "p1" }]);
+    expect(screen.getByText("Project").nextElementSibling).toContainElement(screen.getByTestId("filed-by"));
     expect(screen.getByTestId("filed-by")).toHaveTextContent("Filed by rule: title contains Bilal");
   });
 
   it("DT-REC-049: filed by contact, and nothing for a recording moved by hand", async () => {
     await open(call({ client: ACME, filed_by: "contact" }));
+    await details();
     expect(screen.getByTestId("filed-by")).toHaveTextContent("Filed by contact: the caller is one of Acme's contacts");
     expect(callsOf("client_rules")).toEqual([]);
   });
 
   it("DT-REC-049: a recording moved by hand has no Filed by line", async () => {
     await open(call({ client: ACME, filed_by: "user" }));
+    await details();
     expect(screen.queryByTestId("filed-by")).toBeNull();
   });
 

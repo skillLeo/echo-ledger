@@ -16,6 +16,7 @@ import { contextItems, LIBRARY_VIEW, MY_VIEW } from "../actions/contextMenus";
 import { currentPlatform, popupNative } from "../actions/popup";
 import { useActions } from "../actions/useActions";
 import type { MenuItem } from "../components/Menu";
+import { panelChosen } from "../shell/NavRail";
 import { sayProblem, type Say } from "./organise";
 import { stripIsolates, t, useLanguage } from "../../i18n";
 
@@ -119,7 +120,14 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, subm
   // A built-in view's menu (UX-22, 3b): Open; Unread's Mark all as read and Audio only's Transcribe all… (the Library
   // runs those two, for the place it lists).
   const [viewMenu, setViewMenu] = useState<{ view: LibraryViewId; at: { x: number; y: number } } | null>(null);
-  useActions("place", { "place.open": (c) => { const view = c.targets?.[0] as LibraryViewId | undefined; if (view) onScope({ kind: "view", view }); } });
+  useActions("place", {
+    "place.open": (c) => {
+      const view = c.targets?.[0] as LibraryViewId | undefined;
+      if (!view) return;
+      onScope({ kind: "view", view });
+      panelChosen();
+    },
+  });
   const placeMenu = (view: LibraryViewId) => contextItems(LIBRARY_VIEW, { platform: currentPlatform(), targets: [view], kind: "place" })
     .filter((item) => item.action === "place.open" || (item.action === "view.markAllRead" && view === "unread") || (item.action === "view.transcribeAll" && view === "audio_only"));
   const openViewMenu = (view: LibraryViewId, at: { x: number; y: number }) => {
@@ -210,7 +218,11 @@ function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
   const byId = (c: { targets?: readonly string[] }) => views.find((v) => v.id === c.targets?.[0]);
   const at = (c: { targets?: readonly string[] }) => views.findIndex((v) => v.id === c.targets?.[0]);
   useActions("view", {
-    "place.open": (c) => { if (c.targets?.[0]) onOpen(c.targets[0]); },
+    "place.open": (c) => {
+      if (!c.targets?.[0]) return;
+      onOpen(c.targets[0]);
+      panelChosen();
+    },
     "file.rename": (c) => { const v = byId(c); if (v) setRenaming(v); },
     "view.duplicate": (c) => {
       const v = byId(c);
@@ -263,7 +275,7 @@ function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
             onPointerDown={(e) => press(e, v)}
             onContextMenu={(e) => { e.preventDefault(); openMenu(v, { x: e.clientX, y: e.clientY }); }}>
             <Row icon={Icons.FilterIcon} label={v.name} current={current === v.id} onClick={() => { if (!dragJustEnded()) onOpen(v.id); }} aria-keyshortcuts={shortcut(v.id)} />
-            <Button size="sm" variant="quiet" className="el-nav-row__more" icon={Icons.MoreIcon} aria-label={t("More for :name", { name: v.name })}
+            <Button size="sm" variant="quiet" className="el-nav-row__more" icon={Icons.MoreIcon} aria-label={t("More for :name", { name: v.name })} aria-haspopup="menu"
               onClick={(e) => openMenu(v, menuPointFor(e.currentTarget))} />
           </li>
         ))}

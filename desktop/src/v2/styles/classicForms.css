@@ -1,8 +1,7 @@
 /* ---- Classic's windows and sign-in forms in the new design ------------------------------------------------------ */
-/* Share, moving or deleting a project and the question window ("Put the original text back?") are still classic's
-   .sheet (views/main/ProjectDialogs.tsx, SettingsControls.tsx) and stand on the page itself. The sign-in form and its
-   code form (views/main/SignInView.tsx, PairingView.tsx) are on a page of their own (.gate) or inside the setup's card
-   (.el-wizard). The new design reaches them all by its mark on the root (components/designMark.ts, which loads this
+/* Share and moving or deleting a project are still classic's .sheet (views/main/ProjectDialogs.tsx) and stand on the
+   page itself. The sign-in form and its code form (views/main/SignInView.tsx, PairingView.tsx) are on a page of their
+   own (.gate) or inside the setup's card (.el-wizard). The new design reaches them all by its mark on the root (components/designMark.ts, which loads this
    file: the sign-in page is shown before the new design's own part is): its colours under classic's names, and its
    Dialog's, Button's, field's, switch's and radio's shapes. Classic without the mark keeps its own look. */
 [data-design="v2"] :is(.sheet-backdrop, .sign-in, .pairing) {
