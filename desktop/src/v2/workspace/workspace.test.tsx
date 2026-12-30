@@ -538,7 +538,8 @@ describe("the app's project page with ui_v2.ask keeps today's actions", () => {
     fireEvent.click(within(screen.getByRole("list", { name: "From" })).getByRole("button", { name: "Proforma March.pdf" }));
     await act(flushAsync);
     await act(flushAsync);
-    expect(await screen.findByRole("list", { name: "Folders" })).toBeInTheDocument();
+    // The document is one of the project's files: the project opens there, not at its first page.
+    expect(await screen.findByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Project menu" }));
     expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toContain("Delete project…");

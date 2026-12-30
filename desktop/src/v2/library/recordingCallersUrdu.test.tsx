@@ -122,7 +122,8 @@ describe("classic windows in an Urdu window keep their English", () => {
     const waiting = screen.getByText("ٹرانسکرائب کریں یا حذف کریں؟").closest("li") as HTMLElement;
     expect(waiting.textContent).toMatch(URDU_OR_ISOLATE);
     expect(waiting.textContent).not.toMatch(/calls waiting|oldest|Review/);
-    expect(screen.getByText(`${FSI}2${PDI} مختصر کالز چھوڑ دی گئیں`)).toBeInTheDocument();
+    // It says that they are deleted, not only that they were left out (a call without speech can be a long one).
+    expect(screen.getByText(`${FSI}2${PDI} کالز محفوظ نہیں کی گئیں۔ ختم ہونے کے 24 گھنٹے بعد ہر کال ہمیشہ کے لیے مٹ جاتی ہے۔`)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "دکھائیں" }));
     // The caller, the length and the reason in Urdu, each value in its own isolate.
     const call = screen.getByText((_, el) => el?.tagName !== "LI" && /Omar Khan/.test(el?.textContent ?? "") && !el?.querySelector("*"));
