@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CommandPalette, rowPlacement } from "./CommandPalette";
-import { resetTauriMock, respond } from "../../test/tauri";
+import { fail, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeRecording, makeStatus } from "../../test/fixtures";
 import { registerAction } from "../../v2/actions/registry";
 
@@ -198,6 +198,27 @@ describe("the title row's search of everything (UX-20)", () => {
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(/^Ask about/);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(p.onAsk).toHaveBeenCalledWith("qqzz");
+  });
+
+  it("the recordings' search did not come back (no connection): it says so, never \"Nothing matches\", and an Enter pressed before runs nothing", async () => {
+    const p = search();
+    fail("search_library", "You're offline. Check your internet connection and try again.");
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "budget" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't search your recordings. Try again in a moment."));
+    expect(screen.queryByText(/Nothing matches/)).toBeNull();
+    expect(p.onAsk).not.toHaveBeenCalled();
+    // Other rows found: the line stands under them, so no row moves.
+    fireEvent.change(input, { target: { value: "acme" } });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't search your recordings. Try again in a moment."));
+    const project = screen.getByRole("option", { name: /Acme Holdings/ });
+    expect(project.compareDocumentPosition(screen.getByRole("status")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The connection is back: the next search finds, and the line goes.
+    respond("search_library", { data: [{ session: makeItem("s1", { title: "Acme kickoff" }), hit_count: 1, hits: [] }], next_page: null });
+    fireEvent.change(input, { target: { value: "acme k" } });
+    await screen.findByRole("option", { name: /Acme kickoff/ });
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("Enter pressed before the search is back waits for it: the found recording opens, or Ask when nothing was found; typing on calls it off", async () => {

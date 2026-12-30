@@ -297,6 +297,9 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   const [found, setFound] = useState<SearchResult["data"]>([]);
   // The recordings' search is still out: "Nothing matches" waits for it.
   const [lookingUp, setLookingUp] = useState(false);
+  // It did not come back (no connection, the server): nothing is known about the recordings then, and that is said.
+  const [failed, setFailed] = useState(false);
+  const unsearched = look === "v2" && failed && !lookingUp;
   const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Under the three levels' title row (UX-20) the results drop down from its search field, 560 px wide and centred on
@@ -331,6 +334,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     const q = query.trim();
     if (q.length < 2) {
       setFound([]);
+      setFailed(false);
       setLookingUp(false);
       return;
     }
@@ -338,8 +342,16 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     setLookingUp(true);
     const timer = window.setTimeout(() => {
       api.searchLibrary({ q })
-        .then((r) => alive && setFound(r.data.slice(0, 6)))
-        .catch(() => alive && setFound([]))
+        .then((r) => {
+          if (!alive) return;
+          setFound(r.data.slice(0, 6));
+          setFailed(false);
+        })
+        .catch(() => {
+          if (!alive) return;
+          setFound([]);
+          setFailed(true);
+        })
         .finally(() => alive && setLookingUp(false));
     }, 250);
     return () => {
@@ -449,7 +461,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   useEffect(() => {
     if (!entered || lookingUp) return;
     setEntered(false);
-    choose(options[selected]);
+    if (!unsearched) choose(options[selected]);
   });
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -485,7 +497,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
           {query && <button type="button" className="btn ghost icon-only palette-clear" aria-label={t("Clear")} onMouseDown={(e) => e.preventDefault()} onClick={() => { setQuery(""); setChosen(null); inputRef.current?.focus(); }}><LucideXIcon size={14} /></button>}
         </div>
         <div id={listId} className="palette-list" role="listbox" aria-label={t("Results")}>
-          {nothing && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp)}</div>}
+          {nothing && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp, unsearched)}</div>}
           {groups.map(([name, list]) => (
             <div key={name} role="group" aria-labelledby={groupId(name)} className="palette-group">
               <div id={groupId(name)} className="palette-group-head" role="presentation">{t(name)}</div>
@@ -509,6 +521,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
               })}
             </div>
           ))}
+          {!nothing && unsearched && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp, true)}</div>}
         </div>
         <div className="palette-foot small muted">{t("↑ ↓ to choose · Enter to run · Esc to close")}</div>
       </div>
@@ -538,10 +551,11 @@ export function marked(title: string, query: string): ReactNode {
 }
 
 /** What the palette says when nothing is listed (pure): recordings are searched from two letters, so one letter asks
- * for another rather than saying nothing matches. */
-export function emptyLine(query: string, lookingUp: boolean): string {
+ * for another rather than saying nothing matches; and a search that did not come back is no "nothing matches" either. */
+export function emptyLine(query: string, lookingUp: boolean, unsearched = false): string {
   const q = query.trim();
   if (q.length === 1) return t("Type one more letter to search recordings.");
   if (lookingUp) return t("Searching recordings and transcripts…");
+  if (unsearched) return t("Couldn't search your recordings. Try again in a moment.");
   return t("Nothing matches “:q” in recordings, transcripts, settings or pages.", { q });
 }
