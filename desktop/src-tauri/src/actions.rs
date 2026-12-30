@@ -4034,7 +4034,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             // Tried again after its row said that it was deleted: the next round sends it, as a new recording.
             Ok(UploadOutcome::Deleted { .. }) if item.state == states::QUEUED => state.upload_notify.notify_one(),
             Ok(UploadOutcome::Deleted { .. }) => {
-                let _ = app.emit("app:toast", "This recording was deleted on the server, so its upload was stopped.");
+                let _ = app.emit("app:toast", crate::words::tr("This recording was deleted on the server, so its upload was stopped."));
             }
             // The Library already holds this file: its copy here is gone (finish_item) and nothing is retried.
             Ok(UploadOutcome::Duplicate) => duplicates += 1,
@@ -6060,7 +6060,7 @@ mod upload_round_tests {
         assert!(cycle.contains("Ok(UploadOutcome::Deleted { .. } | UploadOutcome::Duplicate) if after == AfterAttempt::Remove => crate::screens::forget(app, &id),"), "{cycle}");
         // Back in the queue: the next round starts now, and nothing says that its upload was stopped.
         let again = at(cycle, "Ok(UploadOutcome::Deleted { .. }) if item.state == states::QUEUED => state.upload_notify.notify_one(),");
-        assert!(again < at(cycle, "\"This recording was deleted on the server, so its upload was stopped.\""), "{cycle}");
+        assert!(again < at(cycle, "crate::words::tr(\"This recording was deleted on the server, so its upload was stopped.\")"), "in the window's language: {cycle}");
     }
 
     /// A state signed in as `owner` with `token` (account.json, the settings' server), and how a sign-in as someone else

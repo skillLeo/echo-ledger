@@ -463,6 +463,8 @@ mod tests {
             crate::call_guard::JOINED_LATE.2,
             crate::call_guard::NEVER_JOINED,
             crate::net::uploader::DELETED_THERE,
+            crate::net::uploader::NOT_THERE,
+            "This recording was deleted on the server, so its upload was stopped.",
             crate::assist::live::PRACTICE_DURING_RECORDING,
             crate::assist::live::PRACTICE_NO_MICROPHONE,
             crate::assist::project::NOT_PUT_BACK,

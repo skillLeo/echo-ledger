@@ -185,6 +185,8 @@
   "Storage still full: :count recording waited more than :days days. Free up space to upload it.|Storage still full: :count recordings waited more than :days days. Free up space to upload them.",
   "Storage still full: :count recording waited more than a day. Free up space to upload it.|Storage still full: :count recordings waited more than a day. Free up space to upload them.",
   "This recording was deleted. Press Try again to upload it.",
+  "The server doesn't have all of its audio. Press Try again to upload it.",
+  "This recording was deleted on the server, so its upload was stopped.",
   "Not recorded: your storage is full. Free up space to record calls again.",
   "No sound is coming in. Check the microphone.",
   "No sound is coming in from this computer.",
