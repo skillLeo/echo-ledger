@@ -265,7 +265,7 @@ final class ShortNoteCheck
             $segments = $this->compareAll($segments, $heard, $transcript, $left, $sideOf, $billed);
         } catch (Throwable $e) {
             // Nothing of a comparison that broke is saved: these sides were not heard again.
-            Log::warning('Short-note check failed', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+            Log::warning('Short-note check failed', ['transcript' => $transcript->id, 'error' => ProviderCopyEraser::reason($e)]);
             [$left, $heard, $wait, $why] = [$taken, [], null, 'failed'];
         } finally {
             foreach ($temps as $temp) {
@@ -339,7 +339,7 @@ final class ShortNoteCheck
                 $wait = config('madad.open') === true ? self::noRoom($e) : null;
                 if ($wait === null) {
                     // It may be billed, so it is not sent again.
-                    Log::warning('Short-note check failed', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+                    Log::warning('Short-note check failed', ['transcript' => $transcript->id, 'error' => ProviderCopyEraser::reason($e)]);
                     if (config('madad.open') !== true) {
                         [$heard, $billed] = [[], []]; // as it always was: one side that got no answer ends the whole check
                     }
@@ -403,7 +403,7 @@ final class ShortNoteCheck
                 $left['tie_breaker'] = $tie->value;
             } catch (Throwable $e) {
                 // Nobody broke the tie: what the two engines heard stays, both versions of it.
-                Log::warning('Short-note tie-breaker failed', ['transcript' => $transcript->id, 'engine' => $tie->value, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+                Log::warning('Short-note tie-breaker failed', ['transcript' => $transcript->id, 'engine' => $tie->value, 'error' => ProviderCopyEraser::reason($e)]);
                 if (config('madad.open') !== true) {
                     return null;
                 }
@@ -620,7 +620,7 @@ final class ShortNoteCheck
             try {
                 $summary['second_version'] = app(Retranscriber::class)->start($transcript->captureSession, SttProviderKey::from((string) $left['provider']), $transcript->language)->id;
             } catch (Throwable $e) {
-                Log::info('Short-note check: no second version', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+                Log::info('Short-note check: no second version', ['transcript' => $transcript->id, 'error' => ProviderCopyEraser::reason($e)]);
             }
             Transcript::query()->find($transcript->id)?->changeMeta(fn (array $meta): array => [...$meta, 'short_check' => $summary]);
         }

@@ -21,6 +21,7 @@ use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\Reading\FactModel;
+use App\Services\Retranscriber;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\TranscriptEditor;
@@ -32,10 +33,13 @@ use App\Stt\Audio\AudioPrep;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use App\Stt\Data\Word;
+use App\Stt\Drivers\ElevenLabsDriver;
 use App\Stt\GroqPacer;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
@@ -828,3 +832,38 @@ it('shows the mark and what waits to nobody', function () {
     unlink($path);
     expect($all)->toContain('five thousand')->not->toContain('not_heard_again')->not->toContain('short_check_left');
 });
+
+/** What a mistake can hold: the words of the customer, and where their sound lies. */
+const SHORT_SPILL = 'Cannot read https://cdn.example.com/upload/0a1b2c3d for "'.SHORT_PRICE.'"';
+
+it('writes only a short reason into the log when a step of the check fails, and nothing of the customer', function (string $writer, Closure $breaks, string $message, string $reason) {
+    $breaks();
+    $w = shortCall(writer: $writer);
+    $log = new ArrayObject;
+    Event::listen(MessageLogged::class, fn (MessageLogged $event) => $log->append([$event->message, $event->context['error'] ?? null, json_encode($event->context, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]));
+    shortFirst($w);
+    $lines = array_values(array_filter($log->getArrayCopy(), fn (array $line): bool => $line[0] === $message));
+
+    expect($lines)->toHaveCount(1)->and($lines[0][1])->toStartWith($reason)
+        ->and(implode("\n", array_column($log->getArrayCopy(), 2)))->not->toContain('thousand')->not->toContain('cdn.example.com')->not->toContain('0a1b2c3d');
+})->with([
+    'the second engine refuses the sound' => ['soniox', fn () => shortHears(fn (): array => [['error' => ['message' => SHORT_SPILL]], 400]), 'Short-note check failed', 'HTTP 400'],
+    'the comparison breaks' => ['soniox', function () {
+        // The engine that would break the tie is there until the second engine has answered.
+        elevenLabsHearsCustomers(lists: false);
+        app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+        shortHears(function (): string {
+            app()->bind(ElevenLabsDriver::class, fn () => throw new RuntimeException(SHORT_SPILL));
+
+            return 'So the website is nine thousand riyals.';
+        });
+    }, 'Short-note check failed', 'RuntimeException at '],
+    'the third engine refuses the sound' => ['elevenlabs', function () {
+        app(SettingsRepository::class)->set('budget.prices', ['groq' => ['voice_note' => 0.0001]]);
+        shortHears(fn (int $side, string $engine): string => $engine === 'soniox' ? throw new RuntimeException(SHORT_SPILL) : ($side === 1 ? 'So the website is nine thousand riyals.' : 'So I must think about it.'));
+    }, 'Short-note tie-breaker failed', 'RuntimeException at '],
+    'the second version cannot begin' => ['soniox', function () {
+        shortHears(fn (): string => 'Thank you for watching this wonderful video about gardens, trees and birds.');
+        app()->bind(Retranscriber::class, fn () => throw new RuntimeException(SHORT_SPILL));
+    }, 'Short-note check: no second version', 'RuntimeException at '],
+]);
