@@ -2750,7 +2750,10 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 :lang(ur) .el-shell--nav .el-segmented__item { min-block-size: calc(var(--el-component-pill-height-urdu) - var(--el-space-4)); }
 :lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 /* The panel's rows are 32 in English: the chosen one's grey row would be lower than the strokes of its words. */
-:lang(ur) .el-shell--nav .el-panel .el-nav-item { min-block-size: var(--el-component-button-height); }
+:lang(ur) .el-shell--nav .el-panel .el-nav-item { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); }
+/* The row over the projects always says "تمام پروجیکٹس", with its first kaf one of the tallest words: it is as high as a control. */
+:lang(ur) .el-pv2-all { min-block-size: var(--el-component-pill-height-urdu); }
+:lang(ur) .el-pv2-all .el-pv2-row__name { margin-block-start: calc(var(--el-space-2) - var(--el-space-16)); }
 :lang(ur) .el-badge { min-block-size: var(--el-component-pill-height); }
 :lang(ur) .main-share-toggle .share-toggle {
   height: var(--el-component-pill-height); padding-inline: var(--el-space-12);

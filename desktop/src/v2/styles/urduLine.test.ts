@@ -124,9 +124,24 @@ describe("what lies beside Urdu words", () => {
     expect(button).toBeLessThan(row);
   });
 
-  it("the panel's rows are as high as a button on both systems, so the chosen one's grey row holds its words", () => {
-    expect(rule(v2, ":lang(ur) .el-shell--nav .el-panel .el-nav-item")).toContain("min-block-size: var(--el-component-button-height);");
-    expect(px("--el-desktop-panel-item-height")).toBeLessThan(px("--el-component-button-height"));
+  it("the panel's rows are 36 px high on both systems, so the chosen one's grey row holds its words", () => {
+    const row = rule(v2, ":lang(ur) .el-shell--nav .el-panel .el-nav-item");
+    expect([...row.matchAll(/var\((--el-space-\d+)\)/g)].reduce((all, [, name]) => all + px(name), 0)).toBe(36);
+    // The height of a button or a field does not say it: the main window sets both to English's 32 px.
+    expect(row).not.toMatch(/--el-component-(button|field)-height/);
+    expect(px("--el-desktop-panel-item-height")).toBeLessThan(36);
+  });
+
+  it("the row over the projects holds \"تمام پروجیکٹس\" with as much room under it as over it", () => {
+    const row = px(/min-block-size: var\((--el-[\w-]+)\)/.exec(rule(v2, ":lang(ur) .el-pv2-all"))?.[1] ?? "none");
+    const [, up, back] = /margin-block-start: calc\(var\((--el-space-\d+)\) - var\((--el-space-\d+)\)\)/.exec(rule(v2, ":lang(ur) .el-pv2-all .el-pv2-row__name"))!;
+    // The name keeps 16 px over its line and 8 under it for its ink, and gives back the 8 under it in its margin.
+    const above = px(up) - px(back), box = 16 + 28 + 8;
+    const foot = (row - (above + box - 8)) / 2 + above + 16 + baseline("urdu-line.ttf", 14, 28);
+    // Measured in bold in both engines: 29.3 px over its foot and 9.3 under it at most.
+    expect(foot - 29.3).toBeGreaterThan(0);
+    expect(row - foot - 9.3).toBeGreaterThan(0);
+    expect(Math.abs(foot - 29.3 - (row - foot - 9.3))).toBeLessThanOrEqual(2);
   });
 
   it("a project icon shows the dots under its letters", () => {
