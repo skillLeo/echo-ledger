@@ -621,14 +621,8 @@ final class ClientWorkspace
             if (! $accept) {
                 return $transcript;
             }
-            $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
-            $pos = mb_strpos($text, (string) $fix['from']);
-            if ($pos === false) {
-                return $transcript;
-            }
-            $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
 
-            return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
+            return app(TranscriptEditor::class)->replaceFirst($transcript, (int) $fix['line'], (string) $fix['from'], (string) $fix['to'], $author);
         });
     }
 

@@ -17,8 +17,8 @@ use App\Stt\WordAlign;
  */
 final class ReplacedWords
 {
-    /** A word that a person wrote: what an engine heard there says nothing about it. No app reads it. */
-    private const TYPED = 'typed';
+    /** A word that a person wrote, or a rule of theirs: what an engine heard there says nothing about it. No app reads it. */
+    public const TYPED = 'typed';
 
     /**
      * [$line] with the text of [$new], in which [$replace] stands wherever [$pattern] was found.

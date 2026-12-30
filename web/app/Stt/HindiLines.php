@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Stt;
 
+use App\Services\ReplacedWords;
 use App\Services\ShortNoteCheck;
 use App\Services\Views\SoundCheck;
 use App\Stt\Data\Word;
@@ -104,8 +105,8 @@ final class HindiLines
     }
 
     /**
-     * [$line] after a rule of the vocabulary changed its text, which drops its words. [$words]: those it had; what was not
-     * sure among them, and what is new, has a mark.
+     * [$line] after its text was changed and its words no longer fit. [$words]: those it had; what was not sure among them, and
+     * what is new, has a mark.
      *
      * @param  array<string, mixed>  $line
      * @return array<string, mixed>
@@ -117,6 +118,25 @@ final class HindiLines
 
         return [...$line, 'words' => isset($line['flag']) ? self::oneMark($line)
             : self::timed($line, self::split((string) $line['text']), static fn (string $word): bool => ! in_array($word, $sure, true))];
+    }
+
+    /**
+     * [$line] after the rules of the vocabulary (TextReplacements). The words that they left are as they were; what a rule wrote
+     * stands for words that were read from Hindi letters, so it has a mark, unless it was among the sure ones of [$before].
+     *
+     * @param  array<string, mixed>  $line
+     * @return array<string, mixed>
+     */
+    public static function afterRules(array $line, mixed $before): array
+    {
+        if (! isset($line['words']) || isset($line['flag'])) {
+            return self::markedAgain($line, $before);
+        }
+        $before = self::words($before);
+        $sure = array_diff(array_column($before, 'text'), self::unsure($before));
+
+        return [...$line, 'words' => array_map(static fn (array $word): array => ! isset($word[ReplacedWords::TYPED]) || in_array($word['text'], $sure, true) ? $word
+            : [...array_diff_key($word, [ReplacedWords::TYPED => true]), 'confidence' => ShortNoteCheck::UNSURE_CONFIDENCE], self::words($line['words']))];
     }
 
     /**

@@ -102,12 +102,40 @@ final class TranscriptEditor
                 }
             }
 
-            // Only the words that were replaced are a person's now: what is known about all others stays.
-            return array_map(static fn (array $line, array $new): array => $new === $line ? $line : ReplacedWords::in($line, $new, $pattern, $replace, $meta),
-                $segments, self::withEdits($segments, $edits));
+            return self::withReplaced($segments, $edits, $pattern, $replace, $meta);
         });
 
         return [$changed, $count];
+    }
+
+    /** As [edit], for a line in which [$replace] stands where [$find] stood first: one that has it no longer stays as it is. */
+    public function replaceFirst(Transcript $transcript, int $index, string $find, string $replace, ?string $author = null): Transcript
+    {
+        return $this->change($transcript, TranscriptRevision::EDIT, $author, function (array $segments, array $meta) use ($index, $find, $replace): array {
+            $text = (string) ($segments[$index]['text'] ?? '');
+            $at = mb_strpos($text, $find);
+            if ($at === false) {
+                return $segments;
+            }
+
+            return self::withReplaced($segments, [$index => mb_substr($text, 0, $at).$replace.mb_substr($text, $at + mb_strlen($find))],
+                '/\A(?s:.{'.$at.'})\K'.preg_quote($find, '/').'/u', $replace, $meta);
+        });
+    }
+
+    /**
+     * [$segments] with their [$edits], in which [$replace] stands wherever [$pattern] was found. Only the words that were replaced
+     * are a person's now: what is known about all others stays.
+     *
+     * @param  list<array<string, mixed>>  $segments
+     * @param  array<int, string>  $edits
+     * @param  array<string, mixed>  $meta
+     * @return list<array<string, mixed>>
+     */
+    private static function withReplaced(array $segments, array $edits, string $pattern, string $replace, array $meta): array
+    {
+        return array_map(static fn (array $line, array $new): array => $new === $line ? $line : ReplacedWords::in($line, $new, $pattern, $replace, $meta),
+            $segments, self::withEdits($segments, $edits));
     }
 
     /**

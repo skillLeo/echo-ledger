@@ -9,8 +9,10 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\DoubleCheck;
 use App\Services\Madad\Facts\Lines;
+use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\TranscriptEditor;
+use App\Services\TranscriptStore;
 use App\Support\UnsureMarkers;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -404,5 +406,84 @@ describe('there and back again', function () {
         expect(swappedShown($transcript))->toBe('The website is five thousand riyals, before [?Friday.]')
             ->and(swappedShown(swappedBack($transcript)))->toBe('The website is [?five] thousand riyals, before [?Friday.]')
             ->and($transcript->segments[0]['check']['text'])->toBe('The website is five thousand riyals, before Sunday.');
+    });
+});
+
+describe('a suggested fix that is accepted', function () {
+    it('takes the mark from the words it changes, and every other word keeps its own', function (string $said, string $from, string $to, string $shown) {
+        $transcript = swappedCall([swappedLine('Hello.'), swappedLine($said)], ['suggestions' => [['line' => 1, 'from' => $from, 'to' => $to, 'reason' => 'name', 'status' => 'open']]]);
+        $before = $transcript->segments;
+
+        $this->postJson("/api/transcripts/{$transcript->id}/suggestions/0", ['accept' => true])->assertOk();
+
+        expect(swappedShown($transcript->refresh(), 1))->toBe($shown)
+            ->and($transcript->segments[0])->toBe($before[0])
+            ->and($transcript->revisions()->latest('id')->value('source'))->toBe('edit')
+            ->and(swappedBack($transcript)->segments)->toBe($before);
+    })->with([
+        'one word' => [SWAPPED_LINE, 'riyals', 'dollars', 'The website is [?five] thousand dollars, and we do [?not] need the app before [?Friday.]'],
+        'one that was not sure' => [SWAPPED_LINE, 'five', 'six', 'The website is six thousand riyals, and we do [?not] need the app before [?Friday.]'],
+        'only the first of two' => ['Is it [?five] or [?five] or [?FIVE]', 'five', 'six', 'Is it six or [?five] or [?FIVE]'],
+        'with its own capital letters' => ['Not [?friday] but [?Friday] at [?nine]', 'Friday', 'Sunday', 'Not [?friday] but Sunday at [?nine]'],
+        'with signs in it' => ['It is [?five] (net.) or [?six] (net.)', '(net.)', '(gross)', 'It is [?five] (gross) or [?six] (net.)'],
+        'in Urdu' => ['ویب سائٹ [?پانچ] ہزار ریال کی ہے، ایپ [?نہیں] چاہیے', 'ریال', 'روپے', 'ویب سائٹ [?پانچ] ہزار روپے کی ہے، ایپ [?نہیں] چاہیے'],
+    ]);
+
+    it('changes nothing when its words are no longer there', function () {
+        $transcript = swappedCall([swappedLine(SWAPPED_LINE)], ['suggestions' => [['line' => 0, 'from' => 'seven', 'to' => 'six', 'reason' => '', 'status' => 'open'], ['line' => 4, 'from' => 'five', 'to' => 'six', 'reason' => '', 'status' => 'open']]]);
+
+        foreach ([0, 1] as $id) {
+            $this->postJson("/api/transcripts/{$transcript->id}/suggestions/{$id}", ['accept' => true])->assertOk();
+        }
+
+        expect(swappedShown($transcript->refresh()))->toBe(SWAPPED_LINE)->and($transcript->edited_at)->toBeNull();
+    });
+});
+
+/**
+ * A new transcript after the rules of the vocabulary.
+ *
+ * @param  array<string, string>  $rules
+ */
+function swappedByRules(array $line, array $rules): Transcript
+{
+    app(SettingsRepository::class)->set('vocabulary.replacements', array_map(static fn (string $from, string $to): array => ['from' => $from, 'to' => $to], array_keys($rules), $rules));
+    $transcript = swappedCall([$line, swappedLine('And [?not] one more.')]);
+    app(TranscriptStore::class)->applyVocabulary($transcript);
+
+    return $transcript->refresh();
+}
+
+describe('a rule of the vocabulary', function () {
+    it('takes the mark from the words it changes, and every other word keeps its own', function (string $said, array $rules, string $shown) {
+        $transcript = swappedByRules(swappedLine($said), $rules);
+
+        expect(swappedShown($transcript))->toBe($shown)
+            ->and(swappedShown($transcript, 1))->toBe('And [?not] one more.')
+            ->and(swappedShown(swappedBack($transcript)))->toBe($said);
+    })->with([
+        'one word' => [SWAPPED_LINE, ['website' => 'web page'], 'The web page is [?five] thousand riyals, and we do [?not] need the app before [?Friday.]'],
+        'one that was not sure' => ['Ask [?Farrah] for the [?five] pages', ['farrah' => 'Farah'], 'Ask Farah for the [?five] pages'],
+        'two rules' => ['Ask [?Farrah] at [?eco] [?ledger] for [?five] pages', ['farrah' => 'Farah', 'eco ledger' => 'EchoLedger'], 'Ask Farah at EchoLedger for [?five] pages'],
+        'a rule for what another one wrote' => ['Ask [?acme] for [?five] pages', ['acme' => 'Acme Limited', 'limited' => 'Ltd'], 'Ask Acme Ltd for [?five] pages'],
+        'nothing in its place' => ['We do [?not] ehm need [?it]', ['ehm' => ''], 'We do [?not] need [?it]'],
+    ]);
+
+    it('leaves what a second engine heard with the line, and the line as it was where nothing would be left of it', function () {
+        $line = swappedChecked(swappedLine('The website is five thousand riyals'), 'The website is nine thousand riyals');
+        $kept = swappedByRules($line, ['website' => 'web page'])->segments[0];
+        expect($kept['check'])->toBe($line['check'])->and($kept['uncertain'] ?? null)->toBe($line['uncertain'] ?? null);
+
+        $line = swappedLine('[?ehm] ehm');
+        expect(swappedByRules($line, ['ehm' => ''])->segments[0])->toBe($line);
+    });
+
+    it('marks its own word in a line that came in Hindi letters, and leaves each other word its time', function () {
+        $line = swappedLine('ویب سائٹ [?پانچ] ہزار ریال کی ہے', ['language' => 'ur', 'raw_text' => 'वेब साइट पांच हज़ार रियाल की है', 'uncertain' => true]);
+        $transcript = swappedByRules($line, ['ریال' => 'SAR']);
+
+        expect(swappedShown($transcript))->toBe('ویب سائٹ [?پانچ] ہزار [?SAR] کی ہے')
+            ->and(array_column($transcript->segments[0]['words'], 'start_ms'))->toBe(array_column($line['words'], 'start_ms'))
+            ->and($transcript->segments[0]['uncertain'])->toBeTrue();
     });
 });

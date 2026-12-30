@@ -387,8 +387,10 @@ describe('a line that was changed later', function () {
 
         expect(UnsureMarkers::mark($kept->segments[0], 0.5))->toBe($marked)
             ->and($kept->segments[0]['uncertain'])->toBeTrue()
-            // A line that never had a Hindi letter is as after every rule.
-            ->and($kept->segments[1])->not->toHaveKeys(['words', 'uncertain'])
+            // A line that never had a Hindi letter is as after every rule: its words, and none of them unsure.
+            ->and($kept->segments[1])->not->toHaveKey('uncertain')
+            ->and(implode(' ', array_column($kept->segments[1]['words'], 'text')))->toBe('That is 900 SAR.')
+            ->and(UnsureMarkers::mark($kept->segments[1], 0.5))->toBe('That is 900 SAR.')
             ->and($kept->segments[1]['text'])->toBe('That is 900 SAR.');
     })->with([
         'some words' => [HINDI_CLIENT, 'یہ قیمت [?پانچ] [?ہزار] [?SAR] ہے'],

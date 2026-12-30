@@ -600,12 +600,12 @@ final class TranscriptStore
             return;
         }
         $before = $transcript->segments ?? [];
-        [$segments, $count] = TextReplacements::apply($before, $rules);
+        [$segments, $count] = TextReplacements::apply($before, $rules, $transcript->meta ?? []);
         if ($count > 0) {
             foreach ($segments as $i => $line) {
-                // A rule drops the words of a line it changes: one that was in Hindi letters gets its marks back.
-                if (isset($line['raw_text']) && ! isset($line['words']) && ($before[$i]['words'] ?? []) !== []) {
-                    $segments[$i] = HindiLines::markedAgain($line, $before[$i]['words']);
+                // In a line that was in Hindi letters the word of a rule has a mark too: what it stands for was read from them.
+                if (isset($line['raw_text']) && $line !== $before[$i] && ($before[$i]['words'] ?? []) !== []) {
+                    $segments[$i] = HindiLines::afterRules($line, $before[$i]['words']);
                 }
             }
             $this->editor->saveSegments($transcript, $segments, TranscriptRevision::REPLACE, 'Vocabulary');
