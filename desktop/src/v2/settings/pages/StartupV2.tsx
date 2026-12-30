@@ -30,7 +30,7 @@ export function StartupRowV2({ id, settings, onSettings, icon }: {
   if (id === "app.autostart") {
     return (
       <ListRow compact anchor={id} {...look} title={entry.title}
-        meta={error ? <span className="el-row__error" role="alert">{error}</span> : undefined}
+        meta={error ? <span className="el-row__error" role="alert">{error}</span> : t("Calls are recorded only while EchoLedger is running.")}
         control={settings ? <Toggle label={entry.title} hideLabel checked={settings.autostart}
           onChange={(on) => {
             setError(null);

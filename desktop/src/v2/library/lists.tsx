@@ -20,6 +20,7 @@ import { deleteLabel, deleteQuestion, restoreLabel, saveLabel } from "../labels/
 import { currentPlatform, popupNative } from "../actions/popup";
 import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
+import { panelChosen } from "../shell/NavRail";
 import { sayProblem, type Say } from "./organise";
 import { libraryTabName, libraryViewName } from "./facets";
 import { lineDir, t, useLanguage, type Lang } from "../../i18n";
@@ -220,11 +221,16 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
       setBusy(false);
     }
   };
+  /** A label shown from its menu or from the window that made it: a side panel over the page closes, as from its row. */
+  const show = (key: string) => {
+    onOpen(key);
+    panelChosen();
+  };
   const create = (name: string, color: string) => run(async () => {
     const made = await api.createList(name, color.toLowerCase());
     setLists([...all, made]);
     setCreating(false);
-    onOpen(made.key);
+    show(made.key);
   });
   const move = (list: ListItem, by: -1 | 1) => moveTo(list, all.findIndex((l) => l.key === list.key) + by);
   /** The label to place `to` in the row (Move up / down, or dragged). */
@@ -244,7 +250,7 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
     setLists(row);
     if (!list) {
       setCreating(false);
-      if (saved) onOpen(saved.key);
+      if (saved) show(saved.key);
       return;
     }
     setEditing(null);
@@ -271,7 +277,7 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
   // Delete label… (its recordings stay).
   const listOf = (c: ActionContext) => all.find((l) => l.key === c.targets?.[0]);
   labelActions.current = {
-    "label.showRecordings": (c) => { const l = listOf(c); if (l) onOpen(l.key); },
+    "label.showRecordings": (c) => { const l = listOf(c); if (l) show(l.key); },
     "file.rename": (c) => { const l = listOf(c); if (l) edit("rename", l); },
     "label.edit": (c) => { const l = listOf(c); if (l) edit("edit", l); },
     "label.colour": (c) => { const l = listOf(c); if (l && c.value && c.value in LABEL_COLOURS) void setColourOf(l, c.value as keyof typeof LABEL_COLOURS); },
@@ -341,12 +347,12 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
         <button type="button" className="el-nav-section__title el-caption" aria-expanded={!folded} onClick={fold}>
           <Icon icon={folded ? Icons.ChevronEndIcon : Icons.ChevronDownIcon} directional />{words.section}
         </button>
-        <Button size="sm" variant="quiet" className="el-nav-section__add" icon={Icons.PlusIcon} aria-label={words.add} title={words.add} onClick={() => setCreating(true)} />
+        <Button size="sm" variant="quiet" className="el-nav-section__add" icon={Icons.PlusIcon} aria-label={words.add} title={words.add} aria-haspopup="dialog" onClick={() => setCreating(true)} />
       </div>
       {!folded && labelsV2 && all.length === 0 && (
         <div className="el-nav-empty">
           <p className="el-nav-empty__text el-caption">{t("Labels help you sort recordings.")}</p>
-          <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={() => setCreating(true)}>
+          <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" aria-haspopup="dialog" onClick={() => setCreating(true)}>
             <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{words.add}</span>
           </button>
         </div>
@@ -367,7 +373,7 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
                 <span className="el-nav-item__label" dir={lineDir(l.name)}>{l.name}</span>
                 {(counts[l.key] ?? 0) > 0 && <>{" "}<span className="el-nav-item__count el-caption el-num">{counts[l.key]}</span></>}
               </button>
-              <Button size="sm" variant="quiet" className="el-nav-row__more" icon={labelsV2 ? Icons.ChevronDownIcon : Icons.MoreIcon} aria-label={t("More for :name", { name: l.name })}
+              <Button size="sm" variant="quiet" className="el-nav-row__more" icon={labelsV2 ? Icons.ChevronDownIcon : Icons.MoreIcon} aria-label={t("More for :name", { name: l.name })} aria-haspopup="menu"
                 onClick={(e) => openMenu(l, menuPointFor(e.currentTarget))} data-index={i} />
             </li>
           ))}
@@ -375,7 +381,7 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
           {labelsV2 && all.length > 0 && <li className={`el-nav-row--end${over === all.length ? " el-nav-row--drop" : ""}`} aria-hidden="true" {...{ [REORDER_ATTRIBUTE]: all.length }} />}
           {all.length === 0 && (
             <li>
-              <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={() => setCreating(true)}>
+              <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" aria-haspopup="dialog" onClick={() => setCreating(true)}>
                 <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{words.add}</span>
               </button>
             </li>

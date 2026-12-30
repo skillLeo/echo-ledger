@@ -9,6 +9,7 @@ import { CALL_APPS, ROOT_SECTIONS, SETTINGS, breadcrumbOf, optionLabel, pathOf, 
 import { searchSettings } from "../lib/settingsIndex";
 import { SettingsV2 } from "../v2/settings/SettingsV2";
 import { palettePages, paletteSettings } from "../v2/settings/palette";
+import { placeOf } from "../v2/settings/groups";
 import { SettingsPanel } from "../v2/shell/PlacePanels";
 import { CommandPalette } from "../views/main/CommandPalette";
 import { makeStatus } from "../test/fixtures";
@@ -159,8 +160,8 @@ describe("Settings' home in Urdu", () => {
     const help = SETTINGS.find((e) => e.kind === "help" && e.title === "How do I turn on dark mode?")!;
     const row = within(results).getByRole("button", { name: new RegExp(`^${t(help.title)}`) }).closest("li")!;
     expect(row).toHaveTextContent(t(help.title));
-    expect(row).toHaveTextContent(breadcrumbOf(help));
-    expect(breadcrumbOf(help)).toBe([t("Support"), t("Help")].join(" › "));
+    expect(row).toHaveTextContent(placeOf(help));
+    expect(placeOf(help)).toBe([t("About & help"), t("Help")].join(" › "));
     expect(row).not.toHaveTextContent("How do I");
   });
 

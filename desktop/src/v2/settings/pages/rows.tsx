@@ -49,7 +49,7 @@ export type PageTarget = { id: string; seq: number; how?: "highlight" | "row" | 
 export const partId = (page: string) => `settings-part-${page}`;
 
 /** The box the page scrolls in (the nearest one that scrolls), to start it at its top. */
-function scroller(from: HTMLElement): HTMLElement | null {
+export function scroller(from: HTMLElement): HTMLElement | null {
   for (let el = from.parentElement; el; el = el.parentElement) {
     const { overflowY } = getComputedStyle(el);
     if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight) return el;
@@ -140,8 +140,8 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 /**
- * One page: its way back (a sub-page's, to its group's page; none on a group's page, as the panel has the groups), its
- * title, its body. With `target`, the page goes there once it is on the page (the page may still be reading), and keeps
+ * One page: its way back (a sub-page's, to its group's page; a group's page has one, to the list, only while the panel
+ * with the groups is not beside it), its title, its body. With `target`, the page goes there once it is on the page (the page may still be reading), and keeps
  * it in view while the sections above it settle. The way back also answers Esc, and ⌘[ (Alt+← on Windows) and the title
  * row's ← through the shell's history.
  */
@@ -170,8 +170,9 @@ export function SettingsPage({ title, back, onBack, target, kind = "page", child
     };
   }, [target]);
   const goBack = back && onBack ? onBack : null;
-  // ⌘[ and the title row's ← (the shell's history); outside the shell the page answers ⌘[ itself.
-  const inShell = usePageHistory(goBack ? { back: goBack } : null);
+  // ⌘[ and the title row's ← (the shell's history); outside the shell the page answers ⌘[ itself. A group's page leaves
+  // them to Settings' own trail: the group before this one, not always the list.
+  const inShell = usePageHistory(goBack && kind === "page" ? { back: goBack } : null);
   const backRef = useRef(goBack);
   backRef.current = goBack;
   useEffect(() => {
@@ -191,7 +192,7 @@ export function SettingsPage({ title, back, onBack, target, kind = "page", child
   return (
     <div className="el-page el-page--narrow el-settings-v2" data-v2={kind === "group" ? "settings-group" : "settings-page"} ref={root}>
       {goBack && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={goBack}
-        aria-keyshortcuts={MAC_KEYS ? "Escape Meta+[" : "Escape Alt+ArrowLeft Control+["}>{back}</Button>}
+        aria-keyshortcuts={kind === "group" ? "Escape" : MAC_KEYS ? "Escape Meta+[" : "Escape Alt+ArrowLeft Control+["}>{back}</Button>}
       <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{title}</h1></header>
       {children}
     </div>
@@ -369,13 +370,14 @@ export function LinkSetting({ id, value, onOpen, meta }: { id: string; value?: s
 
 /**
  * "Reset to defaults", after asking. In a group's page, among other pages' (UX-11), it names its own page ("Reset
- * Keyboard shortcuts to defaults"), so no two say the same and none reads as the next section's.
+ * Keyboard shortcuts to defaults"), so no two say the same and none reads as the next section's. The question says `what`
+ * goes back and what stays, above all the person's own lists.
  */
-export function ResetDefaults({ page, onReset }: { page: string; onReset: () => void }) {
+export function ResetDefaults({ page, what, onReset }: { page: string; what: string; onReset: () => void }) {
   const named = useContext(SectionLevelContext) === 3;
   return (
     <div className="el-settings-v2__reset">
-      <Button variant="quiet" onClick={() => void confirmAction({ title: t("Reset :page to defaults?", { page }), confirm: t("Reset") }).then((yes) => { if (yes) onReset(); })}>
+      <Button variant="quiet" onClick={() => void confirmAction({ title: t("Reset :page to defaults?", { page }), body: <span data-testid="reset-what">{what}</span>, confirm: t("Reset") }).then((yes) => { if (yes) onReset(); })}>
         {named ? t("Reset :page to defaults", { page }) : t("Reset to defaults")}
       </Button>
     </div>

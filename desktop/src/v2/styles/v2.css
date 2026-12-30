@@ -183,6 +183,10 @@
 .el-button--quiet:hover:not(:disabled) { background: var(--el-role-state-hover); }
 .el-button--danger { background: transparent; color: var(--el-role-danger-default); border-color: var(--el-role-border-control); }
 .el-button--danger:hover:not(:disabled) { background: var(--el-role-danger-soft); }
+/* In the dark the tokens' control border is the hairline's colour (1.25 to 1 on its ground): a second button read as
+   bare bold words. There it takes the strong border (3.5 to 1), as does every field and split button. */
+@media (prefers-color-scheme: dark) { :root[data-design="v2"]:not([data-theme="light"]) { --el-role-border-control: var(--el-role-border-strong); } }
+:root[data-design="v2"][data-theme="dark"] { --el-role-border-control: var(--el-role-border-strong); }
 /* Disabled: its border kept and its words a 75% mix of secondary text into disabled text, at least 4:1 on its fill
    and on the surface in both themes (4.3:1 and 4.8:1 light, 5.4:1 and 5.9:1 dark; Urdu's thin strokes need the 4:1;
    the disabled colour alone is 1.8:1 in light), still fainter than an enabled button's secondary words. */
@@ -377,7 +381,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   cursor: pointer;
   white-space: nowrap;
 }
-.el-menu__option[data-active="true"] { background: var(--el-role-bg-subtle); }
+/* The marked row (the pointer's or the arrow keys'): bg-subtle would be the menu's own colour in dark. */
+.el-menu__option[data-active="true"] { background: var(--el-role-state-selected); }
 .el-menu__option[aria-selected="true"] { font-weight: var(--el-text-body-strong-weight); }
 .el-menu-anchor { position: relative; }
 .el-menu--end { inset-inline-start: auto; inset-inline-end: 0; min-inline-size: calc(var(--el-space-64) * 3.5); }
@@ -418,6 +423,10 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-menu__step-value.el-num { font-family: inherit; font-size: inherit; line-height: inherit; }
 .el-menu__option[aria-disabled="true"] { color: var(--el-role-text-disabled); cursor: default; }
 .el-menu--has-sub { overflow: visible; max-block-size: none; }
+/* A list taller than its room scrolls (Menu.tsx): its edge shades where more lines follow. */
+.el-menu[data-more-below] { box-shadow: var(--el-edge-below), var(--el-shadow-1); }
+.el-menu[data-more-above] { box-shadow: var(--el-edge-above), var(--el-shadow-1); }
+.el-menu[data-more-above][data-more-below] { box-shadow: var(--el-edge-above), var(--el-edge-below), var(--el-shadow-1); }
 .el-menu--sub { inset-block-start: calc(-1 * var(--el-space-4)); inset-inline-start: calc(100% - var(--el-space-4)); min-inline-size: calc(var(--el-space-64) * 3); }
 .el-menu--sub[data-flip] { inset-inline-start: auto; inset-inline-end: calc(100% - var(--el-space-4)); }
 .el-menu--inline { position: static; inset: auto; transform: none; min-inline-size: 0; border: 0; box-shadow: none; padding: 0; padding-inline-start: var(--el-space-16); background: transparent; }
@@ -746,6 +755,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-dialog__body > .el-check-row:has(+ .el-check-row) { margin-inline-end: var(--el-space-16); }
 /* A form that is the window's whole body starts where its title starts: the body has the distance already. */
 .el-dialog__body > .el-form { padding: 0; }
+/* And so does a message that is all there is (Speakers: the names didn't load). */
+.el-dialog__body > .el-banner:only-child { margin: 0; }
 .el-dialog__actions {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8);
   padding: var(--el-space-16) var(--el-space-24) var(--el-space-24);
@@ -894,7 +905,7 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-segmented {
   display: inline-flex; gap: var(--el-space-2);
   padding: var(--el-space-2);
-  background: var(--el-role-bg-subtle);
+  background: var(--el-role-bg-panel);
   border-radius: var(--el-radius-sm);
 }
 .el-segmented__item {
@@ -904,8 +915,9 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   background: transparent; color: var(--el-role-text-secondary);
   white-space: nowrap; cursor: pointer;
 }
+/* The chosen part is raised out of its track, in dark too: lighter than the track, never a hole in it. */
 .el-segmented__item[aria-checked="true"] {
-  background: var(--el-role-bg-surface);
+  background: var(--el-role-bg-overlay);
   color: var(--el-role-text-primary);
   font-weight: var(--el-text-body-strong-weight);
   box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-border-default);
@@ -1001,14 +1013,20 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-player__time { color: var(--el-role-text-secondary); white-space: nowrap; }
 
 .el-transcript { display: flex; flex-direction: column; }
-.el-segment { display: grid; grid-template-columns: calc(var(--el-space-64) * 2) 1fr; gap: var(--el-space-16); padding-block: var(--el-space-12); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
+/* A line of the talk. The name's column holds a full name ("Muhammad Usman"); a longer one ends in "…" there and never
+   runs over the words. Name and words stand on one base line, in every script; a line being edited is a box, whose base
+   line is its lower edge. What is only for screen readers in a line stays in it (position), so it adds no empty page. */
+.el-segment { position: relative; display: grid; grid-template-columns: calc(var(--el-space-64) * 2.5) 1fr; align-items: baseline; gap: var(--el-space-16); padding-block: var(--el-space-12); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-segment:last-child { border-block-end: 0; }
+.el-segment:has(.el-line-editor) { align-items: start; }
 .el-segment__who { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; }
 .el-segment__speaker { font-weight: var(--el-text-body-strong-weight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-segment__time { color: var(--el-role-text-secondary); }
 .el-segment__time.el-num { font-size: var(--el-text-caption-size); }
 .el-segment--active { background: var(--el-role-accent-soft); margin-inline: calc(var(--el-space-12) * -1); padding-inline: var(--el-space-12); border-radius: var(--el-radius-sm); border-block-end-color: transparent; }
 .el-segment__text { min-inline-size: 0; overflow-wrap: anywhere; }
+/* English words in an Urdu window begin beside the name, on Windows as on a Mac, not at the far edge of the page. */
+.el-segment:dir(rtl) > .el-segment__text { text-align: match-parent; text-align: -webkit-match-parent; }
 .el-segment__play { border: 0; padding: 0; background: transparent; cursor: pointer; text-align: start; }
 .el-segment__play:hover { color: var(--el-role-accent-text); text-decoration: underline; }
 .el-transcript--play .el-segment__text { cursor: pointer; }
@@ -1052,7 +1070,9 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-sidebar .el-avatar { background: var(--el-role-border-default); }
 .el-shell__me-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-2); min-inline-size: 0; }
 .el-shell__me-name { font-weight: var(--el-text-body-strong-weight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
-.el-shell__main { position: relative; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
+/* clip, not only hidden: a page that brings a line into view (scrollIntoView) scrolls every box above it, a hidden one
+   too, and pushed the title row out of the window for good. A clipped box cannot be scrolled by anything. */
+.el-shell__main { position: relative; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; overflow: clip; }
 .el-shell__main > .el-empty { margin-block: auto; }
 .el-shell__main > .content { flex: 1 1 auto; min-block-size: 0; }
 
@@ -1455,7 +1475,7 @@ button.el-step__head { cursor: pointer; }
   border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary);
   font: inherit; text-align: start; cursor: pointer;
 }
-.el-pill-menu__item:hover { background: var(--el-role-bg-subtle); }
+.el-pill-menu__item:hover { background: var(--el-role-state-selected); }
 /* The chosen call choice in the accent; a ticked checkbox (Show captions, Capture slides automatically) keeps the text's
    colour: only its tick says it is on. */
 .el-pill-menu__item[role="menuitemradio"][aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
@@ -1483,6 +1503,17 @@ button.el-step__head { cursor: pointer; }
 /* Right to left, ‹ and › turn round by themselves (the bidi algorithm mirrors them): a transform would turn them back. */
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }
+/* In Urdu a waiting call's first words have a line of their own, at the window's start edge, with the dots at their own
+   end (match-parent: Chromium and WebKit read only the prefixed value). Its clip box takes the room the row's own lines
+   take (D-262), so Urdu words keep their tops. */
+.el-row--meta-2 .el-row__meta-text:has(.el-queue-words) { display: block; }
+.el-queue-words {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: match-parent;
+  text-align: -webkit-match-parent;
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
 
 /* The other side not being recorded (2.0.6): a warning row under the pill, kept above the open menu or banner. */
 .el-pill-warning {
@@ -1765,7 +1796,7 @@ button.el-step__head { cursor: pointer; }
 .el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }
 .el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }
 .el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
-.el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
+.el-assist__item:hover:not(:disabled) { background: var(--el-role-state-selected); }
 .el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }
 .el-assist__item > .el-assist__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
 .el-assist__heading { color: var(--el-role-text-secondary); }
@@ -1932,6 +1963,9 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-page--narrow { max-inline-size: calc(var(--el-space-64) * 11); }
 .el-page__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12) var(--el-space-16); }
 .el-page__head--top { align-items: flex-start; }
+/* A recording's buttons stand on its title's line: from the top edge they hung 4 px under it, in Urdu 6 px above. */
+.el-recording__head { align-items: baseline; }
+.el-recording__head > .el-page__actions { align-items: center; }
 .el-page__titles { display: flex; flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; flex: 1 1 calc(var(--el-space-64) * 6); }
 .el-page__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-page__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
@@ -1946,11 +1980,17 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-page__tools > .el-search { max-inline-size: calc(var(--el-space-64) * 8); }
 .el-page__player > .el-player { flex-wrap: wrap; }
 .el-page__player > .el-loading { padding: var(--el-space-12); }
+/* The audio didn't load: that line is the whole card, so it takes the card's own edge. */
+.el-page__player > .el-banner:only-child { margin: 0; border: 0; }
 .el-page__speed { inline-size: calc(var(--el-space-64) + var(--el-space-24)); }
 .el-row__buttons { display: flex; align-items: center; gap: var(--el-space-4); }
 .el-details { display: grid; grid-template-columns: max-content 1fr; gap: var(--el-space-8) var(--el-space-24); margin: 0; }
 .el-details > dt { color: var(--el-role-text-secondary); }
 .el-details > dd { margin: 0; }
+/* A number is in the type of the values beside it. */
+.el-details .el-num { font: inherit; }
+.el-details__link { border: 0; padding: 0; background: transparent; font: inherit; color: var(--el-role-accent-text); text-align: start; cursor: pointer; }
+.el-details__link:hover { text-decoration: underline; }
 .el-profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-16); padding: var(--el-space-16); }
 .el-profile__who { flex: 1 1 calc(var(--el-space-64) * 4); display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 /* Start your free trial beside Upgrade (2.0.0-bt), wrapping under the name in a narrow window. */
@@ -2262,7 +2302,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 [data-focus="quiet"]:focus-visible { outline: none; }
 .el-settings-kept[hidden] { display: none; }
 .el-settings-part__title { color: var(--el-role-text-primary); padding-inline: var(--el-space-4); }
-.el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 5); }
+.el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 6.5); }
 .el-range { inline-size: calc(var(--el-space-64) * 2.5); accent-color: var(--el-role-accent-default); cursor: pointer; margin: 0; }
 .el-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-swatch {
@@ -2282,7 +2322,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 }
 .el-settings-v2__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 3), 1fr)); gap: var(--el-space-12); }
 .el-settings-v2__reset { display: flex; justify-content: flex-start; }
-.el-settings-v2 .set-preview { margin: 0; }
+.el-settings-v2 :is(.set-preview, .el-banner) { margin: 0; }
 .el-why { display: grid; gap: var(--el-space-8); padding: var(--el-space-16); }
 .el-why > p { margin: 0; }
 .el-why__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--el-space-8); }
@@ -2384,7 +2424,8 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
    right one) still lines up with the column it sits in, at the window's start edge. */
 /* Chromium (WebView2) and WebKit read only the prefixed value; others read the standard one. */
 .el-row__title, .el-row__meta-text, .el-row__value-text, .el-group__note, .el-plan-card__body p, .el-health__title,
-.el-filter__label, .el-import__file > span, .el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub, .el-nav-item__line {
+.el-filter__label, .el-import__file > span, .el-select__value, .el-palette .palette-detail,
+.el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub, .el-nav-item__line {
   text-align: match-parent;
   text-align: -webkit-match-parent;
 }
@@ -2414,6 +2455,69 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 /* The two level bars shrink with a narrow row rather than run past the card's edge. */
 .el-meters { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; max-inline-size: 100%; }
 .el-meters .el-meter { inline-size: calc(var(--el-space-64) * 1.5); flex: 0 1 auto; min-inline-size: var(--el-space-32); }
+
+/* ---- Share, Move and Delete a project (classic's .sheet; its look stands in classicForms.css) ------------------------ */
+/* Higher than the window: the middle scrolls, the title and the row with Close stay where they are and end softly over
+   what goes on under them, as a Dialog's do. */
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) { display: flex; flex-direction: column; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > * { flex: none; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > .segmented { align-self: flex-start; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > .sheet-title {
+  position: sticky; inset-block-start: calc(-1 * var(--el-space-24)); z-index: var(--el-layer-sticky);
+  margin: calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-24)) 0; padding: var(--el-space-24) var(--el-space-24) 0;
+  background: var(--el-role-bg-overlay);
+  box-shadow: 0 var(--el-space-12) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
+}
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet) > .sheet-actions {
+  position: sticky; inset-block-end: calc(-1 * var(--el-space-24)); z-index: var(--el-layer-sticky);
+  margin: 0 calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-24)); padding: 0 var(--el-space-24) var(--el-space-24);
+  background: var(--el-role-bg-overlay);
+  box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
+}
+/* Two-step sign-in's key, typed by hand: never broken over two lines; it takes a line of its own when it doesn't fit. */
+[data-design="v2"] .account-key code { display: inline-block; }
+/* Paying: the window takes the height there is, its head and foot reach its edges; whose account it must be stands above
+   the account, as a caution, not below the edge; and a button on the line of the foot says that there is more. */
+[data-design="v2"] .sheet.upgrade-sheet.flow-sheet { max-height: 100%; padding: 0; gap: 0; }
+/* The plans to choose from: a row each, its name and price; what is in the chosen one stands under them, in one place. */
+[data-design="v2"] .flow-sheet .plan-radios { gap: var(--el-space-8); }
+[data-design="v2"] .flow-sheet .plan-radio { align-items: center; padding-block: var(--el-space-12); }
+[data-design="v2"] .flow-sheet .plan-radio.chosen { padding-block: calc(var(--el-space-12) - var(--el-border-hairline)); }
+[data-design="v2"] .flow-sheet .plan-radio-main { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--el-space-16); }
+[data-design="v2"] .flow-sheet .plan-radio:not(.chosen) .radio-dot { border-color: var(--el-role-border-strong); }
+[data-design="v2"] .flow-sheet .plan-included { display: grid; padding-inline: var(--el-space-16); }
+[dir="rtl"][data-design="v2"] .flow-sheet .plan-included { text-align: right; }
+[data-design="v2"] .flow-sheet .plan-included > .plan-lines { grid-area: 1 / 1; align-content: start; }
+/* What our team wrote (why a receipt was not enough, how to pay), in its own frame: room round it, at the reading side. */
+[data-design="v2"] .flow-group > .set-block { padding: var(--el-space-12) var(--el-space-16); }
+[dir="rtl"][data-design="v2"] .flow-group > .set-block { display: block; text-align: right; }
+[data-design="v2"] .flow-body > .pay-amount { order: -2; }
+[data-design="v2"] .flow-body > .pay-check {
+  order: -1; padding: var(--el-space-8) var(--el-space-16);
+  border-radius: var(--el-desktop-control-radius); background: var(--el-role-warning-soft); color: var(--el-role-text-primary);
+}
+[data-design="v2"] .flow-foot { position: relative; }
+[data-design="v2"] .flow-more {
+  position: absolute; inset-block-end: calc(100% - var(--el-space-12)); inset-inline-start: calc(50% - var(--el-space-16));
+  inline-size: var(--el-space-32); block-size: var(--el-space-32); display: grid; place-items: center; padding: 0;
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); cursor: pointer;
+}
+[data-design="v2"] .flow-more:hover { background: var(--el-role-bg-panel); }
+[data-design="v2"] .flow-more:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+/* Share's two parts: the chosen one lighter than its track, also on the dark window (bg-subtle is that window's colour). */
+[data-design="v2"] .sheet.share-sheet .segmented { background: var(--el-role-bg-panel); }
+[data-design="v2"] .sheet.share-sheet .segmented > button[aria-pressed="true"] { background: var(--el-role-bg-overlay); }
+/* Where to move it: the ring of Share's choices; a place it can't go to has none, only its grey name and the reason. */
+[data-design="v2"] .sheet .pick-row input {
+  appearance: none;
+  inline-size: var(--el-space-16); block-size: var(--el-space-16);
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface);
+  cursor: pointer;
+}
+[data-design="v2"] .sheet .pick-row input:checked { border-color: var(--el-role-accent-default); border-width: calc(var(--el-space-4) + var(--el-space-2) / 2); }
+[data-design="v2"] .sheet .pick-row input:disabled { visibility: hidden; }
 
 /* ---- The command palette in the new design (CommandPalette look="v2"): the same rows, keys and ranking ------------ */
 .el-palette.palette-backdrop { z-index: var(--el-layer-dialog); background: var(--el-role-scrim-default); padding: calc(var(--el-space-64) * 1.5) var(--el-space-16) var(--el-space-16); animation: none; }
@@ -2483,16 +2587,34 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 /* The transcript tools: Find's bar and marks, a line edited in place, the history and the call notes. */
 .el-findbar { display: flex; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-8); }
 .el-findbar > .el-search { flex: 1; }
-mark.el-find { background: var(--el-role-warning-soft); color: inherit; border-radius: var(--el-radius-sm); }
+/* "4 of 13" in the page's own letters and direction, clear of the field's ring. */
+.el-findbar__count { margin-inline-start: var(--el-space-4); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Every place found is seen at a glance; the one in turn has the app's colour. */
+mark.el-find { background: color-mix(in srgb, var(--el-role-label-yellow-dot) 45%, transparent); color: inherit; border-radius: var(--el-radius-sm); }
 mark.el-find--current { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
-.el-line-edit { all: unset; cursor: text; border-radius: var(--el-radius-sm); outline: var(--el-border-hairline) dashed var(--el-role-border-strong); outline-offset: var(--el-space-2); }
+.el-line-edit { all: unset; display: block; box-sizing: border-box; inline-size: 100%; padding: var(--el-space-4) var(--el-space-8); cursor: text; border-radius: var(--el-radius-sm); outline: var(--el-border-hairline) dashed var(--el-role-border-strong); outline-offset: calc(-1 * var(--el-border-hairline)); }
 .el-line-edit:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-default); }
-.el-line-editor { inline-size: 100%; font: inherit; color: inherit; background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-sm); padding: var(--el-space-4) var(--el-space-8); resize: vertical; }
+.el-line-editor { inline-size: 100%; font: inherit; color: inherit; background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-sm); padding: var(--el-space-4) var(--el-space-8); resize: none; }
+.el-line-editing { display: block; cursor: auto; }
+.el-line-editor:read-only { color: var(--el-role-text-secondary); }
+.el-line-editor__how { display: block; }
+/* A line that couldn't be saved: the reason and Try again, under its words; what the keys do only while it has them. */
+.el-line-editor__why { display: flex; align-items: center; gap: var(--el-space-8); margin-block: var(--el-space-4); }
+.el-line-editor__why > :is(.el-icon, .el-button) { flex: none; }
+.el-line-editing:not(:focus-within) > .el-line-editor:read-write ~ .el-line-editor__why + .el-line-editor__how { visibility: hidden; }
+/* A window's own line over its buttons (how many places, what failed): kept free, so the buttons never move. */
+.el-dialog__line { display: flex; align-items: center; gap: var(--el-space-8); margin: var(--el-space-12) 0 0; min-block-size: var(--el-space-20); }
+.el-dialog__line:empty::before { content: "\200b"; }
 .el-history { display: flex; flex-direction: column; gap: var(--el-space-8); }
-.el-history > li { display: flex; justify-content: space-between; gap: var(--el-space-12); }
+.el-history > li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--el-space-12); }
 .el-notes { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-notes__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-notes__list { display: flex; flex-direction: column; }
-.el-notes__line { display: flex; gap: var(--el-space-8); align-items: baseline; inline-size: 100%; text-align: start; border: 0; padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-sm); background: transparent; cursor: pointer; }
+/* One edge for the switch, the headings and the lines' times: a line's hover reaches out of it on both sides. */
+.el-notes .el-group__title { padding-inline: 0; }
+.el-notes__line { display: flex; gap: var(--el-space-8); align-items: baseline; inline-size: calc(100% + var(--el-space-16)); margin-inline: calc(-1 * var(--el-space-8)); text-align: start; border: 0; padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-sm); background: transparent; cursor: pointer; }
+/* What the call did to a thing (Added, Removed, Changed): one width, so the things themselves start under each other. */
+.el-notes__line > .el-num + .el-badge { flex: none; justify-content: center; min-inline-size: calc(var(--el-space-64) + var(--el-space-8)); }
 .el-notes__line:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-notes__line:disabled { cursor: default; }
 /* The Library as a table (Show as: Table). */
@@ -2721,8 +2843,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   inline-size: var(--el-space-40); block-size: var(--el-space-40); padding: 0;
   border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary); cursor: pointer;
 }
-.el-icon-picker__choice:hover { background: var(--el-role-bg-subtle); }
-.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-bg-subtle); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
+.el-icon-picker__choice:hover { background: var(--el-role-state-selected); }
+.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-state-selected); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
 .el-icon-picker__choice--none { inline-size: auto; padding-inline: var(--el-space-12); }
 .el-icon-picker__empty { margin: 0; color: var(--el-role-text-secondary); }
 /* Settings › Labels (labels_v2): each label with its mark, its count and Edit / Delete; New label and the suggested ones. */
@@ -2845,6 +2967,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   inset-block: calc((var(--el-component-button-height) - var(--el-space-40) - var(--el-space-4)) / 2);
 }
 .el-shell--nav .el-split--secondary > :is(.el-split__main, .el-split__more):not(:disabled) { background: transparent; border-color: var(--el-role-border-control); }
+.el-shell--nav .el-split--secondary > :is(.el-split__main, .el-split__more):hover:not(:disabled),
+.el-shell--nav .el-split--secondary > .el-split__more[aria-expanded="true"]:not(:disabled),
 .el-split--secondary > :is(.el-split__main, .el-split__more):hover:not(:disabled),
 .el-split--secondary > .el-split__more[aria-expanded="true"] { background: var(--el-role-bg-subtle); }
 .el-split--primary > :is(.el-split__main, .el-split__more) { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
@@ -2872,6 +2996,7 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-segment__check { display: block; margin-block-start: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .el-suggest { all: unset; cursor: pointer; text-decoration: underline wavy; text-decoration-color: var(--el-role-accent); text-underline-offset: var(--el-space-2); }
 .el-suggest[aria-expanded="true"] { background: var(--el-role-accent-soft); border-radius: var(--el-radius-sm); }
+.el-suggest-pop__buttons { display: inline-flex; flex: none; align-items: center; gap: var(--el-space-8); }
 .el-suggest-pop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); }
 /* Under its line's words, not in the narrow column of the names; the line's own row gap is halved over it. */
 /* The words of an English transcript say that they are English; in an Urdu window's sentence they keep its line all the same. */
@@ -2884,8 +3009,11 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 @media (prefers-reduced-motion: no-preference) { .el-word--on { transition: background-color var(--el-motion-fast) var(--el-motion-ease-out); } }
 
 /* The player's waveform (parity DT-REC-129, DT-REC-053): who speaks when, the bookmarks, how far it has played. */
-.el-wave { position: relative; display: flex; align-items: center; gap: var(--el-border-hairline); block-size: var(--el-space-40); padding-inline: var(--el-space-16); cursor: pointer; }
-.el-wave__bar { flex: 1; min-inline-size: var(--el-border-hairline); block-size: var(--el-wave-level); border-radius: var(--el-radius-sm); background: var(--el-role-label-teal-dot); opacity: 0.45; }
+.el-wave { position: relative; display: flex; align-items: center; gap: var(--el-border-hairline); block-size: var(--el-space-40); margin-block-start: var(--el-space-12); padding-inline: var(--el-space-16); cursor: pointer; }
+.el-wave__bar { flex: 1; min-inline-size: var(--el-border-hairline); block-size: var(--el-wave-level); border-radius: var(--el-radius-sm); background: var(--el-role-label-teal-dot); opacity: var(--el-wave-rest, 0.45); }
+/* In the dark the bars still to be heard need more of their colour to be seen on the card. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --el-wave-rest: 0.7; } }
+:root[data-theme="dark"] { --el-wave-rest: 0.7; }
 .el-wave__bar--2 { background: var(--el-role-label-amber-dot); }
 .el-wave__bar--played { opacity: 1; }
 .el-wave__mark { position: absolute; inset-block: 0; inset-inline-start: calc(var(--el-space-16) + (100% - var(--el-space-16) * 2) * var(--el-wave-at)); inline-size: var(--el-border-hairline); background: var(--el-role-text-primary); pointer-events: none; }
@@ -2941,7 +3069,7 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 .el-recording__offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
 
 /* A speaker's turn: the avatar and name once at its start; the lines after it sit close under it. */
-.el-segment__name { display: inline-flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
+.el-segment__name { display: inline-flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; max-inline-size: 100%; }
 .el-segment--cont { padding-block-start: 0; }
 .el-segment:has(+ .el-segment--cont) { border-block-end-color: transparent; }
 
@@ -2961,7 +3089,10 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 /* The Voice notes card's title reads like Live captions' beside it: body size, strong. */
 .el-record__card > h2 { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
 .el-record__card > .el-check-row:first-child .el-check-row__text > :first-child { font-weight: var(--el-text-body-strong-weight); }
-.el-record__drop { border-style: dashed; }
+/* The switch keeps to its card's end: while recording its line is shorter, and it jumped to the middle. */
+.el-record__card > .el-check-row { inline-size: 100%; justify-content: space-between; }
+/* Its broken line says files can be dropped here: in the hairline's colour one didn't see it. */
+.el-record__drop { border-style: dashed; border-color: var(--el-role-border-strong); }
 .el-record__error-list { margin: 0; padding-inline-start: var(--el-space-16); display: grid; gap: var(--el-space-4); }
 
 /* The sidebar's edge (drag to resize, 200 to 320 px) and the uploads line at its foot; the rail has neither. */
@@ -3085,30 +3216,55 @@ span.el-projects__fold { cursor: default; }
 .el-banner--app .btn:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-banner--app .btn.primary:hover:not(:disabled) { background: var(--el-role-accent-hover, var(--el-role-accent-default)); }
 
-/* The first-run wizard (OnboardingV2): one card in the middle of the window, the steps across its top. */
-.el-wizard { box-sizing: border-box; min-block-size: 100%; display: flex; align-items: center; justify-content: center; padding: var(--el-space-32) var(--el-space-16); background: var(--el-role-bg-canvas); }
-.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 10); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
-.el-wizard__brand { margin: 0; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-accent-text); }
-.el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin: 0; padding: 0; list-style: none; }
+/* The first-run wizard (OnboardingV2): one card in the middle of the window, below the window's own title strip and never
+   higher than the room there. Its name, its steps and its buttons always stay in sight; what a step says scrolls between
+   them. Every step has the same lowest height, so the buttons stand at one place from step to step. */
+.el-wizard { position: fixed; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; padding: var(--el-space-24) var(--el-space-16); background: var(--el-role-bg-canvas); }
+[data-titlebar="win"] .el-wizard { padding-block-start: calc(var(--el-desktop-titlerow-height-windows) / var(--el-zoom, 1)); }
+[data-titlebar="strip"] .el-wizard { padding-block-start: var(--el-layout-titlebar-macos); }
+.el-wizard__card { box-sizing: border-box; inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 10); min-block-size: min(100%, calc(var(--el-space-64) * 9)); max-block-size: 100%; margin-block: auto; display: flex; flex-direction: column; }
+.el-wizard__card > .wordmark { flex: none; margin: var(--el-space-24) var(--el-space-24) var(--el-space-16); }
+.el-wizard__steps { flex: none; display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin: 0 var(--el-space-24) var(--el-space-8); padding: 0; list-style: none; }
 .el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .el-wizard__step--current { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
-.el-wizard__step--done { color: var(--el-role-success-default); }
-/* The tick is as wide as the dot with its margins: the line keeps its length, and "Done" does not jump to a second line. */
-.el-wizard__step > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); flex: none; }
+/* The tick (and the dash of a step that was passed without doing it) is as wide as the dot with its margins: the line
+   keeps its length, and "Done" does not jump to a second line. */
+.el-wizard__step svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); flex: none; }
+/* A step already seen is a button: its room to press is taller than its words, and moves nothing. */
+.el-wizard__step-go {
+  display: inline-flex; align-items: center; gap: var(--el-space-4); padding: var(--el-space-4) 0; margin-block: calc(-1 * var(--el-space-4));
+  border: 0; border-radius: var(--el-radius-sm); background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.el-wizard__step-go:hover { color: var(--el-role-text-primary); text-decoration: underline; }
 .el-wizard__dot { margin-inline: var(--el-space-2); inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
-.el-wizard__body { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
+/* The room at the sides is the scrolling part's own, so the focus ring of a field in it is not cut. Where there is more
+   to scroll to, the edge says so, as a dialog's does. */
+.el-wizard__body {
+  --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
+  flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start;
+  padding: var(--el-space-8) var(--el-space-24) var(--el-space-16); border-block: var(--el-border-hairline) solid transparent;
+}
+.el-wizard__body > * { flex: none; }
+.el-wizard__body[data-more-above] { border-block-start-color: var(--el-role-border-default); }
+.el-wizard__body[data-more-below] { border-block-end-color: var(--el-role-border-default); box-shadow: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade); }
 .el-wizard__body > :is(h2, .el-wizard__group):not(:first-child) { margin-block-start: var(--el-space-12); }
 .el-wizard__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }
-.el-wizard__consent { padding: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); align-self: stretch; }
+.el-wizard__consent { padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); align-self: stretch; }
 .el-wizard__consent > p { margin: 0; }
 .el-wizard__consent > .el-wizard__legal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-start: var(--el-space-8); }
 /* The two links stay together; their words, not their padding, stand at the text's edge. */
-.el-wizard__links { display: inline-flex; margin-inline-start: calc(-1 * var(--el-space-8)); }
+.el-wizard__links { display: inline-flex; margin-inline-start: calc(-1 * (var(--el-space-8) + var(--el-border-hairline))); }
+.el-wizard__links > .el-button { color: var(--el-role-accent-text); }
+.el-wizard__mic { display: inline-flex; align-items: center; gap: var(--el-space-8); }
+.el-wizard__mic--ok { gap: var(--el-space-4); color: var(--el-role-success-default); }
 .el-wizard__group { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; align-self: stretch; }
 .el-wizard__verdict { margin: 0; padding-inline-start: var(--el-space-20); }
-.el-wizard__actions { display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); align-self: stretch; margin-block-start: var(--el-space-8); }
+.el-wizard__actions { flex: none; display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-24) var(--el-space-24); }
 .el-wizard__actions--end { justify-content: flex-end; }
+/* Back stands beside the way on. */
+.el-wizard__on { display: flex; align-items: center; gap: var(--el-space-8); }
 /* "Skip setup" has no frame: its words, not its padding, stand at the text's edge. */
 .el-wizard__actions > .el-button--quiet:first-child { margin-inline-start: calc(-1 * var(--el-component-button-padding-x)); }
 
@@ -3139,7 +3295,8 @@ span.el-projects__fold { cursor: default; }
 .el-nav-list--sub .el-nav-item--row { padding-inline-start: calc(var(--el-space-8) + var(--el-space-24)); }
 .el-nav-item--row { inline-size: 100%; min-block-size: var(--el-space-32); gap: var(--el-space-8); font-size: var(--el-text-body-size); }
 .el-nav-item--row .el-icon > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
-.el-nav-item--row[aria-current="page"] { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
+/* The chosen row in the same grey in every panel (People & projects' too): white on a white panel said nothing. */
+.el-nav-item--row[aria-current="page"] { background: var(--el-role-state-selected); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
 .el-nav-item--row .el-nav-item__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* In Urdu the label clips as a row's title does and takes the same room for its ink (D-262). */
 :lang(ur) .el-nav-item--row .el-nav-item__label {
@@ -3188,8 +3345,9 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-shell__tools { display: flex; align-items: center; gap: var(--el-space-2); padding-inline: var(--el-space-4); }
 .el-shell__actions, .el-shell__who { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 /* The middle's edges shade where there is more to scroll to (Projects below the fold says so): a soft inner shadow,
-   as a scroll edge does (no gradients in v2). A dialog's body and the card's Your notes have the same edges
-   (useScrollEdges). */
+   as a scroll edge does (no gradients in v2). A dialog's body, the card's Your notes and a menu
+   taller than its room have the same edges (useScrollEdges). */
+.el-menu,
 .el-sidebar__middle, .el-dialog__body, .el-assist__notes {
   --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
   --el-edge-below: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);
@@ -3234,6 +3392,11 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-lib__main { flex: 1; min-inline-size: 0; order: 1; }
 /* The Library's list rows sit close under its controls (UX-05): no gap of the page's own between them. */
 .el-lib__main.el-page { gap: 0; }
+/* The Trash: its sentence with the button that empties it, and its rows on the same two lines (a row's own padding
+   goes outside, as in the list). */
+.el-lib-trash__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-8) var(--el-space-16); padding-block-end: var(--el-space-16); }
+.el-lib-trash__head > p { flex: 1 1 calc(var(--el-space-64) * 5); margin: 0; }
+.el-lib-trash { margin-inline: calc(var(--el-space-12) * -1); }
 /* UX-17 (v21_preview_pane): from 1280 px the list keeps 380–440 px on the start side and the recording a row opens fills
    the rest, beside it, as tall as the window leaves it and scrolling by itself; the filter panel, when beside, goes
    after it. Right to left it mirrors (the pane on the left). */
@@ -3285,16 +3448,14 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-lib-tabs__count { font-size: var(--el-text-caption-size); color: var(--el-role-text-secondary); font-weight: var(--el-text-body-weight); font-variant-numeric: tabular-nums; }
 
 /* ---- The Library's rows (UX-06 + DES-04) ------------------------------------------------------------------------- */
-/* Section headings: 28 px, 12 px semibold grey, no band (sticky but while picking: the rule above); the fold chevron
-   shows on hover and focus. */
+/* Section headings: 28 px, 12 px semibold grey, no band (sticky but while picking: the rule above), 8 px of air over
+   each, so it belongs to the rows under it; the fold chevron shows on hover and focus. */
 .el-lib-list .el-list-section {
-  display: flex; align-items: center; min-block-size: calc(var(--el-space-24) + var(--el-space-4));
+  display: flex; align-items: center; min-block-size: calc(var(--el-space-24) + var(--el-space-4)); margin-block-start: var(--el-space-8);
   padding-block: 0; padding-inline: var(--el-space-16);
   background: var(--el-role-bg-canvas);
   font-size: var(--el-text-caption-size); font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary);
 }
-/* The first one stands as far under the tabs' line as the others under their rows (these have air of their own). */
-.el-lib-list > .el-list-section:first-child { margin-block-start: var(--el-space-8); }
 /* The fold chevron sits in the heading's start padding, so the words line up with the rows' marks. */
 .el-lib-list .el-list-section__button .el-icon { position: absolute; inset-inline-start: 0; opacity: 0; }
 .el-lib-list .el-list-section:hover .el-list-section__button .el-icon,
@@ -3309,9 +3470,11 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
   border-radius: var(--el-desktop-row-radius);
 }
 .el-rec--compact { block-size: var(--el-layout-row-compact); }
-/* Urdu's two lines need 30 + 2 + 28 px, and room between one recording and the next. */
-:lang(ur) .el-rec { block-size: calc(var(--el-space-64) + var(--el-space-4)); }
-:lang(ur) .el-rec--compact { block-size: calc(var(--el-space-48) + var(--el-space-12)); }
+/* Urdu's two lines are taller than 56 px together (and than 44): with room for both, a recording's own lines stand nearer to each
+   other than to the recording above or below it (a length was read as the next call's). */
+:lang(ur) .el-rec { block-size: calc(var(--el-space-64) + var(--el-space-8)); }
+:lang(ur) .el-rec--compact { block-size: var(--el-space-64); }
+:lang(ur) .el-rec__main { gap: 0; }
 .el-rec:hover { background: var(--el-role-state-hover); }
 .el-rec--selected { background: var(--el-role-accent-soft); }
 /* UX-17: the recording the preview pane shows: a neutral grey with a bar on the start side, never the selection's accent
@@ -3408,7 +3571,7 @@ span.el-rec__label { pointer-events: none; }
 .el-rec--current:not(:hover):not(:has(:focus-visible)) .el-rec__mark { display: inline-flex; }
 /* row_menu_v2 (ROW_MENU.md): a chat app's row. No hover box (only in selection mode) and the mark stays on hover; titles
    in the body weight, an unread one in bold with its dot; a pin and a star by the time, up to three label dots then
-   "+2"; one chevron at the end of line 2, under the time, in room kept for it, shown on hover, keyboard focus and while
+   "+2"; one chevron at the end of line 2, under the time, in the length's place on hover, keyboard focus and while
    its menu is open, a circle behind it only on its own hover. */
 .el-rec--menu-v2:not(.el-rec--picking):not(.el-rec--selected) .el-rec__pick { display: none; }
 .el-rec--menu-v2:not(.el-rec--picking):hover .el-rec__mark, .el-rec--menu-v2:not(.el-rec--picking):focus-within .el-rec__mark { display: inline-flex; }
@@ -3425,6 +3588,10 @@ span.el-rec__label { pointer-events: none; }
   border: 0; padding: 0; border-radius: var(--el-radius-full); background: transparent; color: var(--el-role-text-secondary); cursor: pointer;
   opacity: 0; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out), background-color var(--el-motion-fast) var(--el-motion-ease-out);
 }
+/* On a recording's row the length ends where the time over it ends, and the chevron takes its place: room kept for it
+   beside the length made a crooked column of every list. */
+.el-rec--menu-v2 .el-rec__chevron { margin-inline: calc((var(--el-space-24) + var(--el-space-8)) * -1) 0; }
+.el-rec--menu-v2:is(:hover, :focus-within, .el-rec--menu-open) .el-rec__line--2 .el-rec__end { visibility: hidden; }
 .el-rec--menu-v2:hover .el-rec__chevron, .el-rec--menu-v2:focus-within .el-rec__chevron, .el-rec__chevron[aria-expanded="true"],
 .el-row--menu-v2:hover .el-rec__chevron, .el-row--menu-v2:focus-within .el-rec__chevron { opacity: 1; }
 /* A list row's (Activity's): under its time, at the end. */
@@ -3442,6 +3609,8 @@ span.el-rec__label { pointer-events: none; }
 /* Line 2's state: grey words; Failed · Retry and No audio in the danger colour (the only red on a row). */
 .el-rec-state { display: inline-flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; max-inline-size: 100%; }
 .el-rec-state > span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The recording's own words in the line's size: their language gives them only its letters. */
+.el-rec-state [lang], .el-hit__line [lang] { font-size: inherit; line-height: inherit; }
 .el-rec-state--danger { color: var(--el-role-danger-default); }
 .el-rec-state .el-icon { flex: none; }
 /* In Urdu a recording's name, its second line and a label's name clip as a row's title does and take the same room for
@@ -3479,6 +3648,9 @@ span.el-rec__label { pointer-events: none; }
   padding-inline-end: calc(var(--el-desktop-titlerow-keep-clear) / var(--el-zoom, 1) + var(--el-space-8));
 }
 .el-filter-scrim { position: absolute; inset: 0; z-index: var(--el-layer-dialog); background: var(--el-role-scrim-default); }
+/* Windows' own buttons stand at the end of the title row, in both directions beside where the drawer's × would be: the
+   drawer begins under that row, so × never lies on the window's Close. */
+[data-titlebar="win"] :is(.el-filter--drawer, .el-filter-scrim) { inset-block-start: calc(var(--el-desktop-titlerow-height-windows) / var(--el-zoom, 1)); }
 .el-filter__head { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); padding: var(--el-space-8) var(--el-space-8) var(--el-space-8) var(--el-space-16); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-filter__on { margin-inline-start: var(--el-space-8); color: var(--el-role-text-secondary); font-weight: var(--el-text-body-weight); }
 .el-filter__sections { flex: 1; min-block-size: 0; overflow-y: auto; padding-block: var(--el-space-4); }
@@ -3491,7 +3663,7 @@ span.el-rec__label { pointer-events: none; }
 .el-filter__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); }
 .el-filter__options { display: flex; flex-direction: column; gap: var(--el-border-hairline); padding: var(--el-space-2) var(--el-space-8) var(--el-space-8) calc(var(--el-space-8) + var(--el-space-16)); max-block-size: calc(var(--el-space-64) * 5); overflow-y: auto; }
 .el-filter__option { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-32); padding-inline: var(--el-space-4); border-radius: var(--el-radius-sm); cursor: pointer; }
-.el-filter__option:hover { background: var(--el-role-bg-subtle); }
+.el-filter__option:hover { background: var(--el-role-state-selected); }
 .el-filter__option > input { accent-color: var(--el-role-accent-default); margin: 0; flex: none; }
 .el-filter__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-filter__count { color: var(--el-role-text-secondary); }
@@ -3570,7 +3742,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__lights { display: none; }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__top { block-size: var(--el-desktop-titlerow-rail-top-fullscreen); }
 /* REC-01: Record, one 56×40 pill with no arrow: a press anywhere opens its menu; "Record" under it. A red dot; while
-   recording a red square with the time under it, in red; paused, the square and the time amber. */
+   recording a red square with the time under it, in red; paused, two bars and the word "Paused", in amber. */
 .el-rail__record { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); flex: none; margin-block: var(--el-space-4) var(--el-space-8); }
 .el-record__button {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; cursor: pointer;
@@ -3581,7 +3753,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-record__button:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 .el-record__dot { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
 .el-record__stop { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-record-default); }
-.el-rail__record--paused .el-record__stop { background: var(--el-role-warning-default); }
+/* Paused, the sign for it, two bars: an amber square looked like the red one of a running recording. */
+.el-rail__record--paused .el-record__stop { display: flex; justify-content: space-between; border-radius: 0; background: none; }
+.el-rail__record--paused .el-record__stop::before, .el-rail__record--paused .el-record__stop::after { content: ""; inline-size: var(--el-space-4); background: var(--el-role-warning-default); }
 .el-rail__record .el-rail__label { color: var(--el-role-text-secondary); }
 .el-rail__record--on .el-rail__label { color: var(--el-role-record-default); font-weight: var(--el-text-body-strong-weight); font-variant-numeric: tabular-nums; }
 /* The account's storage under Record (STO-C): almost full in amber, full in red, small and centred in the rail. */
@@ -3626,14 +3800,17 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-rail--compact .el-rail__more .el-button.el-rail__item { min-block-size: calc(var(--el-desktop-rail-pill-height) + var(--el-space-16)); }
 .el-rail--compact .el-rail__item .el-rail__label, .el-rail--compact .el-rail__record:not(.el-rail__record--on) .el-rail__label { display: none; }
 /* Badges: on the icon's top-right corner, cut out of it by a ring in the rail's colour. The number (Activity's only):
-   16 px tall, 10 px semibold tabular figures, the accent with its text colour; a dot: 8 px (Live's red, recording). */
+   14 px tall, 10 px semibold tabular figures, the accent with its text colour; a dot: 8 px (Live's red, recording).
+   The number's middle stands over the icon's edge, not inside it: there it hid the bell's head, and its top touched the
+   word of the item above. */
 .el-rail__count {
-  position: absolute; inset-block-start: calc(var(--el-desktop-badge-inset) - var(--el-desktop-badge-height) / 2);
-  inset-inline-start: calc(50% + var(--el-desktop-icon-rail) / 2 - var(--el-desktop-badge-inset) - var(--el-desktop-badge-height) / 2);
-  min-inline-size: var(--el-desktop-badge-height); block-size: var(--el-desktop-badge-height); padding-inline: var(--el-desktop-badge-padding); box-sizing: border-box;
+  --count: calc(var(--el-desktop-badge-height) - var(--el-space-2));
+  position: absolute; inset-block-start: calc(var(--el-desktop-badge-inset) - var(--count) / 2 + var(--el-space-2));
+  inset-inline-start: calc(50% + var(--el-desktop-icon-rail) / 2 - var(--count) / 2 + var(--el-space-2));
+  min-inline-size: var(--count); block-size: var(--count); padding-inline: var(--el-desktop-badge-padding); box-sizing: border-box;
   border-radius: var(--el-radius-full); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent);
   box-shadow: 0 0 0 var(--el-desktop-badge-ring) var(--el-role-bg-subtle);
-  font-size: var(--el-desktop-text-badge-size); line-height: var(--el-desktop-text-badge-line); font-weight: var(--el-desktop-text-badge-weight);
+  font-size: var(--el-desktop-text-badge-size); line-height: var(--count); font-weight: var(--el-desktop-text-badge-weight);
   font-family: var(--el-desktop-text-badge-font); font-variant-numeric: tabular-nums; text-align: center;
 }
 /* Red only when something failed (UX-08, the server's tone): the same ring; its text on red is 4.5:1 or more in both themes. */
@@ -3806,6 +3983,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   font-size: var(--el-desktop-text-row-title-size); line-height: var(--el-desktop-text-row-title-line); font-weight: var(--el-desktop-text-row-title-weight);
 }
 .el-titlerow__count { flex: none; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-row-title-size); font-weight: var(--el-text-body-weight, 400); font-variant-numeric: tabular-nums; }
+/* The same digits as the tabs' and the panel's numbers under it, not typewriter ones. */
+.el-titlerow__count.el-num { font-family: inherit; }
 /* The field at the row's end: the empty space before it takes what is left (and drags the window). */
 .el-titlerow__middle {
   display: flex; justify-content: flex-end; margin-inline-start: auto;
@@ -3833,6 +4012,20 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-titlerow--below .el-titlerow__middle { margin-inline-start: auto; }
 /* Narrow, the zoom chip says its percentage without its icon (its name and menu are unchanged). */
 .el-titlerow--narrow .el-zoom-chip .el-icon { display: none; }
+/* The window's own screen-share switch (MainShareStrip.tsx): as high as the search, and quiet like it while nothing is
+   recorded or shared; its warning colour only when it matters. Without room for its words the eye (or lock) alone. */
+.main-share-toggle--whole .share-toggle {
+  min-inline-size: var(--el-desktop-search-height); block-size: var(--el-desktop-search-height); padding: 0 var(--el-space-12);
+  font-size: var(--el-desktop-text-small-size); font-weight: var(--el-text-label-weight); white-space: nowrap;
+}
+/* Seen, or nobody can say that it is hidden: the colours of the line at the foot of the window. */
+.main-share-toggle--whole .share-toggle:is([data-tone="visible"], [data-tone="caution"]) { color: var(--el-role-warning-default); }
+.main-share-toggle--whole .share-toggle[data-tone="failed"] { color: var(--el-role-danger-default); border-color: color-mix(in srgb, var(--el-role-danger-default) 45%, transparent); }
+.main-share-toggle--whole:not([data-said]) .share-toggle { color: var(--el-role-text-secondary); border-color: var(--el-role-border-default); }
+@media (width < 1280px) {
+  .main-share-toggle--whole .share-toggle { min-inline-size: var(--el-desktop-control-height-small); block-size: var(--el-desktop-control-height-small); padding: 0; }
+  .main-share-toggle--whole .share-toggle-label { display: none; }
+}
 .el-titlerow__search {
   display: flex; align-items: center; gap: var(--el-space-8); box-sizing: border-box;
   inline-size: 100%; block-size: var(--el-desktop-search-height);
@@ -3845,18 +4038,22 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-titlerow__search:focus-within { border-color: var(--el-role-accent-default); box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-focus); background: var(--el-role-bg-surface); }
 .el-titlerow__search--button { text-align: start; }
 .el-titlerow__placeholder { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.el-titlerow__field { flex: 1; min-inline-size: 0; border: 0; padding: 0; background: transparent; font: inherit; color: var(--el-role-text-primary); outline: none; }
+/* A dozen letters of what is typed are always seen: the scope's chip gives way first, and in a short field it and the
+   keys' hint go (the page's title says the place). */
+.el-titlerow__field { flex: 1 0 calc(var(--el-space-64) + var(--el-space-32)); min-inline-size: 0; border: 0; padding: 0; background: transparent; font: inherit; color: var(--el-role-text-primary); outline: none; }
 /* One focus ring, the box's: the field inside it draws none of its own (.el-root :focus-visible would). */
 .el-root .el-titlerow__field:focus-visible { outline: none; }
 .el-titlerow__keys { flex: none; font: inherit; font-size: var(--el-desktop-text-small-size); color: var(--el-role-text-secondary); }
 .el-titlerow__scope {
-  display: inline-flex; align-items: center; gap: var(--el-space-2); flex: none; max-inline-size: 50%;
+  display: inline-flex; align-items: center; gap: var(--el-space-2); flex: 0 1 auto; min-inline-size: 0; max-inline-size: 50%;
   padding-inline: var(--el-space-8) var(--el-space-2); border-radius: var(--el-radius-full); background: var(--el-role-accent-soft); color: var(--el-role-accent-text);
   font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); white-space: nowrap;
 }
 .el-titlerow__scope > span { overflow: hidden; text-overflow: ellipsis; }
-.el-titlerow__unscope { display: inline-flex; border: 0; padding: var(--el-space-2); border-radius: var(--el-radius-full); background: transparent; color: inherit; cursor: pointer; }
+.el-titlerow--short .el-titlerow__scope, .el-titlerow__scope ~ .el-titlerow__keys, .el-titlerow__field:not(:placeholder-shown) ~ .el-titlerow__keys { display: none; }
+.el-titlerow__unscope { flex: none; display: inline-flex; border: 0; padding: var(--el-space-2); border-radius: var(--el-radius-full); background: transparent; color: inherit; cursor: pointer; }
 .el-titlerow__unscope:hover { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
+.el-titlerow__search > .el-titlerow__unscope { margin: calc(var(--el-space-2) * -1); }
 /* On a Mac nothing that can be clicked sits within 80 px of the window's left edge in this row: with the panel hidden,
    ⊟ comes right after the rail (72 px) and the row's own start. */
 [data-platform="macos"] .el-shell--nav .el-titlerow { padding-inline-start: calc(var(--el-desktop-titlerow-keep-clear) - var(--el-desktop-rail-width)); }

@@ -128,13 +128,17 @@ describe("PairingView with a built-in server (v1.6)", () => {
     resetTauriMock();
   });
 
-  it("uses the sign-in screen's server and keeps its field under Use a different server", async () => {
+  it("says nothing about servers, and keeps the sign-in screen's one under Advanced", async () => {
     respond("pair_device", makeStatus());
     const onPaired = vi.fn();
     render(<PairingView onPaired={onPaired} notify={vi.fn()} serverUrl="https://ledger.example.com" defaultServer="https://ledger.example.com" />);
-    expect(screen.queryByLabelText(/Server address/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Server: ledger.example.com/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Use a different server" }));
+    expect(document.body.textContent).not.toMatch(/server|ledger\.example|QR/i);
+    const advanced = screen.getByRole("button", { name: "Advanced" });
+    expect(advanced).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText(/Use a different server/)).not.toBeInTheDocument();
+    fireEvent.click(advanced);
+    expect(advanced).toHaveAttribute("aria-expanded", "true");
+    expect(name()).toBeInTheDocument();
     const other = screen.getByLabelText(/Use a different server/) as HTMLInputElement;
     expect(other.value).toBe("https://ledger.example.com");
     fireEvent.change(other, { target: { value: "https://other.example.test" } });
@@ -142,5 +146,35 @@ describe("PairingView with a built-in server (v1.6)", () => {
     fireEvent.click(submit());
     await waitFor(() => expect(onPaired).toHaveBeenCalled());
     expect(callsOf("pair_device")[0].serverUrl).toBe("https://other.example.test");
+  });
+
+  it("an address emptied under Advanced and out of sight again is the built-in server, not an error about a field nobody sees", async () => {
+    respond("pair_device", makeStatus());
+    const onPaired = vi.fn();
+    render(<PairingView onPaired={onPaired} notify={vi.fn()} serverUrl="https://ledger.example.com" defaultServer="https://ledger.example.com" />);
+    const advanced = screen.getByRole("button", { name: "Advanced" });
+    fireEvent.click(advanced);
+    fireEvent.change(screen.getByLabelText(/Use a different server/), { target: { value: " " } });
+    fireEvent.click(advanced);
+    expect(screen.queryByLabelText(/Use a different server/)).not.toBeInTheDocument();
+    fireEvent.change(code(), { target: { value: "ABCD-1234" } });
+    fireEvent.click(submit());
+    await waitFor(() => expect(onPaired).toHaveBeenCalled());
+    expect(callsOf("pair_device")[0].serverUrl).toBe("https://ledger.example.com");
+  });
+
+  it("with another server chosen on the sign-in screen, Advanced is open and says which", () => {
+    render(<PairingView onPaired={vi.fn()} notify={vi.fn()} serverUrl="https://old.example.test" defaultServer="https://ledger.example.com" />);
+    expect(screen.getByRole("button", { name: "Advanced" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText(/Use a different server/)).toHaveValue("https://old.example.test");
+    // An older server names its page differently.
+    expect(screen.getByText(/Devices → Pair a device/)).toBeInTheDocument();
+  });
+
+  it("the button waits for the code, as on the other sign-in pages", () => {
+    render(<PairingView onPaired={vi.fn()} notify={vi.fn()} serverUrl="https://ledger.example.com" defaultServer="https://ledger.example.com" />);
+    expect(submit()).toBeDisabled();
+    fireEvent.change(code(), { target: { value: "ABCD-1234" } });
+    expect(submit()).toBeEnabled();
   });
 });

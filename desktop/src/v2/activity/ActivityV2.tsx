@@ -14,7 +14,7 @@ import { opensStorage } from "../../lib/storage";
 import { dayGroup } from "../../lib/library";
 // What Retry all uploads says it did (the panel's status line says it too), in the window's language.
 import { retryAllWords } from "../../lib/retryWords";
-import { skippedLine, skippedMeta, waitingItems, waitingSummary } from "../../lib/pending";
+import { notKeptLine, skippedMeta, waitingItems, waitingSummary } from "../../lib/pending";
 import { actionCount, isProblem, needsAction as asksForAction, SERVER_PROBLEM } from "../../lib/badge";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import { shortWhen, useInProgress } from "../../views/main/ActivityCentre";
@@ -22,6 +22,7 @@ import { lineDir, t, tc, useLanguage } from "../../i18n";
 import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
 import { ActorAvatar } from "./ActorAvatar";
 import { shownPerson } from "../../lib/activityPerson";
+import { eraseInWords } from "../library/model";
 import { ContextMenu, menuPointFor, RowMenu, type MenuItem } from "../components/Menu";
 import type { RowMenuFrom } from "../components/rowMenuPlace";
 import { contextItems } from "../actions/contextMenus";
@@ -367,7 +368,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       {show !== "needs" && skipped.length > 0 && (
         <section className="el-group" aria-label={t("Skipped calls")} data-testid="skipped-calls">
           <div className="el-group__head">
-            <span className="el-secondary">{skippedLine(skipped.length)}</span>
+            <span className="el-secondary">{notKeptLine(skipped.length)}</span>
             <Button size="sm" variant="quiet" aria-expanded={showSkipped} aria-controls={showSkipped ? "skipped-list" : undefined}
               onClick={() => setShowSkipped((v) => !v)}>{showSkipped ? t("Hide") : t("Show")}</Button>
           </div>
@@ -378,7 +379,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
                   {skipped.map((item) => {
                     const meta = skippedMeta(item);
                     return (
-                      <ListRow key={item.id} compact title={meta}
+                      <ListRow key={item.id} compact title={meta} meta={eraseInWords(item.expiresAt)}
                         control={<Button size="sm" variant="quiet" disabled={restoring !== null} aria-label={t("Restore :meta", { meta })} onClick={() => void restore(item)}>{t("Restore")}</Button>} />
                     );
                   })}

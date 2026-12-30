@@ -5,21 +5,30 @@ import type { PaletteSetting } from "../../views/main/CommandPalette";
 import { settingsPages } from "../../views/main/SettingsView";
 import type { PageEntry } from "../../lib/shell";
 import { searchSettings } from "../../lib/settingsIndex";
-import { titleOf, type SettingEntry } from "../../lib/settingsRegistry";
+import { setting, titleOf, type SettingEntry } from "../../lib/settingsRegistry";
 import { t } from "../../i18n";
+import { placeOf } from "./groups";
 
-/** The settings that match what was typed (six at most); `open` gets the section to open ("storage", "lock#lock.after"). */
-export function paletteSettings(query: string, available: (entry: SettingEntry) => boolean, open: (section: string) => void): PaletteSetting[] {
+/**
+ * The settings that match what was typed (six at most); `open` gets the section to open ("storage", "lock#lock.after").
+ * `grouped`: Settings lists its groups (the new design), so a result says those, not classic's headers.
+ */
+export function paletteSettings(query: string, available: (entry: SettingEntry) => boolean, open: (section: string) => void, grouped = false): PaletteSetting[] {
   return searchSettings(query, available).settings.slice(0, 6).map((r) => ({
-    id: r.entry.id, title: titleOf(r.entry.id), name: r.entry.title, breadcrumb: r.breadcrumb,
+    id: r.entry.id, title: titleOf(r.entry.id), name: r.entry.title, breadcrumb: grouped ? placeOf(r.entry) : r.breadcrumb,
     open: () => open(r.entry.kind === "page" ? r.entry.id : `${r.entry.page ?? r.entry.id}#${r.entry.id}`),
   }));
 }
 
-/** Settings' pages as the palette's pages ("Go to Storage · Settings › App"); `open` gets the page's id. */
-export function palettePages(available: (entry: SettingEntry) => boolean, open: (page: string) => void): (PageEntry & { open: () => void })[] {
+/**
+ * Settings' pages as the palette's pages ("Go to Captions · Settings › Recording", `grouped`: "· Settings › Tools &
+ * overlays"); `open` gets the page's id.
+ */
+export function palettePages(available: (entry: SettingEntry) => boolean, open: (page: string) => void, grouped = false): (PageEntry & { open: () => void })[] {
+  const groupWords = (p: { page: string; group: string }) => (grouped
+    ? [t("Settings"), placeOf(setting(p.page))].filter(Boolean) : p.group.split(" › ").map((words) => t(words))).join(" › ");
   return settingsPages(available).map((p) => ({
-    id: p.id, label: titleOf(p.page), name: p.label, group: p.group.split(" › ").map((words) => t(words)).join(" › "), keywords: p.keywords,
+    id: p.id, label: titleOf(p.page), name: p.label, group: groupWords(p), keywords: p.keywords,
     open: () => open(p.page),
   }));
 }

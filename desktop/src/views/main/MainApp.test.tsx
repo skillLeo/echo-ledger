@@ -88,7 +88,7 @@ describe("MainApp start-up and pairing gate", () => {
     mockBackend({ paired: false, serverUrl: null, deviceName: null });
     respond("pair_device", makeStatus({ deviceName: "Studio PC" }));
     render(<MainApp />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in with QR / code" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with a code" }));
     await screen.findByRole("heading", { name: "Sign in with a code" });
     fireEvent.change(screen.getByLabelText(/Server address/), { target: { value: "https://ledger.example.test" } });
     fireEvent.change(screen.getByLabelText(/Sign-in code/), { target: { value: "ABCD-1234" } });
@@ -107,7 +107,7 @@ describe("MainApp start-up and pairing gate", () => {
     mockBackend({ paired: false });
     respondWith("pair_device", () => Promise.reject("Server returned 422: The pairing code is invalid or has expired."));
     render(<MainApp />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in with QR / code" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with a code" }));
     await screen.findByRole("heading", { name: "Sign in with a code" });
     fireEvent.change(screen.getByLabelText(/Sign-in code/), { target: { value: "NOPE" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in with code" }));
@@ -458,6 +458,17 @@ describe("MainApp sidebar and keys", () => {
     expect(within(palette).getByRole("status")).toHaveTextContent("Searching recordings and transcripts…");
     await waitFor(() => expect(within(palette).getByRole("status")).toHaveTextContent("Nothing matches “qqzzxx” in recordings, transcripts, settings or pages."), { timeout: 2000 });
     expect(within(palette).queryByText("No page matches.")).not.toBeInTheDocument();
+  });
+
+  it("? opens nothing behind an open window, also one of the new design", async () => {
+    await renderPaired();
+    const over = document.createElement("div");
+    over.innerHTML = '<div role="dialog" aria-modal="true"><button type="button">OK</button></div>';
+    document.body.append(over);
+    fireEvent.keyDown(document.body, { key: "?" });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByRole("dialog", { name: "Help & shortcuts" })).toBeNull();
+    over.remove();
   });
 
   it("opens Help & shortcuts with ? and from the sidebar", async () => {

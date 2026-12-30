@@ -7,6 +7,7 @@ import { api, type AppStatus, type Settings, type ShortcutAction } from "../../.
 import { acceleratorFromEvent, prettyShortcut } from "../../../lib/format";
 import { changePreferences, DEFAULT_PREFERENCES, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../../lib/shell";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../../lib/theme";
+import { nameList } from "../../../lib/privacy";
 import { conflictOwner } from "../../../lib/shortcutConflicts";
 import { SHORTCUT_ACTIONS, setting, shortcutWhen, type SettingEntry } from "../../../lib/settingsRegistry";
 import { appKeys } from "../../../views/main/AppSettings";
@@ -54,6 +55,9 @@ export function AppearancePageV2({ theme, onTheme, rail = false, zoom = false, l
   }, []);
   const setPref = (change: Partial<Preferences>) => setPrefs(changePreferences(change));
   const sidebar = useSidebar();
+  // What Reset puts back, by the names on the page.
+  const back = ["appearance.theme", ...(rail ? [] : ["appearance.sidebar"]), "appearance.density",
+    ...(rail && !sidebar.layout ? ["appearance.compact_rail"] : []), "appearance.clock", ...(zoom ? ["appearance.zoom"] : [])];
   return (
     <>
       {language && (
@@ -63,7 +67,7 @@ export function AppearancePageV2({ theme, onTheme, rail = false, zoom = false, l
       )}
       <Group footer={<p>{t("Kept on this computer. Times follow your choice everywhere in the app.")}</p>}>
         <SegmentedSetting id="appearance.theme" value={theme} onChange={onTheme} />
-        <SegmentedSetting id="appearance.sidebar" value={prefs.sidebarStyle} onChange={(v) => setPref({ sidebarStyle: v })} />
+        {!rail && <SegmentedSetting id="appearance.sidebar" value={prefs.sidebarStyle} onChange={(v) => setPref({ sidebarStyle: v })} />}
         <SegmentedSetting id="appearance.density" value={prefs.density} onChange={(v) => setPref({ density: v })} />
         {/* With the person's own sidebar (2.0.0-cg), Show names under icons below takes its place. */}
         {rail && !sidebar.layout && <SwitchSetting id="appearance.compact_rail" on={prefs.compactRail} onChange={(on) => setPref({ compactRail: on })} />}
@@ -81,7 +85,8 @@ export function AppearancePageV2({ theme, onTheme, rail = false, zoom = false, l
       )}
       {rail && <SidebarSettingsV2 />}
       <DesignRowV2 />
-      <ResetDefaults page={t("Appearance")} onReset={() => { onTheme("system"); setPref({ ...DEFAULT_PREFERENCES }); if (zoom) setZoom(ZOOM_DEFAULT); }} />
+      <ResetDefaults page={t("Appearance")} what={`${t(":names go back.", { names: nameList(back.map((id) => setting(id).title)) })} ${sidebar.layout ? t("Your language and your sidebar stay.") : t("Nothing else changes.")}`}
+        onReset={() => { onTheme("system"); setPref({ ...DEFAULT_PREFERENCES }); if (zoom) setZoom(ZOOM_DEFAULT); }} />
     </>
   );
 }
@@ -172,7 +177,8 @@ export function ShortcutsPageV2({ settings, status, run, onSettings, threeLevels
         {appKeys(platform, threeLevels).map(([keys, what], i) => <ListRow key={keys} compact anchor={i === 0 ? "shortcuts.app" : undefined} title={what} value={<Keys>{keys}</Keys>} />)}
       </Group>
       </div>
-      <ResetDefaults page={t("Keyboard shortcuts")} onReset={() => void run(api.resetShortcuts, t("Shortcuts reset")).then((s) => s && onSettings(s))} />
+      <ResetDefaults page={t("Keyboard shortcuts")} what={`${t("Every global shortcut gets its first keys back, also one you changed or cleared.")} ${t("Nothing else changes.")}`}
+        onReset={() => void run(api.resetShortcuts, t("Shortcuts reset")).then((s) => s && onSettings(s))} />
     </>
   );
 }

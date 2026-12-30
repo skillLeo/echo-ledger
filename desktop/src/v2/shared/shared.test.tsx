@@ -539,6 +539,21 @@ describe("a shared recording, open read-only", () => {
     expect(screen.getByRole("slider", { name: "Position" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^1:05 of/));
   });
 
+  it("player: a link to another shared recording starts that one at its beginning, not where the first one stood", async () => {
+    respond("shared_with_me", { data: [...WITH_ME, sent("c")] });
+    const props = makeProps();
+    const at = () => screen.getByRole("slider", { name: "Position" });
+    const { rerender } = render(<Page focusId="a" props={props} />);
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Forward 10 seconds" }));
+    expect(at()).toHaveAttribute("aria-valuetext", expect.stringMatching(/^0:10 of/));
+    rerender(<Page focusId="c" props={props} />);
+    await act(flushAsync);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Call c");
+    expect(at()).toHaveAttribute("aria-valuetext", expect.stringMatching(/^0:00 of/));
+    expect(player().currentTime).toBe(0);
+  });
+
   it("player: when the recording's details don't load but the transcript does, it says why and offers Try again", async () => {
     fail("session_detail", "The server is unreachable.");
     await openReader();
@@ -546,9 +561,20 @@ describe("a shared recording, open read-only", () => {
     expect(screen.getByTestId("audio-error")).toHaveTextContent("The audio didn't load. The server is unreachable.");
     respond("session_detail", { playback_url: "https://audio.test/a.m4a", speaker_names: {} });
     fireEvent.click(within(screen.getByTestId("audio-error")).getByRole("button", { name: "Try again" }));
+    // Only the audio is asked for again: the words stay where they are.
+    expect(screen.getByRole("list", { name: "Transcript" })).toBeInTheDocument();
     await act(flushAsync);
     expect(screen.queryByTestId("audio-error")).toBeNull();
     expect(screen.getByTestId("player")).toHaveAttribute("src", "https://audio.test/a.m4a");
+    expect(callsOf("transcript_detail")).toHaveLength(1);
+  });
+
+  it("player: the details failed while the words are still on their way: the page doesn't say that it didn't open", async () => {
+    fail("session_detail", "The server is unreachable.");
+    respondWith("transcript_detail", () => new Promise(() => undefined));
+    await openReader();
+    expect(screen.queryByText("This recording didn't open")).toBeNull();
+    expect(screen.getByTestId("audio-error")).toBeInTheDocument();
   });
 
   it("player: an audio link that ran out is asked for again once, then it says so", async () => {

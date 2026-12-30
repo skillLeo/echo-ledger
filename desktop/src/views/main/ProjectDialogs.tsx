@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { api, errorMessage, type ClientFolder } from "../../lib/ipc";
 import { canMoveTo, projectLabel, projectTree, subtreeIds, visibleRows } from "../../lib/projects";
 import { CloseIcon, FolderIcon, InboxIcon, PlusIcon, SearchIcon } from "../../components/Icons";
+import { peopleNames } from "../../lib/placeNames";
 import type { Notify } from "../../lib/notice";
 import { wordsIn, type Lang } from "../../i18n";
 
@@ -16,11 +17,16 @@ export async function moveRecordings(ids: readonly string[], projectId: string |
 
 /**
  * "Moved “Kick-off” to Acme › Invoices", "Moved 3 recordings to the Inbox": in `lang` (the window's language when left
- * out; a classic page passes "en"), the title and the project's name as they are.
+ * out; a classic page passes "en"), the title and the project's name as they are. The new design has no place called
+ * Inbox: there a recording is taken out of its project, as its Library says it.
  */
 export function movedText(count: number, title: string | null | undefined, projects: readonly ClientFolder[], projectId: string | null, lang?: Lang): string {
   const { t, tc } = wordsIn(lang);
   const project = projectId ? projectLabel(projects, projectId) : "";
+  if (!projectId && !lang) {
+    if (count === 1) return title ? t("Took “:title” out of its project", { title }) : t("Took “the recording” out of its project");
+    return tc("Took :count recordings out of their projects", count);
+  }
   if (count === 1) {
     if (!projectId) return title ? t("Moved “:title” to the Inbox", { title }) : t("Moved “the recording” to the Inbox");
     if (title) return project ? t("Moved “:title” to :project", { title, project }) : t("Moved “:title” to the project", { title });
@@ -43,7 +49,10 @@ export function Sheet({ title, onClose, busy = false, className = "", closeButto
   const titleId = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
+      if (e.key !== "Escape" || busy || e.defaultPrevented) return;
+      // Taken: the page below, which may hear the key after it, leaves it alone.
+      e.preventDefault();
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -261,10 +270,23 @@ export function MoveRecordingsDialog({ ids, title = null, current, projects, not
   );
 }
 
-/** Deletes a project after saying what happens to what is in it: nothing in it is lost. */
-export function DeleteProjectDialog({ project, recordings, folders, parentName, onDelete, onClose, lang = "en" }: {
+/**
+ * What a deleted project takes with it for good (the server's ProjectTree::delete), the parts by the names the project's
+ * page gives them. Its recordings stay with the person, but a teammate it was sent to reached them through it (the
+ * server's Teammates::reachable) and loses them. [lang]: classic's English, whose page has the names of old.
+ */
+export function projectLoss(lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  const lost = !lang && peopleNames()
+    ? t("Its documents, rules, agreements and everything remembered about it are deleted for good, and its share links stop working.")
+    : t("Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working.");
+  return `${lost} ${t("Teammates you sent it to can't open it or its recordings any more.")} ${t("It can't be undone.")}`;
+}
+
+/** Deletes a project after saying what goes with it for good, first, and then what stays. */
+export function DeleteProjectDialog({ project, recordings, folders, parentName, onDelete, onClose, lang }: {
   project: ClientFolder;
-  /** Recordings directly in it (they go to the Inbox). */
+  /** Recordings directly in it (they stay, in no project). */
   recordings: number;
   /** Its subfolders (they move up a level with their recordings). */
   folders: number;
@@ -272,7 +294,7 @@ export function DeleteProjectDialog({ project, recordings, folders, parentName, 
   parentName: string | null;
   onDelete: () => Promise<boolean>;
   onClose: () => void;
-  /** Classic's English, or the window's language on the new path (D-263). */
+  /** Classic's English; left out in the new design: the window's language (D-263). */
   lang?: Lang;
 }) {
   const { t, tc } = wordsIn(lang);
@@ -283,13 +305,13 @@ export function DeleteProjectDialog({ project, recordings, folders, parentName, 
   };
   return (
     <Sheet title={t("Delete :name?", { name: project.name })} onClose={onClose} busy={busy}>
+      <p>{projectLoss(lang)}</p>
       <p>{recordings > 0
-        ? tc("Its recording goes to the Inbox, so nothing is lost.|Its :count recordings go to the Inbox, so nothing is lost.", recordings)
-        : t("Its recordings go to the Inbox, so nothing is lost.")}</p>
+        ? tc("Its recording stays in your Library, without a project.|Its :count recordings stay in your Library, without a project.", recordings)
+        : t("Its recordings stay in your Library, without a project.")}</p>
       {folders > 0 && <p>{parentName
         ? tc("Its folder moves up to :parent, with its recordings.|Its :count folders move up to :parent, with their recordings.", folders, { parent: parentName })
         : tc("Its folder moves up to the top level, with its recordings.|Its :count folders move up to the top level, with their recordings.", folders)}</p>}
-      <p className="small muted">{t("Its files, brief, notes, memory and filing rules are deleted with it.")}</p>
       <div className="row sheet-actions">
         <span className="spacer" />
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>{t("Cancel")}</button>

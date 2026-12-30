@@ -82,16 +82,16 @@ export function AccountFlow({ kit, flow, account, onClose, onDone }: { kit: Acco
     case "password": return <PasswordDialog kit={kit} account={account} onClose={onClose} onDone={onDone} />;
     case "two_step_on": return <TwoStepDialog kit={kit} account={account} onClose={onClose} onDone={onDone} />;
     case "recovery_codes": return <RecoveryCodesDialog kit={kit} account={account} onClose={onClose} onDone={onDone} />;
-    case "two_step_off": return <ProofDialog kit={kit} account={{ ...account, two_factor: true }} action="two_factor_off" title="Turn off two-step sign-in?"
-      description="Signing in will need only your password again. Type a code from your authenticator app, or a recovery code." confirm="Turn off" danger
-      onClose={onClose} onDone={() => onDone("Two-step sign-in is off", { two_factor: false })} />;
-    case "google": return <ProofDialog kit={kit} account={account} action="google_unlink" title="Unlink Google?"
-      description="You won't be able to sign in with Google any more. Your password and passkeys still work." confirm="Unlink" danger
-      onClose={onClose} onDone={() => onDone("Google is unlinked", { google: false })} />;
+    case "two_step_off": return <ProofDialog kit={kit} account={{ ...account, two_factor: true }} route="two_factor_off" title={t("Turn off two-step sign-in?")}
+      description={t("Signing in will need only your password again. Type a code from your authenticator app, or a recovery code.")} confirm={t("Turn off")} danger
+      onClose={onClose} onDone={() => onDone(t("Two-step sign-in is off"), { two_factor: false })} />;
+    case "google": return <ProofDialog kit={kit} account={account} route="google_unlink" title={t("Unlink Google?")}
+      description={t("You won't be able to sign in with Google any more. Your password and passkeys still work.")} confirm={t("Unlink")} danger
+      onClose={onClose} onDone={() => onDone(t("Google is unlinked"), { google: false })} />;
     case "remove_picture": return <RemovePictureDialog kit={kit} onClose={onClose} onDone={onDone} />;
     case "rename_passkey": return <PasskeyNameDialog kit={kit} passkey={flow.passkey} onClose={onClose} onDone={onDone} />;
-    case "remove_passkey": return <ProofDialog kit={kit} account={account} action="passkey_remove" id={flow.passkey.id} title={`Remove ${flow.passkey.name}?`}
-      description="You won't be able to sign in with this passkey any more." confirm="Remove" danger onClose={onClose} onDone={() => onDone("Passkey removed")} />;
+    case "remove_passkey": return <ProofDialog kit={kit} account={account} route="passkey_remove" id={flow.passkey.id} title={t("Remove :name?", { name: flow.passkey.name })}
+      description={t("You won't be able to sign in with this passkey any more.")} confirm={t("Remove")} danger onClose={onClose} onDone={() => onDone(t("Passkey removed"))} />;
   }
 }
 
@@ -133,11 +133,11 @@ function ProofField({ kit, kind, value, onChange, error, email, onSent }: {
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   if (kind === "password") {
-    return <kit.Field label="Your password" type="password" autoComplete="current-password" value={value} onChange={onChange} error={error} autoFocus />;
+    return <kit.Field label={t("Your password")} type="password" autoComplete="current-password" value={value} onChange={onChange} error={error} autoFocus />;
   }
   if (kind === "otp") {
-    return <kit.Field label="Two-step code" inputMode="numeric" autoComplete="one-time-code" value={value} onChange={onChange} error={error} autoFocus
-      hint="The 6-digit code from your authenticator app, or a recovery code." />;
+    return <kit.Field label={t("Two-step code")} inputMode="numeric" autoComplete="one-time-code" value={value} onChange={onChange} error={error} autoFocus
+      hint={t("The 6-digit code from your authenticator app, or a recovery code.")} />;
   }
   const sendCode = async () => {
     setSending(true);
@@ -153,9 +153,9 @@ function ProofField({ kit, kind, value, onChange, error, email, onSent }: {
   };
   return (
     <>
-      <kit.Field label="Code from your email" inputMode="numeric" autoComplete="one-time-code" value={value} onChange={onChange} error={error}
-        hint={sent ? `We sent a 6-digit code to ${email}. It works for 10 minutes.` : `We'll send a 6-digit code to ${email}.`} />
-      <kit.Button kind="quiet" busy={sending} busyLabel="Sending…" onClick={() => void sendCode()}>{sent ? "Send another code" : "Send me a code"}</kit.Button>
+      <kit.Field label={t("Code from your email")} inputMode="numeric" autoComplete="one-time-code" value={value} onChange={onChange} error={error}
+        hint={sent ? t("We sent a 6-digit code to :email. It works for 10 minutes.", { email }) : t("We'll send a 6-digit code to :email.", { email })} />
+      <kit.Button kind="quiet" busy={sending} busyLabel={t("Sending…")} onClick={() => void sendCode()}>{sent ? t("Send another code") : t("Send me a code")}</kit.Button>
     </>
   );
 }
@@ -175,8 +175,8 @@ function useProof(account: Account) {
 }
 
 /** A change that needs only proof: turn off two-step, unlink Google, remove a passkey. */
-function ProofDialog({ kit, account, action, id, title, description, confirm, danger, onClose, onDone }: {
-  kit: AccountKit; account: Account; action: "two_factor_off" | "google_unlink" | "passkey_remove"; id?: string; title: string; description: string;
+function ProofDialog({ kit, account, route, id, title, description, confirm, danger, onClose, onDone }: {
+  kit: AccountKit; account: Account; route: "two_factor_off" | "google_unlink" | "passkey_remove"; id?: string; title: string; description: string;
   confirm: string; danger?: boolean; onClose: () => void; onDone: () => void;
 }) {
   const proof = useProof(account);
@@ -184,7 +184,7 @@ function ProofDialog({ kit, account, action, id, title, description, confirm, da
   const formId = useId();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const reply = await send(() => call(action, proof.body(), id));
+    const reply = await send(() => call(route, proof.body(), id));
     if (!reply) return;
     if (reply.ok) onDone();
     else proof.after(reply);
@@ -192,8 +192,8 @@ function ProofDialog({ kit, account, action, id, title, description, confirm, da
   return (
     <kit.Dialog title={title} description={description} onClose={onClose} busy={busy} alert={danger}
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind={danger ? "danger" : "primary"} type="submit" form={formId} busy={busy} busyLabel="Working…" disabled={!proof.ready}>{confirm}</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind={danger ? "danger" : "primary"} type="submit" form={formId} busy={busy} busyLabel={t("Working…")} disabled={!proof.ready}>{confirm}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
         <ProofField kit={kit} kind={proof.kind} value={proof.value} onChange={proof.setValue} email={account.email} onSent={setProblem} />
@@ -224,7 +224,7 @@ export function ExportProofDialog({ kit, account, onClose, onExport }: {
     <kit.Dialog title={t("Confirm it’s you")} onClose={onClose} busy={busy}
       actions={<>
         <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
-        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Working…" disabled={!proof.ready}>{t("Export my data")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Working…")} disabled={!proof.ready}>{t("Export my data")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
         <ProofField kit={kit} kind={proof.kind} value={proof.value} onChange={proof.setValue} email={account.email} onSent={setProblem} />
@@ -246,18 +246,18 @@ function NameDialog({ kit, account, onClose, onDone }: { kit: AccountKit; accoun
     setTouched(true);
     if (local) return;
     const reply = await send<Account>(() => call<Account>("name", { name: name.trim() }));
-    if (reply?.ok) onDone("Name changed", { name: reply.data?.name ?? name.trim() });
+    if (reply?.ok) onDone(t("Name changed"), { name: reply.data?.name ?? name.trim() });
   };
   const error = (touched && local ? fieldText(local) : null) || fields.name;
   return (
-    <kit.Dialog title="Change name" onClose={onClose} busy={busy}
+    <kit.Dialog title={t("Change name")} onClose={onClose} busy={busy}
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Saving…" disabled={!name.trim() || name.trim() === account.name}>Save</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Saving…")} disabled={!name.trim() || name.trim() === account.name}>{t("Save")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
-        <kit.Field label="Name" value={name} onChange={(v) => { setName(v); setTouched(true); }} autoComplete="name" maxLength={160} error={error} autoFocus
-          hint="This is the name your teammates see." />
+        <kit.Field label={t("Name")} value={name} onChange={(v) => { setName(v); setTouched(true); }} autoComplete="name" maxLength={160} error={error} autoFocus
+          hint={t("This is the name your teammates see.")} />
         {problem && <kit.Problem>{problem}</kit.Problem>}
       </form>
     </kit.Dialog>
@@ -269,13 +269,13 @@ function RemovePictureDialog({ kit, onClose, onDone }: { kit: AccountKit; onClos
   const { busy, problem, send } = useSend();
   const remove = async () => {
     const reply = await send(() => call("avatar_remove"));
-    if (reply?.ok) onDone("Picture removed", { avatar_url: null, avatar_version: null });
+    if (reply?.ok) onDone(t("Picture removed"), { avatar_url: null, avatar_version: null });
   };
   return (
-    <kit.Dialog title="Remove your picture?" description="Your initials show instead, everywhere." onClose={onClose} busy={busy} alert
+    <kit.Dialog title={t("Remove your picture?")} description={t("Your initials show instead, everywhere.")} onClose={onClose} busy={busy} alert
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind="danger" busy={busy} busyLabel="Removing…" onClick={() => void remove()}>Remove</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="danger" busy={busy} busyLabel={t("Removing…")} onClick={() => void remove()}>{t("Remove")}</kit.Button>
       </>}>
       {problem && <kit.Problem>{problem}</kit.Problem>}
     </kit.Dialog>
@@ -304,7 +304,7 @@ function EmailDialog({ kit, account, onClose, onDone }: { kit: AccountKit; accou
     const timer = window.setInterval(() => {
       api.account().then((a) => {
         if (!a) return;
-        if (!a.pending_email && a.email.toLowerCase() === pending.toLowerCase()) onDone("Email changed", { email: a.email, pending_email: null });
+        if (!a.pending_email && a.email.toLowerCase() === pending.toLowerCase()) onDone(t("Email changed"), { email: a.email, pending_email: null });
       }).catch(() => undefined);
     }, EMAIL_POLL_MS);
     return () => window.clearInterval(timer);
@@ -325,7 +325,7 @@ function EmailDialog({ kit, account, onClose, onDone }: { kit: AccountKit; accou
     e.preventDefault();
     const reply = await send<Account>(() => call<Account>("email_confirm", { code: cleanCode(code) }));
     if (!reply) return;
-    if (reply.ok) onDone("Email changed", { email: reply.data?.email ?? pending, pending_email: null });
+    if (reply.ok) onDone(t("Email changed"), { email: reply.data?.email ?? pending, pending_email: null });
     else if (reply.code === "expired") {
       setStep("address");
       setCode("");
@@ -333,20 +333,20 @@ function EmailDialog({ kit, account, onClose, onDone }: { kit: AccountKit; accou
   };
   const cancelChange = async () => {
     const reply = await send(() => call("email_cancel"));
-    if (reply?.ok) onDone("Email change cancelled", { pending_email: null });
+    if (reply?.ok) onDone(t("Email change cancelled"), { pending_email: null });
   };
 
   if (step === "code") {
     return (
-      <kit.Dialog title="Check your new address" description={`We sent a 6-digit code to ${pending}. Type it here, or open the link in that email.`} onClose={onClose} busy={busy}
+      <kit.Dialog title={t("Check your new address")} description={t("We sent a 6-digit code to :email. Type it here, or open the link in that email.", { email: pending })} onClose={onClose} busy={busy}
         actions={<>
-          <kit.Button kind="quiet" onClick={() => void cancelChange()} disabled={busy}>Cancel the change</kit.Button>
-          <kit.Button onClick={onClose} disabled={busy}>Later</kit.Button>
-          <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Checking…" disabled={cleanCode(code).length < 6}>Confirm</kit.Button>
+          <kit.Button kind="quiet" onClick={() => void cancelChange()} disabled={busy}>{t("Cancel the change")}</kit.Button>
+          <kit.Button onClick={onClose} disabled={busy}>{t("Later")}</kit.Button>
+          <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Checking…")} disabled={cleanCode(code).length < 6}>{t("Confirm")}</kit.Button>
         </>}>
         <form id={formId} className="account-form" onSubmit={(e) => void confirmCode(e)} noValidate>
-          <kit.Field label="Code from the email" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} maxLength={12} error={fields.code} autoFocus
-            hint="The code works for 60 minutes. Your email changes once it's confirmed." />
+          <kit.Field label={t("Code from the email")} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} maxLength={12} error={fields.code} autoFocus
+            hint={t("The code works for 60 minutes. Your email changes once it's confirmed.")} />
           {problem && <kit.Problem>{problem}</kit.Problem>}
         </form>
       </kit.Dialog>
@@ -354,13 +354,13 @@ function EmailDialog({ kit, account, onClose, onDone }: { kit: AccountKit; accou
   }
   const emailError = (touched && email.trim() && !looksLikeEmail(email) ? words().field_invalid_email : null) || fields.email;
   return (
-    <kit.Dialog title="Change email" description={`Your email is ${account.email} now. We'll send a code to the new address, and tell the old one.`} onClose={onClose} busy={busy}
+    <kit.Dialog title={t("Change email")} description={t("Your email is :email now. We'll send a code to the new address, and tell the old one.", { email: account.email })} onClose={onClose} busy={busy}
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Sending…" disabled={!email.trim() || !proof.ready}>Send code</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Sending…")} disabled={!email.trim() || !proof.ready}>{t("Send code")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void start(e)} noValidate>
-        <kit.Field label="New email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(v) => { setEmail(v); setTouched(false); }} error={emailError} autoFocus />
+        <kit.Field label={t("New email")} type="email" inputMode="email" autoComplete="email" value={email} onChange={(v) => { setEmail(v); setTouched(false); }} error={emailError} autoFocus />
         <ProofField kit={kit} kind={proof.kind} value={proof.value} onChange={proof.setValue} email={account.email} onSent={setProblem}
           error={fields.password ?? fields.otp ?? fields.email_code} />
         {problem && <kit.Problem>{problem}</kit.Problem>}
@@ -414,29 +414,29 @@ function PasswordDialog({ kit, account, onClose, onDone }: { kit: AccountKit; ac
     } else Object.assign(body, proof.body());
     const reply = await send(() => call("password", body));
     if (!reply) return;
-    if (reply.ok) onDone(hasPassword ? "Password changed" : "Password set", { has_password: true });
+    if (reply.ok) onDone(hasPassword ? t("Password changed") : t("Password set"), { has_password: true });
     else if (!hasPassword) proof.after(reply);
   };
   const newError = (touched && next && local.length ? fieldText(local[0]) : null) || fields.new;
   return (
-    <kit.Dialog title={hasPassword ? "Change password" : "Set a password"} onClose={onClose} busy={busy}
+    <kit.Dialog title={hasPassword ? t("Change password") : t("Set a password")} onClose={onClose} busy={busy}
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Saving…" disabled={!ready}>{hasPassword ? "Change password" : "Set password"}</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Saving…")} disabled={!ready}>{hasPassword ? t("Change password") : t("Set password")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
         {hasPassword ? (
           <>
-            <kit.Field label="Current password" type="password" autoComplete="current-password" value={current} onChange={setCurrent} error={fields.current} autoFocus />
-            {needsOtp && <kit.Field label="Two-step code" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={setOtp} error={fields.otp}
-              hint="The 6-digit code from your authenticator app, or a recovery code." />}
+            <kit.Field label={t("Current password")} type="password" autoComplete="current-password" value={current} onChange={setCurrent} error={fields.current} autoFocus />
+            {needsOtp && <kit.Field label={t("Two-step code")} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={setOtp} error={fields.otp}
+              hint={t("The 6-digit code from your authenticator app, or a recovery code.")} />}
           </>
         ) : (
           <ProofField kit={kit} kind={proof.kind} value={proof.value} onChange={proof.setValue} email={account.email} onSent={setProblem} />
         )}
-        <kit.Field label="New password" type="password" autoComplete="new-password" value={next} onChange={(v) => { setNext(v); setTouched(false); }} error={newError}
+        <kit.Field label={t("New password")} type="password" autoComplete="new-password" value={next} onChange={(v) => { setNext(v); setTouched(false); }} error={newError}
           hint={rulesLine(rules)} />
-        <kit.Check label="Sign out other devices and browsers" hint="This computer stays signed in." checked={signOutOthers} onChange={setSignOutOthers} />
+        <kit.Check label={t("Sign out other devices and browsers")} hint={t("This computer stays signed in.")} checked={signOutOthers} onChange={setSignOutOthers} />
         {problem && <kit.Problem>{problem}</kit.Problem>}
       </form>
     </kit.Dialog>
@@ -481,13 +481,13 @@ function RecoveryCodes({ kit, codes, email, title, onDone }: { kit: AccountKit; 
     }
   };
   return (
-    <kit.Dialog title={title} description="Each code works once if you lose your phone. Keep them somewhere safe: they won't be shown again." onClose={onDone}
+    <kit.Dialog title={title} description={t("Each code works once if you lose your phone. Keep them somewhere safe: they won't be shown again.")} onClose={onDone}
       actions={<>
-        <kit.Button onClick={() => void copy()}>Copy codes</kit.Button>
-        <kit.Button onClick={() => void save()}>Save as a file…</kit.Button>
-        <kit.Button kind="primary" onClick={onDone}>I've saved them</kit.Button>
+        <kit.Button onClick={() => void copy()}>{t("Copy codes")}</kit.Button>
+        <kit.Button onClick={() => void save()}>{t("Save as a file…")}</kit.Button>
+        <kit.Button kind="primary" onClick={onDone}>{t("I've saved them")}</kit.Button>
       </>}>
-      <ol className="account-codes" aria-label="Recovery codes">
+      <ol className="account-codes" aria-label={t("Recovery codes")}>
         {codes.map((c) => <li key={c} dir="ltr"><code>{c}</code></li>)}
       </ol>
       {said && <p className="account-said" role="status">{said}</p>}
@@ -520,30 +520,30 @@ function TwoStepDialog({ kit, account, onClose, onDone }: { kit: AccountKit; acc
     if (reply?.ok) setCodes(reply.data?.recovery_codes ?? []);
   };
   if (codes) {
-    return <RecoveryCodes kit={kit} codes={codes} email={account.email} title="Two-step sign-in is on" onDone={() => onDone("Two-step sign-in is on", { two_factor: true })} />;
+    return <RecoveryCodes kit={kit} codes={codes} email={account.email} title={t("Two-step sign-in is on")} onDone={() => onDone(t("Two-step sign-in is on"), { two_factor: true })} />;
   }
   if (start) {
     return (
-      <kit.Dialog title="Scan this code" description="Open your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and add an account with this QR code." onClose={onClose} busy={busy}
+      <kit.Dialog title={t("Scan this code")} description={t("Open your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and add an account with this QR code.")} onClose={onClose} busy={busy}
         actions={<>
-          <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-          <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Checking…" disabled={cleanCode(code).length < 6}>Turn on</kit.Button>
+          <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+          <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Checking…")} disabled={cleanCode(code).length < 6}>{t("Turn on")}</kit.Button>
         </>}>
         <form id={formId} className="account-form" onSubmit={(e) => void confirmCode(e)} noValidate>
-          {start.qr && <QrCode rows={start.qr} label="QR code for your authenticator app" />}
-          <p className="account-key">Can't scan it? Type this key in the app: <code dir="ltr" data-testid="two-step-key">{spacedSecret(start.secret)}</code></p>
-          <kit.Field label="Code from the app" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} maxLength={8} error={fields.code} autoFocus
-            hint="Type the 6-digit code the app shows for EchoLedger." />
+          {start.qr && <QrCode rows={start.qr} label={t("QR code for your authenticator app")} />}
+          <p className="account-key">{t("Can't scan it? Type this key in the app:")} <code dir="ltr" data-testid="two-step-key">{spacedSecret(start.secret)}</code></p>
+          <kit.Field label={t("Code from the app")} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} maxLength={8} error={fields.code} autoFocus
+            hint={t("Type the 6-digit code the app shows for EchoLedger.")} />
           {problem && <kit.Problem>{problem}</kit.Problem>}
         </form>
       </kit.Dialog>
     );
   }
   return (
-    <kit.Dialog title="Turn on two-step sign-in" description="Signing in will also need a code from an authenticator app on your phone. First, confirm it's you." onClose={onClose} busy={busy}
+    <kit.Dialog title={t("Turn on two-step sign-in")} description={t("Signing in will also need a code from an authenticator app on your phone. First, confirm it's you.")} onClose={onClose} busy={busy}
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Working…" disabled={!proof.ready}>Continue</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Working…")} disabled={!proof.ready}>{t("Continue")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void begin(e)} noValidate>
         <ProofField kit={kit} kind={proof.kind} value={proof.value} onChange={proof.setValue} email={account.email} onSent={setProblem} />
@@ -564,15 +564,15 @@ function RecoveryCodesDialog({ kit, account, onClose, onDone }: { kit: AccountKi
     const reply = await send<{ recovery_codes: string[] }>(() => call("recovery_codes", { otp: cleanCode(otp) }));
     if (reply?.ok) setCodes(reply.data?.recovery_codes ?? []);
   };
-  if (codes) return <RecoveryCodes kit={kit} codes={codes} email={account.email} title="Your new recovery codes" onDone={() => onDone("New recovery codes made")} />;
+  if (codes) return <RecoveryCodes kit={kit} codes={codes} email={account.email} title={t("Your new recovery codes")} onDone={() => onDone(t("New recovery codes made"))} />;
   return (
-    <kit.Dialog title="Make new recovery codes?" description="Your old recovery codes stop working. Type a code from your authenticator app, or one of your recovery codes." onClose={onClose} busy={busy}
+    <kit.Dialog title={t("Make new recovery codes?")} description={t("Your old recovery codes stop working. Type a code from your authenticator app, or one of your recovery codes.")} onClose={onClose} busy={busy}
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Working…" disabled={!otp.trim()}>Make new codes</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Working…")} disabled={!otp.trim()}>{t("Make new codes")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
-        <kit.Field label="Two-step code" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={setOtp} autoFocus />
+        <kit.Field label={t("Two-step code")} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={setOtp} autoFocus />
         {problem && <kit.Problem>{problem}</kit.Problem>}
       </form>
     </kit.Dialog>
@@ -589,16 +589,16 @@ function PasskeyNameDialog({ kit, passkey, onClose, onDone }: { kit: AccountKit;
     e.preventDefault();
     if (local) return;
     const reply = await send(() => call("passkey_rename", { name: name.trim() }, passkey.id));
-    if (reply?.ok) onDone("Passkey renamed");
+    if (reply?.ok) onDone(t("Passkey renamed"));
   };
   return (
-    <kit.Dialog title="Rename passkey" onClose={onClose} busy={busy}
+    <kit.Dialog title={t("Rename passkey")} onClose={onClose} busy={busy}
       actions={<>
-        <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
-        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Saving…" disabled={!name.trim()}>Save</kit.Button>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel={t("Saving…")} disabled={!name.trim()}>{t("Save")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
-        <kit.Field label="Passkey name" value={name} onChange={setName} maxLength={100} error={(name.trim() && local ? fieldText(local) : null) || fields.name} autoFocus />
+        <kit.Field label={t("Passkey name")} value={name} onChange={setName} maxLength={100} error={(name.trim() && local ? fieldText(local) : null) || fields.name} autoFocus />
         {problem && <kit.Problem>{problem}</kit.Problem>}
       </form>
     </kit.Dialog>
@@ -645,7 +645,7 @@ export async function choosePicture(): Promise<{ ok: boolean; message: string; a
   try {
     const reply = (await api.chooseAvatar()) as AccountReply<{ avatar_url: string; avatar_version: number }> | null;
     if (!reply) return null;
-    if (reply.ok && reply.data) return { ok: true, message: "Picture changed", account: { avatar_url: reply.data.avatar_url, avatar_version: reply.data.avatar_version } };
+    if (reply.ok && reply.data) return { ok: true, message: t("Picture changed"), account: { avatar_url: reply.data.avatar_url, avatar_version: reply.data.avatar_version } };
     return { ok: false, message: replyText(reply) };
   } catch (e) {
     return { ok: false, message: failureText(e) };

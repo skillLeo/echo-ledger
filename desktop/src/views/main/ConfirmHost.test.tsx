@@ -45,6 +45,31 @@ describe("the app's own confirm dialog, never the browser's", () => {
     expect(screen.getByRole("button", { name: "Restore" })).not.toHaveClass("danger");
   });
 
+  it("in the new design it is the design's one question window: its frame, a ×, Cancel with the keyboard, Tab goes round", async () => {
+    document.documentElement.dataset.design = "v2";
+    try {
+      render(<ConfirmHost />);
+      let answer: Promise<boolean> = Promise.resolve(true);
+      act(() => { answer = confirmAction({ title: "Delete this recording?", body: "It can't be undone.", confirm: "Delete", tone: "danger" }); });
+      const dialog = screen.getByRole("alertdialog", { name: "Delete this recording?" });
+      expect(dialog).toHaveClass("el-dialog");
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+      expect(dialog).toHaveAccessibleDescription("It can't be undone.");
+      const [close, cancel, yes] = ["Close", "Cancel", "Delete"].map((name) => within(dialog).getByRole("button", { name }));
+      expect(yes).toHaveClass("el-button--danger");
+      expect(document.activeElement).toBe(cancel);
+      for (const next of [yes, close, cancel]) {
+        fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+        expect(document.activeElement).toBe(next);
+      }
+      fireEvent.click(close);
+      await expect(answer).resolves.toBe(false);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.design;
+    }
+  });
+
   it("keeps Tab inside, and Enter answers Cancel instead of pressing the opener again", async () => {
     const asked = { count: 0 };
     const answers: boolean[] = [];

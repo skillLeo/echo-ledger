@@ -498,6 +498,12 @@ describe("Sign out", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(onUnpaired).toHaveBeenCalled());
   });
+
+  it("says it of the recordings that failed to upload too, not only of those on their way", async () => {
+    await setup({ status: { pendingUploads: 0, failedUploads: 2 } });
+    fireEvent.click(within(list()).getByRole("button", { name: "Sign out" }));
+    expect(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).toHaveTextContent("2 recordings haven't uploaded yet.");
+  });
 });
 
 describe("an action row reads as an action, a row that opens something has a chevron (D-090)", () => {

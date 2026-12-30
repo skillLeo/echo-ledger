@@ -21,6 +21,8 @@ const STEP = 25;
 const HAND_MS = 1000;
 /** In a view that does not scroll nothing stands nearer to the top than this. */
 const EDGE = 12;
+/** What hangs under a line (its note, its buttons) reaches less far below it than this. */
+const HANGS = 40;
 
 /** Where the reader is. Neither: at the end, and the page goes on with the talk. */
 export interface Look {
@@ -53,6 +55,13 @@ interface Place extends Spot {
 interface Way {
   top: number;
   parts: Map<HTMLElement, number>;
+}
+/** On its way to its place. `from`: how far below its place it began (above it: less than nothing), `left`: how far it is
+ *  now, `inside`: what it stands in, the nearest first. */
+interface Going {
+  from: number;
+  left: number;
+  inside: HTMLElement[];
 }
 
 const PARTS = ".mdw-line > :not(.mdw-top), .mdw-top > *";
@@ -116,10 +125,11 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   };
 
   /** What is on its way to its place: the page, a line that goes another way than the page, and a part that goes another
-   *  way than its line. `from`: how far below its place it began (above it: less than nothing), `left`: how far it is
-   *  now, `inside`: what it stands in, the nearest first. Moved here and not by the browser's own animations: WebKit now
-   *  and then says for one frame that such a one stands at its beginning again. */
-  const moving = new Map<HTMLElement, { from: number; left: number; inside: HTMLElement[] }>();
+   *  way than its line. Moved here and not by the browser's own animations: WebKit now and then says for one frame that such
+   *  a one stands at its beginning again. */
+  const moving = new Map<HTMLElement, Going>();
+  /** The way of the page where its lines go one by one (see oneByOne). */
+  let whole: Going | undefined;
   /** Lines in which a row comes out from behind the next one. */
   const covered = new Set<HTMLElement>();
   /** How long they are on their way, and when the last frame was. */
@@ -148,12 +158,20 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     for (const line of covered) line.removeAttribute("data-covers");
     moving.clear();
     covered.clear();
+    whole = undefined;
   }
   function step(now: number) {
     passed += Math.min(FRAME_MS, Math.max(0, now - drawnAt));
     drawnAt = now;
     if (passed < MOVE_MS) draw(1 - eased(passed / MOVE_MS));
-    else stop();
+    else {
+      stop();
+      // Now, while no word waits for it: the next one would come later to the screen.
+      if (!at && !fitting) {
+        places = seen();
+        markFar();
+      }
+    }
     frame = moving.size ? requestAnimationFrame(step) : 0;
   }
 
@@ -262,10 +280,36 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
    *  moves the box when a line leaves the page, and a page that got shorter ends higher up. */
   const hasLeft = (way: number) => way < 0 && toGo() > 1 && (isHeld || performance.now() < handUntil);
 
+  /** The page goes as a whole where it has a picture of its own: nothing is drawn again for that. On a Mac it has none
+   *  (captionBox.css), and with each step the browser would draw all its lines again, also the many above that nobody sees.
+   *  There what is seen on the way goes by itself, and just as far: the lines, and the rows between them (MissingSound.tsx). */
+  function oneByOne(all: Going, next: typeof moving) {
+    const zero = box!.getBoundingClientRect().top;
+    const isAbove = (el: HTMLElement) => {
+      const { top, end } = spotOf(el, zero + left(el, page!));
+      if (Math.max(end, end + all.from) + HANGS <= 0) return true;
+      if (Math.min(top, top + all.from) < box!.clientHeight && !next.has(el)) next.set(el, { ...all });
+      return false;
+    };
+    page!.querySelectorAll<HTMLElement>(":scope > .mdb-missing").forEach(isAbove);
+    for (let i = shown.ids.length - 1; i >= 0; i--) {
+      const line = lines.get(shown.ids[i])?.el;
+      if (line && isAbove(line)) return;
+    }
+  }
+
   /** What was seen starts from where it stood and goes to its new place. What is new comes along with its neighbour. */
   function move(before: readonly Place[], ways: readonly Way[]) {
     const isWay = (px: number) => Math.abs(px) >= STILL;
-    if (!ways.some(({ top, parts }) => isWay(top) || Array.from(parts.values()).some(isWay))) return;
+    if (!ways.some(({ top, parts }) => isWay(top) || Array.from(parts.values()).some(isWay))) {
+      // Nothing begins. But what came into sight in the middle of the way goes along: the window got higher, or a line was
+      // taken back and those above it came down.
+      if (whole) {
+        oneByOne(whole, moving);
+        draw(1 - eased(passed / MOVE_MS));
+      }
+      return;
+    }
     const next: typeof moving = new Map();
     const start = (from: number, el: HTMLElement, ...inside: HTMLElement[]) => {
       const along = inside.map((it) => next.get(it)?.from).find((px) => px !== undefined) ?? 0;
@@ -295,12 +339,15 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
         above = own;
       });
     }
+    const all = at || fitting || getComputedStyle(page!).willChange === "transform" ? undefined : next.get(page!);
+    if (all && next.delete(page!)) oneByOne(all, next);
     stop();
     // More than half of what is seen is not a movement any more: the talk has jumped, and everything goes with it.
     const isFar = Array.from(next.values()).some(({ from }) => Math.abs(from) > box!.clientHeight / 2);
     if (isFar || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     // What was on its way already starts anew from where it stands: all go in step, or one would run ahead.
     next.forEach((it, el) => moving.set(el, it));
+    whole = all;
     for (const line of under) covered.add(line).forEach((it) => it.setAttribute("data-covers", ""));
     passed = 0;
     drawnAt = performance.now();
@@ -440,7 +487,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       if (!goOn()) return;
       scrollTop = box.scrollTop;
       seenAreNear();
-      // While they go up the browser has enough to do: then with the next word.
+      // While they go up the browser has enough to do: then when they are there (step).
       if (!fitting && !moving.size) markFar();
     }
     otherSizes = sudden = false;

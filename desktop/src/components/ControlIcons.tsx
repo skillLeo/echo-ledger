@@ -31,6 +31,9 @@ export const MoreIcon = (p: IconProps) => (
 export const ChevronDownIcon = (p: IconProps) => (
   <Svg {...p}><path d="m7 10 5 5 5-5" /></Svg>
 );
+export const ChevronUpIcon = (p: IconProps) => (
+  <Svg {...p}><path d="m7 14 5-5 5 5" /></Svg>
+);
 export const ChevronLeftIcon = (p: IconProps) => (
   <Svg {...p}><path d="m14.5 6-6 6 6 6" /></Svg>
 );

@@ -277,7 +277,7 @@ describe("the Library's places", () => {
     expect(rail().getByRole("button", { name: /^Library/ })).toHaveAttribute("aria-current", "page");
   });
 
-  it("in the app, ⌘F is the title row's: its field searches this view and says In: All recordings (the Library has no field of its own there)", async () => {
+  it("in the app, ⌘F is the title row's: its field searches this view and, of all recordings, says no place (the Library has no field of its own there)", async () => {
     inTheApp();
     await settle();
     await screen.findByRole("list", { name: "Library views" });
@@ -286,7 +286,8 @@ describe("the Library's places", () => {
     await settle();
     const field = screen.getByRole("searchbox", { name: "Search recordings" });
     expect(field).toHaveFocus();
-    expect(document.querySelector(".el-titlerow__scope")).toHaveTextContent("In: All recordings");
+    // All is all: a chip saying so left the typed word no room.
+    expect(document.querySelector(".el-titlerow__scope")).toBeNull();
     fireEvent.change(field, { target: { value: "weekly" } });
     await act(() => new Promise((r) => setTimeout(r, 800)));
     expect(rows()).toEqual(["zoom"]);
@@ -380,14 +381,14 @@ describe("the Library's places", () => {
     }
   });
 
-  it("in the app, in a narrow window the Library's rail icon still starts it over, and opens its flyout (the way back)", async () => {
+  it("in the app, in a narrow window the Library's rail icon still starts it over, and shows the whole page (the way back)", async () => {
     Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true, writable: true });
     respond("projects_list", { data: [] });
     inTheApp();
     await settle();
     const rail = () => within(screen.getByRole("navigation", { name: "Main" }));
-    // The panel is a flyout: open it, choose Unread, filter.
-    fireEvent.click(rail().getByRole("button", { name: /^Library/ }));
+    // The panel is a flyout: open it with its button, choose Unread, filter.
+    fireEvent.click(document.querySelector(".el-titlerow__toggle")!);
     await settle();
     fireEvent.click(within(screen.getByTestId("nav-panel")).getByRole("button", { name: /^Unread, / }));
     await act(() => new Promise((r) => setTimeout(r, 20)));
@@ -400,6 +401,10 @@ describe("the Library's places", () => {
     await settle();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^All recordings/);
     expect(screen.queryByRole("group", { name: "Filters on" })).toBeNull();
+    // Nothing lies over the page that was asked for; its list comes with its button.
+    expect(screen.queryByTestId("nav-panel")).toBeNull();
+    fireEvent.click(document.querySelector(".el-titlerow__toggle")!);
+    await settle();
     expect(screen.getByTestId("nav-panel")).toHaveClass("el-panel--flyout");
   });
 

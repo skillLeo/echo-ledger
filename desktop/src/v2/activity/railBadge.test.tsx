@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makeSettings, makeStatus, makeUploadItem } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { resetSyncClock } from "../library/syncClock";
 
@@ -128,6 +128,29 @@ describe("the rail's Activity number (UX-08)", () => {
     await settle();
     expect(activity()).toHaveAccessibleName("Activity, 2, something failed");
     expect(activity().querySelector(".el-rail__count")).toHaveClass("el-rail__count--danger");
+  });
+
+  it("counts a recording whose upload failed on this computer, red, and follows the uploads; one the server lists itself and another account's never count here", async () => {
+    respond("badge_get", { count: 3, label: "3", tone: "accent" });
+    app();
+    respond("activity_list", { data: [{ id: "n9", kind: "upload_failed", title: "Upload failed", body: "", session_id: "s9", read: false, at: null }], unread_count: 1 });
+    respond("upload_list", [
+      makeUploadItem("u1", { state: "failed" }), makeUploadItem("u2", { state: "failed", sessionId: "s9" }), makeUploadItem("u3", { state: "failed", heldFor: "bina@example.test" }),
+      makeUploadItem("u4", { state: "uploading" }),
+    ]);
+    await settle();
+    await screen.findByRole("navigation", { name: "Main" }, { timeout: 15_000 });
+    await act(() => emitEvent("activity:updated", 0));
+    await act(() => emitEvent("app:status", makeStatus({ failedUploads: 3 })));
+    await settle();
+    expect(activity()).toHaveAccessibleName("Activity, 4, something failed");
+    expect(callsOf("dock_activity_set").at(-1)).toEqual({ count: 4 });
+    // It went up after all: only the server's number is left.
+    respond("upload_list", []);
+    await act(() => emitEvent("uploads:changed", []));
+    await act(() => emitEvent("app:status", makeStatus({ failedUploads: 0 })));
+    await settle();
+    expect(activity()).toHaveAccessibleName("Activity, 3");
   });
 
   it("from a server older than the badge (null): counted here, every call waiting counting", async () => {

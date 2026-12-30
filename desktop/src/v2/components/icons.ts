@@ -136,7 +136,7 @@ export {
   UsersIcon,
   RequestFilesIcon,
 } from "../../components/Icons";
-export { PlayIcon, PauseIcon, StopIcon, ChevronDownIcon, MoreIcon } from "../../components/ControlIcons";
+export { PlayIcon, PauseIcon, StopIcon, ChevronDownIcon, ChevronUpIcon, MoreIcon } from "../../components/ControlIcons";
 // A row's "important" mark in its indicator slot (D12): the star, drawn in the warning colour, as the sidebar's Important
 // view and Mark as important draw it (plan 6: important is the star, Not important the star slashed, on all three
 // platforms); a row never names the glyph, only ImportantIcon.

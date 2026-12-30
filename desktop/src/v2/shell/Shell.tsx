@@ -69,6 +69,8 @@ import { RecordedTime } from "./RecordedTime";
 export type ShellProps = {
   /** Today's page; its module is highlighted. */
   tab: MainTab;
+  /** Grows with every opening of a page, also of `tab` itself: the shell's own pages (Live, Ask, Coach) leave for it. */
+  opened?: number;
   onGo: (tab: MainTab) => void;
   status: ShellStatus;
   /** Who is signed in: the profile at the sidebar's foot, which opens Settings. */
@@ -388,18 +390,28 @@ export function Shell(props: ShellProps) {
   return props.library ? <ShellNav {...props} /> : <ShellSidebar {...props} />;
 }
 
+/**
+ * The shell's own page (Live, Ask, Coach), which stands in front of the app's page. Anything that opens a page of the app
+ * (a notice, the palette, a link, a source under an answer) leaves it, also when that page is the one behind it already.
+ * Worked out while rendering, not in an effect: a page that suspends and shows again re-runs effects, which would close Live.
+ */
+function useOwnPage<P extends "live" | "coach" | "ask">(tab: MainTab, opened = 0) {
+  const [own, setOwn] = useState<P | null>(null);
+  const [last, setLast] = useState({ tab, opened });
+  if (tab !== last.tab || opened !== last.opened) {
+    setLast({ tab, opened });
+    setOwn(null);
+  }
+  return [own, setOwn] as const;
+}
+
 /** The three levels: Live and Ask are the shell's own pages, as in the sidebar; the rest are MainApp's tabs. */
-function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, activity, activityTone, recording, onRecord, onSetup, onRecordOffered, onVoiceNote, onUpload, onNewProject, onSearch,
+function ShellNav({ tab, opened, onGo, status, me, live, ask, coach, notices, banners, activity, activityTone, recording, onRecord, onSetup, onRecordOffered, onVoiceNote, onUpload, onNewProject, onSearch,
   searchKeys, onHelp, projectTree, projectId = null, onProject, library, footStart, nav, children }: ShellProps) {
-  const [own, setOwn] = useState<"live" | "coach" | "ask" | null>(null);
+  const [own, setOwn] = useOwnPage<"live" | "coach" | "ask">(tab, opened);
   // The redesigned Projects sidebar (projects_v2): its search box, opened from the panel's head, and its rows' menu.
   const [projectSearch, setProjectSearch] = useState(false);
   const projectMenu = useProjectMenu();
-  const [lastTab, setLastTab] = useState(tab);
-  if (tab !== lastTab) {
-    setLastTab(tab);
-    setOwn(null);
-  }
   const place: Place | null = own ?? (tab === "record" ? null : moduleOf(tab) as Place);
   const onPlace = (p: Place, again: boolean) => {
     if (p === "live" || p === "ask" || p === "coach") {
@@ -457,7 +469,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
     <>
       <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={t("Find a project")} title={t("Find a project")} aria-pressed={projectSearch}
         onClick={() => setProjectSearch((s) => !s)} />
-      {onNewProject && <Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New project")} title={t("New project")} onClick={onNewProject} />}
+      {onNewProject && <Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New project")} title={t("New project")} data-chooses="true" onClick={onNewProject} />}
     </>
   ) : undefined;
   return (
@@ -478,7 +490,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
   );
 }
 
-function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onRecordOffered, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, meEnd, libraryAttention, children }: ShellProps) {
+function ShellSidebar({ tab, opened, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onRecordOffered, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, meEnd, libraryAttention, children }: ShellProps) {
   // One press records or stops: while that is under way (the core answering, then the status saying so) more presses
   // and held-down keys do nothing, so a double click never starts and stops at once.
   const [pressing, setPressing] = useState<{ from: boolean } | null>(null);
@@ -516,7 +528,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
   const railTitle = rail ? t("Expand the sidebar (:keys)", { keys: "[" }) : t("Collapse the sidebar (:keys)", { keys: "[" });
   const search = onSearch && <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={t("Search")} title={hint.title} aria-keyshortcuts={hint.keys} onClick={() => onSearch()} />;
   // Live and Ask live in the shell only until their modules are built.
-  const [own, setOwn] = useState<"live" | "ask" | null>(null);
+  const [own, setOwn] = useOwnPage<"live" | "ask">(tab, opened);
   // With the Library's sections, a short window keeps more of the middle: the foot's rows pack tighter (Activity and
   // Settings beside the tools as icons; the workspace and the avatar on one row), and the middle's edges fade where
   // there is more to scroll to.
@@ -528,13 +540,6 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
   }, []);
   const middle = useRef<HTMLDivElement>(null);
   const edges = useScrollEdges(middle, !!library);
-  // Anything that opens a page of the app (a notice, the palette, a link) leaves Live or Ask. Worked out while
-  // rendering, not in an effect: a page that suspends and shows again re-runs effects, which would close Live.
-  const [lastTab, setLastTab] = useState(tab);
-  if (tab !== lastTab) {
-    setLastTab(tab);
-    setOwn(null);
-  }
   const current: Module = own ?? moduleOf(tab);
   const go = (m: Module) => {
     if (m === "live" || m === "ask") {

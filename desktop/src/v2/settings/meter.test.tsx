@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { makeEntitlements } from "../../test/fixtures";
+import { makeEntitlements, trialEntitlements } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { rowDate } from "../../lib/format";
 import { FSI, PDI, resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
@@ -84,6 +84,18 @@ describe("the profile card's meter", () => {
     fireEvent.click(within(c).getByRole("button", { name: "Start your free trial" }));
     await act(flushAsync);
     expect(callsOf("server_page_open")).toEqual([{ page: "app/trial", serverUrl: null }]);
+  });
+
+  it("the free Pro trial while it runs: its days left under the plan, and Upgrade", async () => {
+    resetEntitlementsForTests(trialEntitlements());
+    let c = await card();
+    expect(within(c).getByTestId("trial-line")).toHaveTextContent("5 days left in your free Pro trial");
+    expect(within(c).getByRole("button", { name: "Upgrade" })).toHaveClass("el-button--primary");
+    cleanup();
+    await act(() => setLanguage("ur"));
+    resetEntitlementsForTests(trialEntitlements(1));
+    c = await card();
+    expect(stripIsolates(within(c).getByTestId("trial-line").textContent!)).toBe("آپ کے مفت پرو ٹرائل کا 1 دن باقی ہے");
   });
 
   it("a paid plan: no word free, and no Live Assist line when it isn't in the plan or the server sends none", async () => {

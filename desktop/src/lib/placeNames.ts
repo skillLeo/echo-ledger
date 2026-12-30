@@ -16,11 +16,6 @@ export const PLACE_LINES = {
   rail: { off: "Projects", on: "People", ur: "لوگ" },
   open: { off: "Open Projects", on: "Open People & projects", ur: "لوگ اور پروجیکٹ کھولیں" },
   column: { off: "Projects in the column", on: "People & projects in the column", ur: "کالم میں لوگ اور پروجیکٹ" },
-  keys: {
-    off: "Library, Projects, Live, Ask, Activity, Settings",
-    on: "Library, People & projects, Live, Ask, Activity, Settings",
-    ur: "لائبریری، لوگ اور پروجیکٹ، لائیو، پوچھیں، سرگرمی، ترتیبات",
-  },
   restored: { off: ":name is back in Projects", on: ":name is back in People & projects", ur: ":name دوبارہ لوگ اور پروجیکٹ میں ہے" },
   restores: {
     off: "It goes back to Projects with its folders.",

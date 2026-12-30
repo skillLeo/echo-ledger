@@ -2,12 +2,12 @@
 // transcript that matches, the words marked, and "Show all in the list"), Projects, Ask, Settings, Commands (the
 // palette's and the action list's, UX-21). Arrow keys and Enter choose; Esc closes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CommandPalette, rowPlacement } from "./CommandPalette";
-import { resetTauriMock, respond } from "../../test/tauri";
-import { makeItem, makeStatus } from "../../test/fixtures";
+import { callsOf, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { makeItem, makeRecording, makeStatus } from "../../test/fixtures";
 import { registerAction } from "../../v2/actions/registry";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -64,7 +64,9 @@ describe("the title row's search of everything (UX-20)", () => {
   it("\"Show all in the list\" turns the Library into the results", async () => {
     const p = search();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "invoice" } });
-    const all = await group("Recordings").findByRole("option", { name: "Show all in the list" });
+    // It comes with the recordings found, under them.
+    await screen.findByRole("option", { name: /Acme kickoff/ });
+    const all = group("Recordings").getByRole("option", { name: "Show all in the list" });
     fireEvent.mouseDown(all);
     expect(p.onShowAll).toHaveBeenCalledWith("invoice");
     expect(p.onClose).toHaveBeenCalled();
@@ -151,7 +153,7 @@ describe("the title row's search of everything (UX-20)", () => {
     expect(p.onOpenRecording).not.toHaveBeenCalled();
   });
 
-  it("a chosen row that goes away gives the choice back to the best match (the same words typed)", () => {
+  it("a chosen row that goes away gives the choice back to the best match (the same words typed)", async () => {
     offs.push(registerAction("file.newRecording", () => undefined));
     const props = { status: makeStatus(), onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn(), look: "v2" as const, inRow: true,
       onShowAll: vi.fn(), onAsk: vi.fn(), actionState: { canRecord: true, recording: false } };
@@ -164,9 +166,141 @@ describe("the title row's search of everything (UX-20)", () => {
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Record now");
     // A recording starts: Record now goes from the list; the best match is chosen instead.
-    rerender(<CommandPalette {...props} actionState={{ canRecord: true, recording: true }} />);
+    rerender(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} actionState={{ canRecord: true, recording: true }} />);
     expect(screen.queryByRole("option", { name: /^Record now/ })).toBeNull();
+    // Nothing else is left: Ask, as soon as the recordings' search has found nothing either.
+    await waitFor(() => expect(screen.getByRole("option", { selected: true })).toHaveTextContent(/^Ask about/));
+  });
+
+  it("a word only recordings have: the found recording is marked, not Ask, and Enter opens it", async () => {
+    const p = search();
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "invoice" } });
+    // Until the search is back only Ask is there, and it is not marked: nothing was said to be found yet.
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Ask about “invoice”"]);
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Searching recordings and transcripts…");
+    await screen.findByRole("option", { name: /Acme kickoff/ });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Acme kickoff");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onOpenRecording).toHaveBeenCalledWith("s1", 65_000);
+    expect(p.onAsk).not.toHaveBeenCalled();
+  });
+
+  it("nothing found: it says so, with no \"Show all in the list\"; Ask is the one row left, and Enter asks", async () => {
+    const p = search();
+    respond("search_library", { data: [], next_page: null });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "qqzz" } });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Nothing matches “qqzz” in recordings, transcripts, settings or pages."));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Ask about “qqzz”"]);
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(/^Ask about/);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onAsk).toHaveBeenCalledWith("qqzz");
+  });
+
+  it("the recordings' search did not come back (no connection): it says so, never \"Nothing matches\", and an Enter pressed before runs nothing", async () => {
+    const p = search();
+    fail("search_library", "You're offline. Check your internet connection and try again.");
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "budget" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't search your recordings. Try again in a moment."));
+    expect(screen.queryByText(/Nothing matches/)).toBeNull();
+    expect(p.onAsk).not.toHaveBeenCalled();
+    // Other rows found: the line stands under them, so no row moves.
+    fireEvent.change(input, { target: { value: "acme" } });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't search your recordings. Try again in a moment."));
+    const project = screen.getByRole("option", { name: /Acme Holdings/ });
+    expect(project.compareDocumentPosition(screen.getByRole("status")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The connection is back: the next search finds, and the line goes.
+    respond("search_library", { data: [{ session: makeItem("s1", { title: "Acme kickoff" }), hit_count: 1, hits: [] }], next_page: null });
+    fireEvent.change(input, { target: { value: "acme k" } });
+    await screen.findByRole("option", { name: /Acme kickoff/ });
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Enter pressed before the search is back waits for it: the found recording opens, or Ask when nothing was found; typing on calls it off", async () => {
+    const p = search();
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "invoice" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(p.onOpenRecording).toHaveBeenCalledWith("s1", 65_000));
+    expect(p.onAsk).not.toHaveBeenCalled();
+    cleanup();
+    const second = search();
+    respond("search_library", { data: [], next_page: null });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "what was agreed" } });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    await waitFor(() => expect(second.onAsk).toHaveBeenCalledWith("what was agreed"));
+    cleanup();
+    const third = search();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "invoi" } });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "invoice" } });
+    await screen.findByRole("option", { name: /Acme kickoff/ });
+    expect(third.onOpenRecording).not.toHaveBeenCalled();
+  });
+
+  it("× while an Enter waits for the search calls it off: with every command listed again, no recording starts or stops by itself", async () => {
+    for (const recording of [null, makeRecording()]) {
+      for (const inRow of [false, true]) {
+        const p = search({ status: makeStatus({ recording }), inRow });
+        respond("search_library", { data: [], next_page: null });
+        const input = screen.getByRole("combobox");
+        fireEvent.change(input, { target: { value: "qqzz" } });
+        fireEvent.keyDown(input, { key: "Enter" });
+        fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+        expect(screen.getByRole("option", { name: recording ? "Stop recording" : "Record" })).toBeInTheDocument();
+        await act(() => new Promise((done) => setTimeout(done, 300)));
+        expect(p.run).not.toHaveBeenCalled();
+        expect(p.onClose).not.toHaveBeenCalled();
+        cleanup();
+      }
+    }
+  });
+
+  it("an Enter that waits never runs a command, also when its words name one by then", async () => {
+    let back: (found: unknown) => void = () => undefined;
+    respondWith("search_library", () => new Promise((done) => { back = done; }));
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn(), look: "v2" as const };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus()} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "stop" } });
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(callsOf("search_library")).toHaveLength(1));
+    // A call begins to be recorded meanwhile.
+    rerender(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} />);
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Stop recording");
+    await act(async () => back({ data: [], next_page: null }));
+    expect(props.run).not.toHaveBeenCalled();
+    // Seen and pressed: it stops.
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("a row chosen while an Enter waits calls it off: only its own Enter runs it", async () => {
+    const chosen = {
+      arrows: (input: HTMLElement) => fireEvent.keyDown(input, { key: "ArrowDown" }),
+      pointer: () => [40, 44].forEach((x) => fireEvent.mouseMove(screen.getByRole("option", { name: /^Ask about/ }), { clientX: x, clientY: 90 })),
+    };
+    for (const choose of Object.values(chosen)) {
+      const p = search();
+      respond("search_library", { data: [], next_page: null });
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "what was agreed" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      choose(input);
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent(/^Ask about/);
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Nothing matches/));
+      expect(p.onAsk).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(p.onAsk).toHaveBeenCalledWith("what was agreed");
+      cleanup();
+    }
   });
 
   it("focus goes back to the field it was opened from on Esc or a press outside, not after a choice that goes somewhere", () => {

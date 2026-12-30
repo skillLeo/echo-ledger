@@ -155,7 +155,8 @@
 /* The name of a point and its value do not touch. */
 .el-people:lang(ur) .el-people-fact__what { gap: var(--el-space-8); }
 .el-people:lang(ur) .el-people-fact__what > b { line-height: var(--el-text-urdu-title-s-line); }
-.el-people-fact__what > [dir="auto"] { text-align: start; }
+/* A value alone ("50%", a Latin name) finds its own order, and stands on the page's side, under its label. */
+.el-people [dir="auto"]:not(input, textarea) { text-align: match-parent; text-align: -webkit-match-parent; }
 /* Nobody has looked at it yet: quiet words at the value they speak of, and what can be done about it behind them. */
 .el-people-mark, .el-people-mark.el-button { min-block-size: calc(var(--el-space-24) + var(--el-space-4)); padding: 0; border: 0; background: none; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); font-weight: var(--el-text-body-weight); text-align: start; }
 :is(button, .el-button).el-people-mark { cursor: pointer; text-decoration: underline dotted; text-underline-offset: var(--el-space-4); }
@@ -277,6 +278,9 @@
 .el-people:lang(ur) .el-people-first h1 { line-height: var(--el-text-urdu-title-l-line); font-size: var(--el-text-urdu-title-l-size); }
 .el-people-first__picture { display: flex; flex-direction: column; align-items: center; padding: var(--el-space-16); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-canvas); }
 .el-people-first__picture > i { inline-size: var(--el-border-strong); block-size: var(--el-space-20); background: var(--el-role-border-strong); }
+/* The three boxes go together into the one line down: from the middle of the first to the middle of the last. */
+.el-people-first__picture > .el-people-first__join { inline-size: calc(100% * 2 / 3); block-size: var(--el-space-8); display: flex; justify-content: center; background: none; border: var(--el-border-strong) solid var(--el-role-border-strong); border-block-start: 0; border-end-start-radius: var(--el-radius-sm); border-end-end-radius: var(--el-radius-sm); }
+.el-people-first__join::before { content: ""; inline-size: var(--el-border-strong); background: var(--el-role-border-strong); }
 .el-people-first__in { inline-size: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--el-space-8); }
 .el-people-first__in > span { min-block-size: calc(var(--el-space-64) + var(--el-space-8)); padding: var(--el-space-8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-4); border-radius: var(--el-radius-lg); background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); font-size: var(--el-text-mono-size); text-align: center; }
 .el-people-first__madad { display: grid; place-items: center; inline-size: calc(var(--el-space-48) + var(--el-space-4)); block-size: calc(var(--el-space-48) + var(--el-space-4)); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-sheet); background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
@@ -285,9 +289,7 @@
 .el-people-first__out > span:last-child { display: flex; flex-direction: column; }
 .el-people-first__about { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
 .el-people:lang(ur) .el-people-first__about { line-height: var(--el-text-urdu-title-s-line); }
-.el-people-first__labels { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin-block-start: var(--el-space-12); }
-.el-people-first__labels > li { padding: var(--el-space-4) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-control); border-radius: var(--el-radius-full); color: var(--el-role-text-secondary); font-size: var(--el-text-mono-size); line-height: var(--el-text-caption-line); }
-.el-people:lang(ur) .el-people-first__labels > li { line-height: var(--el-text-urdu-caption-line); padding-block: 0; }
+.el-people-first__kinds { margin-block-start: var(--el-space-4); }
 .el-people-first__actions { display: flex; align-items: center; gap: var(--el-space-8); }
 .el-people-first__actions > .el-button--primary { flex: 1; }
 .el-people-first__steps { display: flex; flex-direction: column; gap: var(--el-space-12); }

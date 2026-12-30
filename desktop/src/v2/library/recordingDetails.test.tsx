@@ -4,6 +4,9 @@
 // Recovered chip.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { OPEN_SECTION_EVENT } from "../../lib/entitlements";
 import type { LibraryItem } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
@@ -38,14 +41,17 @@ describe("the recording page's details", () => {
     expect(row.closest("li")!.querySelectorAll(".el-rec__label")).toHaveLength(2);
   });
 
-  it("header: the project opens, Automatic title, the engine and the script warning; bookmarks play; the keys hint; Details", async () => {
+  it("header: one line of facts with its chips, the project opens, the script warning; bookmarks play; the keys hint; Details", async () => {
     const onOpenProject = vi.fn();
     render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} onOpenProject={onOpenProject} />);
     await act(flushAsync);
     await act(flushAsync);
     expect(screen.getByText("Automatic title")).toBeInTheDocument();
-    expect(screen.getByText("Transcribed in Urdu")).toBeInTheDocument();
-    expect(screen.getByText(/Wrong script detected: Urdu written in English letters/)).toBeInTheDocument();
+    // The labels stand in the same line. A finished transcript needs no chip, and its language is in Details (below).
+    expect(within(document.querySelector(".el-page__meta") as HTMLElement).getByRole("list", { name: "Labels" })).toHaveTextContent("Q4");
+    expect(screen.queryByText("Transcribed")).toBeNull();
+    expect(screen.queryByText(/^Transcribed in/)).toBeNull();
+    expect(screen.getByText("Wrong script detected: Urdu written in English letters.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open project Acme" }));
     expect(onOpenProject).toHaveBeenCalledWith("c1");
     const marks = screen.getByRole("list", { name: "Bookmarks" });
@@ -57,10 +63,23 @@ describe("the recording page's details", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     const details = document.querySelector(".el-details") as HTMLElement;
     const value = (term: string) => within(details).getByText(term).nextElementSibling?.textContent;
+    expect(value("Language")).toBe("Urdu");
     expect(value("Transcription engine")).toBe("AssemblyAI");
     expect(value("Kept")).toBe("Forever");
     expect(value("Labels")).toBe("Q4, VIP");
     expect(value("Pinned")).toBe("Yes");
+  });
+
+  it("a wrong script's way out is a button beside the words, and the keyboard comes back to it", async () => {
+    render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    const again = screen.getByRole("button", { name: "Re-transcribe…" });
+    expect(again.closest("p")).toHaveTextContent(/^Wrong script detected/);
+    fireEvent.click(again);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Improve transcript" })).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(again);
   });
 
   it("Share opens classic's dialog: a view-only link (who may open it, downloads, when it stops) or send to a teammate", async () => {
@@ -74,5 +93,21 @@ describe("the recording page's details", () => {
     expect(dialog).toHaveTextContent("Anyone with the link");
     expect(dialog).toHaveTextContent("Only people I choose");
     expect(within(dialog).getByRole("button", { name: /Send to a teammate/ })).toBeInTheDocument();
+  });
+
+  it("Details: \"Until auto clean-up (Settings › Storage)\" opens that setting; every value is in one type, a number too", async () => {
+    respond("library_list", [{ ...ITEM, keep: false }]);
+    respond("library_refresh", [{ ...ITEM, keep: false }]);
+    const opened: unknown[] = [];
+    const seen = (e: Event) => opened.push((e as CustomEvent).detail);
+    window.addEventListener(OPEN_SECTION_EVENT, seen);
+    render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Until auto clean-up (Settings › Storage)" }));
+    expect(opened).toEqual(["storage#storage.retention"]);
+    window.removeEventListener(OPEN_SECTION_EVENT, seen);
+    expect(readFileSync(join(process.cwd(), "src/v2/styles/v2.css"), "utf8")).toContain(".el-details .el-num { font: inherit; }");
   });
 });

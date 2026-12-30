@@ -5,7 +5,7 @@ import type { AppStatus, PermissionsStatus, ScreensStatus, Settings, SettingsPat
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../../test/tauri";
 import { answerConfirm } from "../../../test/confirm";
 import { collectControls, disabledSwitches, stale, type ControlRole, type RolelessField } from "../../../test/parity";
-import { makeItem, makeMicUser, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../../test/fixtures";
+import { makeItem, makeMicUser, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements, trialEntitlements } from "../../../test/fixtures";
 import { resetEntitlementsForTests } from "../../../lib/entitlements";
 import { AboutPage, AppearancePage, LanguagePage, ShortcutsPage, WordsPage } from "../../../views/main/AppSettings";
 import { getThemeChoice } from "../../../lib/theme";
@@ -24,6 +24,7 @@ import type { CheckItem, CheckReport } from "../../../lib/ipc";
 import { ExcludedAppsPage, MONTHLY_NOTE, ScreenMomentsPage, TARGET_HINT, WINDOWS_WHOLE_SCREEN, screensBlocked } from "../../../views/main/ScreenSettings";
 import { setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { HistoryPage, ReplacementsPage, SnippetsPage, VoicePage } from "../../../views/main/DictationSettings";
+import { settingsAvailability } from "../../../views/main/SettingsView";
 import { SettingsPagesV2 } from "./SettingsPagesV2";
 import { hasV2Page, sectionTarget } from "./route";
 
@@ -92,6 +93,8 @@ describe("which sections open a v2 page", () => {
     expect(sectionTarget("voice")).toEqual({ page: "voice", setting: null });
     expect(sectionTarget("voice#voice.cleanup")).toEqual({ page: "voice", setting: "voice.cleanup" });
     expect(sectionTarget("captions.opacity")).toEqual({ page: "captions.style", setting: "captions.opacity" });
+    // Language is a setting with a page of its own: opened as a page, no row on it is marked.
+    expect(sectionTarget("transcription.language")).toEqual({ page: "transcription.language", setting: null });
     expect(hasV2Page("voice.history")).toBe(true);
     expect(hasV2Page("captions")).toBe(true);
     expect(hasV2Page("calls")).toBe(true);
@@ -269,6 +272,28 @@ describe("Calls & meetings v2", () => {
     await show("calls", "macos");
     expect(screen.getByRole("switch", { name: "Auto-record Zoom" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Read browser tab addresses" })).toBeInTheDocument();
+  });
+
+  it("Call sites' row says as many sites as its page lists, the built-in ones too (designer-2 #74)", async () => {
+    const listed = async (siteRules: Settings["siteRules"]) => {
+      respond("get_settings", { ...SETTINGS, siteRules });
+      await show("calls");
+      const row = screen.getByRole("button", { name: "Call sites" });
+      const said = row.closest("li")?.textContent;
+      fireEvent.click(row);
+      const sites = [screen.getByRole("list", { name: "Call sites" }), screen.getByRole("list", { name: "Never record" })].flatMap((list) => within(list).getAllByRole("listitem"));
+      cleanup();
+      return [said, sites.length];
+    };
+    const own = { titlePrefix: null, titleContains: null, titleEquals: null, enabled: true };
+    // Nothing added yet: it said "0 rules" while the page listed eight sites.
+    expect(await listed([])).toEqual(["Call sites8 sites", 8]);
+    // One added to each list, and a built-in one switched off, which stays in its list.
+    expect(await listed([
+      { ...own, id: "u1", app: "zoom", host: "calls.example.org", priority: 50 },
+      { ...own, id: "u2", app: "never", host: "rooms.example.org", priority: 100 },
+      { ...own, id: "builtin.zoom", app: "zoom", host: "zoom.us", priority: 30, enabled: false },
+    ])).toEqual(["Call sites10 sites", 10]);
   });
 
   it("call sites: a built-in rule switched off and a site added", async () => {
@@ -844,6 +869,16 @@ describe("Appearance v2", () => {
     }
   });
 
+  it("Sidebar style (the classic sidebar's colour): not on the page, and not found by search, in a window with the rail", async () => {
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "appearance", seq: 1 }} onHome={vi.fn()} run={run} status={makeStatus()} onUnpaired={vi.fn()} threeLevels /></div>);
+    await act(flushAsync);
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Sidebar style" })).toBeNull();
+    const ctx = { platform: "macos", account: null, entitlements: null, role: "owner" as const };
+    expect(settingsAvailability({ ...ctx, rail: true })(setting("appearance.sidebar"))).toBe(false);
+    expect(settingsAvailability(ctx)(setting("appearance.sidebar"))).toBe(true);
+  });
+
   it("the app's theme is the one shown, and a change goes to the app (the top bar's toggle agrees)", async () => {
     const onTheme = vi.fn();
     render(<div className="el-root"><SettingsPagesV2 section={{ id: "appearance", seq: 1 }} onHome={vi.fn()} run={run} status={makeStatus()} onUnpaired={vi.fn()} theme="light" onTheme={onTheme} /></div>);
@@ -985,7 +1020,10 @@ describe("Plan & usage v2", () => {
   it("Free: Upgrade opens the flow at Pro, Compare plans, the own key instead of minutes, and every feature in place", async () => {
     await showPlan(sampleEntitlements("free"));
     expect(screen.getByText("Free plan")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    // Without a key no call becomes text: said in plain words, with the one button that leads to it.
+    expect(within(screen.getByTestId("plan-no-key")).getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    expect(screen.getByTestId("plan-no-key")).toHaveTextContent("Your calls are recorded, but they don't become text yet.");
+    expect(screen.getAllByRole("button", { name: "Add key" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|");
     expect(screen.getByTestId("plan-pro")).toHaveTextContent("Choose Pro");
@@ -998,6 +1036,48 @@ describe("Plan & usage v2", () => {
     expect(screen.getByRole("button", { name: /^See every feature/ })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Promo code" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
+  });
+
+  it("while the account is going to be deleted the page says so first, with the day; cancelled on the website, the line goes (designer-2 #91)", async () => {
+    respond("account_get", { ...ACCOUNT, deletes_at: "2026-11-24T10:00:00Z" });
+    respond("server_page_open", null);
+    await showPlan(sampleEntitlements("pro"));
+    const line = screen.getByTestId("plan-deleting");
+    expect(screen.getByTestId("plan-usage").firstElementChild).toBe(line);
+    expect(line).toHaveTextContent("Your account will be deleted on 24 November 2026. To keep it, sign in on the website and choose Keep my account.");
+    fireEvent.click(within(line).getByRole("button", { name: "Cancel deletion, opens in browser" }));
+    await act(flushAsync);
+    expect(callsOf("server_page_open")).toEqual([{ page: "app/profile", serverUrl: null }]);
+    // Back from the website without having cancelled: it still says so.
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(screen.getByTestId("plan-deleting")).toBeInTheDocument();
+    respond("account_get", ACCOUNT);
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(screen.queryByTestId("plan-deleting")).toBeNull();
+    expect(screen.getByTestId("plan-usage")).toHaveTextContent(/^Pro plan/);
+    // From then on the account isn't read each time the window comes back.
+    const read = callsOf("account_get").length;
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(callsOf("account_get")).toHaveLength(read);
+  });
+
+  it("an account that isn't being deleted: no such line", async () => {
+    await showPlan(sampleEntitlements("pro"));
+    expect(screen.queryByText(/will be deleted/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Cancel deletion/ })).toBeNull();
+  });
+
+  it("Free with trial minutes left and no key yet: calls become text, so nothing says that they don't; the key can be added all the same", async () => {
+    const e = sampleEntitlements("free");
+    e.plan!.trial_minutes_left = 30;
+    await showPlan(e);
+    expect(screen.getByText("30 trial minutes left")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-no-key")).toBeNull();
+    expect(screen.queryByText(/don't become text yet/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Add key" })).toHaveLength(1);
   });
 
   it("Free with minutes included (the launch's plan): its minutes where the own key's line was", async () => {
@@ -1023,6 +1103,27 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
     fireEvent.click(within(screen.getByTestId("meter-storage_bytes")).getByRole("button", { name: "upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("business|");
+  });
+
+  it("the free Pro trial: its days left and what comes after it, no price and no end date; Pro itself is on offer, and nothing is below", async () => {
+    document.documentElement.dataset.design = "v2";
+    try {
+      await showPlan(trialEntitlements());
+      const card = document.getElementById("setting-plan.current")!;
+      expect(card).toHaveTextContent("Pro plan");
+      expect(card).toHaveTextContent("5 days left in your free Pro trial");
+      expect(card).not.toHaveTextContent("No end date");
+      expect(card).not.toHaveTextContent("Rs 2,999");
+      expect(card).toHaveTextContent("After your trial you are on Free again. Then recordings older than 30 days move to Trash; we email you 3 days before, and anything you keep forever stays. There is nothing to cancel.");
+      expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
+      expect(screen.getByTestId("plan-pro")).toHaveTextContent("Rs 2,999 a month");
+      expect(screen.getByTestId("plan-business")).toHaveTextContent("Everything in Pro, plus:");
+      expect(screen.queryByTestId("plan-free")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+      expect(screen.getByTestId("sheet")).toHaveTextContent("pro|");
+    } finally {
+      delete document.documentElement.dataset.design;
+    }
   });
 
   it("the minutes are never below zero left, and without a monthly limit the row says the minutes used", async () => {

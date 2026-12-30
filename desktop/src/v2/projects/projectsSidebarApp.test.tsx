@@ -45,6 +45,9 @@ const openProjects = async () => {
   const rail = await screen.findByRole("navigation", { name: "Main" }, { timeout: 15_000 });
   fireEvent.click(within(rail).getByRole("button", { name: "Projects" }));
   await settle();
+  // This window is a small one: the panel comes with its own button.
+  fireEvent.click(document.querySelector(".el-titlerow__toggle")!);
+  await settle();
   return await screen.findByRole("complementary", { name: "Projects panel" }, { timeout: 10_000 });
 };
 
@@ -81,6 +84,18 @@ describe("the Projects panel in the app", () => {
     if (from) expect(callsOf("client_rule_add")[0]).toEqual({ id: "c9", kind: "contact", value: "+234 803 555 0101" });
     expect(await screen.findByRole("tab", { name: "Overview" }, { timeout: 10_000 })).toHaveAttribute("aria-selected", "true");
   }, 120_000);
+
+  it("in a small window New project closes the panel over the page, and its window has the keyboard", async () => {
+    app({ projects_v2: true });
+    const panel = await openProjects();
+    expect(panel).toHaveClass("el-panel--flyout");
+    fireEvent.click(within(panel).getByRole("button", { name: "New project" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New project" }, { timeout: 10_000 }));
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    await settle();
+    expect(screen.queryByTestId("nav-panel")).toBeNull();
+    expect(dialog.getByRole("textbox", { name: "Name" })).toHaveFocus();
+  }, 90_000);
 
   it("without it: today's panel, with no search button in its head", async () => {
     app({});

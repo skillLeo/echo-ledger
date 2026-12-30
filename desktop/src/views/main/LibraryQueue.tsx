@@ -10,8 +10,7 @@ import {
   claimedNotice,
   deleteWaitingQuestion,
   deletedNotice,
-  discardAllQuestion,
-  discardQuestion,
+  discardUploadQuestion,
   heldDeleteQuestion,
   failedUploads,
   heldLine,
@@ -270,13 +269,13 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
 
   const discardUpload = async (item: UploadItem) => {
     // An imported file is still on the computer where it came from, so only a recording made here is asked about.
-    if (!item.imported && !(await confirmAction(discardQuestion(lang)))) return;
+    if (!item.imported && !(await confirmAction(discardUploadQuestion([item], lang)))) return;
     if (await perform(item.id, () => api.uploadDiscard(item.id), t("Discarded"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
   /** Every recording that waits for one account, after one confirmation. */
   const discardHeld = async (items: UploadItem[]) => {
-    if (!(await confirmAction(discardAllQuestion(items.length, lang)))) return;
+    if (!(await confirmAction(discardUploadQuestion(items, lang)))) return;
     setBulkBusy(true);
     let done = 0;
     try {

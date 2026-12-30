@@ -2241,6 +2241,7 @@ pub async fn transcript_revisions(state: State<'_, AppState>, id: String) -> App
 
 #[tauri::command]
 pub async fn speakers_rename(state: State<'_, AppState>, session_id: String, names: serde_json::Map<String, serde_json::Value>, remember_for_client: bool) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
     state.api()?.rename_speakers(&session_id, &names, remember_for_client).await
 }
 

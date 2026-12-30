@@ -1,7 +1,7 @@
 // The app's frame in three levels (PLAN_NAV_3_LEVELS): the rail (● Record, Library, Projects, Live, Ask, Activity; at
 // its foot Help, Settings and the avatar, labelled Account; Setup & health is in Settings), the selected place's panel (hidden by ⊟ or
 // ⌘\ and remembered per place; in a small window hidden until opened, then beside the page when there is room for both,
-// else a flyout from the rail that closes once something is chosen), and the
+// else over the page, opened by its own button only, and closed once something is chosen), and the
 // page under the one title row (UX-20: ← →, the page's title and count, the search, the status items). The rail and the
 // panel run to the top: on a Mac the window's buttons sit in the rail's top cell. Clicking the selected place again
 // starts that place over; ⌘1…⌘6 go to the places.
@@ -158,9 +158,10 @@ export type NavShellProps = {
   account?: MenuItem[];
   /**
    * The panel's status line (UX-05): auto-record (null where nothing records), the uploads on their way (`waiting`: why
-   * the server holds them), the failed ones, and what Sync now, Retry (the failed uploads) and Update do.
+   * the server holds them), the failed ones, those kept here for space (`held`), and what Sync now, Retry (the failed
+   * uploads) and Update do.
    */
-  upkeep?: { auto: boolean | null; pending: number; waiting: UploadsWait; failed: number; onSync: () => void; onRetry: () => Promise<unknown> | void; onUpdate: () => void };
+  upkeep?: { auto: boolean | null; pending: number; waiting: UploadsWait; failed: number; held?: number; onSync: () => void; onRetry: () => Promise<unknown> | void; onUpdate: () => void };
   /** The status line's "Record this call?": records the call that goes on after its question. */
   onRecordOffered?: () => unknown;
   notices?: ReactNode;
@@ -195,6 +196,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   const small = width < (panelFlyout ? DOCK_FROM : FLYOUT_BELOW);
   // A small window's panel is hidden until opened, unless pinned there (v21_panel_flyout); opened, it is over the page
   // (a flyout) only when the window has no room for both, else beside it. Without the flag, a flyout in a small window.
+  // Over the page it would cover what was just asked for, so a place pressed opens without it: it has its own button (⊟, ⌘\).
   const opens = small && !(panelFlyout && pinned);
   const narrow = opens && !(panelFlyout && width >= PUSH_FROM);
   // Windows' own title row (v21_win_titlebar, wintitle.rs): the mark in the rail's top cell, the window's buttons at the
@@ -254,7 +256,13 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     if (!next) return;
     focusNext.current = null;
     const toggle = () => main.current?.querySelector<HTMLElement>(".el-titlerow__toggle") ?? null;
-    if (next === "main") return main.current?.focus();
+    if (next === "main") {
+      // A window the choice opened in the page (New project, New view) could not take the keyboard while the page still
+      // lay behind the panel: it gets it now, not the page behind it.
+      const dialog = main.current?.querySelector<HTMLElement>('[aria-modal="true"]');
+      if (dialog?.contains(document.activeElement)) return;
+      return (dialog?.querySelector<HTMLElement>("input, textarea, select") ?? dialog ?? main.current)?.focus();
+    }
     if (next === "opener") return (opener.current?.isConnected ? opener.current : toggle())?.focus();
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
@@ -295,10 +303,10 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   const [lastPlace, setLastPlace] = useState(place);
   if (place !== lastPlace) {
     setLastPlace(place);
-    if (flyout && !opens) setFlyout(false);
+    if (flyout && (!opens || narrow)) setFlyout(false);
   }
   // A place pressed (or its ⌘ key): there, as it was left, or started over when it was the place shown already; in a
-  // small window its panel opens too (and stays open when it was), over the page or beside it.
+  // small window with room for both its panel opens too, beside the page (and stays open when it was).
   const press = (p: Place) => {
     const again = p === place;
     // Its New dot (2.0.0-cg) goes once it is opened.
@@ -307,7 +315,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
       // Its rail item, or ⋯ More (or the avatar) when it is in there (a high zoom).
       opener.current = document.querySelector<HTMLElement>(`.el-rail [data-place="${p}"]`) ?? document.querySelector<HTMLElement>(".el-rail__more .el-rail__item")
         ?? document.querySelector<HTMLElement>(".el-rail__me .el-rail__item");
-      setFlyout(!!panels[p]);
+      setFlyout(!narrow && !!panels[p]);
     }
     onPlace(p, again);
   };
@@ -625,7 +633,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   const railPlace = (p: Place) => (
     <RailItem key={p} place={p} icon={icons[p]} {...railItemProps(p)} current={place === p} count={counts[p]} countTone={p === "activity" ? activityTone : undefined}
       onClick={() => press(p)} fresh={!!layout?.new.includes(p)} locked={customizing && p === "settings" ? t("always at the bottom") : undefined}
-      expanded={opens && panels[p] ? flyout && place === p : undefined}
+      expanded={opens && !narrow && panels[p] ? flyout && place === p : undefined}
       dot={p === "live" ? liveDot : p === "settings" && setupDot ? true : undefined}
       dotLabel={p === "live" ? liveDotWords : p === "settings" && setupDot ? t("needs setup") : undefined} dotKind={p === "live" ? "live" : p === "settings" && setupDot ? "attention" : undefined} />
   );
@@ -741,7 +749,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
             {feet?.[place!]}
             {/* UX-05: one status line for what was "Ready to record", "Synced 2 min ago" and the uploads' line. */}
             <PanelStatus status={status} auto={upkeep ? upkeep.auto : callRecording ? callRecording.on : null} pending={upkeep?.pending ?? 0} waiting={upkeep?.waiting ?? null}
-              failed={upkeep?.failed ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary({ asked: true }).catch(() => undefined))} onFix={onSetupHealth}
+              failed={upkeep?.failed ?? 0} held={upkeep?.held ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary({ asked: true }).catch(() => undefined))} onFix={onSetupHealth}
               onRetry={upkeep?.onRetry ?? (() => undefined)} onUpdate={upkeep?.onUpdate ?? (() => undefined)} onRecordOffered={onRecordOffered} onAutoRecord={callRecording?.toggle} />
           </>}>
           {panels[place!]}

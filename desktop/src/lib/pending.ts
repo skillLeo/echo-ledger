@@ -2,9 +2,9 @@
 // The words are read when they are asked for, in the account's language (src/i18n), or in English when the caller says
 // `lang` "en": a window still in English (classic's) keeps exactly the English it always had.
 import { formatDuration, formatWhen, sourceAppLabel, whenPart } from "./format";
-import type { PendingItem, SkipReason, SkippedItem, UploadItem } from "./ipc";
+import type { AppStatus, PendingItem, SkipReason, SkippedItem, UploadItem } from "./ipc";
 import type { ConfirmQuestion } from "./confirm";
-import { language, wordsIn, type Lang } from "../i18n";
+import { isolate, isRtl, language, wordsIn, type Lang } from "../i18n";
 
 /** Whether `lang`'s words are English: asked for in English, or the window speaks English. */
 const english = (lang?: Lang) => lang === "en" || language() === "en";
@@ -36,6 +36,33 @@ export function discardAllQuestion(count: number, lang?: Lang): ConfirmQuestion 
   if (count === 1) return english(lang) ? DISCARD_QUESTION : discardQuestion(lang);
   const { t, tc } = wordsIn(lang);
   return { title: tc("Discard all :count recordings?", count), body: t("It can't be undone."), confirm: t("Discard all"), tone: "danger" };
+}
+
+/**
+ * The same before recordings that are not uploaded are thrown away, in the new design: it says that this computer has
+ * the only copy, and whose they are when they wait for another account. Once the server knows a recording (`sessionId`:
+ * a call with live captions, an upload that had begun) the account may hold its transcript, and Discard deletes that
+ * too: only its audio is on this computer alone. Classic ("en") keeps its words.
+ */
+export function discardUploadQuestion(items: readonly UploadItem[], lang?: Lang): ConfirmQuestion {
+  const question = discardAllQuestion(items.length, lang);
+  if (lang === "en" || items.length === 0) return question;
+  const { t, tc } = wordsIn(lang);
+  // What was recorded before any sign-in names its server, not an account.
+  const account = items[0].claimable ? null : items[0].heldFor;
+  const known = items.some((i) => i.sessionId);
+  if (account && known) {
+    return { ...question, body: tc("It belongs to :account. Its audio is only on this computer, and any transcript of it in that account is deleted too. This can't be undone.|They belong to :account. Their audio is only on this computer, and any transcripts of them in that account are deleted too. This can't be undone.", items.length, { account }) };
+  }
+  if (account) {
+    return { ...question, body: tc("It belongs to :account and is only on this computer. This can't be undone.|They belong to :account and are only on this computer. This can't be undone.", items.length, { account }) };
+  }
+  if (items.length > 1) return question;
+  return {
+    ...question,
+    body: known ? t("Its audio is only on this computer. Any transcript of it in your account is deleted too. This can't be undone.")
+      : t("It's only on this computer and was never saved to your account. This can't be undone."),
+  };
 }
 
 /** The waiting list's Delete (the call choice's words, docs/v2/copy/call-choice.md): the question before one or several
@@ -146,6 +173,15 @@ export const uploadTitle = (item: UploadItem, lang?: Lang): string => recordingT
 
 const ours = (items: readonly UploadItem[]): UploadItem[] => items.filter((i) => !i.heldFor);
 
+/**
+ * How many recordings are on this computer and not in the account yet: on their way, failed, or kept back for space. From
+ * the list of uploads when it is given (this account's own); without it, from the status, whose failed and kept back ones
+ * are every account's on this computer.
+ */
+export function notUploaded(status: Pick<AppStatus, "pendingUploads" | "failedUploads" | "storageHeld">, uploads?: readonly UploadItem[] | null): number {
+  return uploads ? ours(uploads).length : status.pendingUploads + status.failedUploads + (status.storageHeld?.count ?? 0);
+}
+
 /** Uploads that stopped for good and wait for Retry or Discard, oldest first (the queue order). */
 export const failedUploads = (items: readonly UploadItem[]): UploadItem[] => ours(items).filter((i) => i.state === "failed");
 
@@ -223,10 +259,18 @@ export function skipReasonText(reason: SkipReason, lang?: Lang): string {
 /** Activity's quiet line: "Skipped 3 short calls" / "Skipped 1 short call" (the phone's wording). */
 export const skippedLine = (count: number, lang?: Lang): string => wordsIn(lang).tc("Skipped :count short call|Skipped :count short calls", count);
 
+/** The new design's line over the skipped calls: that they were not kept, and when they go for good (skipped.rs keeps
+ * them for 24 hours). It says "calls", not "short calls": one where nobody spoke can be long. */
+export const notKeptLine = (count: number): string =>
+  wordsIn().tc(":count call was not kept. It is deleted for good 24 hours after it ended.|:count calls were not kept. Each is deleted for good 24 hours after it ended.", count);
+
 /** One skipped call: "WhatsApp · Today · 9:12 AM · 0:06 · Too short" (with the caller or the title first when known). */
 export function skippedMeta(item: SkippedItem, now?: Date, lang?: Lang): string {
   const { t } = wordsIn(lang);
   const caller = item.callerName?.trim();
-  const who = item.title?.trim() || (caller ? t("Call with :name", { name: caller }) : sourceAppLabel(item.sourceApp, lang));
+  // In a line that runs right to left a Latin name takes the number after it ("WhatsApp · 0:06") into its own order,
+  // left to right, so the two change places: the name is a run of its own.
+  const own = (name: string) => (isRtl(lang) ? isolate(name) : name);
+  const who = item.title?.trim() ? own(item.title.trim()) : caller ? t("Call with :name", { name: caller }) : own(sourceAppLabel(item.sourceApp, lang));
   return [who, formatWhen(item.startedAt, now), formatDuration(item.durationMs) || "0:00", skipReasonText(item.reason, lang)].filter(Boolean).join(" · ");
 }

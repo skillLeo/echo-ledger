@@ -3,8 +3,9 @@
 // its corner, part of the button and hidden from screen readers, shows it has a menu, as the web's Record does.
 // Not recording: Record now ⌘N, New voice note ⇧⌘N, Import audio files… ⌘O, a line, ✓ Auto-record calls & meetings.
 // While recording: Stop recording ⌘., Pause recording ⌥⌘., Capture screen now (calls and meetings), Stop and delete;
-// Record now greyed. The button: an idle red dot; recording, a red square with the time under it; paused, amber. The
-// keys act at once without the menu; the tooltip is "Record (⌘N)". On a Mac the menu is the system's own. Every item
+// Record now greyed. The button: an idle red dot; recording, a red square with the time under it; paused, two amber
+// bars with "Paused" under them. The keys act at once without the menu; the tooltip says what a press leads to:
+// "Record (⌘N)", "Stop (⌘.) or pause…", "Paused. Resume or stop…". On a Mac the menu is the system's own. Every item
 // is an action of actions.json (UX-21). Home records nothing and is not in it (⌘K has Go to Home).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -128,7 +129,7 @@ describe("Record, one button and one menu (REC-01)", () => {
     expect(words()).toEqual(["Stop Recording⌘.", "Pause Recording⌥⌘.", "Stop and Delete", "Record Now⌘N", "Import Audio Files…⌘O", "Auto-record Calls & Meetings"]);
   });
 
-  it("the button: a red dot; recording, a red square with the time under it; paused, amber with Resume in its menu", () => {
+  it("the button: a red dot; recording, a red square with the time under it; paused, the word \"Paused\" with Resume in its menu", () => {
     const { rerender } = render(<NavShell {...props()} />);
     const group = () => rail().getByRole("button", { name: /^Record/ }).closest(".el-rail__record")!;
     expect(group().querySelector(".el-record__dot")).not.toBeNull();
@@ -141,7 +142,8 @@ describe("Record, one button and one menu (REC-01)", () => {
     rerender(<NavShell {...recording({ paused: true })} />);
     expect(rail().getByRole("button", { name: "Recording paused, 1:40" })).toBeInTheDocument();
     expect(group()).toHaveClass("el-rail__record--paused");
-    expect(group().querySelector(".el-rail__label")!.textContent).toBe("1:40");
+    // A time that stands still looked like a running one: the word says it (the button's name keeps the time).
+    expect(group().querySelector(".el-rail__label")!.textContent).toBe("Paused");
     fireEvent.click(record());
     expect(words()[1]).toBe("Resume Recording⌥⌘.");
   });
@@ -157,6 +159,23 @@ describe("Record, one button and one menu (REC-01)", () => {
     fireEvent.pointerEnter(record());
     act(() => vi.advanceTimersByTime(TIP_DELAY_MS));
     expect(screen.getByRole("tooltip")).toHaveTextContent("Record (Ctrl+N)");
+  });
+
+  it("while a call records its tooltip says what a press can do now, never \"Record\"; paused, how to go on", () => {
+    vi.useFakeTimers();
+    const tip = () => {
+      fireEvent.pointerEnter(record());
+      act(() => vi.advanceTimersByTime(TIP_DELAY_MS));
+      return screen.getByRole("tooltip").textContent;
+    };
+    const mac = render(<NavShell {...recording()} />);
+    expect(tip()).toBe("Stop (⌘.) or pause…");
+    mac.unmount();
+    const paused = render(<NavShell {...recording({ paused: true })} />);
+    expect(tip()).toBe("Paused. Resume or stop…");
+    paused.unmount();
+    render(<NavShell {...recording({ searchKeys: "Ctrl+K" })} />);
+    expect(tip()).toBe("Stop (Ctrl+.) or pause…");
   });
 
   it("the keys act at once, without the menu: ⌘N, ⇧⌘N, ⌘O; while recording ⌘. stops and ⌥⌘. pauses", () => {

@@ -28,7 +28,7 @@ const audiences = (): readonly (readonly [ShareAudience, string])[] => [
 /** A transcript view's name. */
 const viewName = (view: TranscriptView) => (view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : view === "arabic" ? t("Arabic") : t("Urdu"));
 
-export function ShareDialog({ target, notify, onClose, start = "link", view = null }: {
+export function ShareDialog({ target, notify, onClose, start = "link", view = null, saysWhat = false }: {
   target: ShareTarget;
   notify: Notify;
   onClose: () => void;
@@ -36,8 +36,11 @@ export function ShareDialog({ target, notify, onClose, start = "link", view = nu
   start?: "link" | "send";
   /** The Show as view on screen: the shared page opens in it. */
   view?: TranscriptView | null;
+  /** The new design says what of a project the other person gets. */
+  saysWhat?: boolean;
 }) {
   const { t } = useT();
+  const whole = saysWhat && target.kind === "project";
   const [part, setPart] = useState<"link" | "send">(start);
   // The links so far; null until they are read, "legacy" on a server older than v1.5.
   const [links, setLinks] = useState<ShareLink[] | "legacy" | null>(null);
@@ -70,6 +73,14 @@ export function ShareDialog({ target, notify, onClose, start = "link", view = nu
         <button type="button" aria-pressed={part === "link"} onClick={() => setPart("link")}>{t("Share link")}</button>
         <button type="button" aria-pressed={part === "send"} onClick={() => setPart("send")}>{t("Send to a teammate")}</button>
       </span>
+      {whole && (
+        // As the server gives it out: a link shows the project as it is on the day it is opened, a sending keeps the
+        // recordings of the day it was sent; both with its folders', neither with what belongs to the project itself.
+        <p className="small muted">
+          {part === "link" ? t("They can play and read every recording in this project and its folders, also ones you add later. Your notes and files are not shared.")
+            : t("They get the recordings that are in this project and its folders now, not ones you add later. Your notes and files are not shared.")}
+        </p>
+      )}
       {part === "link" ? (
         <LinkPart target={target} links={links} view={view} notify={notify} onMade={load} />
       ) : (

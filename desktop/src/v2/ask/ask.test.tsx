@@ -43,6 +43,31 @@ describe("Ask v2 (as on the phone)", () => {
     expect(screen.getByRole("region", { name: "Ask your recordings" })).toBeInTheDocument();
   });
 
+  it("the cursor stands in the question when Ask opens, and goes back there after a press on a project or a language", () => {
+    const { unmount } = render(<AskV2 projects={PROJECTS} initialQuestion="What about" {...props()} />);
+    const question = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your question" });
+    expect(question).toHaveFocus();
+    expect(question.selectionStart, "after the words that are there").toBe("What about".length);
+    const about = screen.getByRole("combobox", { name: /Ask about/ });
+    fireEvent.click(about, { detail: 1 });
+    expect(about, "the open list has the keys").toHaveFocus();
+    fireEvent.click(screen.getByRole("option", { name: "Kestrel Foods" }), { detail: 1 });
+    expect(question).toHaveFocus();
+    const roman = screen.getByRole("radio", { name: "Roman Urdu" });
+    roman.focus();
+    fireEvent.click(roman, { detail: 1 });
+    expect(question).toHaveFocus();
+    // Picked with the keyboard (a click without a pointer): the focus stays where the person moved it.
+    about.focus();
+    fireEvent.keyDown(about, { key: "ArrowDown" });
+    fireEvent.keyDown(about, { key: "Enter" });
+    expect(about).toHaveFocus();
+    unmount();
+    // Inside a project's page the tabs keep the focus.
+    render(<AskV2 projects={PROJECTS} embedded {...props()} />);
+    expect(screen.getByRole("textbox", { name: "Your question" })).not.toHaveFocus();
+  });
+
   it("asks the chosen project in the chosen language and shows the answer with where it comes from", async () => {
     let answer: (v: unknown) => void = () => undefined;
     respondWith("client_ask", () => new Promise((r) => (answer = r)));

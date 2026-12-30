@@ -2,12 +2,14 @@
 // happens. Old audio of transcribed recordings (older than 30 to 365 days, previewed again on each change), the audio
 // of large imported files already transcribed, and Empty Trash. Audio goes to the Trash (transcripts, notes and screens
 // stay; its space comes back once the Trash is emptied); emptying the Trash is for good, so it says so and asks once
-// more. "Free 1.4 GB" sums the chosen choices and is off with nothing chosen.
+// more. The button says what the press does: "Move 1.4 GB to Trash" for audio, "Free 30 MB" for what is free at once
+// (the server empties the Trash first, so audio sent there by the same press waits for the next time). It is off with
+// nothing chosen.
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type FreeUp } from "../../lib/ipc";
 import type { Notify } from "../../lib/notice";
 import {
-  chosenBytes, choiceLine, closeFreeUp, freedText, freeUpRequest, nothingToFree, OLD_AUDIO_DAYS, OLD_AUDIO_DEFAULT, previewAll, sizeText, useFreeUpRequest,
+  chosenSpace, choiceLine, closeFreeUp, freedText, freeUpLabel, freeUpRequest, nothingToFree, OLD_AUDIO_DAYS, OLD_AUDIO_DEFAULT, previewAll, sizeText, useFreeUpRequest,
   type FreeUpChoice,
 } from "../../lib/storage";
 import { Banner, Button, Checkbox, Dialog, EmptyState, Icons, Loading, Select, SkeletonRow } from "../components";
@@ -54,9 +56,9 @@ export function FreeUpSheet({ notify, onClose }: { notify: Notify; onClose: () =
   }, [days, attempt]);
 
   const value = preview.state === "ready" ? preview.value : null;
-  const toFree = chosenBytes(value, chosen);
+  const space = chosenSpace(value, chosen);
+  const none = space.now + space.later === 0;
   const permanent = !!value && chosen.has("empty_trash") && value.items.empty_trash.count > 0 && value.items.empty_trash.permanent;
-  const later = !!value && (["old_audio", "large_imports"] as const).some((c) => chosen.has(c) && value.items[c].count > 0 && !value.items[c].frees_now);
   const nothing = nothingToFree(value);
 
   const toggle = (choice: FreeUpChoice, on: boolean) => {
@@ -69,7 +71,7 @@ export function FreeUpSheet({ notify, onClose }: { notify: Notify; onClose: () =
     });
   };
   const apply = async () => {
-    if (!value || toFree === 0 || busy) return;
+    if (!value || none || busy) return;
     if (permanent && !confirming) {
       setConfirming(true);
       return;
@@ -87,13 +89,12 @@ export function FreeUpSheet({ notify, onClose }: { notify: Notify; onClose: () =
     }
   };
 
-  const freeLabel = toFree > 0 ? t("Free :size", { size: sizeText(toFree) }) : t("Free up");
   const actions = nothing ? <Button variant="primary" onClick={onClose}>{t("Done")}</Button> : (
     <>
       <Button onClick={confirming ? () => setConfirming(false) : onClose} disabled={busy}>{confirming ? t("Back") : t("Cancel")}</Button>
-      <Button variant={confirming ? "danger" : "primary"} disabled={!value || toFree === 0} loading={busy} loadingLabel={t("Freeing…")}
+      <Button variant={confirming ? "danger" : "primary"} disabled={!value || none} loading={busy} loadingLabel={permanent ? t("Freeing…") : t("Moving…")}
         onClick={() => void apply()} data-testid="free-up-apply">
-        {confirming ? t("Empty Trash and free :size", { size: sizeText(toFree) }) : freeLabel}
+        {!confirming ? freeUpLabel(space) : space.now > 0 ? t("Empty Trash and free :size", { size: sizeText(space.now) }) : t("Empty Trash")}
       </Button>
     </>
   );
@@ -132,8 +133,10 @@ export function FreeUpSheet({ notify, onClose }: { notify: Notify; onClose: () =
             })}
           </ul>
         )}
-        {value && !nothing && !confirming && later && (
-          <p className="el-caption el-secondary el-freeup__later" dir="auto">{t("The space comes back when the Trash is emptied.")}</p>
+        {value && !nothing && !confirming && space.later > 0 && (
+          <p className="el-caption el-secondary el-freeup__later" dir="auto">
+            {permanent ? t("The audio's space comes back the next time the Trash is emptied.") : t("The space comes back when the Trash is emptied.")}
+          </p>
         )}
         {value && confirming && (
           <Banner tone="danger" icon={Icons.WarningIcon} live={false}>

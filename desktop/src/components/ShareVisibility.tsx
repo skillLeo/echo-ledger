@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, listenTo, type HideFor, type PinnedWindow, type PrivacyStatus, type ShareLineKind, type ShareWindows, type WindowShareState, type WindowShareView } from "../lib/ipc";
 import { language, t } from "../i18n";
 import { whenParts } from "../lib/format";
-import { LucideEyeIcon, LucideLockIcon } from "./Icons";
+import { LucideCircleDashedIcon, LucideEyeIcon, LucideLockIcon, LucideSquareFilledIcon } from "./Icons";
 
 /** "Custom…": 1 minute to 7 days (privacy::share::CUSTOM_*). */
 export const CUSTOM_MAX_MINUTES = 7 * 24 * 60;
@@ -16,7 +16,7 @@ export const CUSTOM_RANGE = "Choose between 1 minute and 7 days.";
 export const CUSTOM_UNITS = [["minutes", 1], ["hours", 60], ["days", 1440]] as const;
 export type CustomUnit = (typeof CUSTOM_UNITS)[number][0];
 /** Each unit in the window's language (its key stays the value sent). */
-const UNIT_WORDS: Record<CustomUnit, string> = {
+export const UNIT_WORDS: Record<CustomUnit, string> = {
   get minutes() { return t("minutes"); },
   get hours() { return t("hours"); },
   get days() { return t("days"); },
@@ -87,12 +87,26 @@ export function HideFromSharesButton({ callDetected, label = t("Hide from screen
   );
 }
 
+/** What screen shares see of a window, said alone, without its line beside it (pure). "Hidden" and "Shown" only while the
+ * core is sure (its line is "private" or "visible"); else its own words, or short ones where they are a long sentence. */
+export function shareWords(view: Pick<WindowShareView, "line" | "lineWords">): string {
+  switch (view.line) {
+    case "private": return t("Hidden from screen shares");
+    case "visible": return t("Shown in screen shares");
+    case "may_show":
+    case "could_not_hide": return t("May show in screen shares");
+    default: return t(view.lineWords);
+  }
+}
+
 /**
  * What the main window's row says (pure): shown, or hidden and until when. In English the core's words ("until 14:30",
  * "until you show it"); in another language one whole sentence for each kind of "until", the day and time from
- * whenParts (the core's phrase is English).
+ * whenParts (the core's phrase is English). With `view` (the new design) the time is said only while the system says
+ * that the window is hidden: the saved choice alone promises nothing.
  */
-export function mainShareValue(status: Pick<PrivacyStatus, "mainHide" | "mainHiddenUntil"> | null, now: Date = new Date()): string {
+export function mainShareValue(status: Pick<PrivacyStatus, "mainHide" | "mainHiddenUntil"> | null, now: Date = new Date(), view: Pick<WindowShareView, "line" | "lineWords"> | null = null): string {
+  if (view && !(view.line === "private" && status?.mainHide)) return shareWords(view);
   if (!status?.mainHide) return t("Shown in screen shares");
   if (language() === "en") return status.mainHiddenUntil ? t("Hidden :until", { until: status.mainHiddenUntil }) : t("Hidden from screen shares");
   const until = status.mainHide.until;
@@ -114,7 +128,8 @@ export function mainShareValue(status: Pick<PrivacyStatus, "mainHide" | "mainHid
   }
 }
 
-/** Settings: the main window shown, with Hide from screen shares, or hidden with Show now. */
+/** The classic Settings: the main window shown, with Hide from screen shares, or hidden with Show now (the new design's is
+ * v2/settings/pages/MainHideControl.tsx). */
 export function MainShareControl({ status }: { status: PrivacyStatus | null }) {
   const [problem, setProblem] = useState<string | null>(null);
   if (!status) return null;
@@ -211,20 +226,28 @@ export function useShareToggle(which: PinnedWindow | null): { view: WindowShareV
 /** The label every toggle has (CA-A4), for screen readers: a switch, on while the window is hidden. */
 export const TOGGLE_LABEL = "Hide this window from screen shares";
 
+/** The icon beside [shareWords]: the lock only while the core is sure, the others as on the floating windows' badge. */
+const WORDS_ICON: Partial<Record<ShareLineKind, typeof LucideLockIcon>> = { private: LucideLockIcon, not_checked: LucideCircleDashedIcon, black_box: LucideSquareFilledIcon };
+
 /** `PrivacyToggle` (CA-A4), the same on every window and in Settings: a lock and "Private", or an eye and "Visible". A
  * real switch (`role="switch"`, on while private); its tip says what a press does. `compact`: the lock alone (the pill).
- * A hit region (`data-hit`), so it stays clickable in a click-through window. */
-export function ShareToggle({ view, onToggle, compact = false, testId = "share-toggle", hit = true }: {
-  view: WindowShareView; onToggle: () => void; compact?: boolean; testId?: string;
+ * `whole`: what is seen and where ("Shown in screen shares"), on its own in the title row; "Visible" alone reads as a
+ * warning about the recordings. There no line stands beside it, so it says what the core knows, never only the choice
+ * ([shareWords]). A hit region (`data-hit`), so it stays clickable in a click-through window. */
+export function ShareToggle({ view, onToggle, compact = false, whole = false, testId = "share-toggle", hit = true }: {
+  view: WindowShareView; onToggle: () => void; compact?: boolean; whole?: boolean; testId?: string;
   /** A hit region (default); false while its toolbar is hidden, so the window lets the click through. */
   hit?: boolean;
 }) {
   const hidden = !view.shown;
-  const Icon = hidden ? LucideLockIcon : LucideEyeIcon;
-  const word = hidden ? t("Private") : t("Visible");
+  const locked = whole ? view.line === "private" : hidden;
+  const Icon = (whole && WORDS_ICON[view.line]) || (locked ? LucideLockIcon : LucideEyeIcon);
+  const word = whole ? shareWords(view) : hidden ? t("Private") : t("Visible");
+  // Not sure: the tip has the core's whole sentence, the word may be a short one for it.
+  const tip = whole && !locked && view.line !== "visible" ? t(view.lineWords) : word;
   return (
-    <button type="button" role="switch" aria-checked={hidden} className={`share-toggle share-toggle--${hidden ? "private" : "visible"}${compact ? " share-toggle--compact" : ""}`}
-      data-hit={hit || undefined} data-testid={testId} data-tone={lineTone(view.line)} aria-label={t(TOGGLE_LABEL)} title={`${word} · ${t(view.switchLabel)}`} onClick={onToggle}>
+    <button type="button" role="switch" aria-checked={hidden} className={`share-toggle share-toggle--${locked ? "private" : "visible"}${compact ? " share-toggle--compact" : ""}`}
+      data-hit={hit || undefined} data-testid={testId} data-tone={lineTone(view.line)} aria-label={t(TOGGLE_LABEL)} title={`${tip} · ${t(view.switchLabel)}`} onClick={onToggle}>
       <Icon size={13} />
       {!compact && <span className="share-toggle-label" aria-hidden="true">{word}</span>}
     </button>

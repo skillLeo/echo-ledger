@@ -7,6 +7,7 @@ import { makeSettings, makeUpgradeRequest, sampleEntitlements } from "../../../t
 import { FSI, PDI, resetLanguageForTests, setLanguage } from "../../../i18n";
 import { LanguagePageV2 } from "./TranscriptionV2";
 import { PlanPageV2 } from "./PlanV2";
+import { ReplacementsPageV2 } from "./VoiceV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../../test/tauri")).eventModule);
@@ -26,6 +27,19 @@ describe("Settings' values in Urdu", () => {
     const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
     expect(options[0]).toBe("خودکار (انگریزی / اردو / عربی)");
     expect(options.join(" ")).not.toMatch(/Auto|English only|Urdu \(with/);
+  });
+
+  it("Replacements: a pair runs from right to left as its arrow does, also between two English words", async () => {
+    const settings = makeSettings({ dictationReplacements: [{ from: "kuraishi", to: "Qureshi" }] });
+    const pair = () => screen.getByText("kuraishi").parentElement!;
+    const english = render(<ReplacementsPageV2 settings={settings} patch={async () => true} />);
+    expect(pair()).toHaveAttribute("dir", "ltr");
+    expect(pair()).toHaveTextContent("kuraishi → Qureshi");
+    english.unmount();
+    await setLanguage("ur", { root: false });
+    render(<ReplacementsPageV2 settings={settings} patch={async () => true} />);
+    expect(pair()).toHaveAttribute("dir", "rtl");
+    expect(pair()).toHaveTextContent("kuraishi ← Qureshi");
   });
 
   it("Checking your payment: the server's sentence about receipts in Urdu, another English one in its own isolate", async () => {

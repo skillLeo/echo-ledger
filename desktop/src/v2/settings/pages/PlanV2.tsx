@@ -5,16 +5,18 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, freeLine, goesOnWithOwnKey, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
+  afterTrial, featureWords, freeLine, goesOnWithOwnKey, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
 import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
+import { trialLine } from "../../../lib/trial";
 import { CancelChange } from "../../plan/CancelChange";
 import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../../lib/format";
 import { fillWidth } from "../../../lib/motion";
 import { setting } from "../../../lib/settingsRegistry";
+import { longDate } from "../../../views/main/AccountSettings";
 import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, planMoveCancelled, planMoveWaiting, requestShown, usageText } from "../../../views/main/Upgrade";
-import { Badge, Button, Card, Dialog, Icons, ListRow } from "../../components";
+import { Badge, Banner, Button, Card, Dialog, Icons, ListRow } from "../../components";
 import { Group, SectionTitle, type Run } from "./rows";
 import { dateLocale, isolate, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
 
@@ -267,7 +269,11 @@ function historyLine(request: UpgradeRequest): string {
   }
 }
 
-export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements; role: string | null; workspace: string | null; onKey: () => void; run?: Run }) {
+export function PlanPageV2({ e, role, workspace, onKey, run, deletesAt = null }: {
+  e: Entitlements; role: string | null; workspace: string | null; onKey: () => void; run?: Run;
+  /** When the person's account is going to be deleted, while it is (Privacy & data says the same). */
+  deletesAt?: string | null;
+}) {
   const [matrix, setMatrix] = useState(false);
   const [, rerender] = useState(0);
   const request = e.upgrade_request;
@@ -291,6 +297,11 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
   const quiet = !!open || !allowed;
   const current = e.plans.find((p) => p.key === plan?.key) ?? null;
   const price = current ? planPrice(current) : null;
+  // The free Pro trial: no price and no "No end date" (it costs nothing, and it ends), but its days left and what comes
+  // after it, in the website's words. The offers are counted from the plan after it (plansAbove).
+  const trial = trialLine(plan?.trial);
+  const after = trial ? e.plans.find((p) => p.key === afterTrial(e)) ?? null : null;
+  const kept = after?.limits.retention_days;
   const next = above[0] ?? null;
   const flow = (planKey: string | null) => openUpgradeSheet(null, { plan: planKey });
   const status = (step: "status" | "pay" | "receipt") => openUpgradeSheet(null, { step });
@@ -313,12 +324,22 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
   };
   const minutes = e.limits.monthly_minutes;
   const ownKey = isLocked(e, "platform_transcription") || !minutes || minutes.limit === 0;
+  // Without that key nothing is transcribed: said plainly, with the way to it. (An older server doesn't say: no claim; and
+  // while trial minutes are left, EchoLedger still transcribes.)
+  const keyMissing = ownKey && e.transcription_key?.set === false && !plan?.trial_minutes_left;
   const uploads = e.limits.uploads_per_day;
   const onUpgrade = next ? () => flow(next.key) : undefined;
   const title = t(":plan plan", { plan: isFree ? planName({ key: "free", name: "" }) : name });
   const included: [string, string][] = [["retention_days", t("Recordings kept")], ["max_file_minutes", t("Longest recording")], ["uploads_per_day", t("Uploads a day")], ["seats", t("Team members")]];
   return (
     <div className="el-settings-v2" data-testid="plan-usage">
+      {/* Before the plan: nobody pays for one here without reading that the account goes, and when. */}
+      {deletesAt && (
+        <Banner tone="warning" icon={Icons.WarningIcon} live={false} testId="plan-deleting"
+          action={<Button size="sm" onClick={() => void api.openServerPage("app/profile").catch(() => undefined)} aria-label={t("Cancel deletion, opens in browser")}>{t("Cancel deletion")}</Button>}>
+          {`${t("Your account will be deleted on :date.", { date: longDate(deletesAt) })} ${t("To keep it, sign in on the website and choose Keep my account.")}`}
+        </Banner>
+      )}
       <section className="el-group" id="setting-plan.current" data-setting="plan.current" tabIndex={-1}>
         <Card>
           <div className="el-plan-card">
@@ -328,8 +349,9 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
                 // No plan known (D-230): who manages it.
                 : t(":workspace's plan is managed by its owner.", { workspace })} />}
               {isFree && allowed && <Line text={freeLine(!isLocked(e, "platform_transcription"), minutes?.limit)} />}
-              {!isFree && price && <Line className="el-tabular" text={price} />}
-              {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
+              {trial && <Line text={trial} />}
+              {!isFree && !trial && price && <Line className="el-tabular" text={price} />}
+              {!isFree && !trial && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
               {plan?.trial_minutes_left ? <Line text={tc(":minutes trial minutes left", plan.trial_minutes_left, { minutes: count(plan.trial_minutes_left) })} /> : null}
               {allowed && !open && top && <Line text={t("You're on our top plan.")} />}
               {moves && <Line className="el-plan-card__next" text={moves} />}
@@ -349,19 +371,30 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
             )}
           </div>
         </Card>
+        {after && kept !== undefined && (
+          <div className="el-group__note el-caption el-secondary">
+            <Line text={kept === null ? t("After your trial you are on :plan again. Your recordings stay. There is nothing to cancel.", { plan: planName(after) })
+              : t("After your trial you are on :plan again. Then recordings older than :days days move to Trash; we email you 3 days before, and anything you keep forever stays. There is nothing to cancel.", { plan: planName(after), days: kept })} />
+          </div>
+        )}
         {/* "There is nothing to cancel" would contradict Cancel this change while a change waits. */}
-        {!isFree && plan?.expires_at && !waiting && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
+        {!isFree && !trial && plan?.expires_at && !waiting && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
       </section>
       {request && requestShown(request) && (
         <RequestCardV2 e={e} request={request} onOpen={() => status("status")} onPay={() => status("pay")} onReceipt={() => status("receipt")} onCancel={() => setCancelling("ask")}
           onAgain={allowed && above.length > 0 ? () => flow(request.plan) : undefined}
           onDismiss={() => { dismissRequest(request.id); rerender((n) => n + 1); }} />
       )}
+      {keyMissing && (
+        <Banner tone="warning" icon={Icons.WarningIcon} live={false} testId="plan-no-key" action={<Button size="sm" onClick={onKey}>{t("Add key")}</Button>}>
+          {t("Your calls are recorded, but they don't become text yet. On this plan you need your own free Groq key for that. It takes about 2 minutes.")}
+        </Banner>
+      )}
       <Group title={t("This month")} footer={!ownKey ? <Line text={t("Minutes reset on the 1st of each month. Unused minutes don't carry over.")} /> : undefined}>
         {ownKey ? (
           <ListRow compact anchor="plan.usage.minutes" title={t("Transcription")} value={t("Your Groq key")}
             meta={e.transcription_key?.set ? t("Key added") : t("Not added")}
-            control={e.transcription_key?.set ? undefined : <Button size="sm" onClick={onKey}>{t("Add key")}</Button>} />
+            control={e.transcription_key?.set || keyMissing ? undefined : <Button size="sm" onClick={onKey}>{t("Add key")}</Button>} />
         ) : <MeterRow id="plan.usage.minutes" label={t("Transcription")} limitKey="monthly_minutes" limit={minutes} quiet={quiet} onUpgrade={onUpgrade} keyGoesOn={goesOnWithOwnKey(e)} />}
         {meters().map(([key, label, id]) => {
           const limit = e.limits[key];
@@ -384,7 +417,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
         <section className="el-group" id="plans-above" aria-labelledby="plans-head">
           <SectionTitle id="plans-head">{below.length > 0 ? t("Higher plans") : t("Plans")}</SectionTitle>
           {above.map((p, i) => {
-            const below = i > 0 ? above[i - 1] : current;
+            const below = i > 0 ? above[i - 1] : after ?? current;
             return (
               <Card key={p.key}>
                 <div className="el-plan-card" data-testid={`plan-${p.key}`}>

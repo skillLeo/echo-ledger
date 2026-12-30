@@ -41,6 +41,8 @@ export type FirstDayInput = {
  * The get-started checklist (IA 1.1): permissions, the Ready check, a first recording, in the window's language (the
  * Library's Get started shows the same). With the first day's answers (PR-H06): for calls and meetings, recording them
  * by themselves; for interviews, a practice first; and the sample recording to explore. Null once all are done.
+ * "By themselves" is done when calls really can be recorded: the switch on, the permissions there and the Ready check
+ * not failed. With the switch on already its button opens what is missing (LibraryTop).
  */
 export function checklist(input: { permissionsOk: boolean | null; ready: boolean | null; recordings: number | null } & FirstDayInput): ChecklistItem[] | null {
   const { useCase } = input;
@@ -50,7 +52,8 @@ export function checklist(input: { permissionsOk: boolean | null; ready: boolean
     { id: "permissions", title: t("Allow the microphone and system audio"), done: input.permissionsOk === true, action: t("Set up") },
     { id: "ready", title: t("Pass the Ready check"), done: input.ready === true, action: t("Check") },
     ...((useCase === "calls" || useCase === "meetings") && input.autoRecord !== undefined
-      ? [{ id: "auto" as const, title: t("Record calls and meetings by themselves"), done: input.autoRecord, action: t("Turn on") }] : []),
+      ? [{ id: "auto" as const, title: t("Record calls and meetings by themselves"), done: input.autoRecord && input.permissionsOk === true && input.ready !== false,
+        action: !input.autoRecord ? t("Turn on") : input.permissionsOk === true ? t("Check") : t("Set up") }] : []),
     // The verb (ریکارڈ کریں), where the rail's Record is the place.
     { id: "first", title: t("Make a test recording"), done: (input.recordings ?? 0) > 0, action: t("home_context.record") },
     ...(input.sample !== undefined ? [{ id: "sample" as const, title: t("Explore a sample recording"), done: input.sample, action: t("Open") }] : []),

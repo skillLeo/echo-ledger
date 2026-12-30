@@ -56,14 +56,17 @@ type Dialog =
 
 /**
  * "Deleted Acme · 12 recordings moved to the Inbox · 2 folders moved up": in `lang` (the window's language when left
- * out; the classic page passes "en"), the project's name as it is.
+ * out; the classic page passes "en"), the project's name as it is. The new design, which has no Inbox, says that the
+ * recordings stay in the Library.
  */
 export function deletedText(name: string, answer: { moved_sessions?: number; moved_projects?: number }, lang?: Lang): string {
   const { t, tc } = wordsIn(lang);
   const parts = [t("Deleted :name", { name })];
   const sessions = answer.moved_sessions ?? 0;
   const folders = answer.moved_projects ?? 0;
-  if (sessions > 0) parts.push(tc(":count recording moved to the Inbox|:count recordings moved to the Inbox", sessions));
+  if (sessions > 0) parts.push(lang
+    ? tc(":count recording moved to the Inbox|:count recordings moved to the Inbox", sessions)
+    : tc(":count recording stays in your Library|:count recordings stay in your Library", sessions));
   if (folders > 0) parts.push(tc(":count folder moved up|:count folders moved up", folders));
   return parts.join(" · ");
 }
@@ -143,7 +146,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
   useLanguage();
   const words: Lang | undefined = renderNameDialog || renderPage || renderList ? undefined : "en";
   const { t } = wordsIn(words);
-  /** The Move and Delete dialogs' language (they default to classic's English): the window's on the new path (D-263). */
+  /** The Move dialog's language (it defaults to classic's English): the window's on the new path (D-263). */
   const dialogLang: Lang = words ?? language();
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -288,9 +291,9 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
       {dialog.kind === "delete" && (
         <DeleteProjectDialog project={dialog.project} recordings={Math.max(dialog.project.session_count ?? 0, items.filter((i) => !i.deleted && i.client?.id === dialog.project.id).length)}
           folders={list.filter((c) => c.parent_id === dialog.project.id).length} parentName={parentName(dialog.project)}
-          onDelete={() => remove(dialog.project)} onClose={close} lang={dialogLang} />
+          onDelete={() => remove(dialog.project)} onClose={close} lang={words} />
       )}
-      {dialog.kind === "share" && <ShareDialog target={{ kind: "project", id: dialog.project.id, name: dialog.project.name }} start={dialog.start} notify={notify} onClose={close} />}
+      {dialog.kind === "share" && <ShareDialog target={{ kind: "project", id: dialog.project.id, name: dialog.project.name }} start={dialog.start} notify={notify} onClose={close} saysWhat={words === undefined} />}
       {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} messages={requestMessages} focusId={dialog.focusId} notify={notify} onClose={close} />}
     </>
   );

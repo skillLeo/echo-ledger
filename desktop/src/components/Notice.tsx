@@ -86,7 +86,7 @@ function BannerV2({ tone, icon, children, onOpen, openLabel, onDismiss, actions,
         {details && <span className="el-banner__details">{details}</span>}
       </span>
       {actions && <span className="el-banner__actions">{actions}</span>}
-      <button type="button" className="el-button el-button--quiet el-button--sm el-button--icon" aria-label="Dismiss" title="Dismiss (Esc)" onClick={onDismiss}>
+      <button type="button" className="el-button el-button--quiet el-button--sm el-button--icon" aria-label={t("Dismiss")} title={t("Dismiss (Esc)")} onClick={onDismiss}>
         {/* Sized by the new design's icon token (.el-icon), not a number. */}
         <span className="el-icon" aria-hidden="true"><CloseIcon /></span>
       </button>

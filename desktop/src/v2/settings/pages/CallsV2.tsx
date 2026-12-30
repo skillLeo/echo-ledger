@@ -29,7 +29,8 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
   /** Call rules (contract 2.0.0-w), while the person's flag is on. */
   onRules?: () => void;
 }) {
-  const sites = settings.siteRules.filter((r) => !isNeverRule(r)).length;
+  // As many as the page behind the row lists: the built-in sites, also one switched off, and the person's own.
+  const sites = BUILTIN_SITE_RULES.length + customRules(settings.siteRules).length;
   // While the person's call_rules flag is on, After each call, When to ask and Short calls are the account's, the same
   // on every device; this computer's own apply again when it is off.
   const { rules: account, set: setAccount } = useCallRules();
@@ -102,14 +103,19 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
         </Group>
       )}
       <Group title={t("Websites")}>
-        <LinkSetting id="calls.sites" value={tc(":count rule|:count rules", sites)} onOpen={onSites} />
+        <LinkSetting id="calls.sites" value={tc(":count site|:count sites", sites)} onOpen={onSites} />
       </Group>
       <WhyNotRecordedV2 />
       {!settings.consentAcknowledged && (
         <div className="el-settings-v2__reset"><Button variant="quiet" onClick={onConsent}>{t("Read the recording consent notice")}</Button></div>
       )}
-      {/* While the account's rules are kept, its After each call, When to ask and Short calls are reset as well. */}
-      <ResetDefaults page={t("Calls & meetings")} onReset={() => {
+      {/* While the account's rules are kept, its After each call, When to ask and Short calls are reset as well: the
+          question says so, and that calls are recorded by themselves again (also after Don't record calls). */}
+      <ResetDefaults page={t("Calls & meetings")} what={[
+        t("Calls in every listed app are recorded by themselves, and you are asked after each call. The other choices go back too."),
+        account ? t("Your call sites and call rules stay.") : t("Your call sites stay."),
+        account ? t("The choices for after each call and for short calls change on your other computers and the website too.") : "",
+      ].filter(Boolean).join(" ")} onReset={() => {
         void patch({
           autoMode: true, askUnknownApps: false, browserAutomation: false, afterCall: optionDefault("calls.after") as Settings["afterCall"], askWhen: optionDefault("calls.ask_when") as Settings["askWhen"],
           skipCallsShorterThanS: Number(optionDefault("calls.skip_short")), recordingReminder: optionDefault("calls.reminder") === "remind", autoRecordApps: Object.fromEntries(AUTO_RECORD_APPS.map((a) => [a, true])),

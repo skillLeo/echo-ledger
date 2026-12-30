@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
 import { accountMenuItems, planMinutes, type AccountActions } from "./accountMenu";
-import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { makeEntitlements, makeItem, makeSettings, makeStatus, makeUploadItem } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { resetSyncClock } from "../library/syncClock";
 import { setZoom } from "../../lib/zoom";
@@ -201,6 +201,26 @@ describe("the avatar's menu in the window (UX-18)", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).toBeInTheDocument();
     expect(callsOf("unpair")).toEqual([]);
+  });
+
+  it("Sign out's question counts this account's recordings that are not uploaded: failed and kept for space too, never another account's", async () => {
+    app();
+    respond("upload_list", [
+      makeUploadItem("u1", { state: "failed" }), makeUploadItem("u2", { state: "storage_full" }), makeUploadItem("u3", { state: "failed", heldFor: "bina@example.test" }),
+    ]);
+    await settle();
+    await act(() => emitEvent("app:status", makeStatus({ platform: "windows", pendingUploads: 0, failedUploads: 2 })));
+    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).toHaveTextContent("2 recordings haven't uploaded yet.");
+  });
+
+  it("with the list of uploads unread, Sign out's question still names those the window knows of", async () => {
+    app();
+    fail("upload_list", "The list can't be read.");
+    await settle();
+    await act(() => emitEvent("app:status", makeStatus({ platform: "windows", pendingUploads: 1, failedUploads: 2 })));
+    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).toHaveTextContent("3 recordings haven't uploaded yet.");
   });
 
   it("Add photo opens Settings › Profile at its picture; Theme › Dark changes the window's theme", async () => {

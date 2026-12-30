@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { makeFreeUp, makeSpace } from "../test/storageFixtures";
 import {
-  bannerText, chosenBytes, choiceLine, closable, closeBanner, closedBanner, DAY_MS, fillOf, freedText, freeUpRequest, GB, getMoreLabel, heldLine,
+  bannerText, chosenBytes, chosenSpace, choiceLine, closable, closeBanner, closedBanner, DAY_MS, fillOf, freedText, freeUpLabel, freeUpRequest, GB, getMoreLabel, heldLine,
   heldRowLine, heldTooLong, hoursLeftLine, levelOf, MB, nothingToFree, opensStorage, previewAll, safetyNetLine, sizeText, storageBanner, toneOf,
   usedLine, usedPercentLine, OLD_AUDIO_DEFAULT, fullSheetDue, noteFullSheet, forgetStorageMemory, closeBanner as closeIt, type FreeUpChoice,
 } from "./storage";
@@ -162,6 +162,20 @@ describe("Free up space", () => {
     expect(chosenBytes(preview, set())).toBe(0);
     expect(chosenBytes(makeFreeUp({ large_imports: { count: 0, bytes: 99, frees_now: false, permanent: false } }), set("large_imports"))).toBe(0);
     expect(chosenBytes(null, set("old_audio"))).toBe(0);
+  });
+
+  it("tells what is free at once from the audio that only moves to the Trash, and the button says which", () => {
+    const preview = makeFreeUp();
+    const audio = Math.round(1.1 * GB);
+    expect(chosenSpace(preview, set("old_audio"))).toEqual({ now: 0, later: audio });
+    expect(chosenSpace(preview, set("old_audio", "empty_trash"))).toEqual({ now: 30 * MB, later: audio });
+    expect(chosenSpace(null, set("old_audio"))).toEqual({ now: 0, later: 0 });
+    const label = (...c: FreeUpChoice[]) => freeUpLabel(chosenSpace(preview, set(...c)), "en");
+    expect(label("old_audio")).toBe("Move 1.1 GB to Trash");
+    expect(label("old_audio", "large_imports")).toBe("Move 1.4 GB to Trash");
+    expect(label("empty_trash")).toBe("Free 30 MB");
+    expect(label("old_audio", "large_imports", "empty_trash")).toBe("Free 30 MB");
+    expect(label()).toBe("Free up");
   });
 
   it("nothing to free when every choice is empty", () => {

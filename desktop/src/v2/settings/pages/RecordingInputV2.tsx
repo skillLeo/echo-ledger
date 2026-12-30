@@ -134,7 +134,8 @@ export function MicrophonePageV2({ settings, patch, disabled, systemAudioNote, a
             control={permissions.systemAudio !== "allowed" ? fix("system_audio") : undefined} />
         )}
       </Group>
-      <ResetDefaults page={t("Microphone & audio")} onReset={() => void patch({ inputDevice: null, farSideWarning: true })} />
+      <ResetDefaults page={t("Microphone & audio")} what={`${t("The microphone goes back to Automatic, and the silent caller warning is turned on.")} ${t("Nothing else changes.")}`}
+        onReset={() => void patch({ inputDevice: null, farSideWarning: true })} />
     </>
   );
 }
@@ -216,7 +217,10 @@ export function ScreenMomentsPageV2({ settings, patch, onExcluded }: { settings:
         <summary><Icon icon={Icons.ChevronEndIcon} directional />{t("Learn more")}</summary>
         {more.map((line) => <p key={line}>{line}</p>)}
       </details>
-      <ResetDefaults page={t("Screen moments")} onReset={() => void patch({ screenMoments: true, screenTarget: "meeting_window", screensDuring: "calls" })} />
+      {/* Held back (the plan, the server, this computer): nothing is turned on, so the question doesn't say it. */}
+      <ResetDefaults page={t("Screen moments")}
+        what={`${locked || blocked ? t("Its switches and choices go back.") : t("Screen moments are turned on: the meeting window, during calls.")} ${t("Your list of apps that are never captured stays.")}`}
+        onReset={() => void patch({ screenMoments: true, screenTarget: "meeting_window", screensDuring: "calls" })} />
     </div>
   );
 }

@@ -7,8 +7,10 @@ import MainApp from "../../views/main/MainApp";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
-import { GOAL_GROUPS, SettingsV2, sectionFor, ungrouped } from "./SettingsV2";
+import { GOAL_GROUPS, SettingsV2, placeOf, sectionFor, ungrouped } from "./SettingsV2";
+import { palettePages, paletteSettings } from "./palette";
 import { SETTINGS, findSetting } from "../../lib/settingsRegistry";
+import { t } from "../../i18n";
 import { hasV2Page } from "./pages/route";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -59,6 +61,32 @@ describe("the goal groups", () => {
     expect(sectionFor(findSetting("calls")!)).toBe("calls");
     expect(sectionFor(findSetting("calls.skip_short")!)).toBe("calls#calls.skip_short");
     expect(sectionFor(findSetting("transcription.language")!)).toBe("transcription.language#transcription.language");
+  });
+
+  it("a result says where it is by the groups the list shows, never by classic's headers (App, Account, Support)", () => {
+    const place = (id: string) => placeOf(findSetting(id)!);
+    const overlays = t("Live & overlays");
+    expect(place("appearance.theme")).toBe("Appearance");
+    expect(place("captions")).toBe(overlays);
+    expect(place("captions.style")).toBe(`${overlays} › Captions`);
+    expect(place("shortcuts")).toBe("Shortcuts & start-up");
+    expect(place("words")).toBe("Transcription & language");
+    expect(place("security.activity")).toBe("Account & plan › Sign-in & security");
+    expect(place("help.mac_check")).toBe("About & help › Help");
+    // A group's own page is named by its title alone.
+    expect(place("storage")).toBe("");
+    const groups = GOAL_GROUPS.map((g) => t(g.title));
+    for (const entry of SETTINGS) {
+      const where = placeOf(entry);
+      if (where) expect(groups, `${entry.id}: ${where}`).toContain(where.split(" › ")[0]);
+    }
+    // The window's search says the same; classic's keeps its own headers.
+    expect(paletteSettings("theme", () => true, vi.fn(), true).find((x) => x.id === "appearance.theme")?.breadcrumb).toBe("Appearance");
+    expect(paletteSettings("theme", () => true, vi.fn()).find((x) => x.id === "appearance.theme")?.breadcrumb).toBe("App › Appearance");
+    const pages = palettePages(() => true, vi.fn(), true);
+    expect(pages.find((p) => p.label === "Captions")?.group).toBe(`Settings › ${overlays}`);
+    expect(pages.find((p) => p.label === "Storage")?.group).toBe("Settings");
+    expect(palettePages(() => true, vi.fn()).find((p) => p.label === "Storage")?.group).toBe("Settings › App");
   });
 });
 

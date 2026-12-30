@@ -22,7 +22,9 @@ export function CaptionsPageV2({ settings, patch, onStyle, available }: { settin
         {callWindow && <SelectSetting<CallWindowOpens> id="captions.call_window" value={settings.callWindowOpens ?? "always"} onChange={(v) => void patch({ callWindowOpens: v })} />}
         <LinkSetting id="captions.style" onOpen={onStyle} />
       </Group>
-      <ResetDefaults page={t("Captions")} onReset={() => void patch({ captionsOnRecord: true, ...(callWindow && { callWindowOpens: "always" }) })} />
+      <ResetDefaults page={t("Captions")}
+        what={`${callWindow ? t("Live captions are turned on, and the call window opens for every call.") : t("Live captions are turned on.")} ${t("Your caption style stays.")}`}
+        onReset={() => void patch({ captionsOnRecord: true, ...(callWindow && { callWindowOpens: "always" }) })} />
     </>
   );
 }
@@ -64,7 +66,7 @@ export function CaptionStylePageV2({ settings, patch }: { settings: Settings; pa
         <ColourSetting id="captions.me_colour" value={style.meColor} onChange={(meColor) => save({ meColor })} />
         <ColourSetting id="captions.client_colour" value={style.clientColor} onChange={(clientColor) => save({ clientColor })} />
       </Group>
-      <ResetDefaults page={t("Style")} onReset={() => void patch({
+      <ResetDefaults page={t("Style")} what={`${t("The size, the place, the colours and the rest of the style go back.")} ${t("Nothing else changes.")}`} onReset={() => void patch({
         captionLines: 3, overlayCorner: "bottom_right",
         captionStyle: { ...style, size: "medium", width: "normal", opacity: 85, autoHideSeconds: 0, compact: false, meColor: null, clientColor: null },
       })} />

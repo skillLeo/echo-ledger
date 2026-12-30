@@ -47,11 +47,15 @@ const onRail = async (page, t, name) => {
 const onward = (times) => async (page, t) => {
   for (let i = 0; i < times; i++) await page.getByRole("button", { name: t("Continue"), exact: true }).or(page.getByRole("button", { name: t("Skip the test"), exact: true })).first().click({ timeout: 8000 });
 };
-/** The setup's sign-in page on a computer nobody has signed in on: after the welcome page and a Mac's permissions. */
+/**
+ * The setup's sign-in page on a computer nobody has signed in on: after the welcome page and a Mac's permissions. The last button
+ * of the row goes on. Without the setup around it the form is the page after "Skip setup": that is another page, so it says so.
+ */
 const toSignIn = async (page, t) => {
   for (let i = 0; i < 6 && !(await page.locator("form.sign-in").isVisible().catch(() => false)); i++) {
-    await page.locator(".el-wizard__actions > button").last().click({ timeout: 8000 });
+    await page.locator(".el-wizard__actions button").last().click({ timeout: 8000 });
   }
+  await page.locator(".el-wizard form.sign-in").waitFor({ timeout: 8000 });
 };
 /** That sign-in page with this password sent. */
 const typedPassword = (password) => async (page, t) => {
@@ -148,7 +152,7 @@ const STEPS = [
   }],
   ["02-first-pair", "onboarding&signedout=1", async (page, t) => {
     await toSignIn(page, t);
-    await page.getByRole("button", { name: t("Sign in with QR / code") }).first().click({ timeout: 8000 });
+    await page.getByRole("button", { name: t("Sign in with a code") }).first().click({ timeout: 8000 });
   }],
   ["03-setup-1", "onboarding", null],
   ["03-setup-2", "onboarding", onward(1)],
@@ -257,7 +261,19 @@ function measure({ lang, known }) {
     const b = el.getBoundingClientRect();
     if (b.right > innerWidth + 1 || b.left < -1) found.push(`OUTSIDE the window "${says(el)}" (${String(el.className).slice(0, 50)})`);
   }
-  const buttons = [...document.querySelectorAll("button, [role=button], a[href]")].filter(seen).map((el) => [el, el.getBoundingClientRect()]);
+  // Only the part of a button that shows: what a scrolling box has cut off lies on nothing.
+  const shown = (el) => {
+    const b = el.getBoundingClientRect();
+    const part = { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+      if (getComputedStyle(at).overflowY === "visible") continue;
+      const c = at.getBoundingClientRect();
+      part.top = Math.max(part.top, c.top);
+      part.bottom = Math.min(part.bottom, c.bottom);
+    }
+    return part;
+  };
+  const buttons = [...document.querySelectorAll("button, [role=button], a[href]")].filter(seen).map((el) => [el, shown(el)]);
   for (let i = 0; i < buttons.length; i++) for (let j = i + 1; j < buttons.length; j++) {
     const [one, a] = buttons[i], [two, b] = buttons[j];
     if (one.contains(two) || two.contains(one)) continue;

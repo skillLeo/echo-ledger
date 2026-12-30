@@ -1,6 +1,7 @@
 // The goal groups of Settings (docs/v2/IA.md 5.1–5.9): one home per feature. In two levels (UX-11) the panel lists the
 // groups and a group's page has its pages as titled sections, so a section is found by its group.
-import { SETTINGS, type SettingEntry } from "../../lib/settingsRegistry";
+import { SETTINGS, pathOf, rootOf, titleOf, type SettingEntry } from "../../lib/settingsRegistry";
+import { t } from "../../i18n";
 // The icons alone (not the components' index): the app's first chunk reads these groups through pages/route.ts.
 import * as Icons from "../components/icons";
 import type { IconType } from "../components/Button";
@@ -44,6 +45,19 @@ export function sectionFor(entry: SettingEntry): string {
 export function groupOf(sectionId: string): GoalGroup | null {
   const id = sectionId.split("#")[0].split(".")[0];
   return GOAL_GROUPS.find((g) => g.ids.some((x) => x === sectionId.split("#")[0] || x.split(".")[0] === id)) ?? null;
+}
+
+/**
+ * Where a search result is, as the panel's list names it ("Tools & overlays › Captions", "Notifications"): its group,
+ * then its page when that has another name than the group and than the result itself. Empty for a group's own page.
+ * (The registry's own path starts with classic's headers, "App" and "Account", which this design does not have.)
+ */
+export function placeOf(entry: SettingEntry): string {
+  const group = groupOf(entry.page ?? entry.id);
+  const pages = pathOf(entry).slice(rootOf(entry) ? 1 : 0);
+  const names = [group ? t(group.title) : "", ...pages].filter((name, i, all) => name && all.indexOf(name) === i);
+  if (names[names.length - 1] === titleOf(entry.id)) names.pop();
+  return names.join(" › ");
 }
 
 /**

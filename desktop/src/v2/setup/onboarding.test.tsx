@@ -3,6 +3,9 @@
 // share check, Skip setup on every step; the commands and what is saved are classic's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import MainApp, { WIZARD_FLAGS_WAIT_MS } from "../../views/main/MainApp";
 import type { PermissionsStatus } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -57,7 +60,7 @@ describe("the first-run wizard in the new design", () => {
         fireEvent.click(go);
         await act(flushAsync);
       }
-      expect(seen).toEqual(["EchoLedger میں خوش آمدید", "مائیکروفون", "سسٹم آڈیو", "اسکرین ریکارڈنگ", "سائن اِن کریں یا اپنا اکاؤنٹ بنائیں", "10 سیکنڈ کا ٹیسٹ کریں", "آپ تیار ہیں"]);
+      expect(seen).toEqual(["EchoLedger میں خوش آمدید", "مائیکروفون", "سسٹم آڈیو", "اسکرین ریکارڈنگ", "آپ سائن اِن ہیں", "10 سیکنڈ کا ٹیسٹ کریں", "بس تھوڑا باقی ہے"]);
       expect(screen.getByRole("button", { name: "EchoLedger استعمال کرنا شروع کریں" })).toBeInTheDocument();
     } finally {
       resetLanguageForTests();
@@ -88,8 +91,8 @@ describe("the first-run wizard in the new design", () => {
     next();
     expect(heading()).toBe("Screen recording");
     next();
-    // An account, not a server (PR-M10): the server's address isn't said here.
-    expect(heading()).toBe("Sign in or create your account");
+    // An account, not a server (PR-M10): the server's address isn't said here. Nothing asks for what is done already.
+    expect(heading()).toBe("You are signed in");
     expect(screen.getByText(/^You're signed in on/)).toBeInTheDocument();
     expect(screen.queryByText(/server/i)).toBeNull();
   });
@@ -100,7 +103,7 @@ describe("the first-run wizard in the new design", () => {
     const p = props();
     render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "windows", paired: true })} {...p} /></div>);
     await act(flushAsync);
-    expect(steps().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Permissions", "Sign in", "Test", "Done"]);
+    expect(steps().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Welcome", "Sign in", "Test", "Done"]);
     expect(screen.getByTestId("microphone-line")).toHaveTextContent("Blocked");
     fireEvent.click(within(screen.getByTestId("microphone-line")).getByRole("button", { name: "Open settings" }));
     expect(callsOf("open_privacy_settings")).toEqual([{ kind: "microphone" }]);
@@ -115,7 +118,8 @@ describe("the first-run wizard in the new design", () => {
       "Your microphone is working.", "No sound from this computer was captured. Play something during the test to check the other side of calls.",
     ]);
     next();
-    expect(heading()).toBe("You are set");
+    // The microphone is blocked and the other side was not heard: not "You are set".
+    expect(heading()).toBe("Almost done");
     fireEvent.click(screen.getByRole("checkbox", { name: "I understand and will get consent where required" }));
     // FIX-11: asked at the end, recommended (ticked); the menu bar's icon is a Mac's only.
     const atLogin = screen.getByRole("checkbox", { name: "Open EchoLedger at login (recommended, so calls are recorded automatically)" });
@@ -126,6 +130,111 @@ describe("the first-run wizard in the new design", () => {
     await act(flushAsync);
     expect(callsOf("update_settings")).toEqual([{ patch: { onboardingDone: true, consentAcknowledged: true, autostart: false } }]);
     expect(p.onFinished).toHaveBeenCalledTimes(1);
+  });
+
+  it("a step is ticked only when what it is for is there; one that was passed without it says so, and the last page leads back to it", async () => {
+    respond("permissions_status", perms({ microphone: "unknown", systemAudio: "denied", screen: "denied" }));
+    respond("permission_request", perms());
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "macos", paired: true })} {...props()} /></div>);
+    await act(flushAsync);
+    const row = () => steps().getAllByRole("listitem").map((li) => li.textContent);
+    for (let n = 0; n < 5; n++) next();
+    fireEvent.click(screen.getByRole("button", { name: "Skip the test" }));
+    expect(row()).toEqual(["Welcome (done)", "Microphone (not done)", "System audio (not done)", "Screen recording (not done)", "Sign in (done)", "Test (not done)", "Done"]);
+    expect(heading()).toBe("Almost done");
+    expect(screen.getByTestId("setup-open")).toHaveTextContent("Not done yet: Microphone, System audio, Screen recording, Test");
+    fireEvent.click(within(screen.getByTestId("setup-open")).getByRole("button", { name: "Set up" }));
+    expect(heading()).toBe("Microphone");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    // Allowed now (all three, as the computer says): Continue ticks it, and the later ones, seen before, say it at once.
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await act(flushAsync);
+    next();
+    expect(row()).toEqual(["Welcome (done)", "Microphone (done)", "System audio", "Screen recording (done)", "Sign in (done)", "Test (not done)", "Done"]);
+  });
+
+  it("there is a way back: Back on every page but the first, and a press on any step already seen; what was found stays", async () => {
+    respond("permissions_status", perms({ microphone: "unknown" }));
+    respond("test_capture", { micHeard: true, systemHeard: true });
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "macos", paired: true })} {...props()} /></div>);
+    await act(flushAsync);
+    const back = () => screen.queryByRole("button", { name: "Back" });
+    const opens = () => steps().queryAllByRole("button").map((b) => b.textContent);
+    // Nothing seen yet: no Back, and no step of the list can be pressed.
+    expect(back()).toBeNull();
+    expect(opens()).toEqual([]);
+    next();
+    next();
+    expect(heading()).toBe("System audio");
+    expect(opens()).toEqual(["Welcome (done)", "Microphone (not done)"]);
+    fireEvent.click(back()!);
+    expect(heading()).toBe("Microphone");
+    // The title has the keyboard, as on the way forward; the step gone back from can be opened again.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    expect(opens()).toEqual(["Welcome (done)", "System audio (done)"]);
+    fireEvent.click(steps().getByRole("button", { name: /^System audio/ }));
+    expect(heading()).toBe("System audio");
+    for (let n = 0; n < 3; n++) next();
+    fireEvent.click(screen.getByRole("button", { name: "Start the test" }));
+    await act(flushAsync);
+    next();
+    expect(heading()).toBe("Almost done");
+    fireEvent.click(back()!);
+    // The test's answer is still there, and the last step is no tick yet: it was only looked at.
+    expect(screen.getByRole("list", { name: "Test result" })).toBeInTheDocument();
+    expect(steps().getAllByRole("listitem").at(-1)).toHaveTextContent(/^Done$/);
+    expect(steps().getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
+  it("not signed in, the sign-in page has a way back too, and still no way past it", async () => {
+    respond("permissions_status", perms());
+    respond("auth_options", { password: true, google: true, signUp: true, browserSignIn: true, code: true });
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "windows", paired: false })} {...props()} /></div>);
+    await act(flushAsync);
+    next();
+    expect(heading()).toBe("Sign in or create your account");
+    expect(document.querySelector(".el-wizard__actions")).toHaveTextContent(/^Back$/);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(heading()).toBe("Welcome to EchoLedger");
+    // Not reached: the test and the last page cannot be opened from the list.
+    expect(steps().getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign in (not done)"]);
+  });
+
+  it("with everything allowed and both sides heard the last page says You are set, with nothing left open", async () => {
+    respond("permissions_status", perms());
+    respond("test_capture", { micHeard: true, systemHeard: true });
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "macos", paired: true })} {...props()} /></div>);
+    await act(flushAsync);
+    for (let n = 0; n < 5; n++) next();
+    fireEvent.click(screen.getByRole("button", { name: "Start the test" }));
+    await act(flushAsync);
+    next();
+    expect(heading()).toBe("You are set");
+    expect(screen.queryByTestId("setup-open")).toBeNull();
+    expect(steps().getAllByRole("listitem").every((li, i, all) => i === all.length - 1 || / \(done\)$/.test(li.textContent ?? ""))).toBe(true);
+  });
+
+  it("the way on is always in sight: only what a step says scrolls, with the keyboard too, and its buttons stand outside of that", async () => {
+    respond("permissions_status", perms({ platform: "windows" }));
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "windows", paired: true })} {...props()} /></div>);
+    await act(flushAsync);
+    const body = () => document.querySelector<HTMLElement>(".el-wizard__body")!;
+    for (let n = 0; n < 3; n++) {
+      expect(body().querySelector(".el-wizard__actions")).toBeNull();
+      expect(body().nextElementSibling).toHaveClass("el-wizard__actions");
+      fireEvent.click(within(body().nextElementSibling as HTMLElement).getByRole("button", { name: n === 2 ? "Skip the test" : "Continue" }));
+    }
+    expect(within(body().nextElementSibling as HTMLElement).getByRole("button", { name: "Start using EchoLedger" })).toBeInTheDocument();
+    // In a low window the page is higher than its room.
+    expect(body()).not.toHaveAttribute("tabindex");
+    Object.defineProperties(body(), { scrollHeight: { value: 700 }, clientHeight: { value: 400 } });
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(body()).toHaveAttribute("tabindex", "0");
+    expect(body()).toHaveAttribute("data-more-below");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/v2.css"), "utf8");
+    expect(css).toMatch(/\.el-wizard \{[^}]*position: fixed; inset: 0;/);
+    expect(css).toMatch(/\.el-wizard__card \{[^}]*max-block-size: 100%;/);
+    expect(css).toMatch(/\.el-wizard__body \{[^}]*overflow-y: auto;/);
   });
 
   it("DT-HLP-008: Skip setup on any step saves only that it is done; a refusal is said and the wizard stays", async () => {
@@ -148,6 +257,20 @@ describe("the first-run wizard in the new design", () => {
     expect(q.notify).toHaveBeenCalledWith("The settings couldn't be saved.", true);
     expect(q.onFinished).not.toHaveBeenCalled();
     expect(heading()).toBe("Welcome to EchoLedger");
+  });
+
+  it("Skip setup after going back from the last page keeps its start-up choices, as they were left there", async () => {
+    respond("permissions_status", perms());
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "macos", paired: true })} {...props()} /></div>);
+    await act(flushAsync);
+    for (let n = 0; n < 5; n++) next();
+    fireEvent.click(screen.getByRole("button", { name: "Skip the test" }));
+    expect(screen.getByRole("checkbox", { name: /^Open EchoLedger at login/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Show EchoLedger in the menu bar/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
+    await act(flushAsync);
+    expect(callsOf("update_settings")).toEqual([{ patch: { onboardingDone: true, autostart: true, menuBarIcon: false } }]);
   });
 
   it("DT-HLP-008: the share check runs from the last step and says what it found", async () => {
@@ -220,9 +343,12 @@ describe("in the app", () => {
     await act(flushAsync);
     const form = within(screen.getByRole("form", { name: "Sign in to EchoLedger" }));
     expect(heading()).toBe("Sign in or create your account");
+    // The email can be typed at once, and nothing is offered to skip: the app would only ask for the same sign-in again.
+    expect(form.getByLabelText(/^Email/)).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Skip setup" })).toBeNull();
     expect(form.queryByRole("heading")).toBeNull();
     expect(document.querySelector("form.sign-in")).not.toHaveClass("card");
-    expect(document.querySelectorAll(".el-wizard .wordmark, .el-wizard__brand")).toHaveLength(1);
+    expect(document.querySelectorAll(".el-wizard .wordmark")).toHaveLength(1);
     fireEvent.change(form.getByLabelText(/^Email/), { target: { value: "new@example.test" } });
     fireEvent.click(form.getByRole("button", { name: "Continue" }));
     await act(flushAsync);

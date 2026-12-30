@@ -3,7 +3,8 @@
 // In two levels (UX-11, `grouped`: the panel has the search and the groups) a top page is drawn in its group's page:
 // the group's title, then each of its pages as a titled section (the start-up switches and the way to Help among them),
 // scrolled to the section or setting asked for. A sub-page (Call sites) has its own page, its way back going to the
-// group's page, scrolled to the row that opened it. There is no "‹ Settings" and no inner list.
+// group's page, scrolled to the row that opened it. There is no inner list, and "‹ Settings" only while the panel is not
+// beside the page (a small window: `onUp`).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { findSetting, setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { Group, LinkSetting, NoPlans, PageLoading, SectionLevel, SettingsPage, partId, useSettings, type PageTarget, type Run } from "./rows";
@@ -48,8 +49,10 @@ function targetOf(goal: { page: string; setting: string | null }, seq: number, g
 const ICON_IDS: readonly string[] = ["app.menu_bar_icon", "app.menu_bar_timer", "app.dock_badge"];
 const TRAY_IDS: readonly string[] = ["app.tray_icon", "app.tray_timer", "app.taskbar_badge"];
 
-export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true }: {
+export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true, onUp }: {
   section: { id: string; seq: number };
+  /** Two levels, the panel not beside the page: a group's page has its own way back to the list of the groups. */
+  onUp?: () => void;
   /** The rail · panel · page layout (its keys on the shortcuts page). */
   threeLevels?: boolean;
   /** Zoom is on (UX-07, v21_zoom): Appearance has its slider. */
@@ -94,6 +97,15 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
     setPage(goal.page);
     setTarget(targetOf(goal, section.seq, grouped));
   }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // While the account is going to be deleted it is read again whenever the window comes back: Cancel deletion is done on
+  // the website, and then no page says any more that the account goes.
+  const deleting = !!account?.deletes_at;
+  useEffect(() => {
+    if (!deleting) return;
+    window.addEventListener("focus", readAccount);
+    return () => window.removeEventListener("focus", readAccount);
+  }, [deleting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (next: string) => {
     // In two levels a page of another group opens through the app, so the panel shows its group.
@@ -140,7 +152,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "shortcuts": return <ShortcutsPageV2 settings={settings} status={status} run={run} onSettings={setSettings} threeLevels={threeLevels} available={available} />;
       case "profile": return account === undefined ? <PageLoading /> : account ? <ProfilePageV2 account={account} status={status} run={run} available={available} /> : null;
       case "plan": return entitlements === undefined ? <PageLoading /> : entitlements
-        ? <PlanPageV2 e={entitlements} role={roleOf(account, status)} workspace={account?.workspace?.name || status.plan.workspace || null} onKey={() => open("key")} run={run} />
+        ? <PlanPageV2 e={entitlements} role={roleOf(account, status)} workspace={account?.workspace?.name || status.plan.workspace || null} onKey={() => open("key")} run={run} deletesAt={account?.deletes_at} />
         : <NoPlans />;
       case "devices": return <DevicesPageV2 run={run} />;
       case "about": return <AboutPageV2 status={status} run={run} onImported={setSettings} onDevices={() => open("devices")} onTechnical={() => open("about.technical")} />;
@@ -170,7 +182,8 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       <>
         <div className="el-settings-kept" hidden={!!parent}>
           {kept && (
-            <SettingsPage key={kept.title} kind="group" title={t(kept.title)} target={parent ? null : target}>
+            <SettingsPage key={kept.title} kind="group" title={t(kept.title)} target={parent ? null : target}
+              back={onUp && !parent ? t("Settings") : undefined} onBack={parent ? undefined : onUp}>
               <GroupParts group={kept} available={available} body={bodyFor} settings={settings} onSettings={setSettings}
                 onHelp={onSection ? () => onSection("help") : undefined} />
             </SettingsPage>

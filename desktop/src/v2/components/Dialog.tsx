@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type RefO
 import { Button } from "./Button";
 import { CloseIcon } from "./icons";
 import { lineDir, t } from "../../i18n";
+import { useEscFromNothing } from "../../lib/overPage";
 import { edgeAttributes, useScrollEdges } from "./scrollEdges";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -81,6 +82,7 @@ function Panel({ kind, title, description, onClose, closeLabel, actions, childre
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const trap = useFocusTrap(panel, initialFocus);
+  useEscFromNothing(panel, onClose);
   // A body taller than the dialog scrolls: its edges say where there is more (as the side bar's middle does).
   const body = useRef<HTMLDivElement>(null);
   const edges = useScrollEdges(body, !!children);

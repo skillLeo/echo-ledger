@@ -9,6 +9,7 @@ import { Icon, Icons } from "../components";
 import { holdTips } from "../components/Tip";
 import { t } from "../../i18n";
 import { speak } from "../../lib/speak";
+import { overPage } from "../../lib/overPage";
 
 export type TipId = "coach" | "record" | "avatar";
 /** The tips in the order they come, one a session: the interview and meeting coach first (PR-H01). */
@@ -209,7 +210,7 @@ export function FirstRunTips({ recording = false, canRecord = true, coach = fals
     // Esc is the tip's only once nothing else took it (a menu, a dialog, a flyout, a field: they run first and prevent
     // it); from its ×, focus goes back to what it pointed at.
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || theirs(e.target)) return;
+      if (e.key !== "Escape" || e.defaultPrevented || theirs(e.target) || overPage()) return;
       const fromTip = e.target instanceof Element && !!e.target.closest(".el-first-tip");
       finish(fromTip);
     };

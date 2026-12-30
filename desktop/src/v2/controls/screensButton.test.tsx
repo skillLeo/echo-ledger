@@ -95,7 +95,7 @@ describe("the pill's screens button (SCR-01)", () => {
     expect(UR["Turn screens off"]).toBeTruthy();
     expect(UR["Turn screens on"]).toBeTruthy();
     const { rerender } = render(<RecordingPill model={CALL} actions={actions()} />);
-    open();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`${UR["Show the controls"]}$`) }));
     const off = screen.getByRole("button", { name: UR["Turn screens off"] });
     const said = off.getAttribute("data-tip") ?? "";
     expect(said.startsWith(UR["Turn screens off"]), said).toBe(true);

@@ -5,8 +5,8 @@
 // (desktop Urdu, D1b): its own words through t() and tc(), lib's (the waiting line, the titles, the import's progress,
 // the call choice's buttons) from their helpers in the same language, and the hook's (useLibraryQueue: its questions,
 // its notices, the language question) in the window's language, as the v2 Library asks it.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import type { PendingItem, UploadItem } from "../../lib/ipc";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { LibraryItem, PendingItem, UploadItem } from "../../lib/ipc";
 import type { NoticeTarget } from "../../lib/notice";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
@@ -15,6 +15,7 @@ import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, Progress, Status, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "./SourceAvatar";
+import { rowState } from "./model";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
 import "../storage/storage.css";
@@ -25,13 +26,17 @@ const MAX_TITLE_CHARS = 200;
 /**
  * A row's line: its app, when, how long, then what else it has (a project, its first words, why it failed), joined by
  * dots. In Urdu the pieces read right to left from the first, each in its own isolate (a Latin app name and a number
- * would otherwise run together left to right); English as always.
+ * would otherwise run together left to right), and a waiting call's first words stand on a line of their own, cut at
+ * their own end: at the end of a right-to-left line the dots ate the beginning of English words. English as always.
  */
 function meta(item: PendingItem | UploadItem, startedAt: string, durationMs: number, ...extra: (string | null | undefined)[]): ReactNode {
   // Its Source as its title names it (one name per row, REC-02).
   const parts = [queueSource(item), formatWhen(startedAt), formatDuration(durationMs) || "0:00", ...extra].filter((p): p is string => !!p);
   if (!isRtl()) return parts.join(" · ");
-  return <span dir="rtl">{parts.map((part, i) => <Fragment key={i}>{i > 0 && " · "}<bdi>{part}</bdi></Fragment>)}</span>;
+  const words = "firstLine" in item && item.firstLine ? parts.lastIndexOf(item.firstLine) : -1;
+  return <span dir="rtl">{parts.map((part, i) => (i === words
+    ? <Fragment key={i}>{" "}<bdi className="el-queue-words">{part}</bdi></Fragment>
+    : <Fragment key={i}>{i > 0 && " · "}<bdi>{part}</bdi></Fragment>))}</span>;
 }
 /**
  * How many lines a row's line may take: in Urdu two, so a long one (its first words, why it failed) wraps before it is
@@ -99,6 +104,30 @@ export function queueFor(q: LibraryQueueState, projectId: string): LibraryQueueS
   };
 }
 
+/** The recordings with a failed upload that are in the server's list too, by their id there (useNotUploaded). */
+export type NotUploaded = {
+  /** Its sound isn't there yet: it stands in "Not uploaded", which opens its page, and its own row is left out. */
+  queued: ReadonlySet<string>;
+  /** The server has its sound after all: its own row says how far it is, and "Not uploaded" would not be true. */
+  listed: ReadonlySet<string>;
+};
+const WITHOUT_SOUND: readonly (string | undefined)[] = ["waiting_to_upload", "waiting", "failed"];
+
+/**
+ * Where a recording whose upload failed here stands when the server's list (`items`) has it too: once, never in both.
+ * The ids are one text, so an upload's percent never builds a list anew.
+ */
+export function useNotUploaded(q: LibraryQueueState, items: readonly LibraryItem[] | null): NotUploaded {
+  const ids = q.failed.map((u) => u.sessionId).filter(Boolean).join(" ");
+  return useMemo(() => {
+    const failed = new Set(ids.split(" "));
+    const queued = new Set<string>();
+    const listed = new Set<string>();
+    for (const i of items ?? []) if (failed.has(i.id) && !i.deleted) (WITHOUT_SOUND.includes(rowState(i)?.key) ? queued : listed).add(i.id);
+    return { queued, listed };
+  }, [ids, items]);
+}
+
 /**
  * A notice of the queue's (classic's Notify) in a page's toast (the Library's, a project's). A fix done in place
  * ("Deleted · Undo", its target an action) becomes the toast's own button: "Deleted" with Undo, which runs it; the
@@ -115,18 +144,24 @@ export function queueNotice(say: (text: string, action?: { label: string; run: (
  * follows the core's events while this list is away (Trash, a selection, a recording open), so what the header says
  * about it is right the moment the list is back. `openWaiting`: the Waiting place is open, so its calls are listed.
  */
-export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = "all" }: {
+export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = "all", known, onOpen }: {
   queue: LibraryQueueState;
   reviewRequest?: { seq: number } | null;
   openWaiting?: boolean;
   /**
    * Which parts it shows (PLAN_LIBRARY_FILTERS): "needs", what needs the person (calls waiting for a decision, uploads
    * that failed, recordings waiting for another account: Needs you's own list); "progress", what is on its way
-   * (imports with Cancel, uploads being checked: every other view); "all", both.
+   * (imports with Cancel, uploads being checked: every other view) and the recordings that failed to upload, so one keeps
+   * its place when its upload stops; "all", both.
    */
   parts?: "all" | "needs" | "progress";
+  /** The failed uploads the server's list has too, so none stands twice, and what opens the page of one. */
+  known?: NotUploaded;
+  onOpen?: (sessionId: string) => void;
 }) {
-  const { pending, failed, verifying, importing, clients, busy, bulkBusy, learn } = q;
+  const { pending, verifying, importing, clients, busy, bulkBusy, learn } = q;
+  // Needs you has them all; beside the server's list one that stands there is left to it.
+  const failed = parts === "progress" && known?.listed.size ? q.failed.filter((u) => !u.sessionId || !known.listed.has(u.sessionId)) : q.failed;
   const held = heldGroups(q);
   const claim = claimShown(q);
   // Recordings kept here while the account's storage is full (STO-C), and how long the plan keeps them here.
@@ -168,7 +203,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   const needs = parts !== "progress";
   const progress = parts !== "needs";
   // Recordings kept here for full storage show in every part: on their way, and waiting on the person to free up space.
-  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0 && !claim)) && (!progress || (verifying.length === 0 && importing.length === 0)) && storageFull.length === 0) return null;
+  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0 && !claim)) && (!progress || (verifying.length === 0 && importing.length === 0 && failed.length === 0)) && storageFull.length === 0) return null;
   const shown = open && pending.length > 0;
 
   const review = () => {
@@ -320,6 +355,18 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           ))}
         </Section>
       ))}
+      {!needs && failed.length > 0 && (
+        <List label={t("Not uploaded")}>
+          {failed.map((item) => (
+            <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs, item.lastError)}
+              control={<>
+                <Status kind="setup">{t("Not uploaded")}</Status>
+                {onOpen && item.sessionId && known?.queued.has(item.sessionId) && <Button size="sm" variant="quiet" onClick={() => onOpen(item.sessionId!)}>{t("Open")}</Button>}
+                <Button size="sm" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</Button>
+              </>} />
+          ))}
+        </List>
+      )}
       {progress && verifying.length > 0 && (
         <List label={t("Checking uploads")}>
           {verifying.map((item) => (

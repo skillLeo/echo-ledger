@@ -53,7 +53,9 @@ struct Front {
     helpers: Vec<(Regex, BTreeSet<String>)>,
 }
 
-static INVOKE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"invoke(?:<[^>]*>)?\(\s*"([a-z_0-9]+)""#).unwrap());
+/// One call of a command, with or without the kind of its answer: `invoke("x"`, `invoke<Y>("x"` and a kind that has
+/// kinds of its own, `invoke<Record<string, unknown>>("x"`. `each_call_in_ipc_ts_is_read` watches that it misses none.
+static INVOKE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\binvoke(?:<.*?>)?\(\s*"([a-z_0-9]+)""#).unwrap());
 static API_USE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bapi\s*\.\s*([A-Za-z_$][\w$]*)").unwrap());
 static FROM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:import|export)\s[^"';]*?from\s*["']([^"']+)["']"#).unwrap());
 static BARE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?m)^\s*import\s*["']([^"']+)["']"#).unwrap());
@@ -187,6 +189,31 @@ fn called() -> BTreeMap<String, BTreeSet<String>> {
         .collect()
 }
 
+/// A call that INVOKE cannot read would leave its command out of every window's list, and the app would refuse it only
+/// when somebody uses it. So each line of ipc.ts that calls invoke gives as many names as it has calls.
+#[test]
+fn each_call_in_ipc_ts_is_read() {
+    let ipc = read(&root().join("../src/lib/ipc.ts"));
+    let call = Regex::new(r"\binvoke\s*[<(]").unwrap();
+    let unread: Vec<_> = ipc
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim_start().starts_with("//") && !line.trim_start().starts_with('*'))
+        .filter(|(_, line)| call.find_iter(line).count() != INVOKE.captures_iter(line).count())
+        .map(|(n, line)| format!("line {}: {}", n + 1, line.trim()))
+        .collect();
+    assert!(unread.is_empty(), "write the command's name on the line of its invoke:\n{}", unread.join("\n"));
+    for (written, name) in [
+        (r#"invoke("app_status")"#, "app_status"),
+        (r#"invoke<void>("pill_moved")"#, "pill_moved"),
+        (r#"invoke<Record<string, unknown>>("session_detail", { id })"#, "session_detail"),
+        (r#"invoke<Answer<{ data: View[]; version: number }>>("views_order", { ids })"#, "views_order"),
+        (r#"invoke<(a: string) => void>("odd_one")"#, "odd_one"),
+    ] {
+        assert_eq!(INVOKE.captures_iter(written).map(|c| c[1].to_owned()).collect::<Vec<_>>(), [name], "{written}");
+    }
+}
+
 #[test]
 fn each_window_is_granted_exactly_the_commands_its_code_calls() {
     let granted = granted();
@@ -223,6 +250,19 @@ fn only_registered_commands_are_granted_and_the_dangerous_ones_only_to_the_main_
                 assert!(!commands.contains(command), "{permission} may call {command}");
             }
         }
+    }
+}
+
+/// While the app lock is on, a recording's details and names and the Library's own views are neither read nor changed.
+#[test]
+fn a_recordings_details_and_names_and_the_librarys_views_wait_for_the_lock() {
+    let commands = read(&root().join("src/commands.rs"));
+    for name in ["session_detail", "speakers_rename", "view_create", "view_update", "view_delete", "views_order"] {
+        let start = commands.find(&format!("pub async fn {name}(")).unwrap_or_else(|| panic!("{name}"));
+        let body = &commands[start..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let lock = body.find("ensure_unlocked(&").unwrap_or_else(|| panic!("{name} looks at the lock"));
+        assert!(lock < body.find(".await").unwrap(), "{name} looks at the lock first");
     }
 }
 

@@ -8,17 +8,19 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Settings } from "../../lib/ipc";
 import { useStorageSummary } from "../../lib/storage";
 import { searchSettings } from "../../lib/settingsIndex";
-import { SETTINGS, breadcrumbOf, titleOf, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
-import { GOAL_GROUPS, entryOf, sectionFor, type GoalGroup } from "./groups";
+import { SETTINGS, titleOf, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
+import { GOAL_GROUPS, entryOf, groupOf, placeOf, sectionFor, type GoalGroup } from "./groups";
 import { StartupRowV2, STARTUP_IDS } from "./pages/StartupV2";
 import { ROOT_ICONS } from "../../components/Icons";
 import { getThemeChoice } from "../../lib/theme";
 import { useEntitlements } from "../../lib/entitlements";
 import { Button, Card, Chip, EmptyState, Icon, Icons, List, ListRow, ListSection, SearchField, type IconType } from "../components";
 import { AccountCard } from "./AccountCard";
+import { useSettingsTrail } from "./trail";
+import { scroller } from "./pages/rows";
 import { t } from "../../i18n";
 
-export { GOAL_GROUPS, entryOf, groupOf, sectionFor, ungrouped } from "./groups";
+export { GOAL_GROUPS, entryOf, groupOf, placeOf, sectionFor, ungrouped } from "./groups";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
 /** The theme's words, in the window's language. */
@@ -34,8 +36,11 @@ export type SettingsV2Props = {
   available: (entry: SettingEntry) => boolean;
   /** A page or setting asked for from elsewhere (a notice, the palette), with a fresh seq. */
   section?: { id: string; seq: number } | null;
-  /** Today's page for a section; `onHome` brings this list back. */
-  renderPage: (section: { id: string; seq: number }, onHome: () => void) => ReactNode;
+  /**
+   * Today's page for a section; `onHome` brings this list back. `onUp` too, given in two levels while the panel (the
+   * list of the groups) does not stand beside the page: a group's page then has its own "‹ Settings".
+   */
+  renderPage: (section: { id: string; seq: number }, onHome: () => void, onUp?: () => void) => ReactNode;
   onSignOut?: () => void;
   /** Setup & health in the new look (ui_v2.setup_health): its row opens the section "setup_health". */
   setupHealth?: boolean;
@@ -48,9 +53,11 @@ export type SettingsV2Props = {
   inPanel?: boolean;
   /** Opens a section as the panel does, so the panel and the rail know it too; without it, here alone. */
   onOpen?: (id: string) => void;
+  /** The list was gone back to, so the panel marks no group. */
+  onHome?: () => void;
 };
 
-export function SettingsV2({ available, section = null, renderPage, onSignOut, setupHealth = false, footer, inPanel = false, onOpen }: SettingsV2Props) {
+export function SettingsV2({ available, section = null, renderPage, onSignOut, setupHealth = false, footer, inPanel = false, onOpen, onHome }: SettingsV2Props) {
   const [opened, setOpened] = useState<{ id: string; seq: number } | null>(null);
   const [query, setQuery] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -67,12 +74,30 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
   }, [section]);
 
   const open = (id: string) => setOpened({ id, seq: ++seq.current });
-  if (opened) return <div className="el-settings-page">{renderPage(opened, () => setOpened(null))}</div>;
+  // Back on the list: at its top, and the keyboard on the group it came from when the button pressed went with the page.
+  const box = useRef<HTMLDivElement>(null);
+  const cameFrom = useRef<string | null>(null);
+  const home = () => {
+    cameFrom.current = opened?.id ?? null;
+    setOpened(null);
+    onHome?.();
+  };
+  useEffect(() => {
+    const from = cameFrom.current;
+    if (opened || !from || !box.current) return;
+    cameFrom.current = null;
+    const scrolls = scroller(box.current);
+    if (scrolls) scrolls.scrollTop = 0;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    box.current.querySelector<HTMLElement>(`[data-row-id="${groupOf(from)?.title}"]`)?.focus();
+  }, [opened]);
+  const trail = useSettingsTrail(inPanel, opened?.id ?? null, (to) => (to === null ? home() : (onOpen ?? open)(to)));
+  if (opened) return <div className="el-settings-page">{renderPage(opened, home, inPanel && panelShown !== true ? trail.up : undefined)}</div>;
   if (inPanel) {
     // The panel's own rule (PlacePanels.tsx): a group with nothing in it here is not offered.
     const offered = (g: GoalGroup) => g.ids.some((id) => (id === "setup_health" ? setupHealth : SETTINGS.some((e) => e.id === id && available(e))));
     return (
-      <div className="el-page el-page--narrow" data-v2="settings">
+      <div className="el-page el-page--narrow" data-v2="settings" ref={box}>
         <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Settings")}</h1></header>
         <AccountCard />
         {panelShown === true ? <p className="el-secondary">{t("Choose a group in the panel, or search there for any setting.")}</p> : (
@@ -82,7 +107,7 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
             <Card>
               <List label={t("Settings")} className="el-group__rows">
                 {GOAL_GROUPS.filter(offered).map((g) => (
-                  <ListRow key={g.title} compact icon={g.icon} iconStyle="plain" title={t(g.title)} meta={t(g.description)} metaLines={2} chevron onClick={() => (onOpen ?? open)(entryOf(g))} />
+                  <ListRow key={g.title} rowId={g.title} compact icon={g.icon} iconStyle="plain" title={t(g.title)} meta={t(g.description)} metaLines={2} chevron onClick={() => (onOpen ?? open)(entryOf(g))} />
                 ))}
               </List>
             </Card>
@@ -135,11 +160,11 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
           <Card>
             <List label={t("Results")} className="el-group__rows">
               {answer.settings.map((r) => (
-                <ListRow key={r.entry.id} compact title={titleV2(r.entry)} meta={r.breadcrumb || undefined} chevron onClick={() => go(r.entry)} />
+                <ListRow key={r.entry.id} compact title={titleV2(r.entry)} meta={placeOf(r.entry) || undefined} chevron onClick={() => go(r.entry)} />
               ))}
               {answer.help.length > 0 && <ListSection title={t("Help")} />}
               {answer.help.map((r) => (
-                <ListRow key={r.entry.id} compact icon={Icons.HelpIcon} iconStyle="plain" title={titleOf(r.entry.id)} meta={breadcrumbOf(r.entry) || undefined} chevron onClick={() => go(r.entry)} />
+                <ListRow key={r.entry.id} compact icon={Icons.HelpIcon} iconStyle="plain" title={titleOf(r.entry.id)} meta={placeOf(r.entry) || undefined} chevron onClick={() => go(r.entry)} />
               ))}
             </List>
           </Card>

@@ -15,7 +15,7 @@ import { UpdatesPanel } from "./UpdateSettings";
 import { deviceCheckSection } from "./MacCheck";
 import { ActionRow, InfoRow, LinkRow, ResetRow, Section, SegmentedRow, SelectRow, rowAttrs } from "./SettingsControls";
 import { useDesignSwitch } from "../../v2/flags";
-import { t } from "../../i18n";
+import { language, t } from "../../i18n";
 
 type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
 type Patch = (p: SettingsPatch) => Promise<boolean>;
@@ -125,10 +125,11 @@ const macKeyRows = (): readonly [string, string][] => [
 export function appKeys(platform: string, threeLevels = false): readonly [string, string][] {
   const rows = appKeyRows();
   // The three levels' keys are Help's list's too (English there until Help is converted): said here in the window's language.
-  const nav = (): [string, string][] => navKeys(platform).map(([keys, what]) => [keys, t(what)]);
+  const nav = (): [string, string][] => navKeys(platform, language()).map(([keys, what]) => [keys, t(what)]);
   const base = threeLevels ? rows.flatMap((row) => (row[0] === "[" ? nav() : [row])) : rows;
   if (platform !== "macos") return base;
-  return [...base.map(([keys, what]) => [keys.replace("Ctrl+", "⌘"), what] as [string, string]), ...macKeyRows()];
+  const mac = base.map(([keys, what]) => [keys.replace("Ctrl+", "⌘"), what] as [string, string]);
+  return [...mac, ...macKeyRows().filter(([keys]) => !mac.some(([listed]) => listed === keys))];
 }
 
 /** App › Keyboard shortcuts: the global shortcuts (change or clear each) and the keys inside the app. */

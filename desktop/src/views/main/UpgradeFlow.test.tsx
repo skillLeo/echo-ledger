@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UpgradeSheet, ibanGroups, jazzCashGroups, payAccounts, receiptProblem, timelineSteps, ROUND_FULL, TOO_LARGE, WRONG_TYPE } from "./UpgradeFlow";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeUpgradeRequest, sampleEntitlements } from "../../test/fixtures";
+import { makeUpgradeRequest, sampleEntitlements, trialEntitlements } from "../../test/fixtures";
 import { closeUpgradeSheet, openUpgradeSheet, resetEntitlementsForTests } from "../../lib/entitlements";
 import { fileDropClaim } from "../../lib/dropTarget";
 import type { Entitlements, PaymentAccount, Proof, UpgradeRequest } from "../../lib/ipc";
@@ -30,6 +30,7 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
 });
 afterEach(() => {
+  delete document.documentElement.dataset.design;
   act(() => {
     closeUpgradeSheet();
     resetEntitlementsForTests();
@@ -62,6 +63,19 @@ describe("step 1: Upgrade", () => {
     expect(sheet()).toHaveTextContent("You'll see our payment details on the next screen.");
   });
 
+  it("in the new design both plans are short rows, and what is in the chosen one stands under them", () => {
+    document.documentElement.dataset.design = "v2";
+    const sheet = open(sampleEntitlements("free"));
+    const [pro, business] = within(sheet()).getAllByRole("radio");
+    expect([pro, business].map((r) => r.textContent)).toEqual(["ProRs 2,999 a month", "BusinessRs 12,499 a month"]);
+    expect(pro).toHaveAccessibleDescription(/600 transcription minutes a month/);
+    expect(within(sheet()).getByText("Everything in Pro, plus:")).not.toBeVisible();
+    fireEvent.click(business);
+    expect(within(sheet()).getByText("Everything in Pro, plus:")).toBeVisible();
+    expect(business).toHaveAccessibleDescription(/3,000 transcription minutes a month/);
+    expect(pro).not.toHaveAttribute("aria-describedby");
+  });
+
   it("opens on the plan a locked feature needs, and Pro sees only Business with what happens to its days", () => {
     const sheet = open(sampleEntitlements("free"), {}, "live_translate");
     expect(sheet()).toHaveTextContent("Live Translate is in Business. You're on Free.");
@@ -71,6 +85,21 @@ describe("step 1: Upgrade", () => {
     const pro = open(sampleEntitlements("pro"));
     expect(within(pro()).getAllByRole("radio")).toHaveLength(1);
     expect(pro()).toHaveTextContent("Days left on Pro aren't refunded.");
+  });
+
+  it("in the free Pro trial the new design offers Pro too, with the days left; the classic window stays as it was", () => {
+    document.documentElement.dataset.design = "v2";
+    const sheet = open(trialEntitlements());
+    expect(within(sheet()).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Pro, Rs 2,999 a month, selected", "Business, Rs 12,499 a month"]);
+    expect(within(sheet()).getByRole("button", { name: "Request Pro" })).toBeInTheDocument();
+    expect(sheet()).toHaveTextContent("5 days left in your free Pro trial");
+    expect(sheet()).not.toHaveTextContent("You're on Pro.");
+    delete document.documentElement.dataset.design;
+    act(() => closeUpgradeSheet());
+    cleanup();
+    const classic = open(trialEntitlements());
+    expect(within(classic()).getAllByRole("radio")).toHaveLength(1);
+    expect(classic()).toHaveTextContent("You're on Pro.");
   });
 
   it("requests the plan with the note and goes on to the bank details", async () => {
@@ -234,6 +263,33 @@ describe("step 2 with JazzCash (2.0.0-bw)", () => {
     expect(sheet()).not.toHaveTextContent("Your app shows the account name");
     fireEvent.click(within(jazz).getByRole("button", { name: "Copy JazzCash number" }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("03001234567"));
+  });
+
+  it("in the new design: the line that says whose account it must be stands above the account, and a button shows that there is more below", () => {
+    const heights = [vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900), vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(400)];
+    const scrollBy = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollBy", { configurable: true, value: scrollBy });
+    try {
+      const sheet = open(withRequest("awaiting_payment"), { step: "pay" });
+      expect(within(sheet()).queryByRole("button", { name: "Show more" }), "classic is as it was").toBeNull();
+      document.documentElement.dataset.design = "v2";
+      fireEvent(window, new Event("resize"));
+      fireEvent.click(within(sheet()).getByRole("button", { name: "Show more" }));
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+      const body = sheet().querySelector(".flow-body") as HTMLElement;
+      body.scrollTop = 500;
+      fireEvent.scroll(body);
+      expect(within(sheet()).queryByRole("button", { name: "Show more" }), "at the end there is no more").toBeNull();
+      expect(within(sheet()).getByText(/^Your app shows the account title before you confirm\./)).toHaveClass("pay-check");
+    } finally {
+      delete document.documentElement.dataset.design;
+      for (const h of heights) h.mockRestore();
+      delete (Element.prototype as { scrollBy?: unknown }).scrollBy;
+    }
+    // Its place is the new design's own (v2.css): after the amount, before everything else.
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "v2", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\.flow-body > \.pay-amount \{ order: -2; \}/);
+    expect(css).toMatch(/\.flow-body > \.pay-check \{\s*order: -1;/);
   });
 
   it("reads an account without a method as the bank, leaves out a JazzCash one without a number, and checks a second name", () => {

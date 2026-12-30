@@ -12,6 +12,7 @@ import { SETTINGS, setting } from "../../../lib/settingsRegistry";
 import { GUIDED_ALONE, HIDDEN_WHILE_SHARING, LAST_CHECK_SENTENCE, LIMITS, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, OnboardingShareCheck, SHARE_PRIVACY_INTRO, ShareCheckPage, SharePrivacyPage } from "../../../views/main/PrivacySettings";
 import { settingsAvailability } from "../../../views/main/SettingsView";
 import { ShareCheckPageV2, SharePrivacyPageV2 } from "./SharePrivacyV2";
+import { resetLanguageForTests, setLanguage } from "../../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../../test/tauri")).eventModule);
@@ -64,6 +65,37 @@ describe("Screen-share privacy v2", () => {
     expect(main).toHaveTextContent("Shown in screen shares");
   });
 
+  it("the main window is hidden for a while from the app's own menu, which goes away by itself; Custom… asks in a window", async () => {
+    respond("privacy_status", makePrivacyStatus({ mainHide: null }));
+    respond("privacy_main_hide", makePrivacyStatus());
+    page();
+    await act(flushAsync);
+    const button = () => screen.getByRole("button", { name: "Hide from screen shares" });
+    fireEvent.click(button());
+    const menu = screen.getByRole("menu", { name: "Hide from screen shares" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["15 min", "1 hour", "Until tomorrow", "Until I turn it off", "Custom…"]);
+    expect(menu.closest("[data-setting]"), "over the page, not inside the row").toBeNull();
+    fireEvent.keyDown(within(menu).getAllByRole("menuitem")[0]!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(button());
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(button());
+    fireEvent.click(screen.getByRole("menuitem", { name: "1 hour" }));
+    await act(flushAsync);
+    fireEvent.click(button());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Custom…" }));
+    const box = within(screen.getByRole("dialog", { name: "Hide from screen shares" }));
+    fireEvent.change(box.getByRole("spinbutton", { name: "How long" }), { target: { value: "0" } });
+    expect(box.getByRole("alert")).toHaveTextContent("Choose between 1 minute and 7 days.");
+    expect(box.getByRole("button", { name: "Hide" })).toBeDisabled();
+    fireEvent.change(box.getByRole("spinbutton", { name: "How long" }), { target: { value: "90" } });
+    fireEvent.click(box.getByRole("button", { name: "Hide" }));
+    await act(flushAsync);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(callsOf("privacy_main_hide").map((c) => c.choice)).toEqual([{ kind: "hour1" }, { kind: "custom", minutes: 90 }]);
+  });
+
   it("a status line's fix: Open System Settings or Hide again", async () => {
     respond("privacy_status", makePrivacyStatus({ platform: "macos", lines: [{ warning: true, text: "Screen Recording is off for EchoLedger.", fix: "open_settings" }] }));
     respond("open_privacy_settings", null);
@@ -73,13 +105,14 @@ describe("Screen-share privacy v2", () => {
     expect(callsOf("open_privacy_settings")).toEqual([{ kind: "screen" }]);
   });
 
-  it("on a Mac: each installed meeting app, Zoom's one setting opened in place, and the one-window switch", async () => {
+  it("on a Mac: each installed meeting app with what is known about it, Zoom's one setting opened in place, and the one-window switch", async () => {
     respond("privacy_status", makePrivacyStatus({ platform: "macos", zoomInstalled: true, apps: MAC_APPS }));
     page();
     await act(flushAsync);
-    expect(screen.getByText("Zoom: hidden")).toBeInTheDocument();
-    expect(screen.getByText("Meet: share a tab")).toBeInTheDocument();
-    expect(screen.queryByText("Teams: not checked"), "not installed").toBeNull();
+    const app = (name: string) => screen.queryByText(name)?.closest("li");
+    expect(app("Zoom")).toHaveTextContent("ZoomVersion 7.1.9Hidden");
+    expect(app("Meet")).toHaveTextContent("Share a tab");
+    expect(app("Teams"), "not installed").toBeUndefined();
     expect(screen.getByText("Chrome 142.0"), "Meet's result is kept for Chrome's version").toBeInTheDocument();
     expect(screen.queryByTestId("zoom-steps")).toBeNull();
     const zoom = screen.getByRole("button", { name: "Set up Zoom" });
@@ -87,8 +120,27 @@ describe("Screen-share privacy v2", () => {
     fireEvent.click(zoom);
     expect(screen.getByTestId("zoom-steps")).toHaveTextContent("Settings › Share Screen › Advanced and set Screen capture mode to Advanced capture with window filtering");
     expect(zoom).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("switch", { name: "I share one window or a tab" })).toBeInTheDocument();
-    expect(screen.getByText(setting("share_privacy.one_window").description!)).toBeInTheDocument();
+    // What the switch does, true whether it is on or off: off, the windows leave the screen (privacy/watch.rs).
+    const one = screen.getByRole("switch", { name: "I share one window or a tab" });
+    expect(one.closest("li")).toHaveTextContent("With this on, EchoLedger stays on screen even when you share your whole screen.");
+    expect(screen.queryByText(setting("share_privacy.one_window").description!)).toBeNull();
+  });
+
+  it("on a Mac in Urdu: what is known about a meeting app is said in Urdu, not in the core's English", async () => {
+    await setLanguage("ur", { root: false });
+    try {
+      const apps = [...MAC_APPS.slice(0, 1), { ...MAC_APPS[1], version: "26.1" }, MAC_APPS[2]];
+      respond("privacy_status", makePrivacyStatus({ platform: "macos", apps }));
+      page();
+      await act(flushAsync);
+      const app = (name: string) => screen.getByText(name).closest("li")!;
+      expect(app("Zoom")).toHaveTextContent("چھپا ہوا");
+      expect(app("Teams")).toHaveTextContent("ابھی جانچا نہیں گیا");
+      expect(app("Meet")).toHaveTextContent("ایک ٹیب شیئر کریں");
+      expect(document.body.textContent).not.toMatch(/hidden|not checked|share a tab|With this on/i);
+    } finally {
+      resetLanguageForTests();
+    }
   });
 
   it("Hide now, and the demo counted down here; Show in screen share waits while hiding is off", async () => {

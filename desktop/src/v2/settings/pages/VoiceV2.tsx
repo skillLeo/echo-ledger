@@ -23,7 +23,8 @@ export function VoicePageV2({ settings, patch, onOpen }: { settings: Settings; p
         <LinkSetting id="voice.snippets" value={String(settings.dictationSnippets.length)} onOpen={() => onOpen("voice.snippets")} />
         <LinkSetting id="voice.history" onOpen={() => onOpen("voice.history")} />
       </Group>
-      <ResetDefaults page={t("Voice notes & dictation")} onReset={() => void patch({ dictationMode: "toggle", dictationOutput: "type", dictationCleanup: true, dictationSounds: true })} />
+      <ResetDefaults page={t("Voice notes & dictation")} what={`${t("Its switches and choices go back.")} ${t("Your replacements, snippets and recent dictations stay.")}`}
+        onReset={() => void patch({ dictationMode: "toggle", dictationOutput: "type", dictationCleanup: true, dictationSounds: true })} />
     </>
   );
 }
@@ -48,7 +49,7 @@ export function ReplacementsPageV2({ settings, patch }: { settings: Settings; pa
         ) : (
           <List label={t("Replacements")} className="el-group__rows">
             {list.map((r) => (
-              <ListRow key={r.from} compact title={<><span dir="auto">{r.from}</span> {isRtl() ? "←" : "→"} <span dir="auto">{r.to || t("(nothing)")}</span></>}
+              <ListRow key={r.from} compact title={<span dir={isRtl() ? "rtl" : "ltr"}><span dir="auto">{r.from}</span> {isRtl() ? "←" : "→"} <span dir="auto">{r.to || t("(nothing)")}</span></span>}
                 control={<Button size="sm" variant="quiet" aria-label={t("Remove :name", { name: r.from })} onClick={() => void patch({ dictationReplacements: list.filter((x) => x !== r) })}>{t("Remove")}</Button>} />
             ))}
           </List>

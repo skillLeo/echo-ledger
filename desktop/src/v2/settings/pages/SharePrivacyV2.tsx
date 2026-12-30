@@ -12,13 +12,14 @@ import { setting } from "../../../lib/settingsRegistry";
 import { prettyShortcut } from "../../../lib/format";
 import { useCopied } from "../../../views/main/SettingsControls";
 import { PrivacyBadgeView } from "../../../components/PrivacyBadge";
-import { MainShareControl, SHOW_FROM_BADGE, ShareLine, ShareToggle, mainShareValue, pinnedValue, usePrivacyV2, useShareToggle, useWindowShare } from "../../../components/ShareVisibility";
+import { SHOW_FROM_BADGE, ShareLine, ShareToggle, mainShareValue, pinnedValue, usePrivacyV2, useShareToggle, useWindowShare } from "../../../components/ShareVisibility";
 import {
   APPLIES_NEXT_CALL, ALWAYS_SHOWN, ALWAYS_SHOWN_VALUE, AFTER_CALL_ALWAYS, MAIN_DURING_CALLS, SHARE_ANCHOR, TOGGLED_WINDOWS, GUIDED_ALONE, HIDDEN_WHILE_SHARING, LIVE_TRANSLATE_SUBTITLE, SHARE_PRIVACY_LEAD, shareFootnote, LIMITS, LINE_FIX_LABEL, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, ZOOM_SETTING,
   displaysValue, hiddenReason, hiddenValue, lastCheckValue, statusValue, useCountdown, versionLine,
 } from "../../../views/main/PrivacySettings";
 import { Badge, Button, Card, Icons, List, ListRow } from "../../components";
 import { Group, LinkSetting, SelectSetting, SwitchSetting, type Patch } from "./rows";
+import { MainHideControl } from "./MainHideControl";
 import { t, tc } from "../../../i18n";
 
 /** A status line's fix: the system's settings, or hiding the windows again. */
@@ -69,13 +70,13 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
             <SwitchSetting id="share_privacy.calls" on={settings.hideFromSharing !== "off"} onChange={(on) => void patch({ hideFromSharing: on ? "all" : "off" })} metaLines={2}
               hint={mainView?.inCall ? `${t(APPLIES_NEXT_CALL)} ${setting("share_privacy.calls").description ?? ""}` : undefined} />
             {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} accountPrivate={settings.hideFromSharing !== "off"} />)}
-            <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
+            <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status, new Date(), mainView)} control={<MainHideControl status={status} />} />
             <ListRow compact anchor="share_privacy.after_call" title={setting("share_privacy.after_call").title} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
             <ListRow compact anchor={ALWAYS_SHOWN.dictation.id} title={setting(ALWAYS_SHOWN.dictation.id).title} meta={t(ALWAYS_SHOWN.dictation.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
           </>
         ) : (
           <>
-            <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
+            <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status, new Date(), mainView)} control={<MainHideControl status={status} />} />
             {Object.values(ALWAYS_SHOWN).map((row) => <ListRow key={row.id} compact anchor={row.id} title={setting(row.id).title} meta={t(row.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />)}
             <LegacyPinnedRow which="card" />
             <LegacyPinnedRow which="captions" />
@@ -111,10 +112,7 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
       </Group>
 
       {mac && status && (
-        <Group title={t("Meeting apps")} footer={<>
-          <p>{t("Each app captures your screen its own way. A 1-minute test with your phone tells you for sure.")}</p>
-          <p>{setting("share_privacy.one_window").description}</p>
-        </>}>
+        <Group title={t("Meeting apps")} footer={<p>{t("Each app captures your screen its own way. A 1-minute test with your phone tells you for sure.")}</p>}>
           {status.apps.filter((a) => a.version || a.app === "meet").map((a) => <AppRow key={a.app} row={a} />)}
           {status.zoomInstalled && (
             <>
@@ -122,7 +120,10 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
               {zoomOpen && <li className="el-row el-row--compact el-row--note" data-testid="zoom-steps"><p className="el-secondary">{t(ZOOM_SETTING)}</p></li>}
             </>
           )}
-          <SwitchSetting id="share_privacy.one_window" on={settings.shareOneWindow} onChange={(v) => void patch({ shareOneWindow: v })} hint={null} />
+          {/* The registry's own line ("EchoLedger stays on screen when you share your whole screen.") is true only while this
+              is on; off, the private windows leave the screen (privacy/watch.rs should_hide). */}
+          <SwitchSetting id="share_privacy.one_window" on={settings.shareOneWindow} onChange={(v) => void patch({ shareOneWindow: v })} metaLines={2}
+            hint={t("With this on, EchoLedger stays on screen even when you share your whole screen.")} />
         </Group>
       )}
 
@@ -192,13 +193,16 @@ function WindowShareRow({ which, accountPrivate = true }: { which: PinnedWindow;
   );
 }
 
-/** A meeting app on a Mac: what is known about it, the version that result is kept for, and Hidden or Visible. */
+/** What is known about a meeting app on this Mac, in the window's language (the core's own line is English). */
+function AppState({ row }: { row: MeetingAppRow }) {
+  if (row.state === "hidden") return <Badge tone="success">{t("Hidden")}</Badge>;
+  if (row.state === "visible") return <Badge tone="warning">{t("Visible")}</Badge>;
+  return <>{row.state === "share_tab" ? t("Share a tab") : t("Not checked yet")}</>;
+}
+
+/** A meeting app on a Mac: its name, the version that result is kept for, and what is known about it. */
 function AppRow({ row }: { row: MeetingAppRow }) {
-  const version = versionLine(row);
-  return (
-    <ListRow compact title={row.line} meta={version ?? undefined}
-      badge={row.state === "hidden" ? <Badge tone="success">{t("Hidden")}</Badge> : row.state === "visible" ? <Badge tone="warning">{t("Visible")}</Badge> : undefined} />
-  );
+  return <ListRow compact title={row.name} meta={versionLine(row) ?? undefined} value={<AppState row={row} />} />;
 }
 
 /** Screen-share privacy › Check screen-share privacy. */
@@ -291,7 +295,7 @@ export function ShareCheckPageV2() {
             ) : status.apps.some((a) => a.version) ? (
               <List label={t("Meeting apps to test")} className="el-group__rows">
                 {status.apps.filter((a) => a.version).map((a) => (
-                  <ListRow key={a.app} compact title={a.line} meta={versionLine(a) ?? undefined}
+                  <ListRow key={a.app} compact title={a.name} meta={versionLine(a) ?? undefined} value={<AppState row={a} />}
                     control={<Button size="sm" onClick={() => void startGuided(a.app)} disabled={busy} aria-label={a.needsTest ? t("Test :app", { app: a.name }) : t("Test again for :app", { app: a.name })}>{a.needsTest ? t("Test") : t("Test again")}</Button>} />
                 ))}
               </List>

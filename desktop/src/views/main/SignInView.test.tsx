@@ -70,8 +70,9 @@ describe("SignInView in an Urdu window (signed out, the window keeps the languag
       fireEvent.click(button("جاری رکھیں"));
       expect(await screen.findByRole("heading", { name: "اپنا اکاؤنٹ بنائیں" })).toBeInTheDocument();
       // "مجھے شرائط اور رازداری منظور ہیں": Terms and Privacy where Urdu puts them, the words toggling the box.
-      const accept = document.querySelector(".sign-in-accept") as HTMLElement;
-      expect([...accept.children].filter((el) => el.tagName !== "INPUT").map((el) => el.textContent)).toEqual(["مجھے", "شرائط", "اور", "رازداری", "منظور ہیں"]);
+      const accept = document.querySelector(".sign-in-accept-words") as HTMLElement;
+      expect(accept.textContent).toBe("مجھے شرائط اور رازداری منظور ہیں");
+      expect(within(accept).getAllByRole("button").map((el) => el.textContent)).toEqual(["شرائط", "رازداری"]);
       fireEvent.click(within(accept).getByText("مجھے"));
       expect(screen.getByRole("checkbox", { name: "مجھے شرائط اور رازداری منظور ہیں" })).toBeChecked();
       expect(document.querySelector(".sign-in-email")).toHaveTextContent("new@example.test کے لیے نیا اکاؤنٹ");
@@ -128,7 +129,7 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     expect((screen.getByLabelText(/Use a different server/) as HTMLInputElement).value).toBe(BUILT_IN);
     expect(screen.getByLabelText(/Name for this computer/)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
-    expect(button("Sign in with QR / code")).toBeInTheDocument();
+    expect(button("Sign in with a code")).toBeInTheDocument();
   });
 
   it("speaks plainly: the data is encrypted, no tokens or keychains", () => {
@@ -158,6 +159,24 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     expect(server.value).toBe("https://other.example.test");
     fireEvent.click(button("Use ledger.example.com again"));
     expect(server.value).toBe(BUILT_IN);
+  });
+
+  it("an address emptied under Advanced and out of sight again is the built-in server, for the email and for the code", async () => {
+    respond("auth_options", OPTIONS);
+    respond("auth_start", { account: "existing", methods: ["password", "code", "google"], signUp: true });
+    respond("pair_device", makeStatus());
+    setup();
+    fireEvent.click(button("Advanced"));
+    fireEvent.change(screen.getByLabelText(/Use a different server/), { target: { value: "" } });
+    // While the field is in sight it can be filled again with one press.
+    expect(button("Use ledger.example.com again")).toBeInTheDocument();
+    fireEvent.click(button("Advanced"));
+    fireEvent.click(button("Sign in with a code"));
+    expect(document.body.textContent).not.toMatch(/server/i);
+    fireEvent.click(button("Sign in with an account instead"));
+    await continueWith("sam@example.test");
+    await waitFor(() => expect(callsOf("auth_start")).toHaveLength(1));
+    expect(callsOf("auth_start")[0].serverUrl).toBe(BUILT_IN);
   });
 
   it("signs a new email up: code, name, Terms, then the account on the Free plan", async () => {
@@ -192,6 +211,8 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     fireEvent.click(button("Terms"));
     fireEvent.click(button("Privacy"));
     expect(callsOf("server_page_open")).toEqual([{ page: "terms", serverUrl: BUILT_IN }, { page: "privacy", serverUrl: BUILT_IN }]);
+    // One sentence with its own spaces: the two pages are links in it.
+    expect(document.querySelector(".sign-in-accept-words")!.textContent).toBe("I accept the Terms and Privacy");
     fireEvent.click(screen.getByRole("checkbox", { name: "I accept the Terms and Privacy" }));
     // The Terms alone are not enough, nor the age alone: both ticks.
     expect(create).toBeDisabled();
@@ -221,6 +242,8 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "I am 18 or older" }));
     fireEvent.click(button("Create account"));
     expect(await screen.findByRole("alert")).toHaveTextContent("This sign-up took too long.");
+    // The server's own words, often English: in an Urdu window they still read from their own side.
+    expect(screen.getByRole("alert")).toHaveAttribute("dir", "auto");
     expect(screen.getByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
     expect(email().value).toBe("new@example.test");
   });
@@ -470,13 +493,13 @@ describe("SignInView: Google in the browser, and QR / code", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The browser sign-in did not finish.");
   });
 
-  it("offers QR / code as a small link with the built-in server, and the way back", async () => {
+  it("offers a code as a small link with the built-in server, and the way back", async () => {
     respond("pair_device", makeStatus());
     const { onSignedIn } = setup();
-    fireEvent.click(button("Sign in with QR / code"));
+    fireEvent.click(button("Sign in with a code"));
     expect(screen.getByRole("heading", { name: "Sign in with a code" })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Server address/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Server: ledger.example.com/)).toBeInTheDocument();
+    // A customer reads nothing about servers; the field is under Advanced (PairingView.test.tsx).
+    expect(document.body.textContent).not.toMatch(/server|ledger\.example/i);
     fireEvent.change(screen.getByLabelText(/Sign-in code/), { target: { value: "ABCD-1234" } });
     fireEvent.click(button("Sign in with code"));
     await waitFor(() => expect(onSignedIn).toHaveBeenCalled());

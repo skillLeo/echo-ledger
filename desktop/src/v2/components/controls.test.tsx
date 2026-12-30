@@ -127,11 +127,61 @@ describe("Select", () => {
     expect(onChange).toHaveBeenCalledWith("ur-en");
   });
 
+  it("a press gives it the focus (a Mac gives a button none), so Esc and the arrows reach the open list", () => {
+    render(<Language />);
+    const control = screen.getByRole("combobox");
+    expect(control).not.toHaveFocus();
+    fireEvent.click(control);
+    expect(control).toHaveFocus();
+  });
+
+  it("a letter typed on it is its own, open or closed, and never reaches the window's shortcuts; it jumps to the match and opens there", () => {
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+    try {
+      render(<Language />);
+      const control = screen.getByRole("combobox");
+      fireEvent.click(control);
+      fireEvent.keyDown(control, { key: "e" });
+      expect(control.getAttribute("aria-activedescendant")).toBe(screen.getByRole("option", { name: "English" }).id);
+      fireEvent.keyDown(control, { key: "n" });
+      fireEvent.keyDown(control, { key: "Escape" });
+      expect(control).toHaveAttribute("aria-expanded", "false");
+      fireEvent.keyDown(control, { key: "n" });
+      expect(control, "no choice begins with it: nothing opens").toHaveAttribute("aria-expanded", "false");
+      fireEvent.keyDown(control, { key: "E" });
+      expect(control.getAttribute("aria-activedescendant")).toBe(screen.getByRole("option", { name: "English" }).id);
+      expect(heard).not.toHaveBeenCalled();
+      // With ⌘ or Ctrl it is the window's (⌘K, ⌘F).
+      fireEvent.keyDown(control, { key: "k", metaKey: true });
+      expect(heard).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", heard);
+    }
+  });
+
   it("closes on a press outside", () => {
     render(<><Language /><p>Outside</p></>);
     fireEvent.click(screen.getByRole("combobox"));
     fireEvent.pointerDown(screen.getByText("Outside"));
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("a list opened with the mouse has the keyboard on a Mac too: arrows move, and one Esc closes the list, not the window around it", () => {
+    // WebKit gives a button pressed with the mouse no focus (nor does fireEvent.click): it stays on the window's own box.
+    const onClose = vi.fn();
+    render(<div className="el-root"><Dialog open title="Move" onClose={onClose}><Language /></Dialog></div>);
+    const control = screen.getByRole("combobox");
+    screen.getByRole("dialog").focus();
+    fireEvent.click(control);
+    expect(control).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(control.getAttribute("aria-activedescendant")).toBe(screen.getByRole("option", { name: "English" }).id);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("D-235: inside a dialog the list floats in its own layer over the dialog, never inside its body that clips it", () => {
