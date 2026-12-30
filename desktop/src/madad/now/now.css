@@ -13,7 +13,12 @@
 .mdn-lead { color: var(--el-role-text-secondary); font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
 .mdn-lead[data-bad] { color: var(--el-role-danger-default); }
 .mdn-note { padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); }
-.mdn-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-24) var(--el-space-16); }
+div.mdn-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-8) var(--el-space-16); }
+.mdn-note > p { flex: 1 1 calc(4 * var(--el-space-64)); min-inline-size: 0; }
+/* Dense: two cards stay beside each other, and what a press answers stands under them, behind its card in the page's order. */
+.mdn-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; gap: var(--el-space-24) var(--el-space-16); }
+.mdn-told, .mdn-way--small[data-best], .mdn-way--small[data-best] ~ .mdn-way--small { grid-column: 1 / -1; }
+.mdn-told { scroll-margin-block: var(--el-space-16); }
 .mdn .mdn-way { display: flex; border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-call-raised); }
 .mdn .mdn-way:not([aria-disabled]):hover { border-color: var(--el-role-accent-default); }
 .mdn .mdn-way[aria-disabled], .mdn .mdn-way[aria-busy] { cursor: default; }
@@ -28,6 +33,9 @@
 .mdn-way--big strong { font-size: var(--el-text-title-m-size); line-height: var(--el-text-title-m-line); }
 .mdn-way--big .mdn-quiet { font-size: var(--el-text-transcript-size); line-height: var(--el-text-transcript-line); }
 .mdn-way--small .mdn-way-words { gap: 0; }
+/* The mark stands beside the title, or in a line of its own where there is no room: in the line of small words it lay on the title. */
+.mdn-way--small[data-best] .mdn-way-words { flex: 1; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: var(--el-space-4) var(--el-space-8); }
+.mdn-way--small[data-best] .mdn-way-words > .mdn-quiet { flex-basis: 100%; }
 .mdn-way--big .mdn-tile { display: grid; place-items: center; inline-size: var(--el-space-40); block-size: var(--el-space-40); border-radius: var(--el-radius-lg); background: var(--el-role-state-hover); }
 .mdn-way--big[data-best] .mdn-tile, .mdn-best { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .mdn-best { padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-full); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 600; white-space: nowrap; }

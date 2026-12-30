@@ -187,6 +187,7 @@ function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHe
       <div className="mdn-main">
         {best ? (
           <Question lang={lang} name={them || word("before.they", lang)} best={best.best} why={best.why} sample={priceIn(points)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
+            onChoose={data !== null && reason !== null ? () => void api.madadOpenRecording(of).catch(() => undefined) : undefined}
             said={is === "browser" || is === "window" ? { text: say(is === "window" ? "openedHere" : "opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
             onOpen={open} onKeep={onKeep} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
         ) : today}
