@@ -42,8 +42,8 @@ export function AfterStrip({ lang, as, assistant, data, onAnswer }: { as: FrameS
   const [fixing, setFixing] = useState<string[]>([]);
   const onFixing = useCallback((of: string, isOpen: boolean) => setFixing((now) => (isOpen ? [...now, of] : now.filter((one) => one !== of))), []);
   const isLine = as === "stack" && data.card.state !== "none";
-  // What somebody is typing stays in sight, whatever changes around it. A press can still put it away.
-  const needs = isLine ? fixing.join() : "";
+  // What somebody is typing and what could not be saved comes into sight by itself, whatever changes around it. A press can still put it away.
+  const needs = isLine ? [...fixing, ...data.learned.filter((l) => l.failed && !l.answer).map((l) => `${l.id} failed`)].join() : "";
   const [seen, setSeen] = useState("");
   if (needs !== seen) { setSeen(needs); if (needs) setOpen(true); }
   if (as === "row") return null;

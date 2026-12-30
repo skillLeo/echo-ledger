@@ -430,6 +430,19 @@ describe("what was learned", () => {
       vi.unstubAllGlobals();
     });
 
+  it("opens by itself when an answer could not be saved, and a press still puts it away", () => {
+    const data = after("en", "agreed");
+    const strip = (failed: boolean) => <AfterStrip lang="en" assistant="Madad" as="stack" data={{ ...data, learned: data.learned.map((l, n) => (failed && n === 0 ? { ...l, failed: { typed: "40%" } } : l)) }} onAnswer={() => {}} />;
+    const { container, rerender } = render(strip(false));
+    const line = container.querySelector(".mdp-fold")!;
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    rerender(strip(true));
+    expect([line.getAttribute("aria-expanded"), screen.getByRole("alert").textContent]).toEqual(["true", word("after.notSaved", "en")]);
+    fireEvent.click(line);
+    rerender(strip(true));
+    expect([line.getAttribute("aria-expanded"), screen.queryByRole("alert")]).toEqual(["false", null]);
+  });
+
   it("an answer that was not saved is asked again, and Fix begins with what was typed", () => {
     const [first] = after("en", "agreed").learned;
     render(<LearnedCards lang="en" learned={[{ ...first, failed: { typed: "40%" } }]} onAnswer={() => {}} />);

@@ -651,6 +651,24 @@ describe("a look whose answer could not be shown here", () => {
     }
   });
 
+  it("never puts the button that sends a look where the one stood that hides the window: a second press there meets nothing", () => {
+    for (const lang of ["en", "ar", "ur"] as const) {
+      const look = vi.fn(async () => true);
+      const at = (privacy: PrivacyKind) => <LookPopUp lang={lang} assistant="Madad" look={lookOf(ready, { look })} privacy={privacy} sign={privacy} onHide={nothing} onClose={nothing} onSent={nothing} onShow={nothing} />;
+      const { rerender, unmount } = render(at("visible"));
+      const row = screen.getByRole("button", { name: word("phone.hideWindow", lang) }).closest(".mdt-two")!;
+      expect(row.children[0].textContent).toBe(word("phone.hideWindow", lang));
+      rerender(at("private"));
+      expect([...row.children].map((half) => half.textContent)).toEqual(["", word("look.go", lang)]);
+      expect(row.isConnected).toBe(true);
+      fireEvent.click(row.children[0]);
+      expect(look).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: word("look.go", lang) }));
+      expect(look).toHaveBeenCalledTimes(1);
+      unmount();
+    }
+  });
+
   it("goes to nobody by a second press on what hides the window: the answers about a password keep their place when that goes", () => {
     for (const unread of [false, true]) {
       const { container, unmount } = draw("en", "visible", { ...ready, secret_pending: true, unread });
