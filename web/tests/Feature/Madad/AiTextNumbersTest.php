@@ -330,15 +330,21 @@ describe('after a Live Assist call', function (): void {
             ->and(ClientMemoryItem::query()->withoutGlobalScopes()->orderBy('id')->pluck('text')->all())->toEqualCanonicalizing(['My action: Send the plan on 5 March', 'My action: Send an invoice for 2,700 dollars (verify)']);
     });
 
-    /** The report of a call whose other side says [$said], where the model writes that we build [$written]; the line is kept as the call keeps it. */
-    $promised = function (string $said, string $written): array {
+    /** The report of a call whose other side says [$said], where the model writes that we build [$written]; the line is kept as the call keeps it.
+     *  [$noted]: the language that the whole call is noted as. */
+    $promised = function (string $said, string $written, ?string $noted = null): array {
         $session = ($this->ended)();
         AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 't9', 'channel' => 'other', 'start_ms' => 90_000, 'end_ms' => 95_000, 'text' => HindiLetters::inUrduMarked($said), 'language' => 'ur']);
+        if ($noted !== null) {
+            AssistTurn::query()->where('assist_session_id', $session->id)->update(['language' => $noted]);
+        }
         fakeAssistReportAi(($this->words)(['summary' => "They want a shop. They need {$written}.", 'mistakes' => [], 'promises' => ["Build {$written}"], 'action_items' => ["Send a draft of {$written}"],
             'follow_up_email' => ['subject' => 'The shop', 'body' => "Thank you for the call. We will build {$written}."]]));
 
         return array_intersect_key(app(AssistReport::class)->make($session, null), array_flip(['summary', 'promises', 'action_items', 'follow_up_email']));
     };
+    $sureAs = fn (string $written): array => ['summary' => "They want a shop. They need {$written}.", 'promises' => ["Build {$written}"], 'action_items' => ["Send a draft of {$written}"],
+        'follow_up_email' => ['subject' => 'The shop', 'body' => "Thank you for the call. We will build {$written}."]];
     $signedAs = fn (string $written): array => ['summary' => "They want a shop. They need {$written} (verify).", 'promises' => ["Build {$written} (verify)"], 'action_items' => ["Send a draft of {$written} (verify)"],
         'follow_up_email' => ['subject' => 'The shop', 'body' => 'Thank you for the call.', 'left_out' => ["We will build {$written}."]]];
 
@@ -358,6 +364,21 @@ describe('after a Live Assist call', function (): void {
         expect($promised->call($this, $kept, '5 pages'))->toBe(['summary' => 'They want a shop. They need 5 pages.', 'promises' => ['Build 5 pages'], 'action_items' => ['Send a draft of 5 pages'],
             'follow_up_email' => ['subject' => 'The shop', 'body' => 'Thank you for the call. We will build 5 pages.']]);
     });
+
+    it('marks an unsure number whatever language the call is noted as', function (string $noted, string $said, string $written) use ($promised, $signedAs): void {
+        expect($promised->call($this, $said, $written, $noted))->toBe($signedAs($written));
+    })->with(['en', 'ar', 'ur'])->with([
+        'Arabic' => ['السعر [?تسعة] آلاف ريال', '9,000 riyals'],
+        'Urdu' => ['قیمت [?نو] ہزار ریال ہے', '9,000 riyals'],
+        'an unsure word that is no number, before a lakh' => ['[?so] lakh rupay', '100,000 rupees'],
+    ]);
+
+    it('says a sure price as sure in a call noted as another language', function (string $noted, string $said, string $written) use ($promised, $sureAs): void {
+        expect($promised->call($this, $said, $written, $noted))->toBe($sureAs($written));
+    })->with([
+        'Arabic in an English call' => ['en', 'السعر تسعة آلاف ريال', '9,000 riyals'], 'Urdu in an English call' => ['en', 'قیمت نو ہزار ریال ہے', '9,000 riyals'],
+        'Arabic in an Arabic call' => ['ar', 'السعر تسعة آلاف ريال', '9,000 riyals'], 'Roman Urdu in an Arabic call' => ['ar', 'lakh rupay', '100,000 rupees'],
+    ]);
 
     it('leaves the sentence out of the email, and says which', function (): void {
         fakeAssistReportAi(($this->words)());

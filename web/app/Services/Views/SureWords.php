@@ -9,6 +9,7 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\NoteCheck;
 use App\Services\Madad\KeyFacts\Reader;
+use App\Services\Madad\KeyFacts\Token;
 use App\Stt\HindiLines;
 use App\Stt\ScriptCheck;
 use App\Support\HindiLetters;
@@ -100,7 +101,8 @@ final class SureWords
 
     /**
      * Whether a marker of [$line] stands on a number, or "[unclear]" right beside one ("[unclear] thousand"): what was
-     * said there nobody knows. A mark that holds a number word has one, whatever stands beside it ("[?نو] پیج").
+     * said there nobody knows. A mark that holds a number word has one, whatever stands beside it ("[?نو] پیج"), and one right
+     * beside a hundred, a thousand or a lakh may hide the rest of that number ("[?so] lakh").
      *
      * @param  bool  $known  false: the call's language is not known, and [$language] only tells the letters
      */
@@ -116,7 +118,11 @@ final class SureWords
             }
             // Spaces for the brackets: a number they stand in is read as one, and every character keeps its place.
             $plain = preg_replace_callback('/(\[\?|\[unclear:?)([^\]|]*)([^\]]*\])/u', fn (array $m): string => str_repeat(' ', strlen($m[1])).$m[2].str_repeat(' ', strlen($m[3])), $line) ?? $line;
-            $facts = array_filter(array_merge(...array_map(fn (string $l): array => KeyFacts::read($plain, $l), self::languagesOf($line, $line, $language, $known))), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true));
+            $languages = self::languagesOf($line, $line, $language, $known);
+            if (array_any($languages, fn (string $l): bool => self::isBesideHundredOrMore($markers[0], $line, new Reader($plain, $l)))) {
+                return true;
+            }
+            $facts = array_filter(array_merge(...array_map(fn (string $l): array => KeyFacts::read($plain, $l), $languages)), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true));
             foreach ($markers[0] as [$marker, $at]) {
                 $from = mb_strlen(substr($line, 0, $at));
                 $to = $from + mb_strlen($marker);
@@ -137,6 +143,27 @@ final class SureWords
     }
 
     /**
+     * Whether the word right before or right behind one of [$markers] is a hundred, a thousand, a lakh, a crore or a million.
+     *
+     * @param  list<array{0: string, 1: int}>  $markers  with their place in [$line], in bytes
+     * @param  Reader  $reader  of the line with spaces for the brackets
+     */
+    private static function isBesideHundredOrMore(array $markers, string $line, Reader $reader): bool
+    {
+        foreach ($markers as [$marker, $at]) {
+            $from = mb_strlen(substr($line, 0, $at));
+            $to = $from + mb_strlen($marker);
+            $before = array_find_key(array_reverse($reader->toks, true), fn (Token $t): bool => $t->end <= $from);
+            $behind = array_find_key($reader->toks, fn (Token $t): bool => $t->start >= $to);
+            if (($before !== null && $reader->isHundredOrMore($before)) || ($behind !== null && $reader->isHundredOrMore($behind))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether [$words] of [$line] hold a digit or a number word, also one that is often no number ("نو", "دو", "do"): when a
      * text is checked against its line, such a word proves a number too.
      */
@@ -152,14 +179,15 @@ final class SureWords
     }
 
     /**
-     * Every language that [$words] of [$line] may be read in when a text is checked against the line.
+     * Every language that [$words] of [$line] may be read in when a text is checked against the line. The letters tell it: an
+     * Arabic or an Urdu number is said in a call noted as English too.
      *
      * @return list<string>
      */
     private static function languagesOf(string $words, string $line, string $language, bool $known): array
     {
         return match (true) {
-            ScriptCheck::counts($words)['arabic'] > 0 => $known ? [$language === 'ar' ? 'ar' : 'ur'] : ['ur', 'ar'],
+            ScriptCheck::counts($words)['arabic'] > 0 => ['ur', 'ar'],
             // In an English line "so" and "do" are no hundred and no two.
             $known && ($language === 'ar' || ($language === 'en' && KeyFacts::guessLang($line) === 'en')) => ['en'],
             default => ['ur-Latn', 'en'],

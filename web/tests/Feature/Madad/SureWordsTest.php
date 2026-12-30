@@ -168,6 +168,25 @@ it('sees one in an English and an Arabic call too, and none in a word that is no
         ->and(SureWords::isSure('[?So] we need 5 pages', 'en'))->toBeTrue()->and(SureWords::isSure('We [?do] need 5 pages', 'en'))->toBeTrue();
 });
 
+it('reads a word by its letters, not by the language the call is noted as', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeFalse($line);
+})->with([null, 'en', 'ur', 'ar'])->with(['السعر [?تسعة] آلاف ريال', 'نريد [?تسع] صفحات', 'قیمت [?نو] ہزار ریال ہے', 'ہمیں [?پانچ] پیج چاہیے']);
+
+/*
+| Before a lakh an unsure word may have been its number, and behind one the rest of it: "[?so] lakh" may be a hundred lakh.
+*/
+it('takes a hundred, a thousand, a lakh, a crore or a million beside an unsure word as unsure', function (?string $language, string $size): void {
+    foreach (["[?xyz] {$size}", "We pay [?xyz] {$size} dollars", "It is 5 {$size} [?xyz] for the shop", "[?xyz], {$size}", "[unclear] {$size}"] as $line) {
+        expect(SureWords::isSure($line, $language))->toBeFalse($line);
+    }
+})->with([null, 'en', 'ur', 'ar'])->with(['hundred', 'thousand', 'lakh', 'crore', 'million', 'سو', 'ہزار', 'لاکھ', 'کروڑ', 'ملین', 'مئة', 'ألف', 'آلاف', 'مليون']);
+
+it('keeps a line sure whose unsure word stands away from the hundred or the thousand', function (?string $language): void {
+    foreach (['It is five thousand dollars for the [?shop]', 'The [?shop] costs five thousand dollars', 'It is five thousand dollars', 'قیمت پانچ ہزار روپے ہے', '[?دکان] کی قیمت پانچ ہزار روپے ہے', 'السعر تسعة آلاف ريال'] as $line) {
+        expect(SureWords::isSure($line, $language))->toBeTrue($line);
+    }
+})->with([null, 'en', 'ur', 'ar']);
+
 it('changes nothing for a mark on another word and for a line without a mark', function (string $line): void {
     foreach ([null, 'ur', 'en'] as $language) {
         expect(SureWords::isSure($line, $language))->toBeTrue($line);

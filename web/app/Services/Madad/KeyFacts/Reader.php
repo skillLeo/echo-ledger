@@ -256,6 +256,12 @@ final class Reader
         return $i < $this->n && array_any($this->lists($i), static fn (Words $l): bool => isset($l->hundred[$w]) || isset($l->scale[$w]));
     }
 
+    /** Word [$i] says how large a number is: a hundred, a thousand, a lakh, a crore, a million, also two or many of them. */
+    public function isHundredOrMore(int $i): bool
+    {
+        return isset($this->toks[$i]) && (in_array($this->look($i)[0] ?? '', ['hundred', 'hundreds', 'scale', 'dual', 'joined'], true) || $this->isPlural($i));
+    }
+
     /**
      * A half or a quarter spoken in front of digits: ساڑھے 6,000 is 6,500, and so is ساڑھے 6,500, where the engine wrote the whole number
      * behind its first word.
