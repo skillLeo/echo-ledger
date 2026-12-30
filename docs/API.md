@@ -3165,7 +3165,9 @@ v1.1, `null` unless `failed`; since v1.5 also `backup_engine`, `backup_reason`, 
 
 ### Editing transcripts (since v1.1)
 Only `completed` transcripts can be edited (`409 transcript_not_ready` otherwise). Timings never change: an edited
-segment keeps `start_ms` / `end_ms` and loses its `words` (their timings no longer match). The first edit keeps the
+segment keeps `start_ms` / `end_ms` and loses its `words` (their timings no longer match). A replacement (`replace`, an
+accepted suggestion, a rule of the vocabulary) keeps the other words with their times and marks, and a replaced word can
+have `typed: true`: no engine heard it, so its `confidence` is `null`. The first edit keeps the
 provider's text as the `original` revision; every change adds a revision (the newest 50 are kept besides the
 original). Each change bumps the session's `updated_at`, so other devices sync it.
 
@@ -3196,6 +3198,7 @@ words in that segment (an edit, with a revision); `{"accept": false}` dismisses 
 ### `POST /api/transcripts/{id}/replace` — `sessions:write` (since v1.1)
 `{"find": "acme", "replace": "Acme Ltd", "match_case": false, "whole_word": false}` → `200 {"replaced": 3,
 "transcript": {…}}`. The search is literal (no patterns) and Unicode-aware; `replaced: 0` saves nothing.
+All other words of a changed segment stay in `words` with their marks; a replaced one can have `typed: true`.
 
 ### `POST /api/transcripts/{id}/restore` — `sessions:write` (since v1.1)
 Puts the provider's original text back (`edited_at` becomes `null`) and records a `restore` revision. A transcript
