@@ -2758,8 +2758,13 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 }
 /* This pill says "نظر آتا ہے" or "نجی", neither with a tall stroke: its words stand higher than other words do. */
 :lang(ur) .main-share-toggle .share-toggle-label { margin-block-end: var(--el-space-8); }
-:lang(ur) .main-share { min-height: var(--el-component-pill-height); padding-block: 0; }
+/* The line at the window's foot is as high as a control: its tails would reach the window's edge otherwise. */
+:lang(ur) .main-share { min-height: var(--el-component-pill-height-urdu); padding-block: 0; }
 :lang(ur) .main-share .share-line { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+:lang(ur) .main-share .share-line-action {
+  display: inline-flex; align-items: center; height: var(--el-component-pill-height); padding: 0 var(--el-space-12) var(--el-space-4);
+  font-size: var(--el-text-urdu-caption-size);
+}
 /* The small lines that took English's height: where one is, in a list picked from, a project's name. */
 :lang(ur) :is(.el-crumbs__step, .el-lib-row2__selected, .el-pv2-all, .el-pv2-row__main, .el-pv2-rec__hit) {
   font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);

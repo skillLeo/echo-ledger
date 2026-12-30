@@ -109,6 +109,18 @@ describe("what lies beside Urdu words", () => {
     expect(Math.abs(foot - 1.18 * 14 - (32 - foot - 0.45 * 14))).toBeLessThanOrEqual(2);
   });
 
+  it("the line at the window's foot, and the small button in it, hold their words: no tail reaches the window's edge", () => {
+    const height = (selector: string) => px(new RegExp(`${selector.replace(/[.()]/g, "\\$&")} \\{[^}]*height: var\\((--el-[\\w-]+)\\)`).exec(v2)?.[1] ?? "none");
+    const row = height(":lang(ur) .main-share"), button = height(":lang(ur) .main-share .share-line-action");
+    // "سکتے" reaches 1.86 of the letter's size over its foot, "آپ" 0.5 under it; 1 px is the border over the line.
+    const foot = 1 + (row - 1 - 28) / 2 + baseline("urdu-line.ttf", 14, 28);
+    expect(foot - 1 - 1.86 * 14).toBeGreaterThanOrEqual(2);
+    expect(row - foot - 0.5 * 14).toBeGreaterThanOrEqual(2);
+    // "شیئر چیک چلائیں", the longest word of its button: 1.46 over, 0.43 under.
+    expect(button - (1.46 + 0.43) * 14).toBeGreaterThanOrEqual(4);
+    expect(button).toBeLessThan(row);
+  });
+
   it("the panel's rows are as high as a button on both systems, so the chosen one's grey row holds its words", () => {
     expect(rule(v2, ":lang(ur) .el-shell--nav .el-panel .el-nav-item")).toContain("min-block-size: var(--el-component-button-height);");
     expect(px("--el-desktop-panel-item-height")).toBeLessThan(px("--el-component-button-height"));
