@@ -1,5 +1,6 @@
 // Settings in two levels (UX-11, DES-05): with the panel (the search and the groups) a page is its group's whole page,
-// its pages as titled sections; no inner list and no "‹ Settings". A sub-page goes back to its group's page.
+// its pages as titled sections; no inner list, and "‹ Settings" only while no panel stands beside the page. A sub-page
+// goes back to its group's page; the title row's ← → walk the groups that were opened.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SettingsPatch } from "../../../lib/ipc";
@@ -270,7 +271,7 @@ describe("the app in two levels (ui_v2.library)", () => {
     Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
     return () => Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true, writable: true });
   });
-  const app = async () => {
+  const app = async (flags: Record<string, boolean> = {}) => {
     respond("app_status", makeStatus({ platform: "macos" }));
     respond("library_list", [makeItem("a")]);
     respond("library_refresh", [makeItem("a")]);
@@ -280,7 +281,7 @@ describe("the app in two levels (ui_v2.library)", () => {
     respond("app_menu_set", null);
     respond("dock_activity_set", null);
     respond("activity_list", { data: [], unread_count: 0 });
-    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.settings": true, "ui_v2.library": true }, ui_classic: false });
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.settings": true, "ui_v2.library": true, ...flags }, ui_classic: false });
     render(<MainApp />);
     for (let i = 0; i < 3; i++) await act(flushAsync);
     await screen.findByRole("navigation", { name: "Main" }, { timeout: 15_000 });
@@ -316,6 +317,94 @@ describe("the app in two levels (ui_v2.library)", () => {
     fireEvent.click(back);
     for (let i = 0; i < 3; i++) await act(flushAsync);
     expect(await screen.findByRole("heading", { level: 1, name: "About & help" })).toBeInTheDocument();
+  });
+
+  const settle = async (times = 3) => { for (let i = 0; i < times; i++) await act(flushAsync); };
+  const onRail = (name: RegExp) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name });
+  const arrow = (name: "Back" | "Forward") => within(screen.getByTestId("title-row")).getByRole("button", { name });
+  const pageTitle = (name: string) => screen.findByRole("heading", { level: 1, name });
+
+  it("Back and Forward walk the groups opened, then the list, then the place before Settings; the panel marks the group shown", async () => {
+    await app();
+    fireEvent.click(onRail(/^Settings/));
+    await settle();
+    fireEvent.click(panel().getByRole("button", { name: "Recording" }));
+    await settle();
+    fireEvent.click(panel().getByRole("button", { name: "Appearance" }));
+    await settle();
+    await pageTitle("Appearance");
+    // Help is in About & help: gone back from there by its own button, it is no step to walk through again.
+    fireEvent.click(panel().getByRole("button", { name: "About & help" }));
+    await settle();
+    fireEvent.click(within(document.querySelector<HTMLElement>("[data-v2=settings-group]")!).getByRole("button", { name: /^Help/ }));
+    await settle();
+    await pageTitle("Help");
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-v2=help] > .el-page__back")!);
+    await settle();
+    await pageTitle("About & help");
+    fireEvent.click(arrow("Back"));
+    await settle();
+    await pageTitle("Appearance");
+    expect(panel().getByRole("button", { name: "Appearance" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(arrow("Back"));
+    await settle();
+    await pageTitle("Recording");
+    expect(panel().getByRole("button", { name: "Recording" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(arrow("Back"));
+    await settle();
+    await pageTitle("Settings");
+    expect(panel().getByRole("button", { name: "Recording" })).not.toHaveAttribute("aria-current");
+    fireEvent.click(arrow("Forward"));
+    await settle();
+    await pageTitle("Recording");
+    fireEvent.click(arrow("Back"));
+    await settle();
+    fireEvent.click(arrow("Back"));
+    await settle();
+    expect(onRail(/^Settings/)).not.toHaveAttribute("aria-current");
+  });
+
+  it("in a small window (no panel beside the page) a group's page has \"‹ Settings\": to the list, the keyboard on the group it came from; Esc does it too", async () => {
+    const wide = window.innerWidth;
+    await app({ "ui_v2.setup_health": true });
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 860, configurable: true, writable: true });
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      fireEvent.click(onRail(/^Settings/));
+      await settle();
+      const row = (name: string) => within(screen.getByRole("main")).getByRole("button", { name });
+      fireEvent.click(row("Recording"));
+      await settle();
+      await pageTitle("Recording");
+      const up = document.querySelector<HTMLButtonElement>("[data-v2=settings-group] > .el-page__back")!;
+      expect(up).toHaveTextContent("Settings");
+      // A sub-page has its own way back, to its group: one button, and Esc goes one step only.
+      fireEvent.click(screen.getByRole("button", { name: /^Call sites/ }));
+      await settle();
+      expect([...document.querySelectorAll(".el-page__back")].map((b) => b.textContent)).toEqual(["Recording"]);
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      await settle();
+      await pageTitle("Recording");
+      fireEvent.click(document.querySelector("[data-v2=settings-group] > .el-page__back")!);
+      await settle();
+      await pageTitle("Settings");
+      expect(row("Recording")).toHaveFocus();
+      // Setup & health is a page of its own, with the same way back.
+      fireEvent.click(row("Setup & health"));
+      await settle();
+      await pageTitle("Setup & health");
+      expect(document.querySelector(".el-page__back")).toHaveTextContent("Settings");
+      fireEvent.click(document.querySelector(".el-page__back")!);
+      await settle();
+      fireEvent.click(row("Appearance"));
+      await settle();
+      await pageTitle("Appearance");
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      await settle();
+      await pageTitle("Settings");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: wide, configurable: true, writable: true });
+    }
   });
 
   it("the panel's search finds a setting and opens its group's page at it", async () => {

@@ -1585,10 +1585,12 @@ export default function MainApp() {
           <div className="el-root el-embedded">
             <SettingsV2 key={settingsVisit} available={settingsAvailable} section={settingsSection} onSignOut={() => void signOut()} setupHealth={ui.flags["ui_v2.setup_health"]}
               inPanel={ui.flags["ui_v2.library"]} onOpen={openAccount}
+              onHome={ui.flags["ui_v2.library"] ? () => { lastSettings.current = null; setSettingsSection(null); } : undefined}
               footer={<ClassicSwitchV2 state={ui} onState={setUi} />}
-              renderPage={(section, onHome) => section.id === "setup_health" && ui.flags["ui_v2.setup_health"]
-                // Two levels (UX-11): Setup & health is a Settings group of its own page (DES-07), with no "‹ Settings".
-                ? <SetupHealthV2 platform={status.platform} onBack={ui.flags["ui_v2.library"] ? undefined : onHome} />
+              renderPage={(section, onHome, onUp) => section.id === "setup_health" && ui.flags["ui_v2.setup_health"]
+                // Two levels (UX-11): Setup & health is a Settings group of its own page (DES-07), with "‹ Settings" only
+                // while the panel is not beside it.
+                ? <SetupHealthV2 platform={status.platform} onBack={ui.flags["ui_v2.library"] ? onUp : onHome} />
                 : section.id === "help" && helpV2Reachable(ui.flags)
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} screenHelp={ui.flags.ca_screen_help} compactFloating={ui.flags.ui_compact_floating} onMacCheck={() => setSettingsSection({ id: deviceCheckSection(status.platform), seq: ++navigations.current })}
                     start={helpStart} onSettings={openAccount}
@@ -1599,7 +1601,7 @@ export default function MainApp() {
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])
                     ? <SettingsPagesV2 section={section} threeLevels={ui.flags["ui_v2.library"]} grouped={ui.flags["ui_v2.library"]} available={settingsAvailable} zoom={ui.flags.v21_zoom}
                       language={urdu && account ? { value: accountLanguage(account) ?? lang, onChange: (l) => void changeLanguage(l), error: languageError } : undefined}
-                      onHome={onHome} onSection={(id) => openAccount(id)} run={run} status={status} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} />
+                      onHome={onHome} onUp={onUp} onSection={(id) => openAccount(id)} run={run} status={status} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} />
                     : <SettingsView status={status} run={run} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} section={section} pageOnly={{ onHome }} callRules={ui.flags.call_rules} />} />
           </div>
         </Suspense>
