@@ -742,7 +742,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   /** The fix box's buttons: Review and each decision put the keyboard there, or back on Review. */
   const fixBox = (fix: TranscriptSuggestion) => (
-    <div className="el-suggest-pop" role="group" aria-label={t("Suggested fix")} data-fix={fix.id}>
+    <div className="el-suggest-pop" role="group" lang={lang} aria-label={t("Suggested fix")} data-fix={fix.id}>
       <span dir={rtl ? "rtl" : "auto"}>{withParts(t("Change :from to :to?"), { from: <b>{fix.from}</b>, to: <b>{fix.to}</b> })}{fix.reason ? <span className="el-secondary"> ({fix.reason})</span> : null}</span>
       <Button size="sm" variant="primary" loading={fixBusy} loadingLabel={t("Changing…")} onClick={() => void decideFix(fix, true)}>{t("Accept")}</Button>
       <Button size="sm" disabled={fixBusy} onClick={() => void decideFix(fix, false)}>{t("Dismiss")}</Button>
