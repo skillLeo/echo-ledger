@@ -11,7 +11,6 @@ use App\Enums\SourceApp;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
-use App\Enums\UploadStatus;
 use App\Exceptions\ApiError;
 use App\Exceptions\RetranscribeRefused;
 use App\Http\Controllers\Controller;
@@ -31,7 +30,7 @@ use App\Services\FinalTranscriptCoordinator;
 use App\Services\SessionLifecycle;
 use App\Services\SessionMarkers;
 use App\Services\Sharing\Teammates;
-use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\WholeRecordings;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
@@ -198,37 +197,17 @@ final class SessionController extends Controller
     }
 
     /**
-     * The id of this person's recording in this workspace that has the sound about to be uploaded (the same SHA-256),
-     * or null. The apps let go of their own copy on this answer, so only a recording whose sound is here whole counts:
-     * its upload finished and checked, the recording and its audio not in Trash and not erased, its file still stored.
+     * The id of this person's recording in this workspace that has the sound about to be uploaded whole
+     * (WholeRecordings), or null.
      *
      * @param  list<array<string, mixed>>  $artifacts
      */
     private function duplicateOf(Device $device, array $artifacts): ?string
     {
         $primary = collect($artifacts)->firstWhere('role', RecordingRole::Primary->value);
-        $sha = is_array($primary) ? strtolower((string) ($primary['sha256'] ?? '')) : '';
-        if ($sha === '') {
-            return null;
-        }
-        // Not through the recording's own relation: that one reads recordings in Trash too.
-        $live = CaptureSession::query()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)
-            ->whereNull('audio_deleted_at')->whereNull('media_erased_at')->select('id');
-        $whole = Recording::query()
-            ->where('role', RecordingRole::Primary->value)->where('sha256', $sha)
-            ->where('upload_status', UploadStatus::Ready->value)->whereNotNull('stored_path')->where('stored_path', '!=', '')
-            ->whereIn('capture_session_id', $live)
-            ->orderBy('created_at')->orderBy('id')->get(['id', 'capture_session_id', 'stored_path']);
-        try {
-            // Recordings of the same sound mostly read one file (STO-E), so this asks the storage once.
-            return $whole->unique('stored_path')
-                ->first(fn (Recording $recording): bool => app(RecordingFiles::class)->exists((string) $recording->stored_path))?->capture_session_id;
-        } catch (Throwable $e) {
-            // The storage does not answer: not sure, so no duplicate. A second copy costs nothing, a lost one does.
-            report($e);
+        $sha = is_array($primary) ? (string) ($primary['sha256'] ?? '') : '';
 
-            return null;
-        }
+        return $sha === '' ? null : app(WholeRecordings::class)->withSound($device->workspace_id, $device->user_id, $sha)?->capture_session_id;
     }
 
     /** POST /api/sessions/{id}/finish — attach the artifacts of an open session (creator device only; idempotent). */
