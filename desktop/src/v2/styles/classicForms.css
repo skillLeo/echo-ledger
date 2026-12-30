@@ -32,6 +32,26 @@
 [data-design="v2"] .sheet .links-list:lang(ur) { max-block-size: calc(var(--el-space-64) * 3); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.compact:lang(ur) { font-size: var(--el-text-urdu-caption-size); }
 [data-design="v2"] :is(.sign-in, .pairing) .btn:not(.compact):lang(ur) { min-block-size: var(--el-component-pill-height-urdu); }
+/* Urdu in these fields (why: v2.css, Fields): words on the field face's own line, which cuts no stroke; an address, a
+   code, a day and a password's dots in the computer's own face (a Mac draws the dots in the first face named, and
+   Nastaliq has none), as high as the buttons. The field face is declared here too, for the sign-in page. */
+@font-face {
+  font-family: "Noto Nastaliq Urdu Field"; src: url("../../assets/fonts/noto-nastaliq-urdu-field.woff2") format("woff2"); font-weight: 400 700; font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) :is(input.input, .searchbox > input):lang(ur) {
+  font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font); font-size: var(--el-text-urdu-caption-size); line-height: normal;
+  min-block-size: calc(var(--el-text-urdu-caption-size) * 3.375 + 2 * var(--el-border-hairline));
+  padding-block: 0; padding-inline-start: var(--el-space-4); text-indent: var(--el-space-8);
+}
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .searchbox > input:lang(ur) { margin-block: calc(var(--el-space-8) * -1); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) input.input:is([type="email"], [type="password"]:not([placeholder]), [type="number"], [type="date"], [inputmode="numeric"], [placeholder^="https://"], .pairing :not([dir])):lang(ur) { min-block-size: var(--el-component-pill-height-urdu); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) input.input:is([type="email"], [type="number"], [type="date"], [inputmode="numeric"], [placeholder^="https://"], .pairing :not([dir])):lang(ur) { font-family: var(--el-text-body-font); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing, .lock-card) input[type="password"].input:lang(ur) { font-family: var(--el-text-body-font); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) input[type="password"].input:lang(ur)::placeholder { font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) textarea.input:lang(ur) { padding-block: var(--el-space-8); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+/* The focus ring lies outside the field: its label and its help line keep clear of it. */
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .field:lang(ur) { gap: var(--el-space-8); }
 [data-design="v2"] .sheet-backdrop { z-index: var(--el-layer-dialog); align-items: center; padding: var(--el-space-24); }
 [data-design="v2"] .sheet:not(.screen-viewer) {
   inline-size: min(100%, calc(var(--el-space-64) * 7.5));
