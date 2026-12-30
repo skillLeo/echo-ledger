@@ -535,7 +535,8 @@ final class DoubleCheck
     }
 
     /**
-     * A clip that got no answer: it may be billed, so it is not sent again.
+     * A clip that got no answer: it may be billed, so it is not sent again. What the engine wrote about it stays out of the log: it can
+     * hold the words of the call, or the address of its sound.
      *
      * @param  Left  $left
      */
@@ -543,7 +544,7 @@ final class DoubleCheck
     {
         unset($left['lines'][$i]);
         $left['failed']++;
-        Log::warning('Double-check clip failed', ['transcript' => $transcript->id, 'provider' => $engine->value, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+        Log::warning('Double-check clip failed', ['transcript' => $transcript->id, 'provider' => $engine->value, 'error' => ProviderCopyEraser::reason($e)]);
     }
 
     /**

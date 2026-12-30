@@ -13,6 +13,7 @@ use App\Models\WebhookEvent;
 use App\Services\Deletions\Silence;
 use App\Services\Health\ErrorAlerts;
 use App\Stt\Data\WebhookJob;
+use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\SttException;
 use App\Stt\SttManager;
 use Illuminate\Database\Eloquent\Builder;
@@ -342,13 +343,16 @@ final class ProviderCopyEraser
 
     /**
      * What went wrong at a speech company, for a log line without a word of a call: the status of a refused request, never
-     * its answer; the text of a failed connection or a missing key, without links or key-like strings; else the place in
-     * our code.
+     * its answer; that a job failed, never what the company wrote about it (it can name the sound, or say what is in it); the
+     * text of a failed connection or a missing key, without links or key-like strings; else the place in our code.
      */
     public static function reason(Throwable $e): string
     {
         if ($e instanceof RequestException) {
             return 'HTTP '.$e->response->status();
+        }
+        if ($e instanceof ProviderJobFailed) {
+            return class_basename($e);
         }
         if (! $e instanceof ConnectionException && ! $e instanceof SttException) {
             return class_basename($e).' at '.basename($e->getFile()).':'.$e->getLine();

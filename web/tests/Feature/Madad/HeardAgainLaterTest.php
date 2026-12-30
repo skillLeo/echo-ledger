@@ -26,7 +26,9 @@ use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\GroqPacer;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
@@ -713,8 +715,11 @@ it('waits for nothing when a person has corrected all lines that were left', fun
 | AssemblyAI for the lines that nobody has room for: built, and off until the owner says yes.
 */
 
-/** AssemblyAI is there, in [$region]: it answers after [$asks] questions, and keeps what it got until it is told to delete it. */
-function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0): void
+/**
+ * AssemblyAI is there, in [$region]: it answers after [$asks] questions, and keeps what it got until it is told to delete it. [$instead]
+ * may answer in its place: it gets the step (upload, start, ask, delete), and gives null for the usual answer.
+ */
+function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0, ?Closure $instead = null): void
 {
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
     app(SettingsRepository::class)->set('assemblyai.region', $region);
@@ -722,8 +727,14 @@ function laterAssembly(string $region = 'eu', int $asks = 1, int $broken = 0): v
     test()->kept = new ArrayObject;
     test()->asked = new ArrayObject;
     test()->resetHttpFakes();
-    Http::fake(['api.eu.assemblyai.com/*' => function (HttpRequest $request) use ($asks, $broken) {
+    Http::fake(['api.eu.assemblyai.com/*' => function (HttpRequest $request) use ($asks, $broken, $instead) {
         $id = basename($request->url());
+        $answer = $instead === null ? null : $instead(match (true) {
+            $id === 'upload' => 'upload', $request->method() === 'POST' => 'start', $request->method() === 'DELETE' => 'delete', default => 'ask',
+        });
+        if ($answer !== null) {
+            return $answer;
+        }
         if ($id === 'upload') {
             preg_match('/line-(\d+)-/', $request->body(), $m);
             test()->ears->append(['assemblyai', (int) $m[1]]);
@@ -832,3 +843,52 @@ it('gives up on AssemblyAI in time, and those lines stay in doubt', function () 
 
     expect(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 2])->and(laterInDoubt($w))->toBe([0, 1])->and(laterWaiting())->toBe([])->and(now()->diffInMinutes('2027-08-03 10:00:00', true))->toBeLessThanOrEqual(15);
 });
+
+/*
+| What goes wrong, and what stands in the log about it.
+*/
+
+/** What a company can write when it refuses a clip: the words, and where the sound of the customer lies. */
+const LATER_SPILL = 'Cannot read https://cdn.assemblyai.com/upload/0a1b2c3d for "'.LATER_DAY[0].'"';
+
+/** Every line that is written into the log from here on, with all that stands beside it. */
+function laterLog(): ArrayObject
+{
+    $log = new ArrayObject;
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use ($log): void {
+        $error = $event->context['exception'] ?? null;
+        $log->append([$event->message, $event->context, $error instanceof Throwable ? $error->getMessage() : '']);
+    });
+
+    return $log;
+}
+
+it('writes only a short reason into the log when an engine cannot hear a line, and nothing of what it answered', function (string $writer, Closure $refuse, string $engine, string $reason) {
+    $refuse();
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(1), $writer);
+    $log = laterLog();
+    laterFirst($w);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 1, 'failed' => 1])->and(laterInDoubt($w))->toBe([0])
+        ->and(json_encode($log, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR))->not->toContain('photos')->not->toContain('cdn.assemblyai.com')->not->toContain('0a1b2c3d')
+        ->and($log->getArrayCopy())->toContain(['Double-check clip failed', ['transcript' => $w['transcript']->id, 'provider' => $engine, 'error' => $reason], '']);
+})->with([
+    'Groq refuses it' => ['soniox', fn () => laterHears(fn (): array => [['error' => ['message' => LATER_SPILL]], 400]), 'groq', 'HTTP 400'],
+    'ElevenLabs refuses it' => ['soniox', function () {
+        elevenLabsHearsCustomers(lists: false);
+        app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+        laterUsed(100, 7200);
+        test()->resetHttpFakes();
+        Http::fake(['api.elevenlabs.io/*' => Http::response(['detail' => ['message' => LATER_SPILL]], 422)]);
+    }, 'elevenlabs', 'HTTP 422'],
+    'Soniox says that its job failed' => ['groq', function () {
+        test()->resetHttpFakes();
+        Http::fake(['*soniox.com/*' => fn (HttpRequest $request) => Http::response(['id' => 'x1', 'status' => 'error', 'error_message' => LATER_SPILL], $request->method() === 'DELETE' ? 204 : 200)]);
+    }, 'soniox', 'ProviderJobFailed'],
+    'AssemblyAI does not take the sound' => ['soniox', fn () => laterAssembly(instead: fn (string $step) => $step === 'upload' ? Http::response(['error' => LATER_SPILL], 400) : null), 'assemblyai', 'HTTP 400'],
+    'AssemblyAI refuses to begin' => ['soniox', fn () => laterAssembly(instead: fn (string $step) => $step === 'start' ? Http::response(['error' => LATER_SPILL], 400) : null), 'assemblyai', 'HTTP 400'],
+    'AssemblyAI says that its job failed' => ['soniox', fn () => laterAssembly(instead: fn (string $step) => $step === 'ask' ? Http::response(['id' => 'job0', 'status' => 'error', 'error' => LATER_SPILL], 200) : null), 'assemblyai', 'ProviderJobFailed'],
+    'AssemblyAI does not know the job' => ['soniox', fn () => laterAssembly(instead: fn (string $step) => $step === 'ask' ? Http::response(['error' => LATER_SPILL], 404) : null), 'assemblyai', 'HTTP 404'],
+]);
