@@ -153,8 +153,7 @@ class CallNoteLinesTest : ScreenTest() {
         compose.onNode(hasText(line) and hasClickAction()).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
 
     /** The [word] on [line]'s own row: a project's page also has a button "ترمیم" (Edit). */
-    private fun beside(line: String, word: String) =
-        compose.onNode(hasText(word) and hasAnySibling(hasText(line)), useUnmergedTree = true)
+    private fun beside(line: String, word: String) = compose.onNode(hasText(word) and hasAnySibling(hasText(line)), useUnmergedTree = true)
 
     private fun SemanticsNodeInteraction.colour(): Color {
         val laid = mutableListOf<TextLayoutResult>()
