@@ -8,7 +8,7 @@ import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../.
 import { formatTime, rowDate } from "../../lib/format";
 import { partsText } from "../../lib/languages";
 import { personInitials } from "../../lib/personInitials";
-import { facetsOf, kindOfItem, sourceOf, statusOf, type Kind } from "./facets";
+import { facetsOf, kindOfItem, languageOf, sourceOf, statusOf, type Kind } from "./facets";
 import { language, PDI, RLI, t, tc } from "../../i18n";
 
 /** The saved views (classic's smart views and the new design's Untranscribed), and Trash. */
@@ -203,7 +203,21 @@ export type RowModel = {
   screens: number;
   /** Its default view (Roman Urdu for an Urdu call) is being written, with a spinner, or could not be (U19). */
   converting: "making" | "failed" | null;
+  /** The recording's own words at the end of `meta` (null: the line only says a state), and their language (heardLang). */
+  words: string | null;
+  wordsLang: string | undefined;
 };
+
+/**
+ * The language of a piece of a recording's transcript, for its letters and a screen reader's voice: an Arabic line in
+ * the Arabic face, an Urdu one in Nastaliq. Undefined when it isn't known, or when the words aren't in that language's
+ * own letters (an Urdu call in Roman Urdu): they stay as the window's.
+ */
+export function heardLang(item: LibraryItem, words: string | null | undefined): string | undefined {
+  const code = languageOf(item);
+  if (code === "unknown" || !words) return undefined;
+  return /[\u0600-\u06FF]/.test(words) === (code === "ar" || code === "ur") ? code : undefined;
+}
 
 /** A recording as a list row (UX-06 + DES-04): who or what and when, then the first words or the state and how long. */
 export function rowModel(item: LibraryItem, now: Date = new Date(), views: ViewsSummary | null | undefined = item.transcript?.views, timeOnly = false): RowModel {
@@ -221,6 +235,7 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   const meta = converting?.state === "making" ? converting.text
     : state === null ? [audioGone, converting?.text, preview ?? ""].filter(Boolean).join(" · ")
       : parts ? `${state.text} ${parts}` : state.text;
+  const words = state === null && converting?.state !== "making" ? preview : null;
   const { title, fallback } = titleOf(item, kind);
   // From the caller's name, never from the app's words for none: an unknown caller shows the person, in any language.
   const initials = kind === "call" && !fallback ? initialsOf(title) : null;
@@ -231,7 +246,7 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   };
   return {
     title, meta, state, when: rowWhen(item.started_at, now, timeOnly), duration: rowDuration(item.duration_ms), app, kind, avatar,
-    screens: item.screen_count ?? 0, converting: converting?.state ?? null,
+    screens: item.screen_count ?? 0, converting: converting?.state ?? null, words, wordsLang: heardLang(item, words),
   };
 }
 

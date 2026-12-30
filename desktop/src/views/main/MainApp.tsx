@@ -7,6 +7,7 @@ import { loadMainView, rememberMainView, restoreScroll, trackScroll, type MainTa
 import { activityReporter, LockScreen } from "./LockScreen";
 import { ActivityView, useActivityItems } from "./ActivityCentre";
 import { needsAction as needsActionItem, railBadge } from "../../lib/badge";
+import { notUploaded } from "../../lib/pending";
 import { AUTO_RAIL_BELOW, COLUMN_CONTENT, loadCollapsed, loadSidebarWidth, NARROW_CONTENT, paletteKeys, saveCollapsed, saveSidebarWidth, SIDEBAR_RAIL, sidebarFolded } from "../../lib/shell";
 import { classicSharedTab, sharedPlace, Sidebar, SHARED_PLACES, SHARED_TABS, type SharedTab, type ShellPage } from "./Sidebar";
 import { TopBar, workspacesOf } from "./TopBar";
@@ -81,7 +82,7 @@ import { ERROR_MS, MESSAGE_MS, NO_TARGET, noticeOf, type NoticePayload, type Not
 import { confirmAction, isConfirmOpen } from "../../lib/confirm";
 import { useUiFlags } from "../../v2/flags";
 import { shellChip } from "../../v2/shell/status";
-import { useActivityBadge } from "../../v2/activity/useBadge";
+import { useActivityBadge, useFailedHere } from "../../v2/activity/useBadge";
 import { libraryViewCounts, needsYouCount, prepare } from "../../v2/library/facets";
 import { ALL_SCOPE, scopeKey, type LibraryScope } from "../../v2/library/scope";
 import type { LibraryPlaceState } from "../../v2/library/LibraryV2";
@@ -354,11 +355,13 @@ export default function MainApp() {
   // UX-08: the server's one number (GET /api/badge), the same on the phone and the web console; counted here from the list
   // while it can't be read (offline, an older server).
   const serverBadge = useActivityBadge(!!status?.paired, status?.signIn ?? null);
+  // The recordings whose upload failed on this computer: the server can't count those.
+  const failedHere = useFailedHere(status?.failedUploads ?? 0, activityItems, status?.signIn ?? null);
   // FIX-11: the Dock icon's number is the rail's; the core adds the calls waiting that only this computer knows, so the
   // rest is sent (the server's number, or, counted here, the list and the calls the server has sessions for).
   const waitingAll = status?.pendingDecisions ?? 0;
   const waitingHere = status?.pendingDecisionsHere ?? waitingAll;
-  const activityPart = Math.max(0, railBadge(serverBadge, activityItems, waitingAll, waitingHere).count - waitingHere);
+  const activityPart = Math.max(0, railBadge(serverBadge, activityItems, waitingAll, waitingHere, failedHere).count - waitingHere);
   useEffect(() => {
     void api.dockActivitySet(activityPart).catch(() => undefined);
   }, [activityPart]);
@@ -1156,8 +1159,8 @@ export default function MainApp() {
     );
   }
 
-  // The rail's number: the server's, plus the calls waiting on this computer (only it holds them); red when something failed.
-  const activityBadge = railBadge(serverBadge, activityItems, waitingAll, waitingHere);
+  // The rail's number: the server's, plus the calls waiting and the failed uploads on this computer (only it holds them); red when something failed.
+  const activityBadge = railBadge(serverBadge, activityItems, waitingAll, waitingHere, failedHere);
   const needsYou = activityBadge.count;
   const canRecord = !isViewer(status);
   // Live's Live Assist card and the Coach place: the same check.
@@ -1351,7 +1354,9 @@ export default function MainApp() {
     "help.setupHealth": () => openAccount(setupPage),
   };
   const signOut = async () => {
-    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(status.pendingUploads) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
+    // Every recording that isn't in the account yet counts, those that failed or wait for space too.
+    const uploads = await api.uploadList().then((list) => (Array.isArray(list) ? list : null), () => null);
+    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(notUploaded(status, uploads)) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
     const next = await run(api.unpair);
     if (next) setStatus(next);
   };
@@ -1759,6 +1764,7 @@ export default function MainApp() {
               // updates.
               upkeep: {
                 auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
+                held: status.storageHeld?.count ?? 0,
                 // The line says how it went, an error too, unless it shows other news then (a notice says the error).
                 onSync: () => void syncLibrary({ asked: true }).catch((e) => {
                   if (!syncSaid()) notify(errorMessage(e), true);

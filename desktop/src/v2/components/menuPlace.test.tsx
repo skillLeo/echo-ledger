@@ -202,6 +202,14 @@ describe("placeMenu", () => {
       expect(placeMenu({ anchor: { ...avatar, right: 55 }, size: account, region: { ...wideRail, right: 56 }, view: at100, align: "start", rtl: false, up: true, keepClear: [spot], beside: true }))
         .toEqual({ left: 59, top: 44, up: false, beside: true, room: 508 });
     });
+    it("an open recording's ⋯ by the window's end edge (beside) has that room on its start side, off the button", () => {
+      const small = { width: 860, height: 620 };
+      const page = { left: 64, top: 40, right: 860, bottom: 620 };
+      const dots = { left: 804, right: 840, top: 90, bottom: 126 };
+      const size = { width: 240, height: 529 };
+      expect(placeMenu({ anchor: dots, size, region: page, view: small, align: "end", rtl: false, beside: true })).toEqual({ left: 804 - 4 - 240, top: 83, up: false, beside: true, room: undefined });
+      expect(placeMenu({ anchor: { ...dots, left: 20, right: 56 }, size, region: { ...page, left: 0, right: 796 }, view: small, align: "end", rtl: true, beside: true })).toEqual({ left: 60, top: 83, up: false, beside: true, room: undefined });
+    });
     it("where it fits whole under or over its button, a rail's menu stays there", () => {
       expect(placeMenu({ anchor: more, size: { width: 224, height: 120 }, region: rail, view, align: "start", rtl: false, keepClear: [lights], beside: true }))
         .toEqual({ left: 8, top: 216, up: false, room: undefined });

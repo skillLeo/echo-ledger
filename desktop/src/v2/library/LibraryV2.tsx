@@ -18,7 +18,7 @@ import {
   Badge, Banner, Button, Card, Dialog, PickBox, useFocusTrap, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, SkeletonRow,
   Toast, ToastRegion, BackToTop, scrollRootOf, LabelMark,
 } from "../components";
-import { binHours, binSentence, eraseInWords, groupTitle, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
+import { binHours, binSentence, eraseInWords, groupTitle, heardLang, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
 import { RecordingRow } from "./RecordingRow";
 import { useFitRow, useTabsFit } from "./fitRow";
 import { usePageTitle } from "../pageTitle";
@@ -858,9 +858,19 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [scope, applied, query, tab]);
   // Only pinned recordings on screen already (Marked is Pinned alone): no Pinned section of its own.
   const onlyPinned = applied.marked?.values.length === 1 && applied.marked.values[0] === "pinned" && applied.marked.op !== "is_not";
-  const groups = useMemo(() => sections(shownItems, choice.group, choice.sort, heldOpened ?? opened, !onlyPinned),
+  // A recording whose upload failed stands in the queue above ("Not uploaded", Try again). The server's row of the same
+  // recording would say Waiting to upload or Failed beside it, so it is left out while that one is there (not in Needs
+  // you, which has its own list, and not while recordings are picked: the queue is away then). Ids as one text, so an
+  // upload's percent never builds the list anew.
+  const notUploaded = baseView === "needs" || selecting || picked.size > 0 ? "" : queue.failed.map((u) => u.sessionId).filter(Boolean).join(" ");
+  const listed = useMemo(() => {
+    if (!notUploaded) return shownItems;
+    const ids = new Set(notUploaded.split(" "));
+    return shownItems.filter((i) => !ids.has(i.id) || !["waiting_to_upload", "failed"].includes(rowState(i)?.key ?? ""));
+  }, [shownItems, notUploaded]);
+  const groups = useMemo(() => sections(listed, choice.group, choice.sort, heldOpened ?? opened, !onlyPinned),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownItems, choice, opened, heldOpened, onlyPinned]);
+    [listed, choice, opened, heldOpened, onlyPinned]);
   const shown = useMemo(() => groups.filter((g) => !collapsed.has(g.key)).flatMap((g) => g.items), [groups, collapsed]);
   const matching = shownItems.length;
   const filtersOn = activeSections(spec).length;
@@ -2256,7 +2266,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                           <button key={`${h.transcript_id}-${h.segment_index}`} type="button" className="el-hit__line" onClick={() => openHit(r.session.id, h.start_ms)}
                             aria-label={t("Play :name from :time", { name, time: timestamp(h.start_ms) })}>
                             <span className="el-num el-caption el-secondary">{timestamp(h.start_ms)}</span>
-                            <span dir="auto"><b>{h.speaker}:</b> {snippetParts(h.snippet, h.highlights).map((p, k) => (p.hit ? <mark key={k}>{p.text}</mark> : <span key={k}>{p.text}</span>))}</span>
+                            <span dir="auto"><b>{h.speaker}:</b> <span lang={heardLang(r.session, h.snippet)}>{snippetParts(h.snippet, h.highlights).map((p, k) => (p.hit ? <mark key={k}>{p.text}</mark> : <span key={k}>{p.text}</span>))}</span></span>
                           </button>
                         ))}
                       </li>

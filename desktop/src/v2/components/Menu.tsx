@@ -4,6 +4,7 @@ import { Button, Icon, type ButtonProps, type IconType } from "./Button";
 import { CheckIcon, ChevronDownIcon, ChevronEndIcon, MinusIcon, PlusIcon } from "./icons";
 import { fieldDir, t } from "../../i18n";
 import { placeRowMenu, placeSubMenu, type RowMenuFrom } from "./rowMenuPlace";
+import { edgeAttributes, useScrollEdges } from "./scrollEdges";
 
 /**
  * One action in a menu. `group` puts a small header above the first item of each group (Organise, Export, Danger);
@@ -100,13 +101,15 @@ type ListProps = {
   header?: ReactNode;
   /** A button's menu that opens over its button when it fits there (placeMenu's `up`). */
   up?: boolean;
-  /** A rail's menu: beside its button when it fits whole neither under nor over it (placeMenu's `beside`). */
+  /** A rail's menu, an open recording's: beside its button when it fits whole neither under nor over it (placeMenu's `beside`). */
   beside?: boolean;
   /**
    * In a row's menu (ROW_MENU.md, RowMenu): whether the menu around it opened towards the start. Its sub-menus are then
    * placed by placeSubMenu (8 px from every edge, the same way as their menu).
    */
   rowFlip?: boolean;
+  /** The height its opener gave it (a row's menu taller than the window): it scrolls, its sub-menus open in place. */
+  room?: number;
   /** A search field on top (MenuSearch). */
   search?: MenuSearch;
 };
@@ -140,7 +143,8 @@ export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft,
   /**
    * A rail's menu (More, the avatar's), its button as wide as the rail: when it fits whole neither under nor over its
    * button, it opens beside it on its end side instead, level with it (its foot with the button's foot with `up`), moved
-   * just enough to stay inside the window; so it shows whole wherever the window is tall enough (a high zoom).
+   * just enough to stay inside the window; so it shows whole wherever the window is tall enough (a high zoom). A button
+   * at the window's other edge (an open recording's ⋯) has that room on its start side.
    */
   beside?: boolean;
   /** Spots at the window's top it never covers (the Mac window buttons'): across one's columns, it starts EDGE under it. */
@@ -159,7 +163,11 @@ export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft,
   const below = view.height - EDGE - (anchor.bottom + GAP);
   const above = anchor.top - GAP - topAt(left);
   if (beside && size.height > below && size.height > above) {
-    const sideLeft = Math.max(win.left, Math.min(rightToLeft ? anchor.left - GAP - size.width : anchor.right + GAP, win.right - size.width));
+    const before = anchor.left - GAP - size.width;
+    const after = anchor.right + GAP;
+    const [endSide, startSide] = rightToLeft ? [before, after] : [after, before];
+    const holds = (at: number) => at >= win.left && at + size.width <= win.right;
+    const sideLeft = !holds(endSide) && holds(startSide) ? startSide : Math.max(win.left, Math.min(endSide, win.right - size.width));
     const highest = topAt(sideLeft);
     const space = Math.floor(view.height - EDGE - highest);
     const height = Math.min(size.height, space);
@@ -206,7 +214,7 @@ export function Layer({ from, children }: { from: Element | null; children: Reac
  * The list itself: arrow keys, Home and End move; Enter, Space or ArrowRight opens a sub-menu; Esc closes a level.
  * Exported for openers of their own (SplitButton); a page uses Menu or ContextMenu.
  */
-export function MenuList({ label, items: given, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside, rowFlip, search }: ListProps) {
+export function MenuList({ label, items: given, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside, rowFlip, room: heldTo, search }: ListProps) {
   // With a search field, the list starts on the field (-1) and shows what the search keeps.
   const [query, setQuery] = useState("");
   const items = useMemo(() => searched(given, search, query), [given, search, query]);
@@ -288,21 +296,24 @@ export function MenuList({ label, items: given, id, className, initial, onBack, 
     // Measured once, when the list opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const room = floating ? place?.room : fit.room;
+  const room = floating ? place?.room : heldTo ?? fit.room;
+  const edges = useScrollEdges(own, !!room);
   const fitted: CSSProperties = {
     ...style,
     ...(floating ? { left: place?.left ?? 0, top: place?.top ?? 0 } : {}),
     ...(fit.shift ? { transform: `translateY(-${fit.shift}px)` } : {}),
     ...(room ? { maxBlockSize: `${room}px`, overflowY: "auto" } : {}),
   };
+  // A row's menu is hidden until its place is known, and nothing hidden takes the keyboard: it is asked for after that.
+  const waiting = style?.visibility === "hidden";
   useEffect(() => {
-    if (sub !== null) return;
+    if (sub !== null || waiting) return;
     if (active < 0) {
       field.current?.focus();
       return;
     }
     own.current?.querySelectorAll<HTMLElement>(`:scope > li > :is(${ITEM_ROLES}), :scope > li > [role="group"] > li > :is(${ITEM_ROLES})`)[active]?.focus();
-  }, [active, sub]);
+  }, [active, sub, waiting]);
   // The page under an open menu holds still, as under the system's own menus: the wheel scrolls only the menu (a list
   // taller than its room). A button's menu follows its button, so a page scrolled under it took the menu out of the
   // window with keyboard focus on its item. A sub-menu is inside its menu: the menu's own hold is enough.
@@ -452,7 +463,7 @@ export function MenuList({ label, items: given, id, className, initial, onBack, 
   const list = (
     <ul className={`${className}${floating ? " el-menu--floating" : ""}${items.some((i) => i.items) ? " el-menu--has-sub" : ""}`} role="menu" id={id} aria-label={label} ref={setRef}
       aria-describedby={header ? headerId : title ? titleId : undefined}
-      onKeyDown={keyDown} style={fitted} data-flip={fit.flip || undefined} data-up={(floating ? place?.up : fit.up) || undefined}>
+      onKeyDown={keyDown} style={fitted} {...edgeAttributes(edges)} data-flip={fit.flip || undefined} data-up={(floating ? place?.up : fit.up) || undefined}>
       {/* The title is no item: the menu is described by it, so a screen reader hears it on opening. */}
       {title && <li role="presentation" id={titleId} className="el-menu__title el-caption el-body-strong">{title}</li>}
       {header && <li role="none" id={headerId} className="el-menu__header">{header}</li>}
@@ -517,7 +528,7 @@ export function Menu({ label, items: given, button, chip, header, align, up, bes
   align?: "start" | "end";
   /** Opens over the button whenever it fits there (the rail's avatar at the window's foot, UX-18). */
   up?: boolean;
-  /** A rail's menu: beside the rail when it fits whole neither under nor over its button (placeMenu). */
+  /** A rail's menu, an open recording's: beside its button when it fits whole neither under nor over it (placeMenu). */
   beside?: boolean;
   /** Opens the menu on its first item each time it changes (Windows' menu on Alt or F10: shell/AppMenu.tsx). */
   openSeq?: number;
@@ -714,8 +725,8 @@ export function RowMenu({ label, items, from, onClose, title, search }: {
   return (
     <Layer from={back.current}>
       <MenuList label={label} items={items} className="el-menu el-menu--context el-menu--row" initial={0} listRef={list} title={title}
-        style={{ left: place?.left ?? 0, top: place?.top ?? 0, ...(place?.room !== undefined ? { maxBlockSize: `${place.room}px`, overflowY: "auto" } : {}), visibility: place ? undefined : "hidden" }}
-        rowFlip={place?.flipped ?? false} search={search}
+        style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? undefined : "hidden" }}
+        rowFlip={place?.flipped ?? false} room={place?.room} search={search}
         onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }}
         onAway={() => { if (!done.current) { done.current = true; onClose(); } }} />
     </Layer>

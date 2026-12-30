@@ -8,6 +8,7 @@ import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from 
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
+import { replaceIn } from "./replacePlan";
 import { canRun, runAction } from "../actions/registry";
 import { listenToWindowsMenuKeys } from "../actions/windowsKeys";
 
@@ -233,6 +234,79 @@ describe("transcript tools", () => {
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Replaced 2 places");
   });
 
+  describe("Replace all touches every line at once, so nothing is lost by one press", () => {
+    /** The server: it changes the words it has, by its own rules (replacePlan.ts is written after them). */
+    const server = () => {
+      let now = makeTranscript({ id: "tr-1" });
+      respondWith("transcript_replace", (args) => {
+        const { lines: after, count } = replaceIn(now.segments.map((s) => s.text), args as never);
+        now = { ...now, edited_at: "2026-12-30T08:00:00Z", segments: now.segments.map((s, i) => ({ ...s, text: after[i] })) };
+        return { replaced: count, transcript: now };
+      });
+    };
+    const window_ = () => screen.getByRole("dialog", { name: "Find and replace" });
+    const type = (field: string, value: string) => fireEvent.change(within(window_()).getByRole("textbox", { name: field }), { target: { value } });
+    const press = async (name: string) => {
+      fireEvent.click(within(window_()).getByRole("button", { name }));
+      await act(flushAsync);
+    };
+    beforeEach(async () => {
+      server();
+      await open();
+      fireEvent.click(within(tools()).getByRole("button", { name: "Find and replace" }));
+    });
+
+    it("says how many places it changes before it runs", () => {
+      const said = () => within(window_()).getByRole("status").textContent;
+      expect(said()).toBe("");
+      type("Find", "sam");
+      expect(said()).toBe("2 places");
+      fireEvent.click(within(window_()).getByRole("checkbox", { name: "Match case" }));
+      expect(said()).toBe("No matches");
+      type("Find", "Hi Sam");
+      expect(said()).toBe("1 place");
+    });
+
+    it("an empty second field deletes the words: the button says so, and it asks first", async () => {
+      const asked = answerConfirm();
+      const before = lines();
+      type("Find", "zebra");
+      expect(within(window_()).getByRole("button", { name: "Replace all" }), "nothing to delete").toBeDisabled();
+      type("Find", "Sam");
+      expect(within(window_()).queryByRole("button", { name: "Replace all" })).toBeNull();
+      await press("Delete all");
+      expect(asked).toHaveBeenCalledWith("Delete “Sam” in 2 places? There is no Undo for this. History can bring back only the original text, without your other corrections.");
+      expect(callsOf("transcript_replace"), "the answer was no").toEqual([]);
+      expect(lines()).toEqual(before);
+      asked.mockReturnValue(true);
+      await press("Delete all");
+      expect(callsOf("transcript_replace")).toEqual([{ id: "tr-1", find: "Sam", replace: "", matchCase: false, wholeWord: false }]);
+    });
+
+    it("the message has Undo, which puts every word back", async () => {
+      const asked = answerConfirm();
+      const before = lines();
+      type("Find", "sam");
+      type("Replace with", "Samir");
+      await press("Replace all");
+      expect(asked, "it can be undone exactly: no question").not.toHaveBeenCalled();
+      expect(lines()).not.toEqual(before);
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await act(flushAsync);
+      expect(lines()).toEqual(before);
+      expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("The words are back as they were");
+    });
+
+    it("where the new words stood before too, an Undo could not tell them apart: it asks first", async () => {
+      const asked = answerConfirm();
+      type("Find", "Hi");
+      type("Replace with", "Sam");
+      await press("Replace all");
+      expect(asked).toHaveBeenCalledWith(expect.stringMatching(/^Replace “Hi” in \d places\? There is no Undo for this\./));
+      expect(callsOf("transcript_replace")).toEqual([]);
+    });
+  });
+
   it("Speakers: names for each label, and for the project's next recordings", async () => {
     respond("speakers_rename", { speaker_names: { Client: "Bilal" } });
     await open();
@@ -348,7 +422,7 @@ describe("transcript tools", () => {
     asked.mockReturnValue(true);
     fireEvent.click(within(dialog).getByRole("button", { name: "Restore original" }));
     await act(flushAsync);
-    expect(asked).toHaveBeenCalledWith("Put the original text back? Your edits stay in the history.");
+    expect(asked).toHaveBeenCalledWith("Put the original text back? All corrections in this transcript are removed, also those you made by hand.");
     expect(callsOf("transcript_restore")).toEqual([{ id: "tr-1" }]);
     expect(tools()).toHaveTextContent(/^Find/);
   });

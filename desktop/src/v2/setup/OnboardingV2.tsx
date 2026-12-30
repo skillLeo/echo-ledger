@@ -10,12 +10,14 @@ import { summary, usePrivacyStatus } from "../../lib/privacy";
 import { t } from "../../i18n";
 import { usePrivacyV2 } from "../../components/ShareVisibility";
 import type { Notify } from "../../lib/notice";
-import { PERMISSION_STEP, stepPlan, type StepAction } from "../../views/main/Permissions";
+import { accessOf, PERMISSION_STEP, stepPlan, type StepAction } from "../../views/main/Permissions";
 import { OPEN_SYSTEM_SETTINGS, PATTERN_FLASH, sharePrivacyTop } from "../../views/main/PrivacySettings";
 import { testVerdict } from "../../views/main/CaptureSettings";
 import { SignInView } from "../../views/main/SignInView";
 import { stepsFor, type Step } from "../../views/main/OnboardingView";
+import { Wordmark } from "../../components/BrandMark";
 import { Button, Card, Checkbox, Icon, Icons } from "../components";
+import { edgeAttributes, useScrollEdges } from "../components/scrollEdges";
 
 const PERMISSION_OF: Partial<Record<Step, PermissionKind>> = { Microphone: "microphone", "System audio": "system_audio", "Screen recording": "screen" };
 
@@ -75,6 +77,20 @@ function ShareCheck({ platform }: { platform: string }) {
   );
 }
 
+/** What a step says scrolls when the window is low (with the keyboard too); its buttons stay in sight below it. */
+function Page({ name, foot, children }: { name: string; foot?: ReactNode; children: ReactNode }) {
+  const body = useRef<HTMLElement>(null);
+  const edges = useScrollEdges(body);
+  return (
+    <>
+      <section ref={body} className="el-wizard__body" aria-label={name} tabIndex={edges.above || edges.below ? 0 : undefined} {...edgeAttributes(edges)}>
+        {children}
+      </section>
+      {foot}
+    </>
+  );
+}
+
 export function OnboardingV2({ status, onStatus, onFinished, notify }: {
   status: AppStatus;
   onStatus: (s: AppStatus) => void;
@@ -104,14 +120,17 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
     window.addEventListener("focus", read);
     return () => window.removeEventListener("focus", read);
   }, []);
-  // Each step starts with its title for the keyboard and screen readers.
+  // Each step starts with its title for the keyboard and screen readers; the sign-in form with its email field, so the
+  // person can type at once.
   const first = useRef(true);
+  const form = step === "Sign in" && !status.paired;
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
-    heading.current?.focus();
+    if (!form) heading.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
   /** `answered`: the last step's start-up questions were seen (Skip setup saves only that setup is done). */
@@ -139,6 +158,19 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
   const index = steps.indexOf(step);
   const next = () => setStep(steps[Math.min(index + 1, steps.length - 1)]);
   const kind = PERMISSION_OF[step];
+  /** Whether what a step is for is there: allowed, signed in, both sides heard. Pressing Continue is not enough. */
+  const settled = (s: Step): boolean => {
+    const asks = PERMISSION_OF[s];
+    if (asks) return accessOf(permissions, asks) === "allowed";
+    // A PC asks for the microphone at the first recording: only a blocked one is left to be done.
+    if (s === "Permissions") return accessOf(permissions, "microphone") !== "denied";
+    if (s === "Sign in") return status.paired;
+    if (s === "Test") return !!result && result.micHeard && result.systemHeard;
+    return true;
+  };
+  const open = steps.slice(0, -1).filter((s) => !settled(s));
+  /** A PC's first step is the welcome too: all it asks about is the microphone, in one line. */
+  const nameOf = (s: Step) => t(s === "Permissions" ? "Welcome" : s);
   const actions = (primary: ReactNode) => (
     <div className="el-wizard__actions">
       <Button variant="quiet" onClick={() => void finish()}>{t("Skip setup")}</Button>
@@ -173,20 +205,22 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
   return (
     <main className="el-wizard" data-v2="onboarding">
       <Card className="el-wizard__card">
-        <p className="el-wizard__brand"><span lang="en" dir="ltr">EchoLedger</span></p>
+        <Wordmark />
         <ol className="el-wizard__steps" aria-label={t("Setup steps")}>
-          {steps.map((s, i) => (
-            <li key={s} className={`el-wizard__step${i === index ? " el-wizard__step--current" : i < index ? " el-wizard__step--done" : ""}`}
-              aria-current={i === index ? "step" : undefined}>
-              {i < index ? <Icon icon={Icons.CheckIcon} /> : <span className="el-wizard__dot" aria-hidden="true" />}
-              <span>{t(s)}</span>
-              {i < index && <span className="el-visually-hidden"> {t("(done)")}</span>}
-            </li>
-          ))}
+          {steps.map((s, i) => {
+            const done = i < index && settled(s);
+            return (
+              <li key={s} className={`el-wizard__step${i === index ? " el-wizard__step--current" : ""}`} aria-current={i === index ? "step" : undefined}>
+                {i < index ? <Icon icon={done ? Icons.CheckIcon : Icons.MinusIcon} /> : <span className="el-wizard__dot" aria-hidden="true" />}
+                <span>{nameOf(s)}</span>
+                {i < index && <span className="el-visually-hidden"> {done ? t("(done)") : t("(not done)")}</span>}
+              </li>
+            );
+          })}
         </ol>
 
         {(step === "Welcome" || step === "Permissions") && (
-          <section className="el-wizard__body" aria-label={t(step)}>
+          <Page name={nameOf(step)} foot={actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}>
             {title(t("Welcome to EchoLedger"))}
             <p className="el-secondary">
               {t("EchoLedger records your calls, voice notes and dictation on this computer and keeps them in your own library.")}
@@ -196,19 +230,21 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
             <Consent legal={false} />
             {step === "Permissions" && (
               <div className="el-wizard__row" data-testid="microphone-line">
-                <span className="el-body-strong">{t("Microphone")}</span>
-                <span>{permissions?.microphone === "allowed" ? t("Allowed") : permissions?.microphone === "denied" ? t("Blocked") : t("Asked the first time you record")}</span>
+                <span className="el-wizard__mic"><Icon icon={Icons.MicIcon} /><span className="el-body-strong">{t("Microphone")}</span></span>
+                {permissions?.microphone === "allowed"
+                  ? <span className="el-wizard__mic el-wizard__mic--ok"><Icon icon={Icons.CheckIcon} />{t("Allowed")}</span>
+                  : <span>{permissions?.microphone === "denied" ? t("Blocked") : t("Asked the first time you record")}</span>}
                 {permissions?.microphone === "denied" && <Button size="sm" onClick={() => void api.openPrivacySettings("microphone")}>{t("Open settings")}</Button>}
               </div>
             )}
-            {actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}
-          </section>
+          </Page>
         )}
 
         {kind && (() => {
           const { plan, buttons } = permissionButtons(kind);
           return (
-            <section className="el-wizard__body" aria-label={t(PERMISSION_STEP[kind].title)}>
+            // One coloured button on a page: the permission's own while it is still to be given, then the way on.
+            <Page key={step} name={t(PERMISSION_STEP[kind].title)} foot={actions(<Button variant={plan.main ? "secondary" : "primary"} onClick={next}>{t("Continue")}</Button>)}>
               {title(t(PERMISSION_STEP[kind].title))}
               <p className="el-secondary">{t(PERMISSION_STEP[kind].forWhat)}</p>
               <p className="el-caption" role="status">{t(plan.words)}</p>
@@ -219,42 +255,42 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
                 </p>
               )}
               {plan.showWhere && <p className="el-caption el-secondary">{t(PERMISSION_STEP[kind].where)}</p>}
-              {/* One coloured button on a page: the permission's own while it is still to be given, then the way on. */}
-              {actions(<Button variant={plan.main ? "secondary" : "primary"} onClick={next}>{t("Continue")}</Button>)}
-            </section>
+            </Page>
           );
         })()}
 
         {step === "Sign in" && (
-          <section className="el-wizard__body" aria-label={t("Sign in")}>
-            {title(t("Sign in or create your account"))}
-            {status.paired ? (
-              <>
-                <p>{t("You're signed in on :device.", { device: status.deviceName })}</p>
-                {actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}
-              </>
-            ) : (
-              <>
-                <SignInView onSignedIn={(s) => { onStatus(s); if (s.paired) next(); }} notify={notify} serverUrl={status.serverUrl} inSetup />
-                {actions(null)}
-              </>
-            )}
-          </section>
+          // Not signed in there is nothing to skip here: the app asks for the same sign-in next.
+          <Page name={t("Sign in")} foot={form ? null : actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}>
+            {title(form ? t("Sign in or create your account") : t("You are signed in"))}
+            {status.paired
+              ? <p className="el-secondary">{t("You're signed in on :device.", { device: status.deviceName })}</p>
+              : <SignInView onSignedIn={(s) => { onStatus(s); if (s.paired) next(); }} notify={notify} serverUrl={status.serverUrl} inSetup />}
+          </Page>
         )}
 
         {step === "Test" && (
-          <section className="el-wizard__body" aria-label={t("Test")}>
+          <Page name={t("Test")} foot={actions(<Button variant={result ? "primary" : "secondary"} onClick={next}>{result ? t("Continue") : t("Skip the test")}</Button>)}>
             {title(t("Try a 10-second test"))}
             <p className="el-secondary">{t("Say a few words and play something on this computer, so both sides of a call are checked.")}</p>
             <Button variant={result ? "secondary" : "primary"} icon={Icons.MicIcon} loading={testing} loadingLabel={t("Recording 10 seconds…")} onClick={() => void test()}>{result ? t("Test again") : t("Start the test")}</Button>
             {result && <ul className="el-wizard__verdict" aria-label={t("Test result")}>{testVerdict(result).map((line) => <li key={line}>{line}</li>)}</ul>}
-            {actions(<Button variant={result ? "primary" : "secondary"} onClick={next}>{result ? t("Continue") : t("Skip the test")}</Button>)}
-          </section>
+          </Page>
         )}
 
         {step === "Done" && (
-          <section className="el-wizard__body" aria-label={t("Done")}>
-            {title(t("You are set"))}
+          <Page name={t("Done")} foot={(
+            <div className="el-wizard__actions el-wizard__actions--end">
+              <Button variant="primary" onClick={() => void finish(true)}>{t("Start using EchoLedger")}</Button>
+            </div>
+          )}>
+            {title(open.length ? t("Almost done") : t("You are set"))}
+            {open.length > 0 && (
+              <div className="el-wizard__row" data-testid="setup-open">
+                <span>{t("Not done yet: :steps", { steps: open.map((s) => t(s === "Permissions" ? "Microphone" : s)).join(t(", ")) })}</span>
+                <Button size="sm" onClick={() => setStep(open[0])}>{t("Set up")}</Button>
+              </div>
+            )}
             <h2 className="el-body-strong">{t("Recording and consent")}</h2>
             <Consent legal={status.plan.known && status.paired} />
             <Checkbox label={t(CONSENT_TICK)} checked={consent} onChange={(e) => setConsent(e.target.checked)} />
@@ -262,10 +298,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
             <h2 className="el-body-strong">{t("Start-up")}</h2>
             <Checkbox label={t("Open EchoLedger at login (recommended, so calls are recorded automatically)")} checked={atLogin} onChange={(e) => setAtLogin(e.target.checked)} />
             {mac && <Checkbox label={t("Show EchoLedger in the menu bar (recommended; shown while recording)")} checked={inMenuBar} onChange={(e) => setInMenuBar(e.target.checked)} />}
-            <div className="el-wizard__actions el-wizard__actions--end">
-              <Button variant="primary" onClick={() => void finish(true)}>{t("Start using EchoLedger")}</Button>
-            </div>
-          </section>
+          </Page>
         )}
       </Card>
     </main>

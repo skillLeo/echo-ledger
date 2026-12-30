@@ -1,5 +1,7 @@
-import type { FormEvent, ReactNode } from "react";
+import { useId, type FormEvent, type ReactNode } from "react";
 import { Wordmark } from "../../components/BrandMark";
+import { ChevronDownIcon } from "../../components/ControlIcons";
+import { t } from "../../i18n";
 
 /**
  * What stands around the sign-in forms (SignInView, PairingView). On a page of their own they are a card in the middle
@@ -30,6 +32,17 @@ export function SignInFrame({ className, title, ownTitle = true, inSetup = false
         <h1 id="sign-in-title" className="page-title">{title}</h1>
         {children}
       </form>
+    </div>
+  );
+}
+
+/** What few people need (another server, a name for this computer), under a button whose arrow turns when it is open. */
+export function SignInAdvanced({ open, onToggle, children }: { open: boolean; onToggle: () => void; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="sign-in-advanced">
+      <button type="button" className="btn text compact" aria-expanded={open} aria-controls={id} onClick={onToggle}>{t("Advanced")}<ChevronDownIcon size={14} /></button>
+      {open && <div id={id} className="sign-in-advanced-body">{children}</div>}
     </div>
   );
 }

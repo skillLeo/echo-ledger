@@ -2,7 +2,7 @@
 // The words are read when they are asked for, in the account's language (src/i18n), or in English when the caller says
 // `lang` "en": a window still in English (classic's) keeps exactly the English it always had.
 import { formatDuration, formatWhen, sourceAppLabel, whenPart } from "./format";
-import type { PendingItem, SkipReason, SkippedItem, UploadItem } from "./ipc";
+import type { AppStatus, PendingItem, SkipReason, SkippedItem, UploadItem } from "./ipc";
 import type { ConfirmQuestion } from "./confirm";
 import { isolate, isRtl, language, wordsIn, type Lang } from "../i18n";
 
@@ -36,6 +36,22 @@ export function discardAllQuestion(count: number, lang?: Lang): ConfirmQuestion 
   if (count === 1) return english(lang) ? DISCARD_QUESTION : discardQuestion(lang);
   const { t, tc } = wordsIn(lang);
   return { title: tc("Discard all :count recordings?", count), body: t("It can't be undone."), confirm: t("Discard all"), tone: "danger" };
+}
+
+/**
+ * The same before recordings that are not uploaded are thrown away, in the new design: it says that this computer has
+ * the only copy, and whose they are when they wait for another account. Classic ("en") keeps its words.
+ */
+export function discardUploadQuestion(items: readonly UploadItem[], lang?: Lang): ConfirmQuestion {
+  const question = discardAllQuestion(items.length, lang);
+  if (lang === "en" || items.length === 0) return question;
+  const { t, tc } = wordsIn(lang);
+  // What was recorded before any sign-in names its server, not an account.
+  const account = items[0].claimable ? null : items[0].heldFor;
+  if (account) {
+    return { ...question, body: tc("It belongs to :account and is only on this computer. This can't be undone.|They belong to :account and are only on this computer. This can't be undone.", items.length, { account }) };
+  }
+  return items.length === 1 ? { ...question, body: t("It's only on this computer and was never saved to your account. This can't be undone.") } : question;
 }
 
 /** The waiting list's Delete (the call choice's words, docs/v2/copy/call-choice.md): the question before one or several
@@ -145,6 +161,15 @@ export const pendingTitle = (item: PendingItem, lang?: Lang): string => recordin
 export const uploadTitle = (item: UploadItem, lang?: Lang): string => recordingTitle(item.title, item.sourceApp, inPerson(item) ? "in_person" : "call", null, lang);
 
 const ours = (items: readonly UploadItem[]): UploadItem[] => items.filter((i) => !i.heldFor);
+
+/**
+ * How many recordings are on this computer and not in the account yet: on their way, failed, or kept back for space. From
+ * the list of uploads when it is given (this account's own); without it, from the status, whose failed and kept back ones
+ * are every account's on this computer.
+ */
+export function notUploaded(status: Pick<AppStatus, "pendingUploads" | "failedUploads" | "storageHeld">, uploads?: readonly UploadItem[] | null): number {
+  return uploads ? ours(uploads).length : status.pendingUploads + status.failedUploads + (status.storageHeld?.count ?? 0);
+}
 
 /** Uploads that stopped for good and wait for Retry or Discard, oldest first (the queue order). */
 export const failedUploads = (items: readonly UploadItem[]): UploadItem[] => ours(items).filter((i) => i.state === "failed");

@@ -20,14 +20,18 @@ import { ScreensMark } from "./screens";
 
 const AVATAR_ICONS = { mic: Icons.VoiceNoteIcon, calendar: Icons.CalendarIcon, person: Icons.UserIcon, file: Icons.WaveIcon } as const;
 
-/** Line 2's words: the first words, or the state (grey; only Failed · Retry is in the danger colour, with its icon). */
-export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting"> }) {
+/**
+ * Line 2's words: the first words, in the recording's own language (an Arabic line in the Arabic face), or the state
+ * (grey; only Failed · Retry is in the danger colour, with its icon).
+ */
+export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting" | "words" | "wordsLang"> }) {
+  const heard = r.words && r.wordsLang && r.meta.endsWith(r.words) ? r.words : null;
   const tone = r.state?.tone === "danger" ? " el-rec-state--danger" : r.state ? " el-rec-state--quiet" : "";
   return (
     <span className={`el-rec-state${tone}`} data-state={r.state?.key} data-testid={r.converting === "making" ? "row-converting" : undefined}>
       {r.state?.key === "failed" && <Icon icon={Icons.RefreshIcon} />}
       {r.converting === "making" && <span className="el-spinner" aria-hidden="true" />}
-      <span dir="auto">{r.meta}</span>
+      <span dir="auto">{heard ? <>{r.meta.slice(0, -heard.length)}<span lang={r.wordsLang}>{heard}</span></> : r.meta}</span>
     </span>
   );
 }

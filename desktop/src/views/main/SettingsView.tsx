@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CallRulesPageV2 } from "../../v2/settings/pages/CallsV2";
 import { api, listenTo, type Account, type AppStatus, type Entitlements, type InputDevice, type Settings, type SettingsPatch, type StorageInfo } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
+import { notUploaded } from "../../lib/pending";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../lib/theme";
 import { changePreferences, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../lib/shell";
 import { isLocked, keyAfterMinutes, lowestPlan, openRequest, openUpgradeSheet, planName, plansAbove, requestStage, useEntitlements } from "../../lib/entitlements";
@@ -597,7 +598,7 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
   );
   const content = results_ || pageView || (wide ? overview : null);
   const dialogs = signingOut && (
-    <ConfirmDialog title="Sign out of this computer?" body={signOutBody(status.pendingUploads) ?? undefined} confirm="Sign out"
+    <ConfirmDialog title="Sign out of this computer?" body={signOutBody(notUploaded(status)) ?? undefined} confirm="Sign out"
       onConfirm={() => void signOut()} onClose={() => setSigningOut(false)} />
   );
   if (pageOnly) {

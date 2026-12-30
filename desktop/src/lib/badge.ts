@@ -64,17 +64,19 @@ export interface RailBadge {
 /**
  * The rail's Activity badge (UX-08, BE-04): the server's one number (`GET /api/badge`, the same on the phone and the web
  * console; a merged item counts once, a resolved one never; it counts the waiting calls it has a session for), plus the
- * calls waiting on this computer that the server doesn't know (`waitingHere`). Without the server's number (an older
- * server, or never read yet): counted here from the list by the server's rules, with every call waiting (`waiting`).
+ * calls waiting on this computer that the server doesn't know (`waitingHere`), plus the recordings whose upload failed
+ * on this computer (`failedHere`: a failure, so red). Without the server's number (an older server, or never read yet):
+ * counted here from the list by the server's rules, with every call waiting (`waiting`).
  */
 export function railBadge(server: ActivityBadge | null | undefined, items: readonly Pick<ActivityItem, "kind" | "read" | "resolved">[] | null | undefined,
-  waiting = 0, waitingHere = waiting): RailBadge {
+  waiting = 0, waitingHere = waiting, failedHere = 0): RailBadge {
   const whole = (n: number) => Math.max(0, Math.floor(n || 0));
+  const failed = whole(failedHere);
   if (server && Number.isFinite(server.count)) {
-    return { count: whole(server.count) + whole(waitingHere), tone: server.tone === "danger" ? "danger" : "accent", shared: true };
+    return { count: whole(server.count) + whole(waitingHere) + failed, tone: server.tone === "danger" || failed > 0 ? "danger" : "accent", shared: true };
   }
   const counted = (items ?? []).filter(needsAction);
-  return { count: counted.length + whole(waiting), tone: counted.some((i) => isFailure(i.kind)) ? "danger" : "accent", shared: false };
+  return { count: counted.length + whole(waiting) + failed, tone: failed > 0 || counted.some((i) => isFailure(i.kind)) ? "danger" : "accent", shared: false };
 }
 
 /** What the rail and the Dock say about its colour, for a screen reader and the tooltip: "something failed" in red. */

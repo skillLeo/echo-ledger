@@ -1,9 +1,9 @@
 // The recording page's transcript tools in the new design (PLAN_V2_PARITY 4; classic's views/main/TranscriptTools.tsx
 // and CallNotes.tsx): Find with every match marked and "N of M", Find and replace, Speakers, History with Restore
 // original, a line edited in place, and the call notes of a recording filed under a project. Same commands as classic.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  api, errorMessage, type AnswerLanguage, type CallNotes, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
+  api, errorMessage, type AnswerLanguage, type CallNotes, type NoteItem, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
 } from "../../lib/ipc";
 import { convertFailedText, convertingText } from "../../lib/progress";
 import { formatWhen, timestamp } from "../../lib/format";
@@ -14,7 +14,8 @@ import { notesWorking } from "../../views/main/CallNotes";
 import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, Progress, SearchField, Segmented, Skeleton, TextField } from "../components";
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
-import { t } from "../../i18n";
+import { replaceIn, undoOf } from "./replacePlan";
+import { lineDir, t, tc } from "../../i18n";
 
 /**
  * Find in this transcript: the field, "N of M", previous and next; Enter, Shift+Enter and Esc as classic. While it has
@@ -90,9 +91,21 @@ export function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (
   );
 }
 
-/** Find and replace: Match case, Whole words, Replace all; says how many were replaced. */
-export function ReplaceDialog({ transcriptId, onReplaced, onClose, say }: {
+/** One line kept free over a window's buttons, so they never move under the mouse: what stands there now, or what failed. */
+function DialogLine({ error, children }: { error?: string | null; children?: string }) {
+  return error
+    ? <p className="el-dialog__line el-caption el-row__error" role="alert"><Icon icon={Icons.ErrorIcon} size="sm" /><span dir={lineDir(error)}>{error}</span></p>
+    : <p className="el-dialog__line el-caption el-secondary" role="status">{children}</p>;
+}
+
+/**
+ * Find and replace: Match case, Whole words, Replace all. It says how many places change before it runs. Afterwards Undo
+ * puts the words back; where that can't be exact (the new words were there before, the old ones are deleted) it asks first.
+ */
+export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say }: {
   transcriptId: string;
+  /** The transcript's own words (what is replaced, whichever script is on screen). */
+  segments: readonly Segment[];
   onReplaced: (t: TranscriptDetail) => void;
   onClose: () => void;
   say: Say;
@@ -103,14 +116,44 @@ export function ReplaceDialog({ transcriptId, onReplaced, onClose, say }: {
   const [whole, setWhole] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const lines = useMemo(() => segments.map((s) => s.text ?? ""), [segments]);
+  const plan = useMemo(() => {
+    const ask = { find, replace, matchCase, wholeWord: whole };
+    const { lines: after, count } = replaceIn(lines, ask);
+    return { ask, count, sure: undoOf(lines, after, ask) !== null };
+  }, [lines, find, replace, matchCase, whole]);
+  // An empty second field deletes the words: its button says so, and has nothing to do where none are found.
+  const deletes = !replace.trim() && plan.count > 0;
+  // What was said about the last try goes when something else is asked for.
+  useEffect(() => setNote(null), [find, replace, matchCase, whole]);
+  const undo = async (back: NonNullable<ReturnType<typeof undoOf>>) => {
+    try {
+      const r = await api.replaceInTranscript(transcriptId, back.find, back.replace, back.matchCase, back.wholeWord);
+      onReplaced(r.transcript);
+      say(t("The words are back as they were"));
+    } catch (e) {
+      sayProblem(say, errorMessage(e));
+    }
+  };
   const run = async () => {
+    const { ask, count, sure } = plan;
+    if (count > 0 && !sure && !(await confirmAction({
+      title: deletes
+        ? tc("Delete “:words” in :count place?|Delete “:words” in :count places?", count, { words: find.trim() })
+        : tc("Replace “:words” in :count place?|Replace “:words” in :count places?", count, { words: find.trim() }),
+      body: t("There is no Undo for this. History can bring back only the original text, without your other corrections."),
+      confirm: deletes ? t("Delete all") : t("Replace all"),
+      tone: "danger",
+    }))) return;
     setBusy(true);
+    setNote(null);
     try {
       const r = await api.replaceInTranscript(transcriptId, find, replace, matchCase, whole);
       onReplaced(r.transcript);
       if (r.replaced === 0) setNote(t("Nothing matched."));
       else {
-        say(r.replaced === 1 ? t("Replaced 1 place") : t("Replaced :count places", { count: r.replaced }));
+        const back = undoOf(lines, r.transcript.segments.map((s) => s.text ?? ""), ask);
+        say(r.replaced === 1 ? t("Replaced 1 place") : t("Replaced :count places", { count: r.replaced }), back ? { label: t("Undo"), run: () => void undo(back) } : undefined);
         onClose();
       }
     } catch (e) {
@@ -120,12 +163,13 @@ export function ReplaceDialog({ transcriptId, onReplaced, onClose, say }: {
     }
   };
   return (
-    <Dialog open title={t("Find and replace")} onClose={onClose} description={note ?? undefined}
-      actions={<><Button onClick={onClose}>{t("Close")}</Button><Button variant="primary" disabled={!find.trim()} loading={busy} loadingLabel={t("Replacing…")} onClick={() => void run()}>{t("Replace all")}</Button></>}>
+    <Dialog open title={t("Find and replace")} onClose={onClose}
+      actions={<><Button onClick={onClose}>{t("Close")}</Button><Button variant={deletes ? "danger" : "primary"} disabled={!find.trim() || (!replace.trim() && !deletes)} loading={busy} loadingLabel={t("Replacing…")} onClick={() => void run()}>{deletes ? t("Delete all") : t("Replace all")}</Button></>}>
       <TextField label={t("Find")} value={find} onChange={(e) => setFind(e.target.value)} autoFocus />
       <TextField label={t("Replace with")} value={replace} onChange={(e) => setReplace(e.target.value)} />
       <Checkbox label={t("Match case")} checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
       <Checkbox label={t("Whole words")} checked={whole} onChange={(e) => setWhole(e.target.checked)} />
+      <DialogLine error={note}>{!find.trim() ? "" : plan.count ? tc(":count place|:count places", plan.count) : t("No matches")}</DialogLine>
     </Dialog>
   );
 }
@@ -192,7 +236,7 @@ function revisionWords(source: TranscriptRevision["source"]): string {
   }
 }
 
-/** The transcript's history; Restore original asks first (the edits stay in the history). */
+/** The transcript's history; Restore original asks first: every correction goes, and there is no way back to it here. */
 export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }: {
   transcriptId: string;
   edited: boolean;
@@ -210,7 +254,7 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
     };
   }, [transcriptId]);
   const restore = async () => {
-    if (!(await confirmAction({ title: t("Put the original text back?"), body: t("Your edits stay in the history."), confirm: t("Restore") }))) return;
+    if (!(await confirmAction({ title: t("Put the original text back?"), body: t("All corrections in this transcript are removed, also those you made by hand."), confirm: t("Restore"), tone: "danger" }))) return;
     try {
       onRestored(await api.restoreTranscript(transcriptId));
       say(t("The original text is back"));
@@ -235,7 +279,15 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
   );
 }
 
-/** The call notes of a recording in a project: written on the server, in English or Roman Urdu; a line plays its moment. */
+/** What the call did to a thing, said in front of its line: a thing taken out must never read like a thing that is wanted. */
+const changeWord = (kind: NonNullable<NoteItem["kind"]>): string =>
+  kind === "add" ? t("notes_context.added") : kind === "remove" ? t("notes_context.removed") : t("notes_context.changed");
+
+/**
+ * The call notes of a recording in a project: written on the server, in English or Roman Urdu; a line plays its moment.
+ * The switch only chooses the language, the button beside it writes. The notes in sight stay until newer ones are there,
+ * also when those could not be written: the server keeps the earlier lines with its answer.
+ */
 export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onSeek: (ms: number) => void; say: Say }) {
   const [notes, setNotes] = useState<CallNotes | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -258,59 +310,78 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
   useEffect(() => {
     if (notes?.language === "roman_urdu" || notes?.language === "en") setLanguage(notes.language);
   }, [notes?.id, notes?.language]);
-  usePoll(notesWorking(notes), load);
-  const write = async (lang: AnswerLanguage) => {
+  const working = notesWorking(notes);
+  usePoll(working, load);
+  const write = async () => {
+    if (busy || working) return;
     setBusy(true);
     try {
-      setNotes((await api.writeSessionNotes(sessionId, lang)).data);
-      setLanguage(lang);
+      setNotes((await api.writeSessionNotes(sessionId, language)).data);
     } catch (e) {
       sayProblem(say, errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
-  if (error) {
+  // Notes that are in sight stay there when asking for the newer ones fails; it is asked again.
+  if (error && !notes) {
     return <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("The call notes didn't load")} body={error} action={<Button onClick={() => void load()}>{t("Try again")}</Button>} />;
   }
   if (notes === undefined) return <Loading label={t("Loading the call notes")}><Skeleton width="long" /><Skeleton width="medium" /></Loading>;
+  const stopped = notes?.status === "failed" || notes?.status === "skipped";
+  const lines = (notes?.sections ?? []).length > 0;
   return (
     <div className="el-notes">
       <div className="el-notes__bar">
-        <Segmented label={t("Notes language")} value={language} onChange={(v) => (notes ? void write(v) : setLanguage(v))}
+        <Segmented label={t("Notes language")} value={language} onChange={setLanguage}
           options={[{ value: "en" as AnswerLanguage, label: t("English") }, { value: "roman_urdu" as AnswerLanguage, label: t("Roman Urdu") }]} />
+        {(lines || notes?.status === "ready") && (
+          <Button loading={busy || working} onClick={() => void write()}>{language === "roman_urdu" ? t("Write again in Roman Urdu") : t("Write again in English")}</Button>
+        )}
       </div>
+      {working && <p className="el-secondary" role="status">{t("Writing the call notes… this takes a minute.")}</p>}
+      {stopped && lines && (
+        <Banner tone="warning" icon={Icons.WarningIcon}>
+          <strong>{t("The notes could not be written")}</strong>
+          <span>{notes.error ? t(notes.error) : t("Try again in a moment.")}</span>
+          <span>{t("The notes below are the earlier ones.")}</span>
+        </Banner>
+      )}
       {notes === null ? (
         <EmptyState icon={Icons.SparkleIcon} title={t("No notes for this call yet")} body={t("What was asked for, decided and still to confirm, from the transcript.")}
-          action={<Button variant="primary" loading={busy} loadingLabel={t("Starting…")} onClick={() => void write(language)}>{t("Write call notes")}</Button>} />
-      ) : notes.status === "pending" ? (
-        <p className="el-secondary" role="status">{t("Writing the call notes… this takes a minute.")}</p>
-      ) : notes.status === "failed" || notes.status === "skipped" ? (
+          action={<Button variant="primary" loading={busy} loadingLabel={t("Starting…")} onClick={() => void write()}>{t("Write call notes")}</Button>} />
+      ) : stopped && !lines ? (
         <EmptyState tone="error" icon={Icons.WarningIcon} title={notes.status === "skipped" ? t("No notes were written for this call") : t("The notes could not be written")}
-          body={notes.error ? t(notes.error) : t("Try again in a moment.")} action={<Button loading={busy} onClick={() => void write(language)}>{t("Try again")}</Button>} />
-      ) : notes.sections.length === 0 ? (
-        <p className="el-secondary">{t("Nothing to note from this call.")}</p>
+          body={notes.error ? t(notes.error) : t("Try again in a moment.")} action={<Button loading={busy} onClick={() => void write()}>{t("Try again")}</Button>} />
+      ) : !lines ? (
+        !working && <p className="el-secondary">{t("Nothing to note from this call.")}</p>
       ) : (
-        notes.sections.map((section) => (
-          <section key={section.key} className="el-group" aria-label={section.heading}>
-            <h3 className="el-caption el-body-strong el-group__title">{section.heading}</h3>
-            <ul className="el-notes__list">
-              {section.items.map((item, i) => {
-                const at = item.at_ms ?? null;
-                return (
-                  <li key={i}>
-                    <button type="button" className="el-notes__line" disabled={at === null} onClick={() => at !== null && onSeek(at)}
-                      aria-label={at !== null ? t(":text · Play from :time", { text: item.text, time: timestamp(at) }) : undefined}>
-                      <span className="el-num el-caption el-secondary">{at !== null ? timestamp(at) : ""}</span>
-                      <span dir="auto">{item.text}</span>
-                      {item.verify && <Badge tone="warning">{t("Verify")}</Badge>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))
+        notes.sections.map((section) => {
+          // The server's headings (Asked for, Changes, Decisions…) in the window's language; one the app doesn't know stays.
+          const heading = section.heading ? t(section.heading) : section.heading;
+          return (
+            <section key={section.key} className="el-group" aria-label={heading}>
+              <h3 className="el-caption el-body-strong el-group__title">{heading}</h3>
+              <ul className="el-notes__list">
+                {section.items.map((item, i) => {
+                  const at = item.at_ms ?? null;
+                  const change = item.kind ? changeWord(item.kind) : null;
+                  return (
+                    <li key={i}>
+                      <button type="button" className="el-notes__line" disabled={at === null} onClick={() => at !== null && onSeek(at)}
+                        aria-label={at !== null ? t(":text · Play from :time", { text: change ? `${change}: ${item.text}` : item.text, time: timestamp(at) }) : undefined}>
+                        <span className="el-num el-caption el-secondary">{at !== null ? timestamp(at) : ""}</span>
+                        {change && <Badge tone={item.kind === "remove" ? "danger" : "neutral"}>{change}</Badge>}
+                        <span dir="auto">{item.text}</span>
+                        {item.verify && <Badge tone="warning">{t("Verify")}</Badge>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })
       )}
     </div>
   );

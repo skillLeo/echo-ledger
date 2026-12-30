@@ -96,6 +96,13 @@ describe("the rail's one Activity number (UX-08, BE-04)", () => {
     expect(railBadge(null, [item("missed_recording")], 2, 1)).toEqual({ count: 3, tone: "accent", shared: false });
   });
 
+  it("a recording whose upload failed here counts too, in red, beside the server's number and beside the list's", () => {
+    expect(railBadge({ count: 3, label: "3", tone: "accent" }, [], 0, 0, 1)).toEqual({ count: 4, tone: "danger", shared: true });
+    expect(railBadge({ count: 0, label: null, tone: "accent" }, [], 2, 1, 2)).toEqual({ count: 3, tone: "danger", shared: true });
+    expect(railBadge(null, [item("budget_reached")], 1, 1, 1)).toEqual({ count: 3, tone: "danger", shared: false });
+    expect(railBadge({ count: 3, label: "3", tone: "accent" }, [], 0, 0, 0)).toEqual({ count: 3, tone: "accent", shared: true });
+  });
+
   it("failures, as the server decides them (fail or error): not the server's problem, the monthly limit, an upgrade reply or a missed recording", () => {
     for (const kind of ["transcript_failed", "upload_failed", "export_error"]) expect(isFailure(kind), kind).toBe(true);
     for (const kind of ["server_problem", "budget_reached", "upgrade_approved", "missed_recording", null]) expect(isFailure(kind), String(kind)).toBe(false);

@@ -24,7 +24,7 @@ import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, Replac
 import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
-import { openSettingsSection } from "../../lib/entitlements";
+import { openSettings, openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
@@ -962,7 +962,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       if (c.value) copyWords(`[${timestamp(at * 1000)}] ${c.value}`, t("Copied with its time"));
     },
     "edit.selectAll": () => {
-      const list = document.querySelector<HTMLElement>('ol.el-transcript[aria-label="Transcript"]');
+      const list = page.current?.querySelector<HTMLElement>("ol.el-transcript");
       const selection = window.getSelection?.();
       if (list && selection) selection.selectAllChildren(list);
     },
@@ -997,7 +997,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   useEffect(() => {
     const changed = () => {
       const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
-      const list = document.querySelector('ol.el-transcript[aria-label="Transcript"]');
+      // By its class: its name is in the window's language.
+      const list = page.current?.querySelector("ol.el-transcript");
       const node = selection?.anchorNode ?? null;
       const text = selection && !selection.isCollapsed ? selection.toString().trim() : "";
       if (!selection || !text || !list || !node || !list.contains(node)) return setPicked(null);
@@ -1183,7 +1184,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
         </div>
         <div className="el-page__actions">
           <Button variant="quiet" icon={Icons.LinkIcon} onClick={() => setSharing(true)} title={t("Share a view-only link or send to a teammate")}>{t("Share")}</Button>
-          <Menu label={t("Recording actions")} items={recordingMenu} button={{ variant: "quiet", icon: Icons.MoreIcon, title: t("More") }} />
+          <Menu label={t("Recording actions")} items={recordingMenu} beside button={{ variant: "quiet", icon: Icons.MoreIcon, title: t("More") }} />
         </div>
       </header>
       {/* RTX-01: the Improve line as wide as the player, not in the title's column beside Share and ⋯. */}
@@ -1243,7 +1244,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           {/* Copy: the main part copies the text without timestamps at once; the chevron has the other ways. */}
           <SplitButton label={t("Copy")} icon={Icons.CopyIcon} mainLabel={t("Copy text")} onClick={() => void copy(false)} menuLabel={t("More copy options")}
             items={copyMenuItems({ withTimestamps: () => void copy(true), forAi: () => void copy(false, true) })} />
-          <Menu label={exportView ? t("Export as :view", { view: viewLabel(exportView) }) : exportWord} items={exportItems}
+          <Menu label={exportView ? t("Export as :view", { view: viewLabel(exportView) }) : exportWord} items={exportItems} beside
             button={{ icon: Icons.DownloadIcon, iconEnd: Icons.ChevronDownIcon, text: exportView ? t("Export as :view", { view: viewLabel(exportView) }) : exportWord, title: pdfHint() }} />
         </div>
       )}
@@ -1352,7 +1353,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             {detail.state === "ready" && detail.value.sizeBytes ? <><dt>{t("File size")}</dt><dd><span className="el-num">{fileSize(detail.value.sizeBytes)}</span></dd></> : null}
             {item.transcript?.final_provider_label || item.transcript?.final_provider
               ? <><dt>{t("Transcription engine")}</dt><dd><span dir="auto">{item.transcript.final_provider_label || providerName(item.transcript.final_provider)}</span></dd></> : null}
-            <dt>{t("Kept")}</dt><dd>{item.keep ? t("Forever") : t("Until auto clean-up (Settings › Storage)")}</dd>
+            <dt>{t("Kept")}</dt><dd>{item.keep ? t("Forever")
+              : <button type="button" className="el-details__link" onClick={() => openSettings("storage", "storage.retention")}>{t("Until auto clean-up (Settings › Storage)")}</button>}</dd>
             <dt>{t("Labels")}</dt><dd><span dir="auto">{item.labels?.length ? item.labels.join(", ") : t("None")}</span></dd>
             <dt>{t("Pinned")}</dt><dd>{item.pinned ? t("Yes") : t("No")}</dd>
           </dl>
@@ -1361,7 +1363,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       {whatsApp && <WhatsAppDialog item={item} onClose={() => setWhatsApp(false)} say={onMessage}
         text={lines.length ? copiedTranscript(lines, viewText, false, unsure, false, undefined, (i) => checkText(checks(i))) : null} hasAudio={detail.state === "ready" && !!detail.value.url} />}
       {tool === "replace" && transcript.state === "ready" && transcript.value && (
-        <ReplaceDialog transcriptId={transcript.value.id} onClose={() => setTool(null)} say={onMessage}
+        <ReplaceDialog transcriptId={transcript.value.id} segments={transcript.value.segments} onClose={() => setTool(null)} say={onMessage}
           onReplaced={showTranscript} />
       )}
       {pageMenu && <ContextMenu label={pageMenu.label} items={pageMenu.items} at={pageMenu.at} onClose={() => setPageMenu(null)} />}
