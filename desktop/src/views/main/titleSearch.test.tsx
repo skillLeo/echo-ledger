@@ -259,11 +259,6 @@ describe("the title row's search of everything (UX-20)", () => {
     enterPressedAt(input, performance.now());
     expect(p.onOpenRecording).toHaveBeenCalledWith("r1", 0);
     expect(p.run).not.toHaveBeenCalled();
-    // A key whose own clock says nothing (pressed long before the page asked) is for the marked row too.
-    p.onOpenRecording.mockClear();
-    enterPressedAt(input, performance.now() - 60_000);
-    expect(p.onOpenRecording).toHaveBeenCalledTimes(1);
-    expect(p.run).not.toHaveBeenCalled();
   });
 
   it("Enter pressed while Record was the marked row on the screen records, though the recordings come in before the key is handled", async () => {
@@ -310,6 +305,79 @@ describe("the title row's search of everything (UX-20)", () => {
     // Seen and pressed: it records.
     enterPressedAt(input, performance.now() + 1);
     expect(props.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("Enter pressed on Stop and save voice note just as the note ends by itself starts no new one, whether the arrows or the mouse chose the row", () => {
+    const note = makeStatus({ recording: makeRecording({ mode: "mic_note", sourceApp: "voice_note" }) });
+    for (const chooseIt of [
+      (input: HTMLElement) => { for (let i = 0; i < 9 && !markedRow()?.textContent?.startsWith("Stop and save"); i++) fireEvent.keyDown(input, { key: "ArrowDown" }); },
+      () => [10, 14].forEach((at) => fireEvent.mouseMove(screen.getByRole("option", { name: "Stop and save voice note" }), { clientX: at, clientY: 60 })),
+    ]) {
+      const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+      const { rerender } = render(<CommandPalette {...props} status={note} />);
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "voice note" } });
+      chooseIt(input);
+      expect(markedRow()).toHaveTextContent("Stop and save voice note");
+      const pressed = performance.now() - 1;
+      rerender(<CommandPalette {...props} status={makeStatus()} />);
+      expect(screen.getByRole("option", { name: "Record a voice note" })).toBeInTheDocument();
+      enterPressedAt(input, pressed);
+      expect(props.run).not.toHaveBeenCalled();
+      expect(props.onClose).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("Enter pressed on Turn captions off just as the call ends starts no recording: Turn captions on would", () => {
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus({ recording: makeRecording(), captionsLive: true })} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "captions" } });
+    expect(markedRow()).toHaveTextContent("Turn captions off");
+    const pressed = performance.now() - 1;
+    rerender(<CommandPalette {...props} status={makeStatus()} />);
+    expect(markedRow()).toHaveTextContent("Turn captions on");
+    enterPressedAt(input, pressed);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("Enter pressed on Stop recording runs nothing either when the recording ends and then a recording is found, both before the key is handled", async () => {
+    respond("search_library", { data: [{ session: makeItem("r1", { title: "Recording rights" }), hit_count: 1, hits: [] }], next_page: null });
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn(), look: "v2" as const, inRow: true };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "recording" } });
+    expect(markedRow()).toHaveTextContent("Stop recording");
+    const pressed = performance.now();
+    rerender(<CommandPalette {...props} status={makeStatus()} />);
+    expect(markedRow()).toHaveTextContent(/^Record$/);
+    await waitFor(() => expect(markedRow()).toHaveTextContent("Recording rights"));
+    enterPressedAt(input, pressed);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onOpenRecording).not.toHaveBeenCalled();
+  });
+
+  it("the window hung for a second or longer after Enter was pressed, and another row is marked by then: nothing runs, however often it was pressed", async () => {
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "recording" } });
+    expect(markedRow()).toHaveTextContent("Stop recording");
+    rerender(<CommandPalette {...props} status={makeStatus()} />);
+    expect(markedRow()).toHaveTextContent("Record now");
+    for (const waited of [5_000, 1_500, 1_000]) enterPressedAt(input, performance.now() - waited);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    // The recordings came in meanwhile: it opens none of them either.
+    cleanup();
+    const { p, input: field, found } = await recordTyped();
+    await found();
+    await waitFor(() => expect(markedRow()).toHaveTextContent("Record label contract"));
+    enterPressedAt(field, performance.now() - 1_500);
+    expect(p.run).not.toHaveBeenCalled();
+    expect(p.onOpenRecording).not.toHaveBeenCalled();
   });
 
   it("the row chosen with the arrows stays chosen when recordings arrive above it", async () => {
