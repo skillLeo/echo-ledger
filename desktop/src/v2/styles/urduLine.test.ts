@@ -197,6 +197,11 @@ describe("what lies beside Urdu words", () => {
     }
   });
 
+  it("a row of Tools keeps its title \"ڈکٹیشن\" clear of the line over it", () => {
+    // Measured in bold in both engines: 37 px over its foot. The line's own foot is where the words stand.
+    expect(space(rule(v2, ":lang(ur) .el-live-card")) + baseline("urdu-line.ttf", 16, 30) - 37).toBeGreaterThan(2);
+  });
+
   it("the large buttons of a window, a card and an empty page hold \"اپ گریڈ کریں\" and \"کال نوٹس لکھیں\"", () => {
     const [head, body] = v2.split("\n").map((line, at, all) => [line, all[at + 1]]).find(([line]) => line.startsWith(":lang(ur) .el-shell--nav :is(.el-dialog__actions,"))!;
     for (const one of [".el-dialog__actions", ".el-empty__action", ".el-plan-card__actions", ".el-profile__actions", ".el-help__sent", ".el-prose"]) expect(head).toContain(one);

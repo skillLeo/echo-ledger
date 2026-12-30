@@ -2755,6 +2755,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
    dots under "کاپی" (Copy) reach the frame. The recording page's actions are as small as the tools under them. */
 :lang(ur) .el-recording__actions :is(.el-button, .el-split__main) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 :lang(ur) :is(:is(.el-recording__actions, [data-setting="privacy.export"]) :is(.el-button, .el-split__main), .el-record__actions > .el-button + .el-button, .el-live-card:nth-last-child(-n + 2) .el-button) > span:not(.el-icon) { position: relative; inset-block-start: var(--el-space-2); }
+/* Tools' rows: the first stroke of the title "ڈکٹیشن" (Dictation) stood on the line over it. */
+:lang(ur) .el-live-card { padding-block-start: var(--el-space-16); }
 /* The large buttons that end a window, a card or an empty page: "اپ گریڈ کریں" (Upgrade) reaches from edge to edge of 40 px and
    "کال نوٹس لکھیں" (Write call notes) over it, so these are 44. No field stands beside them. */
 :lang(ur) .el-shell--nav :is(.el-dialog__actions, .el-empty__action, .el-plan-card__actions, .el-profile__actions, .el-help__sent, .el-how__actions, .el-understood__go, .el-prose, .el-pv2-step) .el-button:not(.el-button--sm, .el-button--icon) {
