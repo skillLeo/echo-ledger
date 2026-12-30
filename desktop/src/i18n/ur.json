@@ -4388,5 +4388,11 @@
   "Not done yet: :steps": "ابھی باقی ہے: :steps",
   "(not done)": "(باقی ہے)",
   "You are signed in": "آپ سائن اِن ہیں",
-  "In EchoLedger on the web, open :path. Type the code it shows.": "ویب پر EchoLedger میں :path کھولیں۔ وہاں دکھایا گیا کوڈ لکھیں۔"
+  "In EchoLedger on the web, open :path. Type the code it shows.": "ویب پر EchoLedger میں :path کھولیں۔ وہاں دکھایا گیا کوڈ لکھیں۔",
+  ":count place|:count places": ":count جگہ|:count جگہیں",
+  "Delete “:words” in :count place?|Delete “:words” in :count places?": ":count جگہ سے “:words” حذف کریں؟|:count جگہوں سے “:words” حذف کریں؟",
+  "Replace “:words” in :count place?|Replace “:words” in :count places?": ":count جگہ پر “:words” بدلیں؟|:count جگہوں پر “:words” بدلیں؟",
+  "There is no Undo for this. History can bring back only the original text, without your other corrections.": "یہ واپس نہیں ہو سکتا۔ تاریخچہ صرف اصل متن واپس لا سکتا ہے، آپ کی باقی درستیوں کے بغیر۔",
+  "The words are back as they were": "الفاظ پہلے جیسے ہو گئے",
+  "All corrections in this transcript are removed, also those you made by hand.": "اس ٹرانسکرپٹ کی سب درستیاں ہٹ جائیں گی، وہ بھی جو آپ نے خود کی ہیں۔"
 }

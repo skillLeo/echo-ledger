@@ -2454,6 +2454,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-line-edit { all: unset; cursor: text; border-radius: var(--el-radius-sm); outline: var(--el-border-hairline) dashed var(--el-role-border-strong); outline-offset: var(--el-space-2); }
 .el-line-edit:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-default); }
 .el-line-editor { inline-size: 100%; font: inherit; color: inherit; background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-sm); padding: var(--el-space-4) var(--el-space-8); resize: vertical; }
+/* A window's own line over its buttons (how many places, what failed): kept free, so the buttons never move. */
+.el-dialog__line { display: flex; align-items: center; gap: var(--el-space-8); margin: var(--el-space-12) 0 0; min-block-size: var(--el-space-20); }
 .el-history { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-history > li { display: flex; justify-content: space-between; gap: var(--el-space-12); }
 .el-notes { display: flex; flex-direction: column; gap: var(--el-space-12); }
@@ -3114,7 +3116,8 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 /* The middle's edges shade where there is more to scroll to (Projects below the fold says so): a soft inner shadow,
    as a scroll edge does (no gradients in v2). A dialog's body, the card's Your notes and a menu
    taller than its room have the same edges (useScrollEdges). */
-.el-menu, .el-sidebar__middle, .el-dialog__body, .el-assist__notes {
+.el-menu,
+.el-sidebar__middle, .el-dialog__body, .el-assist__notes {
   --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
   --el-edge-below: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);
   --el-edge-above: inset 0 var(--el-space-16) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);

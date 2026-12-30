@@ -1,9 +1,9 @@
 // The recording page's transcript tools in the new design (PLAN_V2_PARITY 4; classic's views/main/TranscriptTools.tsx
 // and CallNotes.tsx): Find with every match marked and "N of M", Find and replace, Speakers, History with Restore
 // original, a line edited in place, and the call notes of a recording filed under a project. Same commands as classic.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  api, errorMessage, type AnswerLanguage, type CallNotes, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
+  api, errorMessage, type AnswerLanguage, type CallNotes, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
 } from "../../lib/ipc";
 import { convertFailedText, convertingText } from "../../lib/progress";
 import { formatWhen, timestamp } from "../../lib/format";
@@ -14,7 +14,8 @@ import { notesWorking } from "../../views/main/CallNotes";
 import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, Progress, SearchField, Segmented, Skeleton, TextField } from "../components";
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
-import { t } from "../../i18n";
+import { replaceIn, undoOf } from "./replacePlan";
+import { lineDir, t, tc } from "../../i18n";
 
 /**
  * Find in this transcript: the field, "N of M", previous and next; Enter, Shift+Enter and Esc as classic. While it has
@@ -90,9 +91,21 @@ export function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (
   );
 }
 
-/** Find and replace: Match case, Whole words, Replace all; says how many were replaced. */
-export function ReplaceDialog({ transcriptId, onReplaced, onClose, say }: {
+/** One line kept free over a window's buttons, so they never move under the mouse: what stands there now, or what failed. */
+function DialogLine({ error, children }: { error?: string | null; children?: string }) {
+  return error
+    ? <p className="el-dialog__line el-caption el-row__error" role="alert"><Icon icon={Icons.ErrorIcon} size="sm" /><span dir={lineDir(error)}>{error}</span></p>
+    : <p className="el-dialog__line el-caption el-secondary" role="status">{children}</p>;
+}
+
+/**
+ * Find and replace: Match case, Whole words, Replace all. It says how many places change before it runs. Afterwards Undo
+ * puts the words back; where that can't be exact (the new words were there before, the old ones are deleted) it asks first.
+ */
+export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say }: {
   transcriptId: string;
+  /** The transcript's own words (what is replaced, whichever script is on screen). */
+  segments: readonly Segment[];
   onReplaced: (t: TranscriptDetail) => void;
   onClose: () => void;
   say: Say;
@@ -103,14 +116,44 @@ export function ReplaceDialog({ transcriptId, onReplaced, onClose, say }: {
   const [whole, setWhole] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const lines = useMemo(() => segments.map((s) => s.text ?? ""), [segments]);
+  const plan = useMemo(() => {
+    const ask = { find, replace, matchCase, wholeWord: whole };
+    const { lines: after, count } = replaceIn(lines, ask);
+    return { ask, count, sure: undoOf(lines, after, ask) !== null };
+  }, [lines, find, replace, matchCase, whole]);
+  // An empty second field deletes the words: its button says so, and has nothing to do where none are found.
+  const deletes = !replace.trim() && plan.count > 0;
+  // What was said about the last try goes when something else is asked for.
+  useEffect(() => setNote(null), [find, replace, matchCase, whole]);
+  const undo = async (back: NonNullable<ReturnType<typeof undoOf>>) => {
+    try {
+      const r = await api.replaceInTranscript(transcriptId, back.find, back.replace, back.matchCase, back.wholeWord);
+      onReplaced(r.transcript);
+      say(t("The words are back as they were"));
+    } catch (e) {
+      sayProblem(say, errorMessage(e));
+    }
+  };
   const run = async () => {
+    const { ask, count, sure } = plan;
+    if (count > 0 && !sure && !(await confirmAction({
+      title: deletes
+        ? tc("Delete “:words” in :count place?|Delete “:words” in :count places?", count, { words: find.trim() })
+        : tc("Replace “:words” in :count place?|Replace “:words” in :count places?", count, { words: find.trim() }),
+      body: t("There is no Undo for this. History can bring back only the original text, without your other corrections."),
+      confirm: deletes ? t("Delete all") : t("Replace all"),
+      tone: "danger",
+    }))) return;
     setBusy(true);
+    setNote(null);
     try {
       const r = await api.replaceInTranscript(transcriptId, find, replace, matchCase, whole);
       onReplaced(r.transcript);
       if (r.replaced === 0) setNote(t("Nothing matched."));
       else {
-        say(r.replaced === 1 ? t("Replaced 1 place") : t("Replaced :count places", { count: r.replaced }));
+        const back = undoOf(lines, r.transcript.segments.map((s) => s.text ?? ""), ask);
+        say(r.replaced === 1 ? t("Replaced 1 place") : t("Replaced :count places", { count: r.replaced }), back ? { label: t("Undo"), run: () => void undo(back) } : undefined);
         onClose();
       }
     } catch (e) {
@@ -120,12 +163,13 @@ export function ReplaceDialog({ transcriptId, onReplaced, onClose, say }: {
     }
   };
   return (
-    <Dialog open title={t("Find and replace")} onClose={onClose} description={note ?? undefined}
-      actions={<><Button onClick={onClose}>{t("Close")}</Button><Button variant="primary" disabled={!find.trim()} loading={busy} loadingLabel={t("Replacing…")} onClick={() => void run()}>{t("Replace all")}</Button></>}>
+    <Dialog open title={t("Find and replace")} onClose={onClose}
+      actions={<><Button onClick={onClose}>{t("Close")}</Button><Button variant={deletes ? "danger" : "primary"} disabled={!find.trim() || (!replace.trim() && !deletes)} loading={busy} loadingLabel={t("Replacing…")} onClick={() => void run()}>{deletes ? t("Delete all") : t("Replace all")}</Button></>}>
       <TextField label={t("Find")} value={find} onChange={(e) => setFind(e.target.value)} autoFocus />
       <TextField label={t("Replace with")} value={replace} onChange={(e) => setReplace(e.target.value)} />
       <Checkbox label={t("Match case")} checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
       <Checkbox label={t("Whole words")} checked={whole} onChange={(e) => setWhole(e.target.checked)} />
+      <DialogLine error={note}>{!find.trim() ? "" : plan.count ? tc(":count place|:count places", plan.count) : t("No matches")}</DialogLine>
     </Dialog>
   );
 }
@@ -192,7 +236,7 @@ function revisionWords(source: TranscriptRevision["source"]): string {
   }
 }
 
-/** The transcript's history; Restore original asks first (the edits stay in the history). */
+/** The transcript's history; Restore original asks first: every correction goes, and there is no way back to it here. */
 export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }: {
   transcriptId: string;
   edited: boolean;
@@ -210,7 +254,7 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
     };
   }, [transcriptId]);
   const restore = async () => {
-    if (!(await confirmAction({ title: t("Put the original text back?"), body: t("Your edits stay in the history."), confirm: t("Restore") }))) return;
+    if (!(await confirmAction({ title: t("Put the original text back?"), body: t("All corrections in this transcript are removed, also those you made by hand."), confirm: t("Restore"), tone: "danger" }))) return;
     try {
       onRestored(await api.restoreTranscript(transcriptId));
       say(t("The original text is back"));
