@@ -129,6 +129,7 @@ function Clear-All {
   Programs | Stop-Process -Force
   Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
   Remove-Item 'C:\el-trial', "$documents\old things", "$desktop\$signatures", "$env:TEMP\$signatures" -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path K:\) { $null = subst K: /D }
   $script:laid = $null
   Set-Clipboard 'nothing yet'
 }
@@ -206,6 +207,12 @@ Note "$((Get-CimInstance Win32_OperatingSystem).Caption), build $([Environment]:
 $explorer = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer'
 $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
 Note "warnings before: SmartScreenEnabled=$((Get-ItemProperty $explorer).SmartScreenEnabled), EnableSmartScreen=$((Get-ItemProperty $policy -ErrorAction SilentlyContinue).EnableSmartScreen), smartscreen.exe is there: $(Test-Path C:\Windows\System32\smartscreen.exe)"
+foreach ($rules in 'Attachments', 'Associations') { # they can switch these questions off
+  foreach ($hive in 'HKLM:', 'HKCU:') {
+    $there = Get-Item "$hive\Software\Microsoft\Windows\CurrentVersion\Policies\$rules" -ErrorAction SilentlyContinue
+    if ($there) { Note "rules before: $($there.Name) $(($there.Property | ForEach-Object { "$_=$($there.GetValue($_))" }) -join ', ')" }
+  }
+}
 function Warnings([bool]$on) {
   Set-ItemProperty $explorer SmartScreenEnabled $(if ($on) { 'Warn' } else { 'Off' })
   if (-not (Test-Path $policy)) { $null = New-Item $policy }
@@ -256,6 +263,7 @@ Case 'the zip from Downloads, with the mouse' {
   $window = Expect "Code: $($expect.code)" $start -picture 'first-window'
   Picture 'first-window-on-the-screen'
   Note "Windows asked $asked times. The program runs from $((Programs)[0].Path)"
+  foreach ($file in $zip, (Programs)[0].Path) { Note "the mark of the internet on $(Split-Path $file -Leaf): $((Get-Content -LiteralPath $file -Stream Zone.Identifier -ErrorAction SilentlyContinue) -join ' ')" }
   Check 'its window has the keyboard' (InFront $window)
   Not-Signed
 
@@ -400,7 +408,6 @@ Case 'the key lies somewhere else: in Documents, on another drive' {
     Remove-Item (Split-Path $other) -Recurse -Force
     Set-Clipboard 'nothing yet'
   }
-  $null = subst K: /D
 }
 
 Case 'another program holds the key file' {
@@ -497,14 +504,16 @@ Case 'an account with an Urdu name' {
   $credential = [pscredential]::new("$env:COMPUTERNAME\$urdu", (ConvertTo-SecureString $word -AsPlainText -Force))
   $theirs = "C:\Users\Public\$program.exe"
   Copy-Item $exe $theirs
-  Start-Process $theirs -Credential $credential -LoadUserProfile -WorkingDirectory C:\Users\Public
+  # With an environment of its own, as if this account had signed in; otherwise it would get the folders of the first account.
+  $asThem = @{ Credential = $credential; LoadUserProfile = $true; UseNewEnvironment = $true; WorkingDirectory = 'C:\Users\Public' }
+  Start-Process $theirs @asThem
   $window = Expect "Code: $($expect.code)" $start -atMost 90
   Note "it runs as $((Get-Process -Id (Programs)[0].Id -IncludeUserName).UserName)"
   Press $window 'Yes, sign now'
   $window = Expect 'Done. The three files are signed.' ($done + "It is also on your desktop: $signatures") -picture 'urdu-account'
   Start-Sleep -Seconds 3
   Picture 'urdu-account-on-the-screen'
-  Note "their desktop: $((Get-ChildItem "C:\Users\*\Desktop\$signatures" -ErrorAction SilentlyContinue).FullName -join '; ')"
+  Note "the text lies in: $((Get-ChildItem "C:\Users\*\Desktop\$signatures", "C:\Users\*\AppData\Local\Temp\$signatures" -ErrorAction SilentlyContinue).FullName -join '; ')"
   Signed 'account-with-urdu-name' $expect.code "C:\Users\$urdu\Desktop"
   Close-It $window
   Check 'the key file and its folder are as they were' ((State $laid) -eq $state)
@@ -514,7 +523,7 @@ Case 'an account with an Urdu name' {
   Lay open
   $null = icacls $place /inheritance:r /grant:r "$env:USERDOMAIN\${env:USERNAME}:(F)"
   Remember $place
-  Start-Process $theirs -Credential $credential -LoadUserProfile -WorkingDirectory C:\Users\Public
+  Start-Process $theirs @asThem
   Press (Expect "Code: $($expect.code)" $start -atMost 60) 'Yes, sign now'
   $window = Expect 'Windows does not let me open the key file.' @('Please sign in to Windows with the account that made the key, and start the program again.', $place, $photo) -picture 'refused'
   Not-Signed

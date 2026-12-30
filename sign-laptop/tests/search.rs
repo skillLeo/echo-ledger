@@ -85,6 +85,20 @@ fn stop_ends_the_search() {
     assert_eq!(nothing(found), words::no_key(&place));
 }
 
+/// The time ends before the whole of a large place was looked at. The upper folders of the other places must have had their turn.
+#[test]
+fn a_large_place_does_not_hide_the_others() {
+    let (folder, key) = (Folder::new(), Key::new(""));
+    for number in 0..30 {
+        folder.write(&format!("large/{number}/a/b/c/letter.txt"), "x");
+    }
+    let there = folder.write("stick/old things/my.key", &key.secret);
+    let looks = std::cell::Cell::new(0);
+    let stop = || looks.replace(looks.get() + 1) == 40;
+    let found = find(&key.behind(&folder.path("usual/my.key")), |search| search.trees(&["large", "stick"].map(|place| folder.path(place)), &stop));
+    assert_eq!(right(found), there);
+}
+
 #[test]
 fn each_reason_has_its_sentence() {
     let (folder, key) = (Folder::new(), Key::new(""));

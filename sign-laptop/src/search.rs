@@ -143,17 +143,13 @@ impl<'a> Search<'a> {
         self.files(folder, &mut |_| {})
     }
 
-    /// Looks through whole trees, the nearest folders first, until the key is there or `stop` says so.
-    pub fn trees(&mut self, roots: &[PathBuf], stop: &dyn Fn() -> bool) {
-        'all: for root in roots {
-            let mut folders = VecDeque::from([root.clone()]);
-            while let Some(folder) = folders.pop_front() {
-                if stop() {
-                    break 'all;
-                }
-                if self.been.insert(folder.clone()) && self.files(&folder, &mut |deeper| folders.push_back(deeper)) {
-                    break 'all;
-                }
+    /// Looks through whole trees until the key is there or `stop` says so: the upper folders of all places first, then the deeper
+    /// ones. So a place with very many folders does not use up the time for the others.
+    pub fn trees(&mut self, places: &[PathBuf], stop: &dyn Fn() -> bool) {
+        let mut folders = VecDeque::from(places.to_vec());
+        while let Some(folder) = folders.pop_front() {
+            if stop() || self.been.insert(folder.clone()) && self.files(&folder, &mut |deeper| folders.push_back(deeper)) {
+                break;
             }
         }
         // A computer has many files that do not open. Out there this says nothing about the key.
