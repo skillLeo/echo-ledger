@@ -33,6 +33,9 @@
 [data-design="v2"] .sheet .share-links:lang(ur) { margin-block-start: var(--el-space-8); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.compact:lang(ur) { font-size: var(--el-text-urdu-caption-size); }
 [data-design="v2"] :is(.sign-in, .pairing) .btn:not(.compact):lang(ur) { min-block-size: var(--el-component-pill-height-urdu); }
+/* The payment windows' buttons are 40 px, as a small button is (v2.css): "ادائیگی کی رسید شامل کریں" (Add payment receipt) reached the edge of 36. */
+[data-design="v2"] .sheet .flow-go > .btn:lang(ur) { padding-block: calc(var(--el-space-4) + var(--el-space-2)) var(--el-space-4); }
+[data-design="v2"] .sheet .flow-actions:lang(ur) { row-gap: var(--el-space-8); }
 /* Urdu in these fields (why: v2.css, Fields): words on the field face's own line, which cuts no stroke; an address, a
    code, a day and a password's dots in the computer's own face (a Mac draws the dots in the first face named, and
    Nastaliq has none), as high as the buttons. The field face is declared here too, for the sign-in page. */

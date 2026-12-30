@@ -183,6 +183,30 @@ describe("what lies beside Urdu words", () => {
     expect(HIGH - copy - lower - 7.8).toBeGreaterThan(1);
   });
 
+  it("the large buttons of a window, a card and an empty page hold \"اپ گریڈ کریں\" and \"کال نوٹس لکھیں\"", () => {
+    const [head, body] = v2.split("\n").map((line, at, all) => [line, all[at + 1]]).find(([line]) => line.startsWith(":lang(ur) .el-shell--nav :is(.el-dialog__actions,"))!;
+    for (const one of [".el-dialog__actions", ".el-empty__action", ".el-plan-card__actions", ".el-profile__actions", ".el-help__sent", ".el-prose"]) expect(head).toContain(one);
+    expect(head).toContain(".el-button:not(.el-button--sm, .el-button--icon) {");
+    const sum = (text: string | undefined) => [...(text ?? "").matchAll(/var\((--el-space-\d+)\)/g)].reduce((all, [, name]) => all + px(name), 0);
+    const height = sum(/min-block-size: ([^;]*);/.exec(body)?.[1]), above = sum(/padding-block: (calc\([^;]*?\)\)) /.exec(body)?.[1]), under = sum(/padding-block: calc\([^;]*?\)\) ([^;]*);/.exec(body)?.[1]);
+    // The line stands in the middle of what border and padding leave; its foot is where the words stand. At 16 px.
+    const foot = 1 + above + (height - 2 - above - under) / 2 - 15 + baseline("urdu-line.ttf", 16, 30);
+    for (const [up, down] of [[29, 8.3], [30.8, 5.8], [30.5, 5.8]]) {
+      expect(foot - up).toBeGreaterThan(1);
+      expect(height - foot - down).toBeGreaterThan(1);
+    }
+    // "محفوظ کریں" (Save) and "منسوخ کریں" (Cancel): as much room over the words as under them.
+    expect(Math.abs(foot - 27.5 - (height - foot - 5.8))).toBeLessThanOrEqual(2);
+  });
+
+  it("the payment windows' buttons are as high as a small button, and hold \"ادائیگی کی رسید شامل کریں\"", () => {
+    const [, one, two, under] = /padding-block: calc\(var\((--el-space-\d+)\) \+ var\((--el-space-\d+)\)\) var\((--el-space-\d+)\)/.exec(rule(classicForms, '[data-design="v2"] .sheet .flow-go > .btn:lang(ur)')) ?? [];
+    const above = px(one ?? "none") + px(two ?? "none"), foot = 1 + above + FOOT, height = above + 28 + px(under ?? "none") + 2;
+    expect(height).toBe(HIGH);
+    expect(Math.abs(foot - 26.7 - (height - foot - 5.1))).toBeLessThanOrEqual(3);
+    expect(foot - 26.7).toBeGreaterThan(2);
+  });
+
   it("a badge holds \"نہ پڑھی گئی\"", () => {
     const all = v2.split("\n").filter((line) => line.startsWith(":lang(ur) .el-badge {")).join(" ");
     const height = [.../min-block-size: calc\(([^;]*)\);/.exec(all)![1].matchAll(/var\((--el-space-\d+)\)/g)].reduce((sum, [, name]) => sum + px(name), 0);

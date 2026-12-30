@@ -2754,6 +2754,11 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
    them, the words stand 2 px lower, and the recording page's actions are as small as the tools under them. */
 :lang(ur) .el-recording__actions :is(.el-button, .el-split__main) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 :lang(ur) :is(.el-record__actions, .el-recording__actions, .el-live-card, [data-setting="privacy.export"]) :is(.el-button, .el-split__main) > span:not(.el-icon) { position: relative; inset-block-start: var(--el-space-2); }
+/* The large buttons that end a window, a card or an empty page: "اپ گریڈ کریں" (Upgrade) reaches from edge to edge of 40 px and
+   "کال نوٹس لکھیں" (Write call notes) over it, so these are 44. No field stands beside them. */
+:lang(ur) .el-shell--nav :is(.el-dialog__actions, .el-empty__action, .el-plan-card__actions, .el-profile__actions, .el-help__sent, .el-how__actions, .el-understood__go, .el-prose, .el-pv2-step) .el-button:not(.el-button--sm, .el-button--icon) {
+  min-block-size: calc(var(--el-space-40) + var(--el-space-4)); padding-block: calc(var(--el-space-4) + var(--el-space-2)) var(--el-space-4);
+}
 :lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 /* The panel's rows are 32 in English: the chosen one's grey row would be lower than the strokes of its words. */
 :lang(ur) .el-shell--nav .el-panel .el-nav-item { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); }
