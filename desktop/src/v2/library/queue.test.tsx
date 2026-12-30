@@ -266,6 +266,17 @@ describe("uploads at the top of the v2 Library", () => {
     expect(callsOf("upload_discard")).toEqual([{ id: "u2" }]);
   });
 
+  it.each(["needs", "all"] as const)("why an upload failed and what to do end its row's line, so that line may take two (%s); the other rows keep one", async (view) => {
+    await show([], [
+      makeUploadItem("u1", { state: "failed", title: "Board call", lastError: "This recording was deleted. Press Try again to upload it." }),
+      makeUploadItem("v1", { state: "verifying", title: "Checked call" }),
+      makeUploadItem("h1", { title: "Held call", heldFor: "ayesha@example.test" }),
+    ], view);
+    expect(rowOf("Board call")).toHaveTextContent("This recording was deleted. Press Try again to upload it.");
+    expect(rowOf("Board call")).toHaveClass("el-row--meta-2");
+    expect(rowOf(view === "needs" ? "Held call" : "Checked call")).not.toHaveClass("el-row--meta-2");
+  });
+
   it("Waiting for another account: which account, Discard, and Discard all N with one question", async () => {
     const confirm = answerConfirm().mockReturnValue(true);
     const held = (id: string, title: string) => makeUploadItem(id, { title, heldFor: "ayesha@example.test" });
