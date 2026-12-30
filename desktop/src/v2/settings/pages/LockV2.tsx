@@ -32,7 +32,8 @@ export function LockPageV2({ settings, patch, run, platform }: { settings: Setti
         <ListRow compact anchor="lock.pin" title={setting("lock.pin").title} value={lock?.hasPin ? t("Set") : t("Not set")} chevron onClick={() => setPinOpen(true)} />
         <ListRow compact anchor="lock.now" title={setting("lock.now").title} disabled={!settings.appLock} onClick={() => void run(() => api.lockNow())} />
       </Group>
-      <ResetDefaults page={t("App lock")} onReset={() => void patch({ lockAfterMinutes: 5 as LockAfterMinutes })} />
+      <ResetDefaults page={t("App lock")} what={t("“Lock after” goes back to 5 minutes. The lock itself and your PIN stay as they are.")}
+        onReset={() => void patch({ lockAfterMinutes: 5 as LockAfterMinutes })} />
       {pinOpen && lock && <PinDialogV2 hasPin={lock.hasPin} run={run} onSaved={setLock} onClose={() => setPinOpen(false)} />}
     </>
   );

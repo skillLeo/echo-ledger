@@ -23,7 +23,8 @@ export function VoicePageV2({ settings, patch, onOpen }: { settings: Settings; p
         <LinkSetting id="voice.snippets" value={String(settings.dictationSnippets.length)} onOpen={() => onOpen("voice.snippets")} />
         <LinkSetting id="voice.history" onOpen={() => onOpen("voice.history")} />
       </Group>
-      <ResetDefaults page={t("Voice notes & dictation")} onReset={() => void patch({ dictationMode: "toggle", dictationOutput: "type", dictationCleanup: true, dictationSounds: true })} />
+      <ResetDefaults page={t("Voice notes & dictation")} what={`${t("Its switches and choices go back.")} ${t("Your replacements, snippets and recent dictations stay.")}`}
+        onReset={() => void patch({ dictationMode: "toggle", dictationOutput: "type", dictationCleanup: true, dictationSounds: true })} />
     </>
   );
 }

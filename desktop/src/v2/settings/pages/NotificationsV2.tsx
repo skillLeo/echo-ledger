@@ -41,7 +41,7 @@ export function NotificationsPageV2({ settings, patch, run }: { settings: Settin
       <Group>
         <ListRow compact anchor="notifications.test" title={setting("notifications.test").title} onClick={test} />
       </Group>
-      <ResetDefaults page={t("Notifications")} onReset={() => void patch({
+      <ResetDefaults page={t("Notifications")} what={t("All notifications and their sounds are turned on, and quiet hours are turned off. The times of your quiet hours stay.")} onReset={() => void patch({
         activityNotifications: true, quietHours: false,
         notificationCategories: Object.fromEntries(NOTIFICATION_CATEGORIES.map(([c]) => [c, true])),
         notificationSounds: Object.fromEntries(NOTIFICATION_CATEGORIES.map(([c]) => [c, true])),

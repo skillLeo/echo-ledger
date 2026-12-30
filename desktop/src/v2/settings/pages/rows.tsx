@@ -370,13 +370,14 @@ export function LinkSetting({ id, value, onOpen, meta }: { id: string; value?: s
 
 /**
  * "Reset to defaults", after asking. In a group's page, among other pages' (UX-11), it names its own page ("Reset
- * Keyboard shortcuts to defaults"), so no two say the same and none reads as the next section's.
+ * Keyboard shortcuts to defaults"), so no two say the same and none reads as the next section's. The question says `what`
+ * goes back and what stays, above all the person's own lists.
  */
-export function ResetDefaults({ page, onReset }: { page: string; onReset: () => void }) {
+export function ResetDefaults({ page, what, onReset }: { page: string; what: string; onReset: () => void }) {
   const named = useContext(SectionLevelContext) === 3;
   return (
     <div className="el-settings-v2__reset">
-      <Button variant="quiet" onClick={() => void confirmAction({ title: t("Reset :page to defaults?", { page }), confirm: t("Reset") }).then((yes) => { if (yes) onReset(); })}>
+      <Button variant="quiet" onClick={() => void confirmAction({ title: t("Reset :page to defaults?", { page }), body: <span data-testid="reset-what">{what}</span>, confirm: t("Reset") }).then((yes) => { if (yes) onReset(); })}>
         {named ? t("Reset :page to defaults", { page }) : t("Reset to defaults")}
       </Button>
     </div>
