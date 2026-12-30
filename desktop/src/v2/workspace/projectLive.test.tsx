@@ -2,7 +2,7 @@
 // Jamaica Client showed in the Library at once, on the project's page only after opening it again; PROJECT_LIVE.md).
 // Its Recordings tab draws the Library's own rows from the Library's own live list, filtered to the project.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ClientWorkspace, LibraryItem, UploadItem } from "../../lib/ipc";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeItem } from "../../test/fixtures";
@@ -112,6 +112,27 @@ describe("a project's open page, live", () => {
     await changed([voiceNote(), ...THREE]);
     expect(screen.queryByRole("progressbar", { name: "Upload of Voice note from Downloads" })).toBeNull();
     expect(titles()[0]).toBe("Voice note from Downloads");
+  });
+
+  it("a recording of the project whose upload failed stands once, in \"Not uploaded\", and opens from there; the count keeps it", async () => {
+    const call = makeItem("s1", { title: "Board call", status: "uploading", transcript: { ...NO_WORDS, live_available: true, live_transcript_id: "t-live" }, ...inOmar });
+    respond("library_list", [call, ...THREE]);
+    respond("library_refresh", [call, ...THREE]);
+    respond("upload_list", [upload({ title: "Board call", imported: false, state: "failed", sessionId: "s1" })]);
+    const opened = vi.fn();
+    render(<WorkspaceV2 project={OMAR} projects={[OMAR]} onBack={vi.fn()} onOpenRecording={opened} onLibrary={vi.fn()} onOpenProject={vi.fn()} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    expect(screen.getAllByText("Board call")).toHaveLength(1);
+    expect(titles()).toEqual(["Kickoff with Omar", "Pricing call", "Contract review"]);
+    expect(screen.getByRole("tab", { name: /^Recordings/ })).toHaveTextContent("4");
+    fireEvent.click(within(screen.getByRole("list", { name: "Not uploaded" })).getByRole("button", { name: "Open" }));
+    expect(opened).toHaveBeenCalledWith("s1");
+    // Tried again, it is on its way: its own row is back.
+    await act(() => emitEvent("uploads:changed", [upload({ title: "Board call", imported: false, state: "queued", sessionId: "s1" })]));
+    await act(flushAsync);
+    expect(screen.queryByRole("list", { name: "Not uploaded" })).toBeNull();
+    expect(titles()).toContain("Board call");
   });
 
   it("a burst of changes is read once more at the end, never once each", async () => {

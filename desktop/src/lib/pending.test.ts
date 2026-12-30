@@ -240,6 +240,15 @@ describe("the question before a recording that is not uploaded is thrown away", 
     expect(discardUploadQuestion([theirs("b"), theirs("c")])).toEqual({ title: "Discard all 2 recordings?", body: "They belong to bina@example.test and are only on this computer. This can't be undone.", confirm: "Discard all", tone: "danger" });
   });
 
+  it("once the server knows it, its transcript may be in the account: it says that Discard deletes that too, and only the audio is on this computer alone", () => {
+    const known = (item: UploadItem): UploadItem => ({ ...item, sessionId: `s-${item.id}` });
+    expect(discardUploadQuestion([known(mine)])).toEqual({ title: "Discard this recording?", body: "Its audio is only on this computer. Any transcript of it in your account is deleted too. This can't be undone.", confirm: "Discard", tone: "danger" });
+    expect(discardUploadQuestion([known(theirs("b"))]).body).toBe("It belongs to bina@example.test. Its audio is only on this computer, and any transcript of it in that account is deleted too. This can't be undone.");
+    // One of several is enough: nothing is said of all of them that isn't true of that one.
+    expect(discardUploadQuestion([theirs("b"), known(theirs("c"))]).body).toBe("They belong to bina@example.test. Their audio is only on this computer, and any transcripts of them in that account are deleted too. This can't be undone.");
+    expect(discardUploadQuestion([known(mine)], "en")).toBe(DISCARD_QUESTION);
+  });
+
   it("made before any sign-in, it names no account: what it waits for is a server", () => {
     const before = (id: string) => makeUploadItem(id, { claimable: true, heldFor: "ledger.example.test" });
     expect(discardUploadQuestion([before("a")]).body).toBe("It's only on this computer and was never saved to your account. This can't be undone.");
@@ -258,6 +267,10 @@ describe("the question before a recording that is not uploaded is thrown away", 
       expect(plain([mine])).toBe("یہ صرف اس کمپیوٹر پر ہے اور کبھی آپ کے اکاؤنٹ میں محفوظ نہیں ہوئی۔ اسے واپس نہیں لایا جا سکتا۔");
       expect(plain([theirs("b")])).toBe("یہ bina@example.test کی ہے اور صرف اس کمپیوٹر پر ہے۔ اسے واپس نہیں لایا جا سکتا۔");
       expect(plain([theirs("b"), theirs("c")])).toBe("یہ bina@example.test کی ہیں اور صرف اس کمپیوٹر پر ہیں۔ انہیں واپس نہیں لایا جا سکتا۔");
+      const known = (item: UploadItem): UploadItem => ({ ...item, sessionId: `s-${item.id}` });
+      expect(plain([known(mine)])).toBe("اس کی آڈیو صرف اس کمپیوٹر پر ہے۔ آپ کے اکاؤنٹ میں اس کا ٹرانسکرپٹ ہوا تو وہ بھی حذف ہو جائے گا۔ اسے واپس نہیں لایا جا سکتا۔");
+      expect(plain([known(theirs("b"))])).toBe("یہ bina@example.test کی ہے۔ اس کی آڈیو صرف اس کمپیوٹر پر ہے، اور اُس اکاؤنٹ میں اس کا ٹرانسکرپٹ ہوا تو وہ بھی حذف ہو جائے گا۔ اسے واپس نہیں لایا جا سکتا۔");
+      expect(plain([known(theirs("b")), known(theirs("c"))])).toBe("یہ bina@example.test کی ہیں۔ ان کی آڈیو صرف اس کمپیوٹر پر ہے، اور اُس اکاؤنٹ میں ان کے ٹرانسکرپٹس ہوئے تو وہ بھی حذف ہو جائیں گے۔ انہیں واپس نہیں لایا جا سکتا۔");
     } finally {
       resetLanguageForTests();
     }

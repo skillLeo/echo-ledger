@@ -39,7 +39,7 @@ import { AskV2 } from "../ask/AskV2";
 import { RulesV2 } from "./Rules";
 import { RecordingsTab } from "./RecordingsTab";
 import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
-import { QueueV2, queueFor, queueNotice } from "../library/QueueV2";
+import { QueueV2, queueFor, queueNotice, useNotUploaded } from "../library/QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { useRowViews } from "../../lib/rowViews";
 import { FilesTab, fileLine } from "./FilesTab";
@@ -225,6 +225,7 @@ export function WorkspaceV2({
   // What is on its way into this project (an import with its percent), as the Library's queue says it.
   const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
   const projectQueue = useMemo(() => queueFor(queue, project.id), [queue, project.id]);
+  const notUploaded = useNotUploaded(projectQueue, items);
   const load = useCallback(async () => {
     setWsFailed(null);
     try {
@@ -332,7 +333,8 @@ export function WorkspaceV2({
         {tab === "recordings" && !v2 && keepForever}
         {tab === "recordings" && (
           <RecordingsTab project={project} projects={all} items={items} itemsFailed={itemsFailed} folders={folders} onRetry={() => setAttempt((n) => n + 1)}
-            summaryFor={rowViews.summaryFor} onTheirWay={<QueueV2 queue={projectQueue} parts="progress" />}
+            summaryFor={rowViews.summaryFor} inQueue={notUploaded.queued}
+            onTheirWay={<QueueV2 queue={projectQueue} parts="progress" known={notUploaded} onOpen={onOpenRecording} />}
             onOpenRecording={onOpenRecording} onOpenProject={onOpenProject} onMoveRecordings={onMoveRecordings} onLibrary={onLibrary}
             rules={v2 ? undefined : rulesPart} labelsV2={labelsV2} />
         )}
