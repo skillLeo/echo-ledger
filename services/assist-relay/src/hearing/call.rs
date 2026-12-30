@@ -970,7 +970,7 @@ impl Call {
         while self.wire.is_some()
             && let Some(say) = self.checks.next_to_say()
         {
-            if matches!(say, Say::Card(said) | Say::Sentence(said) if self.doubted.carries(said)) {
+            if matches!(say, Say::Card(card) if self.doubted.carries(card)) {
                 continue;
             }
             let away;

@@ -712,8 +712,8 @@ impl Tapped {
     }
 }
 
-/// The words that somebody doubts and that are more than a quiet mark, line by line, as the app has them now. The app's keeper takes no card, no
-/// sentence and no deal that quotes a word in doubt. Once a word had a mark, it takes them all the same, also when our user has had that word
+/// The words that somebody doubts and that are more than a quiet mark, line by line, as the app has them now. The app's keeper takes no card
+/// and no deal that quotes a word in doubt. Once a word had a mark, it takes them all the same, also when our user has had that word
 /// heard again since. So the relay does not send them.
 #[derive(Debug, Default)]
 pub(super) struct Doubted {
@@ -730,7 +730,7 @@ impl Doubted {
         }
     }
 
-    /// Whether something of this card, sentence or deal stands on such a word: a proof from this call whose quote has it.
+    /// Whether something of this card or deal stands on such a word: a proof from this call whose quote has it.
     pub(super) fn carries(&self, said: &Value) -> bool {
         if self.lines.is_empty() {
             return false;

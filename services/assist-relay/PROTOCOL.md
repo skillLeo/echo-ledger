@@ -1236,7 +1236,7 @@ on the whole line), it is their own doubt from then on, until the record ends, a
 reads a word without a mark with the switch "off". So with the tap on the marked word of a yes the deal is not agreed any
 more, whatever the ears answer, and nothing of it goes to the server (what is there already is taken back). It is agreed again
 only with a new reading back and a new yes. The app's keeper still takes what quotes such a word, because it goes on reading it as
-a mark. So the relay sends no card, no sentence and no deal with a quote that has a word in doubt in it, unless that word is a mark
+a mark. So the relay sends no card and no deal with a quote that has a word in doubt in it, unless that word is a mark
 that nobody has touched. The relay knows a mark by the id that the keeper gave it, from the keeper's first
 word about the fact (`fact_id`, `by` the ears, its first try, a word where a mark was sent).
 

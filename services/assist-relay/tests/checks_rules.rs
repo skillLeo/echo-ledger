@@ -16,7 +16,7 @@ use assist_relay::hearing::marks::WordMarks;
 use assist_relay::hearing::numbers::NUMBERS_PATH;
 use assist_relay::hearing::ticket::CallClaims;
 use axum::http::Method;
-use checks::{A_MOMENT, World, came_until, cards, file_is_there, pack, state, with_file};
+use checks::{A_MOMENT, World, came_until, cards, file_is_there, james, pack, price, state, total_of, with_file};
 use futures_util::future::join_all;
 use hearing::{App, Says, Server, number, signed, ticket};
 use madad_core::key_facts::guess_lang;
@@ -250,7 +250,8 @@ async fn a_mark_from_before_this_relay_is_no_doubt() {
 /// One sign is missing, and the same word is one that somebody doubts: our user, who had it heard again, or a relay that is not sure.
 #[tokio::test]
 async fn what_does_not_look_like_a_mark_in_every_point_is_a_doubt() {
-    let not_quite: [(&str, fn(&mut Value)); 10] = [
+    type Change = fn(&mut Value);
+    let not_quite: [(&str, Change); 10] = [
         ("heard again", |line| line["facts"][0]["tries"] = json!(2)),
         ("being heard again", |line| line["facts"][0]["state"] = json!("checking")),
         ("nobody could look", |line| line["facts"][0]["state"] = json!("not_checked")),
@@ -296,6 +297,42 @@ async fn a_word_that_the_keeper_has_news_of_is_no_mark_from_before() {
 fn without_the_translation(mut line: Value) -> Value {
     line.as_object_mut().expect("a line").remove("translation");
     line
+}
+
+/// They named a price, and later in the call another one, and the card about that quotes the sentence of the first. The price in it is clear and
+/// another word is in doubt. The app's keeper takes no card that quotes such a word, but it reads one that ever had a mark as a quiet mark for
+/// good. So the relay sends no such card when our user has had the word heard again. A mark that nobody touched holds nothing back.
+#[tokio::test]
+async fn a_card_that_quotes_a_word_in_doubt_is_not_sent_and_one_that_quotes_a_mark_is() {
+    for (what, tries, is_sent) in [("a mark that nobody has touched", 1, true), ("a word that our user had heard again", 2, false)] {
+        let world = World::with(|_| total_of("t-website")).await;
+        let mut file = pack("p_james", 5_000);
+        file["topics"][0].as_object_mut().expect("the website").remove("deal");
+        world.files.has(&file);
+        let mut config = (*world.relay.config.get()).clone();
+        config.ears.word_marks = WordMarks::EveryLine;
+        world.relay.config.set(config);
+        let mut app = world.call(&james()).await;
+        let line = |tries: u32| {
+            let mut line = price(1, 5_000, "clear", 2 + tries);
+            line["state"] = json!("unsure");
+            let readings = json!([{"value": "website", "text": "website", "ears": 1}, {"value": "webcam", "text": "webcam", "ears": 1}]);
+            let fact = json!({"id": "them-1/f2", "kind": "word", "value": "website", "state": "unsure", "ears": 1, "tries": tries, "in_heard": [4, 11], "in_shown": [4, 11], "readings": readings});
+            line["facts"].as_array_mut().expect("its facts").push(fact);
+            line
+        };
+        app.say("line.settled", json!({"line": price(1, 5_000, "clear", 2)})).await;
+        app.stay(A_MOMENT).await;
+        app.say("line.translation", json!({"line": line(1)})).await;
+        if tries > 1 {
+            app.say("fact.unsure", json!({"fact_id": "them-1/f2", "line": line(tries)})).await;
+        }
+        let mut came = app.stay(A_MOMENT).await;
+        came.extend(say(&mut app, "me", 2, "How are you today?").await);
+        app.say("line.settled", json!({"line": price(3, 7_000, "clear", 2)})).await;
+        came.extend(app.stay(A_MOMENT * 3).await);
+        assert_eq!(of_check(&came, 2).len(), usize::from(is_sent), "{what}: {came:?}");
+    }
 }
 
 /// With the switch "off" the relay knows of no marks, and every word in doubt is one.

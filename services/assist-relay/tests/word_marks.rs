@@ -862,7 +862,7 @@ async fn when_our_user_asks_for_it_a_marked_word_is_heard_again() {
 
 /// The same whatever became of the mark: the app shows it, it came a moment too late for the app's keeper, or the relay has sent none any
 /// more. In the second case nobody has seen a mark, and only the relay knows that it has sent one for this place. When our user asks for the
-/// word, the ears listen.
+/// word, the ears listen. Two ears wrote the other word at first. Where the app shows that, two stand against two, and the word stays unsure.
 #[tokio::test(start_paused = true)]
 async fn a_word_is_heard_again_when_our_user_asks_for_it_also_when_its_mark_came_too_late() {
     let ear1 = "We can deliver the blue chairs on Monday morning.";
@@ -872,7 +872,8 @@ async fn a_word_is_heard_again_when_our_user_asks_for_it_also_when_its_mark_came
         let on = relay_on(WordMarks::AsToday, false);
         let mut app = one(&on, &them("en", ear1, Timed(1_300, other), Plain(last_ear_ms, other))).await;
         let is_sent = news(&app).iter().any(|result| result["data"]["vote"] == true);
-        became.insert((is_sent, !marks_of(app.now_shown()).is_empty()));
+        let is_shown = !marks_of(app.now_shown()).is_empty();
+        became.insert((is_sent, is_shown));
 
         let asked = clips(&on).len();
         on.stage.does(EAR2, says(300, ear1));
@@ -881,7 +882,8 @@ async fn a_word_is_heard_again_when_our_user_asks_for_it_also_when_its_mark_came
         app.pass(8_000).await;
         assert!(clips(&on).len() > asked, "{last_ear_ms} ms: nobody listened");
         let word = app.now_shown()["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "word").cloned().expect("the word");
-        assert_eq!((&word["state"], &word["value"]), (&json!("clear"), &json!("blue")), "{last_ear_ms} ms: {}", app.now_shown());
+        let ends = if is_shown { "unsure" } else { "clear" };
+        assert_eq!((&word["state"], &word["value"]), (&json!(ends), &json!("blue")), "{last_ear_ms} ms: {}", app.now_shown());
     }
     assert_eq!(became, BTreeSet::from([(true, true), (true, false), (false, false)]), "a mark that was sent, and whether the app shows it");
 }
