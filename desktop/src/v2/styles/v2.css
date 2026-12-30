@@ -82,6 +82,8 @@
 .el-root:lang(ur) :is(.el-titlerow__keys, .el-menu__shortcut, .el-menu__step-value, .el-pill-menu__key, .el-lib-tabs__count,
   .el-list-section__count, .el-people-tools .el-chip__count, .el-screens-mark, .el-home-strip__time, .el-profile__email,
   .el-wizard__brand, .el-people h1:dir(ltr)) { font-family: var(--el-text-urdu-body-font); }
+/* A settings note finds its own direction ("auto"), and that doesn't see into lines which have one: its Urdu lines are Urdu. */
+.el-root:lang(ur) .el-group__note > [dir="rtl"] { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); }
 /* One or two letters in a small square: the computer's own Urdu letters fit it, a Nastaliq letter's bowl was cut off. */
 :lang(ur) .el-project-icon__letters { font-family: var(--el-text-body-font); }
 :lang(ur) .el-num { font-family: var(--el-text-mono-font); }

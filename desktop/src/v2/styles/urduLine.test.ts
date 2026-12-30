@@ -82,6 +82,12 @@ describe("where Urdu words stand in their line", () => {
     }
   });
 
+  it("the Urdu lines of a settings note stand on Urdu's own line, although the box around them says \"auto\" and has no words of its own", () => {
+    // The box counts as left to right then, and takes the face of the Latin names (:dir(ltr)).
+    expect(v2).toContain('.el-root:lang(ur) .el-group__note > [dir="rtl"] { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); }');
+    expect(css("v2", "settings", "pages", "rows.tsx")).toContain('className="el-group__note el-caption el-secondary" dir="auto">{linesInTheirDirection(footer)}');
+  });
+
   it("in an English window a word of Urdu, as the choice \"اردو\", keeps the line of the English words beside it", () => {
     const urdu = v2.indexOf('.el-root [lang="ur"] {'), english = v2.indexOf('.el-root:where(:not(:lang(ur))) [lang="ur"] {');
     // As strong as the Urdu rule, so it must come after it.
