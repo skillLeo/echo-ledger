@@ -31,6 +31,16 @@ describe("a caption line", () => {
     expect([heard.dir, heard.textContent]).toEqual(["ltr", "After 5:20 PM."]);
   });
 
+  it("says who hears it only with the first word that is translated, in the row that kept its place for it", () => {
+    const mine: PaintedLine = { side: "me", uiLang: "ur", hearsName: "James", smallFirst: true, big: { lang: "ar", segments: [{ text: "اتفقنا" }] }, small: { lang: "en", segments: [] } };
+    const [before, after] = [mine, { ...mine, small: { lang: "en", segments: [{ text: "We agreed" }] } }].map((line) => draw(line).querySelector<HTMLElement>(".mdw-small")!);
+    expect([before.textContent, before.querySelector(".mdw-hears")]).toEqual(["", null]);
+    expect(after.textContent).toMatch(/James.* We agreed$/);
+    // What decides how high the row is stays the same.
+    expect({ ...before.dataset }).toEqual({ ...after.dataset });
+    expect([before.dir, before.lang]).toEqual([after.dir, after.lang]);
+  });
+
   it("keeps each row in its own language's direction, so English under Arabic keeps its full stop at the end", () => {
     const line = draw(theirs);
     expect(line.querySelector<HTMLElement>(".mdw-small")!.dir).toBe("ltr");
