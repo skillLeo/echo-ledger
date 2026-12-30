@@ -86,6 +86,8 @@
 .el-root:lang(ur) .el-group__note > [dir="rtl"] { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); }
 /* One or two letters in a small square: the computer's own Urdu letters fit it, a Nastaliq letter's bowl was cut off. */
 :lang(ur) .el-project-icon__letters { font-family: var(--el-text-body-font); }
+/* The account's circle in the rail is as small: the letters of "ک گ" were cut there, the first one read "ل". */
+.el-root:lang(ur) .el-avatar--rail { font-family: var(--el-text-body-font); }
 :lang(ur) .el-num { font-family: var(--el-text-mono-font); }
 
 /* Keyboard focus: always visible, the accent ring outside the control. */
@@ -2657,6 +2659,13 @@ body:has(.el-panel--flyout):not(:has(.el-scrim)) .el-app-toast { z-index: calc(v
 .el-table__row--picked { background: var(--el-role-accent-soft); }
 .el-table__open { display: inline-flex; align-items: center; gap: var(--el-space-8); border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start; }
 .el-table__title { font-weight: var(--el-text-body-strong-weight); max-inline-size: calc(var(--el-space-64) * 5); overflow: hidden; text-overflow: ellipsis; }
+/* An Urdu title's strokes reach 11 px over its line and 7.5 px before it: its box takes room for them and gives it back
+   (it counts it as its width). That room lies over the row above, so the title takes no presses: its button does. */
+.el-table__title:is(:lang(ur), :dir(rtl)) {
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
+  max-inline-size: calc(var(--el-space-64) * 5 + var(--el-space-16)); pointer-events: none;
+}
 .el-table__actions { inline-size: var(--el-space-40); }
 .el-nav-sub { display: flex; flex-direction: column; margin-block-end: var(--el-space-4); }
 .el-nav-item--sub { inline-size: 100%; min-block-size: calc(var(--el-component-button-height) - var(--el-space-8)); padding-inline-start: calc(var(--el-space-8) + var(--el-space-32)); font-size: var(--el-text-caption-size); }
@@ -2772,6 +2781,8 @@ body:has(.el-panel--flyout):not(:has(.el-scrim)) .el-app-toast { z-index: calc(v
 .el-label--yellow.el-label-dot, .el-label--yellow .el-label-dot { box-shadow: inset 0 0 0 var(--el-border-hairline) var(--label-text); }
 .el-label-icon.el-label--yellow { color: var(--label-text); }
 .el-label-chip__name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* An Urdu name's first letter starts up to 5.5 px before its box: room for it, given back; the chip takes the presses. */
+.el-label-chip__name:dir(rtl) { padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); pointer-events: none; }
 /* labels_v2: a label's icon in its colour's dot shade (3:1 on the backgrounds, as the dot); outside the eight, the text's. */
 .el-label-icon { display: inline-flex; flex: none; color: var(--label-dot); }
 .el-label-icon.el-label--other { color: var(--el-role-text-secondary); }
@@ -3207,6 +3218,12 @@ body.el-resizing { cursor: col-resize; user-select: none; }
 .el-import__files { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--el-space-8); max-block-size: calc(var(--el-space-64) * 3); overflow-y: auto; }
 .el-import__file { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 .el-import__file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Urdu names and words here ("کیپٹن" read "لیپٹن"): their boxes take room for the strokes and give it back, and so does
+   the list that scrolls them, which cut them at its edge. */
+.el-import__file > span:is(:lang(ur), :dir(rtl)) { padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); }
+.el-import__files:has(> .el-import__file > span:is(:lang(ur), :dir(rtl))) {
+  padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); max-block-size: calc(var(--el-space-64) * 3 + var(--el-space-16));
+}
 .el-import__file--no { color: var(--el-role-text-secondary); }
 .el-drop-hint {
   position: fixed; inset: 0; z-index: var(--el-layer-overlay); display: flex; align-items: center; justify-content: center;
@@ -3696,6 +3713,12 @@ span.el-rec__label { pointer-events: none; }
 .el-filter__option:hover { background: var(--el-role-state-selected); }
 .el-filter__option > input { accent-color: var(--el-role-accent-default); margin: 0; flex: none; }
 .el-filter__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Urdu words here lost up to 9.4 px over their line and 6.5 px before it. Below them no more room than the list has under
+   its last row, or it would scroll; it lies over the row above, so the words take no presses: their row does. */
+.el-filter__label:is(:lang(ur), :dir(rtl)) {
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8)); pointer-events: none;
+}
 .el-filter__count { color: var(--el-role-text-secondary); }
 .el-filter__option--none .el-filter__label { color: var(--el-role-text-secondary); }
 .el-filter__search { margin-block-end: var(--el-space-4); }
@@ -3720,10 +3743,19 @@ span.el-rec__label { pointer-events: none; }
 .el-fpills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-fpill { display: inline-flex; align-items: center; min-block-size: var(--el-space-32); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-full); background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-fpill__edit { border: 0; background: transparent; color: inherit; font: inherit; padding-inline: var(--el-space-12) var(--el-space-4); min-block-size: var(--el-space-32); cursor: pointer; max-inline-size: calc(var(--el-space-64) * 5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In Urdu the button cut its words' strokes off: the words get a box of their own, with room for them, that ends in the
+   ellipsis. */
+:lang(ur) .el-fpill__edit { overflow: visible; }
+:lang(ur) .el-fpill__edit > bdi {
+  display: block; overflow: hidden; text-overflow: ellipsis;
+  padding: var(--el-space-12) var(--el-space-8); margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)); pointer-events: none;
+}
 .el-fpill__remove { display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-24); block-size: var(--el-space-24); margin-inline-end: var(--el-space-4); border: 0; border-radius: var(--el-radius-full); background: transparent; color: inherit; cursor: pointer; }
 .el-fpill__remove:hover, .el-fpill__edit:hover { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
 .el-fpill-editor { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12); min-inline-size: calc(var(--el-space-64) * 4); }
 .el-fpill-editor .el-filter__options { padding: 0; }
+/* The room under its last row's Urdu words, which the list in the panel has in its padding. */
+.el-fpill-editor .el-filter__options:has(.el-filter__label:is(:lang(ur), :dir(rtl))) { padding-block-end: var(--el-space-8); margin-block-end: calc(-1 * var(--el-space-8)); }
 .el-fpill-editor__foot { display: flex; justify-content: flex-end; }
 
 /* Rows: a checkbox on hover (or while something is picked), the source logo and a label filter by themselves. */
@@ -4084,6 +4116,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); white-space: nowrap;
 }
 .el-titlerow__scope > span { overflow: hidden; text-overflow: ellipsis; }
+/* "In: کیک اور کافی": an Urdu name's last stroke reaches 4.4 px past the box (an Urdu window has its own rule, with its field's). */
+.el-root:where(:not(:lang(ur))) .el-titlerow__scope > span { padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); }
 .el-titlerow--short .el-titlerow__scope, .el-titlerow__scope ~ .el-titlerow__keys, .el-titlerow__field:not(:placeholder-shown) ~ .el-titlerow__keys { display: none; }
 .el-titlerow__unscope { flex: none; display: inline-flex; border: 0; padding: var(--el-space-2); border-radius: var(--el-radius-full); background: transparent; color: inherit; cursor: pointer; }
 .el-titlerow__unscope:hover { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
@@ -4356,8 +4390,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-project-icon--md { inline-size: var(--el-space-32); block-size: var(--el-space-32); font-size: var(--el-text-caption-size); border-radius: var(--el-radius-md); }
 .el-project-icon--lg { inline-size: var(--el-space-48); block-size: var(--el-space-48); font-size: var(--el-text-title-s-size); border-radius: var(--el-radius-lg); }
 .el-project-icon__letters { overflow: hidden; white-space: nowrap; }
-/* The dots under an Urdu name's first letters ("نپ") reach under their line: the box that clips them is taller. */
-.el-project-icon__letters:dir(rtl) { padding-block: var(--el-space-4); }
+/* An Urdu name's first letters reach out of their line, the dots of "نپ" under it and a first ک's arm before it: the box
+   that clips them is larger, and gives its sides back. */
+.el-project-icon__letters:dir(rtl) { padding: var(--el-space-4); margin-inline: calc(-1 * var(--el-space-4)); }
 /* Its icon in place of the initials: 14 on the sidebar's 20 square, the icon sizes on the larger ones. */
 .el-project-icon--sm .el-icon > svg { inline-size: calc(var(--el-space-12) + var(--el-space-2)); block-size: calc(var(--el-space-12) + var(--el-space-2)); }
 .el-project-icon--teal { background: var(--el-role-label-teal-fill); color: var(--el-role-label-teal-text); }
@@ -4403,6 +4438,20 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 }
 /* That room lies over the row above, whose lowest third opened the next row (a label's chose that label). A row's name takes no presses: its button does. */
 :lang(ur) :is(.el-rec__title, .el-rec__label-name, .el-pv2-row__name, .el-pv2-rec__title, .el-pv2-tile__name, .el-nav-item--row .el-nav-item__label) { pointer-events: none; }
+/* In a window of another language the computer draws an Urdu name in the same tall letters, on that window's lower line, and
+   "کیپیٹل" read "لیپیٹل" there. So the names that are shortened take room there too, and no presses in it. */
+.el-root:where(:not(:lang(ur))) :is(.el-rec__title, .el-rec__label-name, .el-rec-state > span[dir], .el-row__title, .el-row__meta-text,
+  .el-row__value-text, .el-select__value, .el-pv2-row__name, .el-pv2-rec__title, .el-pv2-tile__name, .el-pv2-tile__context,
+  .el-pv2-tile__description, .el-pv2-tile__line, .el-nav-item--row .el-nav-item__label):dir(rtl) {
+  padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8));
+}
+.el-root:where(:not(:lang(ur))) .el-rec__meta:has(:dir(rtl)) { padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); }
+.el-root:where(:not(:lang(ur))) :is(.el-rec__title, .el-rec__label-name, .el-select__value, .el-pv2-row__name, .el-pv2-rec__title,
+  .el-pv2-tile__name, .el-nav-item--row .el-nav-item__label):dir(rtl) { pointer-events: none; }
+/* Words of two lines get none under them: it would show the heads of a hidden third line. */
+.el-root:where(:not(:lang(ur))) :is(.el-row.el-row--meta-2 .el-row__meta-text, .el-row.el-row--title-2 .el-row__title):dir(rtl) { padding-block-end: 0; margin-block-end: 0; }
+/* A line in that window's language with such a name in it ("Into کیپیٹل گروپ · 1 file received") needs room above only. */
+.el-root:where(:not(:lang(ur))) .el-row__meta-text { padding-block-start: var(--el-space-8); margin-block-start: calc(-1 * var(--el-space-8)); }
 .el-pv2-row__more, .el-pv2-row__fold {
   all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
   inline-size: var(--el-space-24); block-size: var(--el-space-24); border-radius: var(--el-radius-sm); cursor: pointer; color: var(--el-role-text-secondary);
@@ -4539,6 +4588,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 button.el-submission__part-main { cursor: pointer; }
 button.el-submission__part-main:hover .el-submission__part-name { text-decoration: underline; }
 .el-submission__part-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sender and a file can have an Urdu name, whose strokes reach 15 px over its line: room for them, given back. */
+.el-submission__who > *, .el-submission__part-name { padding: var(--el-space-16) var(--el-space-8); margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)); }
+.el-submission__part-name { pointer-events: none; }
 .el-submission__part-meta { flex: none; }
 .el-submission__part.is-removed .el-submission__part-main { color: var(--el-role-text-secondary); }
 .el-submission__part.is-removed .el-submission__part-name { text-decoration: line-through; }
