@@ -9,6 +9,7 @@ import { makeItem, makeTranscript } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
 import { replaceIn } from "./replacePlan";
+import { forgetUnsavedLines } from "./unsavedLines";
 import { canRun, runAction } from "../actions/registry";
 import { listenToWindowsMenuKeys } from "../actions/windowsKeys";
 
@@ -31,6 +32,7 @@ async function open() {
 describe("transcript tools", () => {
   beforeEach(() => {
     resetTauriMock();
+    forgetUnsavedLines();
     respond("library_list", [ITEM]);
     respond("library_refresh", [ITEM]);
     respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: {} });
@@ -192,6 +194,215 @@ describe("transcript tools", () => {
     t.segments = t.segments.map((x, i) => (i === 0 ? { ...x, text: "Hello, Sam here." } : x));
     await act(async () => answer(t));
     expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("Hi Sam, thanks for calling back.");
+  });
+
+  describe("a line that couldn't be saved: nothing typed is lost", () => {
+    const NO_NET = "You're offline. Check your internet connection and try again.";
+    const typed = "Hello, this is Sam from Acme.";
+    const box = () => screen.getByRole("textbox", { name: "Edit line" });
+    const saves = (a: unknown) => {
+      const { index, text } = a as { index: number; text: string };
+      const tr = makeTranscript({ id: "tr-1" });
+      return { ...tr, segments: tr.segments.map((s, i) => (i === index ? { ...s, text } : s)) };
+    };
+    /** Types `text` in line 1 and saves it with the keys, or by leaving the line. */
+    const type = (text = typed, leave = false) => {
+      if (!screen.queryByRole("button", { name: "Done editing" })) fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+      fireEvent.change(box(), { target: { value: text } });
+      if (leave) fireEvent.blur(box());
+      else fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    };
+    const lineOne = () => document.querySelectorAll<HTMLElement>("li.el-segment")[0];
+
+    it("the line stays open with the typed words, the reason and the keyboard, and Try again saves it", async () => {
+      fail("transcript_edit", NO_NET);
+      await open();
+      type();
+      await act(flushAsync);
+      expect(box()).toHaveValue(typed);
+      expect(box()).toHaveFocus();
+      expect(box()).toHaveAccessibleDescription(`The line wasn't saved: ${NO_NET} Click outside the line to save it. Esc puts it back.`);
+      // The reason stands in the line itself, not only in a message that goes.
+      expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+      respondWith("transcript_edit", saves);
+      fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: typed }, { id: "tr-1", index: 0, text: typed }]);
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe(typed);
+      expect(lineOne()).not.toHaveTextContent("wasn't saved");
+    });
+
+    it("more can be typed in it, and leaving the line saves that; a second refusal keeps it too", async () => {
+      fail("transcript_edit", NO_NET);
+      await open();
+      type(typed, true);
+      await act(flushAsync);
+      fireEvent.change(box(), { target: { value: `${typed} Hi.` } });
+      fireEvent.blur(box());
+      await act(flushAsync);
+      expect(box()).toHaveValue(`${typed} Hi.`);
+      expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+      respondWith("transcript_edit", saves);
+      fireEvent.blur(box());
+      await act(flushAsync);
+      expect(callsOf("transcript_edit").map((c) => c.text)).toEqual([typed, `${typed} Hi.`, `${typed} Hi.`]);
+      expect(lines()[0]).toBe(`${typed} Hi.`);
+    });
+
+    it("while it is being saved it says so and is sent only once", async () => {
+      let answer: (v: unknown) => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((done) => { answer = done; }));
+      await open();
+      type();
+      await act(flushAsync);
+      expect(box()).toHaveValue(typed);
+      expect(box()).toHaveAttribute("readonly");
+      expect(box()).toHaveAccessibleDescription("Saving…");
+      fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+      fireEvent.blur(box());
+      expect(callsOf("transcript_edit")).toHaveLength(1);
+      await act(async () => answer(saves({ index: 0, text: typed })));
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe(typed);
+    });
+
+    it("another line being typed meanwhile keeps its words and the keyboard; the refused one is open beside it", async () => {
+      let refuse: (why: string) => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+      await open();
+      type();
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+      // On its way: the typed words stand there, never the old ones again.
+      expect(lines()[0]).toBe(typed);
+      const second = box();
+      fireEvent.change(second, { target: { value: "Hi Sam, half a sen" } });
+      await act(async () => refuse(NO_NET));
+      const open2 = screen.getAllByRole("textbox", { name: "Edit line" });
+      expect(open2.map((b) => (b as HTMLTextAreaElement).value)).toEqual([typed, "Hi Sam, half a sen"]);
+      expect(open2[1]).toHaveFocus();
+      expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+    });
+
+    it("Done editing pressed while it is being saved: the line is open again with its words, and saving it closes it", async () => {
+      let refuse: (why: string) => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+      await open();
+      type(typed, true);
+      fireEvent.click(within(tools()).getByRole("button", { name: "Done editing" }));
+      expect(lines()[0]).toBe(typed);
+      await act(async () => refuse(NO_NET));
+      expect(box()).toHaveValue(typed);
+      expect(within(tools()).getByRole("button", { name: "Edit text" })).toBeInTheDocument();
+      respondWith("transcript_edit", saves);
+      fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe(typed);
+    });
+
+    it("the recording left while its save fails: the message names it, and the words wait in the line", async () => {
+      const other = makeItem("s2", { title: "Standup", transcript: { final_status: "completed", final_transcript_id: "tr-2", live_available: false, preview: "Hi" } });
+      respond("library_list", [ITEM, other]);
+      respond("library_refresh", [ITEM, other]);
+      respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-2"
+        ? makeTranscript({ id: "tr-2", segments: [{ channel: 1, speaker: "Me", start_ms: 0, end_ms: 1000, text: "Standup words." }] }) : makeTranscript({ id: "tr-1" })));
+      let refuse: (why: string) => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+      const { rerender } = render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} />);
+      await act(flushAsync);
+      type(typed, true);
+      rerender(<LibraryV2 openRequest={{ id: "s2", seq: 2 }} />);
+      await act(flushAsync);
+      await act(async () => refuse(NO_NET));
+      expect(document.body).toHaveTextContent(`Your changes to Kick-off weren't saved: ${NO_NET}`);
+      expect(lines()).toEqual(["Standup words."]);
+      rerender(<LibraryV2 openRequest={{ id: "s1", seq: 3 }} />);
+      await act(flushAsync);
+      await act(flushAsync);
+      expect(box()).toHaveValue(typed);
+      expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+      // Opened with its recording, it never takes the keyboard: a key for the player or the list is not typed into it.
+      expect(box()).not.toHaveFocus();
+      // Left once more without a word typed: it waits on, and nothing is sent that nobody asked for.
+      rerender(<LibraryV2 openRequest={{ id: "s2", seq: 4 }} />);
+      await act(flushAsync);
+      expect(callsOf("transcript_edit")).toHaveLength(1);
+      rerender(<LibraryV2 openRequest={{ id: "s1", seq: 5 }} />);
+      await act(flushAsync);
+      await act(flushAsync);
+      expect(box()).toHaveValue(typed);
+    });
+
+    it("the recording left and opened again while the line is being saved: its new words stand there when that ends", async () => {
+      let answer: (v: unknown) => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((done) => { answer = done; }));
+      await open();
+      type(typed, true);
+      cleanup();
+      // The transcript is read again before the server has the new words.
+      await open();
+      expect(lines()[0]).toBe(typed);
+      await act(async () => answer(saves({ index: 0, text: typed })));
+      expect(lines()[0]).toBe(typed);
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+    });
+
+    it("Esc on Try again puts the old text back too, and never leaves the recording", async () => {
+      fail("transcript_edit", NO_NET);
+      await open();
+      type(typed, true);
+      await act(flushAsync);
+      const again = within(lineOne()).getByRole("button", { name: "Try again" });
+      // Tab goes there and leaves the box: that is a try by itself. While it runs Esc does nothing at all.
+      again.focus();
+      expect(callsOf("transcript_edit")).toHaveLength(2);
+      fireEvent.keyDown(again, { key: "Escape" });
+      expect(box()).toHaveValue(typed);
+      await act(flushAsync);
+      expect(again).toHaveFocus();
+      fireEvent.keyDown(again, { key: "Escape" });
+      expect(lines()[0]).toBe("Hello, this is Sam.");
+      expect(screen.getByRole("heading", { level: 1, name: "Kick-off" })).toBeInTheDocument();
+      expect(callsOf("transcript_edit")).toHaveLength(2);
+    });
+
+    it("Esc in it puts the old text back for good and sends nothing", async () => {
+      fail("transcript_edit", NO_NET);
+      await open();
+      type();
+      await act(flushAsync);
+      fireEvent.keyDown(box(), { key: "Escape" });
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe("Hello, this is Sam.");
+      expect(callsOf("transcript_edit")).toHaveLength(1);
+      cleanup();
+      await open();
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe("Hello, this is Sam.");
+    });
+
+    it("the server had it after all (only its answer was lost): the line isn't open the next time", async () => {
+      fail("transcript_edit", "The server took too long to answer.");
+      await open();
+      type();
+      await act(flushAsync);
+      cleanup();
+      respond("transcript_detail", saves({ index: 0, text: typed }));
+      await open();
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe(typed);
+    });
+  });
+
+  it("a press in the line being edited never plays it", async () => {
+    await open();
+    fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+    fireEvent.click(screen.getByRole("textbox", { name: "Edit line" }));
+    fireEvent.click(screen.getByText("Click outside the line to save it. Esc puts it back."));
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
   });
 
     it("while editing Show as is off and a line starts from the words as heard, never a view's", async () => {

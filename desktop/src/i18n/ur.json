@@ -4401,5 +4401,6 @@
   "The audio didn't load.": "آڈیو لوڈ نہیں ہوئی۔",
   ":count line is only these words and stays, because a line can't be empty.|:count lines are only these words and stay, because a line can't be empty.": ":count لائن میں صرف یہی الفاظ ہیں، وہ ویسی ہی رہے گی کیونکہ لائن خالی نہیں ہو سکتی۔|:count لائنوں میں صرف یہی الفاظ ہیں، وہ ویسی ہی رہیں گی کیونکہ لائن خالی نہیں ہو سکتی۔",
   "A line can't be empty. Type what should stand there instead.": "لائن خالی نہیں ہو سکتی۔ لکھیں کہ اس کی جگہ کیا ہونا چاہیے۔",
-  "A line can't be empty. Click outside it, or press Esc, and the old text is back.": "لائن خالی نہیں ہو سکتی۔ لائن سے باہر کلک کریں یا Esc دبائیں، پرانا متن واپس آ جائے گا۔"
+  "A line can't be empty. Click outside it, or press Esc, and the old text is back.": "لائن خالی نہیں ہو سکتی۔ لائن سے باہر کلک کریں یا Esc دبائیں، پرانا متن واپس آ جائے گا۔",
+  "The line wasn't saved: :error": "لائن محفوظ نہیں ہو سکی: :error"
 }

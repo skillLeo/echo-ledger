@@ -2474,7 +2474,13 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-line-edit { all: unset; display: block; box-sizing: border-box; inline-size: 100%; padding: var(--el-space-4) var(--el-space-8); cursor: text; border-radius: var(--el-radius-sm); outline: var(--el-border-hairline) dashed var(--el-role-border-strong); outline-offset: calc(-1 * var(--el-border-hairline)); }
 .el-line-edit:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-default); }
 .el-line-editor { inline-size: 100%; font: inherit; color: inherit; background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-sm); padding: var(--el-space-4) var(--el-space-8); resize: none; }
+.el-line-editing { display: block; cursor: auto; }
+.el-line-editor:read-only { color: var(--el-role-text-secondary); }
 .el-line-editor__how { display: block; }
+/* A line that couldn't be saved: the reason and Try again, under its words; what the keys do only while it has them. */
+.el-line-editor__why { display: flex; align-items: center; gap: var(--el-space-8); margin-block: var(--el-space-4); }
+.el-line-editor__why > :is(.el-icon, .el-button) { flex: none; }
+.el-line-editing:not(:focus-within) > .el-line-editor:read-write ~ .el-line-editor__why + .el-line-editor__how { visibility: hidden; }
 /* A window's own line over its buttons (how many places, what failed): kept free, so the buttons never move. */
 .el-dialog__line { display: flex; align-items: center; gap: var(--el-space-8); margin: var(--el-space-12) 0 0; min-block-size: var(--el-space-20); }
 .el-history { display: flex; flex-direction: column; gap: var(--el-space-8); }
