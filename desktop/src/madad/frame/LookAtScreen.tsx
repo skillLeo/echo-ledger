@@ -55,6 +55,7 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
   const first = FIRST[step];
   const asks = step === "secret" || step === "unchecked";
   const canLook = step === "ready" || step === "pick";
+  const hasSwitch = step !== "noAssistant" && step !== "unavailable";
   const isMine = privacy === "private";
   // Others would see the answer, so it would be held back and the look would count all the same: no press can take one then.
   const held = isMine ? null : w("side.privateOnly");
@@ -62,28 +63,26 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
   const canHide = held !== null && sign === "visible";
   // On the grey button: what to press where a press helps, and else what it waits for.
   const reason = canHide ? w("phone.hideWindow") : held;
-  const why = held && (
-    <>
-      {sign !== "private" && <p className="mdt-why">{w(PRIVACY[sign].about)}</p>}
-      {!canHide && <p className="mdt-why">{held}</p>}
-    </>
-  );
+  // The button says the rule. In words it stands only where the sign does not say what is wrong.
+  const why = held && <p className="mdt-why">{sign === "private" ? held : w(PRIVACY[sign].about)}</p>;
   const hide = canHide && <Act look={asks ? "outlined" : "main"} icon="lock" onPress={onHide}>{w("phone.hideWindow")}</Act>;
+  const goNow = <Act look="main" icon="screen" reason={reason} busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>;
   const namesOne = windows ? windows !== "coming" && windows.length > 0 : state.window !== null;
   return (
-    <ToolPage lang={lang} heading={w("bar.5")} onClose={onClose}>
-      {step !== "noAssistant" && step !== "unavailable" && <Switch label={w("look.switch")} on={state.on} onChange={look.turn} />}
+    <ToolPage lang={lang} heading={w("bar.5")} isSaid={hasSwitch} onClose={onClose}>
+      {hasSwitch && <Switch label={w("look.switch")} on={state.on} onChange={look.turn} />}
       {first && <p className="mdt-why" role="status"><Said own text={w(first, { assistant })} lang={lang} /></p>}
       {step === "permission" && <Act look="main" onPress={look.allow}>{w("look.openSettings")}</Act>}
       {asks && (
         <>
           <p className="mdt-why" role="alert">{w(step === "secret" ? "look.secret" : "look.unchecked")}</p>
           {why}
+          {/* Before the two answers: they stay where they are when it goes, so a second press on it sends nothing. */}
+          {hide}
           <div className="mdt-two">
             <Act look="main" onPress={look.dontSend}>{w("look.dontSend")}</Act>
             <Act look="outlined" reason={reason} busy={look.isBusy} onPress={() => { if (!look.isBusy) void go(true); }}>{w("look.sendAnyway")}</Act>
           </div>
-          {hide}
         </>
       )}
       {canLook && state.window && !windows && (
@@ -109,10 +108,10 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
       {canLook && namesOne && !isMine && <p className="mdt-quiet">{w("look.noTitles")}</p>}
       {look.why && !first && <p className="mdt-why" role="alert">{w(look.why, { assistant })}</p>}
       {step === "pick" && !windows && <Act look="main" onPress={look.choose}>{w("look.pick")}</Act>}
-      {step === "ready" && !windows && <>{why}{hide}</>}
-      {step === "ready" && !windows && <Act look="main" icon="screen" reason={reason} tip="below" busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>}
+      {step === "ready" && !windows && <>{why}{hide ? <div className="mdt-two">{hide}{goNow}</div> : goNow}</>}
       {onShow && <Act look="outlined" onPress={onShow}>{w("look.show")}</Act>}
-      {canLook && !windows && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}
+      {/* While others may see this window no press sends one. */}
+      {canLook && !windows && isMine && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}
     </ToolPage>
   );
 }

@@ -638,6 +638,30 @@ describe("a look whose answer could not be shown here", () => {
     }
   });
 
+  it("stands low while others may see this window: what a press sends is said only when a press can send it, and both buttons stand in one row", () => {
+    for (const privacy of (Object.keys(PRIVACY) as PrivacyKind[])) for (const lang of ["en", "ar", "ur"] as const) {
+      const { container, unmount } = draw(lang, privacy, ready);
+      const isMine = privacy === "private";
+      expect(container.textContent!.includes(word("look.about", lang, { assistant: "Madad" })), `${privacy} ${lang}`).toBe(isMine);
+      // The rule is on the grey button and in the line about the titles: no third row says it.
+      expect([...container.querySelectorAll("p")].map((p) => p.textContent), `${privacy} ${lang}`).not.toContain(word("side.privateOnly", lang));
+      const row = screen.getByRole("button", { name: word("look.go", lang) }).closest(".mdt-two");
+      expect(row === null ? null : [...row.querySelectorAll("button")].map((b) => b.textContent), `${privacy} ${lang}`).toEqual(privacy === "visible" ? [word("phone.hideWindow", lang), word("look.go", lang)] : null);
+      unmount();
+    }
+  });
+
+  it("goes to nobody by a second press on what hides the window: the answers about a password keep their place when that goes", () => {
+    for (const unread of [false, true]) {
+      const { container, unmount } = draw("en", "visible", { ...ready, secret_pending: true, unread });
+      const hide = screen.getByRole("button", { name: word("phone.hideWindow", "en") });
+      // It hangs over the bar, so whatever stands above the last row can go without moving it.
+      expect(hide.compareDocumentPosition(container.querySelector(".mdt-two")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(container.querySelector(".mdt")!.lastElementChild!.textContent).toBe(word("look.show", "en"));
+      unmount();
+    }
+  });
+
   it("is not spoken of where no press can send a picture", () => {
     const others: [HelpState, Partial<LookAtScreen>][] = [[{ ...ready, looks_left: 0 }, {}], [{ ...ready, on: false }, {}], [{ ...ready, window: null }, {}], [ready, { windows: [] }], [ready, { windows: "coming" }]];
     for (const [now, more] of others) {
