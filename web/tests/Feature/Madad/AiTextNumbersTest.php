@@ -371,6 +371,12 @@ describe('after a Live Assist call', function (): void {
         'Arabic' => ['السعر [?تسعة] آلاف ريال', '9,000 riyals'],
         'Urdu' => ['قیمت [?نو] ہزار ریال ہے', '9,000 riyals'],
         'an unsure word that is no number, before a lakh' => ['[?so] lakh rupay', '100,000 rupees'],
+        'behind "and"' => ['two hundred and [?fitty] dollars', '200 dollars'],
+        'behind "aur"' => ['paanch hazar aur [?panso] rupay', '5,000 rupees'],
+        'behind a number in words' => ['twenty [?fife] dollars', '20 dollars'],
+        'behind a number in digits' => ['5 [?luck] rupees', '5 rupees'],
+        'behind an invisible sign' => ["five thousand \u{200E} [?draft] dollars", '5,000 dollars'],
+        'Latin and Urdu letters in one line' => ['بجٹ paanch lac [unclear: xyz] rupay ہے', '100,000 rupees'],
     ]);
 
     it('says a sure price as sure in a call noted as another language', function (string $noted, string $said, string $written) use ($promised, $sureAs): void {

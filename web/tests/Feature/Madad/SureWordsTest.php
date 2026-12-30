@@ -187,6 +187,37 @@ it('keeps a line sure whose unsure word stands away from the hundred or the thou
     }
 })->with([null, 'en', 'ur', 'ar']);
 
+it('looks past one joining word between a number and an unsure word', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeFalse($line);
+})->with([null, 'en', 'ur', 'ar'])->with([
+    'two hundred and [?fitty] dollars', 'It is [?xyz] and thousand dollars', 'paanch hazar aur [?panso] rupay', '[?xyz] aur hazar rupay', 'پانچ ہزار اور [?پنسؤ] روپے', '[?شاید] اور ہزار روپے',
+    'خمسة آلاف و[?خمسمسة] ريال', 'خمسة آلاف و [?خمسمسة] ريال', '[?يمكن] وألف ريال', '5 thousand wa [?xyz] riyal', 'twenty and [?fife] dollars', '5 and [?fife] dollars',
+    // An Urdu number and an Arabic "and".
+    'تين و [?المحل] ريال',
+    // The rest of a number stands behind "point" and "minus" too.
+    'five point [?sicks] dollars', '5 point [?sicks] dollars', 'خمسة آلاف إلا [?ربغ] ريال',
+]);
+
+it('looks past signs that nobody sees between a number and an unsure word', function (?string $language, string $sign): void {
+    foreach (["[?so]{$sign} lakh rupees", "[?so] {$sign} lakh rupees", "five thousand {$sign} [?draft] dollars", "twenty {$sign} [?fife] dollars", "two hundred {$sign} and {$sign} [?fitty] dollars"] as $line) {
+        expect(SureWords::isSure($line, $language))->toBeFalse(bin2hex($sign).' '.$line);
+    }
+})->with([null, 'en', 'ur', 'ar'])->with(["\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}", "\u{FEFF}", "\u{00AD}", "\u{200E}\u{2066}", "\u{200E} \u{200F}"]);
+
+it('takes every number right before an unsure word as unsure, in words and in digits', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeFalse($line);
+})->with([null, 'en', 'ur', 'ar'])->with(['twenty [?fife] dollars', '5 [?luck] rupees', '۵ [?لاخ] روپے', '٥ [?ملبون] ريال', 'بیس [?پانج] روپے', 'عشرين [?خمصة] ريال', 'eleven [unclear] dollars', '2.5 [?luck] rupees', '5,000 [?fife] dollars']);
+
+it('changes nothing for a mark before a number that is no size', function (?string $language): void {
+    foreach (['It costs [?about] five thousand dollars', '[?About] 5,000 dollars', '[?about] and five dollars', 'یہ [?تقریبا] پانچ ہزار روپے ہے', '[?shayad] paanch hazar rupay'] as $line) {
+        expect(SureWords::isSure($line, $language))->toBeTrue($line);
+    }
+})->with([null, 'en', 'ur', 'ar']);
+
+it('reads a line with Arabic and Latin letters in the languages of both', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeFalse($line);
+})->with([null, 'en', 'ur', 'ar'])->with(['بجٹ paanch lac [unclear: xyz] rupay ہے', 'بجٹ paanch hazar [?xyz] rupay ہے', 'بجٹ [?paanch] pages ہے', 'السعر nau [?xyz] ريال']);
+
 it('changes nothing for a mark on another word and for a line without a mark', function (string $line): void {
     foreach ([null, 'ur', 'en'] as $language) {
         expect(SureWords::isSure($line, $language))->toBeTrue($line);

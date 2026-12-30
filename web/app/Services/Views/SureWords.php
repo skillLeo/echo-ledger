@@ -9,7 +9,6 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\NoteCheck;
 use App\Services\Madad\KeyFacts\Reader;
-use App\Services\Madad\KeyFacts\Token;
 use App\Stt\HindiLines;
 use App\Stt\ScriptCheck;
 use App\Support\HindiLetters;
@@ -102,7 +101,7 @@ final class SureWords
     /**
      * Whether a marker of [$line] stands on a number, or "[unclear]" right beside one ("[unclear] thousand"): what was
      * said there nobody knows. A mark that holds a number word has one, whatever stands beside it ("[?نو] پیج"), and one right
-     * beside a hundred, a thousand or a lakh may hide the rest of that number ("[?so] lakh").
+     * behind a number, or before a hundred, a thousand or a lakh, may hide the rest of it ("twenty [?fife]", "[?so] lakh").
      *
      * @param  bool  $known  false: the call's language is not known, and [$language] only tells the letters
      */
@@ -116,19 +115,13 @@ final class SureWords
             if (array_any($marked[1], fn (string $words): bool => self::holdsNumber($words, $line, $language, $known))) {
                 return true;
             }
-            // Spaces for the brackets: a number they stand in is read as one, and every character keeps its place.
-            $plain = preg_replace_callback('/(\[\?|\[unclear:?)([^\]|]*)([^\]]*\])/u', fn (array $m): string => str_repeat(' ', strlen($m[1])).$m[2].str_repeat(' ', strlen($m[3])), $line) ?? $line;
-            $languages = self::languagesOf($line, $line, $language, $known);
-            if (array_any($languages, fn (string $l): bool => self::isBesideHundredOrMore($markers[0], $line, new Reader($plain, $l)))) {
-                return true;
-            }
-            $facts = array_filter(array_merge(...array_map(fn (string $l): array => KeyFacts::read($plain, $l), $languages)), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true));
-            foreach ($markers[0] as [$marker, $at]) {
-                $from = mb_strlen(substr($line, 0, $at));
-                $to = $from + mb_strlen($marker);
-                foreach ($facts as $f) {
-                    $between = $f->start >= $to ? mb_substr($line, $to, $f->start - $to) : mb_substr($line, $f->end, max(0, $from - $f->end));
-                    if (($f->start < $to && $f->end > $from) || (str_starts_with($marker, '[unclear') && trim($between) === '')) {
+            $places = self::placesOf($markers[0], $line);
+            // A text is checked against the line without the words of "[unclear: …]", so it is read without them too.
+            $heard = preg_replace_callback('/\[unclear[^\]]*\]/u', fn (array $m): string => str_repeat(' ', mb_strlen($m[0])), $line) ?? $line;
+            foreach (array_unique([self::withoutBrackets($line), self::withoutBrackets($heard)]) as $plain) {
+                foreach (self::languagesOf($line, $line, $language, $known) as $l) {
+                    $reader = new Reader($plain, $l);
+                    if (self::isBesideNumber($places, $reader) || self::isInNumber($places, $reader, $line)) {
                         return true;
                     }
                 }
@@ -142,25 +135,93 @@ final class SureWords
         }
     }
 
-    /**
-     * Whether the word right before or right behind one of [$markers] is a hundred, a thousand, a lakh, a crore or a million.
-     *
-     * @param  list<array{0: string, 1: int}>  $markers  with their place in [$line], in bytes
-     * @param  Reader  $reader  of the line with spaces for the brackets
-     */
-    private static function isBesideHundredOrMore(array $markers, string $line, Reader $reader): bool
+    /** Spaces for the brackets of a marker: a number they stand in is read as one, and every character keeps its place. */
+    private static function withoutBrackets(string $line): string
     {
+        return preg_replace_callback('/(\[\?|\[unclear:?)([^\]|]*)([^\]]*\])/u', fn (array $m): string => str_repeat(' ', strlen($m[1])).$m[2].str_repeat(' ', strlen($m[3])), $line) ?? $line;
+    }
+
+    /**
+     * Each marker with its place in [$line] in characters, from the first to the last.
+     *
+     * @param  list<array{0: string, 1: int}>  $markers  with their place in bytes
+     * @return list<array{0: string, 1: int, 2: int}>
+     */
+    private static function placesOf(array $markers, string $line): array
+    {
+        $places = [];
+        $byte = $char = 0;
         foreach ($markers as [$marker, $at]) {
-            $from = mb_strlen(substr($line, 0, $at));
-            $to = $from + mb_strlen($marker);
-            $before = array_find_key(array_reverse($reader->toks, true), fn (Token $t): bool => $t->end <= $from);
-            $behind = array_find_key($reader->toks, fn (Token $t): bool => $t->start >= $to);
-            if (($before !== null && $reader->isHundredOrMore($before)) || ($behind !== null && $reader->isHundredOrMore($behind))) {
+            $from = $char + mb_strlen(substr($line, $byte, $at - $byte));
+            $char = $from + mb_strlen($marker);
+            $byte = $at + strlen($marker);
+            $places[] = [$marker, $from, $char];
+        }
+
+        return $places;
+    }
+
+    /**
+     * Whether a marker stands in a number of the line, or "[unclear]" right beside one.
+     *
+     * @param  list<array{0: string, 1: int, 2: int}>  $places
+     */
+    private static function isInNumber(array $places, Reader $reader, string $line): bool
+    {
+        $facts = array_filter($reader->facts(), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true));
+        foreach ($places as [$marker, $from, $to]) {
+            $unclear = str_starts_with($marker, '[unclear');
+            foreach ($facts as $f) {
+                if ($f->start < $to && $f->end > $from) {
+                    return true;
+                }
+                if ($unclear && trim($f->start >= $to ? mb_substr($line, $to, $f->start - $to) : mb_substr($line, $f->end, max(0, $from - $f->end))) === '') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a marker stands right behind a number, or right before a hundred, a thousand, a lakh, a crore or a million:
+     * its word may be the rest of that number. "About" before "five thousand" is none.
+     *
+     * @param  list<array{0: string, 1: int, 2: int}>  $places
+     */
+    private static function isBesideNumber(array $places, Reader $reader): bool
+    {
+        $all = count($reader->toks);
+        $before = $behind = 0;
+        foreach ($places as [, $from, $to]) {
+            while ($before < $all && $reader->toks[$before]->end <= $from) {
+                $before++;
+            }
+            while ($behind < $all && $reader->toks[$behind]->start < $to) {
+                $behind++;
+            }
+            if ($reader->isNumberWord(self::pastJoiningWord($reader, $before - 1, -1)) || $reader->isHundredOrMore(self::pastJoiningWord($reader, $behind, 1))) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** The word at [$i], or the next one in the direction of [$step] when it only joins: "two hundred and [?fitty]". Signs that nobody sees are no word. */
+    private static function pastJoiningWord(Reader $reader, int $i, int $step): int
+    {
+        $seen = function (int $i) use ($reader, $step): int {
+            while (isset($reader->toks[$i]) && preg_match('/^[\x{200B}-\x{200F}\x{2066}-\x{2069}\x{FEFF}\x{00AD}]+$/u', $reader->toks[$i]->text) === 1) {
+                $i += $step;
+            }
+
+            return $i;
+        };
+        $i = $seen($i);
+
+        return $reader->isJoiningWord($i) ? $seen($i + $step) : $i;
     }
 
     /**
@@ -180,18 +241,21 @@ final class SureWords
 
     /**
      * Every language that [$words] of [$line] may be read in when a text is checked against the line. The letters tell it: an
-     * Arabic or an Urdu number is said in a call noted as English too.
+     * Arabic or an Urdu number is said in a call noted as English too, and a line with both kinds is read in the languages of both.
      *
      * @return list<string>
      */
     private static function languagesOf(string $words, string $line, string $language, bool $known): array
     {
-        return match (true) {
-            ScriptCheck::counts($words)['arabic'] > 0 => ['ur', 'ar'],
-            // In an English line "so" and "do" are no hundred and no two.
-            $known && ($language === 'ar' || ($language === 'en' && KeyFacts::guessLang($line) === 'en')) => ['en'],
-            default => ['ur-Latn', 'en'],
-        };
+        $letters = ScriptCheck::counts($words);
+        $arabic = $letters['arabic'] > 0 ? ['ur', 'ar'] : [];
+        if ($arabic !== [] && $letters['latin'] === 0) {
+            return $arabic;
+        }
+        // In an English line "so" and "do" are no hundred and no two.
+        $english = $known && ScriptCheck::counts($line)['arabic'] === 0 && ($language === 'ar' || ($language === 'en' && KeyFacts::guessLang($line) === 'en'));
+
+        return [...$arabic, ...($english ? ['en'] : ['ur-Latn', 'en'])];
     }
 
     private static function languageOf(string $line, ?string $language): string

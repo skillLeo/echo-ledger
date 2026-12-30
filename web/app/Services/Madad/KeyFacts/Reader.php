@@ -262,6 +262,24 @@ final class Reader
         return isset($this->toks[$i]) && (in_array($this->look($i)[0] ?? '', ['hundred', 'hundreds', 'scale', 'dual', 'joined'], true) || $this->isPlural($i));
     }
 
+    /** Word [$i] is a number or a part of one, in words or in digits. */
+    public function isNumberWord(int $i): bool
+    {
+        return $this->isHundredOrMore($i) || in_array($this->look($i)[0] ?? '', ['digits', 'value', 'teen', 'times', 'part', 'before_part', 'half', 'quarter'], true);
+    }
+
+    /** Behind word [$i] the rest of a number may stand: "and", "aur", "wa", or "point" and "minus" (إلا), in any of the languages. */
+    public function isJoiningWord(int $i): bool
+    {
+        $w = $this->word($i);
+
+        return isset($this->toks[$i]) && ($w === 'wa' || array_any(Book::LANGS, static function (string $lang) use ($w): bool {
+            $l = Book::for($lang)->words;
+
+            return isset($l->and[$w]) || isset($l->englishAnd[$w]) || isset($l->point[$w]) || isset($l->less[$w]);
+        }));
+    }
+
     /**
      * A half or a quarter spoken in front of digits: ساڑھے 6,000 is 6,500, and so is ساڑھے 6,500, where the engine wrote the whole number
      * behind its first word.
