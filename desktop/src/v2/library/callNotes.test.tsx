@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { CallNotes, NoteSection } from "../../lib/ipc";
-import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { callsOf, fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { POLL_MS } from "../../lib/usePoll";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { CallNotesV2 } from "./TranscriptToolsV2";
 
@@ -37,7 +38,10 @@ beforeEach(() => {
   say.mockReset();
   onSeek.mockReset();
 });
-afterEach(() => resetLanguageForTests());
+afterEach(() => {
+  vi.useRealTimers();
+  resetLanguageForTests();
+});
 
 describe("the lines of the call notes", () => {
   it("a change says whether it was added, taken out or changed, to the eye and to a screen reader; other lines say nothing more", async () => {
@@ -71,5 +75,94 @@ describe("the lines of the call notes", () => {
     expect(within(lineOf("Delivery moved to the 25th")).getByText("ترمیم")).toBeVisible();
     expect(stripIsolates(within(lineOf("Air freight")).getByRole("button").getAttribute("aria-label")!)).toBe("حذف: Air freight · 1:30 سے چلائیں");
     expect(screen.getByRole("region", { name: "A heading nobody knows yet" })).toHaveTextContent("Call the bank");
+  });
+});
+
+describe("writing the call notes again", () => {
+  const chosen = () => screen.getByRole("radio", { checked: true }).textContent;
+  const again = () => screen.getByRole("button", { name: /^Write again in / });
+  const orders = () => callsOf("session_notes_write");
+  const WRITING = "Writing the call notes… this takes a minute.";
+  /** The notes ordered in Roman Urdu: the server answers that it is writing, with the earlier lines. */
+  async function order() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    respond("session_notes_write", { data: notes({ status: "pending", language: "roman_urdu" }) });
+    respond("session_notes", { data: notes({ status: "pending", language: "roman_urdu" }) });
+    fireEvent.click(screen.getByRole("radio", { name: "Roman Urdu" }));
+    fireEvent.click(again());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  }
+  /** Five seconds later the page asks how far they are. */
+  const ask = () => act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+
+  it("the switch only chooses the language, by mouse and by key: nothing is ordered and the notes stay", async () => {
+    await open(notes());
+    expect(again()).toHaveTextContent("Write again in English");
+    fireEvent.click(screen.getByRole("radio", { name: "English" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Roman Urdu" }));
+    await act(flushAsync);
+    expect(chosen()).toBe("Roman Urdu");
+    expect(again()).toHaveTextContent("Write again in Roman Urdu");
+    fireEvent.keyDown(screen.getByRole("radio", { name: "Roman Urdu" }), { key: "ArrowLeft" });
+    await act(flushAsync);
+    expect(chosen()).toBe("English");
+    expect(orders()).toEqual([]);
+    expect(lineOf("Air freight")).toBeVisible();
+  });
+
+  it("the button writes in the chosen language, once; the earlier notes stay until the new ones are there", async () => {
+    await open(notes());
+    await order();
+    expect(screen.getByRole("status")).toHaveTextContent(WRITING);
+    expect(lineOf("Air freight")).toBeVisible();
+    expect(again()).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(again());
+    fireEvent.click(again());
+    await ask();
+    expect(orders()).toEqual([{ id: "s1", language: "roman_urdu" }]);
+    respond("session_notes", { data: notes({ language: "roman_urdu", sections: [{ key: "asked", heading: "Asked for", items: [{ text: "Hawai jahaz se nahi", at_ms: null, verify: false, lines: [] }] }] }) });
+    await ask();
+    expect(screen.getByText("Hawai jahaz se nahi")).toBeVisible();
+    expect(screen.queryByText("Air freight")).toBeNull();
+    expect(screen.queryByText(WRITING)).toBeNull();
+    expect(again()).not.toHaveAttribute("aria-busy");
+  });
+
+  it("they could not be written: that is said over the earlier notes, which stay, and it can be tried again", async () => {
+    await open(notes());
+    await order();
+    respond("session_notes", { data: notes({ status: "failed", language: "roman_urdu", error: "The month's AI budget is used up." }) });
+    await ask();
+    expect(screen.getByRole("alert")).toHaveTextContent("The notes could not be writtenThe month's AI budget is used up.The notes below are the earlier ones.");
+    expect(lineOf("Air freight")).toBeVisible();
+    fireEvent.click(again());
+    await ask();
+    expect(orders()).toHaveLength(2);
+  });
+
+  it("no answer while they are written: the earlier notes stay, and it is asked again", async () => {
+    await open(notes());
+    await order();
+    fail("session_notes", "The server didn't answer.");
+    await ask();
+    expect(screen.queryByText("The call notes didn't load")).toBeNull();
+    expect(lineOf("Air freight")).toBeVisible();
+    respond("session_notes", { data: notes({ language: "roman_urdu" }) });
+    await ask();
+    expect(screen.queryByText(WRITING)).toBeNull();
+  });
+
+  it("nothing earlier to show: the reason has the page, with Try again in the chosen language", async () => {
+    await open(notes({ status: "skipped", error: "Nobody said a word.", sections: [] }));
+    expect(screen.getByRole("alert", { name: "No notes were written for this call" })).toHaveTextContent("Nobody said a word.");
+    expect(screen.queryByRole("button", { name: /^Write again/ })).toBeNull();
+    respond("session_notes_write", { data: notes({ status: "pending", sections: [] }) });
+    fireEvent.click(screen.getByRole("radio", { name: "Roman Urdu" }));
+    expect(orders()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(orders()).toEqual([{ id: "s1", language: "roman_urdu" }]);
+    expect(screen.getByRole("status")).toHaveTextContent(WRITING);
+    expect(screen.queryByText("Nothing to note from this call.")).toBeNull();
   });
 });

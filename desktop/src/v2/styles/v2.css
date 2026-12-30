@@ -2459,6 +2459,7 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-history { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-history > li { display: flex; justify-content: space-between; gap: var(--el-space-12); }
 .el-notes { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-notes__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-notes__list { display: flex; flex-direction: column; }
 /* One edge for the switch, the headings and the lines' times: a line's hover reaches out of it on both sides. */
 .el-notes .el-group__title { padding-inline: 0; }

@@ -283,7 +283,11 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
 const changeWord = (kind: NonNullable<NoteItem["kind"]>): string =>
   kind === "add" ? t("notes_context.added") : kind === "remove" ? t("notes_context.removed") : t("notes_context.changed");
 
-/** The call notes of a recording in a project: written on the server, in English or Roman Urdu; a line plays its moment. */
+/**
+ * The call notes of a recording in a project: written on the server, in English or Roman Urdu; a line plays its moment.
+ * The switch only chooses the language, the button beside it writes. The notes in sight stay until newer ones are there,
+ * also when those could not be written: the server keeps the earlier lines with its answer.
+ */
 export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onSeek: (ms: number) => void; say: Say }) {
   const [notes, setNotes] = useState<CallNotes | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -306,38 +310,51 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
   useEffect(() => {
     if (notes?.language === "roman_urdu" || notes?.language === "en") setLanguage(notes.language);
   }, [notes?.id, notes?.language]);
-  usePoll(notesWorking(notes), load);
-  const write = async (lang: AnswerLanguage) => {
+  const working = notesWorking(notes);
+  usePoll(working, load);
+  const write = async () => {
+    if (busy || working) return;
     setBusy(true);
     try {
-      setNotes((await api.writeSessionNotes(sessionId, lang)).data);
-      setLanguage(lang);
+      setNotes((await api.writeSessionNotes(sessionId, language)).data);
     } catch (e) {
       sayProblem(say, errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
-  if (error) {
+  // Notes that are in sight stay there when asking for the newer ones fails; it is asked again.
+  if (error && !notes) {
     return <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("The call notes didn't load")} body={error} action={<Button onClick={() => void load()}>{t("Try again")}</Button>} />;
   }
   if (notes === undefined) return <Loading label={t("Loading the call notes")}><Skeleton width="long" /><Skeleton width="medium" /></Loading>;
+  const stopped = notes?.status === "failed" || notes?.status === "skipped";
+  const lines = (notes?.sections ?? []).length > 0;
   return (
     <div className="el-notes">
       <div className="el-notes__bar">
-        <Segmented label={t("Notes language")} value={language} onChange={(v) => (notes ? void write(v) : setLanguage(v))}
+        <Segmented label={t("Notes language")} value={language} onChange={setLanguage}
           options={[{ value: "en" as AnswerLanguage, label: t("English") }, { value: "roman_urdu" as AnswerLanguage, label: t("Roman Urdu") }]} />
+        {(lines || notes?.status === "ready") && (
+          <Button loading={busy || working} onClick={() => void write()}>{language === "roman_urdu" ? t("Write again in Roman Urdu") : t("Write again in English")}</Button>
+        )}
       </div>
+      {working && <p className="el-secondary" role="status">{t("Writing the call notes… this takes a minute.")}</p>}
+      {stopped && lines && (
+        <Banner tone="warning" icon={Icons.WarningIcon}>
+          <strong>{t("The notes could not be written")}</strong>
+          <span>{notes.error ? t(notes.error) : t("Try again in a moment.")}</span>
+          <span>{t("The notes below are the earlier ones.")}</span>
+        </Banner>
+      )}
       {notes === null ? (
         <EmptyState icon={Icons.SparkleIcon} title={t("No notes for this call yet")} body={t("What was asked for, decided and still to confirm, from the transcript.")}
-          action={<Button variant="primary" loading={busy} loadingLabel={t("Starting…")} onClick={() => void write(language)}>{t("Write call notes")}</Button>} />
-      ) : notes.status === "pending" ? (
-        <p className="el-secondary" role="status">{t("Writing the call notes… this takes a minute.")}</p>
-      ) : notes.status === "failed" || notes.status === "skipped" ? (
+          action={<Button variant="primary" loading={busy} loadingLabel={t("Starting…")} onClick={() => void write()}>{t("Write call notes")}</Button>} />
+      ) : stopped && !lines ? (
         <EmptyState tone="error" icon={Icons.WarningIcon} title={notes.status === "skipped" ? t("No notes were written for this call") : t("The notes could not be written")}
-          body={notes.error ? t(notes.error) : t("Try again in a moment.")} action={<Button loading={busy} onClick={() => void write(language)}>{t("Try again")}</Button>} />
-      ) : notes.sections.length === 0 ? (
-        <p className="el-secondary">{t("Nothing to note from this call.")}</p>
+          body={notes.error ? t(notes.error) : t("Try again in a moment.")} action={<Button loading={busy} onClick={() => void write()}>{t("Try again")}</Button>} />
+      ) : !lines ? (
+        !working && <p className="el-secondary">{t("Nothing to note from this call.")}</p>
       ) : (
         notes.sections.map((section) => {
           // The server's headings (Asked for, Changes, Decisions…) in the window's language; one the app doesn't know stays.
