@@ -1188,7 +1188,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill-problem { max-inline-size: 100%; white-space: nowrap; }
 /* Its Try again at the message's size and weight, in Urdu its face (its teal and hairline with the pill's colours). */
 .el-pill-problem > .el-button { font-size: inherit; font-weight: inherit; }
-.el-pill-problem .el-pill-warning__text:lang(ur), .el-pill-problem > .el-button:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
+.el-pill-problem .el-pill-warning__text:lang(ur), .el-pill-problem > .el-button:lang(ur) { font-family: "EL Urdu Line", var(--el-component-pill-text-urdu-font); line-height: var(--el-component-pill-text-urdu-line); }
 /* Their voice moved to the device the call app plays on (Windows 10): a quiet row under the pill for its 3 s, as tall as
    a failed control's row so it fits the closed window too, its icon in the pill's accent (news, never a warning), its
    words in the caption's size so a usual device's name fits the row. The pointer passes through it. */
@@ -1539,6 +1539,12 @@ button.el-step__head { cursor: pointer; }
 .el-pill-warning:lang(ur) { font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
 .el-pill-warning--stacked:lang(ur) { padding-block-start: var(--el-space-8); }
 .el-pill-warning:lang(ur) .el-button { block-size: var(--el-component-pill-text-urdu-line); min-block-size: 0; padding-block: 0; line-height: var(--el-component-pill-text-urdu-line); }
+/* A row of one line is as high as the pill, so the tallest letter stays inside it. A failed control's row can't be: it
+   stands in the closed window. */
+.el-pill-warning:not(.el-pill-warning--stacked, .el-pill-problem):lang(ur) { min-block-size: var(--el-component-pill-height-urdu); }
+/* Its words end in an ellipsis, so their box hides what stands outside of it: "کیپشنز" read "لیپشنز". The box takes the
+   room Urdu's strokes need (6.5 px) and gives it back, so the words stay where they are. */
+.el-pill-warning:not(.el-pill-warning--stacked) .el-pill-warning__text:lang(ur), .el-pill-news__text:lang(ur) { padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); }
 .el-pill-banner {
   display: inline-flex; align-items: center; gap: var(--el-space-8);
   padding: var(--el-space-2) var(--el-space-4) var(--el-space-2) var(--el-space-12);
@@ -1660,6 +1666,11 @@ button.el-step__head { cursor: pointer; }
   font-weight: var(--el-component-pill-text-urdu-weight);
 }
 .el-pill__name:lang(ur):dir(ltr) { font-family: var(--el-component-pill-text-urdu-font); }
+/* The name's box ends in an ellipsis too and lost up to 7 px of a letter, an Urdu name's in an English window as well. Its
+   width counts the room, so it grows by as much. */
+.el-pill__name:is(:lang(ur), :dir(rtl)) {
+  padding: var(--el-space-8); margin: calc(-1 * var(--el-space-8)); max-inline-size: calc(var(--el-space-64) * 2 + var(--el-space-16));
+}
 /* A kept screen's ring on the dark pill: the accent, flashed twice (still under Reduce motion). */
 .el-pill.el-pill--captured { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) var(--el-role-hud-accent); animation-name: el-pill-captured; }
 @keyframes el-pill-captured { 50% { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) transparent; } }
@@ -3781,7 +3792,11 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 /* Two lines at most (its words are short for this; a word is never broken inside), the button's name says it whole. */
 .el-rail__storage { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-inline-size: 100%; text-align: center; font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); color: var(--el-role-warning-default); }
 .el-rail__storage--full { color: var(--el-role-danger-default); }
-:lang(ur) .el-rail__storage { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+/* In Urdu the box takes room for the strokes that stand outside of its two lines (3 px) and gives it back. */
+:lang(ur) .el-rail__storage {
+  font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
+  padding: var(--el-space-4); margin: calc(-1 * var(--el-space-4)); max-inline-size: calc(100% + 2 * var(--el-space-4));
+}
 .el-rail__record--paused .el-rail__label { color: var(--el-role-warning-default); }
 .el-rail__places, .el-rail__foot { display: flex; flex-direction: column; align-items: center; gap: 0; inline-size: 100%; }
 .el-rail__foot { margin-block-start: auto; padding-block-start: var(--el-space-4); }
