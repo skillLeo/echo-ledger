@@ -146,7 +146,9 @@ A newer qpdf later: steps 2 to 4 with its version. `ASSIST_QPDF_BINARY` stays as
 - **Scheduler:** `assist:relay-check` every minute (in the same `schedule:run` cron as the rest). Each run asks
   `https://<relay host>/healthz` once (3 s at most, a second time only after 1.2 s of silence, public addresses only), so
   the server must be able to reach the relay over HTTPS, as Live Assist itself already needs. The second question needs
-  PHP's `curl_multi_*` functions; where `curl_multi_exec` is switched off, the relay is asked once.
+  seven `curl_multi_*` functions of PHP (`RelayHealth::FOR_TWO_AT_A_TIME`); where one of them is switched off, the relay
+  is asked once. When asking twice breaks on our side, it is asked once as well, and the log gets one line with the class
+  of the error alone.
 - **Check after:** Admin → Usage → Call Assistant stats shows "Relay" with a state, and within 5 minutes a first check; "Check the
   relay now" adds one at once. No content is shown or stored: states, times and numbers only.
 

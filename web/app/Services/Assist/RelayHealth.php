@@ -13,6 +13,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -45,6 +46,10 @@ class RelayHealth
      * packet one second more: the second question still has time for both.
      */
     public const ASK_AGAIN_AFTER_SECONDS = 1.2;
+
+    /** What PHP needs for two questions at a time: CurlMultiHandler calls each of them, and a host can have any switched off. */
+    private const FOR_TWO_AT_A_TIME = ['curl_multi_init', 'curl_multi_add_handle', 'curl_multi_exec', 'curl_multi_select',
+        'curl_multi_info_read', 'curl_multi_remove_handle', 'curl_multi_close'];
 
     /** The check's lock lasts at most this long: the probe's name lookup and its questions, with room to spare. */
     private const LOCK_SECONDS = 10;
@@ -181,12 +186,9 @@ class RelayHealth
     }
 
     /**
-     * The relay's answer to one health question, asked a second time when the first meets with silence: packets get lost on
-     * the way, and a connection that lost some can stay silent to its end while a new one at the same moment is answered. The
-     * second question goes out beside the first, on a connection of its own and with the same guards. The first one decides as
-     * if it were alone, as soon as it is over: with an answer, or with a no and none (refused, a wrong certificate), which is
-     * never asked again. While it is silent, the second one is enough to know that the relay is up; any other answer to it
-     * counts when the first stays silent to the end. So the second question can save a check and never spoil one.
+     * The relay's answer to the health question, asked a second time when the first meets with silence (askTwice()). Where
+     * PHP lacks a function for that, the relay is asked once. When asking twice breaks on our side, so not for a silence or a
+     * no of the relay, it is asked once as well, in the time that is left, and the log gets the class of the fault alone.
      *
      * @param  string  $pinned  the checked address, as CURLOPT_RESOLVE takes it
      * @return array{Response, bool} the answer, and whether it came to the second question
@@ -195,13 +197,39 @@ class RelayHealth
      */
     private static function ask(string $url, string $pinned): array
     {
-        $question = fn (int $seconds): PendingRequest => Http::timeout($seconds)->connectTimeout($seconds)->acceptJson()
+        $question = fn (int|float $seconds): PendingRequest => Http::timeout($seconds)->connectTimeout($seconds)->acceptJson()
             ->withOptions(['allow_redirects' => false, 'curl' => [CURLOPT_RESOLVE => [$pinned], CURLOPT_FRESH_CONNECT => true, CURLOPT_FORBID_REUSE => true]]);
-        // Two questions at a time need this function, and a host can have it switched off: then the relay is asked once.
-        if (! function_exists('curl_multi_exec')) {
-            return [$question(self::TIMEOUT_SECONDS)->send('GET', $url), false];
+        $seconds = self::TIMEOUT_SECONDS;
+        if (array_all(self::FOR_TWO_AT_A_TIME, fn (string $function): bool => function_exists($function))) {
+            $started = microtime(true);
+            try {
+                return self::askTwice($question, $url);
+            } catch (ConnectionException $silence) {
+                throw $silence;
+            } catch (Throwable $fault) {
+                rescue(fn () => Log::warning('The relay health check could not ask two questions at a time and asked one instead', ['error' => $fault::class]), report: false);
+                $seconds = max(0.01, $seconds - (microtime(true) - $started));
+            }
         }
 
+        return [$question($seconds)->send('GET', $url), false];
+    }
+
+    /**
+     * One question, and a second one when the first meets with silence: packets get lost on the way, and a connection that
+     * lost some can stay silent to its end while a new one at the same moment is answered. The second question goes out beside
+     * the first, on a connection of its own and with the same guards. The first one decides as if it were alone, as soon as it
+     * is over: with an answer, or with a no and none (refused, a wrong certificate), which is never asked again. While it is
+     * silent, the second one is enough to know that the relay is up; any other answer to it counts when the first stays silent
+     * to the end. So the second question can save a check and never spoil one.
+     *
+     * @param  \Closure(int): PendingRequest  $question  one question, with its time limit in seconds
+     * @return array{Response, bool} the answer, and whether it came to the second question
+     *
+     * @throws ConnectionException when there was none in time; anything else it throws is a fault on our side
+     */
+    private static function askTwice(\Closure $question, string $url): array
+    {
         $line = new CurlMultiHandler(['select_timeout' => 0.01]);
         // The loop keeps the time and hangs up on both. Their own limit is a second longer, so that it never comes first.
         $send = fn (): PromiseInterface => $question(self::TIMEOUT_SECONDS + 1)->setHandler($line)->async()->send('GET', $url)->buildPromise();
@@ -224,10 +252,20 @@ class RelayHealth
         }
     }
 
-    /** The answer to [$question], if it has one by now. One that was cut off in the middle is none. */
+    /**
+     * The answer to [$question], if it has one by now. One that was cut off in the middle is none.
+     *
+     * @throws Throwable the fault on our side, when that is why there is none
+     */
     private static function answer(?PromiseInterface $question): ?Response
     {
-        $answer = $question?->getState() === PromiseInterface::FULFILLED ? $question->wait() : null;
+        if ($question === null || $question->getState() === PromiseInterface::PENDING) {
+            return null;
+        }
+        $answer = $question->wait(); // it is over: nothing is waited for
+        if ($answer instanceof Throwable && ! $answer instanceof ConnectionException) {
+            throw $answer; // the client hands on a fault like an answer
+        }
 
         return $answer instanceof Response && ! $answer->transferStats?->getHandlerErrorData() ? $answer : null;
     }

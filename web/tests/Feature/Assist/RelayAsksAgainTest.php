@@ -6,11 +6,14 @@ use App\Models\AssistRelayCheck;
 use App\Services\Assist\AssistMonitor;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayWatch;
+use GuzzleHttp\Promise\Utils;
 use Illuminate\Http\Client\Events\RequestSending;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Psr\Http\Message\RequestInterface;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Security\Support\ApiClient;
@@ -36,6 +39,10 @@ beforeEach(function () {
     Event::listen(RequestSending::class, function () {
         $this->questions++;
     });
+    $this->logged = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $line) {
+        $this->logged[] = [$line->level, $line->message, $line->context];
+    });
 });
 
 afterEach(function () {
@@ -52,9 +59,38 @@ function checkOfRelayThat(string $does): array
     return [...RelayHealth::probe(PretendRelay::HOST), 'took' => microtime(true) - $started];
 }
 
+/** The same check by a PHP of its own that has the functions [$off] switched off (probe.php), and what it wrote to the log. */
+function checkByPhpWithout(string $off, string $does): array
+{
+    test()->relay = new PretendRelay($does);
+    $php = new Process([PHP_BINARY, '-d', 'display_errors=stderr', '-d', "disable_functions={$off}",
+        base_path('tests/Support/PretendRelay/probe.php'), json_encode(test()->relay->options(), JSON_THROW_ON_ERROR)]);
+
+    return json_decode($php->mustRun()->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+}
+
+/** Something breaks on our side, once: as question [$at] is sent (1 or 2), or while the answer is waited for (0). */
+function breakOnOurSide(int $at): void
+{
+    $break = fn () => throw new Error('No way to https://'.PretendRelay::HOST.'/healthz, 93.184.215.14');
+    if ($at === 0) {
+        Utils::queue()->add($break);
+
+        return;
+    }
+    Event::listen(RequestSending::class, function () use ($at, $break) {
+        if (test()->questions === $at) {
+            $break();
+        }
+    });
+}
+
 const RELAY_SILENT = ['ok' => false, 'version' => null, 'error' => 'The relay did not answer.'];
 
 const RELAY_UP = ['ok' => true, 'version' => '1.0.3', 'contract' => '1.11.0', 'features' => ['companion'], 'error' => null];
+
+const NEEDED_FOR_TWO_AT_A_TIME = ['curl_multi_init', 'curl_multi_add_handle', 'curl_multi_exec', 'curl_multi_select',
+    'curl_multi_info_read', 'curl_multi_remove_handle', 'curl_multi_close'];
 
 describe('a question that gets lost', function () {
     it('is asked again over a new connection, and that answer counts', function (string $lost) {
@@ -77,7 +113,8 @@ describe('a question that gets lost', function () {
         expect($report)->toMatchArray(RELAY_SILENT)
             ->and($report['took'])->toBeGreaterThanOrEqual(3.0)->toBeLessThan(4.0)
             ->and($this->relay->did())->toBe([$lost, $lost])
-            ->and($this->questions)->toBe(2);
+            ->and($this->questions)->toBe(2)
+            ->and($this->logged)->toBe([]);
     })->with(['on the way there' => 'silent', 'on the way back' => 'hears']);
 
     it('shows a no to the second one as any other no, and follows no redirect', function (string $no, string $error) {
@@ -103,7 +140,8 @@ describe('the first question', function () {
     it('is the only one when the answer is a real no, which is shown as before', function (string $no, array $report) {
         expect(checkOfRelayThat("{$no} answers"))->toMatchArray($report)
             ->and($this->questions)->toBe(1)
-            ->and($this->relay->did())->toBe([$no]);
+            ->and($this->relay->did())->toBe([$no])
+            ->and($this->logged)->toBe([]);
     })->with([
         'an error' => ['502', ['ok' => false, 'version' => null, 'error' => 'The relay answered HTTP 502.']],
         'a redirect' => ['302', ['ok' => false, 'version' => null, 'error' => 'The relay answered HTTP 302.']],
@@ -165,14 +203,51 @@ describe('both questions', function () {
                 CURLOPT_RESOLVE => ['relay.example.com:443:93.184.215.14'], CURLOPT_FRESH_CONNECT => true, CURLOPT_FORBID_REUSE => true]);
     });
 
-    it('are one, as before, on a host that has the function for two at a time switched off', function (string $does, array $report) {
-        $this->relay = new PretendRelay($does);
-        $php = new Process([PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'disable_functions=curl_multi_exec',
-            base_path('tests/Support/PretendRelay/probe.php'), json_encode($this->relay->options(), JSON_THROW_ON_ERROR)]);
+    it('are one, as before, on a host that has a function they need switched off', function (string $off) {
+        $report = checkByPhpWithout($off, 'answers');
 
-        expect(json_decode($php->mustRun()->getOutput(), true))->toMatchArray(['two_at_a_time' => false, ...$report])
-            ->and($this->relay->did())->toBe([explode(' ', $does)[0]]);
-    })->with(['answered' => ['answers', RELAY_UP], 'lost' => ['silent answers', RELAY_SILENT]]);
+        expect($report['has'])->not->toContain($off)
+            ->and($report)->toMatchArray([...RELAY_UP, 'second' => false, 'logged' => []])
+            ->and($this->relay->did())->toBe(['answers']);
+    })->with(NEEDED_FOR_TWO_AT_A_TIME);
+
+    it('are one there when it gets lost, too', function () {
+        expect(checkByPhpWithout('curl_multi_exec', 'silent answers'))->toMatchArray([...RELAY_SILENT, 'logged' => []])
+            ->and($this->relay->did())->toBe(['silent']);
+    });
+
+    it('need no other function of that family', function () {
+        $others = array_diff(preg_grep('/^curl_multi_/', get_extension_funcs('curl')), NEEDED_FOR_TWO_AT_A_TIME);
+        $report = checkByPhpWithout(implode(',', $others), 'silent answers');
+
+        expect($report['has'])->toEqualCanonicalizing(NEEDED_FOR_TWO_AT_A_TIME)
+            ->and($report)->toMatchArray([...RELAY_UP, 'second' => true, 'logged' => []]);
+    });
+});
+
+describe('a fault on our side while two are asked', function () {
+    it('costs no check: the relay is asked once in the time that is left, and the log gets the class of the fault alone', function (int $at, string $does, array $report, array $took, int $connections) {
+        breakOnOurSide($at);
+        $got = checkOfRelayThat($does);
+
+        expect($got)->toMatchArray($report)
+            ->and($got['second'] ?? false)->toBeFalse()
+            ->and($got['took'])->toBeGreaterThanOrEqual($took[0])->toBeLessThan($took[1])
+            ->and($this->relay->did())->toHaveCount($connections)
+            ->and($this->logged)->toBe([['warning', 'The relay health check could not ask two questions at a time and asked one instead', ['error' => 'Error']]]);
+    })->with([
+        'as the first one is sent' => [1, 'answers', RELAY_UP, [0.0, 2.5], 1],
+        'while the answer is waited for' => [0, 'answers', RELAY_UP, [0.0, 2.5], 1],
+        'as the second one is sent' => [2, 'silent answers', RELAY_UP, [1.2, 2.5], 2],
+        'and the relay is silent, after 3 seconds in all' => [2, 'silent', RELAY_SILENT, [3.0, 4.0], 2],
+    ]);
+
+    it('costs no check when the log cannot be written either', function () {
+        Log::shouldReceive('warning')->once()->andThrow(new RuntimeException('No space left on device'));
+        breakOnOurSide(1);
+
+        expect(checkOfRelayThat('answers'))->toMatchArray([...RELAY_UP, 'second' => false]);
+    });
 });
 
 describe('a check that the second question saved', function () {
