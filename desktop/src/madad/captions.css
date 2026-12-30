@@ -89,9 +89,9 @@
 /* Urdu needs its own height in every line, also behind "{name} hears:", which is written in the window's language. */
 .mdw-line .mdw-small:is([data-face="ur"], [data-words="ur"]) { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
 /* The small row lines up with the big one: right under right-to-left captions. When it runs the other way, its words make
-   room for each new one; with --mdw-small-align: start it stands on its own side and they do not. */
-.mdw-line[data-big-dir="rtl"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, right)); }
-.mdw-line[data-big-dir="ltr"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, left)); }
+   room for each new one, until there is a second row of them: then it fills the line, and each row begins on the side of its
+   own language. */
+.mdw-line[data-big-dir="rtl"] .mdw-small[dir="ltr"], .mdw-line[data-big-dir="ltr"] .mdw-small[dir="rtl"] { align-self: self-end; inline-size: fit-content; max-inline-size: 100%; }
 .mdw-hears { color: var(--el-role-speaker-me); font-weight: 500; }
 
 /* The looks of a word, on older lines too: a price in doubt never looks settled only because the talk went on. Grey

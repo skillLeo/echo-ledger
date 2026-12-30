@@ -9,9 +9,8 @@
 .mdx .mdf-icon, .mdx-unsure > .mdc-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mdx-quiet, .mdx p.mdx-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: 1.55; }
 .mdx :is(.mdx-line, .mdx-say) > [data-face="ur"] { line-height: 1.95; }
-/* What is said stands on the page's side, whatever way it runs. */
-.mdx[dir="rtl"] :is(.mdx-line > p, .mdx-sentence, .mdx-say > p, .mdx-hint > p, .mdx-value, .mdx-site *, dd > span) { text-align: right; }
-.mdx[dir="ltr"] :is(.mdx-line > p, .mdx-sentence, .mdx-say > p, .mdx-hint > p, .mdx-value, .mdx-site *) { text-align: left; }
+/* What is said in one line stands on the page's side. What is longer fills its place, so each line begins on the side of its own language. */
+.mdx :is(.mdx-line > p, .mdx-say > p, .mdx-hint > p, .mdx-value, .mdx-site > span > *) { inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 .mdx :is(p, .mdx-value, dd, h2) { overflow-wrap: anywhere; }
 .mdx h2 { font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdx .mdx-foot { margin-block-start: auto; }

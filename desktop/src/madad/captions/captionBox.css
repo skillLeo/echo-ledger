@@ -32,6 +32,7 @@
    each new word, and with content-visibility WebKit looks in every frame whether each of them is seen by now. */
 :is(.mdw-line, .mdb-row)[data-far], [data-far] > .mdw-line { contain: none; }
 :is(.mdw-line[data-far], [data-far] > .mdw-line) { position: static; display: flow-root; }
+:is(.mdw-line[data-far], [data-far] > .mdw-line) > .mdw-small { margin-inline-start: auto; }
 .mdw-line[data-far] > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--el-call-caption-rows-them); }
 :is(.mdw-line--me[data-far], [data-far] > .mdw-line) > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--el-call-caption-rows-me); }
 /* Blocks here too: as a flex box with two buttons in each line it takes a twelfth more work for every word. */

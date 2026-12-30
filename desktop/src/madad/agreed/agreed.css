@@ -43,9 +43,8 @@
 .mdg .mdg-sentence { font-size: var(--el-text-title-m-size); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .mdg .mdg-say[data-waiting] > .mdg-sentence { font-size: var(--el-desktop-text-row-title-size); }
 .mdg .mdg-meaning { color: var(--el-role-text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
-/* A sentence stands on the page's side, whatever way it runs. */
-.mdg[dir="rtl"] :is(.mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-value, .mdg-their-words) { text-align: right; }
-.mdg[dir="ltr"] :is(.mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-value, .mdg-their-words) { text-align: left; }
+/* A sentence of one line stands on the page's side. A longer one fills its place, so each line begins on the side of its own language. */
+.mdg :is(.mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-value, .mdg-their-words) { inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 .mdg-acts { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
 
 .mdg-covers > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdg-line); }
