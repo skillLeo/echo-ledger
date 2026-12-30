@@ -139,6 +139,33 @@ it('hears the unsure lines again on their own side and keeps what the second eng
     expect($usage->provider)->toBe('groq')->and($usage->duration_ms)->toBe(20_000);
 });
 
+it('shows what the second engine heard in Hindi letters in Urdu letters: nothing when it is the same, and each other number and "not"', function () {
+    checkPrep();
+    $said = [
+        ['کل سات سو ریال', 'कल सात सौ रियाल', null],
+        ['کل نو سو ریال', 'कल सात सौ रियाल', 'کل سات سو ریال'],
+        ['میں کل آؤں گا', 'मैं कल नहीं आऊँगा', 'میں کل نہیں آؤںگا'],
+        // Nearly the same words, which would be enough in Urdu letters.
+        ['نئی ویب سائٹ سات ہزار ریال کی ہے۔', 'नई वेब साइट ९ हज़ार रियाल की है।', 'نئی ویب سائٹ 9 ہزار ریال کی ہے۔'],
+        // Urdu letters with a Hindi full stop are Urdu letters.
+        ['نئی ویب سائٹ سات ہزار ریال کی ہے۔', 'نئی ویب سائٹ آٹھ ہزار ریال کی ہے।', null],
+    ];
+    $answers = array_column($said, 1);
+    Http::fake(['api.groq.com/*' => function () use (&$answers) {
+        return Http::response(groqClip((string) array_shift($answers)), 200);
+    }]);
+    $transcript = checkedTranscript($this);
+    $transcript->update(['language' => 'ur', 'segments' => array_map(static fn (string $text, int $n): array => ['channel' => 1, 'speaker' => 'Me',
+        'start_ms' => $n * 3000, 'end_ms' => $n * 3000 + 2000, 'text' => $text, 'uncertain' => true], array_column($said, 0), array_keys($said))]);
+
+    expect(app(DoubleCheck::class)->run($transcript->refresh()))->toMatchArray(['checked' => 5, 'disagreements' => 3, 'failed' => 0]);
+
+    $segments = $transcript->refresh()->segments;
+    expect(array_map(static fn (array $line): ?string => $line['check']['text'] ?? null, $segments))->toBe(array_column($said, 2))
+        ->and(array_column($segments, 'text'))->toBe(array_column($said, 0))
+        ->and(array_column($segments, 'uncertain'))->toBe([true, true, true, true, true]);
+});
+
 it('shows the second engine\'s words under the line in the console and drops them when the line is edited', function () {
     checkPrep();
     Http::fake(['api.groq.com/*' => Http::response(groqClip('Something else entirely'), 200)]);

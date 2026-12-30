@@ -59,6 +59,20 @@ it('gives what was said within 15 seconds of a screen, speaker by speaker, at mo
     expect(mb_strlen((string) $long))->toBeLessThanOrEqual(600)->toBeGreaterThan(590)->and($long)->toEndWith('…');
 });
 
+it('closes a mark that the end of what was said goes through, within the same 600 characters', function () {
+    $screen = assetScreen(Fx::session(Fx::user()), 60000, 'Orders');
+    $closed = 0;
+    foreach (range(0, 40) as $moved) {
+        $text = str_repeat('a', $moved).' '.str_repeat('riyals [?five thousand] ', 60);
+        $said = (string) ScreenAssets::said($screen, [['speaker' => 'Me', 'start_ms' => 60000, 'end_ms' => 61000, 'text' => $text]]);
+
+        expect(mb_strlen($said))->toBeLessThanOrEqual(ScreenAssets::SAID_CHARS)->toBeGreaterThan(590)->and($said)->toEndWith('…')
+            ->and(preg_replace('/\[\?[^\[\]]+\]/u', '', $said))->not->toContain('[')->not->toContain(']');
+        $closed += str_starts_with('Me: '.$text, mb_substr($said, 0, -1)) ? 0 : 1;
+    }
+    expect($closed)->toBeGreaterThan(0);
+});
+
 it('lists each screen with its file name and what was said, from the final transcript, else the live one', function () {
     $device = Fx::device();
     $session = Fx::session($device->user, $device);

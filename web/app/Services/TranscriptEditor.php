@@ -11,6 +11,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\Views\TranscriptViews;
+use App\Stt\HindiLines;
 use App\Stt\KeytermPolicy;
 use App\Support\NumberWords;
 use Closure;
@@ -20,7 +21,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Transcript editing (docs/API.md "Editing transcripts", since v1.1): segment text edits, find and replace,
  * restoring the provider's original, the revision list, and speaker names per session (remembered per client).
- * Timings never change: an edited segment keeps its start and end and drops its word timings.
+ * Timings never change: an edited segment keeps its start and end and drops its word timings. A replaced word takes the
+ * time of the one it stands for, and all others stay as they were (ReplacedWords).
  */
 final class TranscriptEditor
 {
@@ -88,7 +90,7 @@ final class TranscriptEditor
         }
         $pattern = self::pattern($find, $matchCase, $wholeWord);
         $count = 0;
-        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments) use ($pattern, $replace, &$count): array {
+        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments, array $meta) use ($pattern, $replace, &$count): array {
             $edits = [];
             $count = 0;
             foreach ($segments as $index => $segment) {
@@ -100,10 +102,40 @@ final class TranscriptEditor
                 }
             }
 
-            return self::withEdits($segments, $edits);
+            return self::withReplaced($segments, $edits, $pattern, $replace, $meta);
         });
 
         return [$changed, $count];
+    }
+
+    /** As [edit], for a line in which [$replace] stands where [$find] stood first: one that has it no longer stays as it is. */
+    public function replaceFirst(Transcript $transcript, int $index, string $find, string $replace, ?string $author = null): Transcript
+    {
+        return $this->change($transcript, TranscriptRevision::EDIT, $author, function (array $segments, array $meta) use ($index, $find, $replace): array {
+            $text = (string) ($segments[$index]['text'] ?? '');
+            $at = mb_strpos($text, $find);
+            if ($at === false) {
+                return $segments;
+            }
+
+            return self::withReplaced($segments, [$index => mb_substr($text, 0, $at).$replace.mb_substr($text, $at + mb_strlen($find))],
+                '/\A(?s:.{'.$at.'})\K'.preg_quote($find, '/').'/u', $replace, $meta);
+        });
+    }
+
+    /**
+     * [$segments] with their [$edits], in which [$replace] stands wherever [$pattern] was found. Only the words that were replaced
+     * are a person's now: what is known about all others stays.
+     *
+     * @param  list<array<string, mixed>>  $segments
+     * @param  array<int, string>  $edits
+     * @param  array<string, mixed>  $meta
+     * @return list<array<string, mixed>>
+     */
+    private static function withReplaced(array $segments, array $edits, string $pattern, string $replace, array $meta): array
+    {
+        return array_map(static fn (array $line, array $new): array => $new === $line ? $line : ReplacedWords::in($line, $new, $pattern, $replace, $meta),
+            $segments, self::withEdits($segments, $edits));
     }
 
     /**
@@ -257,10 +289,19 @@ final class TranscriptEditor
     {
         $marks = array_intersect_key($now, self::MARKS);
         if (($first['text'] ?? null) === ($now['text'] ?? null) && ($marks !== [] || array_intersect_key($first, self::MARKS) === [])) {
-            // Without its words it was edited, written as before and heard after that: then the first engine's doubts stay as well.
-            return [...(isset($first['words']) && ! isset($marks['words']) ? $first : array_diff_key($first, self::MARKS)), ...$marks];
+            $words = isset($marks['words']) ? self::leastSure($first['words'] ?? $marks['words'], $marks['words']) : null;
+            if ($words !== ($marks['words'] ?? null)) {
+                // Words were replaced, and are back: the doubts of the engine come back with them.
+                return [...$first, ...$marks, 'words' => $words];
+            }
+            // A check takes nothing else away: the line was heard, or what the second engine heard there is a `check` now.
+            $known = array_diff_key($first, [DoubleCheck::NOT_HEARD => true, ...(isset($marks['check']) ? [DoubleCheck::SECOND_READING => true] : [])]);
+
+            return [...$known, ...$marks];
         }
         unset($marks['words']);
+        // What was known already stands with the words of [$first]: only what was heard since is compared with them.
+        $marks = array_filter($marks, static fn (mixed $mark, string $key): bool => $mark !== ($first[$key] ?? null), ARRAY_FILTER_USE_BOTH);
         $isShort = isset($meta['short_check']) || isset($meta[ShortNoteCheck::LEFT]);
         $heard = $marks['check'] ?? ($isShort ? null : $marks[DoubleCheck::SECOND_READING] ?? null);
         $engine = SttProviderKey::tryFrom((string) ($heard['provider'] ?? ''));
@@ -275,6 +316,25 @@ final class TranscriptEditor
         $isKnown = ! $isOlder || isset($line['check']) || isset($line[DoubleCheck::NOT_HEARD]);
 
         return $isKnown || config('madad.open') !== true || ! ShortNoteCheck::wasToHear($first, $meta) ? $line : [...$line, DoubleCheck::NOT_HEARD => true];
+    }
+
+    /**
+     * The words of a line as their engine wrote them ([$first]), with what a check has found out about them since ([$now]): it makes none
+     * of them surer.
+     *
+     * @param  list<array<string, mixed>>  $first
+     * @param  list<array<string, mixed>>  $now
+     * @return list<array<string, mixed>>
+     */
+    private static function leastSure(array $first, array $now): array
+    {
+        if (count($first) !== count($now)) {
+            return $first;
+        }
+        $sure = static fn (array $word): float => is_numeric($word['confidence'] ?? null) ? (float) $word['confidence'] : 1.0;
+
+        return array_map(static fn (array $was, array $is): array => [...$was, ...array_intersect_key($is, ['alt' => true, 'alt_by' => true, 'probably' => true, 'tie_by' => true]),
+            ...($sure($is) < $sure($was) ? ['confidence' => $is['confidence']] : [])], $first, $now);
     }
 
     /** @return Collection<int, TranscriptRevision> newest first */
@@ -348,10 +408,10 @@ final class TranscriptEditor
     }
 
     /**
-     * Saves what [$make] makes of the segments as they are now, read under the transcript's row lock, with a revision: two
-     * edits at the same moment follow each other, and neither takes the other's words back.
+     * Saves what [$make] makes of the segments (and the `meta`) as they are now, read under the transcript's row lock, with a
+     * revision: two edits at the same moment follow each other, and neither takes the other's words back.
      *
-     * @param  Closure(list<array<string, mixed>>): list<array<string, mixed>>  $make
+     * @param  Closure(list<array<string, mixed>>, array<string, mixed>): list<array<string, mixed>>  $make
      */
     private function change(Transcript $transcript, string $source, ?string $author, Closure $make, bool $onlyFinished = true): Transcript
     {
@@ -361,7 +421,7 @@ final class TranscriptEditor
                 $this->assertEditable($now);
             }
             $lines = $now->segments ?? [];
-            $segments = $make($lines);
+            $segments = $make($lines, $now->meta ?? []);
             if ($segments === $lines) {
                 return false;
             }
@@ -401,13 +461,14 @@ final class TranscriptEditor
     }
 
     /**
-     * `Speaker: text` per line, like the provider transcripts (`TranscriptNormalizer::plainText`).
+     * `Speaker: text` per line, like the provider transcripts (`TranscriptNormalizer::plainText`). A Library row and a
+     * notification show the start of it, so a line that came in Hindi letters has its marks in it (HindiLines::said).
      *
      * @param  list<array<string, mixed>>  $segments
      */
     public static function plainText(array $segments): string
     {
-        return implode("\n", array_map(static fn (array $s): string => ((string) ($s['speaker'] ?? '')).': '.((string) ($s['text'] ?? '')), $segments));
+        return implode("\n", array_map(static fn (array $s): string => ((string) ($s['speaker'] ?? '')).': '.HindiLines::said($s), $segments));
     }
 
     /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */

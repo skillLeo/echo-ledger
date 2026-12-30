@@ -17,6 +17,7 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\CredentialVault;
 use App\Services\Views\SaidNumbers;
+use App\Support\HindiLetters;
 use Filament\Facades\Filament;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Facades\Queue;
@@ -328,6 +329,81 @@ describe('after a Live Assist call', function (): void {
             ->and($report['mistakes'])->toBe([['said' => 'It is 5,400 dollars (verify)', 'fact' => 'It is 4,500 dollars']])
             ->and(ClientMemoryItem::query()->withoutGlobalScopes()->orderBy('id')->pluck('text')->all())->toEqualCanonicalizing(['My action: Send the plan on 5 March', 'My action: Send an invoice for 2,700 dollars (verify)']);
     });
+
+    /** The report of a call whose other side says [$said], where the model writes that we build [$written]; the line is kept as the call keeps it.
+     *  [$noted]: the language that the whole call is noted as. */
+    $promised = function (string $said, string $written, ?string $noted = null): array {
+        $session = ($this->ended)();
+        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 't9', 'channel' => 'other', 'start_ms' => 90_000, 'end_ms' => 95_000, 'text' => HindiLetters::inUrduMarked($said), 'language' => 'ur']);
+        if ($noted !== null) {
+            AssistTurn::query()->where('assist_session_id', $session->id)->update(['language' => $noted]);
+        }
+        fakeAssistReportAi(($this->words)(['summary' => "They want a shop. They need {$written}.", 'mistakes' => [], 'promises' => ["Build {$written}"], 'action_items' => ["Send a draft of {$written}"],
+            'follow_up_email' => ['subject' => 'The shop', 'body' => "Thank you for the call. We will build {$written}."]]));
+
+        return array_intersect_key(app(AssistReport::class)->make($session, null), array_flip(['summary', 'promises', 'action_items', 'follow_up_email']));
+    };
+    $sureAs = fn (string $written): array => ['summary' => "They want a shop. They need {$written}.", 'promises' => ["Build {$written}"], 'action_items' => ["Send a draft of {$written}"],
+        'follow_up_email' => ['subject' => 'The shop', 'body' => "Thank you for the call. We will build {$written}."]];
+    $signedAs = fn (string $written): array => ['summary' => "They want a shop. They need {$written} (verify).", 'promises' => ["Build {$written} (verify)"], 'action_items' => ["Send a draft of {$written} (verify)"],
+        'follow_up_email' => ['subject' => 'The shop', 'body' => 'Thank you for the call.', 'left_out' => ["We will build {$written}."]]];
+
+    it('marks a number that rests only on a word with a mark, whatever is counted, and keeps it out of the email', function () use ($promised, $signedAs): void {
+        expect(HindiLetters::inUrduMarked('हमें नो पेज चाहिए'))->toBe('ہمیں [?نو] پیج چاہئے')
+            ->and($promised->call($this, 'हमें नो पेज चाहिए', '9 pages'))->toBe($signedAs('9 pages'));
+
+        // What HindiLetters keeps "نو" before: page, piece, screen, item, user, child, people, and the small words.
+        $things = ['पेज', 'पेजेज', 'पेजेस', 'पन्ने', 'सफ़े', 'पीस', 'स्क्रीन', 'स्क्रीन्स', 'आइटम', 'आइटम्स', 'यूज़र', 'यूज़र्स', 'बच्चे', 'बच्चों', 'बच्चा', 'लोग', 'बंदे', 'आदमी', 'बार', 'नंबर', 'पॉइंट', 'वाले', 'से', 'तक', 'के', 'पर', 'ही'];
+        foreach ($things as $thing) {
+            expect($promised->call($this, "हमें नो {$thing} चाहिए", '9 of them'))->toBe($signedAs('9 of them'), $thing);
+        }
+    });
+
+    it('says a number as sure when the mark stands on a word that is none', function () use ($promised): void {
+        $kept = 'ہمیں پانچ پیج کی [?ویبسائٹ] چاہیے';
+        expect($promised->call($this, $kept, '5 pages'))->toBe(['summary' => 'They want a shop. They need 5 pages.', 'promises' => ['Build 5 pages'], 'action_items' => ['Send a draft of 5 pages'],
+            'follow_up_email' => ['subject' => 'The shop', 'body' => 'Thank you for the call. We will build 5 pages.']]);
+    });
+
+    it('marks an unsure number whatever language the call is noted as', function (string $noted, string $said, string $written) use ($promised, $signedAs): void {
+        expect($promised->call($this, $said, $written, $noted))->toBe($signedAs($written));
+    })->with(['en', 'ar', 'ur'])->with([
+        'Arabic' => ['السعر [?تسعة] آلاف ريال', '9,000 riyals'],
+        'Urdu' => ['قیمت [?نو] ہزار ریال ہے', '9,000 riyals'],
+        'an unsure word that is no number, before a lakh' => ['[?so] lakh rupay', '100,000 rupees'],
+        'behind "and"' => ['two hundred and [?fitty] dollars', '200 dollars'],
+        'behind "aur"' => ['paanch hazar aur [?panso] rupay', '5,000 rupees'],
+        'behind "and a"' => ['five and a [?haf] dollars', '5 dollars'],
+        'behind "or"' => ['five or [?sicks] dollars', '5 dollars'],
+        'behind "to"' => ['five to [?sicks] dollars', '5 dollars'],
+        'behind a number in words' => ['twenty [?fife] dollars', '20 dollars'],
+        'behind a number in digits' => ['5 [?luck] rupees', '5 rupees'],
+        'behind an invisible sign' => ["five thousand \u{200E} [?draft] dollars", '5,000 dollars'],
+        'behind "uh"' => ['five uh [?sicks] dollars', '5 dollars'],
+        'behind "matlab"' => ['bees matlab [?panj] rupay', '20 rupees'],
+        'behind a filler in Urdu' => ['بیس یعنی [?پانج] روپے', '20 rupees'],
+        'behind a filler in Arabic' => ['عشرين يعني [?خمصة] ريال', '20 riyals'],
+        'behind "matlab" in Hindi letters' => ['बीस मतलब [?पंज] रुपये', '20 rupees'],
+        'behind "yani"' => ['bees yani [?panj] rupay', '20 rupees'],
+        'behind "uhh"' => ['five uhh [?sicks] dollars', '5 dollars'],
+        'behind "umm"' => ['five umm [?sicks] dollars', '5 dollars'],
+        'behind digits with a letter' => ['5k [?sicks] dollars', '5,000 dollars'],
+        'behind digits with a letter and "or"' => ['10K or [?xyz] pages', '10,000 pages'],
+        'behind digits with a letter for a million' => ['$5m [?xyz]', '5,000,000 dollars'],
+        'behind a sign for the direction' => ["five \u{202A} [?sicks] dollars", '5 dollars'],
+        'behind a stretched line alone' => ["عشرين \u{0640} [?خمصة] ريال", '20 riyals'],
+        'behind another reading in Arabic letters' => ['[?abc|شكرا جزيلا جدا والله] we pay you twenty [?fife] dollars', '20 dollars'],
+        'Latin and Urdu letters in one line' => ['بجٹ paanch lac [unclear: xyz] rupay ہے', '100,000 rupees'],
+    ]);
+
+    it('says a sure price as sure in a call noted as another language', function (string $noted, string $said, string $written) use ($promised, $sureAs): void {
+        expect($promised->call($this, $said, $written, $noted))->toBe($sureAs($written));
+    })->with([
+        'Arabic in an English call' => ['en', 'السعر تسعة آلاف ريال', '9,000 riyals'], 'Urdu in an English call' => ['en', 'قیمت نو ہزار ریال ہے', '9,000 riyals'],
+        '"matlab" in Hindi letters without a mark' => ['ur', 'बीस मतलब पंज रुपये', '20 rupees'], '"yani" without a mark' => ['ur', 'bees yani panj rupay', '20 rupees'],
+        '"uhh" without a mark' => ['en', 'five uhh sicks dollars', '5 dollars'], '"umm" without a mark' => ['en', 'five umm sicks dollars', '5 dollars'],
+        'Arabic in an Arabic call' => ['ar', 'السعر تسعة آلاف ريال', '9,000 riyals'], 'Roman Urdu in an Arabic call' => ['ar', 'lakh rupay', '100,000 rupees'],
+    ]);
 
     it('leaves the sentence out of the email, and says which', function (): void {
         fakeAssistReportAi(($this->words)());

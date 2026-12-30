@@ -6,6 +6,7 @@ namespace App\Services\Assist\Http;
 
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
+use App\Support\HindiLetters;
 
 /**
  * One app message of HTTP mode (the relay's client → relay messages, docs/API_ASSIST.md), answered on its event
@@ -169,14 +170,19 @@ class LiveHandler
         $channel = $message['channel'] ?? null;
         $channel = $channel === 'client' ? 'other' : $channel;
         $text = $message['text'] ?? '';
-        if (! is_string($id) || $id === '' || mb_strlen($id) > 64 || ! in_array($channel, ['me', 'other'], true)
-            || ! is_string($text) || mb_strlen($text) > 4000 || ($needText && trim($text) === '')) {
+        if (! is_string($id) || $id === '' || mb_strlen($id) > 64 || ! in_array($channel, ['me', 'other'], true) || ! is_string($text) || mb_strlen($text) > 4000) {
+            return null;
+        }
+        // An engine that takes Urdu for Hindi writes Hindi letters: what is stored, answered and reported is in Urdu letters.
+        // A line of a call has no list of its words: one that can mean two things says so itself, "[?word]".
+        $text = trim(HindiLetters::inUrduMarked($text));
+        if ($needText && $text === '') {
             return null;
         }
         $language = $message['language'] ?? $message['lang'] ?? null;
         $start = max(0, min(86400000, (int) ($message['start_ms'] ?? 0)));
 
-        return ['id' => $id, 'channel' => $channel, 'text' => trim($text), 'language' => is_string($language) ? mb_substr($language, 0, 16) : null,
+        return ['id' => $id, 'channel' => $channel, 'text' => $text, 'language' => is_string($language) ? mb_substr($language, 0, 16) : null,
             'start_ms' => $start, 'end_ms' => max($start, min(86400000, (int) ($message['end_ms'] ?? $start)))];
     }
 }

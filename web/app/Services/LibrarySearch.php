@@ -12,6 +12,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\Titles\TitleSql;
+use App\Stt\HindiLines;
 use App\Support\UrduText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
@@ -174,6 +175,10 @@ final class LibrarySearch
                 $count++;
                 if (count($hits) < self::MAX_HITS) {
                     [$snippet, $ranges] = self::snippet($text, self::asShown($text, $terms, $mended));
+                    if (HindiLines::isUnsure((array) $segment)) {
+                        // It can be cut out of the middle of a long line: all of it is one mark, so no word stands there without.
+                        [$snippet, $ranges] = ["[?{$snippet}]", array_map(static fn (array $range): array => [$range[0] + 2, $range[1]], $ranges)];
+                    }
                     $hits[] = [
                         'transcript_id' => $transcript->id,
                         'kind' => $transcript->kind->value,

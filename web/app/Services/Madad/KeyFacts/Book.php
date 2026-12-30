@@ -20,7 +20,7 @@ final class Book
     private static array $books = [];
 
     /** The languages with their own word lists. */
-    private const LANGS = ['ar', 'ur', 'ur-Latn', 'en'];
+    public const LANGS = ['ar', 'ur', 'ur-Latn', 'en'];
 
     /** @var array<string, string>|null "ara" => "ar" */
     private static ?array $languages = null;

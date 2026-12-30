@@ -9,6 +9,7 @@ use App\Models\Client;
 use App\Models\Transcript;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Workspaces\ChangeSwitch;
+use App\Stt\HindiLines;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
 
@@ -144,10 +145,12 @@ final class RiyalWords
             $lines[$i]['text'] = $new;
             $lines[$i]['mended'] = $mended;
             $words = self::inWords($lines[$i]['words'] ?? [], $new, $coin, $reels, $own);
-            if ($words === null) {
-                unset($lines[$i]['words']);
-            } else {
+            if ($words !== null) {
                 $lines[$i]['words'] = $words;
+            } elseif (HindiLines::isUnsure($lines[$i])) {
+                $lines[$i] = HindiLines::markedAgain($lines[$i], $lines[$i]['words']);
+            } else {
+                unset($lines[$i]['words']);
             }
         }
 

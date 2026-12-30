@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
 use App\Services\SettingsRepository;
+use App\Stt\HindiLines;
 use Closure;
 
 /**
@@ -157,7 +158,7 @@ final class PassageSearch
                     'label' => $label,
                     'title' => $label.' · '.ClientWorkspace::clock((int) ($slice[0]['start_ms'] ?? 0)),
                     'blocks' => array_map(fn (array $s): string => '['.ClientWorkspace::clock((int) ($s['start_ms'] ?? 0)).'] '
-                        .(in_array($s['speaker'] ?? '', ['Me', ''], true) ? 'You' : $s['speaker']).': '.($s['text'] ?? ''), $slice),
+                        .(in_array($s['speaker'] ?? '', ['Me', ''], true) ? 'You' : $s['speaker']).': '.HindiLines::said($s), $slice),
                     'where' => array_map(fn (array $s): int => (int) ($s['start_ms'] ?? 0), $slice),
                     'score' => 0.0,
                     'order' => $rank * 1000 + $window,

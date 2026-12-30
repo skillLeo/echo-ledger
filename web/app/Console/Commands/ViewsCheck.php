@@ -12,6 +12,7 @@ use App\Services\TranscriptExporter;
 use App\Services\Views\SoundCheck;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\UnsureMarkers;
 use Illuminate\Console\Command;
 
 /**
@@ -116,6 +117,7 @@ final class ViewsCheck extends Command
                     continue;
                 }
                 $out['lines']++;
+                $text = UnsureMarkers::restyle($text, 'off'); // one mark can hold several words
                 $words = count(SoundCheck::failing($source, $text)) + SoundCheck::added($source, $text);
                 if ($words > 0) {
                     $out['differ']++;

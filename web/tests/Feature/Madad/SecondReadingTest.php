@@ -244,6 +244,38 @@ it('holds every kind of fact back at the gates, in each language', function (str
     'ur: a promise' => ['اچھا میں 21 اگست تک نئی تصویریں بھیج دوں گا۔', 'اچھا میں 25 اگست تک نئی تصویریں بھیج دوں گا۔', 'میں 21 اگست تک نئی تصویریں بھیج دوں گا', 'promise'],
 ]);
 
+it('takes no doubt away for what the second engine wrote in Hindi letters: it only sounds like the same price', function () {
+    $first = 'اچھا نئی ویب سائٹ سات ہزار ریال کی ہے۔';
+    $says = function (array $w): array {
+        $line = $w['transcript']->refresh()->segments[0];
+        $passed = Gates::run('call', Lines::ofCall([$line]), [new Claim('L1', 'نئی ویب سائٹ سات ہزار ریال کی ہے', 'price', 'said')], now());
+
+        return [$line['check']['text'] ?? null, count($passed->facts), $passed->dropped];
+    };
+    $gate = function (string $heard) use ($first, $says): array {
+        $w = secondCall($this, [['Me', $first]]);
+        secondHears($w, $heard);
+
+        return $says($w);
+    };
+
+    expect($gate('अच्छा नई वेब साइट सात हज़ार रियाल की है।'))->toBe([null, 0, ['unclear' => 1]])
+        ->and($gate('اچھا نئی ویب سائٹ सात ہزار ریال کی ہے۔'))->toBe([null, 0, ['unclear' => 1]])
+        // The number is the same in what stands under the line, too.
+        ->and($gate('अच्छा नई साइट सात हज़ार रियाल की है।'))->toBe(['اچھا نئی سائٹ سات ہزار ریال کی ہے۔', 0, ['unclear' => 1]])
+        ->and($gate('अच्छा नई वेब साइट नौ हज़ार रियाल की है।'))->toBe(['اچھا نئی ویب سائٹ نو ہزار ریال کی ہے۔', 0, ['unclear' => 1]])
+        // In Urdu letters it was heard twice, also with a Hindi full stop behind it.
+        ->and($gate($first))->toBe([null, 1, []])
+        ->and($gate('اچھا نئی ویب سائٹ سات ہزار ریال کی ہے।'))->toBe([null, 1, []]);
+
+    // Nor does a correction that is taken back make it any surer.
+    $w = secondCall($this, [['Me', $first]]);
+    secondHears($w, 'अच्छा नई वेब साइट सात हज़ार रियाल की है।');
+    app(TranscriptEditor::class)->edit($w['transcript']->refresh(), [0 => 'اچھا نئی ویب سائٹ نو ہزار ریال کی ہے۔']);
+    app(TranscriptEditor::class)->restoreOriginal($w['transcript']->refresh());
+    expect($says($w))->toBe([null, 0, ['unclear' => 1]]);
+});
+
 it('puts no price on the page of a call that only one engine heard', function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_PAGE, true, 0, [], [], 'everyone');
     app()->instance(PageWriter::class, new PretendPageWriter);

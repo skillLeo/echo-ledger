@@ -47,6 +47,7 @@ use App\Services\Views\SaidNumbers;
 use App\Services\Views\SureWords;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\HindiLines;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
 use App\Support\PictureMetadata;
@@ -454,7 +455,8 @@ final class ClientWorkspace
     /**
      * Keeps only well-formed items whose lines exist, with the moment of their first line. An item with a number, amount,
      * percent, date or time that none of its lines says, or a currency nobody named in the call, is marked "verify" too,
-     * with the reason in `check`; the mark of the model is never taken away and the words are never changed.
+     * with the reason in `check`; and so is one from a line that came in Hindi letters (HindiLines). The mark of the model is
+     * never taken away and the words are never changed.
      *
      * @param  array<string, mixed>  $sections
      * @param  list<array<string, mixed>>  $segments
@@ -483,7 +485,7 @@ final class ClientWorkspace
                 }
                 $clean = [
                     'text' => mb_substr($text, 0, 300),
-                    'verify' => (bool) ($item['verify'] ?? false),
+                    'verify' => (bool) ($item['verify'] ?? false) || array_any($lines, fn (int $i): bool => HindiLines::isUnsure($segments[$i])),
                     'lines' => array_slice($lines, 0, 10),
                     'at_ms' => (int) ($segments[$lines[0]]['start_ms'] ?? 0),
                 ];
@@ -619,14 +621,8 @@ final class ClientWorkspace
             if (! $accept) {
                 return $transcript;
             }
-            $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
-            $pos = mb_strpos($text, (string) $fix['from']);
-            if ($pos === false) {
-                return $transcript;
-            }
-            $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
 
-            return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
+            return app(TranscriptEditor::class)->replaceFirst($transcript, (int) $fix['line'], (string) $fix['from'], (string) $fix['to'], $author);
         });
     }
 

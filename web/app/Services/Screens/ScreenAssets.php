@@ -11,6 +11,7 @@ use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\TranscriptExporter;
 use App\Services\Views\CheckMarks;
+use App\Support\UnsureMarkers;
 use Illuminate\Support\Str;
 
 /**
@@ -68,7 +69,14 @@ final class ScreenAssets
         }
         $text = implode("\n", $said);
 
-        return mb_strlen($text) > self::SAID_CHARS ? rtrim(CheckMarks::cut(mb_substr($text, 0, self::SAID_CHARS - 1), $text)).'…' : $text;
+        if (mb_strlen($text) <= self::SAID_CHARS) {
+            return $text;
+        }
+        $start = static fn (int $length): string => rtrim(UnsureMarkers::closed(rtrim(CheckMarks::cut(mb_substr($text, 0, $length), $text))));
+        $cut = $start(self::SAID_CHARS - 1);
+
+        // The end of a mark that the cut goes through has to fit too.
+        return (mb_strlen($cut) < self::SAID_CHARS ? $cut : $start(self::SAID_CHARS - 2)).'…';
     }
 
     /**

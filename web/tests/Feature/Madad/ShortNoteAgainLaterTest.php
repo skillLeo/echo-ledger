@@ -694,6 +694,26 @@ it('uses what another engine heard first without asking anybody, also when Groq 
     expect(shortFirst($w))->toMatchArray(['provider' => 'groq', 'reused_first_run' => true, 'disputed' => 0, 'cost_usd' => 0.0])->and(shortSent())->toBe([])->and(shortInDoubt($w))->toBe([]);
 });
 
+it('takes no doubt away for a line that the second engine wrote in Hindi letters, and knows the line beside it', function (string $heard, array $doubt, bool $isFirstRun) {
+    $second = fn (int $side): string => $side === 1 ? $heard : 'So I must think about it.';
+    shortHears($second);
+    $w = shortCall([['Me', 'اچھا نئی ویب سائٹ سات ہزار ریال کی ہے۔'], ['Me', 'اچھا نئی کتاب نو سو ریال کی ہے۔'], ['Client', 'So I must think about it.']]);
+    $isFirstRun ? $w['transcript']->update(['meta' => [...$w['transcript']->refresh()->meta, 'first_run' => ['provider' => 'groq', 'channels' => ['1' => $second(1), '2' => $second(2)]]]]) : null;
+
+    expect(shortFirst($w))->toMatchArray(['provider' => 'groq', 'reused_first_run' => $isFirstRun, 'disputed' => 0, 'unreliable' => []])->not->toHaveKey('second_version')
+        ->and(shortInDoubt($w))->toBe($doubt)
+        ->and(shortGate($w, 'نئی ویب سائٹ سات ہزار ریال کی ہے'))->toBe(in_array(0, $doubt, true) ? [0, ['unclear' => 1]] : [1, []])
+        ->and(shortGate($w, 'نئی کتاب نو سو ریال کی ہے', line: 'L2'))->toBe(in_array(1, $doubt, true) ? [0, ['unclear' => 1]] : [1, []])
+        // Nobody else sees anything of it: the words are the same.
+        ->and(array_filter($w['transcript']->segments, fn (array $line): bool => isset($line['check']) || isset($line['uncertain'])))->toBe([]);
+})->with([
+    'both lines' => ['अच्छा नई वेब साइट सात हज़ार रियाल की है। अच्छा नई किताब नौ सौ रियाल की है।', [0, 1]],
+    'the first line' => ['अच्छा नई वेब साइट सात हज़ार रियाल की है। اچھا نئی کتاب نو سو ریال کی ہے۔', [0]],
+    'one word of the second line' => ['اچھا نئی ویب سائٹ سات ہزار ریال کی ہے۔ اچھا نئی کتاب नौ سو ریال کی ہے۔', [1]],
+    'a sign that is no word, so that nobody knows its line' => ['اچھا نئی ویب سائٹ سات ہزار ریال کی ہے۔ ् اچھا نئی کتاب نو سو ریال کی ہے۔', [0, 1]],
+    'only a full stop' => ['اچھا نئی ویب سائٹ سات ہزار ریال کی ہے। اچھا نئی کتاب نو سو ریال کی ہے।', []],
+])->with(['it is asked now' => [false], 'it wrote the recording first' => [true]]);
+
 /*
 | What Madad and what everybody else sees.
 */

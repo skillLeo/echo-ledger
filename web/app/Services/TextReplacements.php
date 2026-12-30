@@ -49,34 +49,31 @@ final class TextReplacements
     }
 
     /**
-     * Applies the rules to every segment's text.
+     * Applies the rules to every segment's text. The words that no rule changed keep what is known about them.
      *
      * @param  list<array<string, mixed>>  $segments
      * @param  list<array{from: string, to: string, match_case: bool, whole_word: bool}>  $rules
+     * @param  array<string, mixed>  $meta  of their transcript
      * @return array{0: list<array<string, mixed>>, 1: int} the segments and the number of replacements
      */
-    public static function apply(array $segments, array $rules): array
+    public static function apply(array $segments, array $rules, array $meta = []): array
     {
         $count = 0;
         foreach ($segments as $i => $segment) {
             $text = (string) ($segment['text'] ?? '');
-            $changed = $text;
+            $line = $segment;
             foreach ($rules as $rule) {
-                $changed = preg_replace_callback(
-                    TranscriptEditor::pattern($rule['from'], $rule['match_case'], $rule['whole_word']),
-                    static fn (): string => $rule['to'],
-                    $changed,
-                    -1,
-                    $n,
-                ) ?? $changed;
+                $pattern = TranscriptEditor::pattern($rule['from'], $rule['match_case'], $rule['whole_word']);
+                $was = (string) ($line['text'] ?? '');
+                $changed = preg_replace_callback($pattern, static fn (): string => $rule['to'], $was, -1, $n) ?? $was;
                 $count += $n;
-            }
-            if ($changed !== $text) {
-                $clean = TranscriptEditor::cleanText($changed);
-                if ($clean !== '') {
-                    $segments[$i]['text'] = $clean;
-                    unset($segments[$i]['words']);
+                if ($changed !== $was) {
+                    $line = ReplacedWords::in($line, [...array_diff_key($line, ['words' => true]), 'text' => $changed], $pattern, $rule['to'], $meta);
                 }
+            }
+            $clean = TranscriptEditor::cleanText((string) ($line['text'] ?? ''));
+            if ($clean !== '' && ($line['text'] ?? '') !== $text) {
+                $segments[$i] = [...$line, 'text' => $clean];
             }
         }
 

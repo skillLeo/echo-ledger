@@ -8,6 +8,7 @@ use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\SettingsRepository;
+use App\Services\Views\TranscriptViews;
 use App\Support\UnsureMarkers;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -51,6 +52,55 @@ it('marks the words below the threshold, in the chosen style, and leaves [unclea
         ->and(UnsureMarkers::note('brackets'))->toBe('Note: [?word] = the transcription is unsure about this word; [unclear] = inaudible audio.')
         ->and(UnsureMarkers::note('suffix'))->toStartWith('Note: word(?) =');
 });
+
+it('cuts a text at any width without taking a mark its end', function (string $text) {
+    foreach (range(1, mb_strwidth($text) + 1) as $width) {
+        $cut = UnsureMarkers::cut($text, $width);
+        $plain = mb_strimwidth($text, 0, $width, '…');
+
+        expect(mb_strwidth($cut))->toBeLessThanOrEqual($width)
+            // Without its whole marks nothing of one is left, and none of them is empty.
+            ->and(preg_replace('/\[[^\[\]]*\]/u', '', $cut))->not->toMatch('/[\[\]]/')
+            ->and($cut)->not->toMatch('/\[\??…?\]/u')
+            // It is the start of the text, and all of it that has room beside the "]".
+            ->and(str_starts_with($text, (string) preg_replace('/…\]?$/u', '', $cut)))->toBeTrue()
+            ->and(mb_strlen($cut))->toBeGreaterThanOrEqual(mb_strlen($plain) - 3);
+        if (preg_match('/\[[^\]]*$/u', $plain) !== 1) {
+            expect($cut)->toBe($plain);
+        }
+    }
+})->with([
+    'one mark from end to end' => ['[?یہ قیمت پانچ ہزار ریال ہے]'],
+    'marks in a row, with signs behind them' => ['قیمت [?پانچ] [?ہزار]، [?نہیں]۔ [?کل][?تک]'],
+    'words and a price nobody heard clearly' => ["Me: about [unclear: five thousand] or so\nClient: [unclear], [?six]"],
+    'no mark' => ['Me: پانچ ہزار ریال؟ Client: yes, 5,000.'],
+]);
+
+it('writes where a mark was cut inside it, and leaves out one of which no word is left', function () {
+    $line = 'قیمت [?پانچ ہزار] ریال';
+
+    expect(array_map(fn (int $width): string => UnsureMarkers::cut($line, $width), [8, 9, 10, 14, 17, 18, 22]))
+        ->toBe(['قیمت …', 'قیمت …', 'قیمت [?پ…]', 'قیمت [?پانچ …]', 'قیمت [?پانچ ہزا…]', 'قیمت [?پانچ ہزار]…', $line])
+        // A sign that a person wrote stays as it is while nothing is cut, and has no end on a later line.
+        ->and(UnsureMarkers::cut('Ask for [', 20))->toBe('Ask for [')
+        ->and(Transcript::previewOf('Speaker: Ask for ['))->toBe('Ask for [')
+        ->and(UnsureMarkers::cut("Ask for [\nand for five thousand", 20))->toBe("Ask for [\nand for f…");
+});
+
+it('closes a mark that goes on behind what a row reads of a transcript, and shows no speaker without a word', function (int $fits) {
+    // One speaker with very short lines: the row shows all that it reads, 600 characters, which end [$fits] characters into the mark.
+    [$mark, $long] = ['[?پانچ ہزار]', str_repeat('ا', 17 - $fits)];
+    $text = str_repeat("Speaker: جی\n", 47)."Speaker: {$long}\nSpeaker: {$mark}\nSpeaker: ٹھیک ہے";
+    $row = (new Transcript)->forceFill(['status' => TranscriptStatus::Completed, 'language' => 'ur', 'text' => $text, 'meta' => ['views' => [
+        'status' => 'ready', 'made_at' => now()->toAtomString(), 'roman' => [...array_fill(0, 48, 'Ji'), 'Paanch hazaar', 'Theek hai'],
+        'check' => ['roman' => [48 => [['kind' => 'amount', 'heard' => null, 'shown' => '5', 'at' => null]]]],
+    ]]]);
+    $left = $fits < 3 ? '' : rtrim(mb_substr($mark, 0, min($fits, 11))).']';
+
+    expect(mb_substr($text, 0, Transcript::PREVIEW_HEAD_CHARS))->toEndWith('Speaker: '.mb_substr($mark, 0, $fits))
+        ->and($row->preview(200))->toBe(trim(str_repeat("جی\n", 47)."{$long}\n{$left}"))
+        ->and(TranscriptViews::rowPreview($row, 200)['text'] ?? null)->toBe(str_repeat("Ji\n", 48).($left === '' ? '…' : "{$left}\nTheek hai"));
+})->with(range(0, 12));
 
 it('marks unsure words in TXT and DOCX exports with the note line, and gives JSON every word\'s confidence', function () {
     $transcript = unsureTranscript($this);

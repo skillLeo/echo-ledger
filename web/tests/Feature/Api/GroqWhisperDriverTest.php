@@ -15,6 +15,7 @@ use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\LanguageRouter;
 use App\Stt\WhisperGuards;
+use App\Support\UnsureMarkers;
 use App\Support\UrduText;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
@@ -190,6 +191,25 @@ it('runs a chunk again in Urdu when Auto hears French, and when Whisper writes H
         ->and($hindi->segments[0]['text'])->toBe('السلام علیکم آپ کیسے ہیں')
         ->and($hindi->text)->not->toMatch('/[\x{0900}-\x{097F}]/u');
 });
+
+it('shows no Hindi letter of Whisper: not of a short note, not of a few words between English ones, not when it writes them twice', function (string $heard, string $shown) {
+    noPrep();
+    $words = array_map(static fn (string $word): array => ['word' => $word, 'start' => 2.0, 'end' => 5.0], explode(' ', $heard));
+    Http::fake(['api.groq.com/*' => fn () => Http::response(groqAnswer('hindi', [seg(0, 2, 'Hello Omar.'), seg(2, 5, $heard)], $words), 200)]);
+
+    $kept = runGroq($this, null);
+
+    expect($kept->status)->toBe(TranscriptStatus::Completed)
+        ->and($kept->segments[0])->not->toHaveKey('uncertain')->not->toHaveKey('raw_text')
+        ->and($kept->segments[1]['uncertain'])->toBeTrue()
+        ->and($kept->segments[1]['raw_text'])->toBe($heard)
+        ->and(UnsureMarkers::mark($kept->segments[1], 0.5))->toBe($shown)
+        ->and($kept->text)->not->toMatch('/[\x{0900}-\x{097F}]/u');
+})->with([
+    'a short note' => ['मीटिंग १५ तारीख को नहीं है', '[?میٹنگ 15 تاریخ کو نہیں ہے]'],
+    'a few words between English ones' => ['Opening January में है', 'Opening January [?میں] [?ہے]'],
+    'the same letters when it is asked for Urdu' => ['मैं कल नहीं आऊँगा, सोमवार को आऊँगा और सात सौ रियाल लाऊँगा।', '[?میں کل نہیں آؤںگا, سوموار کو آؤںگا اور سات سو ریال لاؤںگا۔]'],
+]);
 
 it('removes what Whisper invents in silence and in loops, keeps unsure lines marked, and logs the removals', function () {
     noPrep();

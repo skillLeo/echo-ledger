@@ -123,6 +123,12 @@ final class NumberWords
         return $read['numbers'] !== [] && ! $read['words'];
     }
 
+    /** Whether [$text] is [only] such, and none of its words is more often something else ("سوا", "so"). */
+    public static function sure(string $text): bool
+    {
+        return self::only($text) && self::read($text)['sure'];
+    }
+
     /** @return array{numbers: list<string>, sure: bool, words: bool} the numbers of [$text] in their order, and whether it has other words */
     private static function read(string $text): array
     {

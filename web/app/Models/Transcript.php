@@ -9,6 +9,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Services\RiyalWords;
+use App\Support\UnsureMarkers;
 use App\Support\UrduText;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -81,10 +82,10 @@ class Transcript extends Model
         });
     }
 
-    /** What a search reads of the transcript itself: its text, then what the engine wrote where a price was mended (RiyalWords). */
+    /** What a search reads of the transcript itself: its text without marks, then what the engine wrote where a price was mended (RiyalWords). */
     public function searchable(): string
     {
-        return implode("\n", [(string) $this->text, ...array_filter(array_map(RiyalWords::heardLine(...), $this->segments ?? []))]);
+        return implode("\n", [UnsureMarkers::restyle((string) $this->text, 'off'), ...array_filter(array_map(RiyalWords::heardLine(...), $this->segments ?? []))]);
     }
 
     /** @return BelongsTo<CaptureSession, $this> */
@@ -181,7 +182,7 @@ class Transcript extends Model
             }
         }
 
-        return mb_strimwidth(trim(implode("\n", $said)), 0, $length, '…');
+        return UnsureMarkers::cut(trim(implode("\n", $said)), $length);
     }
 
     /**
@@ -195,10 +196,11 @@ class Transcript extends Model
     public static function speakerLines(string $text, array $names = []): array
     {
         $lines = [];
-        foreach (preg_split('/\R/u', mb_substr($text, 0, self::PREVIEW_HEAD_CHARS)) ?: [] as $line) {
-            $line = trim($line);
+        $head = mb_substr($text, 0, self::PREVIEW_HEAD_CHARS);
+        foreach (preg_split('/\R/u', mb_strlen($head) < self::PREVIEW_HEAD_CHARS ? $head : UnsureMarkers::closed($head)) ?: [] as $line) {
+            $line = ltrim($line); // "Speaker: " of which the rest is cut names the speaker, and is no words
             $label = preg_match('/^([^:\n]{1,60}): (.*)$/u', $line, $m) === 1 && (preg_match(self::SPEAKER_LABEL, $m[1]) === 1 || array_key_exists($m[1], $names)) ? $m[1] : null;
-            $lines[] = [$label, $label !== null ? trim($m[2]) : $line];
+            $lines[] = [$label, trim($label !== null ? $m[2] : $line)];
         }
 
         return ['lines' => $lines, 'speakers' => count(array_unique(array_filter(array_column($lines, 0), fn (?string $l): bool => $l !== null)))];

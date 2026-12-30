@@ -11,6 +11,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptExporter;
+use App\Stt\HindiLines;
 use App\Support\UnsureMarkers;
 use RuntimeException;
 use Throwable;
@@ -119,7 +120,8 @@ final class AiExportBuilder
                 'end_ms' => max($line['start_ms'], $line['end_ms']),
                 'speaker' => $line['speaker'],
                 'text' => $line['text'],
-                'words' => $raw[$line['index']]['words'] ?? null,
+                // A line that came in Hindi letters goes without them: what is said around a screen is then all of it, with its marks.
+                'words' => HindiLines::isUnsure((array) ($raw[$line['index']] ?? [])) ? null : ($raw[$line['index']]['words'] ?? null),
             ];
         }
         $models = ScreenStore::ordered($session->id)->get()->values();

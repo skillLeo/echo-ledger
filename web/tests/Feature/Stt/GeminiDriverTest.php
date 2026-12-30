@@ -258,7 +258,10 @@ describe('one recording', function () {
 
         expect($transcript->status)->toBe(TranscriptStatus::Completed)
             ->and($transcript->segments[0]['flag'])->toBe('wrong_script')
-            ->and($transcript->segments[0]['text'])->toBe(TranscriptStore::WRONG_SCRIPT_TEXT)
+            ->and($transcript->segments[0]['text'])->toBe('آپ کل کی میٹنگ ریشیڈیول کر دیں اور مجھے ایمیل بھیج دیں تاک میں انووئس تییار کر سکوں')
+            ->and($transcript->segments[0]['uncertain'])->toBeTrue()
+            ->and($transcript->segments[0]['raw_text'])->toBe($hindi['segments'][0]['text'])
+            ->and($transcript->segments[0]['words'])->toHaveCount(1)
             ->and($transcript->meta['script_warning'])->toBe('devanagari')
             ->and(collect($this->calls)->where('method', 'DELETE')->count())->toBe(2);
     });

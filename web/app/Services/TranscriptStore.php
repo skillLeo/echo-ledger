@@ -24,10 +24,14 @@ use App\Services\Usage\UsageLedger;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\NormalizedTranscript;
+use App\Stt\Data\Segment;
+use App\Stt\HindiLines;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
 use App\Stt\Support\PartCache;
+use App\Stt\TranscriptNormalizer;
+use App\Support\HindiLetters;
 use Closure;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
@@ -98,11 +102,17 @@ final class TranscriptStore
      */
     private function store(Transcript $transcript, ?string $detected, string $text, array $segments, array $resultMeta, ?NormalizedTranscript $bill, ?Closure $before = null, bool $quietInTrash = false): Transcript
     {
-        // Hindi letters that are still there are marked, however the result came here, also a line or two in a long call.
-        [$marked, $flagged] = $transcript->kind === TranscriptKind::Live ? [$segments, 0] : self::flagDevanagari($segments);
+        // Hindi letters that are still there are written in Urdu letters and marked, however the result came here, also a line
+        // or two in a long call, and in captions: nobody reads them from here on. An answer without lines gets one, for its mark.
+        if ($segments === [] && HindiLetters::has($text)) {
+            $segments = [(new Segment(1, TranscriptNormalizer::speakerFor(1, 1), 0, (int) $transcript->captureSession->duration_ms, $text))->toArray()];
+        }
+        [$marked, $flagged] = self::flagDevanagari($segments);
         if ($flagged > 0) {
-            [$segments, $text] = [$marked, TranscriptEditor::plainText($marked)];
             $resultMeta['wrong_script_segments'] = $flagged;
+        }
+        if ($flagged > 0 || HindiLetters::has($text)) {
+            [$segments, $text] = [$marked, TranscriptEditor::plainText($marked)];
         }
         $late = DB::transaction(function () use ($transcript, $detected, $text, $segments, $flagged, $resultMeta, $bill, $before): bool {
             // Since 2.1 (RTX-01): a run that was stopped (DELETE /improve) while its engine finished is gone: nothing of
@@ -375,7 +385,7 @@ final class TranscriptStore
 
     /**
      * Whether [$result] has nothing to show beside a first text that is kept: no words at all, or, of a second run (which goes
-     * to no other engine after this, rerouteEngine), no line but those in Hindi letters, which only say "unclear".
+     * to no other engine after this, rerouteEngine), no line but those in Hindi letters, which are unsure from end to end.
      */
     private function bringsNothing(Transcript $transcript, NormalizedTranscript $result): bool
     {
@@ -502,9 +512,9 @@ final class TranscriptStore
     }
 
     /**
-     * Lines that are mostly Hindi letters, after the forced Urdu run or because they are too few in a long call for one: their
-     * text is replaced by a flag (kept in `raw_text` for the record), never shown as Hindi. A line with fewer such letters
-     * keeps its words and is marked unsure.
+     * Lines with Hindi letters, after the forced Urdu run or because they are too few in a long call for one: in Urdu letters
+     * and marked unsure, never shown as Hindi (HindiLines; what the engine wrote is kept in `raw_text` for the record). One
+     * that was mostly Hindi letters is flagged too, and only says that it is unclear when no word of it is left.
      *
      * @param  list<array<string, mixed>>  $segments
      * @return array{0: list<array<string, mixed>>, 1: int}
@@ -513,24 +523,24 @@ final class TranscriptStore
     {
         $flagged = 0;
         foreach ($segments as $i => $segment) {
-            $c = ScriptCheck::counts((string) ($segment['text'] ?? ''));
-            $letters = $c['arabic'] + $c['devanagari'] + $c['latin'];
-            if ($letters > 0 && $c['devanagari'] / $letters >= 0.5) {
-                $segments[$i]['raw_text'] = $segment['text'];
-                $segments[$i]['text'] = self::WRONG_SCRIPT_TEXT;
-                $segments[$i]['flag'] = 'wrong_script';
-                $segments[$i]['words'] = [];
-                $flagged++;
-            } elseif ($c['devanagari'] > 0) {
-                $segments[$i]['uncertain'] = true;
-                $flagged++;
+            if (! HindiLines::has($segment)) {
+                continue;
             }
+            $flagged++;
+            $c = ScriptCheck::counts((string) ($segment['text'] ?? ''));
+            $mostly = $c['devanagari'] / max(1, $c['arabic'] + $c['devanagari'] + $c['latin']) >= 0.5;
+            $written = HindiLines::inUrdu($segment, $mostly);
+            if (preg_match('/[\p{L}\p{N}]/u', $written['text']) !== 1) {
+                $mostly = true;
+                $written = [...$segment, 'raw_text' => $written['raw_text'], 'text' => self::WRONG_SCRIPT_TEXT, 'words' => []];
+            }
+            $segments[$i] = $mostly ? [...$written, 'flag' => 'wrong_script'] : $written;
         }
 
         return [$segments, $flagged];
     }
 
-    /** What a flagged line shows instead of Hindi letters. */
+    /** What a flagged line shows when nothing of it can be read. */
     public const WRONG_SCRIPT_TEXT = '[unclear: wrong script, re-transcribe]';
 
     /**
@@ -589,8 +599,15 @@ final class TranscriptStore
         if ($rules === []) {
             return;
         }
-        [$segments, $count] = TextReplacements::apply($transcript->segments ?? [], $rules);
+        $before = $transcript->segments ?? [];
+        [$segments, $count] = TextReplacements::apply($before, $rules, $transcript->meta ?? []);
         if ($count > 0) {
+            foreach ($segments as $i => $line) {
+                // In a line that was in Hindi letters the word of a rule has a mark too: what it stands for was read from them.
+                if (isset($line['raw_text']) && $line !== $before[$i] && ($before[$i]['words'] ?? []) !== []) {
+                    $segments[$i] = HindiLines::afterRules($line, $before[$i]['words']);
+                }
+            }
             $this->editor->saveSegments($transcript, $segments, TranscriptRevision::REPLACE, 'Vocabulary');
         }
     }

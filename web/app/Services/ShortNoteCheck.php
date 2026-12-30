@@ -25,6 +25,7 @@ use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use App\Stt\WordAlign;
+use App\Support\HindiLetters;
 use Closure;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
@@ -81,6 +82,9 @@ final class ShortNoteCheck
 
     /** The `token` of a check whose first job has not begun. */
     private const FIRST = 'first';
+
+    /** On a line while it is compared, never saved: the second engine wrote words of it in Hindi letters. */
+    private const HINDI = 'hindi';
 
     /** So often one check is queued again at most: a queue that knows no delay would go on without an end. */
     private const MAX_ROUNDS = 60;
@@ -378,8 +382,8 @@ final class ShortNoteCheck
     }
 
     /**
-     * Marks the words of one side that [$engine] heard otherwise ([$text]); a third engine breaks the tie. Null when that one failed
-     * and no other side may keep its answer either.
+     * Marks the words of one side that [$engine] heard otherwise ([$wrote], in Urdu letters where it wrote Hindi ones); a third engine
+     * breaks the tie, but not with a word in Hindi letters. Null when that one failed and no other side may keep its answer either.
      *
      * @param  array<int, array<string, mixed>>  $segments
      * @param  Left  $left
@@ -387,8 +391,9 @@ final class ShortNoteCheck
      * @param  array<string, int>  $billed
      * @return array<int, array<string, mixed>>|null
      */
-    private function compare(array $segments, int $channel, SttProviderKey $engine, string $text, Transcript $transcript, array &$left, Closure $sideOf, array &$billed, bool $hasThird): ?array
+    private function compare(array $segments, int $channel, SttProviderKey $engine, string $wrote, Transcript $transcript, array &$left, Closure $sideOf, array &$billed, bool $hasThird): ?array
     {
+        $text = HindiLetters::inUrdu($wrote);
         $left['provider'] ??= $engine->value;
         $marked = self::mark($segments, [$channel => $text], $engine);
         $tie = $hasThird && $marked['stats']['disputed'] > 0 ? $this->tieBreakerFor($transcript, $engine) : null;
@@ -412,7 +417,28 @@ final class ShortNoteCheck
             $left['spoke'][] = $channel;
         }
 
-        return self::withSecondReadings($marked['segments'], $channel, $text, $marked['lines'][$channel] ?? [], $engine);
+        $lineOf = $marked['lines'][$channel] ?? [];
+        $segments = self::withSecondReadings($marked['segments'], $channel, $text, $lineOf, $engine);
+        foreach (self::inHindi($wrote, $text, $lineOf) as $i) {
+            $segments[$i][self::HINDI] = true;
+        }
+
+        return $segments;
+    }
+
+    /**
+     * The lines of which the second engine wrote a word or a number in Hindi letters.
+     *
+     * @param  array<int, int>  $lineOf  the line of each word of [$text], see [mark]
+     * @return list<int>
+     */
+    private static function inHindi(string $wrote, string $text, array $lineOf): array
+    {
+        $words = WordAlign::tokens($wrote);
+        // A lone sign without a sound is no word any more in Urdu letters. Then nobody knows which line it was in.
+        $isSame = count($words) === count(WordAlign::tokens($text));
+
+        return array_values(array_unique(array_filter($lineOf, static fn (int $word): bool => HindiLetters::inWords($isSame ? $words[$word] : $wrote), ARRAY_FILTER_USE_KEY)));
     }
 
     /**
@@ -623,10 +649,11 @@ final class ShortNoteCheck
         if (! isset($answer[1])) {
             return $line; // nobody heard its side
         }
-        if (! in_array(self::sideOf($line), $unreliable, true)) {
+        if (! in_array(self::sideOf($line), $unreliable, true) && ! isset($marked[self::HINDI])) {
             unset($line[DoubleCheck::NOT_HEARD]);
         } elseif ($hasText && config('madad.open') === true) {
-            // It listened, and heard nothing or something else altogether: no line of this side is known from two engines.
+            // It listened, and heard nothing or something else altogether: no line of this side is known from two engines. Nor is a line
+            // it wrote in Hindi letters, of which we know the sound alone.
             $line[DoubleCheck::NOT_HEARD] = true;
         }
 
