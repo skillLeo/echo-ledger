@@ -116,7 +116,8 @@ describe("Customize mode", () => {
     server(sidebarAnswer());
     Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true, writable: true });
     await shown(<App panel />);
-    fireEvent.click(rail().getByRole("button", { name: "Library" }));
+    // Its own button: a press on Library shows the list of recordings alone.
+    fireEvent.click(screen.getByRole("button", { name: "Show the Library panel" }));
     expect(screen.getByRole("list", { name: "Library views" })).toBeInTheDocument();
     fireEvent.contextMenu(rail().getByRole("button", { name: "Library" }), { clientX: 30, clientY: 200 });
     const item = await screen.findByRole("menuitem", { name: "Customize sidebar…" });

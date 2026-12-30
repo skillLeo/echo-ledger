@@ -304,7 +304,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     if (flyout && !opens) setFlyout(false);
   }
   // A place pressed (or its ⌘ key): there, as it was left, or started over when it was the place shown already; in a
-  // small window its panel opens too (and stays open when it was), over the page or beside it.
+  // small window its panel opens too (and stays open when it was), over the page or beside it. Not the Library's over
+  // its page: that is the list of recordings, and the panel hid every name; the title row's own button opens it there.
   const press = (p: Place) => {
     const again = p === place;
     // Its New dot (2.0.0-cg) goes once it is opened.
@@ -313,7 +314,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
       // Its rail item, or ⋯ More (or the avatar) when it is in there (a high zoom).
       opener.current = document.querySelector<HTMLElement>(`.el-rail [data-place="${p}"]`) ?? document.querySelector<HTMLElement>(".el-rail__more .el-rail__item")
         ?? document.querySelector<HTMLElement>(".el-rail__me .el-rail__item");
-      setFlyout(!!panels[p]);
+      setFlyout(!!panels[p] && !(p === "library" && narrow));
     }
     onPlace(p, again);
   };

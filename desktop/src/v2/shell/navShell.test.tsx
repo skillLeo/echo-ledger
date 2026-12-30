@@ -137,54 +137,81 @@ describe("the three levels", () => {
     const onPlace = vi.fn();
     render(<App onPlace={onPlace} />);
     expect(panel()).toBeNull();
-    const library = rail().getByRole("button", { name: "Library" });
-    expect(library).toHaveAttribute("aria-expanded", "false");
-    // The selected place's icon starts it over (the way back) and opens its flyout.
-    fireEvent.click(library);
-    expect(onPlace).toHaveBeenLastCalledWith("library", true);
+    // Another place: it goes there and its flyout opens.
+    const projects = rail().getByRole("button", { name: "Projects" });
+    fireEvent.click(projects);
+    expect(onPlace).toHaveBeenLastCalledWith("projects", false);
     expect(panel()).toHaveClass("el-panel--flyout");
-    expect(library).toHaveAttribute("aria-expanded", "true");
+    expect(projects).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(panel()).toBeNull();
+    expect(projects).toHaveAttribute("aria-expanded", "false");
+    // The selected place's icon starts it over (the way back) and opens its flyout.
+    fireEvent.click(projects);
+    expect(onPlace).toHaveBeenLastCalledWith("projects", true);
+    expect(panel()).toHaveClass("el-panel--flyout");
     // Pressed again while open: it starts over again and stays open.
-    fireEvent.click(library);
-    expect(onPlace).toHaveBeenCalledTimes(2);
+    fireEvent.click(projects);
+    expect(onPlace).toHaveBeenCalledTimes(3);
     expect(panel()).not.toBeNull();
     // A fold stays open; a view chosen closes it.
     fireEvent.click(within(panel()!).getByRole("button", { name: "A group" }));
     expect(panel()).not.toBeNull();
-    fireEvent.click(within(panel()!).getByRole("button", { name: "First Library view" }));
+    fireEvent.click(within(panel()!).getByRole("button", { name: "First Projects view" }));
     await act(() => new Promise((r) => setTimeout(r, 10)));
     expect(panel()).toBeNull();
-    // Another place: it goes there and its flyout opens.
+  });
+
+  it("in a narrow window Library shows the recordings, not its panel over their names; the title row's own button opens it", () => {
+    setWidth(1024);
+    const onPlace = vi.fn();
+    render(<App onPlace={onPlace} />);
+    const library = () => rail().getByRole("button", { name: "Library" });
+    // From another place, and pressed again on it: the list alone.
     fireEvent.click(rail().getByRole("button", { name: "Projects" }));
-    expect(onPlace).toHaveBeenLastCalledWith("projects", false);
-    expect(panel()).toHaveClass("el-panel--flyout");
-    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(panel()).not.toBeNull();
+    fireEvent.click(library());
+    expect(onPlace).toHaveBeenLastCalledWith("library", false);
     expect(panel()).toBeNull();
+    fireEvent.click(library());
+    expect(onPlace).toHaveBeenLastCalledWith("library", true);
+    expect(panel()).toBeNull();
+    // The panel's own button opens it, and one more press on Library takes it away again.
+    fireEvent.click(screen.getByRole("button", { name: "Show the Library panel" }));
+    expect(panel()).toHaveClass("el-panel--flyout");
+    expect(library()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(library());
+    expect(panel()).toBeNull();
+    // With room for both, the panel stands beside the list as before.
+    act(() => setWidth(1280));
+    expect(panel()).not.toBeNull();
+    fireEvent.click(library());
+    expect(panel()).not.toBeNull();
   });
 
   it("the flyout's focus: back to its rail item on Esc, a press outside or ⊟; to the page after a choice", async () => {
     setWidth(1024);
-    render(<App />);
-    const library = () => rail().getByRole("button", { name: "Library" });
+    render(<App start="projects" />);
+    const item = () => rail().getByRole("button", { name: "Projects" });
     const open = () => {
-      library().focus();
-      fireEvent.click(library());
+      item().focus();
+      fireEvent.click(item());
       expect(panel()).not.toBeNull();
       // Focus moves into it.
       expect(panel()!.contains(document.activeElement)).toBe(true);
     };
     open();
     fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(library()).toHaveFocus();
+    expect(item()).toHaveFocus();
     open();
     fireEvent.pointerDown(screen.getByText("The page"));
     expect(panel()).toBeNull();
-    expect(library()).toHaveFocus();
+    expect(item()).toHaveFocus();
     open();
     fireEvent.click(within(panel()!).getByRole("button", { name: "Close panel" }));
-    expect(library()).toHaveFocus();
+    expect(item()).toHaveFocus();
     open();
-    fireEvent.click(within(panel()!).getByRole("button", { name: "First Library view" }));
+    fireEvent.click(within(panel()!).getByRole("button", { name: "First Projects view" }));
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(document.activeElement).toBe(screen.getByRole("main"));
   });

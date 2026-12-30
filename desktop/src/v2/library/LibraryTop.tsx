@@ -117,7 +117,8 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
     if (id === "permissions") onSetup();
     else if (id === "ready") onReadyCheck();
     else if (id === "first") onRecord?.();
-    else if (id === "auto") onAutoRecord?.();
+    // Auto-record on already: what is missing is the permission, or what the Ready check found.
+    else if (id === "auto") (!status.autoMode ? onAutoRecord : permissionsOk === true ? onReadyCheck : onSetup)?.();
     else if (id === "practice") onCoach?.();
     else setSampleOpen(true);
   };

@@ -2054,7 +2054,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // The window's title row (UX-20) shows the list's place, its count and the search; a recording opened as its own
   // page shows none of them. Without a title row the page keeps its own header (inTitleRow false).
   const inTitleRow = usePageTitle(open && (layout !== "table" || trash) ? null
-    : { title, count, search: trash ? undefined : { placeholder: t("Search recordings"), scope: title, query, setQuery } });
+    // Of all recordings the field says no place: "In: All recordings" said nothing and left the typed word no room.
+    : { title, count, search: trash ? undefined : { placeholder: t("Search recordings"), scope: scope.kind === "view" && scope.view === "all" ? "" : title, query, setQuery } });
   /** A toolbar's keys (the selection bar, as the shared SelectionBar): ← → between its controls, Home and End to the ends. */
   const toolbarKeys = (e: ReactKeyboardEvent<HTMLElement>) => {
     const rtl = getComputedStyle(e.currentTarget).direction === "rtl";

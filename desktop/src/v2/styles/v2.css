@@ -3260,6 +3260,11 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
   border-radius: var(--el-desktop-row-radius);
 }
 .el-rec--compact { block-size: var(--el-layout-row-compact); }
+/* Urdu's two lines are taller than 56 px together (and than 44): with room for both, a recording's own lines stand nearer to each
+   other than to the recording above or below it (a length was read as the next call's). */
+:lang(ur) .el-rec { block-size: calc(var(--el-space-64) + var(--el-space-8)); }
+:lang(ur) .el-rec--compact { block-size: var(--el-space-64); }
+:lang(ur) .el-rec__main { gap: 0; }
 .el-rec:hover { background: var(--el-role-state-hover); }
 .el-rec--selected { background: var(--el-role-accent-soft); }
 /* UX-17: the recording the preview pane shows: a neutral grey with a bar on the start side, never the selection's accent
@@ -3429,6 +3434,9 @@ span.el-rec__label { pointer-events: none; }
   padding-inline-end: calc(var(--el-desktop-titlerow-keep-clear) / var(--el-zoom, 1) + var(--el-space-8));
 }
 .el-filter-scrim { position: absolute; inset: 0; z-index: var(--el-layer-dialog); background: var(--el-role-scrim-default); }
+/* Windows' own buttons stand at the end of the title row, in both directions beside where the drawer's × would be: the
+   drawer begins under that row, so × never lies on the window's Close. */
+[data-titlebar="win"] :is(.el-filter--drawer, .el-filter-scrim) { inset-block-start: calc(var(--el-desktop-titlerow-height-windows) / var(--el-zoom, 1)); }
 .el-filter__head { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); padding: var(--el-space-8) var(--el-space-8) var(--el-space-8) var(--el-space-16); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-filter__on { margin-inline-start: var(--el-space-8); color: var(--el-role-text-secondary); font-weight: var(--el-text-body-weight); }
 .el-filter__sections { flex: 1; min-block-size: 0; overflow-y: auto; padding-block: var(--el-space-4); }
@@ -3797,18 +3805,22 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-titlerow__search:focus-within { border-color: var(--el-role-accent-default); box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-focus); background: var(--el-role-bg-surface); }
 .el-titlerow__search--button { text-align: start; }
 .el-titlerow__placeholder { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.el-titlerow__field { flex: 1; min-inline-size: 0; border: 0; padding: 0; background: transparent; font: inherit; color: var(--el-role-text-primary); outline: none; }
+/* A dozen letters of what is typed are always seen: the scope's chip gives way first, and in a short field it and the
+   keys' hint go (the page's title says the place). */
+.el-titlerow__field { flex: 1 0 calc(var(--el-space-64) + var(--el-space-32)); min-inline-size: 0; border: 0; padding: 0; background: transparent; font: inherit; color: var(--el-role-text-primary); outline: none; }
 /* One focus ring, the box's: the field inside it draws none of its own (.el-root :focus-visible would). */
 .el-root .el-titlerow__field:focus-visible { outline: none; }
 .el-titlerow__keys { flex: none; font: inherit; font-size: var(--el-desktop-text-small-size); color: var(--el-role-text-secondary); }
 .el-titlerow__scope {
-  display: inline-flex; align-items: center; gap: var(--el-space-2); flex: none; max-inline-size: 50%;
+  display: inline-flex; align-items: center; gap: var(--el-space-2); flex: 0 1 auto; min-inline-size: 0; max-inline-size: 50%;
   padding-inline: var(--el-space-8) var(--el-space-2); border-radius: var(--el-radius-full); background: var(--el-role-accent-soft); color: var(--el-role-accent-text);
   font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); white-space: nowrap;
 }
 .el-titlerow__scope > span { overflow: hidden; text-overflow: ellipsis; }
-.el-titlerow__unscope { display: inline-flex; border: 0; padding: var(--el-space-2); border-radius: var(--el-radius-full); background: transparent; color: inherit; cursor: pointer; }
+.el-titlerow--short .el-titlerow__scope, .el-titlerow__scope ~ .el-titlerow__keys, .el-titlerow__field:not(:placeholder-shown) ~ .el-titlerow__keys { display: none; }
+.el-titlerow__unscope { flex: none; display: inline-flex; border: 0; padding: var(--el-space-2); border-radius: var(--el-radius-full); background: transparent; color: inherit; cursor: pointer; }
 .el-titlerow__unscope:hover { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
+.el-titlerow__search > .el-titlerow__unscope { margin: calc(var(--el-space-2) * -1); }
 /* On a Mac nothing that can be clicked sits within 80 px of the window's left edge in this row: with the panel hidden,
    ⊟ comes right after the rail (72 px) and the row's own start. */
 [data-platform="macos"] .el-shell--nav .el-titlerow { padding-inline-start: calc(var(--el-desktop-titlerow-keep-clear) - var(--el-desktop-rail-width)); }
