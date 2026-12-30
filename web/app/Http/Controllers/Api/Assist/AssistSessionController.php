@@ -209,7 +209,7 @@ final class AssistSessionController extends Controller
                 ['assist_session_id' => $session->id, 'client_ref' => (string) $turn['client_ref']],
                 ['channel' => $turn['channel'], 'start_ms' => (int) $turn['start_ms'], 'end_ms' => (int) $turn['end_ms'],
                     // An engine that takes Urdu for Hindi writes Hindi letters: what is stored and reported is in Urdu letters.
-                    'text' => HindiLetters::inUrdu((string) $turn['text']),
+                    'text' => HindiLetters::inUrduMarked((string) $turn['text']),
                     'language' => $turn['language'] ?? null, 'is_question' => (bool) ($turn['is_question'] ?? false)],
             );
             $accepted += $stored->wasRecentlyCreated ? 1 : 0;

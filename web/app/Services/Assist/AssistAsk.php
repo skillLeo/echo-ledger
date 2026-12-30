@@ -12,6 +12,7 @@ use App\Services\Usage\AiPause;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use App\Services\Views\SaidNumbers;
+use App\Support\UnsureMarkers;
 use Illuminate\Support\Str;
 
 /**
@@ -96,7 +97,7 @@ final class AssistAsk
         foreach (array_slice(is_array($answer['data']['lines'] ?? null) ? $answer['data']['lines'] : [], 0, 5) as $index) {
             $turn = is_int($index) && isset($given[$index]) ? ($turns[$index - 1] ?? null) : null;
             if ($turn instanceof AssistTurn && ! isset($citations[$index])) {
-                $citations[$index] = ['at_ms' => $turn->start_ms, 'channel' => $turn->channel, 'text' => mb_substr($turn->text, 0, 300)];
+                $citations[$index] = ['at_ms' => $turn->start_ms, 'channel' => $turn->channel, 'text' => self::quoted($turn->text)];
             }
         }
         ksort($citations);
@@ -107,6 +108,14 @@ final class AssistAsk
         }
 
         return ['answer' => $text !== '' ? $text : 'The AI could not answer that from this session.', 'citations' => array_values($citations)];
+    }
+
+    /** The start of a line, at most 300 characters; a mark "[?word]" that the end goes through is closed. */
+    private static function quoted(string $text): string
+    {
+        $start = mb_substr($text, 0, 300);
+
+        return UnsureMarkers::closed($start) === $start ? $start : UnsureMarkers::closed(mb_substr($text, 0, 299));
     }
 
     /**

@@ -174,7 +174,8 @@ class LiveHandler
             return null;
         }
         // An engine that takes Urdu for Hindi writes Hindi letters: what is stored, answered and reported is in Urdu letters.
-        $text = trim(HindiLetters::inUrdu($text));
+        // A line of a call has no list of its words: one that can mean two things says so itself, "[?word]".
+        $text = trim(HindiLetters::inUrduMarked($text));
         if ($needText && $text === '') {
             return null;
         }
