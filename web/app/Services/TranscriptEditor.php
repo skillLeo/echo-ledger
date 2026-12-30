@@ -11,6 +11,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\Views\TranscriptViews;
+use App\Stt\HindiLines;
 use App\Stt\KeytermPolicy;
 use App\Support\NumberWords;
 use Closure;
@@ -401,13 +402,14 @@ final class TranscriptEditor
     }
 
     /**
-     * `Speaker: text` per line, like the provider transcripts (`TranscriptNormalizer::plainText`).
+     * `Speaker: text` per line, like the provider transcripts (`TranscriptNormalizer::plainText`). A Library row and a
+     * notification show the start of it, so a line that came in Hindi letters has its marks in it (HindiLines::said).
      *
      * @param  list<array<string, mixed>>  $segments
      */
     public static function plainText(array $segments): string
     {
-        return implode("\n", array_map(static fn (array $s): string => ((string) ($s['speaker'] ?? '')).': '.((string) ($s['text'] ?? '')), $segments));
+        return implode("\n", array_map(static fn (array $s): string => ((string) ($s['speaker'] ?? '')).': '.HindiLines::said($s), $segments));
     }
 
     /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */

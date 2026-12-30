@@ -9,6 +9,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Services\RiyalWords;
+use App\Support\UnsureMarkers;
 use App\Support\UrduText;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -81,10 +82,10 @@ class Transcript extends Model
         });
     }
 
-    /** What a search reads of the transcript itself: its text, then what the engine wrote where a price was mended (RiyalWords). */
+    /** What a search reads of the transcript itself: its text without marks, then what the engine wrote where a price was mended (RiyalWords). */
     public function searchable(): string
     {
-        return implode("\n", [(string) $this->text, ...array_filter(array_map(RiyalWords::heardLine(...), $this->segments ?? []))]);
+        return implode("\n", [UnsureMarkers::restyle((string) $this->text, 'off'), ...array_filter(array_map(RiyalWords::heardLine(...), $this->segments ?? []))]);
     }
 
     /** @return BelongsTo<CaptureSession, $this> */

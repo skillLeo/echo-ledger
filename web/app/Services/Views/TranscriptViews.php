@@ -33,6 +33,7 @@ use App\Services\Usage\AiResting;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\HindiLines;
 use App\Stt\LanguageChoice;
 use App\Stt\ScriptCheck;
 use App\Support\FlagScope;
@@ -1009,10 +1010,12 @@ final class TranscriptViews
         }
         $reportId = 'views/'.$transcript->id.'/'.now()->format('YmdHis');
         $lines = [];
-        // Unsure words go in as "[?word]", so every view keeps them on the same word (plan A4).
+        // Unsure words go in as "[?word]", so every view keeps them on the same word (plan A4). A line that came in Hindi letters
+        // goes in without marks, so that each word of it is checked; the finished view gets them here (HindiLines::inView).
         $threshold = UnsureMarkers::settings()['threshold'];
+        $hindi = array_filter($transcript->segments ?? [], HindiLines::isUnsure(...));
         foreach ($transcript->segments ?? [] as $i => $segment) {
-            $text = UnsureMarkers::markForViews($segment, $threshold);
+            $text = isset($hindi[$i]) ? trim((string) $segment['text']) : UnsureMarkers::markForViews($segment, $threshold);
             if ($text !== '') {
                 $lines[(int) $i] = $text;
             }
@@ -1097,14 +1100,16 @@ final class TranscriptViews
                 }
                 foreach ($answer as $i => $view) {
                     $result[$i] = array_map(self::withoutAlternatives(...), $view);
+                    foreach (isset($hindi[$i]) ? $result[$i] : [] as $name => $text) {
+                        $result[$i][$name] = HindiLines::inView($hindi[$i], $text, self::isTransliteration($name, $language));
+                    }
                 }
-                if (! $facts) {
-                    // The words are the ones of before Madad; a number that differs is only marked.
-                    foreach ($chunk as $i => $text) {
-                        foreach (array_intersect($available, array_keys($result[$i] ?? [])) as $view) {
-                            if (($check = self::marksOf($result[$i][$view], self::factDoubts($text, $result[$i][$view], $view, $language))) !== []) {
-                                $checks[$view][(string) $i] = $check;
-                            }
+                // Without $facts the words are the ones of before Madad; a number that differs is only marked. With them it was marked
+                // above, but in a line that came in Hindi letters its place has moved behind the marks.
+                foreach ($facts ? array_intersect_key($chunk, $hindi) : $chunk as $i => $text) {
+                    foreach (array_intersect($available, array_keys($result[$i] ?? [])) as $view) {
+                        if (($check = self::marksOf($result[$i][$view], self::factDoubts($text, $result[$i][$view], $view, $language))) !== []) {
+                            $checks[$view][(string) $i] = $check;
                         }
                     }
                 }
@@ -1132,7 +1137,7 @@ final class TranscriptViews
             $views[$view] = [];
             foreach ($lines as $i => $text) {
                 // A line Claude left out keeps its own words, so no line goes missing from a view.
-                $views[$view][(string) $i] = $result[$i][$view] ?? $text;
+                $views[$view][(string) $i] = $result[$i][$view] ?? (isset($hindi[$i]) ? HindiLines::said($hindi[$i]) : $text);
             }
         }
         $this->bill($transcript, $model, $tokens, $reportId);

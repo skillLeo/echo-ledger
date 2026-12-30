@@ -228,14 +228,14 @@ final class DoubleCheck
     }
 
     /**
-     * The lines as everybody but Madad gets them.
+     * The lines as everybody but Madad gets them, without what an engine wrote in Hindi letters (HindiLines).
      *
      * @param  array<int, mixed>  $segments
      * @return array<int, mixed>
      */
     public static function withoutSecondReading(array $segments): array
     {
-        return array_map(static fn (mixed $segment): mixed => is_array($segment) ? array_diff_key($segment, [self::SECOND_READING => true, self::NOT_HEARD => true]) : $segment, $segments);
+        return array_map(static fn (mixed $segment): mixed => is_array($segment) ? array_diff_key($segment, [self::SECOND_READING => true, self::NOT_HEARD => true, 'raw_text' => true]) : $segment, $segments);
     }
 
     /**

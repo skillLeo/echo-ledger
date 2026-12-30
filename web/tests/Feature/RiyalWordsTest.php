@@ -25,6 +25,7 @@ use App\Stt\Data\Word;
 use App\Stt\KeytermPolicy;
 use App\Stt\SttManager;
 use App\Stt\TranscriptNormalizer;
+use App\Support\UnsureMarkers;
 use Filament\Facades\Filament;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -245,6 +246,21 @@ it('keeps what the engine wrote with the line, and the time of every word', func
         ->and($transcript->text)->toBe("Me: It is 7,500 riyals, not a 60-riyal repair.\nClient: Ok.")
         ->and($transcript->edited_at)->toBeNull()->and($transcript->revisions()->count())->toBe(0);
 });
+
+it('leaves a line that came in Hindi letters as unsure as it was, whatever words the engine gave it', function (string $heard, array $words, string $shown): void {
+    $transcript = CaptureSession::factory()->create()->transcripts()
+        ->create(['kind' => TranscriptKind::Final, 'provider' => SttProviderKey::AssemblyAi->value, 'status' => TranscriptStatus::Processing, 'language' => 'en']);
+    $line = new Segment(1, 'Me', 0, 9000, $heard, array_map(fn (string $word, int $n): Word => new Word($word, $n * 300, $n * 300 + 250, 0.9), $words, array_keys($words)));
+    $line = app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript($heard, [$line], 'en'))->refresh()->segments[0];
+
+    expect(UnsureMarkers::mark($line, 0.5))->toBe($shown)->and($line['uncertain'])->toBeTrue()->and($line['raw_text'])->toBe($heard)
+        ->and($line['mended'])->toBe([['heard' => '7,500 reals', 'shown' => '7,500 riyals']]);
+})->with([
+    'its words, as they stand in the line' => ['It is नहीं 7,500 reals, for the villa', ['It', 'is', 'नहीं', '7,500', 'reals,', 'for', 'the', 'villa'], 'It is [?نہیں] 7,500 riyals, for the villa'],
+    'its words without the comma' => ['It is नहीं 7,500 reals, for the villa', ['It', 'is', 'नहीं', '7,500', 'reals', 'for', 'the', 'villa'], 'It is [?نہیں] 7,500 [?riyals,] for the villa'],
+    'no words' => ['It is नहीं 7,500 reals, for the villa', [], 'It is [?نہیں] 7,500 riyals, for the villa'],
+    'a line that is mostly in Hindi letters' => ['यह नहीं 7,500 reals है', ['यह', 'नहीं', '7,500', 'reals', 'है'], '[?یہ نہیں 7,500 riyals ہے]'],
+]);
 
 it('keeps the note while a person edits the rest of the line, and drops it with the price', function (): void {
     $transcript = finishedRiyalCall('It is 400 reals for Ali.');

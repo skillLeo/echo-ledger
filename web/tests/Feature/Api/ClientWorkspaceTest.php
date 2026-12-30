@@ -9,6 +9,7 @@ use App\Jobs\ExtractClientFileJob;
 use App\Jobs\MakeCallNotesJob;
 use App\Jobs\RefreshClientBriefJob;
 use App\Models\CallNote;
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientBrief;
 use App\Models\ClientFile;
@@ -20,6 +21,9 @@ use App\Services\ClientAi\PassageSearch;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
+use App\Services\TranscriptEditor;
+use App\Services\Usage\AskOnce;
+use App\Stt\HindiLines;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -42,6 +46,17 @@ beforeEach(function () {
     $this->client = Client::factory()->create(['user_id' => $this->device->user_id, 'name' => 'Acme']);
     $this->ai = fakeClientAi();
 });
+
+/** The transcript of a [clientCall] whose engine wrote the line about the launch in Hindi letters, as it is kept (TranscriptStore). */
+function launchInHindiLetters(CaptureSession $session): Transcript
+{
+    $transcript = Transcript::query()->where('capture_session_id', $session->id)->sole();
+    $segments = $transcript->segments;
+    $segments[3] = HindiLines::inUrdu([...$segments[3], 'text' => 'लॉन्च १५ नवंबर को है'], true);
+    $transcript->update(['language' => 'ur', 'segments' => $segments]);
+
+    return $transcript->refresh();
+}
 
 describe('call notes and memory', function () {
     it('queues notes for a finished transcript of a client with AI notes on, and only then', function () {
@@ -125,6 +140,27 @@ describe('call notes and memory', function () {
         // Nobody could tell this name from a date of the notes: it is checked like one.
         'a project called by nothing but a date' => 'November 15',
     ]);
+
+    it('marks what the notes take from a line that came in Hindi letters, until a person has corrected that line', function () {
+        Queue::fake();
+        $session = clientCall($this, $this->client);
+        $transcript = launchInHindiLetters($session);
+
+        app(ClientWorkspace::class)->makeNotes($session);
+
+        $items = fn (): array => array_column($this->getJson("/api/sessions/{$session->id}/notes")->assertOk()->json('data.sections'), 'items', 'key');
+        // The number itself is right, so nothing but the letters can say that it is to be checked.
+        expect($items()['decisions'])->toBe([['text' => 'Launch on November 15', 'verify' => true, 'lines' => [3], 'at_ms' => 125_000]])
+            ->and($items()['asked_for'][0]['verify'])->toBeFalse()
+            ->and(ClientMemoryItem::query()->where('kind', 'decision')->sole()->text)->toBe('Launch on November 15 (verify)')
+            ->and($this->ai->calls[0][1][3]['text'])->toBe('لونچ 15 نومبر کو ہے');
+
+        app(TranscriptEditor::class)->edit($transcript, [3 => 'لانچ 15 نومبر کو ہے'], 'Omar');
+        app(ClientWorkspace::class)->makeNotes($session->refresh());
+
+        expect($items()['decisions'][0]['verify'])->toBeFalse()
+            ->and(ClientMemoryItem::query()->where('kind', 'decision')->sole()->text)->toBe('Launch on November 15');
+    });
 
     it('leaves the notes unmarked where the number is the project\'s name, or the call is in a language the check does not read', function (string $name, string $language) {
         Queue::fake();
@@ -387,6 +423,23 @@ describe('Ask and Copy for AI', function () {
             ->and($asked['passages'][0]['blocks'][3])->toBe('[2:05] You: We launch on November 15');
         expect(UsageLedgerEntry::query()->sole()->use_case)->toBe('client_ask');
         $this->postJson("/api/clients/{$this->client->id}/ask", ['question' => 'x'])->assertUnprocessable();
+    });
+
+    it('says which words are not sure in a line that came in Hindi letters, so that what is quoted from it says so too, until a person has corrected it', function () {
+        Queue::fake();
+        $transcript = launchInHindiLetters(clientCall($this, $this->client));
+        $asked = function (): array {
+            $this->ai->calls = [];
+            $this->postJson("/api/clients/{$this->client->id}/ask", ['question' => 'When do we launch?'])->assertOk();
+
+            return $this->ai->calls[0][1]['passages'][0]['blocks'];
+        };
+
+        expect($asked())->toBe(['[0:00] You: Hi Ali', '[0:01] Client: I need a login page', '[1:01] Client: Also add dark mode', '[2:05] You: [?لونچ 15 نومبر کو ہے]']);
+
+        app(TranscriptEditor::class)->edit($transcript, [3 => 'لانچ 15 نومبر کو ہے'], 'Omar');
+        $this->travel(AskOnce::UNKEYED_SECONDS + 1)->seconds(); // Sooner, the same question gets the first answer again.
+        expect($asked()[3])->toBe('[2:05] You: لانچ 15 نومبر کو ہے');
     });
 
     it('finds file paragraphs with their page', function () {

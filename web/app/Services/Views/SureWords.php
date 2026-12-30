@@ -8,6 +8,7 @@ use App\Models\Transcript;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\NoteCheck;
+use App\Stt\HindiLines;
 use App\Stt\ScriptCheck;
 use App\Support\UnsureMarkers;
 use Illuminate\Support\Facades\Log;
@@ -17,7 +18,8 @@ use Throwable;
  * The words of a call for a place that has no room for a mark: a title, a notice, a file name, an email's subject, a
  * widget. A page can show "Check amount" beside a number that is not clear; here the number would stand alone and look
  * right. So a line of a view that has something to check is left out, and so is a line with a number the engine was not
- * sure of, whole: half a line could turn "not 15,000" into "15,000". The other lines come without their markers.
+ * sure of, whole: half a line could turn "not 15,000" into "15,000". So is one that came in Hindi letters, for its names,
+ * days and "not" are only a guess. The other lines come without their markers.
  */
 final class SureWords
 {
@@ -32,6 +34,7 @@ final class SureWords
     public static function of(Transcript $final, ?string $view = null): array
     {
         $language = $final->language === null ? null : TranscriptViews::sourceLanguage($final);
+        $segments = $final->segments ?? [];
         $lines = $check = [];
         if ($view !== null) {
             $views = app(TranscriptViews::class);
@@ -39,13 +42,12 @@ final class SureWords
             $check = (array) (((array) $views->state($final)['check'])[$view] ?? []);
         } else {
             $threshold = UnsureMarkers::settings()['threshold'];
-            $segments = $final->segments ?? [];
             $lines = $segments !== [] ? array_map(fn (array $s): string => UnsureMarkers::mark($s, $threshold), $segments) : [(string) $final->text];
         }
         $out = [];
         foreach ($lines as $i => $line) {
             $line = trim((string) $line);
-            if ($line === '' || ($check[$i] ?? []) !== [] || self::hasUnsureNumber($line, self::LANGUAGE[$view] ?? self::languageOf($line, $language))) {
+            if ($line === '' || HindiLines::isUnsure((array) ($segments[$i] ?? [])) || ($check[$i] ?? []) !== [] || self::hasUnsureNumber($line, self::LANGUAGE[$view] ?? self::languageOf($line, $language))) {
                 continue;
             }
             $line = self::withoutMarkers($line);

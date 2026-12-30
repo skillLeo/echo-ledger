@@ -273,8 +273,10 @@ describe('the script of the text', function () {
 
         $transcript->refresh();
         expect($transcript->status)->toBe(TranscriptStatus::Completed)
-            ->and($transcript->segments[0]['text'])->toBe(TranscriptStore::WRONG_SCRIPT_TEXT)
+            ->and($transcript->segments[0]['text'])->toBe(str_repeat('نمستے آپ کیسے ہیں ', 5))
             ->and($transcript->segments[0]['flag'])->toBe('wrong_script')
+            ->and($transcript->segments[0]['uncertain'])->toBeTrue()
+            ->and($transcript->segments[0]['raw_text'])->toBe($text)
             ->and($transcript->segments[1]['text'])->toBe('جی بالکل')
             ->and($transcript->text)->not->toMatch('/[\x{0900}-\x{097F}]/u')
             ->and($transcript->meta['wrong_script_segments'])->toBe(1)

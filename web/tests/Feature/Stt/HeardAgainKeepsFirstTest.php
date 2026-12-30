@@ -59,6 +59,7 @@ beforeEach(function () {
 
 const HEARD_URDU = 'میں کل صبح آپ کو قیمت بتا دوں گا';
 const HEARD_HINDI = 'मैं कल सुबह आपको कीमत बता दूंगा और फिर हम समझौते पर दस्तखत करेंगे';
+const HEARD_HINDI_SHOWN = 'میں کل صبح آپکو کیمت بتا دونگا اور پھر ہم سمجھوتے پر دستکھت کرینگے';
 
 /** @param  list<array{0: string, 1: string}>  $lines  [language of the line, its words] */
 function heardFirst(string $language, array $lines): NormalizedTranscript
@@ -109,16 +110,18 @@ function heardAgainRuns(object $test, Transcript $transcript): Transcript
     return $transcript->refresh();
 }
 
-/** The transcript is the first one again: its lines, its engine, the language as it was picked, and each Hindi line marked. */
+/** The transcript is the first one again: its lines, its engine, the language as it was picked, and each Hindi line in Urdu letters and marked. */
 function expectFirstKept(Transcript $transcript, ?string $picked, NormalizedTranscript $first): void
 {
     $transcript->refresh();
-    $lines = array_map(fn (Segment $s): string => $s->text === HEARD_HINDI ? TranscriptStore::WRONG_SCRIPT_TEXT : $s->text, $first->segments);
+    $lines = array_map(fn (Segment $s): string => $s->text === HEARD_HINDI ? HEARD_HINDI_SHOWN : $s->text, $first->segments);
+    $marks = array_map(fn (Segment $s): array => $s->text === HEARD_HINDI ? [true, 'wrong_script', HEARD_HINDI] : [false, null, null], $first->segments);
     $session = $transcript->captureSession()->firstOrFail();
     expect($transcript->status)->toBe(TranscriptStatus::Completed)
         ->and($transcript->error)->toBeNull()->and($transcript->error_code)->toBeNull()
         ->and($transcript->provider)->toBe('soniox')
         ->and(array_column($transcript->segments, 'text'))->toBe($lines)
+        ->and(array_map(fn (array $line): array => [$line['uncertain'] ?? false, $line['flag'] ?? null, $line['raw_text'] ?? null], $transcript->segments))->toBe($marks)
         ->and(array_column($transcript->segments, 'start_ms'))->toBe(array_map(fn (Segment $s): int => $s->startMs, $first->segments))
         ->and($transcript->text)->not->toMatch('/\p{Devanagari}/u')
         ->and($transcript->language)->toBe($picked ?? ($first->language === 'ur' ? 'ur' : null))
@@ -289,7 +292,9 @@ it('takes a second text of which one line can be read', function () {
 
     app(TranscriptStore::class)->complete($transcript, heardFirst('ur', [['ur', HEARD_HINDI], ['ur', HEARD_URDU]]));
 
-    expect(array_column($transcript->refresh()->segments, 'text'))->toBe([TranscriptStore::WRONG_SCRIPT_TEXT, HEARD_URDU])
+    expect(array_column($transcript->refresh()->segments, 'text'))->toBe([HEARD_HINDI_SHOWN, HEARD_URDU])
+        ->and($transcript->segments[0])->toMatchArray(['uncertain' => true, 'flag' => 'wrong_script', 'raw_text' => HEARD_HINDI])
+        ->and($transcript->segments[1])->not->toHaveKeys(['uncertain', 'flag', 'raw_text'])
         ->and($transcript->meta)->not->toHaveKeys(['first_result', 'kept_first']);
 });
 

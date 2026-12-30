@@ -159,10 +159,12 @@ it('leaves an Urdu call that begins in English with Soniox, and does not send it
 
 /*
  * Hindi letters: Soniox answers for a whole call at once, so a few lines in Hindi letters are far below a fifth of its
- * letters (App\Stt\ScriptCheck) and the call is not heard again for them. Each such line gets a mark.
+ * letters (App\Stt\ScriptCheck) and the call is not heard again for them. Each such line is written in Urdu letters and
+ * gets a mark.
  */
 
 const FINDS_HINDI = 'मैं कल सुबह आपको कीमत बता दूंगा और फिर हम समझौते पर दस्तखत करेंगे';
+const FINDS_HINDI_SHOWN = 'میں کل صبح آپکو کیمت بتا دونگا اور پھر ہم سمجھوتے پر دستکھت کرینگے';
 
 /** A recording on Auto at Soniox, or the second run of one, forced to Urdu. */
 function atSoniox(object $test, bool $second = false, ?string $picked = null): Transcript
@@ -179,8 +181,11 @@ it('marks Hindi letters however the result came to be the transcript', function 
 
     $kept = Transcript::query()->findOrFail($transcript->id);
     expect($kept->status)->toBe(TranscriptStatus::Completed)
-        ->and($kept->segments[60]['text'])->toBe(TranscriptStore::WRONG_SCRIPT_TEXT)
+        ->and($kept->segments[60]['text'])->toBe(FINDS_HINDI_SHOWN)
+        ->and($kept->segments[60]['flag'])->toBe('wrong_script')
+        ->and($kept->segments[60]['uncertain'])->toBeTrue()
         ->and($kept->segments[60]['raw_text'])->toBe(FINDS_HINDI)
+        ->and($kept->segments[61]['text'])->toBe(FINDS_URDU.' جی')
         ->and($kept->segments[61]['uncertain'])->toBeTrue()
         ->and($kept->meta['script_warning'])->toBe('devanagari');
 })->with([
@@ -218,7 +223,10 @@ it('keeps every other line of a call as it was heard, and does not hear the call
     $kept = Transcript::query()->findOrFail($transcript->id);
     expect($kept->status)->toBe(TranscriptStatus::Completed)
         ->and(array_slice(array_column($kept->segments, 'text'), 0, count($call)))->toBe(array_column($call, 1))
-        ->and($kept->segments[count($call)]['text'])->toBe(TranscriptStore::WRONG_SCRIPT_TEXT)
+        ->and($kept->segments[count($call)]['text'])->toBe(FINDS_HINDI_SHOWN)
+        ->and($kept->segments[count($call)]['flag'])->toBe('wrong_script')
+        ->and($kept->segments[count($call)]['uncertain'])->toBeTrue()
+        ->and(array_filter(array_column(array_slice($kept->segments, 0, count($call)), 'uncertain')))->toBe([])
         ->and($kept->text)->not->toMatch('/\p{Devanagari}/u')
         ->and($kept->meta)->not->toHaveKey('forced_language');
     Queue::assertNotPushed(TranscribeFinalJob::class);

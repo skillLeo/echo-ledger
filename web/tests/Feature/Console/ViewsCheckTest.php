@@ -48,6 +48,12 @@ it('counts the transliterated lines whose words differ, and only those', functio
         ->and($check['examples'][0])->toBe(['view' => 'Roman Urdu', 'index' => 0, 'start_ms' => 0, 'words' => 1]);
 });
 
+it('reads the words of a line that is one mark from end to end', function () {
+    $lines = array_map(fn (string $text): array => ['text' => $text], ['مجھے سولہ جی بی والا چاہیے', 'میں تعل رہا ہوں']);
+
+    expect(ViewsCheck::compare($lines, ['roman' => ['[?mujhe 16 GB wala chahiye]', '[?main dekh raha hoon]']]))->toMatchArray(['lines' => 2, 'differ' => 1, 'words' => 1]);
+});
+
 it('reports per recording and in total, makes no AI call and writes nothing', function () {
     $converter = Mockery::mock(TranscriptConverter::class);
     $converter->shouldNotReceive('convert');
