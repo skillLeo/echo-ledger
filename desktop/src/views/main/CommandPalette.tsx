@@ -6,6 +6,7 @@
 // groups' names, the foot, the empty lines), its own commands and their notices, the action list's commands and the
 // pages' "Go to" lines, each found by its words in that language and by its English (`name`).
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { api, type AppStatus, type SearchResult, type SmartFolder } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
@@ -107,6 +108,16 @@ export function paletteMatches(query: string, command: Pick<PaletteCommand, "lab
 function ranked<T>(rows: readonly T[], score: (row: T) => number): { row: T; score: number }[] {
   return rows.map((row, at) => ({ row, score: score(row), at })).filter((r) => r.score > 0).sort((a, b) => b.score - a.score || a.at - b.at)
     .map(({ row, score: s }) => ({ row, score: s }));
+}
+
+/** A group of the list: its name and its rows, the best match first. */
+type PaletteGroup = [name: string, rows: { row: PaletteCommand; score: number }[]];
+
+/** The group with the best match first (the first of equals), the others in their own order (pure): the row Enter runs
+ * stands at the top, never under a weaker match. */
+function bestFirst(groups: PaletteGroup[]): PaletteGroup[] {
+  const best = groups.reduce((a, b) => ((b[1][0]?.score ?? -1) > (a[1][0]?.score ?? -1) ? b : a));
+  return [best, ...groups.filter((g) => g !== best)];
 }
 
 /**
@@ -281,7 +292,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   const [query, setQuery] = useState(initialQuery);
   const entitlements = useEntitlements();
   // The row the arrows or the pointer chose, by its id (rows arriving later never move the choice to another row);
-  // none, or gone: the best match (Enter runs it).
+  // none, or gone: the first row (Enter runs it).
   const [chosenId, setChosen] = useState<string | null>(null);
   // Enter pressed before the search is back, with no row to run yet: the words it waits for, and only for them.
   const [entered, setEntered] = useState<string | null>(null);
@@ -303,7 +314,8 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     onClose();
     if (opener.current?.isConnected) opener.current.focus();
   };
-  const [found, setFound] = useState<SearchResult["data"]>([]);
+  // The recordings found, and the words they were found for.
+  const [found, setFound] = useState<{ q: string; rows: SearchResult["data"] }>({ q: "", rows: [] });
   // The recordings' search is still out: "Nothing matches" waits for it.
   const [lookingUp, setLookingUp] = useState(false);
   // It did not come back (no connection, the server): nothing is known about the recordings then, and that is said.
@@ -342,30 +354,31 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) {
-      setFound([]);
+      setFound({ q, rows: [] });
       setFailed(false);
       setLookingUp(false);
       return;
     }
     let alive = true;
+    let frame = 0;
     setLookingUp(true);
+    // Listed in the window's next frame, right before it is drawn: the row marked in the list is the one on the screen,
+    // also at the moment the first recording takes the mark (see `before`).
+    const back = (rows: SearchResult["data"], missed: boolean) => {
+      if (!alive) return;
+      frame = window.requestAnimationFrame(() => flushSync(() => {
+        setFound({ q, rows });
+        setFailed(missed);
+        setLookingUp(false);
+      }));
+    };
     const timer = window.setTimeout(() => {
-      api.searchLibrary({ q })
-        .then((r) => {
-          if (!alive) return;
-          setFound(r.data.slice(0, 6));
-          setFailed(false);
-        })
-        .catch(() => {
-          if (!alive) return;
-          setFound([]);
-          setFailed(true);
-        })
-        .finally(() => alive && setLookingUp(false));
+      api.searchLibrary({ q }).then((r) => back(r.data.slice(0, 6), false)).catch(() => back([], true));
     }, 250);
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
     };
   }, [query]);
 
@@ -376,21 +389,26 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   // Pages by name (a project, a folder, Devices…) that no command above already opens.
   const pageRows = ranked(pages.filter((p) => !matching.some((c) => (c.name ?? c.label) === `Go to ${p.name ?? p.label}`)),
     (p) => (query.trim() ? commandScore(query, { label: p.label, name: p.name, keywords: `${p.group ?? ""} ${p.keywords ?? ""}` }) : 0)).slice(0, 6);
-  const pageHits = pageRows.map(({ row: p }) => ({ id: `page-${p.id}`, label: goToLine(p), run: p.open }));
-  // Shown in the window's language, ranked by the name they answer to (the English title what was typed matches).
-  const settingHits: (PaletteCommand & { crumb: string; rank: string })[] = query.trim().length >= 2 && settings
-    ? settings(query).map((x) => ({ id: `setting-${x.id}`, label: x.title, crumb: x.breadcrumb, rank: x.name ?? x.title, run: x.open })) : [];
-  const recordings: PaletteCommand[] = found.map((r) => {
-    const hit = r.hits[0];
-    const ms = hit?.start_ms ?? 0;
-    return { id: `rec-${r.session.id}`, label: recordingName(r.session.title), keywords: hit ? `${timestamp(ms)} ${hit.snippet}` : "", run: () => onOpenRecording(r.session.id, ms) };
-  });
+  const pageLine = ({ row: p, score }: (typeof pageRows)[number]) => ({ row: { id: `page-${p.id}`, label: goToLine(p), run: p.open }, score });
   // How well each shown row matches: a setting or recording found by what it says, not its name, counts as a keyword.
   const nameScore = (label: string) => Math.max(1, paletteScore(query, { label }));
   const q = query.trim();
+  // Shown in the window's language, ranked by the name they answer to (the English title what was typed matches).
+  const settingHits = ranked(q.length >= 2 && settings
+    ? settings(query).map((x) => ({ id: `setting-${x.id}`, label: x.title, crumb: x.breadcrumb, rank: x.name ?? x.title, run: x.open })) : [], (s) => nameScore(s.rank));
+  // While other words are looked up, a recording found for the words before stays only if its title or its line has the
+  // new ones too: it stands first, so Enter would open it.
+  const listed = found.q === q ? found.rows
+    : found.rows.filter((r) => paletteMatches(query, { label: recordingName(r.session.title), keywords: r.hits[0]?.snippet }));
+  const recordings = ranked(listed.map((r): PaletteCommand => {
+    const hit = r.hits[0];
+    const ms = hit?.start_ms ?? 0;
+    return { id: `rec-${r.session.id}`, label: recordingName(r.session.title), keywords: hit ? `${timestamp(ms)} ${hit.snippet}` : "", run: () => onOpenRecording(r.session.id, ms) };
+  }), (r) => nameScore(r.label));
   // The title row's groups (UX-20): the recordings first, then projects, Ask, settings and every command (the palette's,
-  // the pages it goes to, and the action list's that this window can run now, UX-21).
-  const rowGroups = (): [string, PaletteCommand[], number[]][] => {
+  // the pages it goes to, and the action list's that this window can run now, UX-21), the group with the best match
+  // before the others. Ask is offered for every word, so it is no match.
+  const rowGroups = (): PaletteGroup[] => {
     const isProject = (id: string) => id.startsWith("project-");
     const projectRows = pageRows.filter((p) => isProject(p.row.id));
     const otherPages = pageRows.filter((p) => !isProject(p.row.id));
@@ -409,45 +427,51 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
         score,
       }));
     // Only with something to show: "all" of nothing would lead to an empty Library.
-    const showAll: PaletteCommand[] = onShowAll && recordings.length > 0 ? [{ id: "show-all", label: t("Show all in the list"), run: () => onShowAll(q) }] : [];
-    const ask: PaletteCommand[] = onAsk && q.length >= 2
-      ? [{ id: "ask", label: t("Ask about “:q”", { q }), view: <>{withParts(t("Ask about “:q”"), { q: <bdi>{q}</bdi> })}</>, run: () => onAsk(q) }] : [];
-    const otherHits = otherPages.map(({ row: p }) => ({ id: `page-${p.id}`, label: goToLine(p), run: p.open }));
+    const showAll: PaletteGroup[1] = onShowAll && recordings.length > 0 ? [{ row: { id: "show-all", label: t("Show all in the list"), run: () => onShowAll(q) }, score: 0 }] : [];
+    const ask: PaletteGroup[1] = onAsk && q.length >= 2
+      ? [{ row: { id: "ask", label: t("Ask about “:q”", { q }), view: <>{withParts(t("Ask about “:q”"), { q: <bdi>{q}</bdi> })}</>, run: () => onAsk(q) }, score: 0 }] : [];
     return [
-      ["Recordings", [...recordings, ...showAll], [...recordings.map((r) => nameScore(r.label)), ...showAll.map(() => 0)]],
-      [placeText("name"), projectRows.map(({ row: p }) => ({ id: `page-${p.id}`, label: p.label, run: p.open })), projectRows.map((p) => p.score)],
-      ["Ask", ask, ask.map(() => 1)],
-      ["Settings", settingHits, settingHits.map((s) => nameScore(s.rank))],
-      ["Commands", [...matching, ...otherHits, ...registry.map((r) => r.row)], [...actions.map((a) => a.score), ...otherPages.map((p) => p.score), ...registry.map((r) => r.score)]],
+      ["Recordings", [...recordings, ...showAll]],
+      ...bestFirst([
+        [placeText("name"), projectRows.map(({ row: p, score }) => ({ row: { id: `page-${p.id}`, label: p.label, run: p.open }, score }))],
+        ["Ask", ask],
+        ["Settings", settingHits],
+        ["Commands", [...actions, ...otherPages.map(pageLine), ...registry].sort((a, b) => b.score - a.score)],
+      ]),
     ];
   };
-  const scored: [string, PaletteCommand[], number[]][] = inRow ? rowGroups() : [
-    ["Actions", matching, actions.map((a) => a.score)],
-    ["Settings", settingHits, settingHits.map((s) => nameScore(s.rank))],
-    ["Pages", pageHits, pageRows.map((p) => p.score)],
-    ["Recordings", recordings, recordings.map((r) => nameScore(r.label))],
-  ];
-  const shownGroups = scored.filter(([, list]) => list.length > 0);
+  // Elsewhere the recordings stand last: they come in under what is there already.
+  const shownGroups = (inRow ? rowGroups() : [
+    ...bestFirst([["Actions", actions], ["Settings", settingHits], ["Pages", pageRows.map(pageLine)]]),
+    ["Recordings", recordings] as PaletteGroup,
+  ]).filter(([, rows]) => rows.length > 0);
   // A group's id: aria-labelledby reads a space as the next id, and a group's name may have some ("People & projects").
   const groupId = (name: string) => `${listId}-g-${name.replace(/\s+/g, "-")}`;
-  const groups: [string, PaletteCommand[]][] = shownGroups.map(([name, list]) => [name, list]);
+  const groups: [string, PaletteCommand[]][] = shownGroups.map(([name, rows]) => [name, rows.map((r) => r.row)]);
   const options: PaletteCommand[] = groups.flatMap(([, list]) => list);
-  const scores: number[] = shownGroups.flatMap(([, , s]) => s);
-  // Enter runs the best match (the first of the best, in the order shown) until the arrows move. Recordings come in later
-  // (from 250 ms): they never take the highlight from a row already shown for what was typed, so Enter runs what was on
-  // screen; they (or "Show all in the list") are the best match only when nothing else is listed. Ask is offered for
-  // every word, so it is no match: it is highlighted only when the search is back and found nothing at all.
+  // The row that stands first is the marked one, and Enter runs it: also a recording that comes in above the settings
+  // and commands already there (from 250 ms). Only a row chosen with the arrows or the pointer keeps the mark then. Ask
+  // stands first only when nothing matches; it is marked once the search is back and found nothing either.
   const isAsk = (o: PaletteCommand) => o.id === "ask";
   const late = (o: PaletteCommand) => o.id.startsWith("rec-") || o.id === "show-all";
-  const settled = options.map((o, i) => (late(o) || isAsk(o) ? -1 : scores[i]));
-  const pool = settled.some((s) => s >= 0) ? settled : options.map((o, i) => (isAsk(o) ? -1 : scores[i]));
-  const best = pool.reduce((at, s, i) => (s > pool[at] ? i : at), 0);
   const nothing = options.every(isAsk);
   const chosenAt = chosenId === null ? -1 : options.findIndex((o) => o.id === chosenId);
   // Opened from the title row's Search with nothing typed, no row is highlighted until the person types or uses the
-  // arrows, so a stray Enter runs nothing (Record would otherwise be one key away). Cmd+K keeps its best-match default.
+  // arrows, so a stray Enter runs nothing (Record would otherwise be one key away). Cmd+K keeps its first-row default.
   const idle = inRow && q === "" && chosenAt < 0;
-  const selected = chosenAt >= 0 ? chosenAt : idle || (nothing && lookingUp) ? -1 : Math.min(best, Math.max(0, options.length - 1));
+  const selected = chosenAt >= 0 ? chosenAt : idle || (nothing && lookingUp) ? -1 : 0;
+  // The mark goes to another row by itself when a recording comes in above it (or its own row goes away). An Enter
+  // pressed before that, but handled after it, was for the row marked on the screen: which one, and until when.
+  const markedId = options[selected]?.id;
+  const mark = useRef<{ id?: string; query: string; chosen: string | null }>({ query, chosen: chosenId });
+  const before = useRef<{ id: string; until: number } | null>(null);
+  useLayoutEffect(() => {
+    const last = mark.current;
+    mark.current = { id: markedId, query, chosen: chosenId };
+    if (last.id === markedId) return;
+    const byItself = last.id !== undefined && last.query === query && last.chosen === chosenId;
+    before.current = byItself ? { id: last.id!, until: performance.now() } : null;
+  });
   // A row chosen while an Enter waits calls that Enter off: the row runs by an Enter of its own.
   const choice = (at: number) => {
     setChosen(options[at]?.id ?? null);
@@ -455,11 +479,12 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   };
 
   // The pointer chooses a row only by moving: rows re-ranked or arriving under a still pointer (recordings coming in, a
-  // group appearing) leave what Enter runs alone, so a mouse entering a row or a move event in place chooses nothing.
+  // group appearing) are no choice, so a mouse entering a row or a move event in place chooses nothing. Moved over the
+  // marked row it chooses that one too: the mark stays there when recordings come in.
   const pointed = (e: React.MouseEvent, i: number) => {
     const last = pointer.current;
     pointer.current = { x: e.clientX, y: e.clientY };
-    if (last && (last.x !== e.clientX || last.y !== e.clientY) && i !== selected) choice(i);
+    if (last && (last.x !== e.clientX || last.y !== e.clientY) && options[i]?.id !== chosenId) choice(i);
   };
 
   const choose = (option: PaletteCommand | undefined) => {
@@ -478,6 +503,14 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     if (entered === query && !unsearched && row && (late(row) || isAsk(row))) choose(row);
   });
 
+  /** The row an Enter is for: the marked one, or the one marked when it was pressed (gone meanwhile: none). A key that
+   * says it waited a second or longer has a clock of its own, so it says nothing. */
+  const rowFor = (pressed: number) => {
+    const was = before.current;
+    const waited = was ? was.until - pressed : 0;
+    return was && waited > 0 && waited < 1000 ? options.find((o) => o.id === was.id) : options[selected];
+  };
+
   useEscFromNothing(inputRef, dismiss);
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -492,7 +525,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (look === "v2" && selected < 0 && q !== "" && lookingUp) setEntered(query);
-      else choose(options[selected]);
+      else choose(rowFor(e.timeStamp));
     }
   };
 
@@ -518,7 +551,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
               <div id={groupId(name)} className="palette-group-head" role="presentation">{t(name)}</div>
               {list.map((o) => {
                 const i = options.indexOf(o);
-                const record = found.find((r) => `rec-${r.session.id}` === o.id);
+                const record = listed.find((r) => `rec-${r.session.id}` === o.id);
                 const hit = record?.hits[0];
                 const crumb = (o as { crumb?: string }).crumb;
                 return (

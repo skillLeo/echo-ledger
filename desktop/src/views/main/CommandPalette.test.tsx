@@ -301,6 +301,39 @@ describe("command palette (B9)", () => {
     expect(onOpenRecording).not.toHaveBeenCalled();
   });
 
+  it("classic: a setting that matches better stands above the commands and is marked, so Enter on \"meeting\" never starts the microphone", async () => {
+    respond("search_library", { data: [{ session: makeItem("s1", { title: "Meeting with Acme" }), hit_count: 1, hits: [] }], next_page: null });
+    const open = vi.fn();
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+    render(<CommandPalette status={makeStatus()} {...props} settings={() => [{ id: "calls", title: "Calls & meetings", breadcrumb: "Settings › Recording", open }]} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "meeting" } });
+    const names = () => screen.getAllByRole("option").map((o) => o.querySelector(".palette-label")!.textContent);
+    expect(names()).toEqual(["Calls & meetings", "Record now"]);
+    expect(screen.getByRole("option", { selected: true })).toBe(screen.getAllByRole("option")[0]);
+    // Recordings stand last here: they come in under these rows and leave the mark where it is.
+    await screen.findByRole("option", { name: /Meeting with Acme/ });
+    expect(names()).toEqual(["Calls & meetings", "Record now", "Meeting with Acme"]);
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Calls & meetings");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onOpenRecording).not.toHaveBeenCalled();
+  });
+
+  it("classic: \"rec\" marks Record now, also when recordings come in, and Enter runs it, never a recording", async () => {
+    respond("search_library", { data: [{ session: makeItem("s1", { title: "Recap of Monday" }), hit_count: 1, hits: [] }], next_page: null });
+    const props = renderPalette();
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "rec" } });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Record now");
+    await screen.findByRole("option", { name: /Recap of Monday/ });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Record now");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.run).toHaveBeenCalledTimes(1);
+    expect(props.onOpenRecording).not.toHaveBeenCalled();
+  });
+
   it("highlights the best recording when only recordings match", async () => {
     respond("search_library", { data: [
       { session: makeItem("s1", { title: "Weekly sync" }), hit_count: 1, hits: [] },
