@@ -2,11 +2,11 @@
 // transcript that matches, the words marked, and "Show all in the list"), Projects, Ask, Settings, Commands (the
 // palette's and the action list's, UX-21). Arrow keys and Enter choose; Esc closes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CommandPalette, rowPlacement } from "./CommandPalette";
-import { fail, resetTauriMock, respond } from "../../test/tauri";
+import { callsOf, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeRecording, makeStatus } from "../../test/fixtures";
 import { registerAction } from "../../v2/actions/registry";
 
@@ -242,6 +242,65 @@ describe("the title row's search of everything (UX-20)", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "invoice" } });
     await screen.findByRole("option", { name: /Acme kickoff/ });
     expect(third.onOpenRecording).not.toHaveBeenCalled();
+  });
+
+  it("× while an Enter waits for the search calls it off: with every command listed again, no recording starts or stops by itself", async () => {
+    for (const recording of [null, makeRecording()]) {
+      for (const inRow of [false, true]) {
+        const p = search({ status: makeStatus({ recording }), inRow });
+        respond("search_library", { data: [], next_page: null });
+        const input = screen.getByRole("combobox");
+        fireEvent.change(input, { target: { value: "qqzz" } });
+        fireEvent.keyDown(input, { key: "Enter" });
+        fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+        expect(screen.getByRole("option", { name: recording ? "Stop recording" : "Record" })).toBeInTheDocument();
+        await act(() => new Promise((done) => setTimeout(done, 300)));
+        expect(p.run).not.toHaveBeenCalled();
+        expect(p.onClose).not.toHaveBeenCalled();
+        cleanup();
+      }
+    }
+  });
+
+  it("an Enter that waits never runs a command, also when its words name one by then", async () => {
+    let back: (found: unknown) => void = () => undefined;
+    respondWith("search_library", () => new Promise((done) => { back = done; }));
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn(), look: "v2" as const };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus()} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "stop" } });
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(callsOf("search_library")).toHaveLength(1));
+    // A call begins to be recorded meanwhile.
+    rerender(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} />);
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Stop recording");
+    await act(async () => back({ data: [], next_page: null }));
+    expect(props.run).not.toHaveBeenCalled();
+    // Seen and pressed: it stops.
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("a row chosen while an Enter waits calls it off: only its own Enter runs it", async () => {
+    const chosen = {
+      arrows: (input: HTMLElement) => fireEvent.keyDown(input, { key: "ArrowDown" }),
+      pointer: () => [40, 44].forEach((x) => fireEvent.mouseMove(screen.getByRole("option", { name: /^Ask about/ }), { clientX: x, clientY: 90 })),
+    };
+    for (const choose of Object.values(chosen)) {
+      const p = search();
+      respond("search_library", { data: [], next_page: null });
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "what was agreed" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      choose(input);
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent(/^Ask about/);
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Nothing matches/));
+      expect(p.onAsk).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(p.onAsk).toHaveBeenCalledWith("what was agreed");
+      cleanup();
+    }
   });
 
   it("focus goes back to the field it was opened from on Esc or a press outside, not after a choice that goes somewhere", () => {

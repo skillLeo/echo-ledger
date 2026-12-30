@@ -314,6 +314,16 @@ describe("command palette (B9)", () => {
     expect(props.onOpenRecording).toHaveBeenCalledWith("s2", 0);
   });
 
+  it("classic: Enter while the search is out runs nothing, then or later", async () => {
+    respond("search_library", { data: [{ session: makeItem("s1", { title: "Quarter zero" }), hit_count: 1, hits: [] }], next_page: null });
+    const props = renderPalette();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "zero" } });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    await screen.findByRole("option", { name: /Quarter zero/ });
+    expect(props.onOpenRecording).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
   it("chooses a row only when the pointer moves, never when rows slide under a still pointer (D-087)", () => {
     const props = renderPalette();
     const input = screen.getByRole("combobox");
