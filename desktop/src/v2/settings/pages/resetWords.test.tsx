@@ -73,7 +73,7 @@ const PAGES: readonly [string, string, readonly (keyof SettingsPatch)[]][] = [
   ["captions", "Live captions are turned on, and the call window opens for every call. Your caption style stays.", ["captionsOnRecord", "callWindowOpens"]],
   ["captions.style", "The size, the place, the colours and the rest of the style go back. Nothing else changes.", ["captionLines", "overlayCorner", "captionStyle"]],
   ["transcription.language", "New recordings go back to Auto. Transcripts you already have stay as they are.", ["transcriptionLanguage"]],
-  ["words", "No project is chosen any more. The project and its words stay.", ["clientId"]],
+  ["words", "No project is chosen any more. The project and its words stay. New recordings no longer all go into it by themselves.", ["clientId"]],
   ["lock", "“Lock after” goes back to 5 minutes. The lock itself and your PIN stay as they are.", ["lockAfterMinutes"]],
   ["notifications", "All notifications and their sounds are turned on, and quiet hours are turned off. The times of your quiet hours stay.",
     ["activityNotifications", "quietHours", "notificationCategories", "notificationSounds"]],

@@ -30,8 +30,8 @@ const PROJECTS: ClientFolder[] = [
 ];
 const NAMES = ["Acme Holdings", "Invoices", "Zed Logistics"];
 /** What is lost with a project, by the names its page gives the parts. */
-const LOST = "Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.";
-const LOST_PEOPLE = "Its documents, rules, agreements and everything remembered about it are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.";
+const LOST = "Its files, brief, notes, memory, contacts, custom words and filing rules are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.";
+const LOST_PEOPLE = "Its documents, rules, agreements, contacts, custom words and everything remembered about it are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.";
 const RECORDINGS: LibraryItem[] = [
   makeItem("s1", { title: "Kick-off", client: { id: "c1", name: "Acme Holdings" }, started_at: "2026-09-30T10:00:00Z" }),
   makeItem("s2", { title: "Budget review", client: { id: "c1", name: "Acme Holdings" }, started_at: "2026-09-28T10:00:00Z" }),
@@ -172,7 +172,7 @@ describe("the new design's name dialogs and notices, in Urdu", () => {
     const dialog = screen.getByRole("dialog");
     expect(title(dialog)).toBe(`${iso("Acme Holdings")} حذف کریں؟`);
     expect([...dialog.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
-      "اس کی فائلیں، بریف، نوٹس، یادداشت اور فائلنگ کے قاعدے ہمیشہ کے لیے مٹ جائیں گے، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔ جن ساتھیوں کو آپ نے یہ بھیجا ہے، وہ اسے اور اس کی ریکارڈنگز اب نہیں کھول سکیں گے۔ یہ واپس نہیں ہو سکتا۔",
+      "اس کی فائلیں، بریف، نوٹس، یادداشت، رابطے، اپنے الفاظ اور فائلنگ کے قاعدے ہمیشہ کے لیے مٹ جائیں گے، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔ جن ساتھیوں کو آپ نے یہ بھیجا ہے، وہ اسے اور اس کی ریکارڈنگز اب نہیں کھول سکیں گے۔ یہ واپس نہیں ہو سکتا۔",
       `اس کی ${iso(2)} ریکارڈنگز آپ کی لائبریری میں رہیں گی، بغیر پروجیکٹ کے۔`,
       "اس کا فولڈر اپنی ریکارڈنگز سمیت اوپری سطح پر چلا جاتا ہے۔",
     ]);
@@ -187,7 +187,7 @@ describe("the new design's name dialogs and notices, in Urdu", () => {
     pick("پروجیکٹ حذف کریں…");
     const dialog = screen.getByRole("dialog");
     expect(dialog.querySelector("p")?.textContent).toBe(
-      "اس کی دستاویزات، ہدایات، معاہدے اور اس کے بارے میں یاد رکھی ہوئی ہر بات ہمیشہ کے لیے مٹ جائے گی، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔ جن ساتھیوں کو آپ نے یہ بھیجا ہے، وہ اسے اور اس کی ریکارڈنگز اب نہیں کھول سکیں گے۔ یہ واپس نہیں ہو سکتا۔");
+      "اس کی دستاویزات، ہدایات، معاہدے، رابطے، اپنے الفاظ اور اس کے بارے میں یاد رکھی ہوئی ہر بات ہمیشہ کے لیے مٹ جائے گی، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔ جن ساتھیوں کو آپ نے یہ بھیجا ہے، وہ اسے اور اس کی ریکارڈنگز اب نہیں کھول سکیں گے۔ یہ واپس نہیں ہو سکتا۔");
     expect(latinIn(dialog.textContent ?? "", NAMES)).toBe(false);
   });
 

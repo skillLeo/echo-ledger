@@ -354,7 +354,7 @@ describe("the project menu", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete Acme Holdings?" });
     const lines = [...dialog.querySelectorAll("p")];
     expect(lines.map((p) => p.textContent)).toEqual([
-      "Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.",
+      "Its files, brief, notes, memory, contacts, custom words and filing rules are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.",
       "Its 2 recordings stay in your Library, without a project.",
       "Its folder moves up to the top level, with its recordings.",
     ]);

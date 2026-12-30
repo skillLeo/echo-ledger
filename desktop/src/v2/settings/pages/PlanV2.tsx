@@ -333,11 +333,13 @@ export function PlanPageV2({ e, role, workspace, onKey, run, deletesAt = null }:
   const included: [string, string][] = [["retention_days", t("Recordings kept")], ["max_file_minutes", t("Longest recording")], ["uploads_per_day", t("Uploads a day")], ["seats", t("Team members")]];
   return (
     <div className="el-settings-v2" data-testid="plan-usage">
-      {/* Before the plan: nobody pays for one here without reading that the account goes, and when. */}
+      {/* Before the plan: nobody pays for one here without reading that the account goes, and when. Asking for the deletion
+          signed every device out, this one too (the server's AccountDeletion::schedule): that the account was kept after all
+          can't be read here before the person signs in again, so the line says to. */}
       {deletesAt && (
         <Banner tone="warning" icon={Icons.WarningIcon} live={false} testId="plan-deleting"
           action={<Button size="sm" onClick={() => void api.openServerPage("app/profile").catch(() => undefined)} aria-label={t("Cancel deletion, opens in browser")}>{t("Cancel deletion")}</Button>}>
-          {`${t("Your account will be deleted on :date.", { date: longDate(deletesAt) })} ${t("To keep it, sign in on the website and choose Keep my account.")}`}
+          {`${t("Your account will be deleted on :date.", { date: longDate(deletesAt) })} ${t("To keep it, sign in on the website and choose Keep my account.")} ${t("Then sign in here again.")}`}
         </Banner>
       )}
       <section className="el-group" id="setting-plan.current" data-setting="plan.current" tabIndex={-1}>
