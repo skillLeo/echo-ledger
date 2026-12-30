@@ -63,6 +63,25 @@ it('builds the wa.me address as the desktop does: encoded, whole when it fits, c
         ->and(str_starts_with($text, $head))->toBeTrue()->and(mb_substr($text, mb_strlen($head), 1))->toBe(' ');
 });
 
+it('closes a mark that the cut goes through, and the address stays short enough', function (string $word, string $mark) {
+    $closed = 0;
+    // Each next one begins one letter later, so the cut goes through every place of a mark.
+    foreach (range(0, 40) as $moved) {
+        $text = 'Me: '.str_repeat('a', $moved).' '.str_repeat($word.' '.$mark.' ', 300);
+        $url = WhatsAppMessage::url($text);
+        $sent = rawurldecode(substr($url['url'], strlen(WhatsAppMessage::BASE)));
+        $head = mb_substr($sent, 0, -1);
+
+        expect($url['cut'])->toBeTrue()->and(strlen($url['url']))->toBeLessThanOrEqual(WhatsAppMessage::MAX_URL_CHARS)
+            ->and($sent)->toEndWith('…')->and(preg_replace('/\[\?[^\[\]]+\]/u', '', $sent))->not->toContain('[')->not->toContain(']');
+        if (! str_starts_with($text, $head)) {
+            $closed++;
+            expect($head)->toEndWith(']')->and(str_starts_with($text, mb_substr($head, 0, -1)))->toBeTrue();
+        }
+    }
+    expect($closed)->toBeGreaterThan(0);
+})->with([['riyals', '[?five thousand four hundred]'], ['ریال', '[?پانچ ہزار چار سو]']]);
+
 it('puts the title above a link', function () {
     expect(WhatsAppMessage::linkMessage('Laptop call', 'https://x.test/s/abc'))->toBe("Laptop call\nhttps://x.test/s/abc")
         ->and(WhatsAppMessage::linkMessage('  ', 'https://x.test/s/abc'))->toBe('https://x.test/s/abc');
