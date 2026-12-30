@@ -1133,11 +1133,21 @@ async fn a_stream_that_breaks_in_a_sentence_and_opens_again_five_seconds_later_h
     // w1 w2, a pause, w3 w4 (it breaks in w4) w5, quiet, w6 before the next stream is there, w7 w8 after it.
     let words = [500, 1_000, 2_600, 3_100, 3_600, 7_900, 8_600, 9_100];
     let mut feed = LiveFeed::default();
-    let (port, _first) = serve(|ws| loudness_assemblyai(ws, Some(3_200))).await;
+    let (there, is_there) = tokio::sync::oneshot::channel();
+    let (port, _first) = serve(move |ws| async move {
+        let _ = there.send(());
+        loudness_assemblyai(ws, Some(3_200)).await
+    })
+    .await;
     let (task, first, _stop) = run_of_side(&mut feed, port, None);
     // The connection is there before anybody speaks, as one second is all a stream keeps before its start.
+    tokio::time::timeout(Duration::from_secs(10), is_there).await.expect("the stream opened").unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
-    say(&mut feed, &words, 0, 3_300);
+    // Its first line has come before it breaks: a stream that can send nothing more ends without reading what still waits,
+    // and the next one would hear w1 w2 again.
+    say(&mut feed, &words, 0, 2_200);
+    wait_for("the first line", Duration::from_secs(10), || !first.lock().unwrap().is_empty()).await;
+    say(&mut feed, &words, 2_200, 3_300);
     let _ = tokio::time::timeout(Duration::from_secs(5), task).await.expect("the stream broke");
     let lines = first.lock().unwrap().clone();
     assert_eq!(lines, [("w1 w2".to_string(), 500, 1_300)], "the sentence it broke in was never finished");

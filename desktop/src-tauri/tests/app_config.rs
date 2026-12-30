@@ -344,9 +344,13 @@ fn a_test_build_shares_no_name_with_echoledger_and_is_the_same_app_otherwise() {
         assert_eq!(test["bundle"]["windows"]["nsis"]["installerHooks"], "./windows/close-first.nsh");
         assert!(text_of("windows/hooks.nsh").contains("\n!include \"${__FILEDIR__}\\close-first.nsh\"\n") && !text_of("windows/close-first.nsh").contains("DeleteReg"));
         assert_eq!(test["bundle"]["createUpdaterArtifacts"], false);
+        // A practice server on the same computer has no https. The test app may play its sound; EchoLedger plays only https.
+        let sound_from = |conf: &Value| directive(&conf["app"]["security"]["csp"], "media-src").to_string();
+        assert!(!sound_from(&own).contains("http://"), "{platform}");
+        assert_eq!(sound_from(&test), format!("{} http://localhost:* http://127.0.0.1:*", sound_from(&own)), "{platform}");
         // Everything else is EchoLedger's own, so what is tested is what is shipped: only these places differ.
         let mut same = test.clone();
-        for place in ["/productName", "/identifier", "/app/windows/0/title", "/plugins/deep-link/desktop/schemes", "/bundle/shortDescription"] {
+        for place in ["/productName", "/identifier", "/app/windows/0/title", "/app/security/csp/media-src", "/plugins/deep-link/desktop/schemes", "/bundle/shortDescription"] {
             *same.pointer_mut(place).unwrap() = own.pointer(place).unwrap().clone();
         }
         same.as_object_mut().unwrap().remove("mainBinaryName");
