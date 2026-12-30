@@ -9,6 +9,7 @@ import type { ClientFolder, ClientWorkspace, LibraryItem } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { anyTarget, makeItem } from "../../test/fixtures";
 import { FSI, PDI, resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
+import { setPeopleNames } from "../../lib/placeNames";
 import { deletedText, ProjectsView, type ProjectPageContext, type ProjectsListContext } from "../../views/main/ProjectsView";
 import { movedText } from "../../views/main/ProjectDialogs";
 import { NameDialogV2 } from "./ProjectsListV2";
@@ -87,6 +88,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(flushAsync);
   resetLanguageForTests();
+  setPeopleNames(false);
 });
 
 describe("the new design's name dialogs and notices, in Urdu", () => {
@@ -167,35 +169,47 @@ describe("the new design's name dialogs and notices, in Urdu", () => {
     const dialog = screen.getByRole("dialog");
     expect(title(dialog)).toBe(`${iso("Acme Holdings")} حذف کریں؟`);
     expect([...dialog.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
-      `اس کی ${iso(2)} ریکارڈنگز ان باکس میں چلی جاتی ہیں، اس لیے کچھ ضائع نہیں ہوتا۔`,
+      "اس کی فائلیں، بریف، نوٹس، یادداشت اور فائلنگ کے قاعدے ہمیشہ کے لیے مٹ جائیں گے، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔ یہ واپس نہیں ہو سکتا۔",
+      `اس کی ${iso(2)} ریکارڈنگز آپ کی لائبریری میں رہیں گی، بغیر پروجیکٹ کے۔`,
       "اس کا فولڈر اپنی ریکارڈنگز سمیت اوپری سطح پر چلا جاتا ہے۔",
-      "اس کی فائلیں، بریف، نوٹس، یادداشت اور فائلنگ کے قاعدے بھی ساتھ حذف ہو جاتے ہیں۔",
     ]);
     expect(within(dialog).getAllByRole("button").map((b) => b.textContent)).toEqual(["منسوخ کریں", "پروجیکٹ حذف کریں"]);
     expect(latinIn(dialog.textContent ?? "", NAMES)).toBe(false);
   });
 
-  it("a delete's notice in Urdu: the project, its recordings to the Inbox, its folders up", async () => {
+  it("Delete project with People & projects on (md_people): the loss in Urdu by the names of the project's page", async () => {
+    setPeopleNames(true);
+    await urdu();
+    await open({ project: "c1" });
+    pick("پروجیکٹ حذف کریں…");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector("p")?.textContent).toBe(
+      "اس کی دستاویزات، ہدایات، معاہدے اور اس کے بارے میں یاد رکھی ہوئی ہر بات ہمیشہ کے لیے مٹ جائے گی، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔ یہ واپس نہیں ہو سکتا۔");
+    expect(latinIn(dialog.textContent ?? "", NAMES)).toBe(false);
+  });
+
+  it("a delete's notice in Urdu: the project, its recordings still in the Library, its folders up", async () => {
     respond("client_delete", { moved_sessions: 2, moved_projects: 1 });
     await urdu();
     await open({ project: "c1" });
     pick("پروجیکٹ حذف کریں…");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "پروجیکٹ حذف کریں" }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith(
-      `${iso("Acme Holdings")} حذف ہو گیا · ${iso(2)} ریکارڈنگز ان باکس میں منتقل ہو گئیں · ${iso(1)} فولڈر ایک سطح اوپر چلا گیا`, false, { kind: "library", folder: "inbox" }));
+      `${iso("Acme Holdings")} حذف ہو گیا · ${iso(2)} ریکارڈنگز آپ کی لائبریری میں ہیں · ${iso(1)} فولڈر ایک سطح اوپر چلا گیا`, false, { kind: "library", folder: "inbox" }));
   });
 
   it("movedText and deletedText in the window's language, each form", async () => {
     await urdu();
     expect(movedText(1, "Kick-off", PROJECTS, "c3")).toBe(`“${iso("Kick-off")}” ${iso("Acme Holdings › Invoices")} میں منتقل ہو گئی`);
     expect(movedText(1, null, PROJECTS, "c3")).toBe(`ریکارڈنگ ${iso("Acme Holdings › Invoices")} میں منتقل ہو گئی`);
-    expect(movedText(1, "Kick-off", PROJECTS, null)).toBe(`“${iso("Kick-off")}” ان باکس میں منتقل ہو گئی`);
-    expect(movedText(1, null, PROJECTS, null)).toBe("ریکارڈنگ ان باکس میں منتقل ہو گئی");
+    // No project: the new design has no Inbox, the recording left its project (the Library's own words for it).
+    expect(movedText(1, "Kick-off", PROJECTS, null)).toBe(`“${iso("Kick-off")}” اپنے پروجیکٹ سے نکال دی گئی`);
+    expect(movedText(1, null, PROJECTS, null)).toBe("ریکارڈنگ اپنے پروجیکٹ سے نکال دی گئی");
     expect(movedText(3, null, PROJECTS, "c2")).toBe(`${iso(3)} ریکارڈنگز ${iso("Zed Logistics")} میں منتقل ہو گئیں`);
-    expect(movedText(3, null, PROJECTS, null)).toBe(`${iso(3)} ریکارڈنگز ان باکس میں منتقل ہو گئیں`);
+    expect(movedText(3, null, PROJECTS, null)).toBe(`${iso(3)} ریکارڈنگز اپنے پروجیکٹس سے نکال دی گئیں`);
     expect(movedText(1, "Kick-off", PROJECTS, "gone")).toBe(`“${iso("Kick-off")}” پروجیکٹ میں منتقل ہو گئی`);
     expect(deletedText("Acme", {})).toBe(`${iso("Acme")} حذف ہو گیا`);
-    expect(deletedText("Acme", { moved_sessions: 1, moved_projects: 2 })).toBe(`${iso("Acme")} حذف ہو گیا · ${iso(1)} ریکارڈنگ ان باکس میں منتقل ہو گئی · ${iso(2)} فولڈرز ایک سطح اوپر چلے گئے`);
+    expect(deletedText("Acme", { moved_sessions: 1, moved_projects: 2 })).toBe(`${iso("Acme")} حذف ہو گیا · ${iso(1)} ریکارڈنگ آپ کی لائبریری میں ہے · ${iso(2)} فولڈرز ایک سطح اوپر چلے گئے`);
   });
 });
 
@@ -263,8 +277,45 @@ describe("the classic Projects page in an Urdu window keeps its English", () => 
   });
 });
 
-describe("the new design's dialogs in English, unchanged", () => {
-  it("New project and recordings dropped on the Inbox: the same title, button and notices as before", async () => {
+describe("deleting a project in the new design: what is lost is said first, and no place called Inbox", () => {
+  const LOST = "Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working. It can't be undone.";
+  const LOST_PEOPLE = "Its documents, rules, agreements and everything remembered about it are deleted for good, and its share links stop working. It can't be undone.";
+
+  it.each([["Projects", false, LOST], ["People & projects", true, LOST_PEOPLE]] as const)("%s: the loss, then the recordings, then the folders, all in the same size and colour", async (_place, people, lost) => {
+    setPeopleNames(people);
+    await open({ project: "c1" });
+    pick("Delete project…");
+    const dialog = screen.getByRole("dialog", { name: "Delete Acme Holdings?" });
+    const lines = [...dialog.querySelectorAll("p")];
+    expect(lines.map((p) => p.textContent)).toEqual([
+      lost, "Its 2 recordings stay in your Library, without a project.", "Its folder moves up to the top level, with its recordings.",
+    ]);
+    // None of them is the small grey line that hid the loss.
+    expect(lines.map((p) => p.className)).toEqual(["", "", ""]);
+    expect(dialog).not.toHaveTextContent(/nothing is lost|Inbox/);
+  });
+
+  it.each([
+    ["one recording", "c3", "Delete Invoices?", "Its recording stays in your Library, without a project."],
+    ["none known", "c2", "Delete Zed Logistics?", "Its recordings stay in your Library, without a project."],
+  ])("%s", async (_case, project, name, stays) => {
+    await open({ project });
+    pick("Delete project…");
+    expect([...screen.getByRole("dialog", { name }).querySelectorAll("p")].map((p) => p.textContent)).toEqual([LOST, stays]);
+  });
+
+  it("the notice afterwards says that the recordings are still there", async () => {
+    respond("client_delete", { moved_sessions: 2, moved_projects: 1 });
+    await open({ project: "c1" });
+    pick("Delete project…");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete project" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Deleted Acme Holdings · 2 recordings stay in your Library · 1 folder moved up", false, { kind: "library", folder: "inbox" }));
+    expect(deletedText("Acme", { moved_sessions: 1 })).toBe("Deleted Acme · 1 recording stays in your Library");
+  });
+});
+
+describe("the new design's dialogs in English", () => {
+  it("New project, and recordings dropped on No project", async () => {
     respond("client_create", { data: { id: "c9", name: "Nova", parent_id: null } });
     await open();
     fireEvent.click(screen.getByTestId("list-new"));
@@ -275,7 +326,7 @@ describe("the new design's dialogs in English, unchanged", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Nova added", false, { kind: "project", id: "c9" }));
     respond("sessions_bulk", 2);
     act(() => page?.onMoveRecordings(["s1", "s2"], null));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Moved 2 recordings to the Inbox", false, { kind: "library", folder: "inbox" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Took 2 recordings out of their projects", false, { kind: "library", folder: "inbox" }));
   });
 
   it("a project's menu, New folder in it and Rename", async () => {

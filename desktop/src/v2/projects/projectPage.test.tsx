@@ -185,6 +185,17 @@ describe("a project's page with projects_v2", () => {
     expect(p.onDelete).toHaveBeenCalledTimes(1);
   });
 
+  it("Settings › Delete says first, and not in grey, what is deleted for good; then that the recordings stay", async () => {
+    await show();
+    await openTab("Settings");
+    const part = screen.getByRole("region", { name: "Delete" });
+    const [lost, stays] = part.querySelectorAll("p");
+    expect(lost).toHaveTextContent("Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working. It can't be undone.");
+    expect(lost.className).toBe("");
+    expect(stays).toHaveTextContent("Its recordings stay in your Library, without a project.");
+    expect(part).not.toHaveTextContent(/nothing is lost|Inbox/);
+  });
+
   it("Settings offers its 30 icons and No icon (its initials); the icon is sent with the change and drawn in the mark", async () => {
     await show();
     await openTab("Settings");

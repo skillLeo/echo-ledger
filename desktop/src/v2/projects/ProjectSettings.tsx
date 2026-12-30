@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorMessage, type ClientFolder } from "../../lib/ipc";
 import { placeText } from "../../lib/placeNames";
 import { t, useLanguage } from "../../i18n";
+import { projectLoss } from "../../views/main/ProjectDialogs";
 import { Banner, Button, Card, Icons, TextField } from "../components";
 import { ProjectIcon } from "./ProjectIcon";
 import { colorOf, serverKeepsLooks, type ColorToken } from "./looks";
@@ -153,7 +154,8 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
         <section className="el-group" aria-labelledby="el-pv2-settings-delete">
           <h2 className="el-caption el-body-strong el-group__title" id="el-pv2-settings-delete">{t("Delete")}</h2>
           <Card className="el-form">
-            <p className="el-secondary">{t("Its recordings go to the Inbox, so nothing is lost.")} {t("Its files, brief, notes, memory and filing rules are deleted with it.")}</p>
+            <p>{projectLoss()}</p>
+            <p className="el-secondary">{t("Its recordings stay in your Library, without a project.")}</p>
             <span><Button variant="danger" icon={Icons.TrashIcon} onClick={onDelete}>{t("Delete project…")}</Button></span>
           </Card>
         </section>
