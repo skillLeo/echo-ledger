@@ -16,6 +16,7 @@ use App\Services\Titles\TitleBackfill;
 use App\Services\Titles\TitleWriter;
 use App\Services\Views\SureWords;
 use App\Services\Views\TranscriptViews;
+use App\Support\HindiLetters;
 use Illuminate\Support\Facades\Queue;
 use Symfony\Component\Finder\Finder;
 use Tests\Feature\Api\Support\Fixtures;
@@ -233,6 +234,14 @@ it('looks past a filler between a number and an unsure word', function (?string 
     'بیس یعنی [?پانج] روپے', 'بیس مطلب [?پانج] روپے', 'بیس اہ [?پانج] روپے', 'بیس آہ [?پانج] روپے', 'پانچ ہزار اور یعنی [?پنسؤ] روپے', '[?شاید] مطلب ہزار روپے', '۵ یعنی [?چہے] روپے',
     'عشرين يعني [?خمصة] ريال', 'عشرين آه [?خمصة] ريال', 'عشرين اه [?خمصة] ريال', 'خمسة آلاف يعني و[?خمسمسة] ريال', '[?يمكن] يعني ألف ريال', '٥ يعني [?صتة] ريال',
     'بجٹ paanch یعنی [?chay] rupay ہے', 'twenty يعني [?fife] dollars',
+]);
+
+it('looks past "yani", "uhh" and "umm" too, and past "matlab" and "yani" as Hindi letters give them', function (?string $language, string $line): void {
+    $line = HindiLetters::inUrdu($line);
+    expect(SureWords::isSure($line, $language))->toBeFalse($line)
+        ->and(SureWords::isSure(str_replace(['[?', ']'], '', $line), $language))->toBeTrue($line);
+})->with([null, 'en', 'ur', 'ar'])->with([
+    'बीस मतलब [?पंज] रुपये', 'बीस यानी [?पंज] रुपये', 'بیس متلب [?پانج] روپے', 'بیس یانی [?پانج] روپے', 'bees yani [?panj] rupay', 'Bees, yani, [?panj] rupay', 'five uhh [?sicks] dollars', 'five umm [?sicks] dollars',
 ]);
 
 it('looks past no third filler, and past none behind another word', function (?string $language, string $line): void {

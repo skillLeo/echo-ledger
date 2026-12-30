@@ -34,8 +34,8 @@ final class Reader
     /** The same, a line break and an open end too: a new part of the line begins behind it. */
     private const PART = '/[,،.!?؟;؛:۔…\n]/u';
 
-    /** Sounds and words that only fill a pause, as they are folded: also یعنی, اہ and آہ. */
-    private const FILLERS = ['uh', 'um', 'er', 'hmm', 'matlab', 'مطلب', 'يعني', 'اه', 'آه'];
+    /** Sounds and words that only fill a pause, as they are folded: also یعنی, اہ and آہ. متلب and یانی are मतलब and यानी out of Hindi letters. */
+    private const FILLERS = ['uh', 'uhh', 'um', 'umm', 'er', 'hmm', 'matlab', 'yani', 'مطلب', 'متلب', 'يعني', 'ياني', 'اه', 'آه'];
 
     public readonly string $lang;
 

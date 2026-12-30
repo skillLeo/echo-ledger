@@ -383,6 +383,10 @@ describe('after a Live Assist call', function (): void {
         'behind "matlab"' => ['bees matlab [?panj] rupay', '20 rupees'],
         'behind a filler in Urdu' => ['بیس یعنی [?پانج] روپے', '20 rupees'],
         'behind a filler in Arabic' => ['عشرين يعني [?خمصة] ريال', '20 riyals'],
+        'behind "matlab" in Hindi letters' => ['बीस मतलब [?पंज] रुपये', '20 rupees'],
+        'behind "yani"' => ['bees yani [?panj] rupay', '20 rupees'],
+        'behind "uhh"' => ['five uhh [?sicks] dollars', '5 dollars'],
+        'behind "umm"' => ['five umm [?sicks] dollars', '5 dollars'],
         'behind digits with a letter' => ['5k [?sicks] dollars', '5,000 dollars'],
         'behind digits with a letter and "or"' => ['10K or [?xyz] pages', '10,000 pages'],
         'behind digits with a letter for a million' => ['$5m [?xyz]', '5,000,000 dollars'],
@@ -396,6 +400,8 @@ describe('after a Live Assist call', function (): void {
         expect($promised->call($this, $said, $written, $noted))->toBe($sureAs($written));
     })->with([
         'Arabic in an English call' => ['en', 'السعر تسعة آلاف ريال', '9,000 riyals'], 'Urdu in an English call' => ['en', 'قیمت نو ہزار ریال ہے', '9,000 riyals'],
+        '"matlab" in Hindi letters without a mark' => ['ur', 'बीस मतलब पंज रुपये', '20 rupees'], '"yani" without a mark' => ['ur', 'bees yani panj rupay', '20 rupees'],
+        '"uhh" without a mark' => ['en', 'five uhh sicks dollars', '5 dollars'], '"umm" without a mark' => ['en', 'five umm sicks dollars', '5 dollars'],
         'Arabic in an Arabic call' => ['ar', 'السعر تسعة آلاف ريال', '9,000 riyals'], 'Roman Urdu in an Arabic call' => ['ar', 'lakh rupay', '100,000 rupees'],
     ]);
 
