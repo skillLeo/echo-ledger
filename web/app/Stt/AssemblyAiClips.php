@@ -29,6 +29,12 @@ final class AssemblyAiClips
     /** An answer is asked for so long and no longer: then the copy may be deleted, and what comes for it are not the words of the call. */
     public const ANSWER_SECONDS = ProviderCopyEraser::FIRST_RETRY_MINUTES * 60 - 30;
 
+    /** The most seconds for one request about a line: it carries a few seconds of sound, or a few words. */
+    public const REQUEST_SECONDS = 10;
+
+    /** The most seconds for sending a line: its sound, and the start. */
+    public const SEND_SECONDS = 2 * self::REQUEST_SECONDS;
+
     public function __construct(
         private readonly AssemblyAiDriver $driver,
         private readonly SettingsRepository $settings,
@@ -44,13 +50,16 @@ final class AssemblyAiClips
             && $this->router->configured(SttProviderKey::AssemblyAi);
     }
 
-    /** Sends one line of [$transcript], [$ms] long, whose cost is the row [$row] of its check (UsageLedger::recordCheck); returns the number of its job. */
-    public function send(Transcript $transcript, string $clip, int $ms, string $row): string
+    /**
+     * Sends one line of [$transcript], [$ms] long, whose cost is the row [$row] of its check (UsageLedger::recordCheck), in no more than
+     * [$seconds]; returns the number of its job. With less than SEND_SECONDS its start may be cut short, and is paid without an answer.
+     */
+    public function send(Transcript $transcript, string $clip, int $ms, string $row, float $seconds): string
     {
         $mark = (string) Str::ulid(); // says nothing about the person or the recording
         $mayHaveIt = false;
         try {
-            $job = (string) $this->driver->submitFinal(new FinalJobRequest(
+            $job = (string) $this->driver->within($seconds, self::REQUEST_SECONDS)->submitFinal(new FinalJobRequest(
                 transcript: $transcript, session: $transcript->captureSession, primary: (new Recording)->forceFill(['channels' => 1]), primaryPath: $clip,
                 channel1Path: null, channel2Path: null, channel1Mime: null, channel2Mime: null, keyterms: [], language: $transcript->language,
                 webhookUrl: $this->stt->webhookUrl(SttProviderKey::AssemblyAi, $mark), clip: $mark,
@@ -84,10 +93,11 @@ final class AssemblyAiClips
             && (EngineLimits::neverConnected($e) || preg_match('/\bcURL error (6|7|35|60)\b/', $e->getMessage()) === 1);
     }
 
-    /** What it heard; null while it still listens. */
-    public function answer(string $job): ?string
+    /** What it heard; null while it still listens, or when its answer came without the words. Asks for no more than [$seconds]. */
+    public function answer(string $job, float $seconds): ?string
     {
-        $heard = $this->driver->fetchResult((new Transcript)->forceFill(['provider' => SttProviderKey::AssemblyAi->value, 'provider_job_id' => $job]));
+        $heard = $this->driver->within($seconds, self::REQUEST_SECONDS)
+            ->fetchResult((new Transcript)->forceFill(['provider' => SttProviderKey::AssemblyAi->value, 'provider_job_id' => $job]));
 
         return $heard === null ? null : trim($heard->text);
     }

@@ -25,7 +25,10 @@ use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptExporter;
 use App\Stt\Audio\AudioPrep;
+use App\Stt\Data\FinalJobRequest;
+use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\GroqWhisperDriver;
+use App\Stt\EngineLimits;
 use App\Stt\GroqPacer;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -34,6 +37,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -1147,3 +1151,157 @@ it('tells that the minutes of the month are used up when the lines of a check re
     expect(laterBilled($w))->toBe(80_000)
         ->and($w['session']->user->notifications()->get()->map(ActivityFeed::kindOf(...))->all())->toContain('budget_reached');
 });
+
+/*
+| A company that is slow holds nobody: the worker of these jobs also makes everybody's transcripts.
+*/
+
+/**
+ * AssemblyAI needs so many seconds for a step ([$seconds]: upload, start, ask) as long as [$when] says so of a request. One that does not
+ * wait that long ends as curl ends it, and a start is taken all the same.
+ */
+function laterSlow(array $seconds, ?Closure $when = null): Closure
+{
+    return function (string $step, HttpRequest $request, array $options) use ($seconds, $when) {
+        if (! isset($seconds[$step]) || ($when !== null && ! $when($request))) {
+            return null;
+        }
+        $ms = (int) round(1000 * min($seconds[$step], $options['timeout']));
+        test()->travel($ms)->milliseconds();
+        if ($seconds[$step] < $options['timeout']) {
+            return null;
+        }
+        $step === 'start' ? test()->kept['job'.basename($request['audio_url'])] = true : null;
+        throw new ConnectionException("cURL error 28: Operation timed out after {$ms} milliseconds with 0 bytes received");
+    };
+}
+
+/** Runs the check of a call to its end. @return list<float> for how many seconds each of its jobs had the worker */
+function laterHeld(array $w): array
+{
+    $held = [];
+    $run = function (Closure $job) use (&$held): void {
+        $began = now();
+        $job();
+        $held[] = $began->diffInSeconds(now(), true);
+    };
+    $run(fn () => laterFirst($w));
+    while (count($held) < 100 && ($job = laterWaiting()[0] ?? null) !== null) {
+        $job->delay->gt(now()) ? test()->travelTo($job->delay) : null;
+        $run(fn () => laterRun(1));
+    }
+
+    return $held;
+}
+
+it('stops after the second question that gets no answer in time, asks again in the next job, and hears every line in the end', function () {
+    $unanswered = [];
+    laterAssembly(instead: laterSlow(['ask' => 600], function () use (&$unanswered): bool {
+        $isSlow = now()->lt('2027-08-03 10:02:00');
+        $isSlow ? $unanswered[] = count(test()->ran) : null;
+
+        return $isSlow;
+    }));
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(12));
+    $held = laterHeld($w);
+
+    expect(max($held))->toBeLessThanOrEqual(40.0)->and(max(array_count_values($unanswered)))->toBe(2)
+        ->and(laterSaid($w))->toMatchArray(['provider' => 'assemblyai', 'checked' => 12, 'failed' => 0])->and(laterInDoubt($w))->toBe([])
+        ->and(laterSent())->toHaveCount(12)->and(laterBilled($w))->toBe(12 * 4600 - 300);
+});
+
+it('asks for the other lines first when two of them never get an answer', function () {
+    laterAssembly(instead: laterSlow(['ask' => 600], fn (HttpRequest $request): bool => in_array(basename($request->url()), ['job0', 'job1'], true)));
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(12));
+    $held = laterHeld($w);
+
+    expect(max($held))->toBeLessThanOrEqual(40.0)
+        ->and(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'failed' => 2])->and(laterInDoubt($w))->toBe([0, 1]);
+});
+
+it('has the worker for 40 seconds at most when AssemblyAI takes a line slowly or never says that it has it, and gives up after two lines', function (array $seconds, int $copies) {
+    laterAssembly(instead: laterSlow($seconds));
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(12));
+    $held = laterHeld($w);
+
+    expect(max($held))->toBeLessThanOrEqual(40.0)
+        ->and(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 12, 'failed' => 2])->and(laterInDoubt($w))->toBe(range(0, 11))
+        ->and(test()->kept)->toHaveCount($copies)->and(laterListed())->toHaveCount($copies)->and(laterCosts($w))->toHaveCount($copies);
+})->with([
+    'the sound does not get there' => [['upload' => 600], 0],
+    'no answer to our start' => [['start' => 600], 2],
+    'the sound gets there slowly, and no answer to our start' => [['upload' => 9, 'start' => 600], 2],
+]);
+
+it('hears every line of a slow company, each once, and has the worker for 40 seconds at most each time', function (int $seconds) {
+    laterAssembly(asks: 2, instead: laterSlow(['upload' => $seconds, 'start' => $seconds, 'ask' => $seconds]));
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(12));
+    $held = laterHeld($w);
+
+    expect(max($held))->toBeLessThanOrEqual(40.0)
+        ->and(laterSent())->toBe(array_map(fn (int $n): array => ['assemblyai', $n], range(0, 11)))
+        ->and(laterSaid($w))->toMatchArray(['checked' => 12, 'failed' => 0])->and(laterInDoubt($w))->toBe([])->and(laterCosts($w))->toHaveCount(12)
+        ->and(now()->diffInMinutes('2027-08-03 10:00:00', true))->toBeLessThanOrEqual(15);
+})->with(['a second for each step' => 1, 'four seconds' => 4, 'seven seconds' => 7]);
+
+it('sends no line in a job in which AssemblyAI was not there, and loses none by it', function (int $taken, Closure $away) {
+    $isAway = false;
+    $refused = 0;
+    laterAssembly(instead: function (string $step) use (&$isAway, &$refused, $taken, $away) {
+        if ($isAway) {
+            return $away();
+        }
+
+        // Some lines are taken, then there is no room for a moment.
+        return $step === 'upload' && count(laterSent()) === $taken && $refused++ === 0 ? Http::response(['error' => 'Too many requests'], 429, ['Retry-After' => '30']) : null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(8));
+    laterFirst($w);
+    expect(laterSent())->toHaveCount($taken);
+    $isAway = true;
+    laterRun(1);
+    $isAway = false;
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 8, 'failed' => 0])->and(laterInDoubt($w))->toBe([])->and(laterSent())->toHaveCount(8);
+})->with(['one answer is open' => 1, 'four are' => 4])->with([
+    'nobody answers' => fn (): Closure => fn () => throw new ConnectionException('cURL error 7: Failed to connect to api.eu.assemblyai.com port 443 after 3 ms: Couldn\'t connect to server'),
+    'it answers with an error of its own' => fn (): Closure => fn () => Http::response('Service Unavailable', 503),
+]);
+
+it('leaves a whole recording the time it had for each step', function () {
+    $limits = [];
+    laterAssembly(instead: function (string $step, HttpRequest $request, array $options) use (&$limits) {
+        $limits[$step] = [$options['connect_timeout'], $options['timeout']];
+
+        return $step === 'upload' ? Http::response(['upload_url' => 'https://cdn.assemblyai.com/upload/0'], 200) : null;
+    });
+    $w = laterCall(laterLines(1));
+    $driver = app(AssemblyAiDriver::class);
+    $driver->within(5, 5); // a copy, for a single line
+    $job = $driver->submitFinal(new FinalJobRequest($w['transcript'], $w['session'], $w['session']->recordings()->firstOrFail(), __FILE__, null, null, null, null, [], 'en', null))->jobId;
+    $driver->fetchResult((new Transcript)->forceFill(['provider' => 'assemblyai', 'provider_job_id' => $job]));
+
+    expect($limits)->toEqual(['upload' => [15, EngineLimits::sendSeconds((int) filesize(__FILE__))], 'start' => [15, 60], 'ask' => [10, 30]])
+        ->and($limits['upload'][1])->toBeGreaterThanOrEqual(60);
+});
+
+it('lets no job pause for an answer that came without its words: the next one reads it again', function (int $times, int $heard) {
+    Sleep::fake(syncWithCarbon: true);
+    $read = 0;
+    laterAssembly(instead: function (string $step, HttpRequest $request) use (&$read, $times) {
+        return $step === 'ask' && basename($request->url()) === 'job1' && $read++ < $times
+            ? Http::response(['id' => 'job1', 'status' => 'completed', 'text' => null, 'words' => null, 'audio_channels' => 1], 200) : null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterHeld($w);
+
+    Sleep::assertNeverSlept();
+    expect(laterSaid($w))->toMatchArray(['checked' => $heard, 'failed' => 3 - $heard])->and(laterInDoubt($w))->toBe($heard === 3 ? [] : [1]);
+})->with(['twice' => [2, 3], 'always' => [1000, 2]]);

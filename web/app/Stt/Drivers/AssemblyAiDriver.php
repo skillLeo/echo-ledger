@@ -124,10 +124,28 @@ final class AssemblyAiDriver implements SttProvider
 
     public const FASTEST_MIN_SILENCE_CEILING = 600;
 
+    /** The end of a copy for a single line, on the clock (within()), and the most seconds for one of its requests; null: a recording's own limits. */
+    private ?float $until = null;
+
+    private float $most = 0.0;
+
     public function __construct(
         private readonly CredentialVault $vault,
         private readonly SettingsRepository $settings,
     ) {}
+
+    /**
+     * A copy of this driver for a single line of a recording (App\Stt\AssemblyAiClips): all its requests together take no longer than
+     * [$seconds], and each no longer than [$most], because the job that asks holds the worker of everybody's transcripts.
+     */
+    public function within(float $seconds, float $most): self
+    {
+        $copy = clone $this;
+        $copy->until = now()->getPreciseTimestamp(3) / 1000 + $seconds;
+        $copy->most = $most;
+
+        return $copy;
+    }
 
     public function key(): SttProviderKey
     {
@@ -174,7 +192,18 @@ final class AssemblyAiDriver implements SttProvider
 
     private function http(string $region): PendingRequest
     {
-        return $this->to($region)->acceptJson()->connectTimeout(10)->timeout(30);
+        return $this->limited($this->to($region)->acceptJson(), 10, 30);
+    }
+
+    /** [$request] with its limits in seconds, for the connection and for all of it; less in a copy for a single line (within()). */
+    private function limited(PendingRequest $request, int|float $connect, int|float $whole): PendingRequest
+    {
+        if ($this->until !== null) {
+            // Never 0: curl reads that as no limit at all.
+            $whole = max(1.0, min($whole, $this->most, $this->until - now()->getPreciseTimestamp(3) / 1000));
+        }
+
+        return $request->connectTimeout(min($connect, $whole))->timeout($whole);
     }
 
     public function streamingGrant(StreamingRequest $request): StreamingGrant
@@ -319,7 +348,7 @@ final class AssemblyAiDriver implements SttProvider
             throw new RuntimeException('Cannot read decrypted recording.');
         }
         try {
-            $uploadUrl = (string) $this->to($region)->connectTimeout(EngineLimits::connectSeconds())->timeout(EngineLimits::sendSeconds((int) @filesize($request->primaryPath)))
+            $uploadUrl = (string) $this->limited($this->to($region), EngineLimits::connectSeconds(), EngineLimits::sendSeconds((int) @filesize($request->primaryPath)))
                 ->withBody(Utils::streamFor($stream), 'application/octet-stream')
                 ->post($base.'/v2/upload')->throw()->json('upload_url');
         } finally {
@@ -385,7 +414,7 @@ final class AssemblyAiDriver implements SttProvider
             ($request->begins)();
         }
 
-        $start = fn (array $body): Response => $this->to($region)->acceptJson()->connectTimeout(15)->timeout(60)
+        $start = fn (array $body): Response => $this->limited($this->to($region)->acceptJson(), 15, 60)
             ->post($base.'/v2/transcript', $body);
         $response = $start($body);
         // Their reference names `disfluencies` for AssemblyAI-STT-3.7 and Universal-2 only, and does not say what another
@@ -519,10 +548,14 @@ final class AssemblyAiDriver implements SttProvider
             return null;
         }
         [$region, $id] = self::placeOf($jobId);
-        // A finished job whose answer has no words is read again; one that is not finished is looked at later.
-        $data = (array) EngineAnswer::read('AssemblyAI',
-            fn (): array => (array) $this->http($region)->get(self::api($region).'/v2/transcript/'.rawurlencode($id))->throw()->json(),
-            fn (array $a): bool => ($a['status'] ?? '') !== 'completed' || self::holdsWords($a));
+        $read = fn (): array => (array) $this->http($region)->get(self::api($region).'/v2/transcript/'.rawurlencode($id))->throw()->json();
+        $isWhole = fn (array $a): bool => ($a['status'] ?? '') !== 'completed' || self::holdsWords($a);
+        // A finished job whose answer has no words is read again; one that is not finished is looked at later. For a single line both are
+        // looked at later, by the next job: this one does not hold its worker with a pause.
+        $data = $this->until === null ? (array) EngineAnswer::read('AssemblyAI', $read, $isWhole) : $read();
+        if (! $isWhole($data)) {
+            return null;
+        }
         $status = (string) ($data['status'] ?? '');
         if ($status === 'error') {
             throw new ProviderJobFailed((string) ($data['error'] ?? 'AssemblyAI reported an error.'));
