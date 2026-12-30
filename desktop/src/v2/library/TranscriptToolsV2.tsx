@@ -1,7 +1,7 @@
 // The recording page's transcript tools in the new design (PLAN_V2_PARITY 4; classic's views/main/TranscriptTools.tsx
 // and CallNotes.tsx): Find with every match marked and "N of M", Find and replace, Speakers, History with Restore
 // original, a line edited in place, and the call notes of a recording filed under a project. Same commands as classic.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   api, errorMessage, type AnswerLanguage, type CallNotes, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
 } from "../../lib/ipc";
@@ -32,6 +32,8 @@ export function FindBar({ query, onQuery, count, current, onStep, onClose }: {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLInputElement>("input")?.focus();
+    // Opened at the window's lower edge, the whole field comes into view, with the first lines under it.
+    ref.current?.scrollIntoView?.({ block: "center" });
   }, []);
   const step = useRef(onStep);
   step.current = onStep;
@@ -54,9 +56,9 @@ export function FindBar({ query, onQuery, count, current, onStep, onClose }: {
   return (
     <div className="el-findbar" role="search" aria-label={t("Find in this transcript")} ref={ref}>
       <SearchField label={t("Find in this transcript")} value={query} onChange={onQuery} onKeyDown={key} />
-      <span className="el-caption el-secondary el-num" role="status">{query.trim() ? (count ? t(":current of :total", { current: current + 1, total: count }) : t("No matches")) : ""}</span>
-      <Button size="sm" variant="quiet" icon={Icons.ChevronStartIcon} aria-label={t("Previous match")} disabled={!count} onClick={() => onStep(-1)} />
-      <Button size="sm" variant="quiet" icon={Icons.ChevronEndIcon} aria-label={t("Next match")} disabled={!count} onClick={() => onStep(1)} />
+      <span className="el-findbar__count el-caption el-secondary" role="status">{query.trim() ? (count ? t(":current of :total", { current: current + 1, total: count }) : t("No matches")) : ""}</span>
+      <Button size="sm" variant="quiet" icon={Icons.ChevronUpIcon} aria-label={t("Previous match")} disabled={!count} onClick={() => onStep(-1)} />
+      <Button size="sm" variant="quiet" icon={Icons.ChevronDownIcon} aria-label={t("Next match")} disabled={!count} onClick={() => onStep(1)} />
       <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Close find")} onClick={onClose} />
     </div>
   );
@@ -81,13 +83,18 @@ export function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (
     const { value: v, text: before, onSave: save } = latest.current;
     if (v.trim() && v.trim() !== before.trim()) save(v.trim());
   }, []);
+  const how = t("Click outside the line to save it. Esc puts it back.");
+  const howId = useId();
   return (
-    <textarea className="el-line-editor" aria-label={t("Edit line")} value={value} dir="auto" rows={Math.min(6, Math.max(2, Math.ceil(value.length / 70)))} autoFocus
-      onChange={(e) => setValue(e.target.value)} onBlur={() => finish(true)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); }
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
-      }} />
+    <>
+      <textarea className="el-line-editor" aria-label={t("Edit line")} aria-describedby={howId} value={value} dir="auto" rows={Math.min(6, Math.max(2, Math.ceil(value.length / 70)))} autoFocus
+        onChange={(e) => setValue(e.target.value)} onBlur={() => finish(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); }
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+        }} />
+      <span id={howId} className="el-line-editor__how el-caption el-secondary" dir={lineDir(how)}>{how}</span>
+    </>
   );
 }
 

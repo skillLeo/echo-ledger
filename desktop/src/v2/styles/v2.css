@@ -972,14 +972,20 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-player__time { color: var(--el-role-text-secondary); white-space: nowrap; }
 
 .el-transcript { display: flex; flex-direction: column; }
-.el-segment { display: grid; grid-template-columns: calc(var(--el-space-64) * 2) 1fr; gap: var(--el-space-16); padding-block: var(--el-space-12); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
+/* A line of the talk. The name's column holds a full name ("Muhammad Usman"); a longer one ends in "…" there and never
+   runs over the words. Name and words stand on one base line, in every script; a line being edited is a box, whose base
+   line is its lower edge. What is only for screen readers in a line stays in it (position), so it adds no empty page. */
+.el-segment { position: relative; display: grid; grid-template-columns: calc(var(--el-space-64) * 2.5) 1fr; align-items: baseline; gap: var(--el-space-16); padding-block: var(--el-space-12); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-segment:last-child { border-block-end: 0; }
+.el-segment:has(.el-line-editor) { align-items: start; }
 .el-segment__who { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; }
 .el-segment__speaker { font-weight: var(--el-text-body-strong-weight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-segment__time { color: var(--el-role-text-secondary); }
 .el-segment__time.el-num { font-size: var(--el-text-caption-size); }
 .el-segment--active { background: var(--el-role-accent-soft); margin-inline: calc(var(--el-space-12) * -1); padding-inline: var(--el-space-12); border-radius: var(--el-radius-sm); border-block-end-color: transparent; }
 .el-segment__text { min-inline-size: 0; overflow-wrap: anywhere; }
+/* English words in an Urdu window begin beside the name, on Windows as on a Mac, not at the far edge of the page. */
+.el-segment:dir(rtl) > .el-segment__text { text-align: match-parent; text-align: -webkit-match-parent; }
 .el-segment__play { border: 0; padding: 0; background: transparent; cursor: pointer; text-align: start; }
 .el-segment__play:hover { color: var(--el-role-accent-text); text-decoration: underline; }
 .el-transcript--play .el-segment__text { cursor: pointer; }
@@ -2449,15 +2455,19 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 /* The transcript tools: Find's bar and marks, a line edited in place, the history and the call notes. */
 .el-findbar { display: flex; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-8); }
 .el-findbar > .el-search { flex: 1; }
-mark.el-find { background: var(--el-role-warning-soft); color: inherit; border-radius: var(--el-radius-sm); }
+/* "4 of 13" in the page's own letters and direction, clear of the field's ring. */
+.el-findbar__count { margin-inline-start: var(--el-space-4); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Every place found is seen at a glance; the one in turn has the app's colour. */
+mark.el-find { background: color-mix(in srgb, var(--el-role-label-yellow-dot) 45%, transparent); color: inherit; border-radius: var(--el-radius-sm); }
 mark.el-find--current { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
-.el-line-edit { all: unset; cursor: text; border-radius: var(--el-radius-sm); outline: var(--el-border-hairline) dashed var(--el-role-border-strong); outline-offset: var(--el-space-2); }
+.el-line-edit { all: unset; display: block; box-sizing: border-box; inline-size: 100%; padding: var(--el-space-4) var(--el-space-8); cursor: text; border-radius: var(--el-radius-sm); outline: var(--el-border-hairline) dashed var(--el-role-border-strong); outline-offset: calc(-1 * var(--el-border-hairline)); }
 .el-line-edit:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-default); }
-.el-line-editor { inline-size: 100%; font: inherit; color: inherit; background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-sm); padding: var(--el-space-4) var(--el-space-8); resize: vertical; }
+.el-line-editor { inline-size: 100%; font: inherit; color: inherit; background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-accent-default); border-radius: var(--el-radius-sm); padding: var(--el-space-4) var(--el-space-8); resize: none; }
+.el-line-editor__how { display: block; }
 /* A window's own line over its buttons (how many places, what failed): kept free, so the buttons never move. */
 .el-dialog__line { display: flex; align-items: center; gap: var(--el-space-8); margin: var(--el-space-12) 0 0; min-block-size: var(--el-space-20); }
 .el-history { display: flex; flex-direction: column; gap: var(--el-space-8); }
-.el-history > li { display: flex; justify-content: space-between; gap: var(--el-space-12); }
+.el-history > li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--el-space-12); }
 .el-notes { display: flex; flex-direction: column; gap: var(--el-space-12); }
 .el-notes__list { display: flex; flex-direction: column; }
 .el-notes__line { display: flex; gap: var(--el-space-8); align-items: baseline; inline-size: 100%; text-align: start; border: 0; padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-sm); background: transparent; cursor: pointer; }
@@ -2788,6 +2798,7 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-segment__check { display: block; margin-block-start: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .el-suggest { all: unset; cursor: pointer; text-decoration: underline wavy; text-decoration-color: var(--el-role-accent); text-underline-offset: var(--el-space-2); }
 .el-suggest[aria-expanded="true"] { background: var(--el-role-accent-soft); border-radius: var(--el-radius-sm); }
+.el-suggest-pop__buttons { display: inline-flex; flex: none; align-items: center; gap: var(--el-space-8); }
 .el-suggest-pop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); }
 /* Under its line's words, not in the narrow column of the names; the line's own row gap is halved over it. */
 .el-segment > .el-suggest-pop { grid-column: 2; justify-self: start; margin-block: calc(var(--el-space-8) * -1) 0; }
@@ -2798,8 +2809,11 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 @media (prefers-reduced-motion: no-preference) { .el-word--on { transition: background-color var(--el-motion-fast) var(--el-motion-ease-out); } }
 
 /* The player's waveform (parity DT-REC-129, DT-REC-053): who speaks when, the bookmarks, how far it has played. */
-.el-wave { position: relative; display: flex; align-items: center; gap: var(--el-border-hairline); block-size: var(--el-space-40); padding-inline: var(--el-space-16); cursor: pointer; }
-.el-wave__bar { flex: 1; min-inline-size: var(--el-border-hairline); block-size: var(--el-wave-level); border-radius: var(--el-radius-sm); background: var(--el-role-label-teal-dot); opacity: 0.45; }
+.el-wave { position: relative; display: flex; align-items: center; gap: var(--el-border-hairline); block-size: var(--el-space-40); margin-block-start: var(--el-space-12); padding-inline: var(--el-space-16); cursor: pointer; }
+.el-wave__bar { flex: 1; min-inline-size: var(--el-border-hairline); block-size: var(--el-wave-level); border-radius: var(--el-radius-sm); background: var(--el-role-label-teal-dot); opacity: var(--el-wave-rest, 0.45); }
+/* In the dark the bars still to be heard need more of their colour to be seen on the card. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --el-wave-rest: 0.7; } }
+:root[data-theme="dark"] { --el-wave-rest: 0.7; }
 .el-wave__bar--2 { background: var(--el-role-label-amber-dot); }
 .el-wave__bar--played { opacity: 1; }
 .el-wave__mark { position: absolute; inset-block: 0; inset-inline-start: calc(var(--el-space-16) + (100% - var(--el-space-16) * 2) * var(--el-wave-at)); inline-size: var(--el-border-hairline); background: var(--el-role-text-primary); pointer-events: none; }
@@ -2855,7 +2869,7 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 .el-recording__offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
 
 /* A speaker's turn: the avatar and name once at its start; the lines after it sit close under it. */
-.el-segment__name { display: inline-flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
+.el-segment__name { display: inline-flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; max-inline-size: 100%; }
 .el-segment--cont { padding-block-start: 0; }
 .el-segment:has(+ .el-segment--cont) { border-block-end-color: transparent; }
 
