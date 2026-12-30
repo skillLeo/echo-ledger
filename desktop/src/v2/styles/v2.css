@@ -163,6 +163,10 @@
 .el-button--quiet:hover:not(:disabled) { background: var(--el-role-state-hover); }
 .el-button--danger { background: transparent; color: var(--el-role-danger-default); border-color: var(--el-role-border-control); }
 .el-button--danger:hover:not(:disabled) { background: var(--el-role-danger-soft); }
+/* In the dark the tokens' control border is the hairline's colour (1.25 to 1 on its ground): a second button read as
+   bare bold words. There it takes the strong border (3.5 to 1), as does every field and split button. */
+@media (prefers-color-scheme: dark) { :root[data-design="v2"]:not([data-theme="light"]) { --el-role-border-control: var(--el-role-border-strong); } }
+:root[data-design="v2"][data-theme="dark"] { --el-role-border-control: var(--el-role-border-strong); }
 /* Disabled: its border kept and its words a 75% mix of secondary text into disabled text, at least 4:1 on its fill
    and on the surface in both themes (4.3:1 and 4.8:1 light, 5.4:1 and 5.9:1 dark; Urdu's thin strokes need the 4:1;
    the disabled colour alone is 1.8:1 in light), still fainter than an enabled button's secondary words. */
