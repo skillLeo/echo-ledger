@@ -41,13 +41,15 @@ interface Setup {
   /** The view does not scroll. The lowest row of its one line begins at 0.46 of the height and goes on downward, the other
    *  hangs above it. Without room it is drawn with smaller letters, and then without its first screen rows. */
   fits?: boolean;
+  /** The list has a picture of its own, as on Windows (captionBox.css): it goes up as a whole. Without: a Mac. */
+  picture?: boolean;
 }
 
 /** How the newest line is drawn where it has to fit: the share of its letters, and how much of its lowest row is left out. */
 const WHOLE = { letters: 1, out: 0 };
 
 /** A column of lines with real heights, which jsdom does not have. `commit` draws what changed, as React does. */
-function column({ height = 500, width = 400, notes = false, webkit = false, fits = false }: Setup = {}) {
+function column({ height = 500, width = 400, notes = false, webkit = false, fits = false, picture = false }: Setup = {}) {
   const words = new Map<string, number[]>();
   const starts = new Map<string, number>();
   const list = createLineList((id) => starts.get(id) ?? Infinity);
@@ -60,6 +62,7 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
   frame.append(box);
   document.body.append(frame);
   page.style.rowGap = `${GAP}px`;
+  if (picture) page.style.willChange = "transform";
   /** What was written into the page: which element got another look or another place. */
   const written = new Set<HTMLElement>();
   const here = new Map<string, Drawn>();
@@ -298,6 +301,16 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
       const out = room.ids.filter((id) => { const { el, parts } = here.get(id)!; return written.has(el) || parts.some((part) => written.has(part.el)); });
       written.clear();
       return out;
+    },
+    /** How far the list as a whole is from its place. */
+    lifted: () => page.style.transform,
+    /** A row under this line that is no line (MissingSound.tsx). Says where it stands. */
+    rowUnder(id: string) {
+      const row = page.appendChild(document.createElement("div"));
+      row.className = "mdb-missing";
+      const top = () => { const line = here.get(id)!; return layout().topOf(line) - lifted(line.el) + lineHeight(line) + lifted(row); };
+      row.getBoundingClientRect = () => rect(top(), GAP);
+      return top;
     },
     fit: () => fit,
     ids: () => room.ids,
@@ -1055,6 +1068,126 @@ describe("a long call costs a new word no more than a short one", () => {
     await it.say({ l30: 80 });
     expect(it.rowHeights("l30")).toEqual(["110px"]);
     expect(movedDown(before, it.seen())).toEqual([]);
+  });
+});
+
+describe("a Mac draws the list again with every step: there only what is seen goes up, and it looks as if the whole list did", () => {
+  /** A new line begins under so many others: what was written to until all stand in their places. */
+  async function begins(lines: number, more: Setup = {}) {
+    const it = column(more);
+    if (lines > 30) await it.say(Object.fromEntries(Array.from({ length: lines - 30 }, (_, i) => [`l${i + 1}`, 80])));
+    for (let i = Math.max(0, lines - 30) + 1; i <= lines; i++) await it.say({ [`l${i}`]: 80 });
+    it.frames(REST);
+    it.changed();
+    const seen = new Set([...it.seen().keys()].map((row) => row.split(" ")[0]));
+    const lifts = new Set<string>();
+    await it.say({ [`l${lines + 1}`]: 80 });
+    // Not until the end: then the one that went out is told that it is far.
+    it.frames(8, () => lifts.add(it.lifted()));
+    return { it, seen, lifts: [...lifts], changed: it.changed() };
+  }
+
+  it("a new line changes as many lines after 3,000 as after 30: those that are seen, and never the list", async () => {
+    const [short, long] = [await begins(30), await begins(3000)];
+    expect(long.it.ids().length).toBe(60);
+    for (const { it, seen, lifts, changed } of [short, long]) {
+      expect(lifts).toEqual([""]);
+      expect(changed).toEqual(it.ids().slice(-seen.size - 1));
+    }
+  });
+
+  it("a line just above the box goes along: what hangs under it is still seen", async () => {
+    // Line 2 ends 32 px above the box, and not 42.
+    const [near, off] = [await begins(9, { height: 510 }), await begins(9)];
+    expect([near.seen.has("l2"), near.changed.includes("l2"), off.changed.includes("l2")]).toEqual([false, true, false]);
+  });
+
+  it("where it has a picture of its own (Windows) the list goes as a whole", async () => {
+    const { lifts } = await begins(3000, { picture: true });
+    expect(lifts.length).toBeGreaterThan(4);
+    expect(lifts).not.toContain("");
+  });
+
+  /** The same talk in both, each from the beginning. */
+  async function both<T>(run: (it: Column) => Promise<T>, more: Setup = {}): Promise<[T, T]> {
+    const out: T[] = [];
+    for (const picture of [true, false]) {
+      vi.useFakeTimers();
+      const it = column({ ...more, picture });
+      out.push(await run(it));
+      it.leave();
+      document.body.replaceChildren();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+    return [out[0], out[1]];
+  }
+  const places = (it: Column) => [...it.seen()].map(([row, top]) => `${row} ${top.toFixed(2)}`).join(", ");
+
+  it.each([[1, 20261230], [2, 11], [3, 4711]])("every row stands at the same place in every frame of 400 random steps, also when the window changes and the reader scrolls (%i)", async (_, seed) => {
+    let moved = 0;
+    const [whole, single] = await both(async (it) => {
+      const random = dice(seed);
+      const some = (to: number) => Math.floor(random() * to);
+      const looks: string[] = [];
+      const look = (step: string) => void looks.push(`${step}: ${places(it)}`);
+      let next = 1;
+      for (let step = 1; step <= 400; step++) {
+        const ids = it.list.ids();
+        const changes: Record<string, Words> = {};
+        const rows = () => [20 + 20 * some(3), random() < 0.03 ? 300 : 40 + 40 * some(3)];
+        const what = random();
+        if (!ids.length || what < 0.35) changes[`l${next++}`] = rows();
+        else if (what < 0.85) changes[ids[Math.max(0, ids.length - 1 - some(3))]] = rows();
+        if (ids.length > 4 && random() < 0.12) changes[ids[ids.length - 2 - some(3)]] = undefined;
+        await it.say(changes);
+        look(`step ${step}`);
+        it.frames(some(9), () => look(`step ${step}, moving`));
+        const other = random();
+        if (other < 0.1) await it.tall(380 + 20 * some(14));
+        else if (other < 0.15) await it.onlyBox(440 + 20 * some(7));
+        else if (other < 0.17) await it.letters(1 + some(3) / 10);
+        else if (other < 0.22) await it.scroll(it.box.scrollTop - 20 * some(10));
+        else if (other < 0.3) await it.scroll(1e9);
+        look(`step ${step}, then`);
+        it.frames(some(9), () => { look(`step ${step}, moving on`); if (it.lifted()) moved++; });
+      }
+      return looks;
+    }, { notes: true });
+    expect(single.length).toBe(whole.length);
+    expect(single.flatMap((look, i) => (look === whole[i] ? [] : [`${look}\n  and as a whole ${whole[i]}`])).slice(0, 2)).toEqual([]);
+    expect(moved).toBeGreaterThan(100);
+  });
+
+  it("the window gets higher in the middle of the way: the line that comes into sight above goes along with the others", async () => {
+    const [whole, single] = await both(async (it) => {
+      for (let i = 1; i <= 12; i++) await it.say({ [`l${i}`]: 80 });
+      it.frames(REST);
+      await it.say({ l13: 80 });
+      it.frames(2);
+      const before = it.seen().size;
+      await it.tall(700);
+      const looks = [places(it)];
+      it.frames(REST, () => looks.push(places(it)));
+      return { looks, more: it.seen().size > before };
+    });
+    expect([whole.more, single]).toEqual([true, whole]);
+  });
+
+  it("a row between two lines goes along, where the computer lost the sound", async () => {
+    const [whole, single] = await both(async (it) => {
+      for (let i = 1; i <= 9; i++) await it.say({ [`l${i}`]: 80 });
+      it.frames(REST);
+      const [seen, first] = [it.rowUnder("l7"), it.rowUnder("l1")];
+      const begin = seen();
+      await it.say({ l10: 80 });
+      const looks: number[][] = [];
+      it.frames(REST, () => looks.push([seen(), it.seen().get("l7")!]));
+      expect(looks[0][0]).toBeGreaterThan(begin - 74);
+      expect(looks[REST - 1][0]).toBe(begin - 74);
+      return { looks, above: first() < 0 };
+    });
+    expect(single).toEqual(whole);
   });
 });
 
