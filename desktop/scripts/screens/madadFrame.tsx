@@ -34,7 +34,7 @@ import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
 import { DOUBTS } from "../../src/madad/store/doubt";
-import { CallStrip, NO_ACTIONS, stripOpen, usedUpWords, whyNoAsk, type StripActions } from "../../src/madad/strip";
+import { CallStrip, NO_ACTIONS, stripOpen, usedUpWords, whyNoAskWords, type StripActions } from "../../src/madad/strip";
 import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, type Cannot, type ProofPanelProps } from "../../src/madad/side";
@@ -253,7 +253,7 @@ function WindowBoard() {
       popUps={tools?.popUps}
       proof={tools?.proof || (opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> })}
       panel={(tab) => tab === "file" && (call || (moment === "before" && params.get("file") !== "none")) ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live" || moment === "paused"} paused={moment === "paused"} waits={moment === "before"} pack={call?.state.pack} counts={known.counts} items={call?.agreed?.items} facts={known.facts} privacy={privacy} onOpenFile={nothing} />
-        : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={"sentences" in used ? null : (text) => { did("onAsk")(text); return true; }} why={"sentences" in used ? usedUpWords(call.state, lang) : word(whyNoAsk(call.state), lang)} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
+        : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={"sentences" in used ? null : (text) => { did("onAsk")(text); return true; }} why={"sentences" in used ? usedUpWords(call.state, lang) : whyNoAskWords(call.state, lang)} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null}
