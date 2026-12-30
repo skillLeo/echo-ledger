@@ -1,0 +1,66 @@
+[package]
+name = "sign-laptop"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Signs EchoLedger's update files on the Windows computer that has the key"
+publish = false
+
+[lib]
+name = "sign_laptop"
+
+[[bin]]
+name = "sign-laptop"
+path = "src/main.rs"
+
+# Every version is fixed. minisign 0.9.1 is the one inside Tauri's own tool 2.12.4, which makes these keys.
+[dependencies]
+ct-codecs = "=1.1.6"
+ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["fast", "std", "zeroize"] }
+minisign = "=0.9.1"
+sha2 = "=0.10.9"
+zeroize = "=1.9.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_ErrorReporting",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "=3.0.12"
+
+# minisign-verify is the check that the installed apps make.
+[dev-dependencies]
+blake2 = "=0.10.6"
+minisign-verify = "=0.3.0"
+
+# Opening a key costs so much on purpose that the tests would crawl without this.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

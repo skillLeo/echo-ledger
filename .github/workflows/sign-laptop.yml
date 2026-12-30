@@ -1,0 +1,64 @@
+# The small program that signs EchoLedger's update files on one Windows computer: it is built and tried out here with
+# throw-away keys. No secret of this repository is used, nothing is released, and only the branches made for it start it.
+name: Sign laptop
+
+on:
+  push:
+    branches: ['ci/sign-laptop-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-laptop-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    name: Build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: Read by the compiler
+        working-directory: sign-laptop
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        working-directory: sign-laptop
+        run: cargo test --locked --no-fail-fast
+      - name: The program
+        working-directory: sign-laptop
+        run: |
+          cargo build --locked --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Get-Item target\release\sign-laptop.exe
+          $sum = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          "$sum $($exe.Length) bytes"
+          "``$sum`` ($($exe.Length) bytes)" >> $env:GITHUB_STEP_SUMMARY
+      - name: What it needs from Windows, and that no part of the network is among it
+        working-directory: sign-laptop
+        run: |
+          $visual = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-Item "$visual\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          $parts = & $dumpbin /nologo /dependents target\release\sign-laptop.exe | Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim().ToLower() }
+          $parts
+          if (-not $parts) { throw 'no list' }
+          if ($parts -match '^(ws2_32|wsock32|winhttp|wininet|urlmon|dnsapi|iphlpapi|mswsock|websocket)') { throw 'the program can reach the network' }
+          if ($parts -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt)') { throw 'the program needs something that may not be on the computer' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sign-laptop
+          path: sign-laptop/target/release/sign-laptop.exe
+          if-no-files-found: error
