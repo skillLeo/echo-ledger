@@ -3368,6 +3368,8 @@ span.el-rec__label { pointer-events: none; }
 /* Line 2's state: grey words; Failed · Retry and No audio in the danger colour (the only red on a row). */
 .el-rec-state { display: inline-flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; max-inline-size: 100%; }
 .el-rec-state > span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The recording's own words in the line's size: their language gives them only its letters. */
+.el-rec-state [lang], .el-hit__line [lang] { font-size: inherit; line-height: inherit; }
 .el-rec-state--danger { color: var(--el-role-danger-default); }
 .el-rec-state .el-icon { flex: none; }
 /* In Urdu a recording's name, its second line and a label's name clip as a row's title does and take the same room for

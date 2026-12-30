@@ -18,7 +18,7 @@ import {
   Badge, Banner, Button, Card, Dialog, PickBox, useFocusTrap, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, SkeletonRow,
   Toast, ToastRegion, BackToTop, scrollRootOf, LabelMark,
 } from "../components";
-import { binHours, binSentence, eraseInWords, groupTitle, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
+import { binHours, binSentence, eraseInWords, groupTitle, heardLang, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
 import { RecordingRow } from "./RecordingRow";
 import { useFitRow, useTabsFit } from "./fitRow";
 import { usePageTitle } from "../pageTitle";
@@ -2256,7 +2256,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                           <button key={`${h.transcript_id}-${h.segment_index}`} type="button" className="el-hit__line" onClick={() => openHit(r.session.id, h.start_ms)}
                             aria-label={t("Play :name from :time", { name, time: timestamp(h.start_ms) })}>
                             <span className="el-num el-caption el-secondary">{timestamp(h.start_ms)}</span>
-                            <span dir="auto"><b>{h.speaker}:</b> {snippetParts(h.snippet, h.highlights).map((p, k) => (p.hit ? <mark key={k}>{p.text}</mark> : <span key={k}>{p.text}</span>))}</span>
+                            <span dir="auto"><b>{h.speaker}:</b> <span lang={heardLang(r.session, h.snippet)}>{snippetParts(h.snippet, h.highlights).map((p, k) => (p.hit ? <mark key={k}>{p.text}</mark> : <span key={k}>{p.text}</span>))}</span></span>
                           </button>
                         ))}
                       </li>
