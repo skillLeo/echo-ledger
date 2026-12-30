@@ -213,6 +213,36 @@ describe("writing the call notes again", () => {
     expect(orders()).toEqual([{ id: "s9", language: "en" }]);
   });
 
+  it("notes ordered again an hour later have their own 10 minutes, whatever this window saw of the earlier order", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    respond("session_notes", { data: notes({ id: "n7", session_id: "s7", status: "pending" }) });
+    const page = async () => {
+      const view = render(<CallNotesV2 sessionId="s7" onSeek={onSeek} say={say} />);
+      await wait(0);
+      await wait(0);
+      return view;
+    };
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const first = await page();
+    await wait(60_000);
+    first.unmount();
+    // They came while another page was open, and were ordered again on the phone.
+    await wait(6 * NOTES_WAIT_MS);
+    const second = await page();
+    expect(screen.getByRole("status")).toHaveTextContent(WRITING);
+    expect(again()).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(again());
+    expect(orders()).toEqual([]);
+    await wait(2 * NOTES_WAIT_MS);
+    expect(screen.getByRole("status")).toHaveTextContent("This is taking longer than usual.");
+    // The page was in sight all that time: five minutes away from it make no new order of this one.
+    second.unmount();
+    await wait(NOTES_WAIT_MS / 2);
+    await page();
+    expect(screen.getByRole("status")).toHaveTextContent("This is taking longer than usual.");
+    expect(again()).not.toHaveAttribute("aria-busy");
+  });
+
   it("in Urdu these lines are Urdu, and so is the server's reason that there is no transcript yet", async () => {
     await act(() => setLanguage("ur", { root: false }));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

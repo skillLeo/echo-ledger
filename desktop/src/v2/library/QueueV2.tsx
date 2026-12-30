@@ -40,7 +40,8 @@ function meta(item: PendingItem | UploadItem, startedAt: string, durationMs: num
 }
 /**
  * How many lines a row's line may take: in Urdu two, so a long one (its first words, why it failed) wraps before it is
- * cut and its start (the app and when) is never the part lost; one in English, as always.
+ * cut and its start (the app and when) is never the part lost; one in English, as always, but two where the upload
+ * failed (UploadRow): why, and what to do, are the end of its line.
  */
 const metaLines = (): 1 | 2 => (isRtl() ? 2 : 1);
 
@@ -408,7 +409,7 @@ function UploadRow({ item, meta: line, control, after }: { item: UploadItem; met
   const title = uploadTitle(item);
   return (
     <>
-      <ListRow title={title} strong leading={avatar(item)} meta={line} metaLines={metaLines()}
+      <ListRow title={title} strong leading={avatar(item)} meta={line} metaLines={item.state === "failed" ? 2 : metaLines()}
         control={<span className="el-page__actions" role="group" aria-label={title} data-testid={`upload-${item.id}`}>{control}</span>} />
       {after && <li className="el-group__progress">{after}</li>}
     </>
