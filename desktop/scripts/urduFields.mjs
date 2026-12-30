@@ -6,7 +6,9 @@
 // or a final م, and about 6 px past where the words start for a starting ک's stroke.
 // The other controls (buttons, a split button, a select, chips, badges, tabs, choices, a menu's rows, list rows of one and
 // two lines) are measured for the room they leave over and under their words, seven words each: "محفوظ کریں" fills a
-// button nearly to its edges, "مدد" leaves room over it, so the seven together stand in the middle or they don't.
+// button nearly to its edges, "مدد" leaves room over it, so the seven together stand in the middle or they don't. Then
+// the same with seven words in Latin letters and digits ("Pro", "3", "1:35"), and a key and a count beside an Urdu word:
+// those have a line of their own, 4 px higher than Nastaliq's (v2.css, "EL Urdu Line").
 // Scenes: the controls' own page (the same page, "&part=controls"); the fields' own page (scripts/screens/urduFields.html: every shared field, Urdu words with those strokes); in
 // the screens fixture (every v2 flag; in Urdu v21_urdu on and the account's language Urdu, "&applang=ur") Settings'
 // search, a recording's Rename dialog, Ask's question, a row's Labels list with its search field, the Assistant's
@@ -19,7 +21,8 @@
 // person writing Urdu with the app in English sees). Saves <out>/<platform>-<scene>-<state>-<theme>.png (out:
 // docs/design/screens/desktop/urdu-fields/<lang> unless --out says) and fails when a field loses more than half a pixel
 // of ink or its height changes with focus (with Urdu typed in an English window a field grows for its words, as it
-// should, so its empty and typed heights aren't compared).
+// should, so its empty and typed heights aren't compared), and when an Urdu window's control has its words further off
+// the middle than LIMIT says.
 //   node scripts/urduFields.mjs [--lang=ur|en] [--words=ur|en] [--out=<folder>] [--only=macos,windows] [--themes=light,dark] [--scenes=controls,fields,settings]
 import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
@@ -58,6 +61,23 @@ const base = server.resolvedUrls.local[0];
 await mkdir(out, { recursive: true });
 const problems = [];
 
+/**
+ * The most, in px, that the room over a control's words may differ from the room under them, for every control the same.
+ * The middle word of seven is read, so one with a tall first stroke or a tail doesn't decide. Half of it, a border's px
+ * and the rounding to half pixels make by themselves, and nobody sees a word that stands 1 px off the middle.
+ */
+const LIMIT = 2;
+/** The controls that are further off, each with its own most and the reason. */
+const KNOWN = {
+  // 1 px lower than its middle for "پروجیکٹس" (Projects), which would cross the upper edge.
+  "macos chip": 3.5,
+  // The same words as in a plain button, half a pixel higher in WebKit.
+  "macos split button": 2.5,
+  // One word, the tallest there is; 2 px lower already.
+  "windows recording's Export": 4,
+  "windows payment window's button": 3.5,
+};
+
 /** What is measured: text inputs and text areas, and the title row's words that clip for an ellipsis. */
 const HOLDERS = "input, textarea, .el-titlerow__placeholder, .el-titlerow__scope > span";
 
@@ -78,7 +98,7 @@ const markFields = (page) => page.evaluate((holders) => {
   });
 }, HOLDERS);
 
-const INK_STYLE = `[data-ink], [data-ink]::placeholder { color: #ff00ff !important; -webkit-text-fill-color: #ff00ff !important; caret-color: transparent !important; opacity: 1 !important; }
+const INK_STYLE = `[data-ink], [data-ink] *, [data-ink]::placeholder { color: #ff00ff !important; -webkit-text-fill-color: #ff00ff !important; caret-color: transparent !important; opacity: 1 !important; }
 [data-ink-hide], [data-ink-hide]::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; caret-color: transparent !important; }`;
 
 /** The rows a magenta ink covers in each part (CSS px) of a picture `width` wide; null for a part without any. */
@@ -219,9 +239,12 @@ async function controlRooms(page) {
     const boxes = await page.evaluate(([turn, free]) => {
       document.documentElement.toggleAttribute("data-ink-free", free);
       return [...document.querySelectorAll("[data-control]")].flatMap((line) => [...line.querySelectorAll(line.dataset.box)].flatMap((el, i) => {
-        el.toggleAttribute("data-ink", i % 2 === turn);
+        const part = line.dataset.part ? el.querySelector(line.dataset.part) : el;
+        part.toggleAttribute("data-ink", i % 2 === turn);
         const r = el.getBoundingClientRect();
-        return i % 2 === turn ? [{ control: line.dataset.control, words: el.innerText.trim().split("\n")[0], x: r.left, y: r.top, width: r.width, height: r.height }] : [];
+        // A line along one edge (a chosen tab's) is no room for words.
+        const { borderTopWidth: head, borderBottomWidth: foot } = getComputedStyle(el), edges = parseFloat(head) - parseFloat(foot);
+        return i % 2 === turn ? [{ control: line.dataset.control, words: part.innerText.trim().split("\n")[0] || part.dataset.keys, x: r.left, y: r.top, width: r.width, height: r.height, edges }] : [];
       }));
     }, [turn, free]);
     await page.waitForTimeout(100);
@@ -302,14 +325,18 @@ const SCENES = {
     await page.locator('[data-ready="true"]').waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.addStyleTag({ content: INK_STYLE });
+    // The whole page in one picture: the words are read from it.
+    await page.setViewportSize({ width: 1600, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await shot(page, platform, "controls", "rest", theme);
     const byControl = Map.groupBy(await controlRooms(page), (r) => r.control);
     for (const [control, rooms] of byControl) {
       const px = (n) => Math.round(n * 10) / 10;
       const middle = (key) => px(rooms.map((r) => r[key]).sort((a, b) => a - b)[rooms.length >> 1]);
       const least = (key) => px(Math.min(...rooms.map((r) => r[key])));
+      const off = px(Math.abs(middle("over") - middle("under") - rooms[0].edges)), allowed = KNOWN[`${platform} ${control}`] ?? LIMIT;
       const note = `${label} ${control}, ${px(rooms[0].height)} px: ${middle("over")} over its words and ${middle("under")} under them (least ${least("over")} and ${least("under")})`;
-      console.log(`  ${note}`);
+      console.log(`  ${note}${off > LIMIT ? `, off the middle by ${off}` : ""}`);
+      if (lang === "ur" && off > allowed) problems.push(`${note}: ${off} px apart, ${allowed} at most`);
       for (const r of rooms) if (r.lost > 0.5) problems.push(`${label} ${control}: “${r.words}” ink lost ${px(r.lost)} px (cut)`);
     }
     await page.close();
@@ -522,4 +549,4 @@ if (problems.length) {
   console.error(`\n${problems.join("\n")}`);
   process.exit(1);
 }
-console.log(`\nNo field cut its words or changed height; pictures in ${out}`);
+console.log(`\nNo field cut its words or changed height${lang === "ur" ? ", and every control has its words in the middle" : ""}; pictures in ${out}`);
