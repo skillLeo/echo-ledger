@@ -766,6 +766,25 @@
     {"lang": "ur", "term": "تہرا", "send": null},
     {"lang": "ar", "term": "مزدوج", "send": null},
     {"lang": "en", "term": "tripling", "send": null},
-    {"lang": "en", "term": "semi annual", "send": null}
+    {"lang": "en", "term": "semi annual", "send": null},
+    {"lang": "ur-Latn", "term": "pandrawa", "send": null},
+    {"lang": "ur-Latn", "term": "giyarawan", "send": null},
+    {"lang": "ur-Latn", "term": "chodaween", "send": null},
+    {"lang": "ur-Latn", "term": "satrave din", "send": null},
+    {"lang": "ur-Latn", "term": "teraveen", "send": null},
+    {"lang": "ur-Latn", "term": "atharawan", "send": null},
+    {"lang": "ur-Latn", "term": "daswain", "send": null},
+    {"lang": "ur-Latn", "term": "nauwain muharram", "send": null},
+    {"lang": "ur-Latn", "term": "aatwi", "send": null},
+    {"lang": "ur-Latn", "term": "nouwin", "send": null},
+    {"lang": "ur-Latn", "term": "Barawa", "send": "Barawa"},
+    {"lang": "ur-Latn", "term": "Barawi", "send": "Barawi"},
+    {"lang": "ur-Latn", "term": "Barave", "send": "Barave"},
+    {"lang": "ur-Latn", "term": "Solawi", "send": "Solawi"},
+    {"lang": "ur-Latn", "term": "Satrawi", "send": "Satrawi"},
+    {"lang": "ur-Latn", "term": "Atharava", "send": "Atharava"},
+    {"lang": "ur-Latn", "term": "gyaarah", "send": null},
+    {"lang": "ur-Latn", "term": "choubees", "send": null},
+    {"lang": "ur-Latn", "term": "chhabeeswaan", "send": null}
   ]
 }

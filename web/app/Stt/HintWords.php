@@ -209,9 +209,13 @@ final class HintWords
     {
         $words = [];
         $high = array_keys(array_filter($numbers, static fn (int|float $value): bool => $value === 5 || $value > 6));
-        // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
-        foreach ([...$high, ...(array) preg_replace('/a(?=h$)/', '', $high), ...(array) preg_replace('/(?:ہ|ah?)$/u', '', $high)] as $front) {
-            if (mb_strlen($front) >= $least && ! str_ends_with($front, 'a')) {
+        $fronts = $high;
+        // In front of the ending "gyarah" often loses its "a", its "h" or both, and گیارہ its last letter.
+        foreach (['/a(?=h$)/', '/(?<=a)h$/', '/(?:ہ|ah?)$/u'] as $lost) {
+            array_push($fronts, ...(array) preg_replace($lost, '', $high));
+        }
+        foreach (array_unique($fronts) as $front) {
+            if (mb_strlen($front) >= $least) {
                 foreach ($ends as $end) {
                     $words[] = $front.$end;
                 }

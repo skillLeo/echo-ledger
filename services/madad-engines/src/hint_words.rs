@@ -226,11 +226,12 @@ fn ordinals(numbers: &Value, least: usize, ends: &[String]) -> Vec<String> {
         if !value.as_f64().is_some_and(|value| value == 5.0 || value > 6.0) {
             continue;
         }
-        // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
-        let thin = number.strip_suffix("ah").map(|front| format!("{front}h"));
-        let short = number.strip_suffix('ہ').or(number.strip_suffix("ah")).or(number.strip_suffix('a')).map(str::to_owned);
-        for front in [Some(number.clone()), thin, short].into_iter().flatten() {
-            if front.chars().count() >= least && !front.ends_with('a') {
+        // In front of the ending "gyarah" often loses its "a", its "h" or both, and گیارہ its last letter.
+        let both = number.strip_suffix("ah");
+        let one = ["h", "a"].map(|kept| both.map(|front| format!("{front}{kept}")));
+        let short = both.or(number.strip_suffix(['ہ', 'a'])).map(str::to_owned);
+        for front in one.into_iter().chain([Some(number.clone()), short]).flatten() {
+            if front.chars().count() >= least {
                 made.extend(ends.iter().map(|end| format!("{front}{end}")));
             }
         }
