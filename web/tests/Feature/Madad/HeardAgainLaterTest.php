@@ -1145,6 +1145,63 @@ it('writes down what the lines cost before the next one goes to the other engine
         ->and(UsageLedgerEntry::query()->where('report_id', 'like', 'check/%')->orderBy('id')->pluck('provider')->all())->toBe(['groq', 'elevenlabs']);
 });
 
+/** The row of the money cannot be written at its [$times] writes, counted from here on; the mistake holds words of the call. */
+function laterNoMoney(int ...$times): void
+{
+    $write = 0;
+    UsageLedgerEntry::saving(function () use (&$write, $times): void {
+        if (in_array(++$write, $times, true)) {
+            throw new RuntimeException(LATER_SPILL);
+        }
+    });
+}
+
+it('loses no answer when its cost cannot be written down, and the next one makes the sum good', function () {
+    laterHears(fn (): string => LATER_DAY[0]);
+    $w = laterCall(laterLines(6));
+    $full = null;
+    UsageLedgerEntry::saved(function (UsageLedgerEntry $row) use (&$full): void {
+        $full = $row->billed_ms;
+    });
+    laterNoMoney(1, 3);
+    $log = laterLog();
+
+    expect(laterFirst($w))->toMatchArray(['checked' => 6, 'failed' => 0])->and(laterSent())->toHaveCount(6)->and(laterInDoubt($w))->toBe([])
+        ->and($w['transcript']->meta)->not->toHaveKey('double_check_left')->and(laterCosts($w))->toBe([$full])->and($full % 6)->toBe(0)
+        ->and(array_column($log->getArrayCopy(), 0))->toBe(array_fill(0, 2, 'The cost of a check was not written down'))
+        ->and($log[1][1])->toMatchArray(['transcript' => $w['transcript']->id, 'provider' => 'groq', 'billed_ms' => $full / 2])
+        ->and(json_encode($log, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR))->not->toContain('photos')->not->toContain('0a1b2c3d');
+});
+
+it('keeps the number of a job at AssemblyAI when its cost cannot be written down, and fetches the answer', function () {
+    laterAssembly(asks: 2);
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterNoMoney(2);
+    $log = laterLog();
+    laterFirst($w);
+    expect(laterListed())->toBe(['eu_job0', 'eu_job1', 'eu_job2']);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 3, 'failed' => 0])->and(laterSent())->toHaveCount(3)->and(laterInDoubt($w))->toBe([])->and(laterCosts($w))->toHaveCount(2)
+        ->and(array_column($log->getArrayCopy(), 0))->toBe(['The cost of a check was not written down'])
+        ->and($log[0][1])->toMatchArray(['transcript' => $w['transcript']->id, 'provider' => 'assemblyai'])->toHaveKey('billed_ms')
+        ->and(json_encode($log, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR))->not->toContain('photos')->not->toContain('0a1b2c3d');
+});
+
+it('still says why AssemblyAI gave no answer to our start when its cost cannot be written down either', function () {
+    laterAssembly(instead: laterTakes(fn () => Http::response(['error' => LATER_SPILL], 500)));
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(1));
+    laterNoMoney(1);
+    $log = laterLog();
+    laterFirst($w);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 0, 'failed' => 1])->and(laterInDoubt($w))->toBe([0])
+        ->and($log->getArrayCopy())->toContain(['Double-check clip failed', ['transcript' => $w['transcript']->id, 'provider' => 'assemblyai', 'error' => 'HTTP 500'], '']);
+});
+
 it('tells that the minutes of the month are used up when the lines of a check reach the limit', function () {
     app(SettingsRepository::class)->set('budget.monthly_minutes', 1);
     $w = laterCall(laterLines(8)); // ten seconds each with Groq: the sixth reaches it

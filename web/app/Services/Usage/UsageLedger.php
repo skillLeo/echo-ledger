@@ -15,6 +15,7 @@ use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\FinalTranscriptCoordinator;
+use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\NormalizedTranscript;
@@ -24,7 +25,9 @@ use App\Stt\Support\PaidAudio;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Writes the usage ledger (docs/API.md "Usage and monthly limit"): streaming periods reported by devices and final
@@ -374,6 +377,19 @@ final class UsageLedger
         ];
 
         return $row === null ? UsageLedgerEntry::query()->firstOrCreate($id, $values) : UsageLedgerEntry::query()->updateOrCreate($id, $values);
+    }
+
+    /**
+     * recordCheck() for a check that is still at work: what was heard is paid for, so it is worth more than its row. A row that cannot be
+     * written stops nothing; the log says how much is missing, until the same row is written again with its new sum.
+     */
+    public function noteCheck(Transcript $transcript, SttProviderKey $provider, int $billedMs, string $row): void
+    {
+        try {
+            $this->recordCheck($transcript, $provider, $billedMs, $row);
+        } catch (Throwable $e) {
+            Log::warning('The cost of a check was not written down', ['transcript' => $transcript->id, 'provider' => $provider->value, 'billed_ms' => $billedMs, 'error' => ProviderCopyEraser::reason($e)]);
+        }
     }
 
     /**

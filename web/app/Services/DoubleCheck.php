@@ -534,7 +534,8 @@ final class DoubleCheck
                 continue;
             }
             unset($left['lines'][$i]);
-            $this->ledger->recordCheck($transcript, $engine, $billedMs += $answer['billed_ms'], $row);
+            $billedMs += $answer['billed_ms'];
+            $this->ledger->noteCheck($transcript, $engine, $billedMs, $row);
             self::heard($transcript, $engine, $i, $answer['text'], $left, $notes);
         }
 

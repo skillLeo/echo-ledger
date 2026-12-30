@@ -77,7 +77,7 @@ final class AssemblyAiClips
             throw $e;
         } finally {
             // Also when only the answer got lost: a line that it took is one that we pay for.
-            $mayHaveIt ? $this->ledger->recordCheck($transcript, SttProviderKey::AssemblyAi, $ms, $row) : null;
+            $mayHaveIt ? $this->ledger->noteCheck($transcript, SttProviderKey::AssemblyAi, $ms, $row) : null;
         }
 
         return $job;
