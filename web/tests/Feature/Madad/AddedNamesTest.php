@@ -171,7 +171,7 @@ it('leaves room for the people of the project: of many added names the newest fi
         ->and(LikelyNames::all($this->file->fresh()))->toHaveCount(18);
 });
 
-it('says that the call knows it only when a call that runs with this project reads its names', function (bool $says, ?array $rights, int $minutes, string $whose) {
+it('says that the call knows it only when a call that runs with this project reads its names', function (bool $says, ?array $rights, int $minutes, string $whose, string $name = 'Zentrix') {
     $other = User::factory()->create();
     $files = ['this one' => $this->file, 'another project' => Client::factory()->create(['user_id' => $this->file->user_id, 'workspace_id' => $this->file->workspace_id]),
         'another person' => Client::factory()->create(['user_id' => $other->id, 'workspace_id' => $other->current_workspace_id])];
@@ -181,7 +181,8 @@ it('says that the call knows it only when a call that runs with this project rea
         (new MadadCall)->forceFill(['capture_session_id' => $call->id, 'workspace_id' => $of->workspace_id, 'user_id' => $of->user_id, 'tickets' => 1, 'rights' => $rights, 'client_id' => $of->id, 'file_version' => 1, 'held_cents' => 0, 'ticket_ends_at' => now()->addMinutes($minutes)])->save();
     }
 
-    addName($this->file, 'Zentrix')->assertCreated()->assertExactJson(['name' => 'Zentrix', 'in_call' => $says]);
+    addName($this->file, $name)->assertCreated()->assertExactJson(['name' => $name, 'in_call' => $says]);
+    expect($this->file->keyterms()->pluck('term')->all())->toBe([$name]);
 })->with([
     'a call with the checks' => [true, ['ear2', 'again', 'checks'], 15, 'this one'],
     // The second ear hears, but the relay never asks for the list.
@@ -190,6 +191,12 @@ it('says that the call knows it only when a call that runs with this project rea
     'a call with another project' => [false, ['ear2', 'checks'], 15, 'another project'],
     'the call of another person' => [false, ['ear2', 'checks'], 15, 'another person'],
     'no call' => [false, null, 0, 'this one'],
+    // No ear is ever told such a word, and in the captions a month stays the month it is. The name is on the list all the same.
+    'a month as a name' => [false, ['ear2', 'checks'], 15, 'this one', 'June'], 'in Urdu letters' => [false, ['ear2', 'checks'], 15, 'this one', 'جون'],
+    'a day as a name' => [false, ['ear2', 'checks'], 15, 'this one', 'Friday'], 'a day in the name of a company' => [false, ['ear2', 'checks'], 15, 'this one', 'Monday.com'],
+    'a price word as a name' => [false, ['ear2', 'checks'], 15, 'this one', 'Price'],
+    // The ears are told the rest, and the captions know the whole name.
+    'a month and a family name' => [true, ['ear2', 'checks'], 15, 'this one', 'April Johnson'], 'a name that only looks like a month' => [true, ['ear2', 'checks'], 15, 'this one', 'Mars'],
 ]);
 
 it('is not there while the call window is off, and keeps nothing', function () {

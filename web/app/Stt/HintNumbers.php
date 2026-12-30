@@ -13,18 +13,19 @@ use App\Services\Madad\KeyFacts\Text;
 /**
  * Numbers in words among the word hints ("five thousand", "خمستعش ألف", "پانچ ہزار", "paanch hazaar"): an engine that is
  * given one hears it where another was said. The shared reader of Madad says what is a number; no list of words stands
- * here. A single small number is mostly a name ("Khalid Three", "سبعة") and stays. The terms and what is left of them are in
- * resources/madad/data/hint_terms.json, which the relay's own guard (services/madad-engines) reads too.
+ * here. A single small number ("Khalid Three", "سبعة") is no number for this class, so a person can be called so: HintWords
+ * keeps it from the engines. The terms and what is left of them are in resources/madad/data/hint_terms.json, which the
+ * relay's own guard (services/madad-engines) reads too.
  */
 final class HintNumbers
 {
     /** A hint has no language, so it is read in all of them. */
     private const LANGS = ['ar', 'ur', 'ur-Latn', 'en'];
 
-    /** The facts that never stand in a hint. A weekday, a day ("today") and a prayer time may. */
+    /** The facts that are numbers. A weekday, a day ("today") and a prayer time are words of HintWords. */
     private const FACTS = ['amount', 'percent', 'number', 'duration', 'time', 'date', 'code'];
 
-    /** Up to here a number of one word stays. */
+    /** Up to here a number of one word is left to HintWords. */
     private const SMALL = 10;
 
     /**

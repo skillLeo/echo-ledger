@@ -16,6 +16,7 @@ pub mod copies;
 pub mod engine;
 pub mod engines;
 pub mod error;
+mod hint_words;
 pub mod http;
 pub mod info;
 pub mod judge;

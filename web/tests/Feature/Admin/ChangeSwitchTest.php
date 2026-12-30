@@ -112,7 +112,8 @@ it('leaves a currency out of the words for an engine only where the switch is on
         $all = ['riyals', 'Farah Khan', 'dirhams', 'EchoLedger'];
 
         expect($stt->keytermsFor($client))->toBe($isOn ? ['Farah Khan', 'EchoLedger'] : $all)
-            ->and($stt->keytermsFor($client, neverNumbers: true))->toBe($isOn ? ['Farah Khan', 'EchoLedger'] : $all)
+            // A Madad call never gets one, whatever this switch says.
+            ->and($stt->keytermsFor($client, neverNumbers: true))->toBe(['Farah Khan', 'EchoLedger'])
             // A call without a project: the words of every recording, for the workspace it is in.
             ->and($stt->keytermsFor(null, workspaceId: $person->current_workspace_id))->toBe($isOn ? ['EchoLedger'] : ['dirhams', 'EchoLedger'])
             ->and(app(PrepKeyTerms::class)->merged(null, null, ['names' => ['Omar'], 'terms' => ['SAR']], $person->current_workspace_id))

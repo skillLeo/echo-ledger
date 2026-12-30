@@ -7,6 +7,8 @@ namespace App\Stt;
 use App\Services\NumberChecks;
 use App\Stt\Data\ProviderCapabilities;
 use App\Support\UrduText;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Keyterm hygiene shared by every provider (limits from docs/research/stt-*.md):
@@ -25,40 +27,8 @@ final class KeytermPolicy
     /** What a word is made of. Everything else, a space as well as a hyphen, a slash, a comma or a dot, stands between two. */
     private const OF_WORDS = "\\p{L}\\p{M}'’".self::OF_NUMBERS;
 
-    /**
-     * Words that only belong to a number. When no other word is left of a term whose number was taken out, there is no name
-     * in it. A word missing here does little harm: it goes without its number. The number words themselves are not here.
-     */
-    private const NO_NAMES = [
-        // Currencies.
-        'aed', 'dh', 'dhs', 'dirham', 'dirhams', 'sar', 'sr', 'riyal', 'riyals', 'rial', 'rials', 'qar', 'qr', 'kwd', 'kd', 'bhd', 'bd',
-        'omr', 'dinar', 'dinars', 'jod', 'egp', 'pkr', 'inr', 'rs', 're', 'rupee', 'rupees', 'usd', 'us', 'dollar', 'dollars', 'cad', 'aud',
-        'sgd', 'hkd', 'eur', 'euro', 'euros', 'gbp', 'pound', 'pounds', 'chf', 'franc', 'francs', 'cny', 'yuan', 'jpy', 'yen', 'try', 'lira',
-        'fils', 'halala', 'halalas', 'cent', 'cents', 'paisa', 'paise', 'pence',
-        'درهم', 'درهما', 'دراهم', 'درہم', 'ريال', 'ريالا', 'ريالات', 'دينار', 'دينارا', 'دنانير', 'جنيه', 'جنيها', 'ليرة', 'فلس', 'هللة', 'قرش', 'دولار', 'دولارا',
-        'يورو', 'یورو', 'روبية', 'روپے', 'روپیہ', 'روپیے', 'پیسے', 'پیسہ', 'ڈالر', 'پاؤنڈ',
-        // Months.
-        'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'january', 'february', 'march',
-        'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
-        'جنوری', 'فروری', 'مارچ', 'اپریل', 'مئی', 'جون', 'جولائی', 'اگست', 'ستمبر', 'اکتوبر', 'نومبر', 'دسمبر',
-        'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
-        // Shares, sizes and measures.
-        'percent', 'pct', 'فيصد', 'فیصد', 'بالمئة', 'بالمائة', 'المئة', 'المائة', 'في',
-        'mn', 'mln', 'bn', 'bln', 'tn', 'kg', 'kgs', 'kilo', 'kilos', 'gm', 'gms', 'gram', 'grams', 'mg', 'lb', 'lbs', 'oz', 'ton', 'tons', 'ltr',
-        'litre', 'litres', 'liter', 'liters', 'ml', 'km', 'cm', 'mm', 'meter', 'meters', 'metre', 'metres', 'mile', 'miles', 'ft', 'feet', 'foot',
-        'sqft', 'sqm', 'inch', 'inches', 'kb', 'mb', 'gb', 'tb', 'hz', 'khz', 'mhz', 'ghz', 'kw', 'kwh', 'mw', 'hp', 'pc', 'pcs', 'piece', 'pieces',
-        'کلو', 'كيلو', 'كجم', 'گرام', 'غرام', 'جرام', 'کلوگرام', 'میٹر', 'متر', 'لیٹر', 'لتر',
-        // Times and ordinals.
-        'am', 'pm', 'hr', 'hrs', 'hour', 'hours', 'min', 'mins', 'minute', 'minutes', 'sec', 'secs', 'second', 'seconds', 'day', 'days', 'week',
-        'weeks', 'wk', 'wks', 'month', 'months', 'mo', 'yr', 'yrs', 'year', 'years', 'st', 'nd', 'rd', 'th',
-        'ثانية', 'ثواني', 'دقيقة', 'دقائق', 'ساعة', 'ساعات', 'يوم', 'يوما', 'أيام', 'أسبوع', 'أسابيع', 'شهر', 'شهرا', 'أشهر', 'شهور', 'سنة', 'سنوات', 'سنين', 'عام', 'أعوام', 'تاريخ',
-        'سیکنڈ', 'منٹ', 'گھنٹہ', 'گھنٹے', 'دن', 'روز', 'ہفتہ', 'ہفتے', 'ماہ', 'مہینہ', 'مہینے', 'سال', 'تاریخ', 'بجے', 'واں', 'ویں',
-        'first', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'أول', 'أولى', 'ثاني', 'ثانية', 'ثالث', 'ثالثة', 'رابع', 'رابعة', 'خامس',
-        'خامسة', 'پہلا', 'پہلی', 'پہلے', 'دوسرا', 'دوسری', 'دوسرے', 'تیسرا', 'تیسری', 'تیسرے', 'چوتھا', 'چوتھی', 'پانچواں', 'پانچویں', 'pehla', 'pehli', 'pehle', 'dusra',
-        'dusri', 'doosra', 'doosri', 'teesra', 'teesri', 'chautha', 'chauthi',
-        // Sizes. The other number words stand in Madad's shared table (HintNumbers::isWord()).
-        'cr', 'trillion', 'ألفا',
-    ];
+    /** Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways. */
+    private const GAPS = '/[\x{200b}-\x{200f}\x{061c}\x{202a}-\x{202e}\x{2066}-\x{2069}]/u';
 
     /**
      * Words that name a currency and nothing else, and the three-letter codes of the ones people deal in. Letters that also
@@ -72,12 +42,18 @@ final class KeytermPolicy
         'روبية', 'روپے', 'روپیہ', 'روپیے', 'پیسے', 'پیسہ', 'ڈالر',
     ];
 
-    /** Whose currency it is: "Saudi riyals", "ريال سعودي". Alone they are no currency, and are sent. */
+    /**
+     * Whose currency it is: "Saudi riyals", "ريال سعودي". Alone they are no currency, and are sent. Each stands in the shared table
+     * too (`hint_words.no_name`): of "5,000 Omani rials" no "Omani" is left.
+     */
     private const WHOSE = [
         'saudi', 'qatari', 'omani', 'emirati', 'uae', 'kuwaiti', 'bahraini', 'jordanian', 'iraqi', 'yemeni', 'iranian', 'egyptian', 'pakistani', 'indian',
         'us', 'american', 'canadian', 'australian', 'swiss', 'chinese', 'japanese', 'and', 'or',
         'سعودي', 'قطري', 'عماني', 'إماراتي', 'كويتي', 'بحريني', 'أردني', 'عراقي', 'يمني', 'إيراني', 'مصري', 'باكستاني', 'هندي', 'أمريكي', 'پاکستانی', 'امریکی',
     ];
+
+    /** Whether the word lists were missing or broken when terms were last looked at. */
+    private static bool $listsAreBroken = false;
 
     /**
      * @param  iterable<mixed>  $terms
@@ -104,23 +80,26 @@ final class KeytermPolicy
     }
 
     /**
-     * The terms an engine may be given: cleaned as sanitize() does, and no number among them. An engine leans toward the
-     * words it is given, so a price, a share or a date could decide what was "heard". From a term with a number the name
-     * goes alone ("Omar 0500000000" as "Omar", "Studio 54" as "Studio", "Budget five thousand" as "Budget"); a term without
-     * a name does not go at all ("SAR 4,000", "15%", "Q3", "پانچ ہزار"), and neither does a name whose only word has a digit
-     * ("10Pearls"). Only what is sent: the vocabulary people wrote stays stored as they wrote it (sanitize()).
+     * The terms an engine may be given: cleaned as sanitize() does, and no number, day, month or price among them. An engine
+     * leans toward the words it is given, so any of these could decide what was "heard". From a term with one the name goes
+     * alone ("Omar 0500000000" as "Omar", "Studio 54" as "Studio", "Budget five thousand" as "Budget", "April Johnson" as
+     * "Johnson"); a term without a name does not go at all ("SAR 4,000", "15%", "Q3", "پانچ ہزار", "Monday", "half price"), and
+     * neither does a name whose only word has a digit ("10Pearls") or is such a word ("June"). Only what is sent: the
+     * vocabulary people wrote stays stored as they wrote it (sanitize()). While the word lists are missing or broken no term
+     * goes at all (listsAreBroken()).
      *
      * @param  iterable<mixed>  $terms
      * @return list<string>
      */
     public static function forEngines(iterable $terms): array
     {
-        return self::sanitize(array_map(self::withoutNumbers(...), self::sanitize($terms)));
+        return self::names(self::sanitize($terms)) ?? [];
     }
 
     /**
-     * What an engine is sent of [$terms]: without numbers (forEngines()) while the server's switch for it is on
-     * (NumberChecks), as people wrote them while it is off. The switch is asked only when there is a number to take out.
+     * What an engine is sent of [$terms]: without numbers, days, months and prices (forEngines()) while the server's switch for
+     * it is on (NumberChecks), as people wrote them while it is off. The switch is asked only when there is one to take out, and
+     * says nothing about broken word lists: no term goes then.
      *
      * @param  iterable<mixed>  $terms
      * @param  bool  $noCurrencies  a term that is only a currency does not go either (ChangeSwitch::RIYALS)
@@ -133,9 +112,48 @@ final class KeytermPolicy
             // The currencies once more after the numbers: "100 Saudi riyals" leaves "Saudi riyals".
             return self::withoutCurrencies(self::toSend(self::withoutCurrencies($written)));
         }
-        $without = self::forEngines($written);
+        $without = self::names($written);
+        if ($without === null) {
+            return [];
+        }
 
         return $without === $written || NumberChecks::on() ? $without : $written;
+    }
+
+    /**
+     * Whether the word lists were missing or broken when terms were last looked at. Nobody can tell a name from a day or a price
+     * then, so no engine was given one: what is said is still written down, only without that help.
+     */
+    public static function listsAreBroken(): bool
+    {
+        return self::$listsAreBroken;
+    }
+
+    /**
+     * The names in [$written], or null when nobody can tell (listsAreBroken()). The log says that once, and not in the words of
+     * the exception: a term could stand in them.
+     *
+     * @param  list<string>  $written
+     * @return list<string>|null
+     */
+    private static function names(array $written): ?array
+    {
+        if ($written === []) {
+            return [];
+        }
+        try {
+            $names = self::sanitize(array_map(self::cut(...), $written));
+            self::$listsAreBroken = false;
+
+            return $names;
+        } catch (Throwable $e) {
+            if (! self::$listsAreBroken) {
+                Log::error('No engine is given a name: the word lists are missing or broken', ['error' => $e::class, 'at' => basename($e->getFile()).':'.$e->getLine()]);
+            }
+            self::$listsAreBroken = true;
+
+            return null;
+        }
     }
 
     /**
@@ -172,10 +190,13 @@ final class KeytermPolicy
         return $currency;
     }
 
-    /** Whether forEngines() takes a number out of [$term]: a digit of any script, a percent or currency sign, or a number in words. */
+    /**
+     * Whether [$term] has a number: a digit of any script, a percent or currency sign, or a number in words. A single small
+     * one ("Khalid Three"), a day, a month or a price is none: forEngines() takes those out as well.
+     */
     public static function carriesNumber(string $term): bool
     {
-        return self::hasDigit($term) || HintNumbers::holds($term);
+        return self::hasDigit($term) || array_any(array_unique([$term, self::spaced($term)]), HintNumbers::holds(...));
     }
 
     private static function hasDigit(string $term): bool
@@ -183,7 +204,27 @@ final class KeytermPolicy
         return preg_match('/['.self::OF_NUMBERS.']/u', $term) !== 0;
     }
 
-    /** [$term] without its words that carry a number; empty when no name is left. A term without a number stays as it is. */
+    private static function spaced(string $term): string
+    {
+        return (string) preg_replace(self::GAPS, ' ', $term);
+    }
+
+    /**
+     * What an engine may be given of [$term], as it is written and then once more with a space for every GAPS sign. What is left
+     * is asked again until it stays: in "Monday.Abdul Ahad" the name loses its first half with the dot, and Ahad is Sunday.
+     */
+    private static function cut(string $term): string
+    {
+        $left = self::withoutNumbers($term);
+        if ($left !== $term) {
+            return self::cut($left);
+        }
+        $spaced = self::spaced($term);
+
+        return $spaced === $term || self::withoutNumbers($spaced) === $spaced ? $term : self::cut($spaced);
+    }
+
+    /** [$term] without its numbers, days, months and prices; empty when no name is left. Any other term stays as it is. */
     private static function withoutNumbers(string $term): string
     {
         // Numbers in words first: "half past 3" and "5 thousand riyals" go as a whole.
@@ -193,31 +234,26 @@ final class KeytermPolicy
             [$word, $between] = ['['.self::OF_WORDS.']*', '[^\s'.self::OF_WORDS.']*'];
             $left = HintNumbers::without((string) preg_replace("~{$between}{$word}[".self::OF_NUMBERS."]{$word}{$between}~u", ' ', $left));
         }
+        $hadNumber = $left !== $term;
+        $left = HintWords::without($left);
         if ($left === $term) {
             return $term;
         }
         $left = (string) preg_replace('/[()"“”«»]+/u', ' ', $left);
         $left = (string) preg_replace('/^[^\p{L}]+|[^\p{L}\p{M}]+$/u', '', $left);
 
-        return self::hasName($left) ? $left : '';
+        return $hadNumber && ! self::hasName($left) ? '' : $left;
     }
 
-    /** Whether a word of two letters or more is left that is no number and does not only belong to one (NO_NAMES). */
+    /**
+     * Whether a word is left beside a number that can be a name and is not a part of the number. Only beside one: سمية and متين
+     * are names of people, though the reader takes them for hundreds in a longer number.
+     */
     private static function hasName(string $text): bool
     {
-        /** @var array<string, int>|null $none */
-        static $none = null;
-        $none ??= array_flip(array_map(UrduText::fold(...), self::NO_NAMES));
-
         preg_match_all('/['.self::OF_WORDS.']+/u', UrduText::fold($text), $words);
-        foreach ($words[0] as $word) {
-            // Arabic writes "the" onto the word: "الدرهم" is "درهم".
-            if (mb_strlen($word) >= 2 && ! isset($none[$word]) && ! isset($none[(string) preg_replace('/^ال/u', '', $word)]) && ! HintNumbers::isWord($word)) {
-                return true;
-            }
-        }
 
-        return false;
+        return array_any($words[0], static fn (string $word): bool => HintWords::isName($word) && ! HintNumbers::isWord($word));
     }
 
     /**

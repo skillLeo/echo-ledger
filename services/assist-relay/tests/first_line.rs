@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use assist_relay::hearing::compare;
 use madad_core::names::NameList;
-use madad_engines::terms::holds_a_number;
+use madad_engines::terms::{TermRules, check};
 use madad_record::facts::{Ear2Words, with_ear2};
 use madad_record::output::SecondEar;
 use serde_json::json;
@@ -21,9 +21,8 @@ const LINES: [(&str, &str); 3] = [
 
 /// What the relay does with a line before it asks an engine, and with the answer.
 fn a_line(lang: &str, text: &str) {
-    for name in ["Omar", "Harbour Works", "خالد"] {
-        assert!(!holds_a_number(name));
-    }
+    let names = ["Omar", "Harbour Works", "خالد"].map(str::to_owned);
+    assert_eq!(check(&names, &TermRules::up_to(3)).terms, names);
     let job: SecondEar = serde_json::from_value(json!({
         "line_id": "them-1", "side": "them", "start_ms": 1_500, "end_ms": 3_900, "lang": lang, "heard": text, "words": [], "facts": [],
     }))

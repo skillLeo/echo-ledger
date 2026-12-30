@@ -22,9 +22,9 @@ it('dedupes case-insensitively and drops blanks', function () {
 });
 
 it('applies per-provider count and length caps', function () {
-    $terms = ['one', 'two', 'three', 'this term is definitely longer than ten chars total xyz'];
+    $terms = ['Acme', 'Globex', 'Initech', 'this term is definitely longer than the engine takes it xyz'];
     $limited = KeytermPolicy::forProvider($terms, caps(2, 50, 5, 10, 20), realtime: false);
-    expect($limited)->toBe(['one', 'two']);
+    expect($limited)->toBe(['Acme', 'Globex']);
 
     // Realtime uses the realtime caps (here: 20 chars) and filters the long one out.
     $realtime = KeytermPolicy::forProvider(['short', str_repeat('x', 40)], caps(100, 50, 5, 100, 20), realtime: true);

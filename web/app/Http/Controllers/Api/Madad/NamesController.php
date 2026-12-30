@@ -40,15 +40,19 @@ final class NamesController extends Controller
         }
         $kept = $names->add($file, $name, inCall: true) ?? throw new ApiError(409, 'names_full', 'This project has as many words as fit. Remove one first.');
 
-        return response()->json(['name' => $kept, 'in_call' => self::isRead($file)], 201)->header('Cache-Control', 'no-store, private');
+        return response()->json(['name' => $kept, 'in_call' => self::isKnown($file, $kept)], 201)->header('Cache-Control', 'no-store, private');
     }
 
     /**
-     * Whether a call that runs now reads the names of [$file]: the relay asks for them only with the right to checks. Without it
-     * the name is on the list, and nobody is told that it is known from the next line on.
+     * Whether a call that runs now knows [$name] from the next line on: the relay asks for the names of [$file] only with the right
+     * to checks, and no ear is told a day, a month or a price word ("June"), which stays the month it is in the captions too. Else
+     * the name is on the list, and nobody is told that it is known.
      */
-    private static function isRead(Client $file): bool
+    private static function isKnown(Client $file, string $name): bool
     {
+        if (KeytermPolicy::forEngines([$name]) === []) {
+            return false;
+        }
         $call = MadadCall::query()->where(['workspace_id' => $file->workspace_id, 'user_id' => $file->user_id, 'client_id' => $file->id])
             ->where('ticket_ends_at', '>', now())->latest('updated_at')->first();
 

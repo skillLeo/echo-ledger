@@ -96,6 +96,7 @@ it('sends nothing of a hint that is only a number', function (string $term, int 
     'a number word beside digits' => ['5 ہزار'],
     'an account number' => ['AE070331234567890123456'],
     'an order number' => ['Order2041'],
+    'a price with a colon' => ['Price:5000'],
     'a name whose one word has a digit' => ['10Pearls'],
     'a short name with a digit' => ['G42'],
     'one letter and a number' => ['F-16'],
@@ -119,7 +120,7 @@ it('sends the name without the number beside it', function (string $term, string
     'a company' => ['21st Century Fox', 'Century Fox'],
     'a gym' => ['24/7 Fitness', 'Fitness'],
     'an invoice' => ['INV-2041', 'INV'],
-    'a colon' => ['Price:5000', 'Price'],
+    'a colon' => ['Invoice:5000', 'Invoice'],
     'a number inside a hyphened name' => ['Al-Noor-5 Trading', 'Al-Noor Trading'],
     'the signs of the name stay' => ['Khan & Sons 5', 'Khan & Sons'],
 ])->with('digit scripts');
@@ -148,11 +149,18 @@ it('keeps names and terms written with letters, in every script', function (stri
     'an apostrophe' => ["O'Brien"],
     'a dot and an ampersand' => ['Khan & Sons Ltd.'],
     'a slash' => ['AC/DC'],
+    'a language' => ['C++'],
+]);
+
+it('sends no currency, month or number word on its own, though it has no digit', function (string $term) {
+    expect(KeytermPolicy::forEngines([$term, "Omar {$term}"]))->toBe(['Omar']);
+})->with([
     'a currency code without an amount' => ['SAR'],
     'a currency word without an amount' => ['درهم'],
     'a month that is a name' => ['May'],
     'a number word that is a name' => ['One'],
-    'a language' => ['C++'],
+    'a day' => ['Monday'],
+    'a price without a number' => ['half price'],
 ]);
 
 it('still stores every word people wrote', function () {

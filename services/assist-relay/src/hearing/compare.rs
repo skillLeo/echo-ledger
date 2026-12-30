@@ -15,6 +15,7 @@ use madad_core::listen_again::or_a_quarter_more;
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::language::Language;
+use madad_engines::terms::{TermRules, check};
 use madad_engines::{Heard, Word, registry};
 use madad_record::facts::{Ear2Words, with_ear2, with_late_ear2};
 use madad_record::input::{HeardWord, Settled};
@@ -99,8 +100,8 @@ fn tag(lang: &str) -> Option<&str> {
 /// Builds the tables of words, numbers and names, for all three languages. Each is built when it is first needed, and that was
 /// the first line of the first call: it was over before its second ear was back. So the relay does it before it takes a call.
 pub fn get_ready() {
-    // An engine gets only names that are no number in any language, so each name is read in all of them.
-    madad_engines::terms::holds_a_number("Khalid");
+    // An engine gets only names without a number or a day in any language, so each name is read in all of them.
+    check(&["Khalid".to_owned()], &TermRules::up_to(1));
     for (lang, said) in [
         ("en", "We agreed on 5,000 riyals on Thursday, not on four."),
         ("ar", "اتفقنا على خمسة آلاف ريال يوم الخميس، وليس أربعة."),

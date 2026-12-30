@@ -13,7 +13,7 @@ use App\Stt\KeytermPolicy;
  * The quiet line under a name that carries a number: the engines get the name without it, so the person knows what is
  * listened for. It asks the rule itself (KeytermPolicy::toSend), so the line and what is sent never say two things: no line
  * while the server sends names as they are written. Where riyals are switched on (ChangeSwitch), a word that is only a
- * currency has one too: no engine gets it.
+ * currency has one too: no engine gets it. A day, a month or a price without a number has none, though no engine gets it.
  * The apps have the same line (desktop hintWords.ts, phone HintWords.kt).
  */
 final class HintLine
@@ -42,7 +42,7 @@ final class HintLine
         }
         $written = KeytermPolicy::sanitize([$typed]);
         $sent = KeytermPolicy::toSend([$typed], $noCurrencies);
-        if ($sent === $written) {
+        if ($sent === $written || ! KeytermPolicy::carriesNumber((string) $typed)) {
             return null;
         }
         if ($sent === []) {
@@ -62,6 +62,7 @@ final class HintLine
     public static function forMany(array $terms): ?string
     {
         $noCurrencies = self::noCurrencies();
+        $terms = array_filter($terms, fn (string $term): bool => KeytermPolicy::carriesNumber($term) || ($noCurrencies && KeytermPolicy::isCurrency($term)));
         $sent = array_map(fn (string $term): array => [$term, KeytermPolicy::toSend([$term], $noCurrencies)], $terms);
         $none = count(array_filter($sent, fn (array $one): bool => $one[1] === []));
         $part = count(array_filter($sent, fn (array $one): bool => $one[1] !== [] && $one[1] !== [$one[0]]));
