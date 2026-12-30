@@ -14,6 +14,11 @@
    without a width, as in the call window: taken from the system's face, WebKit draws the word after the name too close
    to it and at another height ("زبانکو"). */
 @font-face { font-family: "EL Nastaliq"; src: url("../../assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+200F, U+202A-202E, U+2060, U+2066-2069; }
+/* Where Urdu words stand in their line. In a line of a fixed height both engines take that from the first face that has
+   the space, and the Nastaliq above has none: it was the computer's own face, and the tall letters stood 4 px too high,
+   over the upper edge of buttons and pills. This small face (scripts/urduLine.mjs) stands before the Nastaliq where a
+   line is Urdu. It has the Nastaliq's line and nothing to draw: the gap between two words stays the sans face's. */
+@font-face { font-family: "EL Urdu Line"; src: url("../../assets/fonts/urdu-line.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+0020; }
 /* The same Nastaliq for Urdu typed into a field (see Fields), with a line tall enough for its tallest and deepest
    strokes: at the urdu.body size the ink reaches 35 px above the baseline and nearly 10 px below, and a field clips its
    words at their own line, so that line takes the room a paragraph gets from its leading. */
@@ -61,11 +66,18 @@
    Latin words and digits inside Urdu use the sans face the token family ends in. */
 .el-root:lang(ur),
 .el-root [lang="ur"] {
-  font-family: var(--el-text-urdu-body-font);
+  font-family: "EL Urdu Line", var(--el-text-urdu-body-font);
   font-size: var(--el-text-urdu-body-size);
   line-height: var(--el-text-urdu-body-line);
 }
 .el-root [lang="en"] { font-family: var(--el-text-body-font); }
+/* Latin words, initials and numbers with a box of their own (a name, an address, a letter in a circle) stand in the
+   middle of the sans face's line, so there the Urdu line is left out. The rail's 14 px labels have no room for it. */
+:where(.el-root:lang(ur)) :where([dir="auto"], [dir="ltr"]):dir(ltr) { font-family: var(--el-text-urdu-body-font); }
+:where(.el-root:lang(ur)) :is(.el-avatar, .el-rec-avatar__initials, .el-people-square, .el-step__number, .el-rail__label,
+  .el-menu__label:has(> bdi:dir(ltr)), .el-people-card__open:has(> bdi:dir(ltr))) { font-family: var(--el-text-urdu-body-font); }
+/* One or two letters in a small square: the computer's own Urdu letters fit it, a Nastaliq letter's bowl was cut off. */
+:lang(ur) .el-project-icon__letters { font-family: var(--el-text-body-font); }
 :lang(ur) .el-num { font-family: var(--el-text-mono-font); }
 
 /* Keyboard focus: always visible, the accent ring outside the control. */
@@ -470,17 +482,17 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-row__meta-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
 /* Urdu (D-262): a row's title and meta clip their overflow, and Nastaliq's ink rises far above its line and falls below
    it, and a first or last letter's stroke reaches past the line's ends, so in Urdu the clip box takes room on every side
-   (12 px above, 8 px at each end, 4 px below) that its margins give back: the row's layout is unchanged and the ink
+   (12 px above, 8 px at each end and below) that its margins give back: the row's layout is unchanged and the ink
    stays inside the box (measured: scripts/urduD261.mjs). */
 :lang(ur) :is(.el-row__title, .el-row__meta-text) {
-  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
-  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
 /* A Select's chosen value clips the same way, so it takes the same room (D-264: "کوئی پروجیکٹ نہیں" lost its kāf's top on
    the prep screen). */
 :lang(ur) .el-select__value {
-  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
-  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
 .el-row__end {
   flex: none;
@@ -1129,7 +1141,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__sizer { visibility: hidden; }
 .el-pill__status { display: inline-flex; align-items: center; gap: var(--el-space-4); white-space: nowrap; }
 .el-pill__status > svg { flex: none; inline-size: var(--el-space-16); block-size: var(--el-space-16); }
-.el-pill__status > span:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
+.el-pill__status > span:lang(ur) { font-family: "EL Urdu Line", var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
 .el-pill__slot > .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); }
 /* A failed control's short row under the pill: one line, cut with an ellipsis, Retry beside it, inside the closed window. */
 .el-pill-problem { max-inline-size: 100%; white-space: nowrap; }
@@ -1152,7 +1164,7 @@ button.el-step__head { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .el-pill-news { animation: none; } }
 .el-pill-news > svg { flex: none; color: var(--el-role-hud-accent); }
 .el-pill-news__text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
-.el-pill-news__text:lang(ur) { font-family: var(--el-text-urdu-caption-font); font-size: var(--el-text-urdu-caption-size); font-weight: var(--el-component-pill-text-urdu-weight); line-height: var(--el-text-urdu-caption-line); }
+.el-pill-news__text:lang(ur) { font-family: "EL Urdu Line", var(--el-text-urdu-caption-font); font-size: var(--el-text-urdu-caption-size); font-weight: var(--el-component-pill-text-urdu-weight); line-height: var(--el-text-urdu-caption-line); }
 /* With the device's name in it: the words round the name whole (their spaces kept), the name cut with an ellipsis. */
 .el-pill-news__text--named { display: flex; align-items: baseline; }
 .el-pill-news__words { flex: none; white-space: pre; }
@@ -1161,7 +1173,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__assist--busy { cursor: progress; }
 .el-pill__assist--busy > svg { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .el-pill__assist--busy > svg { animation: none; } }
-.el-pill__assist > span:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
+.el-pill__assist > span:lang(ur) { font-family: "EL Urdu Line", var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the
    app's font; it slides in over 200 ms and its 8 s line is the only animation; both stop under Reduce motion. */
 .el-aftercall-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-8); inline-size: 100%; min-inline-size: 0; box-sizing: border-box; padding: var(--el-space-8); }
@@ -1267,8 +1279,8 @@ button.el-step__head { cursor: pointer; }
 /* Urdu: the lines that clip their overflow give Nastaliq's ink room on every side, as a row's title does (D-262). */
 .el-mini:lang(ur) :is(.el-mini__text, .el-mini__status),
 .el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > * {
-  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
-  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
 .el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > * { max-inline-size: calc(100% + var(--el-space-8) * 2); }
 /* The grouped card in Urdu: Nastaliq at urdu.caption, the size its English lines have (14); what was done to a call
@@ -1378,13 +1390,13 @@ button.el-step__head { cursor: pointer; }
 .el-mic-chip__done > .el-button { flex: none; }
 .el-mic-chip__item-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Urdu: Nastaliq at the pill's Urdu size; its lines take Nastaliq's height, so nothing is clipped. */
-.el-mic-chip:lang(ur) .el-mic-chip__title { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); font-weight: var(--el-component-pill-text-urdu-weight); }
-.el-mic-chip:lang(ur) .el-mic-chip__second { font-family: var(--el-text-urdu-caption-font); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+.el-mic-chip:lang(ur) .el-mic-chip__title { font-family: "EL Urdu Line", var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); font-weight: var(--el-component-pill-text-urdu-weight); }
+.el-mic-chip:lang(ur) .el-mic-chip__second { font-family: "EL Urdu Line", var(--el-text-urdu-caption-font); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-mic-chip:lang(ur) .el-button--sm, .el-mic-chip__menu:lang(ur) .el-pill-menu__item { line-height: var(--el-text-urdu-caption-line); }
 /* The lines that clip their overflow give Nastaliq's ink room on every side, as the small card's do (D-262). */
 .el-mic-chip:lang(ur) :is(.el-mic-chip__title, .el-mic-chip__second) {
-  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
-  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
 @media (prefers-reduced-motion: reduce) {
   .el-mic-chip { animation: none; }
@@ -1591,10 +1603,11 @@ button.el-step__head { cursor: pointer; }
 /* Urdu: 40 px, so Nastaliq fits on one line; the radius follows (always half the height). */
 .el-pill:lang(ur) { block-size: var(--el-component-pill-height-urdu); }
 .el-pill__name:lang(ur), .el-pill__paused:lang(ur) {
-  font-family: var(--el-component-pill-text-urdu-font);
+  font-family: "EL Urdu Line", var(--el-component-pill-text-urdu-font);
   font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line);
   font-weight: var(--el-component-pill-text-urdu-weight);
 }
+.el-pill__name:lang(ur):dir(ltr) { font-family: var(--el-component-pill-text-urdu-font); }
 /* A kept screen's ring on the dark pill: the accent, flashed twice (still under Reduce motion). */
 .el-pill.el-pill--captured { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) var(--el-role-hud-accent); animation-name: el-pill-captured; }
 @keyframes el-pill-captured { 50% { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) transparent; } }
@@ -1699,7 +1712,7 @@ button.el-step__head { cursor: pointer; }
   margin: 0;
   font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-body-weight);
 }
-.el-assist__answer:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
+.el-assist__answer:lang(ur) { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 /* A key word: the brand's teal tint behind it, the same weight as the rest (never bold), no brackets. */
 .el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .el-assist__chips { align-items: center; }
@@ -1786,7 +1799,7 @@ button.el-step__head { cursor: pointer; }
 .el-assist__practice--done { align-self: flex-start; inline-size: fit-content; max-inline-size: 100%; padding-inline-end: var(--el-space-24); }
 .el-assist__practice--done:lang(ur) { padding-block-start: var(--el-space-12); }
 .el-assist__practice-question { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); overflow-wrap: anywhere; }
-.el-assist__practice-question:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
+.el-assist__practice-question:lang(ur) { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__practice-title { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
 /* Urdu's taller letters: its own line, so "مشق مکمل" is never clipped at the top. */
 .el-assist__practice-title:lang(ur) { font-size: var(--el-text-urdu-title-s-size); line-height: var(--el-text-urdu-title-s-line); }
@@ -2144,8 +2157,8 @@ div.el-assist__practice-hold > p { margin: 0; }
 /* Urdu: the label clips for its ellipsis, so Nastaliq gets room above and below, given back by margins (D-267). Only
    up and down: a thumbnail sits in a strip that scrolls sideways, where room past its ends would add a stray scroll. */
 :lang(ur) .el-screen-thumb__label {
-  padding-block: var(--el-space-12) var(--el-space-4);
-  margin-block: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-4));
+  padding-block: var(--el-space-12) var(--el-space-8);
+  margin-block: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8));
 }
 /* A project's screens (D-267): each recording's thumbnails under its title, wrapping; the keep switch is a settings row. */
 .el-project-screens { display: grid; gap: var(--el-space-16); min-inline-size: 0; }
@@ -2713,6 +2726,25 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   line-height: var(--el-text-urdu-caption-line);
 }
 
+/* Urdu's strokes reach from 25 px above their foot to 7 px below it: a frame as low as English takes is crossed by them.
+   In the main window a control with words is 40 px high in Urdu, a chip 36, a badge and the title row's pill 32. */
+:lang(ur) .el-shell--nav :is(.el-select__control, .el-tab, .el-split > .el-split__main, .el-split > .el-split__more) { min-block-size: var(--el-component-pill-height-urdu); }
+:lang(ur) .el-shell--nav .el-segmented__item { min-block-size: calc(var(--el-component-pill-height-urdu) - var(--el-space-4)); }
+:lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+:lang(ur) .el-badge { min-block-size: var(--el-component-pill-height); }
+:lang(ur) .main-share-toggle .share-toggle {
+  height: var(--el-component-pill-height); padding-inline: var(--el-space-12);
+  font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
+}
+:lang(ur) .main-share { min-height: var(--el-component-pill-height); padding-block: 0; }
+:lang(ur) .main-share .share-line { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+/* The small lines that took English's height: where one is, in a list picked from, a project's name. */
+:lang(ur) :is(.el-crumbs__step, .el-lib-row2__selected, .el-pv2-all, .el-pv2-row__main, .el-pv2-rec__hit) {
+  font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
+}
+/* A label's chip stands in the middle of its row, whatever line the row's own words would have. */
+:lang(ur) .el-recording__labels > li { display: flex; }
+
 /* ---- SplitButton (Copy on the recording page): the main part acts, the chevron part opens the other choices ---- */
 .el-split { display: inline-flex; align-items: stretch; vertical-align: middle; }
 /* A focused part draws its ring above its neighbour. */
@@ -2928,7 +2960,7 @@ body.el-resizing { cursor: col-resize; user-select: none; }
 .el-crumbs__here { color: var(--el-role-text-primary); }
 .el-tab__count { margin-inline-start: var(--el-space-4); color: var(--el-role-text-secondary); }
 /* Urdu: a word's last letter reaches past its end (ز's tail), so the count keeps a wider gap ("ریکارڈنگز 2", not "ریکارڈنگز2"). */
-:lang(ur) .el-tab__count { margin-inline-start: var(--el-space-8); }
+:lang(ur) .el-tab__count { margin-inline-start: var(--el-space-8); line-height: var(--el-text-caption-line); }
 /* The count is a number (.el-num, its own fixed direction), which in an Urdu window put its start margin on the far side,
    against nothing (D-267: "ریکارڈنگز2"); a lone number reads the same either way, so it takes the tab's direction. */
 .el-tab .el-tab__count { direction: inherit; }
@@ -3046,8 +3078,8 @@ span.el-projects__fold { cursor: default; }
 .el-nav-item--row .el-nav-item__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* In Urdu the label clips as a row's title does and takes the same room for its ink (D-262). */
 :lang(ur) .el-nav-item--row .el-nav-item__label {
-  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
-  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
 /* A row with a line under its name (Settings' Storage: what is used, how long recordings are kept). */
 .el-nav-item--two-lines { padding-block: var(--el-space-4); }
@@ -3212,6 +3244,9 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
   border-radius: var(--el-desktop-row-radius);
 }
 .el-rec--compact { block-size: var(--el-layout-row-compact); }
+/* Urdu's two lines need 30 + 2 + 28 px, and room between one recording and the next. */
+:lang(ur) .el-rec { block-size: calc(var(--el-space-64) + var(--el-space-4)); }
+:lang(ur) .el-rec--compact { block-size: calc(var(--el-space-48) + var(--el-space-12)); }
 .el-rec:hover { background: var(--el-role-state-hover); }
 .el-rec--selected { background: var(--el-role-accent-soft); }
 /* UX-17: the recording the preview pane shows: a neutral grey with a bar on the start side, never the selection's accent
@@ -3347,8 +3382,8 @@ span.el-rec__label { pointer-events: none; }
 /* In Urdu a recording's name, its second line and a label's name clip as a row's title does and take the same room for
    their ink (D-262), 16 px above: "تفصیلی" had lost its two dots. */
 :lang(ur) :is(.el-rec__title, .el-rec__meta, .el-rec__label-name, .el-rec-state > span[dir]) {
-  padding: var(--el-space-16) var(--el-space-8) var(--el-space-4);
-  margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+  padding: var(--el-space-16) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
 /* Numbers in the list, its tabs and its title use the app's font with tabular figures, never the monospace one (UX-05,
    UX-06); they still read left to right in right-to-left text. */
@@ -3998,7 +4033,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status__words { display: flex; align-items: baseline; min-inline-size: 0; }
 .el-panel-status__words .el-panel-status__sep { white-space: pre; }
 .el-panel-status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:lang(ur) .el-panel-status__text { padding: var(--el-space-4) var(--el-space-2); margin: calc(-1 * var(--el-space-4)) calc(-1 * var(--el-space-2)); }
+:lang(ur) .el-panel-status__text { padding: var(--el-space-4) var(--el-space-2) var(--el-space-8); margin: calc(-1 * var(--el-space-4)) calc(-1 * var(--el-space-2)) calc(-1 * var(--el-space-8)); }
 .el-panel-status .el-num { font: inherit; font-variant-numeric: tabular-nums; }
 .el-panel-status__mark { display: inline-flex; flex: none; }
 .el-panel-status--ok .el-panel-status__mark { color: var(--el-role-success-default); }
@@ -4065,8 +4100,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 /* In Urdu the names clip as a row's title does and take the same room for their ink (D-262). 16 px above: in the
    engine of Windows "تمام پروجیکٹس" rises 13 px over its line of 20 px, and its dots were cut off. */
 :lang(ur) :is(.el-pv2-row__name, .el-pv2-rec__title, .el-pv2-tile__name, .el-pv2-tile__context, .el-pv2-tile__description, .el-pv2-tile__line) {
-  padding: var(--el-space-16) var(--el-space-8) var(--el-space-4);
-  margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+  padding: var(--el-space-16) var(--el-space-8) var(--el-space-8);
+  margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
 /* That room lies over the row above, whose lowest third opened the next row (a label's chose that label). A row's name takes no presses: its button does. */
 :lang(ur) :is(.el-rec__title, .el-rec__label-name, .el-pv2-row__name, .el-pv2-rec__title, .el-pv2-tile__name, .el-nav-item--row .el-nav-item__label) { pointer-events: none; }

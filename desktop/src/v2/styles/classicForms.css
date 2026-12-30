@@ -19,6 +19,19 @@
 [data-design="v2"] :is(.sheet-backdrop, .sign-in, .pairing):not(:lang(ur)) {
   font-family: var(--el-text-body-font); font-size: var(--el-text-body-size); line-height: var(--el-text-body-line);
 }
+/* v2.css's face for the middle of an Urdu line (why: there): the sign-in page is shown before that file is. */
+@font-face { font-family: "EL Urdu Line"; src: url("../../assets/fonts/urdu-line.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+0020; }
+/* Urdu: its small letters are 14 px, never 12, and every line has the 28 px its strokes need (they ran into the next
+   line). Latin names and addresses keep the middle of the sans face's line. */
+[data-design="v2"] :is(.sheet-backdrop, .sign-in, .pairing):lang(ur) {
+  --text-xs: var(--el-text-urdu-caption-size);
+  font-family: "EL Urdu Line", var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-caption-line);
+}
+[data-design="v2"] :is(.sheet-backdrop, .sign-in, .pairing):lang(ur) :where([dir="auto"], [dir="ltr"]):dir(ltr) { font-family: var(--el-text-urdu-body-font); }
+/* Share still fits the window: the list of links is the part that scrolls. (Its select: styles.css, beside .select.) */
+[data-design="v2"] .sheet .links-list:lang(ur) { max-block-size: calc(var(--el-space-64) * 3); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.compact:lang(ur) { font-size: var(--el-text-urdu-caption-size); }
+[data-design="v2"] :is(.sign-in, .pairing) .btn:not(.compact):lang(ur) { min-block-size: var(--el-component-pill-height-urdu); }
 [data-design="v2"] .sheet-backdrop { z-index: var(--el-layer-dialog); align-items: center; padding: var(--el-space-24); }
 [data-design="v2"] .sheet:not(.screen-viewer) {
   inline-size: min(100%, calc(var(--el-space-64) * 7.5));

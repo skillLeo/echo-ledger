@@ -153,8 +153,9 @@ describe("Urdu in the shared row and Back to top (D-262)", () => {
   it("the row's clipped text has Nastaliq's room in Urdu, and its layout is given back", () => {
     const css = readFileSync(join(here, "styles", "v2.css"), "utf8");
     const rule = css.match(/:lang\(ur\) :is\(\.el-row__title, \.el-row__meta-text\) \{[^}]*\}/)?.[0] ?? "";
-    expect(rule).toContain("padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);");
-    expect(rule).toContain("margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));");
+    // 8 px below, not 4: the words stand in the middle of their line since "EL Urdu Line", 4 px nearer to its foot.
+    expect(rule).toContain("padding: var(--el-space-12) var(--el-space-8) var(--el-space-8);");
+    expect(rule).toContain("margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));");
   });
   it("Back to top is named through t()", () => {
     const src = readFileSync(join(here, "components", "BackToTop.tsx"), "utf8");
