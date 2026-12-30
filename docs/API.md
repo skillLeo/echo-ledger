@@ -1054,8 +1054,10 @@ and never decide them on the device.
   is in the share, or the switch is on for everyone. `gt_numbers` stands there as `true` while numbers are kept from the
   engines for the whole server, with the door open or shut. In every other answer these names are missing, which means
   off. The other switches of Madad (`md_ear2`, `md_ear2_me`, `md_every_line`, `md_sign`, `madad_trial`) are never told to
-  an app: the server and the relay act on them alone. An app asks the server for everything it shows, so a name it still
-  remembers opens nothing after the switch went off.
+  an app: the server and the relay act on them alone. An app goes by the names of its last answer until the next one comes: until
+  then the computer app still asks for everybody's yes before it records a call (`md_window`), and an app may still write
+  "People" where "Projects" stands (`md_people`). What stands behind a name is asked from the server each time, and the
+  server refuses it there.
 - `ui_classic: true` means the person chose "Switch back to classic". Every `ui_v2.*` flag then answers `false` for
   them (`live_assist` is unaffected). The apps show the switch in Settings while any `ui_v2.*` flag is on for them.
 - `PUT /api/account/ui` — `config:read`. Body `{"classic": true|false}`. `200` with the new `ui_flags` and

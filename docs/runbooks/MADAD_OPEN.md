@@ -8,8 +8,14 @@ live server. The steps of an ordinary release stay where they are: [LAUNCH_DAY.m
 `<server>` is the console and website, `<relay host>` the relay. No key stands on this page, and none is ever typed into
 a command here: keys are pasted in the admin pages only.
 
-**Nothing on this page touches a recording.** With every switch off, and also when Madad is closed in the middle of a
-call, the recording and today's captions go on.
+**Nothing on this page stops or deletes a recording that runs.** With every switch off, and also when Madad is closed in
+the middle of a call, the recording and today's captions go on.
+
+**One switch changes how a recording starts: `md_window`.** While it is on for a person, each recording of a call in their
+computer app begins only after somebody pressed "Everybody said yes" in the call window, also one that the app starts by
+itself. If nobody presses, nothing is recorded. That is meant: nobody is recorded without a yes. So tell the person before
+step 8 of section 4. It begins with that step, not with step 9, and "AI in calls: off" does not end it: take the account
+out of `md_window`, or shut the door (section 5).
 
 ## 1. What still keeps it shut, whatever is switched on
 
@@ -173,7 +179,7 @@ In this order. Each step is off again by its opposite.
 | 5 | The companies' keys: **Soniox** (API Credentials; the translated captions use the one that is there), **Anthropic** and the company of the second ear (Keys for calls; a key of its own, never the one of the transcripts) | Admin | "saved", with the day and the last four letters |
 | 6 | The engines: only rows in which nothing is missing (section 1) | Admin › Engines for calls | the row says it is on |
 | 7 | What a call may ask a model, with the names on that page. **On:** Translation of a line, First look, Answer to a question, What did I miss?, Keeping the cache warm, Reading a finished call or a document. **Off:** What to say (`sentence`) and Short reply (`short_reply`): no model writes a sentence at a card, our own ready ones come. "Answer to a question" asks and costs nothing while answers from the web are off in the relay, but without it the window takes away "Say it another way", the question field and "What did I miss?". Second look and Before the call stay as they are, off | Admin › AI in calls | the six rows on, each with its limits, the others off. In a call a card has a sentence, and "What did I miss?" is there |
-| 8 | The switches, **for this one account only: put its id into the list, "everyone" stays off and the percentage stays 0** | Admin › Interface flags: `gt_captions`, `gt_doubt`, `md_window`, `md_ear2`, `md_check`, `md_agreed`, `md_people` | the list holds one account. The app reads its switches when it starts, and when it comes back after 15 minutes: then **People** stands in the place of Projects in its rail, and `GET /api/config` of this account has the names in `ui_flags`, each as `true`. A second account that is in no list still sees Projects, and its answer has none of the names |
+| 8 | The switches, **for this one account only: put its id into the list, "everyone" stays off and the percentage stays 0** | Admin › Interface flags: `gt_captions`, `gt_doubt`, `md_window`, `md_ear2`, `md_check`, `md_agreed`, `md_people` | the list holds one account. The computer app reads its switches when it starts and then every minute, the phone each time it is opened: then **People** stands in the place of Projects in its rail, and `GET /api/config` of this account has six of the seven names in `ui_flags`, each as `true` (`md_ear2` is never told to an app). **From now on each recording of a call on this account's computer waits for "Everybody said yes"** (the top of this page). A second account that is in no list still sees Projects, and its answer has none of the names. Look with it on another device: a phone keeps the switches of the account before until its first own answer has come |
 | 9 | Last: the one switch for all of Madad in calls | Admin › AI in calls, first row | on, with who did it and when |
 
 The five languages under that first row stay closed: they are for customers, and a super admin and the test accounts have every
@@ -204,9 +210,9 @@ The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the 
 
 | | What | It takes |
 |---|---|---|
-| 1 | **Admin › AI in calls, first row: off, Save.** For everybody, at once: no new ticket, no question to a model, the running calls lose their checks. Recording and today's captions go on. A translated stream that runs ends by itself, after 15 minutes at the latest | one click; running calls within a minute |
+| 1 | **Admin › AI in calls, first row: off, Save.** For everybody, at once: no new ticket, no question to a model, the running calls lose their checks. Recording and today's captions go on. A translated stream that runs ends by itself, after 15 minutes at the latest. An account in `md_window` is still asked for everybody's yes before a call is recorded, until row 2 or 3 | one click; running calls within a minute |
 | 1b | **Only one language:** the same page, the languages under the first row: off, Save. For customers only. A call that runs in it loses its checks within a minute. Its translated streams end too: in this app at the same moment, in an older app and on the phone by themselves, after 15 minutes at the latest. Recording and today's captions go on. A finished call in it is not read for its file and gets no page: the app says that this language is not ready, nothing is paid, and the call is read in the night after the language is opened. What was read before stays | one click |
-| 2 | For one account: take it out of the lists in Interface flags | the app sees it when it reads its settings again |
+| 2 | For one account: take it out of the lists in Interface flags, `md_window` too. Its calls are recorded without the question again | the computer app sees it within a minute, the phone when it is opened again |
 | 3 | The whole door: `MADAD_OPEN=false`, then `config:cache` and `route:cache` | every address of Madad answers 404 |
 | 4 | The code before this release: [ROLLBACK.md](ROLLBACK.md), web first, then relay, with the number of migrations written down in section 2. **Take the line `RELAY_CONFIG` out of `relay.env` before the relay goes back:** a relay from before Madad does not know `[calls]` and does not start with that file, and then the Call Assistant is down too. **What people saved in People & projects is gone after it:** the tables go with the migrations. So first 1 to 3, which lose nothing | about as long as the release |
 

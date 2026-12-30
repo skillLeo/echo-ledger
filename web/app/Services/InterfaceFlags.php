@@ -158,7 +158,7 @@ final class InterfaceFlags
      * Madad, the help during calls that is being built: nine switches, one for each part (LABELS says what each turns
      * on). Each is off (the admin's lists) or everyone, like V21, and off until the admin turns it on; the design choice
      * does not change it. They are not in names() (SERVER_ONLY), so the apps' payload stays as it is; the ones an app
-     * draws something for (MADAD_TOLD) are told to a person's app only while they are on for that person.
+     * may know (MADAD_TOLD) are told to a person's app only while they are on for that person.
      */
     public const GT_CAPTIONS = 'gt_captions';
 
@@ -213,9 +213,10 @@ final class InterfaceFlags
     ];
 
     /**
-     * Madad's switches that an app draws something for. `ui_flags` has one of them only as `true`: while Madad's door is
-     * open (MADAD_OPEN) and the switch is on for the person who asks. In every other answer its name is not there at all.
-     * The second ear, every line, the signing and the trial's list stay with the server and the relay.
+     * Madad's switches that an app may know. `ui_flags` has one of them only as `true`: while Madad's door is open
+     * (MADAD_OPEN) and the switch is on for the person who asks. In every other answer its name is not there at all.
+     * With MD_WINDOW the computer app records a call only after everybody's yes. For GT_DOUBT, GT_VOICE and MD_AGREED no
+     * app does anything yet. The second ear, every line, the signing and the trial's list stay with the server and the relay.
      */
     public const MADAD_TOLD = [
         self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
