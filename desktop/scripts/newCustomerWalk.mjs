@@ -43,6 +43,26 @@ const onRail = async (page, t, name) => {
   await page.getByTestId("rail-more").getByRole("button").first().click();
   await page.getByRole("menuitem", { name: t(name) }).first().click();
 };
+/** So many steps on in the setup guide: "Continue", and on its test page, where nothing was recorded, "Skip the test". */
+const onward = (times) => async (page, t) => {
+  for (let i = 0; i < times; i++) await page.getByRole("button", { name: t("Continue"), exact: true }).or(page.getByRole("button", { name: t("Skip the test"), exact: true })).first().click({ timeout: 8000 });
+};
+/** The setup's sign-in page on a computer nobody has signed in on: after the welcome page and a Mac's permissions. */
+const toSignIn = async (page, t) => {
+  for (let i = 0; i < 6 && !(await page.locator("form.sign-in").isVisible().catch(() => false)); i++) {
+    await page.locator(".el-wizard__actions > button").last().click({ timeout: 8000 });
+  }
+};
+/** That sign-in page with this password sent. */
+const typedPassword = (password) => async (page, t) => {
+  await toSignIn(page, t);
+  await page.getByRole("textbox").first().fill("omar@example.com");
+  await press(page, t("Continue"));
+  const field = page.locator("input[type=password]").first();
+  await field.fill(password, { timeout: 8000 });
+  await field.press("Enter");
+  await page.waitForTimeout(400);
+};
 const settings = (group) => async (page, t) => {
   await page.locator(".settings-root, [data-v2=settings], .el-settings-page").first().waitFor();
   await page.waitForTimeout(400);
@@ -59,6 +79,35 @@ const settingsSearch = async (page, t, text) => {
   await page.locator('[data-testid="nav-panel"] input').first().fill(text);
 };
 const place = (name) => async (page, t) => onRail(page, t, name);
+/** Help stands at the foot of the rail, not among the places; in a low window it is in the account's menu. */
+const help = async (page, t) => {
+  const icon = page.getByRole("button", { name: t("Help"), exact: true });
+  await page.locator('nav[data-nav="main"] button').first().waitFor();
+  if (await icon.count()) return icon.first().click();
+  await page.getByRole("button", { name: new RegExp(`^${t("Account")}`) }).first().click();
+  await page.getByRole("menuitem", { name: t("Help") }).first().click();
+};
+
+const list = async (page, t) => {
+  const back = page.locator("main .el-page__back, main").getByRole("button", { name: t("Library"), exact: true }).first();
+  if (await back.count()) await back.click();
+};
+const rowMenu = async (page, t) => { await list(page, t); await page.locator("[data-recording-id], [data-row-id]").nth(1).click({ button: "right" }); };
+const recordingTab = (name) => async (page, t) => page.locator("main").getByRole("tab", { name: t(name), exact: true }).first().click();
+
+/** Opens the side panel when it is closed, as in a small window. */
+const panel = async (page) => {
+  if (await page.getByTestId("nav-panel").isVisible().catch(() => false)) return;
+  await page.evaluate(() => window.dispatchEvent(new Event("echoledger:show-panel")));
+};
+
+/** A project's page with its menu open (its "More"), or one item of it picked. */
+const projectMenu = async (page, t, name) => {
+  await page.locator("main").getByRole("button", { name: /Acme Holdings/ }).first().click();
+  await page.getByText(/Chicago|شکاگو/).first().waitFor({ timeout: 8000 });
+  await page.locator("main").getByRole("button", { name: t("More"), exact: true }).first().click({ timeout: 8000 });
+  if (name) await page.getByRole("menuitem", { name: t(name) }).first().click({ timeout: 8000 });
+};
 
 /** name, the fixture's address, what to do. `mac` / `win`: only there. */
 const STEPS = [
@@ -67,15 +116,48 @@ const STEPS = [
     await page.getByRole("textbox").first().fill("new@example.com");
     await press(page, t("Continue"));
   }],
-  ["03-setup-1", "onboarding", null],
-  ["03-setup-2", "onboarding", async (page, t) => { await press(page, t("Continue")); }],
-  ["03-setup-3", "onboarding", async (page, t) => { for (let i = 0; i < 2; i++) await press(page, t("Continue")); }],
-  ["03-setup-4", "onboarding", async (page, t) => { for (let i = 0; i < 3; i++) await press(page, t("Continue")); }],
-  ["03-setup-5", "onboarding", async (page, t) => { for (let i = 0; i < 4; i++) await press(page, t("Continue")).catch(() => undefined); }],
-  ["03-setup-6", "onboarding", async (page, t) => {
-    for (let i = 0; i < 6; i++) await press(page, t("Continue"), { timeout: 700 }).catch(() => undefined);
-    await press(page, t("Skip the test"), { timeout: 1500 }).catch(() => undefined);
+  // A new customer's first start: nobody has signed in on this computer, so the setup signs in on a page of its own.
+  ["02-first-start", "onboarding&signedout=1", null],
+  ["02-first-sign-in", "onboarding&signedout=1", toSignIn],
+  ["02-first-code", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("textbox").first().fill("new@example.com");
+    await press(page, t("Continue"));
+    await page.locator("input[autocomplete=one-time-code]").first().waitFor({ timeout: 8000 });
   }],
+  ["02-first-password", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("textbox").first().fill("omar@example.com");
+    await press(page, t("Continue"));
+    await page.locator("input[type=password]").first().waitFor({ timeout: 8000 });
+  }],
+  ["02-first-wrong", "onboarding&signedout=1", typedPassword("wrong")],
+  ["02-first-two-steps", "onboarding&signedout=1", typedPassword("right")],
+  ["02-first-profile", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("textbox").first().fill("new@example.com");
+    await press(page, t("Continue"));
+    const code = page.locator("input[autocomplete=one-time-code]").first();
+    await code.fill("123456", { timeout: 8000 });
+    await code.press("Enter");
+    await page.locator("input[type=checkbox]").first().waitFor({ timeout: 8000 });
+  }],
+  ["02-first-advanced", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.locator(".sign-in-advanced > button").click({ timeout: 8000 });
+  }],
+  ["02-first-pair", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("button", { name: t("Sign in with QR / code") }).first().click({ timeout: 8000 });
+  }],
+  ["03-setup-1", "onboarding", null],
+  ["03-setup-2", "onboarding", onward(1)],
+  ["03-setup-3", "onboarding", onward(2)],
+  ["03-setup-4", "onboarding", onward(3)],
+  // A Mac has a page for each of its three permissions, and so three pages more than Windows.
+  ["03-setup-5", "onboarding", onward(4), "mac"],
+  ["03-setup-6", "onboarding", onward(5), "mac"],
+  ["03-setup-7", "onboarding", onward(6), "mac"],
   ["04-first-day", "library-empty&firstday=1&plan=pro&trial=5", async (page) => page.locator(".el-first-day").waitFor()],
   ["04-first-day-list", "library-empty&firstday=1&plan=pro&trial=5", async (page) => { await page.locator(".el-first-day__choice").first().click(); }],
   ["05-empty", "library-empty"],
@@ -85,16 +167,46 @@ const STEPS = [
   ["07-record-not-ready", "record-not-ready"],
   ["08-recording", "record-recording"],
   ["09-library", "library"],
-  // Help stands at the foot of the rail, not among the places; in a low window it is in the account's menu.
-  ["15-help", "library", async (page, t) => {
-    const icon = page.getByRole("button", { name: t("Help"), exact: true });
-    await page.locator('nav[data-nav="main"] button').first().waitFor();
-    if (await icon.count()) return icon.first().click();
-    await page.getByRole("button", { name: new RegExp(`^${t("Account")}`) }).first().click();
-    await page.getByRole("menuitem", { name: t("Help") }).first().click();
+  // The open recording's Back leads to the list; its tabs, its Share, its menus and a row's own menu.
+  ["09-list", "library", async (page, t) => list(page, t)],
+  ["09-list-menu", "library", async (page, t) => rowMenu(page, t)],
+  ["09-rec-notes", "library", recordingTab("Call notes")],
+  ["09-rec-details", "library", recordingTab("Details")],
+  ["09-rec-share", "library", async (page, t) => page.locator("main").getByRole("button", { name: t("Share"), exact: true }).first().click()],
+  ["09-rec-export", "library", async (page, t) => page.locator("main").getByRole("button", { name: t("Export"), exact: true }).first().click()],
+  // The windows that open over a page: each one a new customer meets while the first recordings are looked through.
+  ...["Send to WhatsApp…", "Speakers", "History", "Find", "Find and replace", "Edit text", "Review"].map((name) =>
+    [`30-${name.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "")}`, "library", async (page, t) => page.locator("main").getByRole("button", { name: t(name), exact: true }).first().click()]),
+  ["30-more", "library", async (page, t) => page.locator("main").getByRole("button", { name: t("More copy options"), exact: true }).first().click({ timeout: 8000 })],
+  // The button stands in the side panel, which is closed in a small window.
+  ["31-new-project", "projects", async (page, t) => {
+    await panel(page);
+    await page.getByRole("button", { name: t("New project") }).first().click({ timeout: 8000 });
   }],
+  ["31-move", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Move to project") }).first().click(); }],
+  ["31-labels", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Labels") }).first().click(); }],
+  ["31-rename", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Rename…") }).first().click(); }],
+  ["31-chosen", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Select") }).first().click(); }],
+  ["31-trash", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Move to Trash") }).first().click(); }],
+  // The windows that are still classic's, in the new design's clothes: a question, a project moved, a project deleted.
+  // (`pagemenus`: on a Mac these menus are the system's own, which no picture can show, so the page draws them.)
+  ["32-question", "library&bin=1&pagemenus=1", async (page, t) => {
+    await list(page, t);
+    await panel(page);
+    await page.getByRole("button", { name: new RegExp(`^${t("Trash")}`) }).first().click({ timeout: 8000 });
+    await page.getByText("Supplier call with Bilal").first().waitFor();
+    await page.locator("main").click({ button: "right", position: { x: 300, y: 420 } });
+    await page.getByRole("menuitem", { name: new RegExp(`^${t("Empty Trash")}`) }).first().click({ timeout: 8000 });
+  }],
+  ["32-project-menu", "projects", async (page, t) => projectMenu(page, t)],
+  ["32-project-move", "projects", async (page, t) => projectMenu(page, t, "Move…")],
+  ["32-project-share", "projects", async (page, t) => projectMenu(page, t, "Share link…")],
+  ["32-project-delete", "projects", async (page, t) => projectMenu(page, t, "Delete project…")],
+  ["15-help", "library", help],
+  ["15-help-keys", "library", async (page, t) => { await help(page, t); await page.getByRole("tab", { name: t("Shortcuts") }).click(); }],
   ["10-people", "projects"],
   ["10-people-none", "projects&people=none"],
+  ["10-project", "projects", async (page) => page.locator("main").getByRole("button", { name: /Acme Holdings/ }).first().click()],
   ["10-person", "projects", async (page) => { await page.locator("main").getByRole("button", { name: /James/ }).first().click(); }],
   ["11-assistant", "library&plan=pro&assistant=1", async (page, t) => onRail(page, t, "Call Assistant")],
   ["12-tools", "library", place("Tools")],
@@ -170,20 +282,20 @@ const table = [];
 const known = Object.fromEntries(Object.entries(catalogue).filter(([en, ur]) => en !== ur && !en.includes(":") && /[a-z]{3}/.test(en)).map(([en]) => [en, true]));
 
 async function shot(browser, name, screen, act, lookName, look, lang) {
-  const page = await browser.newPage({ viewport: { width: look.width, height: look.height }, colorScheme: look.theme, reducedMotion: "reduce", deviceScaleFactor: 1.5 });
+  const page = await browser.newPage({ viewport: { width: look.width, height: look.height }, colorScheme: look.theme, reducedMotion: "reduce", deviceScaleFactor: look.platform === "macos" ? 2 : 1.5 });
   const wrong = [];
   page.on("pageerror", (e) => wrong.push(`error: ${e.message}`));
   const mac = look.platform === "macos";
   await page.addInitScript((is) => Object.defineProperty(Navigator.prototype, "platform", { get: () => is, configurable: true }), mac ? "MacIntel" : "Win32");
   // Before the sign-in the app follows the language it had, or the computer's.
-  if (lang === "ur" && screen.startsWith("sign-in")) await page.addInitScript(() => {
+  if (lang === "ur" && /^sign-in|&signedout=1/.test(screen)) await page.addInitScript(() => {
     localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: null }));
     Object.defineProperty(Navigator.prototype, "languages", { get: () => ["ur"], configurable: true });
     Object.defineProperty(Navigator.prototype, "language", { get: () => "ur", configurable: true });
   });
   try {
     const at = screen.replace(/^onboarding/, mac ? "onboarding-mac" : "onboarding-windows");
-    await page.goto(`${base}${PAGE}?screen=${at}&theme=${look.theme}&uiflags=${ON}&platform=${look.platform}${mac ? "&lights=1&computer=macos" : "&wintitle=1"}${lang === "ur" ? "&lang=ur&applang=ur" : ""}`);
+    await page.goto(`${base}${PAGE}?screen=${at}&theme=${look.theme}&uiflags=${ON}&platform=${look.platform}&server=new&keep=1&storage=normal${mac ? "&lights=1&computer=macos" : "&wintitle=1"}${lang === "ur" ? "&lang=ur&applang=ur" : ""}`);
     await page.waitForSelector("#root > *", { timeout: 60_000 });
     await page.waitForTimeout(900);
     if (act) await act(page, words(lang), look);

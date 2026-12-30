@@ -21,7 +21,7 @@ import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen,
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
-import { defaultViewOf, improvingView, transcribingLine, viewName, viewPercent } from "../../lib/progress";
+import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
@@ -1271,7 +1271,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               {(viewsInfo?.available.length ?? 0) > 0 && tDetail?.kind === "final" && (
                 <div className="el-recording__viewbar">
                   {editing ? <span className="el-caption el-secondary">{t("Show as is off while you edit: you edit the words as heard.")}</span> : <Segmented label={t("Show as")} value={showAs} onChange={(v) => void chooseView(v)}
-                    options={[...VIEW_ORDER.filter((v) => viewsInfo!.available.includes(v)).map((v) => ({ value: v as ShowAs, label: viewLabel(v) })),
+                    options={[...VIEW_ORDER.filter((v) => viewsInfo!.available.includes(v)).map((v) => ({ value: v as ShowAs, label: viewLabel(v), lang: viewLang(v) })),
                       { value: "original" as ShowAs, label: t("Original") }]} />}
                   {barView && <ConvertingLine view={barView} percent={viewPercent(views?.progress ?? viewsInfo?.progress, barView)} />}
                   {!barView && failedView && <ConvertingLine view={failedView} failed retrying={retrying} onRetry={() => void retryViews()} />}

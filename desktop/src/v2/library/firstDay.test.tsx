@@ -89,6 +89,20 @@ describe("the top of the Library on the first day", () => {
     expect(firstDay(ACCOUNT).eligible).toBe(false);
   });
 
+  it("on Windows, where the microphone is allowed from the start, a new account is asked too; one that passed the Ready check is not", async () => {
+    respond("permissions_status", { microphone: "allowed", browserAutomation: false, platform: "windows", missing: [] });
+    const status = makeStatus({ platform: "windows", autoMode: false });
+    const fresh = await show({ status });
+    expect(screen.getByRole("group", { name: "What will you use EchoLedger for?" })).toBeInTheDocument();
+    expect(firstDay(ACCOUNT).eligible).toBe(true);
+    fresh.unmount();
+    respond("ready_last", { ready: true, checkedAt: "2026-12-18T10:00:00Z", checks: [] });
+    const used = firstDayAccount("https://ledger.example.com", "bilal@example.test");
+    await show({ status, account: used });
+    expect(screen.queryByRole("group", { name: "What will you use EchoLedger for?" })).toBeNull();
+    expect(firstDay(used).eligible).toBe(false);
+  });
+
   it("is kept for each account: another account on this computer gets its own first day", async () => {
     const first = await show();
     fireEvent.click(screen.getByRole("button", { name: /^Calls/ }));

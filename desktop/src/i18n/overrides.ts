@@ -50,4 +50,6 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
   "Checked by our team": PHONE_UPGRADE,
   "This file is over 5 MB. Try a screenshot instead.":
     "The size sits in an isolate, so right to left it reads 5 MB, never MB 5; the web's line has none.",
+  ":workspace, :role":
+    "The same words, behind a right-to-left mark: the line is made of inserted pieces only, so a workspace with an English name would lay it out from the left; the web's page sets the direction itself.",
 };

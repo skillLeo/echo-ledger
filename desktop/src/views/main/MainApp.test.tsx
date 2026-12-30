@@ -74,6 +74,16 @@ describe("MainApp start-up and pairing gate", () => {
     expect(callsOf("library_list")).toHaveLength(0);
   });
 
+  it("wears the new design until somebody signs in; after that the account's own choice counts", async () => {
+    mockBackend({ paired: false, serverUrl: null, deviceName: null });
+    render(<MainApp />);
+    await screen.findByRole("heading", { name: "Sign in to EchoLedger" });
+    expect(document.documentElement.dataset.design).toBe("v2");
+    await emitEvent("app:status", makeStatus());
+    await screen.findByRole("heading", { name: "Library" });
+    expect(document.documentElement.dataset.design).toBeUndefined();
+  });
+
   it("enters the app after pairing and tells the user the library will sync", async () => {
     mockBackend({ paired: false, serverUrl: null, deviceName: null });
     respond("pair_device", makeStatus({ deviceName: "Studio PC" }));

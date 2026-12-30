@@ -16,6 +16,9 @@ export function viewName(view: TranscriptView, lang?: Lang): string {
   return view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : view === "arabic" ? t("Arabic") : t("Urdu");
 }
 
+/** The language a view's name is written in where it stands in its own letters ("اردو", "العربية"); undefined for the others. */
+export const viewLang = (view: TranscriptView): string | undefined => (view === "urdu" ? "ur" : view === "arabic" ? "ar" : undefined);
+
 /** The views' names, in the window's language whenever one is read. */
 export const VIEW_NAMES: Readonly<Record<TranscriptView, string>> = {
   get roman() {

@@ -8,6 +8,7 @@ import { api, listenTo, type LibraryItem } from "../../lib/ipc";
 import { useKeptLanguage } from "../../i18n/language";
 import { t } from "../../i18n";
 import { Button, EmptyState, Loading, SkeletonRow, Toast, ToastRegion } from "../../v2/components";
+import { useDesignMark } from "../../v2/components/designMark";
 import { RecordingPage } from "../../v2/library/RecordingPage";
 import type { RecordingMenuParts } from "../../v2/library/recordingMenuParts";
 import type { MenuItem } from "../../v2/components/Menu";
@@ -28,6 +29,7 @@ type Message = { id: number; text: string; action?: { label: string; run: () => 
 
 export default function RecordingWindowApp() {
   useKeptLanguage();
+  useDesignMark(true);
   const label = getCurrentWebviewWindow().label;
   const id = recordingIdOf(label);
   // undefined: still reading; null: not on this computer (deleted, or another account's).
