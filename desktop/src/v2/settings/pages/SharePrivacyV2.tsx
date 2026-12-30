@@ -12,13 +12,14 @@ import { setting } from "../../../lib/settingsRegistry";
 import { prettyShortcut } from "../../../lib/format";
 import { useCopied } from "../../../views/main/SettingsControls";
 import { PrivacyBadgeView } from "../../../components/PrivacyBadge";
-import { MainShareControl, SHOW_FROM_BADGE, ShareLine, ShareToggle, mainShareValue, pinnedValue, usePrivacyV2, useShareToggle, useWindowShare } from "../../../components/ShareVisibility";
+import { SHOW_FROM_BADGE, ShareLine, ShareToggle, mainShareValue, pinnedValue, usePrivacyV2, useShareToggle, useWindowShare } from "../../../components/ShareVisibility";
 import {
   APPLIES_NEXT_CALL, ALWAYS_SHOWN, ALWAYS_SHOWN_VALUE, AFTER_CALL_ALWAYS, MAIN_DURING_CALLS, SHARE_ANCHOR, TOGGLED_WINDOWS, GUIDED_ALONE, HIDDEN_WHILE_SHARING, LIVE_TRANSLATE_SUBTITLE, SHARE_PRIVACY_LEAD, shareFootnote, LIMITS, LINE_FIX_LABEL, ONE_WINDOW_TIP, OPEN_SYSTEM_SETTINGS, ZOOM_SETTING,
   displaysValue, hiddenReason, hiddenValue, lastCheckValue, statusValue, useCountdown, versionLine,
 } from "../../../views/main/PrivacySettings";
 import { Badge, Button, Card, Icons, List, ListRow } from "../../components";
 import { Group, LinkSetting, SelectSetting, SwitchSetting, type Patch } from "./rows";
+import { MainHideControl } from "./MainHideControl";
 import { t, tc } from "../../../i18n";
 
 /** A status line's fix: the system's settings, or hiding the windows again. */
@@ -69,13 +70,13 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
             <SwitchSetting id="share_privacy.calls" on={settings.hideFromSharing !== "off"} onChange={(on) => void patch({ hideFromSharing: on ? "all" : "off" })} metaLines={2}
               hint={mainView?.inCall ? `${t(APPLIES_NEXT_CALL)} ${setting("share_privacy.calls").description ?? ""}` : undefined} />
             {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} accountPrivate={settings.hideFromSharing !== "off"} />)}
-            <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
+            <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status)} control={<MainHideControl status={status} />} />
             <ListRow compact anchor="share_privacy.after_call" title={setting("share_privacy.after_call").title} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
             <ListRow compact anchor={ALWAYS_SHOWN.dictation.id} title={setting(ALWAYS_SHOWN.dictation.id).title} meta={t(ALWAYS_SHOWN.dictation.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
           </>
         ) : (
           <>
-            <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status)} control={<MainShareControl status={status} />} />
+            <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status)} control={<MainHideControl status={status} />} />
             {Object.values(ALWAYS_SHOWN).map((row) => <ListRow key={row.id} compact anchor={row.id} title={setting(row.id).title} meta={t(row.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />)}
             <LegacyPinnedRow which="card" />
             <LegacyPinnedRow which="captions" />

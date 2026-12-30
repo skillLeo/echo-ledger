@@ -16,7 +16,7 @@ export const CUSTOM_RANGE = "Choose between 1 minute and 7 days.";
 export const CUSTOM_UNITS = [["minutes", 1], ["hours", 60], ["days", 1440]] as const;
 export type CustomUnit = (typeof CUSTOM_UNITS)[number][0];
 /** Each unit in the window's language (its key stays the value sent). */
-const UNIT_WORDS: Record<CustomUnit, string> = {
+export const UNIT_WORDS: Record<CustomUnit, string> = {
   get minutes() { return t("minutes"); },
   get hours() { return t("hours"); },
   get days() { return t("days"); },
@@ -114,7 +114,8 @@ export function mainShareValue(status: Pick<PrivacyStatus, "mainHide" | "mainHid
   }
 }
 
-/** Settings: the main window shown, with Hide from screen shares, or hidden with Show now. */
+/** The classic Settings: the main window shown, with Hide from screen shares, or hidden with Show now (the new design's is
+ * v2/settings/pages/MainHideControl.tsx). */
 export function MainShareControl({ status }: { status: PrivacyStatus | null }) {
   const [problem, setProblem] = useState<string | null>(null);
   if (!status) return null;

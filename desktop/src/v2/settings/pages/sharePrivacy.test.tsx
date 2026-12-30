@@ -65,6 +65,37 @@ describe("Screen-share privacy v2", () => {
     expect(main).toHaveTextContent("Shown in screen shares");
   });
 
+  it("the main window is hidden for a while from the app's own menu, which goes away by itself; Custom… asks in a window", async () => {
+    respond("privacy_status", makePrivacyStatus({ mainHide: null }));
+    respond("privacy_main_hide", makePrivacyStatus());
+    page();
+    await act(flushAsync);
+    const button = () => screen.getByRole("button", { name: "Hide from screen shares" });
+    fireEvent.click(button());
+    const menu = screen.getByRole("menu", { name: "Hide from screen shares" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["15 min", "1 hour", "Until tomorrow", "Until I turn it off", "Custom…"]);
+    expect(menu.closest("[data-setting]"), "over the page, not inside the row").toBeNull();
+    fireEvent.keyDown(within(menu).getAllByRole("menuitem")[0]!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(button());
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(button());
+    fireEvent.click(screen.getByRole("menuitem", { name: "1 hour" }));
+    await act(flushAsync);
+    fireEvent.click(button());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Custom…" }));
+    const box = within(screen.getByRole("dialog", { name: "Hide from screen shares" }));
+    fireEvent.change(box.getByRole("spinbutton", { name: "How long" }), { target: { value: "0" } });
+    expect(box.getByRole("alert")).toHaveTextContent("Choose between 1 minute and 7 days.");
+    expect(box.getByRole("button", { name: "Hide" })).toBeDisabled();
+    fireEvent.change(box.getByRole("spinbutton", { name: "How long" }), { target: { value: "90" } });
+    fireEvent.click(box.getByRole("button", { name: "Hide" }));
+    await act(flushAsync);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(callsOf("privacy_main_hide").map((c) => c.choice)).toEqual([{ kind: "hour1" }, { kind: "custom", minutes: 90 }]);
+  });
+
   it("a status line's fix: Open System Settings or Hide again", async () => {
     respond("privacy_status", makePrivacyStatus({ platform: "macos", lines: [{ warning: true, text: "Screen Recording is off for EchoLedger.", fix: "open_settings" }] }));
     respond("open_privacy_settings", null);
