@@ -162,18 +162,27 @@ final class ConsoleUploads
         }
         $sha = strtolower($file['sha256']);
         $size = (int) $file['size'];
-        // Before the person's row is locked: it asks the storage.
-        $inLibrary = app(WholeRecordings::class)->withSound($workspaceId, $user->id, $sha);
-        if ($inLibrary !== null) {
-            throw new ApiError(409, 'duplicate_recording', self::DUPLICATE_MESSAGE, $this->sessionLink($inLibrary->loadMissing('captureSession')->captureSession));
-        }
+        $library = app(WholeRecordings::class);
+        do {
+            // Before the person's row is locked: it asks the storage.
+            $sent = $library->sentIds($workspaceId, $user->id, $sha);
+            $inLibrary = $library->withSound($workspaceId, $user->id, $sha);
+            if ($inLibrary !== null) {
+                throw new ApiError(409, 'duplicate_recording', self::DUPLICATE_MESSAGE, $this->sessionLink($inLibrary->loadMissing('captureSession')->captureSession));
+            }
 
-        return DB::transaction(function () use ($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize): array {
-            // The same file in two tabs, or two files with one upload left today: the second finds what the first one made.
-            ChunkedUploadService::holdStarts($workspaceId, $user->id);
+            $started = DB::transaction(function () use ($library, $sent, $user, $workspaceId, $file, $mime, $size, $sha, $chunkSize): ?array {
+                // The same file in two tabs, or two files with one upload left today: the second finds what the first one made.
+                ChunkedUploadService::holdStarts($workspaceId, $user->id);
+                if (array_diff($library->sentIds($workspaceId, $user->id, $sha), $sent) !== []) {
+                    return null; // Sent to the end since the look: look again, with nothing locked.
+                }
 
-            return $this->startNow($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize);
-        });
+                return $this->startNow($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize);
+            });
+        } while ($started === null);
+
+        return $started;
     }
 
     /**

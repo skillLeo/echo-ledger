@@ -9,6 +9,7 @@ use App\Enums\UploadStatus;
 use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Services\RecordingCipher;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Throwable;
 
@@ -29,15 +30,31 @@ final class WholeRecordings
      */
     public function withSound(int $workspaceId, int $userId, string $sha256): ?Recording
     {
+        return $this->firstWhole($this->sent($workspaceId, $userId, $sha256)->orderBy('created_at')->orderBy('id')->get());
+    }
+
+    /**
+     * The ids of the recordings withSound() looks at, without a word to the storage, so also while rows are locked: an id
+     * that was not there before the look is an upload that has finished since.
+     *
+     * @return list<string>
+     */
+    public function sentIds(int $workspaceId, int $userId, string $sha256): array
+    {
+        return array_values($this->sent($workspaceId, $userId, $sha256)->pluck('id')->all());
+    }
+
+    /** @return Builder<Recording> the person's recordings of this sound in use, sent to the end and checked */
+    private function sent(int $workspaceId, int $userId, string $sha256): Builder
+    {
         // Not through the recording's own relation: that one reads recordings in Trash too.
         $live = CaptureSession::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)
             ->whereNull('audio_deleted_at')->whereNull('media_erased_at')->select('id');
 
-        return $this->firstWhole(Recording::query()
+        return Recording::query()
             ->where('role', RecordingRole::Primary->value)->where('sha256', strtolower($sha256))
             ->where('upload_status', UploadStatus::Ready->value)->whereNotNull('stored_path')->where('stored_path', '!=', '')
-            ->whereIn('capture_session_id', $live)
-            ->orderBy('created_at')->orderBy('id')->get());
+            ->whereIn('capture_session_id', $live);
     }
 
     /**
