@@ -1038,6 +1038,38 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
   });
 
+  it("while the account is going to be deleted the page says so first, with the day; cancelled on the website, the line goes (designer-2 #91)", async () => {
+    respond("account_get", { ...ACCOUNT, deletes_at: "2026-11-24T10:00:00Z" });
+    respond("server_page_open", null);
+    await showPlan(sampleEntitlements("pro"));
+    const line = screen.getByTestId("plan-deleting");
+    expect(screen.getByTestId("plan-usage").firstElementChild).toBe(line);
+    expect(line).toHaveTextContent("Your account will be deleted on 24 November 2026. To keep it, sign in on the website and choose Keep my account.");
+    fireEvent.click(within(line).getByRole("button", { name: "Cancel deletion, opens in browser" }));
+    await act(flushAsync);
+    expect(callsOf("server_page_open")).toEqual([{ page: "app/profile", serverUrl: null }]);
+    // Back from the website without having cancelled: it still says so.
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(screen.getByTestId("plan-deleting")).toBeInTheDocument();
+    respond("account_get", ACCOUNT);
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(screen.queryByTestId("plan-deleting")).toBeNull();
+    expect(screen.getByTestId("plan-usage")).toHaveTextContent(/^Pro plan/);
+    // From then on the account isn't read each time the window comes back.
+    const read = callsOf("account_get").length;
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(callsOf("account_get")).toHaveLength(read);
+  });
+
+  it("an account that isn't being deleted: no such line", async () => {
+    await showPlan(sampleEntitlements("pro"));
+    expect(screen.queryByText(/will be deleted/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Cancel deletion/ })).toBeNull();
+  });
+
   it("Free with trial minutes left and no key yet: calls become text, so nothing says that they don't; the key can be added all the same", async () => {
     const e = sampleEntitlements("free");
     e.plan!.trial_minutes_left = 30;

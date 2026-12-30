@@ -14,6 +14,7 @@ import { CancelChange } from "../../plan/CancelChange";
 import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../../lib/format";
 import { fillWidth } from "../../../lib/motion";
 import { setting } from "../../../lib/settingsRegistry";
+import { longDate } from "../../../views/main/AccountSettings";
 import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, planMoveCancelled, planMoveWaiting, requestShown, usageText } from "../../../views/main/Upgrade";
 import { Badge, Banner, Button, Card, Dialog, Icons, ListRow } from "../../components";
 import { Group, SectionTitle, type Run } from "./rows";
@@ -268,7 +269,11 @@ function historyLine(request: UpgradeRequest): string {
   }
 }
 
-export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements; role: string | null; workspace: string | null; onKey: () => void; run?: Run }) {
+export function PlanPageV2({ e, role, workspace, onKey, run, deletesAt = null }: {
+  e: Entitlements; role: string | null; workspace: string | null; onKey: () => void; run?: Run;
+  /** When the person's account is going to be deleted, while it is (Privacy & data says the same). */
+  deletesAt?: string | null;
+}) {
   const [matrix, setMatrix] = useState(false);
   const [, rerender] = useState(0);
   const request = e.upgrade_request;
@@ -328,6 +333,13 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
   const included: [string, string][] = [["retention_days", t("Recordings kept")], ["max_file_minutes", t("Longest recording")], ["uploads_per_day", t("Uploads a day")], ["seats", t("Team members")]];
   return (
     <div className="el-settings-v2" data-testid="plan-usage">
+      {/* Before the plan: nobody pays for one here without reading that the account goes, and when. */}
+      {deletesAt && (
+        <Banner tone="warning" icon={Icons.WarningIcon} live={false} testId="plan-deleting"
+          action={<Button size="sm" onClick={() => void api.openServerPage("app/profile").catch(() => undefined)} aria-label={t("Cancel deletion, opens in browser")}>{t("Cancel deletion")}</Button>}>
+          {`${t("Your account will be deleted on :date.", { date: longDate(deletesAt) })} ${t("To keep it, sign in on the website and choose Keep my account.")}`}
+        </Banner>
+      )}
       <section className="el-group" id="setting-plan.current" data-setting="plan.current" tabIndex={-1}>
         <Card>
           <div className="el-plan-card">
