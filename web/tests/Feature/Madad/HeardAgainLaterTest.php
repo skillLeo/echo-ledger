@@ -1276,6 +1276,20 @@ it('sends no line in a job in which AssemblyAI was not there, and loses none by 
     'it answers with an error of its own' => fn () => Http::response('Service Unavailable', 503),
 ]);
 
+it('sends the lines that are left once AssemblyAI is back, and loses no more than the two that it did not take', function () {
+    $tries = 0;
+    laterAssembly(instead: function (string $step) use (&$tries) {
+        return $step === 'upload' && in_array(++$tries, [5, 6], true) ? Http::response('Server Error', 500) : null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(12));
+    laterFirst($w);
+    expect(laterSent())->toHaveCount(4)->and($tries)->toBe(6); // the second line that is lost ends the sending in this job
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 10, 'of' => 12, 'failed' => 2])->and(laterInDoubt($w))->toBe([4, 5])->and(laterSent())->toHaveCount(10);
+});
+
 it('leaves a whole recording the time it had for each step', function () {
     $limits = [];
     laterAssembly(instead: function (string $step, HttpRequest $request, array $options) use (&$limits) {
