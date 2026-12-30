@@ -144,7 +144,7 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
             <Icon icon={Icons.SparkleIcon} />
             <span>{trial}</span>
           </span>
-          {onPlan && <Button size="sm" variant="quiet" onClick={onPlan}>{t("See plans")}</Button>}
+          {onPlan && <Button size="sm" onClick={onPlan}>{t("See plans")}</Button>}
         </Card>
       )}
       {offer && (

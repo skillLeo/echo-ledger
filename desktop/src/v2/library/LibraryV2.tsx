@@ -2283,7 +2283,11 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               <EmptyState icon={Icons.TrashIcon} title={t("Trash is empty")} body={binSentence(binHours(bin, keepHours))} />
             ) : (
               <>
-                <p className="el-secondary">{binSentence(binHours(bin, keepHours))}</p>
+                {/* Emptying it stands in the open, by the sentence: only a right-click beside the rows had it. */}
+                <div className="el-lib-trash__head">
+                  <p className="el-secondary">{binSentence(binHours(bin, keepHours))}</p>
+                  <Button size="sm" onClick={() => void emptyTrash()}>{t("Empty Trash…")}</Button>
+                </div>
                 <List label={t("Deleted recordings")} className="el-lib-trash">
                   {bin.map((b) => (
                     <ListRow key={b.id} icon={Icons.TrashIcon} title={b.title || t("Recording")}
@@ -2297,7 +2301,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                       control={
                         <span className="el-row__buttons">
                           <Button size="sm" onClick={() => void restore(b)}>{t("Restore")}</Button>
-                          <Button size="sm" variant="quiet" icon={Icons.TrashIcon} aria-label={t('Delete ":title" forever', { title: b.title || t("Recording") })} onClick={() => setErase(b)} />
+                          <Button size="sm" variant="quiet" icon={Icons.TrashIcon} title={t("Delete forever")} aria-label={t('Delete ":title" forever', { title: b.title || t("Recording") })} onClick={() => setErase(b)} />
                         </span>
                       }
                       endTop={b.duration_ms ? <span className="el-num">{formatDuration(b.duration_ms)}</span> : undefined} />

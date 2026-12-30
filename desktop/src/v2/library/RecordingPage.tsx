@@ -1159,7 +1159,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       ) : alone ? null : (
         <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack} aria-keyshortcuts="Escape">{t("Library")}</Button>
       )}
-      <header className="el-page__head el-page__head--top">
+      <header className="el-page__head el-page__head--top el-recording__head">
         <div className="el-page__titles">
           <span className="el-visually-hidden" id="el-recording-rename-hint">{t("Press the title to rename the recording")}</span>
           <h1 className="el-title-l" dir="auto">

@@ -302,7 +302,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   return (
     <div className="el-page" data-v2="shared-reader" ref={page}>
       <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Shared")}</Button>
-      <header className="el-page__head el-page__head--top">
+      <header className="el-page__head el-page__head--top el-recording__head">
         <div className="el-page__titles">
           <p className="el-page__meta el-secondary" data-testid="source-line" dir={pieces}>
             <SourceAvatar item={session} size="sm" />

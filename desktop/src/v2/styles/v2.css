@@ -1914,6 +1914,9 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-page--narrow { max-inline-size: calc(var(--el-space-64) * 11); }
 .el-page__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12) var(--el-space-16); }
 .el-page__head--top { align-items: flex-start; }
+/* A recording's buttons stand on its title's line: from the top edge they hung 4 px under it, in Urdu 6 px above. */
+.el-recording__head { align-items: baseline; }
+.el-recording__head > .el-page__actions { align-items: center; }
 .el-page__titles { display: flex; flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; flex: 1 1 calc(var(--el-space-64) * 6); }
 .el-page__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-page__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
@@ -2897,7 +2900,10 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 /* The Voice notes card's title reads like Live captions' beside it: body size, strong. */
 .el-record__card > h2 { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
 .el-record__card > .el-check-row:first-child .el-check-row__text > :first-child { font-weight: var(--el-text-body-strong-weight); }
-.el-record__drop { border-style: dashed; }
+/* The switch keeps to its card's end: while recording its line is shorter, and it jumped to the middle. */
+.el-record__card > .el-check-row { inline-size: 100%; justify-content: space-between; }
+/* Its broken line says files can be dropped here: in the hairline's colour one didn't see it. */
+.el-record__drop { border-style: dashed; border-color: var(--el-role-border-strong); }
 .el-record__error-list { margin: 0; padding-inline-start: var(--el-space-16); display: grid; gap: var(--el-space-4); }
 
 /* The sidebar's edge (drag to resize, 200 to 320 px) and the uploads line at its foot; the rail has neither. */
@@ -3193,6 +3199,11 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-lib__main { flex: 1; min-inline-size: 0; order: 1; }
 /* The Library's list rows sit close under its controls (UX-05): no gap of the page's own between them. */
 .el-lib__main.el-page { gap: 0; }
+/* The Trash: its sentence with the button that empties it, and its rows on the same two lines (a row's own padding
+   goes outside, as in the list). */
+.el-lib-trash__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-8) var(--el-space-16); padding-block-end: var(--el-space-16); }
+.el-lib-trash__head > p { flex: 1 1 calc(var(--el-space-64) * 5); margin: 0; }
+.el-lib-trash { margin-inline: calc(var(--el-space-12) * -1); }
 /* UX-17 (v21_preview_pane): from 1280 px the list keeps 380–440 px on the start side and the recording a row opens fills
    the rest, beside it, as tall as the window leaves it and scrolling by itself; the filter panel, when beside, goes
    after it. Right to left it mirrors (the pane on the left). */
@@ -3244,16 +3255,14 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-lib-tabs__count { font-size: var(--el-text-caption-size); color: var(--el-role-text-secondary); font-weight: var(--el-text-body-weight); font-variant-numeric: tabular-nums; }
 
 /* ---- The Library's rows (UX-06 + DES-04) ------------------------------------------------------------------------- */
-/* Section headings: 28 px, 12 px semibold grey, no band (sticky but while picking: the rule above); the fold chevron
-   shows on hover and focus. */
+/* Section headings: 28 px, 12 px semibold grey, no band (sticky but while picking: the rule above), 8 px of air over
+   each, so it belongs to the rows under it; the fold chevron shows on hover and focus. */
 .el-lib-list .el-list-section {
-  display: flex; align-items: center; min-block-size: calc(var(--el-space-24) + var(--el-space-4));
+  display: flex; align-items: center; min-block-size: calc(var(--el-space-24) + var(--el-space-4)); margin-block-start: var(--el-space-8);
   padding-block: 0; padding-inline: var(--el-space-16);
   background: var(--el-role-bg-canvas);
   font-size: var(--el-text-caption-size); font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary);
 }
-/* The first one stands as far under the tabs' line as the others under their rows (these have air of their own). */
-.el-lib-list > .el-list-section:first-child { margin-block-start: var(--el-space-8); }
 /* The fold chevron sits in the heading's start padding, so the words line up with the rows' marks. */
 .el-lib-list .el-list-section__button .el-icon { position: absolute; inset-inline-start: 0; opacity: 0; }
 .el-lib-list .el-list-section:hover .el-list-section__button .el-icon,
@@ -3369,7 +3378,7 @@ span.el-rec__label { pointer-events: none; }
 .el-rec--current:not(:hover):not(:has(:focus-visible)) .el-rec__mark { display: inline-flex; }
 /* row_menu_v2 (ROW_MENU.md): a chat app's row. No hover box (only in selection mode) and the mark stays on hover; titles
    in the body weight, an unread one in bold with its dot; a pin and a star by the time, up to three label dots then
-   "+2"; one chevron at the end of line 2, under the time, in room kept for it, shown on hover, keyboard focus and while
+   "+2"; one chevron at the end of line 2, under the time, in the length's place on hover, keyboard focus and while
    its menu is open, a circle behind it only on its own hover. */
 .el-rec--menu-v2:not(.el-rec--picking):not(.el-rec--selected) .el-rec__pick { display: none; }
 .el-rec--menu-v2:not(.el-rec--picking):hover .el-rec__mark, .el-rec--menu-v2:not(.el-rec--picking):focus-within .el-rec__mark { display: inline-flex; }
@@ -3386,6 +3395,10 @@ span.el-rec__label { pointer-events: none; }
   border: 0; padding: 0; border-radius: var(--el-radius-full); background: transparent; color: var(--el-role-text-secondary); cursor: pointer;
   opacity: 0; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out), background-color var(--el-motion-fast) var(--el-motion-ease-out);
 }
+/* On a recording's row the length ends where the time over it ends, and the chevron takes its place: room kept for it
+   beside the length made a crooked column of every list. */
+.el-rec--menu-v2 .el-rec__chevron { margin-inline: calc((var(--el-space-24) + var(--el-space-8)) * -1) 0; }
+.el-rec--menu-v2:is(:hover, :focus-within, .el-rec--menu-open) .el-rec__line--2 .el-rec__end { visibility: hidden; }
 .el-rec--menu-v2:hover .el-rec__chevron, .el-rec--menu-v2:focus-within .el-rec__chevron, .el-rec__chevron[aria-expanded="true"],
 .el-row--menu-v2:hover .el-rec__chevron, .el-row--menu-v2:focus-within .el-rec__chevron { opacity: 1; }
 /* A list row's (Activity's): under its time, at the end. */
@@ -3594,14 +3607,17 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-rail--compact .el-rail__more .el-button.el-rail__item { min-block-size: calc(var(--el-desktop-rail-pill-height) + var(--el-space-16)); }
 .el-rail--compact .el-rail__item .el-rail__label, .el-rail--compact .el-rail__record:not(.el-rail__record--on) .el-rail__label { display: none; }
 /* Badges: on the icon's top-right corner, cut out of it by a ring in the rail's colour. The number (Activity's only):
-   16 px tall, 10 px semibold tabular figures, the accent with its text colour; a dot: 8 px (Live's red, recording). */
+   14 px tall, 10 px semibold tabular figures, the accent with its text colour; a dot: 8 px (Live's red, recording).
+   The number's middle stands over the icon's edge, not inside it: there it hid the bell's head, and its top touched the
+   word of the item above. */
 .el-rail__count {
-  position: absolute; inset-block-start: calc(var(--el-desktop-badge-inset) - var(--el-desktop-badge-height) / 2);
-  inset-inline-start: calc(50% + var(--el-desktop-icon-rail) / 2 - var(--el-desktop-badge-inset) - var(--el-desktop-badge-height) / 2);
-  min-inline-size: var(--el-desktop-badge-height); block-size: var(--el-desktop-badge-height); padding-inline: var(--el-desktop-badge-padding); box-sizing: border-box;
+  --count: calc(var(--el-desktop-badge-height) - var(--el-space-2));
+  position: absolute; inset-block-start: calc(var(--el-desktop-badge-inset) - var(--count) / 2 + var(--el-space-2));
+  inset-inline-start: calc(50% + var(--el-desktop-icon-rail) / 2 - var(--count) / 2 + var(--el-space-2));
+  min-inline-size: var(--count); block-size: var(--count); padding-inline: var(--el-desktop-badge-padding); box-sizing: border-box;
   border-radius: var(--el-radius-full); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent);
   box-shadow: 0 0 0 var(--el-desktop-badge-ring) var(--el-role-bg-subtle);
-  font-size: var(--el-desktop-text-badge-size); line-height: var(--el-desktop-text-badge-line); font-weight: var(--el-desktop-text-badge-weight);
+  font-size: var(--el-desktop-text-badge-size); line-height: var(--count); font-weight: var(--el-desktop-text-badge-weight);
   font-family: var(--el-desktop-text-badge-font); font-variant-numeric: tabular-nums; text-align: center;
 }
 /* Red only when something failed (UX-08, the server's tone): the same ring; its text on red is 4.5:1 or more in both themes. */
@@ -3774,6 +3790,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   font-size: var(--el-desktop-text-row-title-size); line-height: var(--el-desktop-text-row-title-line); font-weight: var(--el-desktop-text-row-title-weight);
 }
 .el-titlerow__count { flex: none; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-row-title-size); font-weight: var(--el-text-body-weight, 400); font-variant-numeric: tabular-nums; }
+/* The same digits as the tabs' and the panel's numbers under it, not typewriter ones. */
+.el-titlerow__count.el-num { font-family: inherit; }
 /* The field at the row's end: the empty space before it takes what is left (and drags the window). */
 .el-titlerow__middle {
   display: flex; justify-content: flex-end; margin-inline-start: auto;
