@@ -53,6 +53,9 @@ const NO_WORDS: &str = "…";
 const MOST_MARKS: usize = 32;
 /// So many words that our user had heard again are known in one record. When there are more, every mark is a word in doubt.
 const MOST_TAPPED: usize = 256;
+/// So many lines with a word in doubt are kept, and so many bytes of them ([`Doubted`]).
+const MOST_DOUBTED: usize = 256;
+const MOST_DOUBTED_BYTES: usize = 64 * 1024;
 
 /// relay.toml, `[ears] word_marks`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -251,7 +254,7 @@ fn bare(words: &str) -> &str {
     if inner.is_empty() { words.trim() } else { inner }
 }
 
-fn units(text: &str) -> usize {
+pub(super) fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
@@ -301,7 +304,7 @@ impl<'a> Text<'a> {
     }
 }
 
-fn overlap(a: Place, b: Place) -> bool {
+pub(super) fn overlap(a: Place, b: Place) -> bool {
     a[0] < b[1] && b[0] < a[1]
 }
 
@@ -713,26 +716,48 @@ impl Tapped {
 }
 
 /// The words that somebody doubts and that are more than a quiet mark, line by line, as the app has them now. The app's keeper takes no card
-/// and no deal that quotes a word in doubt. Once a word had a mark, it takes them all the same, also when our user has had that word
-/// heard again since. So the relay does not send them.
+/// that quotes a word in doubt. Once a word had a mark, it takes it all the same, also when our user has had that word heard again since. So
+/// the relay does not send it. Of a deal only the offer with such a word is left out ([`super::agreed`]).
 #[derive(Debug, Default)]
 pub(super) struct Doubted {
-    lines: HashMap<String, (String, Vec<Place>)>,
+    lines: HashMap<String, InDoubt>,
+    /// Above the limit the oldest lines go. Nobody can say any more what of the recording up to here was in doubt, so all of it is.
+    forgotten_ms: u64,
+}
+
+/// A line with words in doubt.
+#[derive(Debug)]
+pub(super) struct InDoubt {
+    /// What the screen shows, and its words in doubt.
+    pub(super) shown: String,
+    pub(super) places: Vec<Place>,
+    /// Where it stands in the recording.
+    pub(super) start_ms: u64,
+    pub(super) end_ms: u64,
 }
 
 impl Doubted {
-    /// This is how the line stands now. `places`: its words in doubt, in what the screen shows.
-    pub(super) fn line(&mut self, id: &str, shown: &str, places: Vec<Place>) {
-        if places.is_empty() {
+    /// This is how the line stands now.
+    pub(super) fn line(&mut self, id: &str, now: InDoubt) {
+        if now.places.is_empty() {
             self.lines.remove(id);
-        } else {
-            self.lines.insert(id.to_owned(), (shown.to_owned(), places));
+            return;
+        }
+        self.lines.insert(id.to_owned(), now);
+        while self.lines.len() > MOST_DOUBTED || self.bytes() > MOST_DOUBTED_BYTES {
+            let oldest = self.lines.iter().min_by_key(|(_, line)| line.start_ms).map(|(id, _)| id.clone());
+            let Some(gone) = oldest.and_then(|id| self.lines.remove(&id)) else { return };
+            self.forgotten_ms = self.forgotten_ms.max(gone.end_ms);
         }
     }
 
-    /// Whether something of this card or deal stands on such a word: a proof from this call whose quote has it.
+    fn bytes(&self) -> usize {
+        self.lines.iter().map(|(id, line)| id.len() + line.shown.len() + size_of_val(line.places.as_slice())).sum()
+    }
+
+    /// Whether something of this card stands on such a word: a proof from this call whose quote has it.
     pub(super) fn carries(&self, said: &Value) -> bool {
-        if self.lines.is_empty() {
+        if self.lines.is_empty() && self.forgotten_ms == 0 {
             return false;
         }
         match said {
@@ -745,11 +770,12 @@ impl Doubted {
     fn is_quoted(&self, proof: &Value) -> bool {
         let text = |key: &str| proof.get(key).and_then(Value::as_str);
         let (Some("this_call"), Some(id), Some(quote)) = (text("kind"), text("line_id"), text("quote")) else { return false };
-        self.lines.get(id).is_some_and(|(shown, places)| {
-            // A quote that is not in the line any more: the keeper refuses that by itself.
-            let from = shown.find(quote).map(|at| units(&shown[..at]));
-            from.is_some_and(|from| places.iter().any(|place| overlap(*place, [from, from + units(quote)])))
-        })
+        let Some(InDoubt { shown, places, .. }) = self.lines.get(id) else {
+            return proof.get("start_ms").and_then(Value::as_u64).unwrap_or(0) < self.forgotten_ms;
+        };
+        // A quote that is not in the line any more: the keeper refuses that by itself.
+        let from = shown.find(quote).map(|at| units(&shown[..at]));
+        from.is_some_and(|from| places.iter().any(|place| overlap(*place, [from, from + units(quote)])))
     }
 }
 
@@ -1163,9 +1189,10 @@ mod tests {
         // "Größe 😀 " has nine units, so the word stands at 9 to 16.
         let shown = "Größe 😀 website costs 5000";
         let said = |kind: &str, line: &str, quote: &str| json!({"items": [{"offer": {"proof": [{"kind": "user"}, {"kind": kind, "line_id": line, "quote": quote}]}}]});
+        let in_doubt = |n: u64, places| InDoubt { shown: shown.to_owned(), places, start_ms: n * 1_000, end_ms: n * 1_000 + 900 };
         let mut doubted = Doubted::default();
         assert!(!doubted.carries(&said("this_call", "them-1", shown)), "nothing is in doubt");
-        doubted.line("them-1", shown, vec![[9, 16]]);
+        doubted.line("them-1", in_doubt(0, vec![[9, 16]]));
         for quote in [shown, "website", "😀 website", "site costs"] {
             assert!(doubted.carries(&said("this_call", "them-1", quote)), "{quote}");
         }
@@ -1178,10 +1205,33 @@ mod tests {
         ] {
             assert!(!doubted.carries(&said(kind, line, quote)), "{kind} {line} {quote}");
         }
-        doubted.line("them-2", shown, vec![[9, 16]]);
-        doubted.line("them-1", shown, Vec::new());
+        doubted.line("them-2", in_doubt(1, vec![[9, 16]]));
+        doubted.line("them-1", in_doubt(0, Vec::new()));
         assert!(!doubted.carries(&said("this_call", "them-1", shown)), "the word is clear again");
         assert!(doubted.carries(&said("this_call", "them-2", shown)), "and the other line is not");
+    }
+
+    /// Of a very long call the relay keeps the newest lines in doubt. What it does not know any more it holds back.
+    #[test]
+    fn above_the_limit_the_oldest_lines_in_doubt_stay_in_doubt() {
+        let in_doubt = |n: usize, shown: &str| InDoubt { shown: shown.to_owned(), places: vec![[0, 3]], start_ms: n as u64 * 1_000, end_ms: n as u64 * 1_000 + 900 };
+        let said = |n: usize, quote: &str| json!({"proof": [{"kind": "this_call", "line_id": format!("them-{n}"), "quote": quote, "start_ms": n * 1_000}]});
+        let mut doubted = Doubted::default();
+        for n in 0..MOST_DOUBTED {
+            doubted.line(&format!("them-{n}"), in_doubt(n, "The website costs"));
+        }
+        assert!(!doubted.carries(&said(0, "website")) && doubted.carries(&said(0, "The website")), "all of them are here");
+        doubted.line("them-300", in_doubt(300, "The website costs"));
+        assert_eq!(doubted.lines.len(), MOST_DOUBTED);
+        assert!(doubted.carries(&said(0, "website")), "nobody knows any more which word of it was in doubt");
+        assert!(!doubted.carries(&said(1, "website")) && !doubted.carries(&said(301, "The website")), "of the others the relay knows it");
+
+        // Long lines are few.
+        for n in 400..440 {
+            doubted.line(&format!("them-{n}"), in_doubt(n, &"The website costs ".repeat(200)));
+        }
+        assert!(doubted.bytes() <= MOST_DOUBTED_BYTES && doubted.lines.len() < 40, "{} lines", doubted.lines.len());
+        assert!(doubted.carries(&said(300, "website")) && !doubted.carries(&said(439, "website")));
     }
 
     /// A line as the app's keeper leaves it with a mark on "closed" that nobody touches.

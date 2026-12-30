@@ -38,7 +38,7 @@ use super::lines::{
     Answer, Checks, Heard, Line, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State,
     Unread, read,
 };
-use super::marks::{self, Doubted, Tapped, WordMarks};
+use super::marks::{self, Doubted, InDoubt, Tapped, WordMarks};
 use super::named::{self, Named};
 use super::piece::{OldLine, OlderLines, Took};
 use super::ring::{CallSound, NotKept, Span};
@@ -996,7 +996,8 @@ impl Call {
         while self.wire.is_some()
             && let Some((of, data)) = self.agreed.next_word().or_else(|| self.answers.next_word())
         {
-            if self.doubted.carries(&data) {
+            // A deal goes out in any case, for it may take back what is on the screen. What is in doubt was left out of it.
+            if of != "agreed" && self.doubted.carries(&data) {
                 continue;
             }
             let call = self.record.as_deref();
@@ -2221,8 +2222,10 @@ impl Call {
                 doubted.push(fact.in_shown);
             }
         }
-        let shown = line.pointer("/shown/text").and_then(Value::as_str).unwrap_or_default();
-        self.doubted.line(id, shown, doubted);
+        let shown = line.pointer("/shown/text").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let start_ms = line.get("start_ms").and_then(Value::as_u64).unwrap_or(0);
+        let end_ms = line.get("end_ms").and_then(Value::as_u64).unwrap_or(start_ms);
+        self.doubted.line(id, InDoubt { shown, places: doubted, start_ms, end_ms });
         let deals = if own.is_empty() { None } else { without(&said, kind, &own) };
         let checks = if before.is_empty() { None } else { without(&said, kind, &[own, before].concat()) };
         Some(WithoutMarks { deals, checks })

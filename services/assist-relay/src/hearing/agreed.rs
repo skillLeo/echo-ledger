@@ -36,7 +36,8 @@ use madad_agreed::{Changed, Deals, FilePoint, KnownPoint, News, Now, Out, ReadPo
 use madad_core::names::NameList;
 use madad_record::input::{Away, Command, FactNews, FromDeal};
 use madad_record::record::{
-    Agreed, AgreedItem, AgreedState, CallState, Checks, Fact, Line, Proof, Shown, Side, Topic,
+    Agreed, AgreedItem, AgreedState, CallState, Checks, Deal, Fact, Line, OfferState, Proof, Shown,
+    Side, State, Topic,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -48,6 +49,7 @@ use self::own::{Own, Trust, short, vetted};
 use self::save::{Agreement, Order, Saver};
 use super::limits::{Hold, Meter};
 use super::lines;
+use super::marks::{overlap, units};
 use crate::checks::run::{News as Found, Point};
 use crate::internal::InternalApi;
 use crate::time::wall;
@@ -163,8 +165,13 @@ pub(super) struct CallAgreed {
     known: Option<Known>,
     /// What both sides agreed on in this call before this relay was there: which one the app has of each topic.
     before: Vec<KnownPoint>,
-    /// The deal as the app has it, and the open green card.
+    /// The deal by the rules, and the open green card.
     deal: Option<FromDeal>,
+    /// The same as the app got it last: without what stands on a word in doubt ([`Self::without_doubts`]).
+    told: Option<Value>,
+    /// The points, each with its version, whose agreed value stood on a word in doubt. Our user saw it go, and it does not come
+    /// back by itself when the word is settled.
+    lost: HashSet<(String, u32)>,
     card: Option<(String, Value)>,
     /// The checks have not heard of the newest deal.
     is_new: bool,
@@ -247,6 +254,8 @@ impl CallAgreed {
             known: None,
             before: Vec::new(),
             deal: None,
+            told: None,
+            lost: HashSet::new(),
             card: None,
             is_new: false,
             wanted: [Vec::new(), Vec::new()],
@@ -521,7 +530,7 @@ impl CallAgreed {
         let gone = mem::take(&mut self.say)
             .into_iter()
             .filter(|word| matches!(word, Word::Gone(_)));
-        let deal = self.deal.iter().map(|deal| Word::Deal(json!(deal)));
+        let deal = self.told.iter().map(|deal| Word::Deal(deal.clone()));
         self.say = gone.chain(deal).chain(card).collect();
     }
 
@@ -549,7 +558,8 @@ impl CallAgreed {
         self.follows = None;
         self.known = None;
         self.before.clear();
-        (self.deal, self.card, self.to_read) = (None, None, None);
+        (self.deal, self.told, self.card, self.to_read) = (None, None, None, None);
+        self.lost.clear();
         self.is_new = false;
         self.wanted = [Vec::new(), Vec::new()];
     }
@@ -616,6 +626,7 @@ impl CallAgreed {
         if row.given || is_followed {
             self.give(&line.id);
         }
+        self.tell_doubts(&line.id);
         self.tidy();
     }
 
@@ -796,9 +807,12 @@ impl CallAgreed {
             made_here,
             before,
         } = changed;
-        // Only the newest one is of use to anybody.
-        self.say.retain(|word| !matches!(word, Word::Deal(_)));
-        self.say.push_back(Word::Deal(json!(deal)));
+        if deal.item.agreed_at.as_ref() == Some(&self.step_at) {
+            // With this yes everything is agreed. A value whose word is settled since counts again, as it always did.
+            self.lost.clear();
+        }
+        let told = json!(self.without_doubts(&deal));
+        self.tell_deal(told);
         self.save(&deal.item, &made_here, before);
         (self.deal, self.is_new) = (Some(deal), true);
         // What no agreement stands on any more has to be heard again.
@@ -808,6 +822,72 @@ impl CallAgreed {
                 row.by_hand = row.by_hand.take().filter(|_| stands_on.contains(id));
             }
         }
+    }
+
+    fn tell_deal(&mut self, deal: Value) {
+        // Only the newest one is of use to anybody.
+        self.say.retain(|word| !matches!(word, Word::Deal(_)));
+        self.say.push_back(Word::Deal(deal.clone()));
+        self.told = Some(deal);
+    }
+
+    /// Something is new about this line. When a word that the deal stands on is in doubt since, or is settled, the app gets it so.
+    fn tell_doubts(&mut self, line_id: &str) {
+        let is_of_it = |proof: &Proof| matches!(proof, Proof::ThisCall { line_id: id, .. } if id == line_id);
+        let deal = self.deal.take_if(|deal| proofs(&deal.item).any(is_of_it));
+        let Some(deal) = deal else { return };
+        let told = json!(self.without_doubts(&deal));
+        self.deal = Some(deal);
+        if self.told.as_ref() != Some(&told) {
+            self.tell_deal(told);
+        }
+    }
+
+    /// The deal without what stands on a word in doubt. All points go to the app in one message, and its keeper refuses the whole of
+    /// it for one quote with such a word. Then a yes that was taken back in the same message would stay on the screen. So only the offer
+    /// or the agreed value with that quote is left out, in the way in which the keeper takes one out itself: its point stays, without it,
+    /// and nothing is agreed as a whole. An offer comes again when the word is settled, an agreed value only with the next yes.
+    fn without_doubts(&mut self, deal: &FromDeal) -> FromDeal {
+        let mut deal = deal.clone();
+        let (mut is_less, mut is_read_less) = (false, false);
+        for item in &mut deal.item.items {
+            let yes = (item.id.clone(), item.version);
+            let is_lost = |deal: &mut Deal| self.lost.contains(&yes) || deal.proof.iter().any(|proof| self.is_in_doubt(proof));
+            if item.deal.take_if(is_lost).is_some() {
+                self.lost.insert(yes);
+                is_less = true;
+            }
+            let offer = item.offer.take_if(|offer| offer.proof.iter().any(|proof| self.is_in_doubt(proof)));
+            is_read_less |= offer.is_some_and(|offer| offer.state != OfferState::Proposed);
+        }
+        let item = &mut deal.item;
+        if is_read_less || (is_less && item.state == AgreedState::Agreed) {
+            (item.state, item.agreed_at) = (AgreedState::Draft, None);
+            for offer in item.items.iter_mut().filter_map(|item| item.offer.as_mut()) {
+                offer.state = OfferState::Proposed;
+            }
+        }
+        let quoted: HashSet<&str> = proofs(item).filter_map(line_of).collect();
+        deal.made_from.retain(|made| quoted.contains(made.line_id.as_str()));
+        deal
+    }
+
+    /// Whether the app's keeper refuses this proof, as the app has its line now: a word of the quote is in doubt, or the line does not
+    /// say it any more. A mark that nobody has touched is not in the lines that come here.
+    fn is_in_doubt(&self, proof: &Proof) -> bool {
+        let Proof::ThisCall { line_id, quote, .. } = proof else {
+            return false;
+        };
+        let Some(line) = self.rows.get(line_id).and_then(|row| row.line.as_ref()) else {
+            return false;
+        };
+        let text = &line.shown.text;
+        let Some(from) = text.find(quote).map(|at| units(&text[..at])) else {
+            return true;
+        };
+        let place = [from, from + units(quote)];
+        let mut facts = line.facts.iter();
+        facts.any(|fact| fact.state != State::Clear && overlap(fact.in_shown, place))
     }
 
     // ---- what is saved
@@ -938,6 +1018,21 @@ impl CallAgreed {
             by_hand = counts.by_hand,
             unread = counts.unread,
         );
+    }
+}
+
+/// Every proof of a deal.
+fn proofs(deal: &Agreed) -> impl Iterator<Item = &Proof> {
+    deal.items.iter().flat_map(|item| {
+        let of_deal = item.deal.iter().flat_map(|deal| &deal.proof);
+        of_deal.chain(item.offer.iter().flat_map(|offer| &offer.proof))
+    })
+}
+
+fn line_of(proof: &Proof) -> Option<&str> {
+    match proof {
+        Proof::ThisCall { line_id, .. } => Some(line_id),
+        _ => None,
     }
 }
 

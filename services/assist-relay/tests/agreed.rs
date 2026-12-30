@@ -1640,6 +1640,71 @@ async fn a_marked_word_of_the_offer_that_nobody_touches_holds_nothing_back() {
     assert_eq!((told.tries, told.windows.last().map(String::as_str)), (1, Some("card 9 \"green\"")), "{told:#?}");
 }
 
+/// The website is agreed, and right behind their yes our user names a price for the hosting as well. They have the marked word of that
+/// one heard again, and no ear can: the offer is in doubt, and it stays so.
+async fn agrees_beside_an_offer_in_doubt(talk: &mut Talk) {
+    talk.agree().await;
+    talk.says(Side::Me, HOSTING).await;
+    talk.ears(fails(50, EngineError::Network));
+    talk.taps("me-2", Some("hosting")).await;
+    talk.app.pass(400).await;
+    assert_ne!(talk.word("me-2"), "clear", "{:?}: nobody has heard it", talk.position);
+    let at = format!("{:?}: {:#?}", talk.position, told(&talk.app));
+    assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (vec!["t-website"], vec![]), "{at}");
+}
+
+/// The points that the windows show as agreed, and those with an offer that is open.
+fn agreed_on(app: &App) -> Vec<&str> {
+    rows(app).iter().filter(|item| item.get("deal").is_some()).filter_map(|item| item["topic"]["id"].as_str()).collect()
+}
+
+fn offered(app: &App) -> Vec<&str> {
+    rows(app).iter().filter(|item| item.get("offer").is_some()).filter_map(|item| item["topic"]["id"].as_str()).collect()
+}
+
+/// What takes a deal back goes out at once, whatever else is in doubt: all points go in one message, and only the one in doubt is left out of it.
+#[tokio::test]
+async fn a_deal_is_taken_back_also_while_another_offer_is_in_doubt() {
+    for says_no in [false, true] {
+        as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+            agrees_beside_an_offer_in_doubt(talk).await;
+            if says_no {
+                talk.says(Side::Them, "No, wait.").await;
+            } else {
+                talk.ears(never());
+                talk.taps("them-2", Some("that")).await;
+            }
+            talk.app.pass(300).await;
+            for _ in 0..3 {
+                let at = format!("{:?}, says no: {says_no}: {:#?}", talk.position, told(&talk.app));
+                assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (vec![], vec!["t-website"]), "{at}");
+                talk.has("draft", "nothing is agreed any more");
+                later(&mut talk.app, 7_000).await;
+            }
+        })
+        .await;
+    }
+}
+
+/// The offer that was left out comes again when its word is settled. Nobody has said yes to it, so it is an offer and no more.
+#[tokio::test]
+async fn an_offer_that_was_in_doubt_comes_again_when_its_word_is_settled() {
+    as_with_off(&[WordMarks::AsToday, WordMarks::EveryLine], on_word::<1>, async |talk: &mut Talk| {
+        agrees_beside_an_offer_in_doubt(talk).await;
+        later(&mut talk.app, 8_000).await;
+        assert_eq!(talk.word("me-2"), "unsure", "{:?}: nobody has heard it", talk.position);
+        talk.ears(says(2_000, HOSTING));
+        talk.taps("me-2", Some("hosting")).await;
+        assert_eq!((talk.word("me-2"), offered(&talk.app)), ("checking", vec![]), "{:?}", talk.position);
+        talk.app.pass(3_000).await;
+        assert_eq!(talk.word("me-2"), "clear", "{:?}", talk.position);
+        let at = format!("{:?}: {:#?}", talk.position, told(&talk.app));
+        assert_eq!((agreed_on(&talk.app), offered(&talk.app)), (vec!["t-website"], vec!["t-hosting"]), "{at}");
+        talk.has("draft", "the hosting is open");
+    })
+    .await;
+}
+
 /// "What did I miss?" tells our user a line with a mark as it tells it with the switch "off", in the relay that has sent the mark and in one that
 /// begins behind it. The app lays a doubt over the whole translation because of the mark, and Madad's rules read the line without the one and
 /// without the other. When our user has the word heard again, the line is in doubt, and nobody tells it, with the switch "off" neither.

@@ -682,6 +682,96 @@ fn a_line_of_the_deal_that_changes_takes_the_deal_with_it() {
 
 // ---- without a second ear
 
+// ---- a word in doubt
+
+const APP: &str = "The mobile app is 900 riyals.";
+
+/// Something in these words of a line is another one for somebody, or `clear` again.
+fn is_now(talk: &mut Talk, line: &Value, kind: &str, words: &str, state: &str) {
+    let mut line = line.clone();
+    let text = line["shown"]["text"].as_str().unwrap();
+    let from = text.find(words).unwrap();
+    let at = [from, from + words.len()];
+    let fact = json!({"id": format!("{}/f9", line["id"].as_str().unwrap()), "kind": kind, "value": words, "state": state, "ears": 1, "tries": 1,
+        "in_heard": at, "in_shown": at, "readings": []});
+    line["facts"].as_array_mut().unwrap().push(fact);
+    line["rev"] = json!(if state == "clear" { 4 } else { 3 });
+    talk.send(&format!("fact.{state}"), &json!({"line": line}));
+}
+
+/// The state of the deal, the points with an agreed value, and those with an offer.
+fn on_screen(talk: &Talk) -> (&str, Vec<&str>, Vec<&str>) {
+    let items = talk.deal["items"].as_array().unwrap();
+    let with = |key: &str| -> Vec<&str> {
+        let items = items.iter().filter(|item| item.get(key).is_some());
+        items.filter_map(|item| item["topic"]["id"].as_str()).collect()
+    };
+    (talk.state(), with("deal"), with("offer"))
+}
+
+/// All points go in one message, and the keeper refuses the whole of it for one quote with something in doubt. Whatever that is.
+#[test]
+fn what_is_in_doubt_in_one_point_holds_no_other_one_back() {
+    for kind in ["word", "name", "number", "day"] {
+        for state in ["checking", "unsure", "ask", "not_checked"] {
+            let mut talk = Talk::new("en");
+            talk.read_out(OFFER);
+            talk.says(Side::Them, YES, Ear::Same);
+            let app = talk.says(Side::Me, APP, Ear::Same);
+            let both = ("draft", vec!["t-website"], vec!["t-app"]);
+            assert_eq!(on_screen(&talk), both, "{kind} {state}");
+            is_now(&mut talk, &app, kind, "mobile", state);
+            assert_eq!(on_screen(&talk), ("draft", vec!["t-website"], vec![]), "{kind} {state}");
+
+            talk.says(Side::Them, NO, Ear::Same);
+            let left = ("draft", vec![], vec!["t-website"]);
+            assert_eq!(on_screen(&talk), left, "{kind} {state}: the yes is taken back at once");
+            is_now(&mut talk, &app, kind, "mobile", "clear");
+            let left = ("draft", vec![], vec!["t-website", "t-app"]);
+            assert_eq!(on_screen(&talk), left, "{kind} {state}: it is settled");
+        }
+    }
+}
+
+#[test]
+fn an_agreed_value_in_doubt_does_not_come_back_by_itself() {
+    let mut talk = Talk::new("en");
+    let offer = talk.says(Side::Them, OFFER, Ear::Same);
+    talk.command("agreed.read_back");
+    talk.says(Side::Me, OFFER, Ear::Same);
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(on_screen(&talk), ("agreed", vec!["t-website"], vec![]));
+    for state in ["unsure", "clear"] {
+        is_now(&mut talk, &offer, "word", "website", state);
+        assert_eq!(on_screen(&talk), ("draft", vec![], vec![]), "{state}");
+        assert!(talk.deal.get("agreed_at").is_none());
+        // Neither does it for an app that connects again.
+        talk.deal = Value::Null;
+        talk.agreed.say_again();
+        talk.listen();
+        assert_eq!(on_screen(&talk), ("draft", vec![], vec![]), "{state}");
+    }
+    talk.ms += 60_000;
+    talk.read_out(APP);
+    talk.says(Side::Them, YES, Ear::Same);
+    let all = ("agreed", vec!["t-website", "t-app"], vec![]);
+    assert_eq!(on_screen(&talk), all, "with the next yes all of it is agreed");
+}
+
+/// A word of what is read back: until it is settled there is nothing to say yes to.
+#[test]
+fn an_offer_in_doubt_is_not_waited_for() {
+    let mut talk = Talk::new("en");
+    let offer = talk.says(Side::Them, OFFER, Ear::Same);
+    talk.command("agreed.read_back");
+    talk.says(Side::Me, OFFER, Ear::Same);
+    assert_eq!(on_screen(&talk), ("waiting_them", vec![], vec!["t-website"]));
+    is_now(&mut talk, &offer, "word", "website", "unsure");
+    assert_eq!(on_screen(&talk), ("draft", vec![], vec![]));
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(on_screen(&talk), ("draft", vec![], vec![]), "their yes is to something in doubt");
+}
+
 fn agreed_by_hand() -> (Talk, Value) {
     let mut talk = Talk::new("en");
     talk.agreed.hears(false);
