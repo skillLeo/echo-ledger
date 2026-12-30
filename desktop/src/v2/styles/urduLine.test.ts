@@ -147,6 +147,8 @@ describe("what lies beside Urdu words", () => {
   // Controls with words of 14/28. How far a word reaches over its foot and under it, in px at 14: the more of both engines.
   const HIGH = px("--el-component-pill-height-urdu"), FOOT = baseline("urdu-line.ttf", 14, 28), CAPTION = "font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);";
   const SMALL = ":lang(ur) .el-shell--nav :is(.el-button--sm:not(.el-button--icon), .el-recording__actions .el-button)";
+  // The one rule that lowers words.
+  const LOWERED = v2.split("\n").find((line) => line.startsWith(":lang(ur) :is(") && line.includes("> span:not(.el-icon) { position: relative; inset-block-start:")) ?? "";
   const smallFoot = () => {
     const [, one, two, under] = /padding-block: calc\(var\((--el-space-\d+)\) \+ var\((--el-space-\d+)\)\) var\((--el-space-\d+)\)/.exec(rule(v2, SMALL)) ?? [];
     const above = px(one ?? "none") + px(two ?? "none");
@@ -174,13 +176,25 @@ describe("what lies beside Urdu words", () => {
 
   it("the recording page's actions hold \"ایکسپورٹ\", the tallest word of a button, and the dots under \"کاپی\"", () => {
     expect(rule(v2, ":lang(ur) .el-recording__actions :is(.el-button, .el-split__main)")).toContain(CAPTION);
-    const lower = space(v2.split("\n").find((line) => line.startsWith(":lang(ur) :is(.el-record__actions, .el-recording__actions,"))?.split("inset-block-start")[1] ?? "");
+    const lower = space(LOWERED.split("inset-block-start")[1] ?? "");
     const { foot, height } = smallFoot(), copy = (HIGH - 28) / 2 + FOOT;
     // Clear of the button's border, which is 1 px.
     expect(foot + lower - 30.3).toBeGreaterThan(1);
     expect(height - foot - lower - 3.5).toBeGreaterThan(1);
     expect(copy + lower - 16).toBeGreaterThan(1);
     expect(HIGH - copy - lower - 7.8).toBeGreaterThan(1);
+  });
+
+  it("only the buttons that say one of the tallest words lower them: \"کاپی\" and \"شروع کریں\" beside them keep their room", () => {
+    // Home: "Capture audio playing now" is the second button of its card. Tools: Dictation and Captions are the last two cards.
+    expect(LOWERED).toContain(".el-record__actions > .el-button + .el-button,");
+    expect(LOWERED).toContain(".el-live-card:nth-last-child(-n + 2) .el-button)");
+    expect(LOWERED).not.toMatch(/\.el-record__actions[,)]|\.el-live-card[,) ]/);
+    const { foot, height } = smallFoot();
+    for (const [up, down] of [[24.8, 7.8], [24.8, 6.3]]) {
+      expect(foot - up).toBeGreaterThan(2);
+      expect(height - foot - down).toBeGreaterThan(2);
+    }
   });
 
   it("the large buttons of a window, a card and an empty page hold \"اپ گریڈ کریں\" and \"کال نوٹس لکھیں\"", () => {
