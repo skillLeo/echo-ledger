@@ -540,6 +540,9 @@ it('takes the doubt from a line only when both engines wrote the same words in t
         ['Nine thousand.', '9000'],
         ['The price is nine thousand riyals.', 'The price is 9,000 riyals.'],
         ['They pay $9,000 at five.', 'They pay $9000 at 5'],
+        ['They pay ₨9,000 for the roof.', 'they pay ₨9000 for the roof'],
+        ['It is –9 on the roof.', 'it is –9 on the roof'],
+        ['The price – nine thousand.', 'The price, 9,000.'],
     ]],
     'en: the same line, written another way' => ['en', false, [
         ['We will do the roof tomorrow.', "We'll do the roof tomorrow."],
@@ -572,6 +575,8 @@ it('takes the doubt from a line only when both engines wrote the same words in t
     'ur: the same words' => ['ur', true, [
         ['قیمت نو ہزار ریال ہے', 'قیمت 9,000 ریال ہے'],
         ['ہم چھت کا کام کریں گے۔', 'هم چھت كا كام كريں گے'],
+        ['اُس نے چھت کا کام کیا', 'اس نے چھت کا کام کیا'],
+        ['اس نے چھت کا کام کیا', 'اُس نے چھت کا کام کیا'],
     ]],
     'ur: the same line, written another way' => ['ur', false, [
         ['پیر کو آئیں گے', 'پیر کو آئینگے'],
@@ -602,6 +607,9 @@ it('takes the doubt from a line only when both engines wrote the same words in t
         ['السعر تسعة آلاف ريال', 'السعر ٩٠٠٠ ريال'],
         ['سنرسل الصور الجديدة غدا.', 'سَنُرسل الصّور الجديـدة غدًا'],
         ['سنرسل الصور في المكتب', 'سنرسل الصور فی المکتب'],
+        ['سيُدفع السعر غدا', 'سيدفع السعر غدا'],
+        ['سيُدفع السعر غدا', 'سيُـدفع السعر غدا.'],
+        ['السعر تِسعة آلاف ريال', 'السعر 9000 ريال'],
     ]],
     'ar: the same line, written another way' => ['ar', false, [
         ['نبدأ يوم الاثنين', 'نبدأ يوم الإثنين'],
@@ -806,6 +814,49 @@ it('has no two words that count as the same: it keeps the doubt, the words of th
     'ur: now and then, ever' => ['ur', 'وہ کبھی کبھی چھت کا کام کرتے ہیں', 'وہ کبھی چھت کا کام کرتے ہیں'],
     'ur: done, good' => ['ur', 'چھت کا کام done ہے', 'چھت کا کام theek ہے'],
 ]);
+
+it('keeps the doubt when only a sign, a dash before a number or a vowel mark tells the two apart', function (string $language, string $line, string $heard) {
+    foreach ([[$line, $heard], [$heard, $line]] as [$one, $other]) {
+        $w = laterAnswers($language, [[$one, $other]]);
+        $kept = $w['transcript']->segments[0];
+
+        expect(laterInDoubt($w))->toBe([0])->and($kept['text'])->toBe($one)->and($kept['check']['text'] ?? $kept['second_reading']['text'] ?? null)->toBe($other);
+    }
+})->with([
+    'en: two currencies' => ['en', 'So we pay ₨9,000 for the roof tomorrow', 'So we pay ﷼9,000 for the roof tomorrow'],
+    'en: a currency, none' => ['en', 'So we pay ¥9,000 for the roof tomorrow', 'So we pay 9,000 for the roof tomorrow'],
+    'ur: two currencies' => ['ur', 'ہم چھت کے لیے 9000₨ دیں گے', 'ہم چھت کے لیے 9000﷼ دیں گے'],
+    'ar: two currencies' => ['ar', 'سندفع 9000﷼ غدا', 'سندفع ₪9000 غدا'],
+    'more than nine' => ['en', 'So we need 9+ people for the roof', 'So we need 9 people for the roof'],
+    'about nine' => ['en', 'So we need ~9 people for the roof', 'So we need 9 people for the roof'],
+    'of a thousand' => ['en', 'So we pay 9‰ for the roof', 'So we pay 9 for the roof'],
+    'a number sign' => ['en', 'So we take #9 for the roof', 'So we take 9 for the roof'],
+    'an at sign' => ['en', 'So we take @9 for the roof', 'So we take 9 for the roof'],
+    'an "and" sign' => ['en', 'So we take &9 for the roof', 'So we take 9 for the roof'],
+    'a star' => ['en', 'So we take 9* for the roof', 'So we take 9 for the roof'],
+    'a slash' => ['en', 'So we take 9/ for the roof', 'So we take 9 for the roof'],
+    'a slash the other way' => ['en', 'So we take 9\\ for the roof', 'So we take 9 for the roof'],
+    'a sign of no kind that is named' => ['en', 'So we take §9 for the roof', 'So we take 9 for the roof'],
+    'a hyphen' => ['en', 'So it is -9 on the roof', 'So it is 9 on the roof'],
+    'a hyphen that does not break' => ['en', 'So it is ‑9 on the roof', 'So it is 9 on the roof'],
+    'a dash' => ['en', 'So it is –9 on the roof', 'So it is 9 on the roof'],
+    'a long dash' => ['en', 'So it is —9 on the roof', 'So it is 9 on the roof'],
+    'a minus' => ['en', 'So it is −9 on the roof', 'So it is 9 on the roof'],
+    'a dash before a currency' => ['en', 'So it is -$9,000 for the roof', 'So it is $9,000 for the roof'],
+    'a dash before a number in words' => ['en', 'So it is –nine on the roof', 'So it is nine on the roof'],
+    'ur: a dash' => ['ur', 'چھت پر –۹ ہے', 'چھت پر ۹ ہے'],
+    'ar: a dash' => ['ar', 'السعر –٩ اليوم', 'السعر ٩ اليوم'],
+    'ar: it will be paid, he will pay' => ['ar', 'سيُدفع السعر غدا', 'سيَدفع السعر غدا'],
+    'ar: I paid, you paid' => ['ar', 'دفعتُ السعر اليوم', 'دفعتَ السعر اليوم'],
+    'ar: a seventh, seven' => ['ar', 'سندفع سُبع السعر', 'سندفع سَبع السعر'],
+    'ur: that one, this one' => ['ur', 'اُس نے چھت کا کام کیا', 'اِس نے چھت کا کام کیا'],
+]);
+
+it('lets no price pass whose currency the second engine heard as another one', function () {
+    $quote = 'we pay ₨9,000 for the roof tomorrow';
+    expect(laterGate(laterAnswers('en', [['So '.$quote, 'So '.$quote]]), $quote, 'price'))->toBe([1, []])
+        ->and(laterGate(laterAnswers('en', [['So '.$quote, 'So we pay ﷼9,000 for the roof tomorrow']]), $quote, 'price'))->toBe([0, ['unclear' => 1]]);
+});
 
 it('never takes a word in other letters for the same word: it may be another name', function (string $line, string $heard) {
     $w = laterAnswers('ur', [[$line, $heard]]);

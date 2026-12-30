@@ -17,8 +17,8 @@ use Normalizer;
  * a line. One line too many in doubt is better than one that is falsely sure.
  *
  * The same word is the same word: no list of fillers, short forms, spellings or words for "yes" is here, for each such list let through a
- * line that says something else. Only the writing may differ: capital letters, punctuation at the ends of a word, vowel marks, tatweel, a
- * letter with another code point (LETTERS), and a number in digits or in words.
+ * line that says something else. Only the writing may differ: capital letters, punctuation at the ends of a word, vowel marks that only one
+ * of the two wrote, tatweel, a letter with another code point (LETTERS), and a number in digits or in words.
  */
 final class SameLine
 {
@@ -33,9 +33,10 @@ final class SameLine
 
     private const PUNCTUATION = '.,!?;:…"“”„\'‘’()\[\]«»،؛؟۔';
 
-    private const SIGNS = '$€£₹%٪';
+    /** Every sign is a word of its own, so that no currency, "+" or "~" gets lost beside a number. */
+    private const SIGNS = '\p{S}%٪‰#@&*\/\\\\';
 
-    private const DASH = '\-–—';
+    private const DASH = '\p{Pd}\x{2212}';
 
     /** So many words of a fact are not its number at most: "nine thousand" in "nine thousand Saudi riyals". */
     private const MOST_BESIDE = 3;
@@ -45,8 +46,21 @@ final class SameLine
     {
         $lang = (new Line(ref: '', text: $line, language: $language))->lang();
         $words = self::words($line, $lang, $lang);
+        $others = self::words($heard, (new Line(ref: '', text: $heard, language: $language))->lang(), $lang);
 
-        return $words !== [] && $words === self::words($heard, (new Line(ref: '', text: $heard, language: $language))->lang(), $lang);
+        return $words !== [] && array_column($words, 0) === array_column($others, 0)
+            && array_all($words, static fn (array $word, int $i): bool => ! self::hasOtherVowels($word, $others[$i]));
+    }
+
+    /**
+     * Whether both engines wrote vowel marks on the same word, and not the same ones: "سيُدفع" (it will be paid), "سيَدفع" (he will pay).
+     *
+     * @param  array{0: string, 1: string}  $one
+     * @param  array{0: string, 1: string}  $other
+     */
+    private static function hasOtherVowels(array $one, array $other): bool
+    {
+        return $one[1] !== '' && $other[1] !== '' && $one[1] !== $other[1];
     }
 
     /**
@@ -54,25 +68,33 @@ final class SameLine
      *
      * @param  string  $lang  the language its numbers are read in
      * @param  string  $letters  the language of the line, for its letters
-     * @return list<string>
+     * @return list<array{0: string, 1: string}> each word, and the word with its vowel marks when it has any
      */
     private static function words(string $text, string $lang, string $letters): array
     {
         $words = self::cut($text);
         $out = array_map(static fn (array $w): string => self::letters($w[0], $letters), $words);
+        $vowels = array_map(static fn (array $w): string => self::vowels($w[0], $letters), $words);
         $line = (new Reader($text, $lang))->line();
         foreach ($line->of(KeyFacts::COUNT) as $fact) {
             $in = array_keys(array_filter($words, static fn (array $w): bool => $w[1] < $fact->end && $fact->start < $w[2]));
             [$at, $count, $value] = self::number($text, $lang, $fact, array_map(static fn (int $i): array => $words[$i], $in));
             if ($count > 0) {
-                $out[$in[$at]] = 'number '.$value; // no word has a space
+                $first = $in[$at];
+                $out[$first] = 'number '.$value; // no word has a space
                 foreach (array_slice($in, $at + 1, $count - 1) as $i) {
                     $out[$i] = '';
+                    $vowels[$first] = trim($vowels[$first].' '.$vowels[$i]);
+                }
+            }
+            foreach ($in as $i) {
+                if ($words[$i][1] > 0 && preg_match('/['.self::DASH.']/u', mb_substr($text, $words[$i][1] - 1, 1)) === 1) {
+                    $out[$i] = '-'.$out[$i]; // "–nine" is not nine
                 }
             }
         }
 
-        return array_values(array_filter($out, static fn (string $word): bool => $word !== ''));
+        return array_values(array_filter(array_map(null, $out, $vowels), static fn (array $word): bool => $word[0] !== ''));
     }
 
     /**
@@ -106,9 +128,16 @@ final class SameLine
         return [0, 0, ''];
     }
 
-    /** The number that [$said] is, when it is nothing else: "nine fifty" can be 9:50 too, and "007" is not 7. */
+    /**
+     * The number that [$said] is, when it is nothing else: "nine fifty" can be 9:50 too, and "007" is not 7. The reader leaves out what it does
+     * not know ("§9", "–9"), so only letters, digits and what may stand inside a number are let to it.
+     */
     private static function value(string $said, string $lang): int|float|null
     {
+        $letters = '[\p{L}\p{M}\p{N}'.Text::MARKS.']';
+        if (preg_match("/^{$letters}(?:(?:{$letters}|[\\s\\p{Pd}.,٫٬،'’])*{$letters})?$/u", $said) !== 1) {
+            return null;
+        }
         $line = (new Reader($said, $lang))->line();
         $facts = $line->of(KeyFacts::COUNT);
         $is = count($facts) === 1 && $facts[0]->kind === 'number' && self::isClear($facts[0]) && $facts[0]->also === []
@@ -136,8 +165,8 @@ final class SameLine
     }
 
     /**
-     * What stands between two spaces, without the punctuation at its ends, and where. A dash beside a digit stays ("-5", "5 - 10"), and a sign
-     * like "$" or "%" is a word of its own.
+     * What stands between two spaces, without the punctuation at its ends, and where. A dash beside a digit stays ("-5", "5 - 10", "-$5"), and
+     * a sign like "$" or "%" is a word of its own.
      *
      * @return list<array{0: string, 1: int, 2: int}>
      */
@@ -147,10 +176,10 @@ final class SameLine
         preg_match_all('/['.self::SIGNS.']|[^\s\p{Z}'.self::SIGNS.']+/u', $text, $found, PREG_OFFSET_CAPTURE);
         $out = [];
         foreach ($found[0] as $n => [$raw, $byte]) {
-            $word = (string) preg_replace(["/^(?:[{$ends}](?!\\p{Nd})|[\"“”„'‘’(\\[«:;]|[{$dash}](?!\\p{Nd}))+/u", "/(?:[{$ends}]|(?<!\\p{Nd})[{$dash}])+$/u"], '', $raw);
+            $word = (string) preg_replace(["/^(?:[{$ends}](?!\\p{Nd})|[\"“”„'‘’(\\[«:;]|[{$dash}](?![^\\p{L}\\p{N}]*\\p{Nd}))+/u", "/(?:[{$ends}]|(?<!\\p{Nd})[{$dash}])+$/u"], '', $raw);
             if ($word === '') {
                 $beside = [$found[0][$n - 1][0] ?? '', $found[0][$n + 1][0] ?? ''];
-                if (preg_match("/[{$dash}]/u", $raw) !== 1 || (preg_match('/\p{Nd}$/u', $beside[0]) !== 1 && preg_match('/^\p{Nd}/u', $beside[1]) !== 1)) {
+                if (preg_match("/[{$dash}]/u", $raw) !== 1 || (preg_match('/\p{Nd}$/u', $beside[0]) !== 1 && preg_match('/^[\p{Nd}'.self::SIGNS.']/u', $beside[1]) !== 1)) {
                     continue;
                 }
                 $word = '-';
@@ -162,10 +191,18 @@ final class SameLine
         return $out;
     }
 
-    /** A word without its vowel marks and tatweel, in small letters, each letter and digit with one code point. */
-    private static function letters(string $word, string $lang): string
+    /** The word with its vowel marks, but without tatweel and invisible signs; empty when it has no such mark. */
+    private static function vowels(string $word, string $lang): string
     {
-        $word = (string) preg_replace('/['.Text::MARKS.']/u', '', (string) Normalizer::normalize($word, Normalizer::FORM_C));
+        $with = self::letters($word, $lang, '\x{0640}\p{Cf}');
+
+        return $with === self::letters($word, $lang) ? '' : $with;
+    }
+
+    /** A word without its vowel marks and tatweel, in small letters, each letter and digit with one code point. */
+    private static function letters(string $word, string $lang, string $without = Text::MARKS): string
+    {
+        $word = (string) preg_replace("/[{$without}]/u", '', (string) Normalizer::normalize($word, Normalizer::FORM_C));
         $word = strtr($word, $lang === 'ur' ? [...self::LETTERS, ...self::URDU_LETTERS] : self::LETTERS);
 
         return mb_strtolower((string) preg_replace_callback('/\p{Nd}/u', static fn (array $m): string => (string) IntlChar::charDigitValue($m[0]), $word));
