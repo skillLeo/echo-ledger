@@ -1024,9 +1024,12 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-segment__time { color: var(--el-role-text-secondary); }
 .el-segment__time.el-num { font-size: var(--el-text-caption-size); }
 .el-segment--active { background: var(--el-role-accent-soft); margin-inline: calc(var(--el-space-12) * -1); padding-inline: var(--el-space-12); border-radius: var(--el-radius-sm); border-block-end-color: transparent; }
-.el-segment__text { min-inline-size: 0; overflow-wrap: anywhere; }
-/* English words in an Urdu window begin beside the name, on Windows as on a Mac, not at the far edge of the page. */
-.el-segment:dir(rtl) > .el-segment__text { text-align: match-parent; text-align: -webkit-match-parent; }
+/* A line begins on the side of its own language, on a Mac too (its list items hand down the window's side): Urdu and
+   Arabic at the right, English at the left. In an Urdu window a short English line stays beside the name, not at the
+   far edge of the page; a longer one fills the column. */
+.el-segment__text { min-inline-size: 0; overflow-wrap: anywhere; text-align: start; }
+.el-segment:dir(rtl) > .el-segment__text:dir(ltr):not(:has(> :is(.el-line-edit, .el-line-editing))),
+.el-segment:dir(rtl) .el-line-waiting__words:dir(ltr) { justify-self: start; }
 .el-segment__play { border: 0; padding: 0; background: transparent; cursor: pointer; text-align: start; }
 .el-segment__play:hover { color: var(--el-role-accent-text); text-decoration: underline; }
 .el-transcript--play .el-segment__text { cursor: pointer; }
@@ -2612,10 +2615,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 /* Words that weren't saved, under a line that has a newer text by now: a box like a suggested fix's, in the words' column. */
 .el-line-waiting { display: grid; justify-items: start; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); }
 .el-segment > .el-line-waiting { grid-column: 2; justify-self: start; min-inline-size: 0; margin-block: calc(var(--el-space-8) * -1) 0; }
-/* Urdu words wrap from the right, on a Mac too (its list items hand down one side); English words in an Urdu window
-   stand at the box's start, as their line does. */
+/* They stand in it as the line's own words do (.el-segment__text). */
 .el-line-waiting__words { justify-self: stretch; min-inline-size: 0; overflow-wrap: anywhere; text-align: start; }
-.el-segment:dir(rtl) .el-line-waiting__words { text-align: match-parent; text-align: -webkit-match-parent; }
 .el-line-waiting__words:lang(ur) { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
 .el-line-waiting__buttons { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
 /* In a small window the panel lies over the page: the app's message stands over it, or its first words (the recording's

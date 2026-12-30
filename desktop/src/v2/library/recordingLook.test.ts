@@ -19,6 +19,15 @@ describe("the lines of a recording", () => {
     expect(rules(".el-segment")).toMatch(/position: relative;/);
   });
 
+  it("a line begins on the side of its own language, in every engine: Urdu and Arabic at the right, English at the left", () => {
+    expect(rules(".el-segment__text")).toMatch(/text-align: start;/);
+    expect(rules(".el-line-waiting__words")).toMatch(/text-align: start;/);
+    // The window's side for every row of a line (a Mac's lists hand it down) is what it must not have.
+    for (const rule of css.match(/[^{}]*\{[^{}]*match-parent[^{}]*\}/g) ?? []) expect(rule.split("{")[0]).not.toMatch(/el-segment|el-line-/);
+    // A short English line in an Urdu window stays beside the name; a longer one fills the column. A line's box keeps its width.
+    expect(css).toContain(".el-segment:dir(rtl) > .el-segment__text:dir(ltr):not(:has(> :is(.el-line-edit, .el-line-editing))),\n.el-segment:dir(rtl) .el-line-waiting__words:dir(ltr) { justify-self: start; }");
+  });
+
   it("a line being edited is as wide as the words, and every place Find finds is marked clearly", () => {
     expect(rules(".el-line-edit")).toMatch(/inline-size: 100%;/);
     expect(rules("mark.el-find")).toMatch(/--el-role-label-yellow-dot\) 45%/);
