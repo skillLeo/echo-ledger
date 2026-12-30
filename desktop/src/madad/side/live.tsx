@@ -10,7 +10,7 @@ import type { FileFacts } from "../pages/fileFacts";
 import type { Proof, Why } from "../store/events";
 import { useLineStore } from "../store/hooks";
 import type { CallView } from "../store/lineStore";
-import { usedUp, usedUpWords, whyNoAsk } from "../strip";
+import { usedUp, usedUpWords, whyNoAskWords } from "../strip";
 import type { Send } from "../strip/live";
 import { word, type WindowLang } from "../words";
 import { AskPanel } from "./AskPanel";
@@ -80,10 +80,10 @@ export function useSidePanel({ lang, digits, assistant, call, them, facts, live,
   const panel = (tab: Parameters<FrameViewProps["panel"]>[0]): ReactNode => {
     if (tab === "file" && (call.state || facts)) {
       const opens = file_id ?? facts?.id;
-      return <FilePanel lang={lang} digits={digits} assistant={assistant} name={them || facts?.name || word("before.they", lang)} live={live} waits={!call.state} isRead={!keepsNothing} pack={call.state?.pack ?? facts?.pack} counts={facts?.counts} items={call.agreed?.items} facts={facts?.facts} privacy={privacy} onOpenFile={opens ? () => void api.madadOpenFile(opens).catch(() => undefined) : null} />;
+      return <FilePanel lang={lang} digits={digits} assistant={assistant} name={them || facts?.name || word("before.they", lang)} live={live} paused={call.state?.state === "paused"} waits={!call.state} isRead={!keepsNothing} pack={call.state?.pack ?? facts?.pack} counts={facts?.counts} items={call.agreed?.items} facts={facts?.facts} privacy={privacy} onOpenFile={opens ? () => void api.madadOpenFile(opens).catch(() => undefined) : null} />;
     }
     if (!call.state) return null;
-    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} why={used ? usedUpWords(call.state, lang) : word(whyNoAsk(call.state), lang)} onHear={play} onOpen={open} />;
+    if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} why={used ? usedUpWords(call.state, lang) : whyNoAskWords(call.state, lang)} onHear={play} onOpen={open} />;
     if (tab === "agreed") return deal.tab;
     return null;
   };

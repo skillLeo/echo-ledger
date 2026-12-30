@@ -32,6 +32,7 @@
    each new word, and with content-visibility WebKit looks in every frame whether each of them is seen by now. */
 :is(.mdw-line, .mdb-row)[data-far], [data-far] > .mdw-line { contain: none; }
 :is(.mdw-line[data-far], [data-far] > .mdw-line) { position: static; display: flow-root; }
+:is(.mdw-line[data-far], [data-far] > .mdw-line) > .mdw-small { margin-inline-start: auto; }
 .mdw-line[data-far] > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--el-call-caption-rows-them); }
 :is(.mdw-line--me[data-far], [data-far] > .mdw-line) > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--el-call-caption-rows-me); }
 /* Blocks here too: as a flex box with two buttons in each line it takes a twelfth more work for every word. */
@@ -97,7 +98,7 @@
 .mdw-line[data-opens] { cursor: pointer; }
 .mdw-line[data-opens]:hover .mdw-cut { color: var(--el-role-accent-text); }
 /* 150px: above them there is always room for who it is and two small rows. */
-.mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) var(--el-call-caption-note-room); }
+.mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) calc(var(--el-call-caption-note-room) + var(--el-space-8)); }
 .mdb-last .mdw-small { --mdw-small: var(--el-call-box-focus-original); --mdw-small-line: var(--el-call-box-focus-original-line); }
 .mdb-last > .mdw-line { max-inline-size: var(--el-call-box-focus-max); margin-inline: auto; animation: mdw-settle var(--el-call-motion-settle) ease-out; }
 .mdb-last > .mdw-line .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)), 1px); }

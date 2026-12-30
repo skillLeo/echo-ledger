@@ -270,6 +270,8 @@ describe("the card for the client", () => {
     await agreed();
     expect(callsOf("madad_card")).toEqual([{ call: "c_1" }]);
     expect(reason(button())).toBe("You can send it as soon as it is saved.");
+    // It stands under the button for everybody, not only for a mouse on it.
+    expect(tab().getByText("You can send it as soon as it is saved.").closest("[role=tooltip]")).toBeNull();
     fireEvent.click(button());
     expect(callsOf("madad_card_link")).toEqual([]);
     expect(reads("tab")).not.toContain("Saved in the file");
@@ -357,6 +359,22 @@ describe("the card for the client", () => {
     expect(tab().queryByText(/The card is sent/)).toBeNull();
   });
 
+  it("brings what came of the press into sight: it grows under the button, where the page may end", async () => {
+    const before = Element.prototype.scrollIntoView;
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent ?? ""); };
+    try {
+      respond("madad_card", saved());
+      respond("madad_card_link", URL_OF_CARD);
+      respond("madad_card_share", { kind: "text" });
+      await agreed();
+      expect(shown).toEqual([]);
+      respondWith("madad_card_share", () => { respond("madad_card", saved({}, SENT)); return { kind: "text" }; });
+      await act(async () => { fireEvent.click(button()); await flushAsync(); });
+      await waitFor(() => expect(shown.at(-1)).toMatch(/Pick the chat and press send there\..*The link is ready\. No answer yet\./));
+    } finally { Element.prototype.scrollIntoView = before; }
+  });
+
   it("says that it was sent only when the system says so, and never because time went by", async () => {
     respond("madad_card", saved());
     respond("madad_card_link", URL_OF_CARD);
@@ -386,6 +404,7 @@ describe("the card for the client", () => {
     await agreed();
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(tab().queryByText(/The card is sent/)).toBeNull();
+    expect(button().className).toMatch(/--main\b/);
     // The link is open all the same, so it can be taken back.
     expect(tab().getByRole("button", { name: "Take the link back" })).toBeTruthy();
     respond("madad_card_share", { kind: "shared" });
@@ -393,6 +412,7 @@ describe("the card for the client", () => {
     expect(callsOf("madad_card_link")).toHaveLength(1);
     expect(callsOf("madad_card_share").map(({ text }) => String(text).endsWith(URL_OF_CARD))).toEqual([true, true]);
     expect(tab().getByText("The card is sent. No answer yet.")).toBeTruthy();
+    expect(button().className).toMatch(/--outlined\b/);
     // That one is out: the next press makes its own.
     await act(async () => { fireEvent.click(button()); await flushAsync(); });
     expect(callsOf("madad_card_link")).toHaveLength(2);

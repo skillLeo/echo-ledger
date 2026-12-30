@@ -118,7 +118,9 @@ describe("the open proof", () => {
     await act(flushAsync);
     expect(screen.getByText(word(key, "en"))).toBeTruthy();
     expect(screen.getByText(/Five thousand is fine/)).toBeTruthy();
-    fireEvent.click(play());
+    // Without a sound there is no button at all.
+    expect(screen.queryAllByRole("button", { name: /^Hear it/ })).toHaveLength(cannot === "no_sound" ? 0 : 1);
+    if (cannot !== "no_sound") fireEvent.click(play());
     await act(flushAsync);
     expect(callsOf("madad_hear")).toEqual([]);
   });

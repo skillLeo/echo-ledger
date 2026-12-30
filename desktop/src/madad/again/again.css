@@ -91,11 +91,11 @@
 /* As wide as the note with its sign. When there is no room for both, the question gives way. */
 .mdg-note-room[data-signed] { flex: 0 1 auto; min-inline-size: 0; padding-inline-start: calc(var(--el-icon-sm) + 8px); overflow: hidden; font-weight: 600; }
 /* The sentence. */
-.mdg-sentence { display: flex; flex-direction: column; gap: var(--el-space-8); }
-.mdg-sentence p { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.mdg-to-say { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.mdg-to-say p { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .mdg-says-it { color: var(--el-role-text-primary); font-size: var(--el-call-caption-original); font-weight: 600; line-height: var(--el-call-caption-original-line); }
 .mdg-means { color: var(--el-role-text-secondary); }
 .mdg-says-it[data-face="ur"], .mdg-means[data-face="ur"] { line-height: var(--el-call-caption-urdu-line); }
-.mdg-acts { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
-.mdg-acts > .mdg-do { display: inline-flex; align-items: center; gap: 6px; }
-.mdg-acts svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mdg-to-say-acts { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.mdg-to-say-acts > .mdg-do { display: inline-flex; align-items: center; gap: 6px; }
+.mdg-to-say-acts svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }

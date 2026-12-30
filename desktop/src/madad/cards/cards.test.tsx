@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, trialOf, type AnyCard, type Missed } from ".";
@@ -210,6 +213,17 @@ describe("words of another language inside a sentence", () => {
     expect(container.textContent).toBe("Just to be sure: fifteen, one-five, or fifty, five-zero?الموعد 2026-12-25 مناسبa-very-long-chain-of-words-here");
   });
 
+  it("sets what stays together apart, or on a Mac a price at the end of an Arabic or Urdu line leaves its card without the unit", () => {
+    const read = (file: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), file), "utf8");
+    for (const [file, name] of [["cards.css", "mdc-whole"], ["../pages/pages.css", "mdp-whole"]]) expect(read(file), file).toMatch(new RegExp(`^\\.${name} \\{ unicode-bidi: isolate; white-space: nowrap; \\}`, "m"));
+  });
+
+  it("gives a quote in Urdu room above its letters: they stand higher than their size says, and would stand on the edge of the row", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "cards.css"), "utf8");
+    expect(css).toMatch(/^\.mdc-quote\[data-face="ur"\] \{ padding-block-start: var\(--el-space-4\);/m);
+    expect(css).toMatch(/^\.mdc-proof:has\(\.mdc-quote\[data-face="ur"\]\) \{ min-block-size: calc\(var\(--el-space-40\) \+ var\(--el-space-8\)\); \}/m);
+  });
+
   it("keeps every number whole, in Latin and in Eastern digits, so a shortened line never ends inside of one", () => {
     const whole = (text: string, lang: string, digits?: "local") => {
       const { container, unmount } = render(<Said text={text} lang={lang} digits={digits} />);
@@ -223,6 +237,10 @@ describe("words of another language inside a sentence", () => {
     expect(whole("+2 more, −3 degrees", "en")).toEqual(["+2", "−3"]);
     expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000 ریال"]);
     expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠ ريال"]);
+    expect(whole("Call · 3:12 PM · minute 14:32", "en")).toEqual(["3:12 PM", "minute 14:32"]);
+    expect(whole("مكالمة · الدقيقة 14:32", "ar")).toEqual(["الدقيقة 14:32"]);
+    expect(whole("کال · منٹ 14:32", "ur")).toEqual(["منٹ 14:32"]);
+    expect(whole("کال · منٹ 14:32", "ur", "local")).toHaveLength(1);
     // A number alone at the end of a row could be anything; one that counts people may stand there.
     expect(whole("5,000 SAR at 5:10 م for 15 people", "en")).toEqual(["5,000 SAR", "5:10 م", "15"]);
     expect(whole("الساعة 2:10 م بتوقيت لندن", "ar")).toEqual(["2:10 م"]);
@@ -319,6 +337,24 @@ describe("where it is from", () => {
     const call = { kind: "call", recording_id: "r", start_ms: 872000, end_ms: 875400, said_by: "them", quote: "Five thousand.", quote_lang: "en", at: "2026-12-01T15:12:00+03:00", playable: true } as const;
     expect(LANGS.map((lang) => proofText(call, lang)?.source)).toEqual(["Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32", "مكالمة · الثلاثاء 1 ديسمبر 2026، 3:12 م · الدقيقة 14:32", "کال · منگل 1 دسمبر 2026، 3:12 PM · منٹ 14:32"]);
     expect(proofText({ ...call, at: "yesterday", start_ms: 3_725_000 }, "en")?.source).toBe("Call · minute 62:05");
+  });
+
+  it("keeps the day of a call in a piece of its own: in a narrow place the day and the minute stay, and nothing is cut in the middle", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-30T09:00:00Z"), toFake: ["Date"] });
+    const call = { kind: "call", recording_id: "r", start_ms: 872000, end_ms: 875400, said_by: "them", quote: "Five thousand.", quote_lang: "en", at: "2026-12-01T15:12:00+03:00", playable: true } as const;
+    const short = (proof: Proof, lang: WindowLang) => {
+      const { container, unmount } = render(<Proofs proofs={[proof]} lang={lang} />);
+      const source = container.querySelector(".mdc-proof-text > .mdc-small")!;
+      const whole = plain(source.textContent);
+      source.querySelectorAll(".mdc-source-more").forEach((piece) => piece.remove());
+      unmount();
+      return [whole === plain(proofText(proof, lang)!.source), plain(source.textContent)];
+    };
+    expect(LANGS.map((lang) => short(call, lang))).toEqual([[true, "1 Dec · minute 14:32"], [true, "1 ديسمبر · الدقيقة 14:32"], [true, "1 دسمبر · منٹ 14:32"]]);
+    // Of another year the year stays, and a voice note says that it is one: its minute is no minute of a call.
+    expect(short({ ...call, at: "2025-12-01T15:12:00+03:00" }, "en")).toEqual([true, "1 Dec 2025 · minute 14:32"]);
+    expect(short({ ...call, kind: "voice_note" } as Proof, "en")[1]).toMatch(/^Voice note · /);
+    vi.useRealTimers();
   });
 
   it("says what the list of weekend days is, and keeps the name of every other calendar", () => {

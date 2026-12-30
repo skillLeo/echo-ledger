@@ -23,7 +23,10 @@
 .mds-ask-head > h2 { color: var(--el-role-accent-text); }
 .mds-ask-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
 .mds-news { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
-.mds-news:empty { position: absolute; }
+.mds-news:empty, .mds-why:empty { position: absolute; }
+/* What is written cannot go out now: why stands right over it. */
+.mds-why { margin-block-start: auto; color: var(--el-role-warning-default); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mds-why:not(:empty) + .mds-ask-row { margin-block-start: 0; }
 .mds-quiet { display: flex; justify-content: space-between; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 .mds-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--el-space-8); }
 .mds-tile { display: flex; flex-direction: column; min-inline-size: 0; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
@@ -58,11 +61,20 @@
 .mds-in :is(.mdc-say, .mdc-sentence) { text-wrap: balance; }
 /* The button of a source is a chip inside its row; the whole height of the row takes the press. */
 .mds-in .mdc-proof .mdp-act { position: relative; min-block-size: var(--el-space-32); padding: 0 var(--el-space-12); border-radius: var(--el-radius-md); }
-.mds-in .mdc-proof .mdp-act::after { content: ""; position: absolute; inset-block: calc((var(--el-space-32) - var(--mdf-press)) / 2); inset-inline: 0; }
+:is(.mds-in .mdc-proof, .mds-in .mdc-end, .mds-ask-head) .mdp-act::after { content: ""; position: absolute; inset-block: calc((var(--el-space-32) - var(--mdf-press)) / 2); inset-inline: 0; }
+/* Beside the open panel the card is narrow: the quote and its minute take the room of the button's word, which is still read aloud. */
+.mdf:not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-in .mdc-proof .mdp-act { padding-inline: var(--el-space-8); }
+.mdf:not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-in .mdc-proof .mdp-act > svg + span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 .mds-in .mdc-meaning { font-size: var(--el-desktop-text-body-size); line-height: 1.5; }
 .mds-in .mdc-meaning[data-face="ur"] { line-height: 1.95; }
-/* The words of "Not important" end where the card's own words end. */
-:is(.mds-in .mdc-end, .mds-ask-head) > .mdf-holder > .mdp-act--quiet { margin-inline-end: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
+/* While the card has room for it (CallStrip.tsx, fit): the lines of Nastaliq stand farther apart, or the dots of one meet those of the next,
+   and a quote that is longer than its row takes a second one. */
+.mds-in[data-airy] .mdc-say[data-face="ur"] { margin-block-start: var(--el-space-4); line-height: 2.2; }
+.mdf:not([data-strip="stack"]) .mds-in[data-airy] .mdc:not(.mdc--say:has(.mdc-proof + .mdc-proof), [data-fit="small"] .mdc--say) .mdc-proof-text > .mdc-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; inline-size: fit-content; max-inline-size: 100%; overflow: hidden; text-align: start; white-space: normal; }
+/* What can be done with a card is one kind of button, a fine outline as high as the button of a source, which alone is filled. What does
+   nothing now has no frame. */
+:is(.mds-in .mdc-end, .mds-ask-head) .mdp-act { position: relative; min-block-size: var(--el-space-32); padding: 0 var(--el-space-12); border-radius: var(--el-radius-md); }
+:is(.mds-in .mdc-end, .mds-ask-head) .mdp-act:not([aria-disabled="true"], [aria-busy="true"]) { border-color: var(--el-role-border-strong); color: var(--el-role-text-primary); }
 /* Many words: smaller letters, and a source in one line. */
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc { --mdc-sentence-size: var(--el-desktop-text-row-title-size); --mdc-sentence-line: 1.35; --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.35; }
@@ -74,6 +86,7 @@
 :is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text { flex-direction: row; align-items: baseline; gap: var(--el-space-8); }
 :is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > * { min-inline-size: 0; }
 :is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > .mdc-small:not(:only-child) { flex: 1 1 0; }
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-source-more { display: none; }
 /* The minute never leaves the row, so the quote ends in "…" before it. */
 :is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > .mdc-source:not(:only-child) { min-inline-size: calc(var(--el-space-64) + var(--el-space-32)); }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-points { gap: var(--el-space-2); }
@@ -96,15 +109,17 @@
 .mdf[data-strip="stack"] .mds-in .mdc { --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mdf[data-strip="stack"] .mds-in .mdc-body { gap: var(--el-space-4); }
 .mdf[data-strip="stack"] .mds-in .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.4; }
-.mdf[data-strip="stack"] .mds-in .mdc-say[data-face="ur"] { font-size: var(--el-desktop-text-row-title-size); line-height: 1.9; }
+.mdf[data-strip="stack"] .mds-in .mdc-say[data-face="ur"] { font-size: var(--el-desktop-text-row-title-size); line-height: 2.1; }
 .mdf[data-strip="stack"] .mds-in .mdc-meaning { font-size: var(--el-desktop-text-secondary-size); line-height: 1.4; }
 .mdf[data-strip="stack"] .mds-in .mdc-meaning[data-face="ur"] { line-height: 1.8; }
+.mdf[data-strip="stack"] .mds-in .mdc-say:not([data-face="ur"]) + .mdc-meaning[data-face="ur"] { margin-block-start: var(--el-space-4); }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) { align-items: baseline; gap: var(--el-space-8); }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side { display: flex; align-items: baseline; gap: var(--el-space-8); }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side + .mdc-side { flex: 1; }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side + .mdc-side::before { content: ""; flex: 1; border-block-end: var(--el-border-hairline) dashed var(--mdc-edge); }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) .mdc-value { font-size: var(--el-desktop-text-page-title-size); }
 .mdf[data-strip="stack"] .mds-in :is(.mdc-pair:not(:has([data-words])) dd:has(> .mdc-under), .mdc-pair:not(:has([data-words])) + .mdc-main > .mdc-sentence, .mdc-proof:nth-child(n + 2), .mdc:not(.mdc--say) .mdc-quote:not(:only-child)) { display: none; }
+.mdf[data-strip="stack"] .mds-in .mdc:not(.mdc--say) .mdc-proof { min-block-size: calc(var(--el-space-40) + var(--el-space-4)); }
 .mdf[data-strip="stack"] :is(.mds-good, .mds-ask) { padding-block: var(--el-space-8); gap: var(--el-space-4); }
 /* The deal as a short list, and only its heading while there is something to say. */
 .mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
@@ -114,10 +129,15 @@
 .mdf[data-strip="stack"] .mds-good .mds-tile-value { justify-self: start; }
 .mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet:not(.mds-used) { display: none; }
 .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* What to say stands whole under the week: where its days off come from stands in the whole window, and here when nothing is to be said. */
+.mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-in .mdc-week + .mdc-proofs { display: none; }
+/* On a laptop the card is two lines. What it opens lies on the older lines above the strip. */
+.mds-short { display: flex; }
+.mdf:is([data-side], [data-stacked]) .mdf-over.mds-over { inset: var(--el-space-8) var(--el-space-8) auto; max-block-size: calc(54% - var(--el-space-16)); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sheet); box-shadow: var(--el-shadow-3); }
 /* The points of the green card are a short list here, all of them, so what to say next stands under it in the same window. Its heading says
    for each of them that it is agreed. */
 .mdf[data-strip="stack"] .mds-in .mdg-tiles { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; gap: 0; }
-.mdf[data-strip="stack"] .mds-in .mdg-tile { display: flex; align-items: baseline; gap: var(--el-space-8); padding: 0; border: 0; border-radius: 0; background: none; }
+.mdf[data-strip="stack"] .mds-in .mdg-tile { display: flex; flex-direction: row; align-items: baseline; gap: var(--el-space-8); padding: 0; border: 0; border-radius: 0; background: none; }
 .mdf[data-strip="stack"] .mds-in :is(.mdg-tile--more, .mdg-ok) { display: none; }
 .mdf[data-strip="stack"] .mds-in .mdg-topic { flex: 1 1 0; min-inline-size: 0; font-size: var(--el-desktop-text-secondary-size); }
 .mdf[data-strip="stack"] .mds-ask-row, .mdf[data-stacked] .mds-ask-row { flex-wrap: wrap; }
@@ -135,13 +155,28 @@
 .mds-row .mdc-end::before { content: ""; block-size: 100%; }
 .mds-row > button { display: flex; flex: 1; align-items: center; min-inline-size: 0; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-md); background: var(--el-role-bg-surface); }
 .mds-row > button:hover { background: var(--el-role-state-hover); }
+/* The one that stands open. */
+.mds-row > button[aria-expanded="true"] { border-color: var(--el-role-accent-default); background: var(--el-role-state-selected); }
 /* A card is its own button: its colour goes to the edge. */
 .mds-row > button:has(> .mdc) { padding: 0; border: 0; }
 .mds-row > button > .mdc { flex: 1; block-size: auto; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--mdc-edge); border-radius: var(--el-radius-md); }
 /* Nastaliq stands higher than one line: a step smaller, and never cut at the edge of the card. */
 .mds-row > button > .mdc { overflow: visible; }
 .mds-row .mdc-line[data-face="ur"] { font-size: var(--el-desktop-text-secondary-size); }
-.mds-row > button:hover > .mdc { border-color: var(--mdc-tone); }
+.mds-row > button:is(:hover, [aria-expanded="true"]) > .mdc { border-color: var(--mdc-tone); }
+/* Two short lines: what it is, and under it the sentence. The narrow window has one of them (below). */
+.mdf:not([data-stacked]) .mds-row > button > .mdc { block-size: calc(var(--mdf-row) - var(--el-space-12)); padding-inline-end: calc(var(--el-space-16) + var(--el-icon-sm)); }
+.mdf:not([data-stacked]) .mds-row .mdc-head { flex-wrap: wrap; row-gap: 0; min-block-size: 0; line-height: 1.4; }
+.mdf:not([data-stacked]) .mds-row .mdc-head > .mdc-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdf:not([data-stacked]) .mds-row .mdc-end { block-size: calc(1.4 * var(--el-desktop-text-body-size)); }
+.mdf:not([data-stacked]) .mds-row .mdc-line { flex: 1 0 100%; max-inline-size: 100%; order: 1; }
+.mdf:not([data-stacked]) .mds-row .mdc-line[data-face="ur"] { line-height: 1.75; }
+/* What opens says so. */
+.mds-row > button { position: relative; }
+.mds-more { position: absolute; inset-block-start: calc(50% - var(--el-icon-sm) / 2); inset-inline-end: var(--el-space-8); block-size: var(--el-icon-sm); color: var(--el-role-text-secondary); rotate: 180deg; }
+.mds-more > .mdf-icon { display: block; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+[aria-expanded="true"] > .mds-more { rotate: none; }
+.mdf[data-stacked] .mds-more { display: none; }
 /* A shortened title never ends inside of a number either, as the sentence beside it: "5…" would be another price than 5,000. */
 .mds-row .mdc-title .mdc-whole { display: inline-block; }
 .mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
@@ -150,10 +185,19 @@
 /* Narrow as well: what the check is called and what to say, and no word beside a picture that says the same. What was missed is
    its title alone. A screen reader hears them all. */
 .mdf[data-strip="row"][data-stacked] .mds-row :is(.mdc--say:not([data-missed]) .mdc-title, .mdc:not(.mdc--say) .mdc-line),
-.mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+.mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span,
+.mdf[data-strip="row"][data-stacked] .mds-row:has(.mds-line[data-doubt]) + .mds-row:not([data-full]) .mds-line > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+/* A doubt is never cut there: a long one takes two short lines. Nastaliq has no room for two, and its sentences fit in one. */
+.mdf[data-strip="row"][data-stacked]:not(:lang(ur)) .mds-line[data-doubt] > span { line-height: 1.2; text-wrap: balance; white-space: normal; }
+/* A picture alone says its name when the mouse is on it, and under it: above it stand the newest words and what is said about them. */
+.mds-row > .mdf-tip { display: none; }
+.mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):is(:has(~ .mds-row[data-full]), .mds-row:has(.mds-line[data-doubt]) + .mds-row) > .mdf-tip { display: block; }
 /* In a low window the assistant's sign alone says who it is, so the switches and the names of both places stand there whole. */
 .mdf:is([data-strip="row"], [data-tight]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
-.mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-call-window-strip-head)); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
+/* On top, where the old lines are: over the strip it lay on the sentence that was just said. */
+.mds-over { display: flex; inset-inline: var(--el-space-16); inset-block-start: var(--el-space-8); max-block-size: 60%; padding: var(--el-space-12); overflow: hidden auto; }
+/* A card brings its own edge: two frames around each other took room from its words. */
+.mdf .mdf-over.mds-over:has(> .mds-in) { padding: 0; border: 0; }
 
 /* Heard, not seen. */
 .mds-told { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

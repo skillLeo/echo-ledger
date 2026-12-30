@@ -55,11 +55,11 @@ export function AskCard({ lang, says, from, onClose }: AskCardProps) {
   return createPortal(
     <span ref={holder} className="mdg-over" onClick={stays} onKeyDown={stays} onPointerDown={stays}>
       <PopUp id="mdg-ask-card" label={word("again.askThem", lang)} from={from} onClose={onClose} className="mdg-card">
-        <div className="mdg-sentence" {...menuProps(lang)}>
+        <div className="mdg-to-say" {...menuProps(lang)}>
           {/* It is read aloud as it stands: its digits are its own. */}
           <Said as="p" className="mdg-says-it" text={says.text} lang={says.lang} />
           {says.meaning && <Said as="p" className="mdg-means" text={says.meaning.text} lang={says.meaning.lang} />}
-          <div className="mdg-acts">
+          <div className="mdg-to-say-acts">
             <button type="button" className="mdg-do" onClick={copy}>{copied === "yes" && <CaptionIcon name="check" />}<span aria-live="polite">{word(copied === "yes" ? "strip.copied" : "strip.copy", lang)}</span></button>
             <button type="button" className="mdg-do mdg-do--quiet" onClick={onClose}>{word("again.close", lang)}</button>
           </div>

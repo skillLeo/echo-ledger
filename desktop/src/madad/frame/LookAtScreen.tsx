@@ -1,7 +1,7 @@
 // What stands over the button "Look at screen", and the answer on the right side. A look needs a press on "Look at this window" every time, and
 // the window it goes by is named beside it. What stands in the way is said here, in the window's own words. The title of a window can be an
 // email's subject or a client's name: it stands here only while nobody else sees this window.
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { Switch } from "../adjust/Switch";
 import { Said } from "../cards/Said";
 import { Act } from "../pages/Act";
@@ -9,7 +9,7 @@ import { word, type WindowLang, type WordKey } from "../words";
 import { FrameIcon } from "./icons";
 import { nthOf, type LookAtScreen, type LookedAt, type Seen, type Step } from "./screenLook";
 import { menuProps } from "./menuText";
-import type { PrivacyKind } from "./privacy";
+import { PRIVACY, type PrivacyKind } from "./privacy";
 import { IconButton } from "./BarButton";
 import { ToolPage } from "./ToolPage";
 
@@ -30,12 +30,16 @@ const Named = ({ at, lang, isMine, nth }: { at: LookedAt; lang: WindowLang; isMi
   </>
 );
 
-export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onShow }: {
+export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClose, onSent, onShow }: {
   lang: WindowLang;
   assistant: string;
   look: LookAtScreen;
   /** The titles of windows go by the same rule as the answer (privacyOfCards). */
   privacy: PrivacyKind;
+  /** What the window's privacy sign says. */
+  sign: PrivacyKind;
+  /** Hides this window from screen shares. */
+  onHide: () => void;
   /** Given where it covers the page. */
   onClose: (() => void) | null;
   /** The look went off: its answer comes on the right side. */
@@ -45,14 +49,24 @@ export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onS
 }) {
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const { state, step, windows, watch } = look;
+  const title = useId();
   useEffect(() => watch(), [watch]);
   const go = async (anyway: boolean) => { if (await look.look(anyway)) onSent(); };
   const first = FIRST[step];
   const asks = step === "secret" || step === "unchecked";
   const canLook = step === "ready" || step === "pick";
   const isMine = privacy === "private";
-  // The picture goes and the look counts all the same, so it is said before the press and not only in the answer's place.
-  const unseen = !isMine && <p className="mdt-why">{w("look.answerPrivate")}</p>;
+  // Others would see the answer, so it would be held back and the look would count all the same: no press can take one then.
+  const held = isMine ? null : w("side.privateOnly");
+  // Hiding is off: one press here is enough. Any other window is not private for a reason that no press here takes away.
+  const canHide = held !== null && sign === "visible";
+  const why = held && (
+    <>
+      {sign !== "private" && <p className="mdt-why">{w(PRIVACY[sign].about)}</p>}
+      {!canHide && <p className="mdt-why">{held}</p>}
+    </>
+  );
+  const hide = canHide && <Act look={asks ? "outlined" : "main"} icon="lock" onPress={onHide}>{w("phone.hideWindow")}</Act>;
   const namesOne = windows ? windows !== "coming" && windows.length > 0 : state.window !== null;
   return (
     <ToolPage lang={lang} heading={w("bar.5")} onClose={onClose}>
@@ -62,11 +76,12 @@ export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onS
       {asks && (
         <>
           <p className="mdt-why" role="alert">{w(step === "secret" ? "look.secret" : "look.unchecked")}</p>
-          {unseen}
+          {why}
           <div className="mdt-two">
-            <Act look="outlined" onPress={look.dontSend}>{w("look.dontSend")}</Act>
-            <Act look="main" busy={look.isBusy} onPress={() => { if (!look.isBusy) void go(true); }}>{w("look.sendAnyway")}</Act>
+            <Act look="main" onPress={look.dontSend}>{w("look.dontSend")}</Act>
+            <Act look="outlined" reason={held} busy={look.isBusy} onPress={() => { if (!look.isBusy) void go(true); }}>{w("look.sendAnyway")}</Act>
           </div>
+          {hide}
         </>
       )}
       {canLook && state.window && !windows && (
@@ -78,19 +93,22 @@ export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onS
       )}
       {canLook && windows === "coming" && <p className="mdt-quiet" role="status">{w("pick.loading")}</p>}
       {canLook && Array.isArray(windows) && (windows.length === 0 ? <p className="mdt-quiet" role="status">{w("look.noWindows")}</p> : (
-        <ul className="mdt-windows" aria-label={w("look.pick")}>
-          {windows.map((one) => (
-            <li key={one.id}>
-              <button type="button" onClick={() => look.pick(one.id)}><Named at={{ ...one, kind: one.meeting ? "meeting" : "window" }} lang={lang} isMine={isMine} nth={nthOf(one, windows)} /></button>
-            </li>
-          ))}
-        </ul>
+        <div className="mdt-row">
+          <span id={title}>{w("look.pick")}</span>
+          <ul className="mdt-windows" aria-labelledby={title}>
+            {windows.map((one) => (
+              <li key={one.id}>
+                <button type="button" onClick={() => look.pick(one.id)}><Named at={{ ...one, kind: one.meeting ? "meeting" : "window" }} lang={lang} isMine={isMine} nth={nthOf(one, windows)} /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ))}
       {canLook && namesOne && !isMine && <p className="mdt-quiet">{w("look.noTitles")}</p>}
       {look.why && !first && <p className="mdt-why" role="alert">{w(look.why, { assistant })}</p>}
       {step === "pick" && !windows && <Act look="main" onPress={look.choose}>{w("look.pick")}</Act>}
-      {step === "ready" && !windows && unseen}
-      {step === "ready" && !windows && <Act look="main" icon="screen" busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>}
+      {step === "ready" && !windows && <>{why}{hide}</>}
+      {step === "ready" && !windows && <Act look="main" icon="screen" reason={held} tip="below" busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>}
       {onShow && <Act look="outlined" onPress={onShow}>{w("look.show")}</Act>}
       {canLook && !windows && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}
     </ToolPage>

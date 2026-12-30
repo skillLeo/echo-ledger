@@ -183,11 +183,16 @@ function SmallRow({ line }: { line: PaintedLine }) {
       </p>
     );
   }
+  // Its name comes with the first word of the translation: alone it stood over one's own words, as if those were what they hear. The
+  // row has its height before, so nothing moves.
+  const isThere = row.segments.some(({ text, unseen }) => !unseen && text.trim());
   return (
     <p className="mdw-small" {...langProps(line.uiLang)} data-words={langProps(row.lang)["data-face"]}>
-      <span className="mdw-hears">
-        <Words row={{ lang: line.uiLang, segments: [{ text: hears }] }} />{" "}
-      </span>
+      {isThere && (
+        <span className="mdw-hears">
+          <Words row={{ lang: line.uiLang, segments: [{ text: hears }] }} />{" "}
+        </span>
+      )}
       <bdi {...langProps(row.lang)}>
         <Words row={row} local={line.localDigits} />
       </bdi>

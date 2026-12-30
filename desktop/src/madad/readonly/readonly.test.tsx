@@ -57,6 +57,19 @@ describe("the choice before a call", () => {
     expect(screen.getByText("It starts in a moment. Nothing is heard yet.").getAttribute("role")).toBe("status");
   });
 
+  it("keeps what is said about the last call apart from what the next one keeps", () => {
+    const { again } = choice({ says: "over" });
+    const over = screen.getByText("The call is over. Its sound and its text were not saved.");
+    const next = screen.getByRole("region", { name: "What should stay of this call?" });
+    expect([over.getAttribute("role"), next.contains(over)]).toEqual(["status", false]);
+    expect(over.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING, "it is the first thing to read").toBeTruthy();
+    // Chosen, and it cannot start: that is about the call that comes.
+    again({ keep: "nothing", says: "no_connection" });
+    expect(next.contains(screen.getByText("No internet. The translation needs it."))).toBe(true);
+    again({ says: null });
+    expect(screen.getAllByRole("status").map((e) => e.textContent).filter(Boolean)).toHaveLength(1);
+  });
+
   it("asks for no second yes while it starts, and Stop takes the start back", () => {
     const { onStop, again } = choice({ keep: "nothing", says: "opening", children: <button type="button">Everybody said yes</button> });
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop"]);

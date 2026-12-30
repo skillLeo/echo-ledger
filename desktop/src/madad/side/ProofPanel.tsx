@@ -76,7 +76,8 @@ function Spoken({ proof, lang, digits, name, sound, around }: ProofPanelProps & 
   const line = (which: "before" | "quote" | "after", one: SpokenLine | undefined) => one && <OneLine key={which} line={one} lang={lang} digits={digits} name={name} marked={which === "quote"} />;
   return (
     <>
-      <PlayBar ms={proof.end_ms - proof.start_ms} lang={lang} digits={digits} quote={proof.quote} sound={sound} reason={reason} ask={ask} />
+      {/* Without a sound there is no player: a wave and a play sign would promise one. */}
+      {cannot === "no_sound" && !ask ? <p className="mdx-quiet"><Said own text={word(CANNOT.no_sound, lang)} lang={lang} /></p> : <PlayBar ms={proof.end_ms - proof.start_ms} lang={lang} digits={digits} quote={proof.quote} sound={sound} reason={reason} ask={ask} />}
       <ol className="mdx-lines">{line("before", around?.before)}{line("quote", quote)}{line("after", around?.after)}</ol>
       {!reason && <Said own as="p" className="mdx-quiet mdx-foot" text={name ? word("L.pfNote", lang, { name }) : word("side.noteAny", lang)} lang={lang} />}
     </>

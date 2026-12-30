@@ -28,6 +28,8 @@ const whole = (value: unknown, least: number, most: number): value is number => 
 const texts = (from: unknown): string[] => (typeof from === "string" ? [from] : typeof from === "object" && from ? Object.values(from).flatMap(texts) : []);
 /** What stands behind a number in the table: SAR, ريال, PM, م. Of two words the first. */
 export const UNITS = [...new Set([file.money, file.clock].flatMap(texts).flatMap((text) => /\{(?:n|time)\} ([^\s{]+)/.exec(text)?.[1] ?? []))];
+/** What stands in front of a place in a recording: minute, الدقيقة, منٹ. */
+export const MINUTES = texts(file.proof.minute).map((text) => text.replace("{at}", "").trim());
 
 const fill = (text: string, places: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, name: string) => String(places[name] ?? ""));
 const plain = (text: Text | undefined) => (typeof text === "string" ? text : undefined);

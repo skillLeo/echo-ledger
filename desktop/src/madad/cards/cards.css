@@ -62,11 +62,17 @@
 .mdc-source-from { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
 .mdc-source-point { flex: none; white-space: pre; }
 .mdc-source-place { flex: none; order: -1; }
-/* A quote runs in its own direction and stands on the card's side. Nastaliq stands higher than its size says. */
+/* Cut in its middle the day of a call ended in dots and a hole before the minute. Where there is less room its day and its minute stand alone. */
+.mdc-proof-text { container: mdc-said / inline-size; }
+@container mdc-said (inline-size < 300px) { .mdc-source-more { display: none; } }
+.mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-source-more { display: none; }
+/* A quote runs in its own direction and stands on the card's side. Nastaliq stands higher than its size says: its row is higher too, or
+   the letters would stand on the edge. */
 .mdc[dir="rtl"] :is(.mdc-quote, .mdc-name) { text-align: right; }
 .mdc[dir="ltr"] :is(.mdc-quote, .mdc-name) { text-align: left; }
 .mdc-quote { font-size: var(--el-desktop-text-secondary-size); font-weight: 500; line-height: var(--el-desktop-text-secondary-line); }
-.mdc-quote[data-face="ur"] { line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
+.mdc-quote[data-face="ur"] { padding-block-start: var(--el-space-4); line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
+.mdc-proof:has(.mdc-quote[data-face="ur"]) { min-block-size: calc(var(--el-space-40) + var(--el-space-8)); }
 .mdc-more { flex: none; }
 .mdc-proof:nth-child(n + 3) { display: none; }
 
@@ -97,9 +103,9 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
 .mdc[data-long] .mdc-say { font-size: calc(var(--el-desktop-text-page-title-size) - var(--el-border-hairline)); }
 .mdc-meaning { flex: none; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-row-title-size); line-height: 1.6; overflow-wrap: anywhere; }
 :is(.mdc-say, .mdc-meaning)[data-face="ur"] { line-height: 1.95; }
-/* A sentence to say stands on the card's side, whatever way it runs. */
-.mdc--say[dir="rtl"] :is(.mdc-say, .mdc-meaning, .mdc-note) { text-align: right; }
-.mdc--say[dir="ltr"] :is(.mdc-say, .mdc-meaning, .mdc-note) { text-align: left; }
+/* A sentence of one line stands on the card's side. A longer one fills its place, so each of its lines begins on the side of its own
+   language: who reads Arabic looks for the next line at the right. */
+.mdc--say :is(.mdc-say, .mdc-meaning, .mdc-note, .mdc-point-says) { inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 /* The sources stand at the bottom, away from the words to read. Two of them take one line each, or the second would leave the card. */
 .mdc--say .mdc-proofs { margin-block-start: auto; }
 .mdc--say .mdc-proofs:has(> :nth-child(2)) > .mdc-proof { min-block-size: var(--el-space-32); }
@@ -126,6 +132,9 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
   /* With large letters the second value goes under the first: neither is cut, and neither is broken. */
   .mdc-pair { flex-flow: row wrap; justify-content: flex-start; gap: var(--el-space-4) var(--el-space-24); max-inline-size: none; padding-inline-end: 0 !important; border-inline-end: 0; }
   .mdc-side { min-inline-size: min-content; max-inline-size: 100%; }
+  /* What can be done with the card leaves its title as much of the row as it can. */
+  .mdc-head .mdc-end { gap: var(--el-space-4); }
+  .mdc .mdc-head .mdc-end .mdp-act { padding: 0 var(--el-space-8); font-size: var(--el-desktop-text-secondary-size); }
   .mdc-under { inline-size: 0; min-inline-size: 100%; }
   .mdc-week { gap: var(--el-space-2); }
   /* "12:30 AM" is wider than "9:30 PM". */
@@ -165,7 +174,6 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
 .mdc-point-text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 .mdc-point-says { font-weight: 600; overflow-wrap: anywhere; }
 .mdc-point-says[data-face="ur"] { line-height: 1.95; }
-.mdc[dir="rtl"] .mdc-point-says { text-align: right; }
-.mdc[dir="ltr"] .mdc-point-says { text-align: left; }
 
-.mdc-whole { white-space: nowrap; }
+/* Set apart: a number and its Arabic or Urdu unit run two ways, and at the end of a line WebKit let the two run out of the card. */
+.mdc-whole { unicode-bidi: isolate; white-space: nowrap; }

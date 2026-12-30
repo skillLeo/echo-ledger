@@ -100,16 +100,23 @@ describe("an opened proof", () => {
     for (const [cannot, says] of Object.entries(why)) {
       const sound = still({ cannot: cannot as keyof typeof why });
       open(call, { sound });
-      const play = button(/^Hear it: /);
-      fireEvent.click(play);
+      expect(text()).toContain(says);
+      // Without a sound there is nothing to press at all.
+      const play = screen.queryByRole("button", { name: /^Hear it: / });
+      expect(play === null).toBe(cannot === "no_sound");
+      if (play) {
+        fireEvent.click(play);
+        expect(document.getElementById(play.getAttribute("aria-describedby")!)!.textContent).toContain(says);
+      }
       expect(sound.onPlay).not.toHaveBeenCalled();
-      expect(document.getElementById(play.getAttribute("aria-describedby")!)!.textContent).toContain(says);
       expect(text()).toContain(call.quote);
       expect(text()).not.toContain("Plays only in your headphones");
       cleanup();
     }
+    // Only its words were kept: nothing there looks as if it could play.
     open({ ...call, playable: false });
     expect(text()).toContain("There is no sound for this");
+    expect(document.querySelector(".mdx-play, .mdx-wave")).toBeNull();
     cleanup();
     open(call, { sound: null });
     expect(button(/^Hear it: /).getAttribute("aria-disabled")).toBe("true");
@@ -202,8 +209,8 @@ describe("words from outside", () => {
       open({ ...of("document"), name: bad, quote: bad });
       expect(seen()).toContain(bad);
       cleanup();
-      render(<AskPanel lang="en" assistant="Madad" privacy="private" why="" text="" onText={() => {}} onAsk={() => true} onHear={() => {}} onOpen={() => {}} questions={[{ id: "q", text: bad, state: "answered", say: { id: "s", purpose: "answer", why: { line_id: "l" }, lang: "en", text: bad, meaning: { lang: "ar", text: bad }, note: { lang: "en", text: bad } } }]} />);
-      expect([...document.querySelectorAll(".mdx-asked > span:last-child, .mdx-hint > p, .mdx-say > p")].map((el) => el.textContent)).toEqual([bad, bad, bad, bad]);
+      render(<AskPanel lang="en" assistant="Madad" privacy="private" why="" text="" onText={() => {}} onAsk={() => true} onHear={() => {}} onOpen={() => {}} questions={[{ id: "q", text: bad, state: "answered", say: { id: "s", purpose: "answer", why: { line_id: "l" }, lang: "en", text: bad, meaning: { lang: "ar", text: `${bad}!` }, note: { lang: "en", text: bad } } }]} />);
+      expect([...document.querySelectorAll(".mdx-asked > span:last-child, .mdx-hint > p, .mdx-say > p")].map((el) => el.textContent)).toEqual([bad, bad, bad, `${bad}!`]);
       expect(document.querySelectorAll("script, img, iframe, a, h1, style, svg[onload]").length).toBe(0);
       cleanup();
     }
@@ -351,6 +358,11 @@ describe("File", () => {
   it("before a call it says that this call still waits", () => {
     draw({ live: false, waits: true, items: [], open: [] });
     expect(rows(".mdx-reads")[0]).toBe("1This callwaiting");
+  });
+
+  it("says paused, not live, while the call is paused", () => {
+    draw({ paused: true });
+    expect([document.querySelector(".mdx-live"), document.querySelector(".mdx-paused")!.textContent]).toEqual([null, "Paused"]);
   });
 
   it("tells how many rules there are only where nobody else can see it", () => {

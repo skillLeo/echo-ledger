@@ -18,9 +18,8 @@
 .mdy-notice { padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-canvas); }
 .mdy-notice > .mdy-quiet { font-weight: 600; }
 .mdy-say { font-weight: 600; overflow-wrap: anywhere; user-select: text; }
-/* Their own direction, but on the side where the window's reading starts. */
-[dir="ltr"] :is(.mdy-say, .mdy-meaning, .mdy-why > p) { text-align: left; }
-[dir="rtl"] :is(.mdy-say, .mdy-meaning, .mdy-why > p) { text-align: right; }
+/* In one line they stand where the window's reading starts. Longer, each line begins on the side of its own language. */
+:is(.mdy-say, .mdy-meaning, .mdy-why > p) { inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 :is(.mdy-say, .mdy-meaning)[data-face="ur"] { line-height: var(--el-call-caption-urdu-line); }
 .mdy-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .mdy-languages { display: flex; flex: none; border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
@@ -45,7 +44,9 @@
 .mdy-about .mdy-quiet { color: var(--el-role-text-secondary); }
 .mdy-about .mdy-end { padding-block-start: var(--el-space-12); border-block-start: var(--mdf-line); }
 .mdy-danger .mdp-act { border-color: color-mix(in srgb, var(--el-role-danger-default) 50%, transparent); color: var(--el-role-danger-default); }
-.mdf:is([data-stacked], [data-side]) .mdy-sign > span { display: none; }
+.mdf[data-stacked]:not([data-side]) .mdy-sign > span { display: none; }
+/* The narrowest window has room for the words of one sign, and a warning goes first. */
+.mdf[data-one-sign] .mdf-sign-place:has(> [data-tone="care"]) ~ .mdf-sign-place > .mdy-sign > span { display: none; }
 /* There the sign stands in the middle of a narrow bar: what it opens hangs from the bar and takes its width. */
 .mdf:is([data-stacked], [data-side]) .mdf-sign-place:has(> .mdy-sign) { position: static; }
 .mdf:is([data-stacked], [data-side]) .mdy-about { inset-inline: var(--el-space-8); inline-size: auto; max-inline-size: none; }
