@@ -616,23 +616,26 @@ final class DoubleCheck
         $heard = HindiLetters::inUrdu($heard);
         $mended = RiyalWords::asMended($heard, [$segment]);
 
-        return ['of' => self::textOf($segment), 'isHeard' => ! $isHindi && self::isHeard($segment, $mended), ...match (true) {
+        $isSame = ! $isHindi && self::isSameLine($segment, $mended);
+
+        return ['of' => self::textOf($segment), 'isHeard' => $isSame && isset($segment[self::NOT_HEARD]), ...match (true) {
             ! self::agrees((string) $segment['text'], $mended, $isHindi ? 1.0 : self::AGREE_AT) => ['key' => 'check', 'value' => ['provider' => $engine->value, 'label' => $engine->getLabel(), 'text' => $heard]],
-            self::isInDoubt($segment, $mended) => ['key' => self::SECOND_READING, 'value' => ['provider' => $engine->value, 'text' => $heard]],
+            // Also when the line stays in doubt for another word alone ("Ahmed", "Hamad"): what was heard there says why.
+            (config('madad.open') === true && ! $isSame) || self::isInDoubt($segment, $mended) => ['key' => self::SECOND_READING, 'value' => ['provider' => $engine->value, 'text' => $heard]],
             default => ['key' => null, 'value' => []],
         }];
     }
 
     /**
-     * Whether a line that waits for a second engine was heard by it: only what can be this line at all takes its doubt away.
+     * Whether what a second engine heard is this line: nothing else takes the doubt away from a line that waits for it.
      *
      * @param  array<string, mixed>  $segment
      */
-    private static function isHeard(array $segment, string $heard): bool
+    private static function isSameLine(array $segment, string $heard): bool
     {
         $language = is_string($segment['language'] ?? null) ? $segment['language'] : null;
 
-        return isset($segment[self::NOT_HEARD]) && rescue(static fn (): bool => SameLine::canBe((string) $segment['text'], $heard, $language), false);
+        return (bool) rescue(static fn (): bool => SameLine::canBe((string) $segment['text'], $heard, $language), false);
     }
 
     /**

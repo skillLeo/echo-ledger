@@ -603,6 +603,79 @@ it('takes the doubt from a line only when what the second engine heard can be th
         ['نعم', 'لا'],
         ['لا', 'na'],
     ]],
+    'en: one other word, that no number and no "not" tells' => ['en', false, [
+        ['Please send the invoice to Ahmed before the meeting on the roof.', 'Please send the invoice to Hamad before the meeting on the roof.'],
+        ['Please send the invoice to Jamal before the meeting on the roof.', 'Please send the invoice to Kamal before the meeting on the roof.'],
+        ['The boxes for the roof go from here to Dubai on the ship.', 'The boxes for the roof go from here to Doha on the ship.'],
+        ['Pay a quarter when the roof is done.', 'Pay a third when the roof is done.'],
+        ['Double the price when the roof is done.', 'Triple the price when the roof is done.'],
+        ['They paid for the new roof twice.', 'They paid for the new roof once.'],
+        ['We refuse the new price for the roof.', 'We accept the new price for the roof.'],
+        ['We will do the roof before Sunday.', 'We will do the roof after Sunday.'],
+        ['It is more than nine thousand riyals for the roof.', 'It is less than nine thousand riyals for the roof.'],
+        ['Bring the keys of the flat 12B with you.', 'Bring the keys of the flat 12C with you.'],
+        ['The photos of the roof are with him now.', 'The photos of the roof are with you now.'],
+    ]],
+    'en: a word that only one of the two heard' => ['en', false, [
+        ['Please send the photos of the roof to Ahmed.', 'Please send the photos of the roof to.'],
+        ['Send the photos of the roof to the office.', 'Send the photos of the old roof to the office.'],
+        ['We only do the roof and the walls.', 'We do the roof and the walls.'],
+        ['We will do the roof if they pay.', 'We will do the roof, they pay.'],
+        ['The whole roof costs nine thousand.', 'The whole roof costs nine thousand dollars.'],
+    ]],
+    'ur: one other word, also in other letters' => ['ur', false, [
+        ['یہ بل احمد کو چھت کے کام سے پہلے دینا ہے', 'یہ بل حامد کو چھت کے کام سے پہلے دینا ہے'],
+        ['یہ بل جمال کو چھت کے کام سے پہلے دینا ہے', 'یہ بل کمال کو چھت کے کام سے پہلے دینا ہے'],
+        ['چھت کے کام کی قیمت دگنی ہے', 'چھت کے کام کی قیمت تگنی ہے'],
+        ['انہوں نے چھت کے کام سے انکار کیا ہے', 'انہوں نے چھت کے کام سے اقرار کیا ہے'],
+        ['ہم چھت کا کام عید سے پہلے کریں گے', 'ہم چھت کا کام عید کے بعد کریں گے'],
+        ['یہ بل احمد کو چھت کے کام سے پہلے دینا ہے', 'یہ بل Hamad کو چھت کے کام سے پہلے دینا ہے'],
+        ['یہ بل جمال کو چھت کے کام سے پہلے دینا ہے', 'یہ بل Kamal کو چھت کے کام سے پہلے دینا ہے'],
+        ['چھت کے کام کی قیمت دگنی ہے', 'چھت کے کام کی قیمت tigni ہے'],
+    ]],
+    'ar: one other word' => ['ar', false, [
+        ['أرسل الفاتورة إلى أحمد قبل الاجتماع في المكتب', 'أرسل الفاتورة إلى حامد قبل الاجتماع في المكتب'],
+        ['أرسل الفاتورة إلى جمال قبل الاجتماع في المكتب', 'أرسل الفاتورة إلى كمال قبل الاجتماع في المكتب'],
+        ['نبدأ العمل في السقف قبل العيد', 'نبدأ العمل في السقف بعد العيد'],
+    ]],
+    'en: the same words, short or long, British or American' => ['en', true, [
+        ["It's the same roof, and they're at the office.", 'It is the same roof, and they are at the office.'],
+        ["We don't do the walls.", 'We do not do the walls.'],
+        ['The theatre is in the centre.', 'The theater is in the center.'],
+        ['Um, we will do the roof tomorrow.', 'We will do the roof tomorrow.'],
+        ['Send the photos to Ahmed.', 'send the photos to ahmed'],
+    ]],
+    'ur: the same names in other letters' => ['ur', true, [
+        ['یہ بل احمد کو دینا ہے', 'یہ بل Ahmed کو دینا ہے'],
+        ['یہ بل جمال کو دینا ہے', 'یہ بل Jamal کو دینا ہے'],
+    ]],
+]);
+
+it('keeps what the second engine heard with a line that stays in doubt for one other word', function (string $language, string $line, string $heard) {
+    $w = laterAnswers($language, [[$line, $heard]]);
+    $kept = $w['transcript']->segments[0];
+
+    expect(laterInDoubt($w))->toBe([0])->and($kept)->not->toHaveKey('check')
+        ->and($kept['second_reading'])->toBe(['provider' => 'groq', 'text' => $heard])
+        ->and(laterSaid($w))->toMatchArray(['checked' => 1, 'disagreements' => 0]);
+
+    // The same words: nothing is left to say about the line.
+    $w = laterAnswers($language, [[$line, $line]]);
+    expect(laterInDoubt($w))->toBe([])->and($w['transcript']->segments[0])->not->toHaveKey('check')->not->toHaveKey('second_reading');
+})->with([
+    'en' => ['en', 'Please send the invoice to Ahmed before the meeting on the roof.', 'Please send the invoice to Hamad before the meeting on the roof.'],
+    'ur' => ['ur', 'یہ بل احمد کو چھت کے کام سے پہلے دینا ہے', 'یہ بل حامد کو چھت کے کام سے پہلے دینا ہے'],
+    'ar' => ['ar', 'أرسل الفاتورة إلى أحمد قبل الاجتماع في المكتب', 'أرسل الفاتورة إلى حامد قبل الاجتماع في المكتب'],
+]);
+
+it('holds back a quarter that the second engine heard as a third, as any other number, and lets it pass when both heard it', function (string $language, string $line, string $heard, string $quote) {
+    $w = laterAnswers($language, [[$line, $heard]]);
+    expect($w['transcript']->segments[0]['second_reading'])->toBe(['provider' => 'groq', 'text' => $heard])->and(laterGate($w, $quote, 'payment'))->toBe([0, ['unclear' => 1]]);
+
+    expect(laterGate(laterAnswers($language, [[$line, $line]]), $quote, 'payment'))->toBe([1, []]);
+})->with([
+    'en' => ['en', 'So pay a quarter of the price when the roof is done.', 'So pay a third of the price when the roof is done.', 'pay a quarter of the price when the roof is done'],
+    'ar' => ['ar', 'طيب ندفع ربع السعر بعد العمل في السقف', 'طيب ندفع ثلث السعر بعد العمل في السقف', 'ندفع ربع السعر بعد العمل في السقف'],
 ]);
 
 // The first word is the one the engine was not sure of, so it stands in front of what is quoted.
