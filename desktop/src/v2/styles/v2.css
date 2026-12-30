@@ -2756,8 +2756,10 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   height: var(--el-component-pill-height); padding-inline: var(--el-space-12);
   font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
 }
-/* This pill says "نظر آتا ہے" or "نجی", neither with a tall stroke: its words stand higher than other words do. */
+/* This pill says one of two words, neither with a tall stroke, so they stand higher than other words do:
+   "نظر آتا ہے" the most, "نجی" with its dot a little. */
 :lang(ur) .main-share-toggle .share-toggle-label { margin-block-end: var(--el-space-8); }
+:lang(ur) .main-share-toggle .share-toggle--private .share-toggle-label { margin-block-end: var(--el-space-4); }
 /* The line at the window's foot is as high as a control: its tails would reach the window's edge otherwise. */
 :lang(ur) .main-share { min-height: var(--el-component-pill-height-urdu); padding-block: 0; }
 :lang(ur) .main-share .share-line { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }

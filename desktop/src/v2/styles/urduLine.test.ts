@@ -102,11 +102,14 @@ describe("what lies beside Urdu words", () => {
     expect(Math.abs(space(rule(classicForms, '[data-design="v2"] .sign-in-accept > input:lang(ur)')) + 8 - words)).toBeLessThanOrEqual(1);
   });
 
-  it("the pill in the title row has as much room under its words as over them: neither of its two has a tall stroke", () => {
-    // "نظر آتا ہے" reaches from 1.18 of the letter's size over its foot to 0.45 under it.
-    const up = space(rule(v2, ":lang(ur) .main-share-toggle .share-toggle-label")) / 2;
+  // How far each of the pill's two words reaches over its foot and under it, measured in both engines, in parts of the letter's size.
+  it.each([
+    ["نظر آتا ہے", ".share-toggle-label", 1.11, 0.46],
+    ["نجی", ".share-toggle--private .share-toggle-label", 1.3, 0.35],
+  ])("the pill in the title row has as much room under %s as over it", (_, selector, over, under) => {
+    const up = space(rule(v2, `:lang(ur) .main-share-toggle ${selector}`)) / 2;
     const foot = 16 - 14 - up + baseline("urdu-line.ttf", 14, 28);
-    expect(Math.abs(foot - 1.18 * 14 - (32 - foot - 0.45 * 14))).toBeLessThanOrEqual(2);
+    expect(Math.abs(foot - over * 14 - (32 - foot - under * 14))).toBeLessThanOrEqual(2);
   });
 
   it("the line at the window's foot, and the small button in it, hold their words: no tail reaches the window's edge", () => {
