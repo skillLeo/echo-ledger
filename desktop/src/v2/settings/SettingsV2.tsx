@@ -8,8 +8,8 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Settings } from "../../lib/ipc";
 import { useStorageSummary } from "../../lib/storage";
 import { searchSettings } from "../../lib/settingsIndex";
-import { SETTINGS, breadcrumbOf, titleOf, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
-import { GOAL_GROUPS, entryOf, sectionFor, type GoalGroup } from "./groups";
+import { SETTINGS, titleOf, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
+import { GOAL_GROUPS, entryOf, placeOf, sectionFor, type GoalGroup } from "./groups";
 import { StartupRowV2, STARTUP_IDS } from "./pages/StartupV2";
 import { ROOT_ICONS } from "../../components/Icons";
 import { getThemeChoice } from "../../lib/theme";
@@ -18,7 +18,7 @@ import { Button, Card, Chip, EmptyState, Icon, Icons, List, ListRow, ListSection
 import { AccountCard } from "./AccountCard";
 import { t } from "../../i18n";
 
-export { GOAL_GROUPS, entryOf, groupOf, sectionFor, ungrouped } from "./groups";
+export { GOAL_GROUPS, entryOf, groupOf, placeOf, sectionFor, ungrouped } from "./groups";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
 /** The theme's words, in the window's language. */
@@ -135,11 +135,11 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
           <Card>
             <List label={t("Results")} className="el-group__rows">
               {answer.settings.map((r) => (
-                <ListRow key={r.entry.id} compact title={titleV2(r.entry)} meta={r.breadcrumb || undefined} chevron onClick={() => go(r.entry)} />
+                <ListRow key={r.entry.id} compact title={titleV2(r.entry)} meta={placeOf(r.entry) || undefined} chevron onClick={() => go(r.entry)} />
               ))}
               {answer.help.length > 0 && <ListSection title={t("Help")} />}
               {answer.help.map((r) => (
-                <ListRow key={r.entry.id} compact icon={Icons.HelpIcon} iconStyle="plain" title={titleOf(r.entry.id)} meta={breadcrumbOf(r.entry) || undefined} chevron onClick={() => go(r.entry)} />
+                <ListRow key={r.entry.id} compact icon={Icons.HelpIcon} iconStyle="plain" title={titleOf(r.entry.id)} meta={placeOf(r.entry) || undefined} chevron onClick={() => go(r.entry)} />
               ))}
             </List>
           </Card>
