@@ -47,6 +47,14 @@ describe("the frame's styles", () => {
     expect(opened).toMatch(/inset: [^;]* auto; max-block-size: calc\(54%/);
   });
 
+  it("hide no source of a warning in the narrow window, whatever stands under it, on the web page too: the strip there scrolls", () => {
+    const all = css + ["../cards/cards.css", "../agreed/agreed.css", "../web/web.css"].map((f) => readFileSync(join(here, f), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+    const hidden = [...all.matchAll(/([^{}]*)\{[^{}]*display: none[^{}]*\}/g)].flatMap(([, which]) => which.split(",")).map((which) => which.trim());
+    expect(hidden.length).toBeGreaterThan(20);
+    expect(hidden.filter((which) => which.endsWith(".mdc-proofs"))).toEqual([]);
+    expect(css).toMatch(/\.mdf\[data-side\] \.mdf-strip-cards \{[^}]*overflow: hidden auto/);
+  });
+
   it("give a doubt the room of the calm button beside it in a narrow window, where its last words were cut off", () => {
     expect(css).toMatch(/\.mdf\[data-strip="row"\]\[data-stacked\] \.mds-row:has\(\.mds-line\[data-doubt\]\) \+ \.mds-row:not\(\[data-full\]\) \.mds-line > span \{ position: absolute;/);
   });
