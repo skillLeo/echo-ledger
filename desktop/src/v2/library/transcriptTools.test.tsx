@@ -678,6 +678,50 @@ describe("transcript tools", () => {
       expect(sent()).toEqual([mine, "one Tom too", "one Tom too"]);
     });
 
+    describe("the line goes back to the text of the older words while others are typed over the newer one", () => {
+      const second = "one Tom second";
+      const box = () => screen.getByRole("textbox", { name: "Edit line" });
+      const reason = () => document.querySelector(".el-line-editing")!.querySelector(".el-line-editor__why");
+      beforeEach(async () => {
+        await type(mine);
+        first("one Tom");
+        await again();
+        // The answer to line 2 brings line 1 as it was: another device has put it back meanwhile.
+        let answer: () => void = () => undefined;
+        respondWith("transcript_edit", () => new Promise((done) => { answer = () => { first("one Sam"); done(there); }; }));
+        fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+        fireEvent.change(box(), { target: { value: "Hi Sam." } });
+        act(() => box().blur());
+        fireEvent.change(edit(), { target: { value: second } });
+        await act(async () => answer());
+        expect(box()).toHaveValue(second);
+        expect(reason(), "these words were never sent: they have no reason").toBeNull();
+      });
+
+      it("left: both are kept, the older ones with their reason, the new ones without one", async () => {
+        act(() => box().blur());
+        await act(flushAsync);
+        expect(box()).toHaveValue(mine);
+        expect(reason()).toHaveTextContent(NO_NET);
+        expect(waiting()).toHaveTextContent(second);
+        expect(waiting()!.querySelector(".el-line-editor__why")).toBeNull();
+        expect(sent()).toEqual([mine, "Hi Sam."]);
+      });
+
+      it.each([
+        ["Esc", () => { fireEvent.keyDown(box(), { key: "Escape" }); }],
+        ["the text they were typed over, typed back", () => { fireEvent.change(box(), { target: { value: "one Tom" } }); act(() => box().blur()); }],
+      ])("%s: only the new ones are given up, the older ones stand there again", async (_, giveUp) => {
+        giveUp();
+        await act(flushAsync);
+        expect(box()).toHaveValue(mine);
+        expect(reason()).toHaveTextContent(NO_NET);
+        expect(waiting()).toBeNull();
+        expect(sent()).toEqual([mine, "Hi Sam."]);
+      });
+    });
+
     it("Undo brings back the text they were typed over: the line is open with them as before", async () => {
       await type(mine);
       await replaceAll("Sam", "Tom");

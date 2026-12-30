@@ -97,22 +97,32 @@ describe("the app's messages in the new design", () => {
     const NO_NET = "You're offline. Check your internet connection and try again.";
     const LOST = "The connection to the server was lost. Try again.";
     const typed = "Hello, this is Sam from Acme.";
-    /** Types in the recording's first line and goes to Projects before the server answers; what is handed back is that answer. */
-    const leaveIt = async () => {
-      let refuse: (why: string) => void = () => undefined;
+    /** The recording open, its text being edited. */
+    const editIt = async () => {
       await app({ "ui_v2.shell": true, "ui_v2.library": true });
-      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
       await act(() => emitEvent("app:toast", { text: "Ready", target: { kind: "recording", id: "a" } }));
       await act(flushAsync);
       fireEvent.click(await screen.findByRole("button", { name: "Ready" }));
       await act(flushAsync);
       await act(flushAsync);
       fireEvent.click(await screen.findByRole("button", { name: "Edit text" }));
-      fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
-      fireEvent.change(screen.getByRole("textbox", { name: "Edit line" }), { target: { value: typed } });
+    };
+    const typeIn = (line: number, text: string) => {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Edit line ${line}:`) }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Edit line" }), { target: { value: text } });
+    };
+    const goAway = async () => {
       fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /^Projects/ }));
       await act(flushAsync);
       expect(screen.queryByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeNull();
+    };
+    /** Types in the recording's first line and goes to Projects before the server answers; what is handed back is that answer. */
+    const leaveIt = async () => {
+      let refuse: (why: string) => void = () => undefined;
+      await editIt();
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+      typeIn(1, typed);
+      await goAway();
       expect(callsOf("transcript_edit")).toEqual([{ id: "tr-a", index: 0, text: typed }]);
       return async (why: string) => {
         await act(async () => refuse(why));
@@ -138,6 +148,29 @@ describe("the app's messages in the new design", () => {
       const answer = await leaveIt();
       await answer(LOST);
       expect(screen.getByTestId("app-problems")).toHaveTextContent(`Your changes to Bilal Usmani may not be saved: ${LOST} What you typed stays in its line until you close this window.`);
+    });
+
+    it("the line got a newer text on another device while it was typed in: nothing is sent, and the app says where the words wait", async () => {
+      let answer: () => void = () => undefined;
+      const there = makeTranscript({ id: "tr-a" });
+      const changed = { ...there, segments: there.segments.map((s, i) => (i === 0 ? { ...s, text: "Hello, this is Tom." } : s)) };
+      await editIt();
+      // The answer to line 2 brings the line 1 of the other device.
+      respondWith("transcript_edit", () => new Promise((done) => { answer = () => done(changed); }));
+      typeIn(2, "Hi Sam.");
+      act(() => screen.getByRole("textbox", { name: "Edit line" }).blur());
+      typeIn(1, typed);
+      await act(async () => answer());
+      respond("transcript_detail", changed);
+      expect(screen.getByTestId("app-problems")).toBeEmptyDOMElement();
+      await goAway();
+      expect(callsOf("transcript_edit").map((c) => c.text)).toEqual(["Hi Sam."]);
+      const said = "Your changes to Bilal Usmani weren't saved: What you typed stays in its line until you close this window.";
+      expect(screen.getByTestId("app-problems")).toHaveTextContent(said);
+      fireEvent.click(within(screen.getByTestId("app-problems")).getByRole("button", { name: said }));
+      await act(flushAsync);
+      await act(flushAsync);
+      expect(await screen.findByRole("group", { name: "This line has a newer text now. What you typed wasn't saved:" })).toHaveTextContent(typed);
     });
 
     it("another sign-in before the answer: nothing is said about words its window doesn't have", async () => {

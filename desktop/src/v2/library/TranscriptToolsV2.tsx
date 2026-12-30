@@ -15,7 +15,7 @@ import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loadi
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
 import { replaceIn, undoOf } from "./replacePlan";
-import { sameWords, type UnsavedLine } from "./unsavedLines";
+import { hasNewerText, sameWords, type UnsavedLine } from "./unsavedLines";
 import { isAnswerLost } from "../../lib/connection";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
 
@@ -90,26 +90,30 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
   /** The transcript's own words. */
   text: string;
   unsaved?: UnsavedLine;
-  /** The words, and the line's text when typing began (it can have a newer one by now). */
-  onSave: (text: string, base: string) => void;
-  onCancel: () => void;
+  /** The words, the line's text when typing began (it can have a newer one by now), and the unsaved ones they replace. */
+  onSave: (text: string, base: string, was?: UnsavedLine) => void;
+  /** The edit ends, and these unsaved words are given up with it. */
+  onCancel: (was?: UnsavedLine) => void;
 }) {
   const lang = useLanguage();
   const [typed, setTyped] = useState<{ words: string; base: string } | null>(null);
   const value = typed?.words ?? unsaved?.text ?? text;
-  const saving = !!unsaved?.saving;
-  const why = unsaved && unsaved.why !== null ? notSavedText(unsaved.why) : null;
-  const latest = useRef({ typed, text, unsaved, onSave, onCancel });
-  latest.current = { typed, text, unsaved, onSave, onCancel };
+  // What is typed takes the place of the unsaved words only when it was typed over the same text. The line can have gone
+  // back to theirs meanwhile: then both are kept, and what was never sent doesn't wear the others' reason.
+  const was = unsaved && (!typed || !hasNewerText(unsaved, typed.base)) ? unsaved : undefined;
+  const saving = !!was?.saving;
+  const why = was && was.why !== null ? notSavedText(was.why) : null;
+  const latest = useRef({ typed, text, was, onSave, onCancel });
+  latest.current = { typed, text, was, onSave, onCancel };
   /** What was typed goes out once; the old words typed back, or none at all, end the edit as Esc does. */
   const send = () => {
     const now = latest.current;
-    if (!now.typed || now.unsaved?.saving) return;
+    if (!now.typed || now.was?.saving) return;
     const { words, base } = now.typed;
     now.typed = null;
     setTyped(null);
-    if (words.trim() && !sameWords(words, base) && !sameWords(words, now.text)) now.onSave(words.trim(), base);
-    else now.onCancel();
+    if (words.trim() && !sameWords(words, base) && !sameWords(words, now.text)) now.onSave(words.trim(), base, now.was);
+    else now.onCancel(now.was);
   };
   const leave = () => {
     if (typed) send();
@@ -117,12 +121,13 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
   };
   const again = () => {
     if (typed) send();
-    else if (unsaved && !saving) onSave(unsaved.text, unsaved.base);
+    else if (was && !saving) onSave(was.text, was.base, was);
   };
   const putBack = () => {
     if (saving) return;
     latest.current.typed = null;
-    onCancel();
+    setTyped(null);
+    onCancel(was);
   };
   // Leaving the page or the recording while a line is being edited saves it: an edit is never lost without a word. Words
   // that couldn't be saved are kept already: they wait, and aren't sent again unasked.
