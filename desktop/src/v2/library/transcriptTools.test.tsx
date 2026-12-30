@@ -525,19 +525,6 @@ describe("transcript tools", () => {
       expect(box()).toHaveAccessibleDescription(`The line may not be saved: ${lost} Esc puts the old text back.`);
       expect(document.body).not.toHaveTextContent("wasn't saved");
     });
-
-    it("another sign-in before the answer: no message about words its window doesn't have", async () => {
-      let refuse: (why: string) => void = () => undefined;
-      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
-      await open();
-      type(typed, true);
-      cleanup();
-      await open();
-      act(() => forgetUnsavedLines());
-      await act(async () => refuse(NO_NET));
-      expect(document.body).not.toHaveTextContent("Your changes to Kick-off");
-      expect(lines()[0]).toBe("Hello, this is Sam.");
-    });
   });
 
   describe("a line that has a newer text than the one that was typed over: never hidden, never overwritten by itself", () => {

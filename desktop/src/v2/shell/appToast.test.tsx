@@ -1,5 +1,8 @@
 // The app's messages in the new design's window (docs/v2/audit/parity.csv DT-HLP-013): the new design's toast, a press
 // on the message goes where it is about, Esc on it or × closes it, an error is read out at once; classic's toast stays away.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
@@ -143,6 +146,12 @@ describe("the app's messages in the new design", () => {
       await answer(NO_NET);
       expect(screen.getByTestId("app-problems")).toBeEmptyDOMElement();
     });
+  });
+
+  it("in a small window the message stands over the panel that lies over the page: its first words are never covered", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\.el-panel--flyout \{[^}]*z-index: var\(--el-layer-overlay\);/);
+    expect(css).toContain("body:has(.el-panel--flyout):not(:has(.el-scrim)) .el-app-toast { z-index: calc(var(--el-layer-overlay) + 1); }");
   });
 
   it("DT-HLP-013: classic's window keeps classic's toast", async () => {
