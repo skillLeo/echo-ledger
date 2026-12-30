@@ -77,6 +77,26 @@ describe("the parts that the call window's pages load", () => {
     expect(screen.queryByText("Only you can see this")).toBeNull();
   });
 
+  it("says Private in a word in a side view of 380 px, and gives the word up only while the sign of a yes stands beside it", async () => {
+    vi.stubGlobal("innerWidth", 380);
+    vi.stubGlobal("innerHeight", 860);
+    const at = new Date(2026, 11, 28, 16, 20).getTime();
+    const reads = { moment: "live", run: 1, says: null, asks: false, back: false, untranslated: false, refused: false, yesAt: at, elapsedMs: 0, offered: true };
+    const nobody = { call_facts: { side: true, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true }, call_yes: { step: null, given: null }, read_only: { ...reads, moment: "off", yesAt: null } };
+    const told: [string, object, number][] = [
+      ["no yes yet", {}, 0], ["a recording after a yes", { call_yes: { step: null, given: { kind: "recording", pressedAt: at } } }, 1],
+      ["read only, not begun", { read_only: { ...reads, moment: "before", yesAt: null } }, 0], ["read only after a yes", { read_only: reads }, 1],
+    ];
+    for (const [name, answers, signs] of told) {
+      respondAll({ ...nobody, ...answers });
+      const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+      await act(flushAsync);
+      expect(document.querySelectorAll(".mdy-sign"), name).toHaveLength(signs);
+      expect(document.querySelector(".mdf-sign[data-tone]")!.textContent, name).toBe(signs ? "" : word("side.private", "en"));
+      page.unmount();
+    }
+  });
+
   it("says on the small bar what the recording does, also after the window failed while paused", () => {
     const says = (paused: boolean, why: "closed" | "failed" | "away") => {
       const { unmount } = render(<SmallBar news={{ paused, why }} onOpen={() => {}} />);
@@ -503,5 +523,35 @@ describe("the two buttons after a call", () => {
     await over("c_read", 1);
     expect(screen.queryByRole("button", { name: "Open recording" })).toBeNull();
     expect(button("Done")).toBeTruthy();
+  });
+
+  it.each(["in the same call", "in a later call"])("give way to Send while the version on the screen is not sent, whatever came back for the one before: made %s", async (where) => {
+    vi.stubGlobal("innerWidth", 1440);
+    const at = "2026-12-25T08:30:00+00:00";
+    const page = { state: "open", sent: { version: 1, at: "2026-12-25T08:20:00+00:00" }, first_yes: { version: 1, at }, answers: [{ version: 1, answer: "yes", words: null, at }] };
+    const saved = (version: number) => ({ agreement: "01J00000000000000000000000", version, langs: ["en"], agreed_at: `2026-12-25T08:1${version}:00.000000Z`, taken_back: false, page });
+    respondAll({ madad_command: undefined, madad_after: { kept: true, state: "ready", file: null, steps: [], open: [], learned: [] }, madad_filing: null, madad_people: [], call_goal: "", madad_card: saved(1) });
+    const [first] = fastCall({ minutes: 1, facts: true });
+    const view = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    let seq = 0;
+    const hear = (call: string, ...messages: object[]) => act(async () => {
+      messages.forEach((message) => theLine()!.onmessage({ ...first, call, seq: ++seq, ...message }));
+      await new Promise((done) => setTimeout(done, 200));
+    });
+    const now = (state: "live" | "after") => ({ data: { ...first.data, state, file_id: "p_james" } });
+    const names = { en: "Website", ar: "Website", ur: "Website" };
+    const deal = (version: number) => ({ type: "agreed.changed", data: { state: "agreed", agreed_at: `2026-12-25T11:1${version}:00+03:00`, file_id: "p_james", items: [{ id: "ag-1", version, topic: { id: "t", names }, deal: { value: { kind: "amount", value: 4000 + 500 * version, unit: "SAR" }, proof: [] } }] } });
+    const strong = (name: string) => /--main\b/.test(button(name).className);
+    const shown = () => ({
+      ready: screen.queryByText(word("L.cardS", "en")) !== null, done: document.querySelectorAll(".mdp-three > li[data-done]").length, next: document.querySelector(".mdp-three > [aria-current]")?.textContent,
+      send: strong("Send on WhatsApp"), end: strong("Done"),
+    });
+    await hear(`c_first_${where}`, now("live"), deal(1), now("after"));
+    expect(shown()).toEqual({ ready: false, done: 3, next: undefined, send: false, end: true });
+
+    respondAll({ madad_card: saved(2) });
+    if (where === "in a later call") { seq = 0; await hear(`c_later_${where}`, now("live"), deal(2), now("after")); } else await hear(`c_first_${where}`, deal(2));
+    expect(shown()).toEqual({ ready: true, done: 0, next: expect.stringContaining(word("after.step1", "en")), send: true, end: false });
+    view.unmount();
   });
 });

@@ -353,6 +353,8 @@ describe("where it is from", () => {
     expect(LANGS.map((lang) => short(call, lang))).toEqual([[true, "1 Dec · minute 14:32"], [true, "1 ديسمبر · الدقيقة 14:32"], [true, "1 دسمبر · منٹ 14:32"]]);
     // Of another year the year stays, and a voice note says that it is one: its minute is no minute of a call.
     expect(short({ ...call, at: "2025-12-01T15:12:00+03:00" }, "en")).toEqual([true, "1 Dec 2025 · minute 14:32"]);
+    // A day without a time is not told, so it is not looked for in the source either.
+    expect(short({ ...call, at: "2026-12-01" }, "en")).toEqual([true, "Call · minute 14:32"]);
     expect(short({ ...call, kind: "voice_note" } as Proof, "en")[1]).toMatch(/^Voice note · /);
     vi.useRealTimers();
   });

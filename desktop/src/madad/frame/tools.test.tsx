@@ -217,6 +217,7 @@ describe("Look at screen", () => {
     await act(flushAsync);
     expect(looks()).toEqual([]);
     expect(panel()).toBeNull();
+    expect(reasonOf(button("Look at this window")), "the grey button says which press helps").toBe("Hide from screen shares");
     fireEvent.click(button("Hide from screen shares"));
     await act(flushAsync);
     expect(callsOf("call_share")).toEqual([{ shown: false }]);
@@ -608,7 +609,8 @@ describe("a look whose answer could not be shown here", () => {
       const line = [...container.querySelectorAll("p")].find((p) => p.textContent === says);
       expect(Boolean(line), `${privacy} ${lang} ${name}`).toBe(!isMine);
       if (line) expect(line.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING, "it stands before the button").toBeTruthy();
-      expect(reasonOf(send), `${privacy} ${lang} ${name}`).toBe(isMine ? undefined : word("side.privateOnly", lang));
+      // Where one press takes it away, the grey button names that press.
+      expect(reasonOf(send), `${privacy} ${lang} ${name}`).toBe(isMine ? undefined : word(privacy === "visible" ? "phone.hideWindow" : "side.privateOnly", lang));
       fireEvent.click(send);
       expect(look, `${privacy} ${lang} ${name}`).toHaveBeenCalledTimes(isMine ? 1 : 0);
       unmount();

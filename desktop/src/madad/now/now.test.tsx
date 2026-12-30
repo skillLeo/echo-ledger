@@ -161,6 +161,41 @@ describe("the moment a call ends", () => {
     expect(callsOf("madad_open_recording")).toEqual([{ call }]);
   });
 
+  it("sees who was chosen in the app when our user comes back to the window, and asks no more once it is known", async () => {
+    respondAll({ madad_after: read({ file: null }) });
+    await ended();
+    await screen.findByText(say("noFile", "en"));
+    const asked = () => callsOf("madad_after").length;
+    const before = asked();
+    // Behind the main window nothing is asked.
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await flushAsync(); });
+    expect(asked()).toBe(before);
+    seen.mockRestore();
+    respondAll({ madad_after: read() });
+    for (const back of [() => window.dispatchEvent(new Event("focus")), () => document.dispatchEvent(new Event("visibilitychange"))]) await act(async () => { back(); await flushAsync(); });
+    expect(asked()).toBe(before + 1);
+    expect(screen.queryByText(say("noFile", "en"))).toBeNull();
+    expect(way(say("confirm", "en")).getAttribute("aria-disabled")).toBeNull();
+    expect(document.querySelector("[data-best]")).toBeTruthy();
+  });
+
+  it("says it when the recording could not be opened", async () => {
+    respondAll({ madad_after: read({ file: null }) });
+    await ended();
+    const reason = await screen.findByText(say("noFile", "en"));
+    const open = () => fireEvent.click(within(reason.parentElement!).getByRole("button", { name: word("bar.12", "en") }));
+    for (const [code, says] of [["not_found", "This call is not here any more."], ["locked", "That did not work. Please try again."]] as const) {
+      respondWith("madad_open_recording", refuse(code));
+      open();
+      expect((await within(reason.parentElement!).findByText(says)).getAttribute("role")).toBe("alert");
+    }
+    respondAll({ madad_open_recording: undefined });
+    open();
+    await act(flushAsync);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("keeps it for the person: today's page comes, and the question not again, also after the window was closed", async () => {
     respondAll({ madad_after: read({ steps: [STEP] }) });
     const { page } = await ended();

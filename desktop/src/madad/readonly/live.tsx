@@ -58,9 +58,12 @@ export function LiveReadOnlyStrip({ lang, as, read, onFailed, onRecord }: LiveRe
   return <ReadOnlyStrip lang={lang} as={as} asks={asks} untranslated={read.facts?.untranslated ?? false} onGoOn={() => void read.keepReading().catch(onFailed)} onRecord={() => void read.stopAndRecord().then(onRecord, onFailed)} />;
 }
 
-/** The sign beside the privacy sign: when it was pressed that everybody said yes. "Someone said no" ends the reading. */
+/** When it was pressed that everybody said yes to what is read now. Null: no sign of it stands beside the privacy sign. */
+export const readYesAt = ({ facts, now }: ReadOnlyCore): number | null => (now === null || now.moment === "before" ? null : facts?.yesAt ?? null);
+
+/** That sign. "Someone said no" ends the reading. */
 export function LiveReadOnlyYes({ lang, read, onFailed }: Pick<LiveKeepProps, "lang" | "read" | "onFailed">) {
-  const at = read.facts?.yesAt;
-  if (!at || !read.now || read.now.moment === "before") return null;
+  const at = readYesAt(read);
+  if (at === null) return null;
   return <TheirYes lang={lang} kind="read_only" pressed={new Date(at)} onNo={() => void read.end().catch(onFailed)} />;
 }

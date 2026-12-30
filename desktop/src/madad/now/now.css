@@ -15,6 +15,7 @@
 .mdn-note { padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); }
 div.mdn-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-8) var(--el-space-16); }
 .mdn-note > p { flex: 1 1 calc(4 * var(--el-space-64)); min-inline-size: 0; }
+.mdn-note > [data-bad] { flex-basis: 100%; color: var(--el-role-danger-default); }
 /* Dense: two cards stay beside each other, and what a press answers stands under them, behind its card in the page's order. */
 .mdn-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; gap: var(--el-space-24) var(--el-space-16); }
 .mdn-told, .mdn-way--small[data-best], .mdn-way--small[data-best] ~ .mdn-way--small { grid-column: 1 / -1; }

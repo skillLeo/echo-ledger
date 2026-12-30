@@ -38,6 +38,8 @@ export interface QuestionProps {
   reason: string | null;
   /** That reason does not go away by itself: nobody knows yet who this was. The recording opens, and the person is chosen there. */
   onChoose?: () => void;
+  /** It did not open, and why. */
+  refused?: string | null;
   /** What came of the last press. */
   said: { text: string; bad?: boolean } | null;
   busy: boolean;
@@ -63,7 +65,7 @@ function Way({ kind, icon, title, about, isBest, reason, reasonId, busy, onPress
 const Because = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => <span className="mdn-because">{icon}<span>{children}</span></span>;
 export const ASK: readonly Ask[] = ["always", "needed", "never"];
 
-export function Question({ lang, name, best, why, sample, isRead, reason, onChoose, said, busy, onOpen, onKeep, ask, onAsk }: QuestionProps) {
+export function Question({ lang, name, best, why, sample, isRead, reason, onChoose, refused, said, busy, onOpen, onKeep, ask, onAsk }: QuestionProps) {
   const id = useId();
   const [changes, setChanges] = useState(false);
   const [isCopy, setIsCopy] = useState(false);
@@ -87,7 +89,7 @@ export function Question({ lang, name, best, why, sample, isRead, reason, onChoo
         <h2 id={`${id}-title`} className="mdn-title">{w("title")}</h2>
         <p className="mdn-lead">{w(isRead ? "about" : "aboutReading")}</p>
       </header>
-      {reason && onChoose && <div className="mdn-note"><p id={`${id}-why`} role="status">{reason}</p><Act look="outlined" icon="play" onPress={onChoose}>{word("bar.12", lang)}</Act></div>}
+      {reason && onChoose && <div className="mdn-note"><p id={`${id}-why`} role="status">{reason}</p><Act look="outlined" icon="play" onPress={onChoose}>{word("bar.12", lang)}</Act>{refused && <p data-bad role="alert">{refused}</p>}</div>}
       {because && best !== "confirm" && <p className="mdn-note">{because}</p>}
       <div className="mdn-ways">
         {/* The best way is seen first. In a small window it stood under all the ways to send something. */}

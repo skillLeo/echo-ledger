@@ -343,9 +343,11 @@ describe("what came back from the client's page", () => {
 it("knows whether the card is still to be sent: not without one, not when it went, and still when only a link was made or taken back", () => {
   const card: CardToSend = { saved: true, send: () => {}, reason: null, busy: false, picture: null, went: null, answer: null, takeBack: () => {} };
   const with_ = (now: Partial<CardToSend>) => toSend({ ...card, ...now });
-  const answer = (state: PageAnswer["state"]) => with_({ answer: { state } as PageAnswer });
+  const answer = (state: PageAnswer["state"]) => with_({ answer: { state } as PageAnswer, cardIs: state });
   expect([toSend(null), with_({ send: null, reason: "cannot" }), with_({ went: { kind: "text" } as CardToSend["went"] }), answer("sent"), answer("yes"), answer("different")]).toEqual(Array(6).fill(false));
   expect([with_({}), with_({ send: null, reason: "saving" }), with_({ went: { kind: "failed" } }), answer("ready"), answer("taken_back"), answer("ended")]).toEqual(Array(6).fill(true));
+  // An answer that is not of the version on the screen.
+  expect(with_({ answer: { state: "yes", version: 1, at: "" } })).toBe(true);
 });
 
 describe("the words of the deal", () => {

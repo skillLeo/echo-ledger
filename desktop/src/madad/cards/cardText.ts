@@ -245,7 +245,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "call":
     case "voice_note": {
       // "Voice note" has to stay: its minute is no minute of a call.
-      const at = proof.kind === "call" ? proof.at?.slice(0, 10) : undefined;
+      const at = proof.kind === "call" && whenText(proof.at, lang, true) ? proof.at.slice(0, 10) : undefined;
       const day = at && dayText(at, lang, { short: true, weekday: false, year: Number(at.slice(0, 4)) !== new Date().getFullYear() });
       return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)), ...(day && { day }) };
     }
