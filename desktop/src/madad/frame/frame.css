@@ -71,6 +71,11 @@
 .mdf-sign { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: var(--mdf-control); block-size: var(--mdf-control); padding-inline: var(--el-space-8); border: var(--mdf-edge-width) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); border-radius: var(--el-radius-md); color: var(--el-role-warning-default); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 500; white-space: nowrap; }
 .mdf-sign[data-tone="private"] { border-style: dashed; border-color: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); color: var(--el-role-success-default); }
 .mdf-sign .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+/* In a narrow window the words stand in two lines (Halves.tsx), and what a sign opens hangs from the bar. */
+.mdf:not([data-stacked], [data-side]) .mdf-sign br { display: none; }
+.mdf:is([data-stacked], [data-side]) .mdf-sign { gap: var(--el-space-4); }
+.mdf:is([data-stacked], [data-side]) .mdf-sign > span:has(> br) { font-size: var(--el-text-caption-size); line-height: 1.2; text-align: start; }
+.mdf[data-side] .mdf-sign-place { position: static; }
 .mdf-window-buttons { display: flex; flex: none; }
 .mdf-icon-button { display: grid; place-items: center; inline-size: var(--mdf-press); block-size: var(--mdf-press); border-radius: var(--el-radius-lg); color: var(--el-role-text-secondary); }
 
@@ -90,6 +95,7 @@
 .mdf-off { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--mdf-press) + var(--el-space-4)); padding-inline: var(--el-space-16) var(--el-space-8); border-block-start: var(--mdf-line); background: var(--el-role-bg-call-raised); color: var(--el-role-text-secondary); }
 .mdf-off > svg { flex: none; }
 .mdf-off--missing { color: var(--el-role-text-primary); }
+.mdf-off--paused { color: var(--el-role-warning-default); }
 .mdf-off > p { flex: 1; min-inline-size: 0; margin: 0; }
 .mdf-turn-on { flex: none; min-block-size: var(--mdf-press); padding-inline: var(--el-space-12); border-radius: var(--el-radius-lg); color: var(--el-role-accent-text); font-weight: 600; white-space: nowrap; }
 
@@ -101,6 +107,7 @@
 .mdf-mark svg { inline-size: 100%; block-size: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 /* Whole, in two lines where one has no room: "Nothing is written." is what a pause is about. */
 .mdf-strip-note { min-inline-size: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: 1.35; text-wrap: balance; }
+.mdf[data-moment="paused"] .mdf-strip-note { color: var(--el-role-warning-default); }
 .mdf-news { max-inline-size: 100%; min-block-size: var(--el-space-24); padding-inline: var(--el-space-8); overflow: hidden; border: 0; border-radius: var(--el-radius-md); background: var(--mdf-tint); color: var(--el-role-accent-text); font: inherit; text-align: start; text-overflow: ellipsis; cursor: pointer; }
 .mdf-strip-cards { display: flex; gap: var(--el-space-12); block-size: var(--el-call-window-strip); padding: 0 var(--el-space-16) var(--el-space-16); overflow: hidden; }
 .mdf:lang(ur) .mdf-strip-cards { block-size: var(--el-call-window-strip-urdu); }
@@ -161,6 +168,7 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 /* What is drawn over the page: pop-ups and tips, always in the page itself (a system tip could show in a screen share). */
 .mdf-popup { position: absolute; z-index: 5; border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-3); }
 .mdf-about { inset-block-start: calc(100% + var(--el-space-8)); inset-inline-end: 0; display: flex; flex-direction: column; gap: var(--el-space-8); inline-size: calc(var(--el-space-64) * 5); padding: var(--el-space-16); }
+.mdf[data-side] .mdf-about { inset-block-start: calc(100% + var(--el-space-4)); inset-inline: var(--el-space-8); inline-size: auto; max-inline-size: none; }
 .mdf-about strong { font-weight: 600; }
 .mdf-about span { color: var(--el-role-text-secondary); }
 .mdf-panel--over { inset-block: var(--el-space-8); inset-inline-end: var(--el-space-8); max-inline-size: calc(100% - var(--el-space-16)); overflow: hidden; }
@@ -215,10 +223,12 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
    a card that comes moves no caption here either. */
 .mdf-side-words { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 .mdf-side-words .mdf-file { align-self: flex-start; max-inline-size: 100%; block-size: auto; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-4); }
-.mdf-side-words .mdf-state { flex: 0 1 auto; min-inline-size: 0; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.mdf-side-words .mdf-state { flex: 0 1 auto; min-inline-size: 0; gap: var(--el-space-4); padding-inline-end: 0; color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 .mdf[data-side] .mdf-state-word { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; font-weight: 400; }
 .mdf[data-side] .mdf-top { padding-inline: var(--el-space-12) var(--el-space-8); }
 .mdf[data-side] .mdf-top > .mdf-mark { inline-size: var(--el-space-32); block-size: var(--el-space-32); }
+.mdf[data-side] .mdf-window-buttons { margin-inline: calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4)); }
+.mdf[data-side] .mdf-window-buttons:empty { display: none; }
 .mdf[data-side] .mdf-strip { flex: 0 0 46%; min-block-size: 0; }
 /* After the call no caption comes any more: the strip is as tall as what stands in it, and the page has the rest. */
 .mdf[data-side][data-moment="after"] .mdf-strip { flex: 0 1 auto; max-block-size: 46%; }

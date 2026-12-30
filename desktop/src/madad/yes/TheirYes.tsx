@@ -1,6 +1,7 @@
 // During the call: a sign beside the privacy sign that says what was pressed and when. Behind it the sentence once more, for
 // somebody who joins later, and "Someone said no", which asks once and then ends the call's capture for good.
 import { useEffect, useId, useRef, useState } from "react";
+import { Halves } from "../frame/Halves";
 import { FrameIcon } from "../frame/icons";
 import { PopUp } from "../frame/PopUp";
 import { Act } from "../pages/Act";
@@ -29,7 +30,7 @@ export function TheirYes({ lang, kind, pressed, theirLanguage, onNo }: TheirYesP
   useEffect(() => { if (asks) goOn.current?.querySelector<HTMLElement>("button")?.focus(); }, [asks]);
   return (
     <span ref={place} className="mdf-sign-place">
-      <button type="button" className="mdf-sign mdy-sign" aria-expanded={open} aria-controls={open ? about : undefined} aria-label={w("yes.sign")} onClick={() => (open ? close() : setOpen(true))}><FrameIcon name="check" /><span>{w("yes.sign")}</span></button>
+      <button type="button" className="mdf-sign mdy-sign" aria-expanded={open} aria-controls={open ? about : undefined} aria-label={w("yes.sign")} onClick={() => (open ? close() : setOpen(true))}><FrameIcon name="check" /><span><Halves>{w("yes.sign")}</Halves></span></button>
       {open && (
         <PopUp id={about} label={w("yes.sign")} from={place} onClose={close} className="mdf-about mdy-about">
           {asks ? (

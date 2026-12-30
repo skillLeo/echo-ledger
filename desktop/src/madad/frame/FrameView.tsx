@@ -14,6 +14,7 @@ import { PopUp } from "./PopUp";
 import { PRIVACY, type PrivacyKind } from "./privacy";
 import { frameSize, sameSize, type FrameSize } from "./size";
 import type { OnlyYou } from "./onlyYou";
+import { Halves } from "./Halves";
 import { SwitchedOff, type VoicesOff } from "./SwitchedOff";
 
 /** The core's call.state, with "after" and "ended" shown alike. */
@@ -231,10 +232,10 @@ export function FrameView(props: FrameViewProps) {
     </>
   );
   return (
-    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-keeps={props.keepsNothing ? "nothing" : undefined} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-tight={size.tight} data-bars={size.bars} data-panel={size.panel}>
+    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-keeps={props.keepsNothing ? "nothing" : undefined} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-one-sign={size.oneSign} data-strip={size.strip} data-tight={size.tight} data-bars={size.bars} data-panel={size.panel}>
       {keyboardStays}
-      {size.side ? <SideTopBar {...shared} words={size.side === "words"} /> : (
-        <TopBar {...shared} stacked={stacked} short={size.bars !== undefined} wide={wide} panelButton={beside || !hasPanel ? null : (
+      {size.side ? <SideTopBar {...shared} words={size.side === "words"} oneSign={size.oneSign} /> : (
+        <TopBar {...shared} stacked={stacked} tight={size.tight} short={size.bars !== undefined} wide={wide} panelButton={beside || !hasPanel ? null : (
           <span ref={panelButton}>
             <IconButton icon="panel" turns label={w("adjust.sidePanel")} expanded={panelOpen} controls={panelOpen ? panelId : undefined} onPress={() => setPanelOpen(!panelOpen)} />
           </span>
@@ -247,7 +248,7 @@ export function FrameView(props: FrameViewProps) {
             {props.catchingUp && props.onlyYou !== "voice.nothing" && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
           </main>
           {(moment === "live" || moment === "paused") && props.foot === undefined && (
-            <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onlyYou={props.onlyYou} onTurnOn={onAction} />
+            <SwitchedOff lang={lang} paused={size.side && moment === "paused" ? w(props.keepsNothing ? "readOnly.paused" : "window.pausedStrip") : null} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onlyYou={props.onlyYou} onTurnOn={onAction} />
           )}
           {(stripOpen || !size.side) && !waits && !props.noStrip && (
             <section className="mdf-strip" aria-label={assistant}>
@@ -377,7 +378,10 @@ function FilePlace({ fixed, from, open, reason, onPress, children }: { fixed?: b
   );
 }
 
-/** The privacy sign. A press explains it. `short` is what fits in a narrow window: nothing but the sign, or one word. */
+/** In a narrow window: one word while all is well. A warning keeps its own words there too: from an eye alone nobody knows what is wrong. */
+const shortSign = (privacy: PrivacyKind, lang: WindowLang) => word(privacy === "private" ? "side.private" : PRIVACY[privacy].sign, lang);
+
+/** The privacy sign. A press explains it. `short` is what fits beside it; null: nothing. */
 function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: PrivacyKind; short: string | null }) {
   const [open, setOpen] = useState(false);
   const place = useRef<HTMLSpanElement>(null);
@@ -387,7 +391,7 @@ function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: Priv
   return (
     <span ref={place} className="mdf-sign-place">
       <button type="button" className="mdf-sign" data-tone={tone} aria-expanded={open} aria-controls={open ? about : undefined} aria-label={short === says ? undefined : short ? `${short}. ${says}` : says} onClick={() => setOpen(!open)}>
-        <FrameIcon name={tone === "private" ? "lock" : "eye"} />{short && <span>{short}</span>}
+        <FrameIcon name={tone === "private" ? "lock" : "eye"} />{short && <span><Halves>{short}</Halves></span>}
       </button>
       {open && (
         <PopUp id={about} label={says} from={place} onClose={() => setOpen(false)} className="mdf-about">
@@ -400,8 +404,10 @@ function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: Priv
 }
 
 /** The side view: who, how the call stands, and the way back to the big window. */
-function SideTopBar({ lang, moment, keepsNothing, onlyYou, time, file, privacy, onAction, works, ownButtons, signs, foot, fileFixed, adjust, words, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean }) {
+function SideTopBar({ lang, moment, keepsNothing, onlyYou, time, file, privacy, onAction, works, ownButtons, signs, foot, fileFixed, adjust, words, oneSign, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { words: boolean; oneSign?: true }) {
   const w = (key: WordKey) => word(key, lang);
+  // The name and how the call stands come first. A warning keeps its words; "Private" gives them up, and so does a web page, which has more buttons.
+  const signOnly = !words || (oneSign && (privacy === "private" ? Boolean(signs) : foot !== undefined));
   return (
     <header className="mdf-top">
       <h1 className="mdf-only-heard">{w("L.win")}</h1>
@@ -414,7 +420,7 @@ function SideTopBar({ lang, moment, keepsNothing, onlyYou, time, file, privacy, 
           {moment !== "before" && <CallClock time={time} />}
         </div>
       </div>
-      <PrivacySign lang={lang} privacy={privacy} short={words && privacy === "private" ? w("side.private") : null} />
+      <PrivacySign lang={lang} privacy={privacy} short={signOnly ? null : shortSign(privacy, lang)} />
       {signs}
       {foot !== undefined && adjust && <span ref={adjustFrom}><IconButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={() => onAction("adjust")} /></span>}
       <div className="mdf-window-buttons">
@@ -425,7 +431,7 @@ function SideTopBar({ lang, moment, keepsNothing, onlyYou, time, file, privacy, 
   );
 }
 
-function TopBar({ lang, moment, keepsNothing, onlyYou, time, file, app, privacy, layout, onLayout, onAction, works, ownButtons, signs, foot, fileFixed, adjust, stacked, short, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; /** No room for a second way to close. */ short: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
+function TopBar({ lang, moment, keepsNothing, onlyYou, time, file, app, privacy, layout, onLayout, onAction, works, ownButtons, signs, foot, fileFixed, adjust, stacked, tight, short, wide, panelButton, opened, adjustFrom, fileFrom }: FrameViewProps & Opens & { stacked: boolean; tight?: true; /** No room for a second way to close. */ short: boolean; /** Room for the app and the layouts too; narrower, the layouts are in Adjust. */ wide: boolean; panelButton: ReactNode }) {
   const inCall = moment === "live" || moment === "paused";
   const w = (key: WordKey) => word(key, lang);
   return (
@@ -464,7 +470,7 @@ function TopBar({ lang, moment, keepsNothing, onlyYou, time, file, app, privacy,
       )}
       {/* Without the bottom bar there is no More to open Adjust from. */}
       {stacked && foot !== undefined && adjust && <span ref={adjustFrom}><IconButton icon="adjust" label={w("L.adjust")} expanded={opened === "adjust"} onPress={() => onAction("adjust")} /></span>}
-      <PrivacySign lang={lang} privacy={privacy} short={stacked ? null : w(PRIVACY[privacy].sign)} />
+      <PrivacySign lang={lang} privacy={privacy} short={!stacked ? w(PRIVACY[privacy].sign) : tight ? null : shortSign(privacy, lang)} />
       {signs}
       {panelButton}
       {ownButtons && (
@@ -502,7 +508,7 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   const button = (t: (typeof tools)[number]) => {
     const reason = offHere(t.action, { lang, keepsNothing }) ?? (t.needsCall ? why : null) ?? cannot(t.action) ?? (t.action === "captions" ? noCaptions : null);
     const opens = isTool(t.action) && popUps?.[t.action] ? t.action : null;
-    const one = <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={reason} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} busy={busy === t.action} expanded={opens && !reason && !stacked ? opened === opens : undefined} />;
+    const one = <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={reason} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) && moment !== "paused" ? t.look : "plain"} busy={busy === t.action} expanded={opens && !reason && !stacked ? opened === opens : undefined} />;
     // In More it goes with the list; what it opens then belongs to More.
     return opens && !stacked ? <span key={t.action} ref={toolsFrom[opens]} className="mdf-holder">{one}</span> : one;
   };
@@ -520,7 +526,7 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   }
   const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : keepsNothing ? "main" : "record"} reason={noStart} busy={busy === "start"} onPress={press("start")} /> : (
     <>
-      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} busy={busy === "resume"} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} busy={busy === "pause"} onPress={press("pause")} />}
+      {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} look={cannot("resume") ? "plain" : "main"} reason={cannot("resume")} busy={busy === "resume"} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} busy={busy === "pause"} onPress={press("pause")} />}
       <BarButton icon="stop" label={w(keepsNothing ? "readOnly.stop" : "bar.9")} look={cannot("stop") ? "plain" : keepsNothing ? "outlined" : "record"} reason={cannot("stop")} busy={busy === "stop"} onPress={press("stop")} />
     </>
   );

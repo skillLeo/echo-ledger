@@ -11,6 +11,7 @@ describe("the frame's sizes", () => {
     ["1024 x 700 at 200% text", 512, 350, { panel: "over", strip: "row", stacked: true, side: null }],
     ["wide but very low", 1440, 479, { panel: "over", strip: "row", stacked: true, side: null }],
     ["the side view next to the call", 418, 860, { panel: "over", strip: "stack", stacked: true, side: "words" }],
+    ["the narrowest side view", 360, 640, { panel: "over", strip: "stack", stacked: true, side: "words", oneSign: true }],
     ["the side view at 200% text", 256, 500, { panel: "over", strip: "stack", stacked: true, side: "icons" }],
     ["narrow and very low", 418, 479, { panel: "over", strip: "row", stacked: true, side: null, tight: true }],
     ["the smallest window at 200% text", 430, 310, { panel: "over", strip: "row", stacked: true, side: null, tight: true }],

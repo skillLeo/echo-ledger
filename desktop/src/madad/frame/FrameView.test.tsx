@@ -136,6 +136,41 @@ describe("the call window's frame", () => {
     }
   });
 
+  it("says every warning in words in the narrow window too; only when all is well one word, or the lock, is enough", () => {
+    const sign = () => document.querySelector<HTMLElement>(".mdf-sign[data-tone]")!;
+    const kinds: ShareLineKind[] = ["not_checked", "may_show", "black_box", "remote_desktop", "could_not_hide", "visible"];
+    const yes = <span className="mdf-sign-place"><button type="button">Their yes</button></span>;
+    for (const lang of ["en", "ar", "ur"] as const) for (const width of [418, 360]) {
+      sizeTo(width, 860);
+      for (const privacy of kinds) {
+        const { unmount } = draw({ privacy, lang, sideView: true, signs: yes });
+        expect(sign().textContent).toBe(word(`window.privacy.${privacy}`, lang));
+        unmount();
+      }
+      const { unmount } = draw({ lang, sideView: true, signs: yes });
+      expect(sign().textContent).toBe(width === 418 ? word("side.private", lang) : "");
+      expect(sign().getAttribute("aria-label")).toContain(word("window.privacy.private", lang));
+      unmount();
+    }
+    draw({ sideView: true });
+    expect(sign().textContent).toBe("Private");
+  });
+
+  it("says once what a pause means, in every form of the window, and Resume is its strong button", () => {
+    const strong = (name: string) => button(name).classList.contains("mdf-bar-button--main");
+    for (const [width, height, sideView] of [[1440, 900, false], [860, 620, false], [418, 860, true]] as const) for (const keepsNothing of [false, true]) {
+      sizeTo(width, height);
+      const { rerender, unmount } = draw({ sideView, keepsNothing });
+      const says = () => screen.getAllByRole("status").filter((e) => e.textContent!.includes(word(keepsNothing ? "readOnly.paused" : "window.pausedStrip", "en"))).length;
+      expect(says()).toBe(0);
+      if (!keepsNothing) expect(strong("Read back")).toBe(true);
+      rerender(<FrameView {...base} sideView={sideView} keepsNothing={keepsNothing} moment="paused" />);
+      expect(says()).toBe(1);
+      expect([strong("Resume"), strong("Read back")]).toEqual([true, false]);
+      unmount();
+    }
+  });
+
   it("says of a web page that others see it on a shared screen, and offers no way to hide it", () => {
     draw({ privacy: "web" });
     fireEvent.click(button("Seen if you share this screen"));
@@ -244,10 +279,10 @@ describe("the call window's frame", () => {
     expect(screen.getByRole("region", { name: "Madad" }).textContent).toBe("card stack");
     fireEvent.click(button("Back to the big window"));
     expect(onAction).toHaveBeenLastCalledWith("whole_window");
-    // Only what is proven gets the word; the full sentence is in the sign's name, always.
+    // All is well: one word, and the full sentence is in the sign's name. A warning is there in words.
     expect(button("Private. Only you can see this").textContent).toBe("Private");
     rerender(<FrameView {...base} privacy="may_show" />);
-    expect(button("Others may see this").textContent).toBe("");
+    expect(button("Others may see this").textContent).toBe("Others may see this");
     rerender(<FrameView {...base} moment="before" />);
     expect(within(screen.getByRole("contentinfo")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Languages", "Adjust", "Read back", "Start"]);
   });
