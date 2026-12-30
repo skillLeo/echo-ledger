@@ -50,6 +50,14 @@
 :is(.mdw, .mdw *)[data-face="latin"] { font-family: var(--mdw-face-latin); --mdw-big-default: var(--el-call-caption-big); }
 :is(.mdw, .mdw *)[data-face="ar"] { font-family: var(--mdw-face-ar); --mdw-big-default: var(--el-call-caption-big); }
 :is(.mdw, .mdw *)[data-face="ur"] { font-family: var(--mdw-face-ur); --mdw-big-default: var(--el-call-caption-big-urdu); }
+/* Words stand in their line where the face of the SPACE has its baseline. That is Inter, and Nastaliq reaches higher than Inter: in a card, a
+   panel and on a page its letters stood on what is over them, with empty room under them. There a face for the space alone puts them in the
+   middle. Not in a caption, whose rows have their heights from Inter's line; not where digits stand beside those of another language; and
+   never inside a line of another face, which would grow by it. */
+.mdw { --mdw-face-ur-line: "EL Urdu Line", var(--mdw-face-ur); }
+:is(.mdc-quote, .mdc-say, .mdc-meaning, .mdc-tile-value, .mdc-point-says, .mdg-says-it, .mdg-means, .mdg-meaning, .mdg-their-words, .mdx-line > p,
+  .mdx-say > p, .mdx-sentence, .mdx-quiet, .mdp-say, .mdp-meaning, .mdp-message > span, .mdy-say, .mdy-meaning)[data-face="ur"],
+.mdp-card-side[data-face="ur"] > :is(h3, .mdp-quiet) { font-family: var(--mdw-face-ur-line); }
 
 /* The lines of one side, the newest at the bottom. Under it the place of its small words is always free, so
    "Listening again" comes and goes and no caption moves. Below them there is air before the strip begins. */

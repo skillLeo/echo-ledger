@@ -38,8 +38,8 @@ describe("where Urdu words stand in their line", () => {
     expect(baseline("urdu-line.ttf", 16, 30)).toBe(25);
   });
 
-  it("both style sheets load that face, for the space alone", () => {
-    for (const sheet of [v2, classicForms]) {
+  it("the style sheets that use that face load it, for the space alone", () => {
+    for (const sheet of [v2, classicForms, css("styles.css").replaceAll("./assets/", "../../assets/")]) {
       const face = [...sheet.matchAll(/@font-face \{([^}]*)\}/g)].map((m) => m[1]).filter((one) => one.includes('"EL Urdu Line"'));
       expect(face).toHaveLength(1);
       expect(face[0]).toContain('url("../../assets/fonts/urdu-line.ttf")');
@@ -97,9 +97,9 @@ describe("where Urdu words stand in their line", () => {
     expect(v2.slice(english, v2.indexOf("}", english))).toContain("font-family: var(--el-text-urdu-body-font)");
   });
 
-  it("the classic design keeps its own list", () => {
+  it("the classic design keeps its own list: its sheet loads the face, for the call window, and names it nowhere", () => {
     expect(css("styles.css")).toMatch(/:root:lang\(ur\) \{[^}]*"EL Nastaliq"/);
-    expect(css("styles.css")).not.toContain("EL Urdu Line");
+    expect(css("styles.css").replace(/@font-face \{[^}]*\}/g, "")).not.toContain("EL Urdu Line");
   });
 
   it("a tick box, a radio and a switch stand on the middle of the words beside them", () => {

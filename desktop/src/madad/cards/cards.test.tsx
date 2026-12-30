@@ -218,10 +218,10 @@ describe("words of another language inside a sentence", () => {
     for (const [file, name] of [["cards.css", "mdc-whole"], ["../pages/pages.css", "mdp-whole"]]) expect(read(file), file).toMatch(new RegExp(`^\\.${name} \\{ unicode-bidi: isolate; white-space: nowrap; \\}`, "m"));
   });
 
-  it("gives a quote in Urdu room above its letters: they stand higher than their size says, and would stand on the edge of the row", () => {
+  it("gives a quote in Urdu room above and below its letters: they are higher than their size says, and would stand on the edge of the row or on their source", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "cards.css"), "utf8");
-    expect(css).toMatch(/^\.mdc-quote\[data-face="ur"\] \{ padding-block-start: var\(--el-space-4\);/m);
-    expect(css).toMatch(/^\.mdc-proof:has\(\.mdc-quote\[data-face="ur"\]\) \{ min-block-size: calc\(var\(--el-space-40\) \+ var\(--el-space-8\)\); \}/m);
+    expect(css).toMatch(/^\.mdc-quote\[data-face="ur"\] \{ padding-block: var\(--el-space-4\);/m);
+    expect(css).toMatch(/^\.mdc-proof:has\(\.mdc-quote\[data-face="ur"\]\) \{ min-block-size: calc\(var\(--el-space-48\) \+ var\(--el-space-2\)\); \}/m);
   });
 
   it("keeps every number whole, in Latin and in Eastern digits, so a shortened line never ends inside of one", () => {

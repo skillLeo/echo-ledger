@@ -71,8 +71,8 @@
 .mdc[dir="rtl"] :is(.mdc-quote, .mdc-name) { text-align: right; }
 .mdc[dir="ltr"] :is(.mdc-quote, .mdc-name) { text-align: left; }
 .mdc-quote { font-size: var(--el-desktop-text-secondary-size); font-weight: 500; line-height: var(--el-desktop-text-secondary-line); }
-.mdc-quote[data-face="ur"] { padding-block-start: var(--el-space-4); line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
-.mdc-proof:has(.mdc-quote[data-face="ur"]) { min-block-size: calc(var(--el-space-40) + var(--el-space-8)); }
+.mdc-quote[data-face="ur"] { padding-block: var(--el-space-4); line-height: calc(var(--el-desktop-text-secondary-size) * 1.75); }
+.mdc-proof:has(.mdc-quote[data-face="ur"]) { min-block-size: calc(var(--el-space-48) + var(--el-space-2)); }
 .mdc-more { flex: none; }
 .mdc-proof:nth-child(n + 3) { display: none; }
 
