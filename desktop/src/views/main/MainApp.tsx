@@ -1015,11 +1015,12 @@ export default function MainApp() {
     restoreScroll(scroll);
   }, [restored, paired]);
 
-  // Esc closes the newest toast before anything else hears it (an open dialog or menu keeps its own Esc).
+  // Esc closes the newest toast before anything else hears it (an open dialog or menu keeps its own Esc; a recording open
+  // beside the table is the page itself).
   useEffect(() => {
     if (!toast) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || overPage()) return;
+      if (e.key !== "Escape" || e.defaultPrevented || overPage(".el-drawer, .drawer")) return;
       e.preventDefault();
       e.stopPropagation();
       setToast(null);

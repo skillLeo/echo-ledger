@@ -1,6 +1,7 @@
-// The keys N (a voice note) and ? (every key) in the whole window, in both designs. They work in the drawer beside the
-// Library's table, where a recording is open; and an N that waits its half second (is it the first letter of a word?) is
-// called off by what the person does next, and by what changed meanwhile.
+// The keys N (a voice note), ? (every key) and Esc in the whole window, in both designs. They work in the drawer beside
+// the Library's table, where a recording is open: Esc closes a message on screen first, then the recording. An N that
+// waits its half second (is it the first letter of a word?) is called off by what the person does next, and by what
+// changed meanwhile.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import MainApp from "./MainApp";
@@ -39,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe.each([["the classic design", false, "drawer"], ["the new design", true, "el-drawer"]] as const)("N and ? in %s", (_name, v2, drawer) => {
+describe.each([["the classic design", false, "drawer"], ["the new design", true, "el-drawer"]] as const)("N, ? and Esc in %s", (_name, v2, drawer) => {
   async function app(status: Partial<AppStatus> = {}) {
     localStorage.setItem("echoledger-library-layout", "table");
     localStorage.setItem("echoledger-v2-library-layout", "table");
@@ -86,6 +87,21 @@ describe.each([["the classic design", false, "drawer"], ["the new design", true,
     press("?");
     await settle();
     expect(screen.queryAllByRole("heading", { name: /Help|shortcuts/i }).length).toBeGreaterThan(0);
+  });
+
+  it("Esc closes the message on screen first, and the recording beside the table with the next press", async () => {
+    await app();
+    await openDrawer();
+    const open = () => screen.queryByRole("dialog", { name: "Zoom with Acme" });
+    await emitEvent("app:toast", "Library synced");
+    expect(screen.getByText("Library synced")).toBeInTheDocument();
+    press("Escape");
+    await settle();
+    expect(screen.queryByText("Library synced")).toBeNull();
+    expect(open()).not.toBeNull();
+    press("Escape");
+    await settle();
+    expect(open()).toBeNull();
   });
 
   it("an N that waits is called off by Esc, by a press and by the search opened over it; N again starts one", async () => {
