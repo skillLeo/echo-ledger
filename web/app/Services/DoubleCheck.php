@@ -289,15 +289,16 @@ final class DoubleCheck
             $token !== null && ! $this->isOnFor($transcript) => 'turned_off',
             $engines === [] && $left['asked'] === [] => 'no_second_engine',
             ! $this->prep->available() => 'no_ffmpeg',
-            app(BudgetGuard::class)->limitReached() || app(PlanLimits::class)->minutesReached($session->workspace_id, $session->user_id) => 'limit_reached',
             AiOff::is(AiOff::TRANSCRIPTION) => 'turned_off',
+            app(BudgetGuard::class)->limitReached() || app(PlanLimits::class)->minutesReached($session->workspace_id, $session->user_id) => 'limit_reached',
             default => null,
         };
-        $left['provider'] ??= ($engines[0] ?? null)?->value;
+        // At the limit no engine gets a line any more. What AssemblyAI was sent before is paid for, so its answers are still fetched.
+        $isPaid = $skip === 'limit_reached' && $left['asked'] !== [];
         $notes = [];
-        $wait = $skip === null ? $this->hear($transcript, $engines, $left, $notes, now()->format('YmdHis')) : null;
+        $wait = $skip === null || $isPaid ? $this->hear($transcript, $isPaid ? [] : $engines, $left, $notes, now()->format('YmdHis')) : null;
 
-        return $this->keep($transcript, $left, $notes, $wait, $skip);
+        return $this->keep($transcript, $left, $notes, $wait, $isPaid && $left['lines'] === [] ? null : $skip);
     }
 
     /**
@@ -460,6 +461,7 @@ final class DoubleCheck
         foreach ($left['asked'] as $i => $clip) {
             if (now()->getTimestamp() >= $clip['until']) {
                 unset($left['asked'][$i]);
+                self::names(SttProviderKey::AssemblyAi, $left);
                 $left['failed']++;
 
                 continue;
@@ -569,8 +571,20 @@ final class DoubleCheck
     private static function lost(Transcript $transcript, SttProviderKey $engine, int $i, array &$left, Throwable $e): void
     {
         unset($left['lines'][$i]);
+        self::names($engine, $left);
         $left['failed']++;
         Log::warning('Double-check clip failed', ['transcript' => $transcript->id, 'provider' => $engine->value, 'error' => ProviderCopyEraser::reason($e)]);
+    }
+
+    /**
+     * The check names the engine that heard its first line, and until one did the last that lost a line. An engine that nobody sent a line
+     * to is never named.
+     *
+     * @param  Left  $left
+     */
+    private static function names(SttProviderKey $engine, array &$left): void
+    {
+        $left['provider'] = $left['checked'] === 0 ? $engine->value : $left['provider'];
     }
 
     /**
@@ -579,7 +593,7 @@ final class DoubleCheck
      */
     private static function heard(Transcript $transcript, SttProviderKey $engine, int $i, string $text, array &$left, array &$notes): void
     {
-        $left['provider'] = $left['checked'] === 0 ? $engine->value : $left['provider'];
+        self::names($engine, $left);
         $left['checked']++;
         // An engine that heard nothing at all in a line has not heard what the first one wrote: it stays in doubt.
         if ($text !== '') {

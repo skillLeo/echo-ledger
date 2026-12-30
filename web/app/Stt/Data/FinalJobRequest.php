@@ -53,11 +53,11 @@ final readonly class FinalJobRequest
     /**
      * Whether the engine is asked to tell the speakers apart on one channel (since 2.1): a recording of several people in
      * one room (REC-02, `in_person`), or an Improve whose Speakers was picked (RTX-01). A call's two channels already
-     * tell its sides apart; a voice note is one speaker.
+     * tell its sides apart; a voice note is one speaker, and so is a single line of any recording.
      */
     public function separatesSpeakers(): bool
     {
-        return ! $this->isStereo() && self::asksSpeakers($this->session, $this->transcript);
+        return $this->clip === null && ! $this->isStereo() && self::asksSpeakers($this->session, $this->transcript);
     }
 
     /**

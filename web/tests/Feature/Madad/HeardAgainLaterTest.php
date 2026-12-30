@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Resources\TranscriptResource;
 use App\Jobs\DoubleCheckJob;
 use App\Models\AccountExport;
+use App\Models\CaptureSession;
 use App\Models\ProviderDeletion;
 use App\Models\ProviderRequest;
 use App\Models\Transcript;
@@ -24,6 +25,7 @@ use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptExporter;
+use App\Services\Usage\AiOff;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Drivers\AssemblyAiDriver;
@@ -254,8 +256,8 @@ it('says the true number and keeps every line in doubt when the requests of the 
     $w = laterCall(laterLines(12));
     laterUsed(100, 7200);
 
-    // No other engine may hear it: Soniox has a key, but it wrote the text itself.
-    expect(laterFirst($w))->toBe(['provider' => 'groq', 'checked' => 0, 'of' => 12, 'disagreements' => 0, 'failed' => 0, 'at' => now()->toAtomString()])
+    // No other engine may hear it: Soniox has a key, but it wrote the text itself. Nobody was asked, so nobody is named.
+    expect(laterFirst($w))->toBe(['provider' => null, 'checked' => 0, 'of' => 12, 'disagreements' => 0, 'failed' => 0, 'at' => now()->toAtomString()])
         ->and(laterSent())->toBe([])->and(laterWaiting())->toBe([])->and(laterBilled($w))->toBe(0)
         ->and(laterInDoubt($w))->toBe(range(0, 11))
         ->and($this->prep->opened)->toBe(0); // three hours of sound are not opened for nothing
@@ -1270,8 +1272,8 @@ it('sends no line in a job in which AssemblyAI was not there, and loses none by 
 
     expect(laterSaid($w))->toMatchArray(['checked' => 8, 'failed' => 0])->and(laterInDoubt($w))->toBe([])->and(laterSent())->toHaveCount(8);
 })->with(['one answer is open' => 1, 'four are' => 4])->with([
-    'nobody answers' => fn (): Closure => fn () => throw new ConnectionException('cURL error 7: Failed to connect to api.eu.assemblyai.com port 443 after 3 ms: Couldn\'t connect to server'),
-    'it answers with an error of its own' => fn (): Closure => fn () => Http::response('Service Unavailable', 503),
+    'nobody answers' => fn () => throw new ConnectionException('cURL error 7: Failed to connect to api.eu.assemblyai.com port 443 after 3 ms: Couldn\'t connect to server'),
+    'it answers with an error of its own' => fn () => Http::response('Service Unavailable', 503),
 ]);
 
 it('leaves a whole recording the time it had for each step', function () {
@@ -1305,3 +1307,99 @@ it('lets no job pause for an answer that came without its words: the next one re
     Sleep::assertNeverSlept();
     expect(laterSaid($w))->toMatchArray(['checked' => $heard, 'failed' => 3 - $heard])->and(laterInDoubt($w))->toBe($heard === 3 ? [] : [1]);
 })->with(['twice' => [2, 3], 'always' => [1000, 2]]);
+
+/*
+| What is paid for is fetched, a single line has one speaker, and nobody is named who was not asked.
+*/
+
+/** The minutes of the month are used up. */
+function laterFull(): void
+{
+    app(SettingsRepository::class)->set('budget.monthly_minutes', 1);
+    UsageLedgerEntry::query()->create(['user_id' => Transcript::query()->firstOrFail()->captureSession->user_id, 'source' => 'device', 'report_id' => 'seed-full', 'use_case' => 'dictation', 'provider' => 'assemblyai',
+        'duration_ms' => 120_000, 'channels' => 1, 'billed_ms' => 120_000, 'unit_price_usd' => 0.45, 'cost_usd' => 0.015, 'billable' => true, 'occurred_at' => now()]);
+}
+
+it('still fetches the answers that are paid for when the limit of the month is reached, and sends nothing more', function (int $taken, array $said) {
+    $refused = 0;
+    laterAssembly(asks: 3, instead: function (string $step) use (&$refused, $taken) {
+        return $step === 'upload' && count(laterSent()) === $taken && $refused++ === 0 ? Http::response(['error' => 'Too many requests'], 429, ['Retry-After' => '30']) : null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(8));
+    laterFirst($w);
+    laterFull();
+    $cost = laterBilled($w);
+    laterRun();
+
+    expect(laterSent())->toHaveCount($taken)->and(laterBilled($w))->toBe($cost)->and(laterSaid($w))->toBe([...$said, 'at' => now()->toAtomString()])
+        ->and(laterHeard($w))->toBe(range(0, $taken - 1))->and(laterInDoubt($w))->toBe(array_slice(range(0, 7), $taken))->and(laterWaiting())->toBe([]);
+})->with([
+    'all lines were sent' => [8, ['provider' => 'assemblyai', 'checked' => 8, 'disagreements' => 0, 'failed' => 0]],
+    'four lines still waited for room' => [4, ['provider' => 'assemblyai', 'checked' => 4, 'of' => 8, 'disagreements' => 0, 'failed' => 0, 'skipped' => 'limit_reached']],
+]);
+
+it('goes on with the lines that are left when there are minutes again', function () {
+    $refused = 0;
+    laterAssembly(asks: 3, instead: function (string $step) use (&$refused) {
+        return $step === 'upload' && count(laterSent()) === 4 && $refused++ === 0 ? Http::response(['error' => 'Too many requests'], 429, ['Retry-After' => '30']) : null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(8));
+    laterFirst($w);
+    laterFull();
+    laterRun(1);
+    app(SettingsRepository::class)->set('budget.monthly_minutes', 1000);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['checked' => 8, 'failed' => 0])->not->toHaveKey('skipped')->and(laterSent())->toHaveCount(8)->and(laterInDoubt($w))->toBe([]);
+});
+
+it('fetches no answer once the second engine is switched off, also when the limit of the month is reached', function (Closure $off) {
+    laterAssembly();
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    laterFull();
+    $off();
+    laterRun();
+
+    expect(test()->asked)->toHaveCount(0)->and(laterSaid($w))->toMatchArray(['checked' => 0, 'of' => 3, 'skipped' => 'turned_off'])->and(laterInDoubt($w))->toBe([0, 1, 2])->and(laterWaiting())->toBe([]);
+})->with([
+    'the check of recordings' => function () {
+        app(SettingsRepository::class)->set('accuracy.double_check', false);
+        app(SettingsRepository::class)->set('accuracy.double_check_clients', false);
+    },
+    'all transcription' => fn () => app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::TRANSCRIPTION]),
+]);
+
+it('names only a company that was asked for a line', function (Closure $begin, string $name, int $failed) {
+    $begin();
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(3));
+    laterFirst($w);
+    laterRun();
+
+    expect(laterSaid($w))->toMatchArray(['provider' => $name, 'checked' => 0, 'of' => 3, 'failed' => $failed])->and(laterInDoubt($w))->toBe([0, 1, 2]);
+})->with([
+    'AssemblyAI did not take the lines' => [fn () => laterAssembly(instead: fn (string $step) => $step === 'upload' ? Http::response('Server Error', 500) : null), 'assemblyai', 2],
+    'AssemblyAI gave no answer in time' => [fn () => laterAssembly(asks: 1000), 'assemblyai', 3],
+    'Groq did not hear them' => [fn () => laterHears(fn (): array => [['error' => ['message' => 'gone']], 400]), 'groq', 2],
+]);
+
+it('asks AssemblyAI to tell no speakers apart in a single line, also of a recording of several people', function () {
+    $starts = [];
+    laterAssembly(instead: function (string $step, HttpRequest $request) use (&$starts) {
+        $step === 'start' ? $starts[] = $request->data() : null;
+
+        return null;
+    });
+    config(['echoledger.double_check.assemblyai' => true]);
+    $w = laterCall(laterLines(2));
+    $w['session']->update(['recording_mode' => CaptureSession::MODE_IN_PERSON]);
+    $w['transcript']->update(['meta' => [...$w['transcript']->meta ?? [], 'speakers' => 2]]);
+    laterFirst($w);
+
+    expect($starts)->toHaveCount(2)
+        ->and(array_map(fn (array $start): array => array_intersect_key($start, array_flip(['speaker_labels', 'speakers_expected', 'speaker_options'])), $starts))->toBe([[], []]);
+});
