@@ -13,11 +13,14 @@ use futures_util::StreamExt;
 use futures_util::stream::{AbortHandle, FuturesUnordered, abortable};
 use madad_core::names::NameIn;
 use madad_record::input::Name;
+use madad_record::keeper::state_of_line;
 use madad_record::output::Translate;
+use madad_record::record;
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use madad_translate::LINES_BEFORE;
 use madad_translate::every_line::{EVERY_LINE_BEFORE, is_off_style};
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
@@ -263,6 +266,14 @@ struct Said {
 type Next = Pin<Box<dyn Future<Output = Said> + Send>>;
 
 /// Waits for the next answer.
+/// News about a fact, with the word that its app needs to know a mark of the ears ([`super::marks`]).
+fn as_a_mark(mut answer: Answer) -> Answer {
+    if let Some(news) = answer.data.as_object_mut() {
+        news.insert("vote".to_owned(), json!(true));
+    }
+    answer
+}
+
 fn next_answer(line_id: String, first: bool, mut rest: Listening, until: Instant) -> Next {
     Box::pin(async move {
         let answer = timeout_at(until, rest.next()).await.ok().flatten();
@@ -306,6 +317,8 @@ pub(super) struct Call {
     record: Option<String>,
     /// How often this connection has named a record. 0: nobody knows yet what its sound belongs to.
     named: usize,
+    /// The marks of the ears' vote that this call has sent.
+    marks: usize,
     /// What the app said last.
     state: State,
     /// Where the recording was when the app said so last. It is never further than that and the time since.
@@ -427,6 +440,7 @@ impl Call {
             left: Some(now),
             record: None,
             named: 0,
+            marks: 0,
             state: UNSAID,
             recording: (0, now),
             paused: None,
@@ -1206,9 +1220,11 @@ impl Call {
             }
             self.file_changed();
         }
-        self.checks.message(message.as_ref(), at_ms, now);
-        self.agreed.message(message.as_ref(), at_ms);
-        self.answers.message(message.as_ref(), at_ms);
+        let without_marks = self.without_marks(&kind, message.as_ref());
+        let said = without_marks.as_deref().unwrap_or(message.as_ref());
+        self.checks.message(said, at_ms, now);
+        self.agreed.message(said, at_ms);
+        self.answers.message(said, at_ms);
         if let Some((text, command_id)) = self.answers.wish() {
             self.checks.wish(&text, command_id);
         }
@@ -1409,6 +1425,16 @@ impl Call {
         let is_word = open.iter().all(|open| open.fact.kind == "word");
         let mut sound = LineSound::NotCut(if is_word { ClipFor::Words } else { ClipFor::Again });
         for mut open in open {
+            if open.round <= 1 && self.lines.wears_a_mark(&open.line_id, &open.fact) {
+                // The mark of a word on which the ears do not agree ([`super::marks`]), said back by the app. No engine settles that by
+                // listening once more by itself: the doubt ends here, as one that nobody could solve, and it costs nothing. When our user
+                // asks for it (a later round), it is heard again as every other word. A number, a day, a name or a "not" never wears
+                // such a mark, so today's checks of those are not in here.
+                self.again.left(&open);
+                let answer = open.stays_open().map(as_a_mark);
+                self.say_fact(&open.line_id, answer).await;
+                continue;
+            }
             if let Some((line, known)) = self.lines.listen_to(&open.line_id) {
                 open.looks_at(&Of::new(line, known));
             }
@@ -2093,7 +2119,68 @@ impl Call {
         }
     }
 
+    /// The ears do not agree on a word of this line ([`super::marks`]). The app hears it as news about one fact, behind the answer it was
+    /// found in, and gets it again with that answer when it comes back.
+    /// What the app says about a line, as Madad's rules read it: without the marks of the ears' vote. Such a mark is a hint beside a
+    /// word. Today's rules have never read one, and they get the line as it is with the switch "off": its other facts, and the
+    /// state that the keeper gives a line with those. So a mark changes no card, no sentence and no deal. `None`: nothing in this
+    /// message is such a mark, and it goes on as it came.
+    fn without_marks(&mut self, kind: &str, message: &[u8]) -> Option<Vec<u8>> {
+        if self.marks == 0 || !(kind.starts_with("line.") || kind.starts_with("fact.")) {
+            return None;
+        }
+        let mut said: Value = serde_json::from_slice(message).ok()?;
+        let data = said.get_mut("data")?;
+        let brought = (data.get("by").and_then(Value::as_str) == Some("ears")).then(|| data.get("fact_id").and_then(Value::as_str).map(str::to_owned)).flatten();
+        let line = data.get_mut("line")?;
+        let id = line.get("id")?.as_str()?.to_owned();
+        let facts = line.get_mut("facts")?.as_array_mut()?;
+        let before = facts.len();
+        facts.retain(|fact| {
+            let Ok(fact) = record::Fact::deserialize(fact) else {
+                return true;
+            };
+            !self.lines.is_a_mark(&id, &fact, brought.as_deref() == Some(fact.id.as_str()))
+        });
+        if facts.len() == before {
+            return None;
+        }
+        if let Ok(read) = record::Line::deserialize(&*line)
+            && read.state != record::State::Moving
+        {
+            line["state"] = json!(state_of_line(&read, kind != "line.final"));
+        }
+        serde_json::to_vec(&said).ok()
+    }
+
+    async fn on_mark(&mut self, line_id: &str, answer: Answer) {
+        let Answer { of, mut data, .. } = answer;
+        if let Some(news) = data.as_object_mut() {
+            news.insert("line_id".to_owned(), json!(line_id));
+        }
+        if !self.lines.marked(line_id, &data) {
+            return;
+        }
+        let Some(line) = self.lines.heard(line_id) else {
+            return;
+        };
+        self.marks += 1;
+        let result = Reply::Result {
+            call: self.record.as_deref(),
+            line_id: &line.id,
+            text: &line.heard,
+            of,
+            data: &data,
+        }
+        .text();
+        self.lines.done(line_id, Some(result.clone()), self.wire.is_some());
+        self.send(result).await;
+    }
+
     async fn on_answer(&mut self, line_id: &str, mut answer: Option<Answer>) {
+        if let Some(mark) = answer.take_if(|answer| answer.of == "fact") {
+            return self.on_mark(line_id, mark).await;
+        }
         let wrote = answer.as_mut().and_then(|answer| answer.wrote.take());
         if let Some(wrote) = &wrote {
             self.lines.wrote(line_id, wrote.clone());

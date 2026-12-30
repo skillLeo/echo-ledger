@@ -538,6 +538,7 @@ impl Unplay<'_> {
                 Some("ear2") => By::Ear2,
                 _ => By::ListenAgain,
             },
+            vote: false,
         };
         self.push(at, Input::Fact(input));
     }

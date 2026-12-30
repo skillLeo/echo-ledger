@@ -18,6 +18,7 @@ use madad_engines::{ClipEngine, Judge, Key, Settings, SetupError, Sound, registr
 use serde::Deserialize;
 
 use super::again::{AgainConfig, Listeners};
+use super::marks::WordMarks;
 use super::money::Money;
 use super::numbers::row_of;
 use super::room::{InRoom, Open, Rooms, Rows};
@@ -46,6 +47,8 @@ pub struct EarsConfig {
     /// Whose voices this relay hears. `test`: invented ones only, and then an engine may hear them that is closed for real
     /// calls. Only a relay whose tickets come from no server may say it ([`crate::config`]).
     pub sound: Sound,
+    /// Where the three ears do not agree on a word, the word gets a mark ([`super::marks`]). Off: nothing of it runs.
+    pub word_marks: WordMarks,
     /// Ids of engines by language, the best first: `ar`, `ar+en` (Arabic with English in it), `ur`, ... and `other`.
     pub row: HashMap<String, Vec<String>>,
     /// Also those of the judges.
