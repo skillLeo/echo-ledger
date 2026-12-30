@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Stt\Data\Word;
@@ -40,7 +41,7 @@ final class ReplacedWords
         $heard = self::heard($line, $text);
         $shown = array_column(self::split((string) $new['text']), 0);
         $places = array_slice(self::places($text, $pattern, $replace), 0, count($shown)); // a very long line is cut (TranscriptEditor::cleanText)
-        $stays = self::ofEngine($heard, array_merge(...array_column($places, 2)));
+        $stays = self::ofEngine($heard, array_merge(...array_column($places, 2)), true);
         if (! self::says($text, $stays)) {
             return $new; // a person wrote all of it
         }
@@ -223,14 +224,13 @@ final class ReplacedWords
         $at = array_keys(array_filter($shown, static fn (string $word): bool => WordAlign::key($word) !== ''));
         $first = array_map(static fn (int $i): string => $shown[$i], $at);
         $second = WordAlign::tokens($heard);
-        $language = is_string($line['language'] ?? null) ? $line['language'] : null;
         $mine = $theirs = [];
         [$i, $j] = [0, 0];
         foreach ([...self::inBoth($first, $second), [count($first), count($second)]] as [$a, $b]) {
             $one = array_slice($first, $i, $a - $i);
             $other = array_slice($second, $j, $b - $j);
             $isAllByPerson = ! in_array(false, array_map(static fn (int $k): bool => $isByPerson[$k] ?? false, array_slice($at, $i, $a - $i)), true);
-            if (! $isAllByPerson || ! self::isSettled($one, $other, $language)) {
+            if (! $isAllByPerson || ! self::isSettled($one, $other)) {
                 array_push($mine, ...$one);
                 array_push($theirs, ...$other);
             }
@@ -249,17 +249,16 @@ final class ReplacedWords
      * @param  list<string>  $typed
      * @param  list<string>  $heard
      */
-    private static function isSettled(array $typed, array $heard, ?string $language): bool
+    private static function isSettled(array $typed, array $heard): bool
     {
         [$one, $other] = [implode(' ', $typed), implode(' ', $heard)];
         if (WordAlign::key($one) === WordAlign::key($other)) {
             return true; // "website" and "web site"
         }
-        $isMore = static fn (Doubt $doubt): bool => $doubt->first === null;
 
-        // Urdu in Latin letters ("nahi") often stands in a line of another language.
-        return count($heard) <= count($typed) && rescue(static fn (): bool => ! array_any(KeyFacts::compare($one, $other, $language), $isMore)
-            && ! array_any(KeyFacts::compare($one, $other, 'ur'), static fn (Doubt $doubt): bool => $doubt->kind === 'not' && $isMore($doubt)), false);
+        // In every language, for people mix them: "nahi" or لا can stand in a line that is noted as English.
+        return count($heard) <= count($typed) && rescue(static fn (): bool => ! array_any(Book::LANGS,
+            static fn (string $in): bool => array_any(KeyFacts::compare($one, $other, $in), static fn (Doubt $doubt): bool => $doubt->first === null)), false);
     }
 
     /**
