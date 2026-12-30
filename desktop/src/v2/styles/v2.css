@@ -388,6 +388,10 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-menu__step-value.el-num { font-family: inherit; font-size: inherit; line-height: inherit; }
 .el-menu__option[aria-disabled="true"] { color: var(--el-role-text-disabled); cursor: default; }
 .el-menu--has-sub { overflow: visible; max-block-size: none; }
+/* A list taller than its room scrolls (Menu.tsx): its edge shades where more lines follow. */
+.el-menu[data-more-below] { box-shadow: var(--el-edge-below), var(--el-shadow-1); }
+.el-menu[data-more-above] { box-shadow: var(--el-edge-above), var(--el-shadow-1); }
+.el-menu[data-more-above][data-more-below] { box-shadow: var(--el-edge-above), var(--el-edge-below), var(--el-shadow-1); }
 .el-menu--sub { inset-block-start: calc(-1 * var(--el-space-4)); inset-inline-start: calc(100% - var(--el-space-4)); min-inline-size: calc(var(--el-space-64) * 3); }
 .el-menu--sub[data-flip] { inset-inline-start: auto; inset-inline-end: calc(100% - var(--el-space-4)); }
 .el-menu--inline { position: static; inset: auto; transform: none; min-inline-size: 0; border: 0; box-shadow: none; padding: 0; padding-inline-start: var(--el-space-16); background: transparent; }
@@ -3108,9 +3112,9 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-shell__tools { display: flex; align-items: center; gap: var(--el-space-2); padding-inline: var(--el-space-4); }
 .el-shell__actions, .el-shell__who { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 /* The middle's edges shade where there is more to scroll to (Projects below the fold says so): a soft inner shadow,
-   as a scroll edge does (no gradients in v2). A dialog's body and the card's Your notes have the same edges
-   (useScrollEdges). */
-.el-sidebar__middle, .el-dialog__body, .el-assist__notes {
+   as a scroll edge does (no gradients in v2). A dialog's body, the card's Your notes and a menu
+   taller than its room have the same edges (useScrollEdges). */
+.el-menu, .el-sidebar__middle, .el-dialog__body, .el-assist__notes {
   --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
   --el-edge-below: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);
   --el-edge-above: inset 0 var(--el-space-16) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);

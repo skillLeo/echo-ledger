@@ -80,6 +80,34 @@ describe("placeRowMenu from the pointer", () => {
   });
 });
 
+// The whole menu of a recording is 451 px high in English and 529 in Urdu: in the smallest window (620), on a small
+// laptop (566) and in the size the app opens in (740) many rows have less than that under and over them.
+describe("a menu that fits whole neither under nor over its row", () => {
+  it.each([[620, 451], [620, 529], [566, 451], [566, 529], [740, 451], [740, 529]])("in a window %i high a menu of %i shows every line, at every row", (height, menu) => {
+    const window = { width: 1100, height };
+    for (let y = 0; y <= height; y += 7) {
+      for (const rtl of [false, true]) {
+        const pointer = placeRowMenu({ from: at(500, y), size: { width: 240, height: menu }, view: window, rtl });
+        const arrow = placeRowMenu({ from: chevron(500, y), size: { width: 240, height: menu }, view: window, rtl });
+        for (const p of [pointer, arrow]) {
+          expect(p.room, `${y}, ${rtl}`).toBeUndefined();
+          expect(p.top).toBeGreaterThanOrEqual(ROW_MENU_EDGE);
+          expect(p.top + menu).toBeLessThanOrEqual(height - ROW_MENU_EDGE);
+        }
+      }
+    }
+  });
+
+  it("from the arrow it stands beside it, so a second press of a double click meets the arrow and no line", () => {
+    const size = { width: 240, height: 451 };
+    const small = { width: 1100, height: 620 };
+    expect(placeRowMenu({ from: chevron(500, 300), size, view: small, rtl: false })).toEqual({ left: 500 - 4 - 240, top: 620 - 8 - 451, up: false, flipped: false });
+    expect(placeRowMenu({ from: chevron(300, 300), size, view: small, rtl: true })).toEqual({ left: 324 + 4, top: 161, up: false, flipped: false });
+    // No room on that side: the other one.
+    expect(placeRowMenu({ from: chevron(100, 300), size, view: small, rtl: false }).left).toBe(124 + 4);
+  });
+});
+
 describe("placeSubMenu", () => {
   const item = { left: 700, top: 300, right: 940, bottom: 332 };
   const sub = { width: 220, height: 200 };

@@ -1183,7 +1183,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
         </div>
         <div className="el-page__actions">
           <Button variant="quiet" icon={Icons.LinkIcon} onClick={() => setSharing(true)} title={t("Share a view-only link or send to a teammate")}>{t("Share")}</Button>
-          <Menu label={t("Recording actions")} items={recordingMenu} button={{ variant: "quiet", icon: Icons.MoreIcon, title: t("More") }} />
+          <Menu label={t("Recording actions")} items={recordingMenu} beside button={{ variant: "quiet", icon: Icons.MoreIcon, title: t("More") }} />
         </div>
       </header>
       {/* RTX-01: the Improve line as wide as the player, not in the title's column beside Share and ⋯. */}
@@ -1243,7 +1243,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           {/* Copy: the main part copies the text without timestamps at once; the chevron has the other ways. */}
           <SplitButton label={t("Copy")} icon={Icons.CopyIcon} mainLabel={t("Copy text")} onClick={() => void copy(false)} menuLabel={t("More copy options")}
             items={copyMenuItems({ withTimestamps: () => void copy(true), forAi: () => void copy(false, true) })} />
-          <Menu label={exportView ? t("Export as :view", { view: viewLabel(exportView) }) : exportWord} items={exportItems}
+          <Menu label={exportView ? t("Export as :view", { view: viewLabel(exportView) }) : exportWord} items={exportItems} beside
             button={{ icon: Icons.DownloadIcon, iconEnd: Icons.ChevronDownIcon, text: exportView ? t("Export as :view", { view: viewLabel(exportView) }) : exportWord, title: pdfHint() }} />
         </div>
       )}

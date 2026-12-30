@@ -2,8 +2,9 @@
 // zoom, on a Retina screen, at Windows' 125 % and 150 %, on a second monitor and in a moved window (the page never sees
 // the screen). From the row's chevron: just under it, the menu's end edge with the chevron's, 4 px between. From a
 // right-click (or Shift+F10 and the Menu key on a row, at the row's end): at the pointer. Always inside the window,
-// 8 px from every edge: no room below, it opens upwards; no room on its end side, towards the start; still too big, it
-// is moved in, and a list taller than its room scrolls in it. Sub-menus flip the same way (placeSubMenu).
+// 8 px from every edge: no room below, it opens upwards; no room on its end side, towards the start; whole neither under
+// nor over it, it is moved in until every line shows (from the chevron: beside it). Only a list taller than the window
+// scrolls. Sub-menus flip the same way (placeSubMenu).
 
 /** The gap a row's menu keeps from the window's edges. */
 export const ROW_MENU_EDGE = 8;
@@ -55,6 +56,18 @@ export function placeRowMenu({ from, size, view, rtl }: { from: RowMenuFrom; siz
   const left = inside(flipped ? toStart : toEnd, w, view.width);
   const roomBelow = maxY - below;
   const roomAbove = above - minY;
+  if (h > roomBelow && h > roomAbove && h <= maxY - minY) {
+    let side = left;
+    let level = below;
+    if ("anchor" in from) {
+      // Beside the chevron, never over it: the second press of a double click would pick what lies there.
+      const before = rtl ? toStart + w + ROW_MENU_GAP : toStart - ROW_MENU_GAP - w;
+      const after = rtl ? toEnd - ROW_MENU_GAP - w : toEnd + w + ROW_MENU_GAP;
+      side = fitsX(before) ? before : fitsX(after) ? after : left;
+      level = finite(from.anchor.top);
+    }
+    return { left: Math.round(side), top: Math.round(Math.max(minY, Math.min(level, maxY - h))), up: false, flipped };
+  }
   const up = h > roomBelow && roomAbove > roomBelow;
   const room = Math.floor(up ? roomAbove : roomBelow);
   const shown = Math.min(h, Math.max(0, room));
