@@ -3777,6 +3777,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   min-inline-size: var(--el-desktop-search-height); block-size: var(--el-desktop-search-height); padding: 0 var(--el-space-12);
   font-size: var(--el-desktop-text-small-size); font-weight: var(--el-text-label-weight); white-space: nowrap;
 }
+/* Seen, or nobody can say that it is hidden: the colours of the line at the foot of the window. */
+.main-share-toggle--whole .share-toggle:is([data-tone="visible"], [data-tone="caution"]) { color: var(--el-role-warning-default); }
+.main-share-toggle--whole .share-toggle[data-tone="failed"] { color: var(--el-role-danger-default); border-color: color-mix(in srgb, var(--el-role-danger-default) 45%, transparent); }
 .main-share-toggle--whole:not([data-said]) .share-toggle { color: var(--el-role-text-secondary); border-color: var(--el-role-border-default); }
 @media (width < 1280px) {
   .main-share-toggle--whole .share-toggle { min-inline-size: var(--el-desktop-control-height-small); block-size: var(--el-desktop-control-height-small); padding: 0; }

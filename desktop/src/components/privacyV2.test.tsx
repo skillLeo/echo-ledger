@@ -12,7 +12,7 @@ import { MainShareLine, MainShareToggle, mainShareSaid } from "./MainShareStrip"
 import { SharePrivacyPageV2 } from "../v2/settings/pages/SharePrivacyV2";
 import { MAC_STEP_AWAY_LINE, HONEST_LINE, macLine } from "../views/main/PrivacySettings";
 import { RecordingPill as RecordingPillV2, SHARE_LINE_MS } from "../v2/controls/RecordingPill";
-import { ShareLine, privacyModeOf } from "./ShareVisibility";
+import { ShareLine, mainShareValue, privacyModeOf } from "./ShareVisibility";
 import { SharePrivacyPage, SHARE_PRIVACY_INTRO_V2, SHARE_PRIVACY_INTRO_V2_OFF, SHARE_PRIVACY_MAIN_V2, SHARE_PRIVACY_MAIN_V2_OFF, SHARE_PRIVACY_MAIN_V2_OFF_NEXT, APPLIES_NEXT_CALL, shareFootnote, sharePrivacyTop } from "../views/main/PrivacySettings";
 import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2, CAPTIONS_SHARE_LINE_V2_OFF, captionsShareLine } from "../views/main/CaptureSettings";
 import { CAPTURE_HELP, CAPTURE_HELP_V2, CAPTURE_HELP_V2_OFF, captureHelp } from "../views/main/HelpDialog";
@@ -22,6 +22,8 @@ import { resetEntitlementsForTests } from "../lib/entitlements";
 import { searchSettings } from "../lib/settingsIndex";
 import { isDragRegion } from "../lib/titleClick";
 import { TitleRow } from "../v2/shell/TitleRow";
+import { resetLanguageForTests, setLanguage } from "../i18n";
+import ur from "../i18n/ur.json";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eventModule);
@@ -36,6 +38,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   resetEntitlementsForTests();
+  resetLanguageForTests();
 });
 
 describe("the main window's switch and line", () => {
@@ -87,6 +90,45 @@ describe("the main window's switch in the title row", () => {
     render(<MainShareToggle />);
     await act(flushAsync);
     expect(screen.getByRole("switch")).toHaveTextContent("Private");
+  });
+
+  // The states in which nobody can promise that the window is hidden, although the person chose it: what the core says
+  // of each (share.rs ShareLine::words), what the switch says, and its look.
+  const UNSURE = [
+    ["could_not_hide", "Couldn't keep this window private. It may show in screen shares.", "May show in screen shares", "اسکرین شیئرز میں نظر آ سکتا ہے", "failed"],
+    ["may_show", "Whole-screen shares may show this · share one window or a tab", "May show in screen shares", "اسکرین شیئرز میں نظر آ سکتا ہے", "caution"],
+    ["not_checked", "Not checked on this Mac", "Not checked on this Mac", "اس Mac پر جانچ نہیں ہوئی", "caution"],
+    ["black_box", "Others see a black box here", "Others see a black box here", "دوسروں کو یہاں سیاہ خانہ نظر آتا ہے", "caution"],
+    ["remote_desktop", "Visible in Remote Desktop", "Visible in Remote Desktop", "ریموٹ ڈیسک ٹاپ میں نظر آتا ہے", "caution"],
+  ] as const;
+
+  it.each(UNSURE)("never says Hidden while the core is not sure: %s, in English and in Urdu", async (line, lineWords, english, urdu, tone) => {
+    respond("privacy_window_share", view({ shown: false, line, lineWords }));
+    for (const [lang, word, hidden, whole] of [["en", english, "Hidden", lineWords], ["ur", urdu, "چھپا", ur[lineWords]]] as const) {
+      await act(() => setLanguage(lang, { root: false }));
+      render(<MainShareToggle whole />);
+      await act(flushAsync);
+      const button = screen.getByRole("switch");
+      expect(button.textContent, lang).toBe(word);
+      // Its tip has the core's whole sentence, and never the promise either.
+      expect(button.title.startsWith(`${whole} · `), `${lang}: ${button.title}`).toBe(true);
+      expect(button.title, lang).not.toContain(hidden);
+      // The careful look of the line at the foot of the window: no lock, no green.
+      expect(button.className, lang).toContain("share-toggle--visible");
+      expect(button, lang).toHaveAttribute("data-tone", tone);
+      expect(screen.getByTestId("main-share-toggle-box"), lang).toHaveAttribute("data-said");
+      expect(button, "the switch stays the person's choice").toHaveAttribute("aria-checked", "true");
+      cleanup();
+    }
+  });
+
+  it("in Settings the hidden time is said only while the window is hidden, and in a call it is hidden by itself", () => {
+    const chosen = makePrivacyStatus({ mainHide: { until: { kind: "at", at_ms: 1 }, sinceMs: 0 }, mainHiddenUntil: "until 14:30" });
+    const now = new Date();
+    expect(mainShareValue(chosen, now, view())).toBe("Hidden until 14:30");
+    for (const [line, lineWords, english] of UNSURE) expect(mainShareValue(chosen, now, view({ line, lineWords })), line).toBe(english);
+    expect(mainShareValue(makePrivacyStatus(), now, view())).toBe("Hidden from screen shares");
+    expect(mainShareValue(makePrivacyStatus(), now, view({ shown: true, line: "visible" }))).toBe("Shown in screen shares");
   });
 
   // What a press's composedPath would be: the element, its ancestors, the document and the window.

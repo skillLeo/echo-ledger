@@ -70,13 +70,13 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
             <SwitchSetting id="share_privacy.calls" on={settings.hideFromSharing !== "off"} onChange={(on) => void patch({ hideFromSharing: on ? "all" : "off" })} metaLines={2}
               hint={mainView?.inCall ? `${t(APPLIES_NEXT_CALL)} ${setting("share_privacy.calls").description ?? ""}` : undefined} />
             {TOGGLED_WINDOWS.map((which) => <WindowShareRow key={which} which={which} accountPrivate={settings.hideFromSharing !== "off"} />)}
-            <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status)} control={<MainHideControl status={status} />} />
+            <ListRow compact anchor="share_privacy.main_timed" title={setting("share_privacy.main_timed").title} value={mainShareValue(status, new Date(), mainView)} control={<MainHideControl status={status} />} />
             <ListRow compact anchor="share_privacy.after_call" title={setting("share_privacy.after_call").title} meta={t(AFTER_CALL_ALWAYS.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
             <ListRow compact anchor={ALWAYS_SHOWN.dictation.id} title={setting(ALWAYS_SHOWN.dictation.id).title} meta={t(ALWAYS_SHOWN.dictation.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />
           </>
         ) : (
           <>
-            <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status)} control={<MainHideControl status={status} />} />
+            <ListRow compact anchor="share_privacy.main" title={setting("share_privacy.main").title} value={mainShareValue(status, new Date(), mainView)} control={<MainHideControl status={status} />} />
             {Object.values(ALWAYS_SHOWN).map((row) => <ListRow key={row.id} compact anchor={row.id} title={setting(row.id).title} meta={t(row.subtitle)} value={t(ALWAYS_SHOWN_VALUE)} />)}
             <LegacyPinnedRow which="card" />
             <LegacyPinnedRow which="captions" />
