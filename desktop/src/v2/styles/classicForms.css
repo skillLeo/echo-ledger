@@ -98,18 +98,38 @@
   border-radius: var(--el-desktop-card-radius);
   box-shadow: none;
 }
-/* In the setup the form starts at its card's text edge, and is no wider than on its own page. */
-[data-design="v2"] .el-wizard :is(.sign-in, .pairing) { inline-size: min(100%, calc(var(--el-space-64) * 6)); }
+/* In the setup the form is as wide as its card's words, and its fields have the card's colour as on its own page. */
+[data-design="v2"] .el-wizard :is(.sign-in, .pairing) { --surface: var(--el-role-bg-surface); inline-size: 100%; }
 [data-design="v2"] :is(.sign-in, .pairing) .page-title { font-size: var(--el-text-title-m-size); font-weight: var(--el-text-title-m-weight); }
 [data-design="v2"] .el-wizard :is(.sign-in, .pairing) .page-title { font-size: var(--el-text-title-s-size); }
 [data-design="v2"] :is(.sign-in, .pairing) .page-title:not(:lang(ur)) { line-height: var(--el-text-title-m-line); }
 [data-design="v2"] :is(.sign-in, .pairing) .page-title + :is(.page-sub, .sign-in-email) { margin-block-start: calc(-1 * var(--el-space-8)); }
-[data-design="v2"] :is(.sign-in, .pairing) .field { gap: var(--el-space-4); color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
+[data-design="v2"] :is(.sign-in, .pairing) .field { gap: var(--el-space-8); color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 [data-design="v2"] :is(.sign-in, .pairing) .field:not(:lang(ur)) { font-size: var(--el-text-body-size); }
 [data-design="v2"] :is(.sign-in, .pairing) :is(.input, .field > .small) { font-weight: var(--el-text-body-weight); }
 /* A button of words alone at a line's end: its words, not its padding, stand at the form's edge. */
 [data-design="v2"] :is(.sign-in-advanced, .sign-in-resend) > .btn:first-child { margin-inline-start: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
 [data-design="v2"] :is(.sign-in-email, .sign-in-resend) > .btn:last-child { margin-inline-end: calc(-1 * var(--el-space-8)); }
 [data-design="v2"] .sign-in-forgot { margin-inline: auto calc(-1 * var(--el-space-8)); }
-/* "I accept the Terms and Privacy": one sentence, its two links as close as its words. */
-[data-design="v2"] .sign-in-accept > .btn.compact { min-block-size: 0; padding-inline: 0; }
+/* The arrow says that Advanced opens something, and that it is open. */
+[data-design="v2"] .sign-in-advanced > .btn > svg { transition: transform var(--el-motion-fast) var(--el-motion-ease-out); }
+[data-design="v2"] .sign-in-advanced > .btn[aria-expanded="true"] > svg { transform: rotate(180deg); }
+/* The code from the email is digits only: as high as the other fields in every language. */
+[data-design="v2"] .sign-in .sign-in-code { line-height: var(--el-text-body-line); }
+/* "I accept the Terms and Privacy": one sentence with a space between its words, its two links as close as its words. */
+[data-design="v2"] .sign-in-accept { flex-wrap: nowrap; gap: var(--el-space-8); }
+[data-design="v2"] .sign-in .sign-in-accept-words > .btn.compact, [data-design="v2"] .sign-in .sign-in-accept-words > bdi > .btn.compact { display: inline; min-block-size: 0; padding: 0; font-size: inherit; line-height: inherit; }
+/* The app's own tick boxes, the same in every window: a browser's own look switched off in the dark. */
+[data-design="v2"] .sign-in-accept input {
+  appearance: none; position: relative; flex: none; margin: 0;
+  inline-size: var(--el-space-16); block-size: var(--el-space-16);
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sm);
+  background: var(--el-role-bg-surface); cursor: pointer;
+}
+[data-design="v2"] .sign-in-accept input:checked { border-color: var(--el-role-accent-default); background: var(--el-role-accent-default); }
+[data-design="v2"] .sign-in-accept input:checked::after {
+  content: ""; position: absolute; inset: 0; box-sizing: content-box; margin: auto;
+  inline-size: var(--el-space-4); block-size: var(--el-space-8);
+  border: solid var(--el-role-text-on-accent); border-width: 0 var(--el-border-strong) var(--el-border-strong) 0;
+  transform: translateY(calc(-1 * var(--el-border-hairline))) rotate(45deg);
+}

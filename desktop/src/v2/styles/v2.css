@@ -3021,7 +3021,10 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__consent > p { margin: 0; }
 .el-wizard__consent > .el-wizard__legal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-start: var(--el-space-8); }
 /* The two links stay together; their words, not their padding, stand at the text's edge. */
-.el-wizard__links { display: inline-flex; margin-inline-start: calc(-1 * var(--el-space-8)); }
+.el-wizard__links { display: inline-flex; margin-inline-start: calc(-1 * (var(--el-space-8) + var(--el-border-hairline))); }
+.el-wizard__links > .el-button { color: var(--el-role-accent-text); }
+.el-wizard__mic { display: inline-flex; align-items: center; gap: var(--el-space-8); }
+.el-wizard__mic--ok { gap: var(--el-space-4); color: var(--el-role-success-default); }
 .el-wizard__group { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; align-self: stretch; }
 .el-wizard__verdict { margin: 0; padding-inline-start: var(--el-space-20); }
 .el-wizard__actions { flex: none; display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-24) var(--el-space-24); }

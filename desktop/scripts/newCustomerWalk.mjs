@@ -148,7 +148,7 @@ const STEPS = [
   }],
   ["02-first-pair", "onboarding&signedout=1", async (page, t) => {
     await toSignIn(page, t);
-    await page.getByRole("button", { name: t("Sign in with QR / code") }).first().click({ timeout: 8000 });
+    await page.getByRole("button", { name: t("Sign in with a code") }).first().click({ timeout: 8000 });
   }],
   ["03-setup-1", "onboarding", null],
   ["03-setup-2", "onboarding", onward(1)],

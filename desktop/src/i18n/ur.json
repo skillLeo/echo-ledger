@@ -1636,7 +1636,6 @@
   "Opens the browser, where your passkey works": "براؤزر کھولتا ہے، جہاں آپ کی پاس کی کام کرتی ہے",
   "Passkey": "پاس کی",
   "New to EchoLedger?": "EchoLedger پر نئے ہیں؟",
-  "Sign in with QR / code": "QR / کوڈ سے سائن اِن کریں",
   "Advanced": "مزید اختیارات",
   "Use a different server": "کوئی اور سرور استعمال کریں",
   "Use :host again": "دوبارہ :host استعمال کریں",
@@ -1652,7 +1651,6 @@
   "In EchoLedger on the web, open :path (on an older server, :older). Type the code it shows, or paste the QR text.": "ویب پر EchoLedger میں :path کھولیں (پرانے سرور پر :older)۔ وہاں دکھایا گیا کوڈ لکھیں، یا QR کا متن پیسٹ کریں۔",
   "Profile → Devices → Sign in a device": "پروفائل › ڈیوائسز › ڈیوائس سائن اِن کریں",
   "Devices → Pair a device": "ڈیوائسز › ڈیوائس جوڑیں",
-  "Server: :host": "سرور: :host",
   "Sign-in code": "سائن اِن کوڈ",
   "Sign in with code": "کوڈ سے سائن اِن کریں",
   "Sign in with an account instead": "اس کی جگہ اکاؤنٹ سے سائن اِن کریں",
@@ -4389,5 +4387,6 @@
   "Almost done": "بس تھوڑا باقی ہے",
   "Not done yet: :steps": "ابھی باقی ہے: :steps",
   "(not done)": "(باقی ہے)",
-  "You are signed in": "آپ سائن اِن ہیں"
+  "You are signed in": "آپ سائن اِن ہیں",
+  "In EchoLedger on the web, open :path. Type the code it shows.": "ویب پر EchoLedger میں :path کھولیں۔ وہاں دکھایا گیا کوڈ لکھیں۔"
 }

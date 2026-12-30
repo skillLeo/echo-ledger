@@ -103,7 +103,7 @@ describe("the first-run wizard in the new design", () => {
     const p = props();
     render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "windows", paired: true })} {...p} /></div>);
     await act(flushAsync);
-    expect(steps().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Permissions", "Sign in", "Test", "Done"]);
+    expect(steps().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Welcome", "Sign in", "Test", "Done"]);
     expect(screen.getByTestId("microphone-line")).toHaveTextContent("Blocked");
     fireEvent.click(within(screen.getByTestId("microphone-line")).getByRole("button", { name: "Open settings" }));
     expect(callsOf("open_privacy_settings")).toEqual([{ kind: "microphone" }]);

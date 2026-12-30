@@ -169,6 +169,8 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
     return true;
   };
   const open = steps.slice(0, -1).filter((s) => !settled(s));
+  /** A PC's first step is the welcome too: all it asks about is the microphone, in one line. */
+  const nameOf = (s: Step) => t(s === "Permissions" ? "Welcome" : s);
   const actions = (primary: ReactNode) => (
     <div className="el-wizard__actions">
       <Button variant="quiet" onClick={() => void finish()}>{t("Skip setup")}</Button>
@@ -210,7 +212,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
             return (
               <li key={s} className={`el-wizard__step${i === index ? " el-wizard__step--current" : ""}`} aria-current={i === index ? "step" : undefined}>
                 {i < index ? <Icon icon={done ? Icons.CheckIcon : Icons.MinusIcon} /> : <span className="el-wizard__dot" aria-hidden="true" />}
-                <span>{t(s)}</span>
+                <span>{nameOf(s)}</span>
                 {i < index && <span className="el-visually-hidden"> {done ? t("(done)") : t("(not done)")}</span>}
               </li>
             );
@@ -218,7 +220,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
         </ol>
 
         {(step === "Welcome" || step === "Permissions") && (
-          <Page name={t(step)} foot={actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}>
+          <Page name={nameOf(step)} foot={actions(<Button variant="primary" onClick={next}>{t("Continue")}</Button>)}>
             {title(t("Welcome to EchoLedger"))}
             <p className="el-secondary">
               {t("EchoLedger records your calls, voice notes and dictation on this computer and keeps them in your own library.")}
@@ -228,8 +230,10 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
             <Consent legal={false} />
             {step === "Permissions" && (
               <div className="el-wizard__row" data-testid="microphone-line">
-                <span className="el-body-strong">{t("Microphone")}</span>
-                <span>{permissions?.microphone === "allowed" ? t("Allowed") : permissions?.microphone === "denied" ? t("Blocked") : t("Asked the first time you record")}</span>
+                <span className="el-wizard__mic"><Icon icon={Icons.MicIcon} /><span className="el-body-strong">{t("Microphone")}</span></span>
+                {permissions?.microphone === "allowed"
+                  ? <span className="el-wizard__mic el-wizard__mic--ok"><Icon icon={Icons.CheckIcon} />{t("Allowed")}</span>
+                  : <span>{permissions?.microphone === "denied" ? t("Blocked") : t("Asked the first time you record")}</span>}
                 {permissions?.microphone === "denied" && <Button size="sm" onClick={() => void api.openPrivacySettings("microphone")}>{t("Open settings")}</Button>}
               </div>
             )}
@@ -283,7 +287,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
             {title(open.length ? t("Almost done") : t("You are set"))}
             {open.length > 0 && (
               <div className="el-wizard__row" data-testid="setup-open">
-                <span>{t("Not done yet: :steps", { steps: open.map((s) => t(s)).join(t(", ")) })}</span>
+                <span>{t("Not done yet: :steps", { steps: open.map((s) => t(s === "Permissions" ? "Microphone" : s)).join(t(", ")) })}</span>
                 <Button size="sm" onClick={() => setStep(open[0])}>{t("Set up")}</Button>
               </div>
             )}
