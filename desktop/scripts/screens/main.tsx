@@ -370,7 +370,8 @@ function planChangePreview(plan: string) {
     features_lost: free ? ["platform_transcription", "views", "double_check", "team", "live_translate", "ai_notes"] : ["team", "premium_engines", "live_translate", "ai_notes"],
   };
 }
-const signedOut = screen.startsWith("sign-in");
+// `&signedout=1`: nobody has signed in on this computer yet, as at a new customer's first start.
+const signedOut = screen.startsWith("sign-in") || params.get("signedout") === "1";
 // Acme Holdings shows its folders in the trees.
 localStorage.setItem("echoledger-projects-open", JSON.stringify(["c-acme"]));
 // v1.6 (P4): "library-table" opens the Library as a table; "library-grey" and "library-darkbar" show the sidebar's
@@ -474,6 +475,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   auth_start: ({ email }) => (String(email).startsWith("new") ? { account: "new", methods: ["code", "google"], signUp: true } : { account: "existing", methods: ["password", "code", "google"], signUp: true }),
   auth_code_send: () => ({ resendAfter: 60, expiresIn: 600, sent: true }),
   auth_code_verify: () => ({ result: "profile", status: null }),
+  // The password "wrong" is refused, as the core says it; any other asks for the authenticator's code.
+  sign_in_password: ({ password }) => {
+    if (password === "wrong") throw "The email or password is not right. Check both and try again.";
+    return { result: "otp_required", status: null };
+  },
   entitlements_get: () => entitlementsHere(),
   upgrade_request_latest: () => entitlementsHere()?.upgrade_request ?? null,
   upgrade_request_proof_file: () => ({ mime: "image/png", data: receiptPicture() }),

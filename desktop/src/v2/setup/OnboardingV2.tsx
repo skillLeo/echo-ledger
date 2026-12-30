@@ -235,7 +235,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
               </>
             ) : (
               <>
-                <SignInView onSignedIn={(s) => { onStatus(s); if (s.paired) next(); }} notify={notify} serverUrl={status.serverUrl} />
+                <SignInView onSignedIn={(s) => { onStatus(s); if (s.paired) next(); }} notify={notify} serverUrl={status.serverUrl} inSetup />
                 {actions(null)}
               </>
             )}

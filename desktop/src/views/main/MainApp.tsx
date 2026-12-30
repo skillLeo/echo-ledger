@@ -565,9 +565,9 @@ export default function MainApp() {
 
   useEffect(() => {
     if (setupDone !== false || wizardDesign !== null || !status) return;
-    // Signed out, the flags can't be read: classic's wizard (it signs in on its own step).
+    // Signed out, the flags can't be read: the first start is the new design's (it signs in on its own step).
     if (status.paired && flagsReadFor === null) return;
-    setWizardDesign(status.paired && ui.flags["ui_v2.shell"] ? "v2" : "classic");
+    setWizardDesign(!status.paired || ui.flags["ui_v2.shell"] ? "v2" : "classic");
   }, [setupDone, wizardDesign, status, flagsReadFor, ui.flags]);
   // Flags that never come (a core without the command hanging, a slow server) never leave the window blank: after a
   // moment the wizard is classic's.
@@ -1061,7 +1061,8 @@ export default function MainApp() {
   // In the new design's window the message is the new design's toast: Open goes where it is about, Esc or × closes it.
   // The new design's window keeps its message regions mounted; only the message in them changes.
   const toastV2 = inApp && ui.flags["ui_v2.shell"];
-  useDesignMark(!!ui.flags["ui_v2.shell"]);
+  // Signed out there are no flags to read: the first start and the sign-in page are the new design's for everybody.
+  useDesignMark(!!ui.flags["ui_v2.shell"] || status?.paired === false);
   const toastShown = toastV2 ? (
     <Suspense fallback={null}>
       <div className="el-root el-embedded">
@@ -1110,7 +1111,7 @@ export default function MainApp() {
   if (status && setupDone === false) {
     return (
       <>
-        {/* The new design's wizard when its flag is on (known once signed in); classic's otherwise. */}
+        {/* The new design's wizard before anybody signed in and when its flag is on; classic's otherwise. */}
         {wizardDesign === null ? null : wizardDesign === "v2" ? (
           <Suspense fallback={null}>
             <div className="el-root el-embedded onboarding-window"><OnboardingV2 status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} /></div>

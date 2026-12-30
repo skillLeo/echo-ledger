@@ -196,6 +196,40 @@ describe("in the app", () => {
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
 
+  it("before anybody signed in on this computer, the first start is this one at once: its switches come only with an account", async () => {
+    app(null);
+    respondWith("ui_flags", () => new Promise(() => undefined));
+    respond("app_status", makeStatus({ platform: "windows", paired: false, serverUrl: null, deviceName: null }));
+    render(<MainApp />);
+    await act(flushAsync);
+    await act(flushAsync);
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome to EchoLedger" })).toBeInTheDocument();
+    expect(document.querySelector('[data-v2="onboarding"]')).not.toBeNull();
+    expect(document.querySelector(".onboarding-card")).toBeNull();
+    expect(document.documentElement.dataset.design).toBe("v2");
+  });
+
+  it("the sign-in form is a part of the setup's card: one brand, one page title, its own title only where it says something new", async () => {
+    respond("auth_options", { password: true, google: true, signUp: true, browserSignIn: true, code: true });
+    respond("auth_start", { account: "new", methods: ["code"], signUp: true });
+    respond("auth_code_send", { resendAfter: 60, expiresIn: 600, sent: true });
+    respond("permissions_status", perms({ platform: "windows" }));
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "windows", paired: false, serverUrl: "https://ledger.example.test" })} {...{ onStatus: vi.fn(), onFinished: vi.fn(), notify: vi.fn() }} /></div>);
+    await act(flushAsync);
+    while (!document.querySelector("form.sign-in")) next();
+    await act(flushAsync);
+    const form = within(screen.getByRole("form", { name: "Sign in to EchoLedger" }));
+    expect(heading()).toBe("Sign in or create your account");
+    expect(form.queryByRole("heading")).toBeNull();
+    expect(document.querySelector("form.sign-in")).not.toHaveClass("card");
+    expect(document.querySelectorAll(".el-wizard .wordmark, .el-wizard__brand")).toHaveLength(1);
+    fireEvent.change(form.getByLabelText(/^Email/), { target: { value: "new@example.test" } });
+    fireEvent.click(form.getByRole("button", { name: "Continue" }));
+    await act(flushAsync);
+    expect(heading()).toBe("Sign in or create your account");
+    expect(screen.getByRole("heading", { level: 2, name: "Check your email" })).toBeInTheDocument();
+  });
+
   it("DT-HLP-008: flags that never come don't leave the window blank: after a moment the wizard is classic's", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     app(null);

@@ -47,6 +47,22 @@ const onRail = async (page, t, name) => {
 const onward = (times) => async (page, t) => {
   for (let i = 0; i < times; i++) await page.getByRole("button", { name: t("Continue"), exact: true }).or(page.getByRole("button", { name: t("Skip the test"), exact: true })).first().click({ timeout: 8000 });
 };
+/** The setup's sign-in page on a computer nobody has signed in on: after the welcome page and a Mac's permissions. */
+const toSignIn = async (page, t) => {
+  for (let i = 0; i < 6 && !(await page.locator("form.sign-in").isVisible().catch(() => false)); i++) {
+    await page.locator(".el-wizard__actions > button").last().click({ timeout: 8000 });
+  }
+};
+/** That sign-in page with this password sent. */
+const typedPassword = (password) => async (page, t) => {
+  await toSignIn(page, t);
+  await page.getByRole("textbox").first().fill("omar@example.com");
+  await press(page, t("Continue"));
+  const field = page.locator("input[type=password]").first();
+  await field.fill(password, { timeout: 8000 });
+  await field.press("Enter");
+  await page.waitForTimeout(400);
+};
 const settings = (group) => async (page, t) => {
   await page.locator(".settings-root, [data-v2=settings], .el-settings-page").first().waitFor();
   await page.waitForTimeout(400);
@@ -99,6 +115,40 @@ const STEPS = [
   ["02-sign-in-code", "sign-in-code", async (page, t) => {
     await page.getByRole("textbox").first().fill("new@example.com");
     await press(page, t("Continue"));
+  }],
+  // A new customer's first start: nobody has signed in on this computer, so the setup signs in on a page of its own.
+  ["02-first-start", "onboarding&signedout=1", null],
+  ["02-first-sign-in", "onboarding&signedout=1", toSignIn],
+  ["02-first-code", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("textbox").first().fill("new@example.com");
+    await press(page, t("Continue"));
+    await page.locator("input[autocomplete=one-time-code]").first().waitFor({ timeout: 8000 });
+  }],
+  ["02-first-password", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("textbox").first().fill("omar@example.com");
+    await press(page, t("Continue"));
+    await page.locator("input[type=password]").first().waitFor({ timeout: 8000 });
+  }],
+  ["02-first-wrong", "onboarding&signedout=1", typedPassword("wrong")],
+  ["02-first-two-steps", "onboarding&signedout=1", typedPassword("right")],
+  ["02-first-profile", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("textbox").first().fill("new@example.com");
+    await press(page, t("Continue"));
+    const code = page.locator("input[autocomplete=one-time-code]").first();
+    await code.fill("123456", { timeout: 8000 });
+    await code.press("Enter");
+    await page.locator("input[type=checkbox]").first().waitFor({ timeout: 8000 });
+  }],
+  ["02-first-advanced", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.locator(".sign-in-advanced > button").click({ timeout: 8000 });
+  }],
+  ["02-first-pair", "onboarding&signedout=1", async (page, t) => {
+    await toSignIn(page, t);
+    await page.getByRole("button", { name: t("Sign in with QR / code") }).first().click({ timeout: 8000 });
   }],
   ["03-setup-1", "onboarding", null],
   ["03-setup-2", "onboarding", onward(1)],
@@ -238,7 +288,7 @@ async function shot(browser, name, screen, act, lookName, look, lang) {
   const mac = look.platform === "macos";
   await page.addInitScript((is) => Object.defineProperty(Navigator.prototype, "platform", { get: () => is, configurable: true }), mac ? "MacIntel" : "Win32");
   // Before the sign-in the app follows the language it had, or the computer's.
-  if (lang === "ur" && screen.startsWith("sign-in")) await page.addInitScript(() => {
+  if (lang === "ur" && /^sign-in|&signedout=1/.test(screen)) await page.addInitScript(() => {
     localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: null }));
     Object.defineProperty(Navigator.prototype, "languages", { get: () => ["ur"], configurable: true });
     Object.defineProperty(Navigator.prototype, "language", { get: () => "ur", configurable: true });

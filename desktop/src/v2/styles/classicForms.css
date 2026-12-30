@@ -1,0 +1,115 @@
+/* ---- Classic's windows and sign-in forms in the new design ------------------------------------------------------ */
+/* Share, moving or deleting a project and the question window ("Put the original text back?") are still classic's
+   .sheet (views/main/ProjectDialogs.tsx, SettingsControls.tsx) and stand on the page itself. The sign-in form and its
+   code form (views/main/SignInView.tsx, PairingView.tsx) are on a page of their own (.gate) or inside the setup's card
+   (.el-wizard). The new design reaches them all by its mark on the root (components/designMark.ts, which loads this
+   file: the sign-in page is shown before the new design's own part is): its colours under classic's names, and its
+   Dialog's, Button's, field's, switch's and radio's shapes. Classic without the mark keeps its own look. */
+[data-design="v2"] :is(.sheet-backdrop, .sign-in, .pairing) {
+  --surface: var(--el-role-bg-overlay); --surface-2: var(--el-role-bg-subtle); --surface-3: var(--el-role-state-hover);
+  --border: var(--el-role-border-default); --border-strong: var(--el-role-border-control);
+  --text: var(--el-role-text-primary); --text-muted: var(--el-role-text-secondary); --text-faint: var(--el-role-text-secondary);
+  --accent: var(--el-role-accent-default); --accent-strong: var(--el-role-accent-default); --accent-pressed: var(--el-role-accent-hover);
+  --accent-soft: var(--el-role-accent-soft); --accent-text: var(--el-role-accent-text); --on-accent: var(--el-role-text-on-accent);
+  --danger: var(--el-role-danger-default); --danger-soft: var(--el-role-danger-soft); --success: var(--el-role-success-default);
+  --scrim: var(--el-role-scrim-default);
+  --radius-field: var(--el-desktop-control-radius); --radius-sm: var(--el-desktop-control-radius);
+  --text-xs: var(--el-text-caption-size); --text-sm: var(--el-text-body-size); --text-md: var(--el-text-body-size); --text-xl: var(--el-text-title-s-size);
+}
+[data-design="v2"] :is(.sheet-backdrop, .sign-in, .pairing):not(:lang(ur)) {
+  font-family: var(--el-text-body-font); font-size: var(--el-text-body-size); line-height: var(--el-text-body-line);
+}
+[data-design="v2"] .sheet-backdrop { z-index: var(--el-layer-dialog); align-items: center; padding: var(--el-space-24); }
+[data-design="v2"] .sheet:not(.screen-viewer) {
+  inline-size: min(100%, calc(var(--el-space-64) * 7.5));
+  max-block-size: 100%;
+  gap: var(--el-space-16);
+  padding: var(--el-space-24);
+  border: 0;
+  border-radius: var(--el-component-dialog-radius);
+  box-shadow: var(--el-shadow-2);
+}
+[data-design="v2"] .sheet-title { font-size: var(--el-text-title-s-size); font-weight: var(--el-text-title-s-weight); }
+[data-design="v2"] .sheet-title:not(:lang(ur)) { line-height: var(--el-text-title-s-line); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn {
+  block-size: auto; min-block-size: var(--el-component-button-height);
+  padding-inline: var(--el-component-button-padding-x);
+  border-radius: var(--el-desktop-control-radius);
+  font-weight: var(--el-text-body-strong-weight);
+}
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:active:not(:disabled) { transform: none; }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.compact { min-block-size: calc(var(--el-space-24) + var(--el-space-4)); padding-inline: var(--el-space-8); font-size: var(--el-text-caption-size); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.icon-only { min-inline-size: var(--el-component-button-height); padding-inline: 0; }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:not(.primary, .ghost, .danger, .text, .sign-in-google, .sign-in-passkey) { background: var(--el-role-bg-surface); border-color: var(--el-role-border-control); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:not(.primary, .ghost, .danger, .text, .sign-in-google, .sign-in-passkey):hover:not(:disabled) { background: var(--el-role-state-hover); }
+/* The window's own buttons: the way out as the new design's plain button, and one that deletes in red words. */
+[data-design="v2"] .sheet-actions > .btn.ghost:not(.danger) { border-color: var(--el-role-border-control); color: var(--el-role-text-primary); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.danger.solid { background: transparent; border-color: var(--el-role-border-control); color: var(--el-role-danger-default); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.danger:hover:not(:disabled) { background: var(--el-role-danger-soft); color: var(--el-role-danger-default); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) :is(.input, .select) { min-block-size: var(--el-component-field-height); border-color: var(--el-role-border-strong); }
+[data-design="v2"] .sheet .links-list { gap: var(--el-space-8); }
+[data-design="v2"] .sheet .link-row { padding: var(--el-space-8) var(--el-space-12); }
+[data-design="v2"] .sheet .segmented { justify-self: start; gap: var(--el-space-2); padding: var(--el-space-2); border-radius: var(--el-radius-sm); }
+[data-design="v2"] .sheet .segmented > button { min-block-size: calc(var(--el-space-32) - var(--el-space-4)); border-radius: var(--el-radius-sm); }
+[data-design="v2"] .sheet .segmented > button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
+  background: var(--el-role-bg-surface); box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-border-default);
+}
+[data-design="v2"] .sheet .switch {
+  inline-size: calc(var(--el-space-32) + var(--el-space-4)); block-size: var(--el-space-20);
+  border: 0; background: var(--el-role-border-strong);
+}
+[data-design="v2"] .sheet .switch::after {
+  inset: var(--el-space-2) auto auto; inset-inline-start: var(--el-space-2);
+  inline-size: var(--el-space-16); block-size: var(--el-space-16);
+  background: var(--el-role-bg-surface);
+  transform: none;
+  transition: inset-inline-start var(--el-motion-fast) var(--el-motion-ease-out);
+}
+[data-design="v2"] .sheet .switch.on { background: var(--el-role-accent-default); }
+[data-design="v2"] .sheet .switch.on::after { inset-inline-start: calc(100% - var(--el-space-16) - var(--el-space-2)); }
+[data-design="v2"] .sheet .radio-row input {
+  appearance: none;
+  inline-size: var(--el-space-16); block-size: var(--el-space-16);
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface);
+  cursor: pointer;
+}
+[data-design="v2"] .sheet .radio-row input:checked { border-color: var(--el-role-accent-default); border-width: calc(var(--el-space-4) + var(--el-space-2) / 2); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) :is(button, input, select, textarea):focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .input:focus { box-shadow: none; }
+/* A button that can't be pressed is the new design's grey one, not a pale coloured one. */
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:disabled {
+  opacity: 1;
+  border-color: var(--el-role-border-default);
+  background: var(--el-role-bg-subtle);
+  color: color-mix(in srgb, var(--el-role-text-secondary) 75%, var(--el-role-text-disabled));
+}
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:is(.ghost, .text):disabled { border-color: transparent; background: transparent; }
+
+/* ---- Before anybody signed in ------------------------------------------------------------------------------------ */
+/* The ground behind the sign-in page, up to the window's edges (html and body draw it from --bg). */
+:root[data-design="v2"]:has(.gate) { --bg: var(--el-role-bg-canvas); }
+/* One column with even distances: the forms' own margins go. */
+[data-design="v2"] :is(.sign-in, .pairing) { display: flex; flex-direction: column; gap: var(--el-space-12); color: var(--el-role-text-primary); }
+[data-design="v2"] :is(.sign-in, .pairing) > * { margin-block: 0; }
+[data-design="v2"] .gate :is(.sign-in, .pairing) {
+  --surface: var(--el-role-bg-surface);
+  padding: var(--el-space-24);
+  border-radius: var(--el-desktop-card-radius);
+  box-shadow: none;
+}
+/* In the setup the form starts at its card's text edge, and is no wider than on its own page. */
+[data-design="v2"] .el-wizard :is(.sign-in, .pairing) { inline-size: min(100%, calc(var(--el-space-64) * 6)); }
+[data-design="v2"] :is(.sign-in, .pairing) .page-title { font-size: var(--el-text-title-m-size); font-weight: var(--el-text-title-m-weight); }
+[data-design="v2"] .el-wizard :is(.sign-in, .pairing) .page-title { font-size: var(--el-text-title-s-size); }
+[data-design="v2"] :is(.sign-in, .pairing) .page-title:not(:lang(ur)) { line-height: var(--el-text-title-m-line); }
+[data-design="v2"] :is(.sign-in, .pairing) .page-title + :is(.page-sub, .sign-in-email) { margin-block-start: calc(-1 * var(--el-space-8)); }
+[data-design="v2"] :is(.sign-in, .pairing) .field { gap: var(--el-space-4); color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
+[data-design="v2"] :is(.sign-in, .pairing) .field:not(:lang(ur)) { font-size: var(--el-text-body-size); }
+[data-design="v2"] :is(.sign-in, .pairing) :is(.input, .field > .small) { font-weight: var(--el-text-body-weight); }
+/* A button of words alone at a line's end: its words, not its padding, stand at the form's edge. */
+[data-design="v2"] :is(.sign-in-advanced, .sign-in-resend) > .btn:first-child { margin-inline-start: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
+[data-design="v2"] :is(.sign-in-email, .sign-in-resend) > .btn:last-child { margin-inline-end: calc(-1 * var(--el-space-8)); }
+[data-design="v2"] .sign-in-forgot { margin-inline: auto calc(-1 * var(--el-space-8)); }
+/* "I accept the Terms and Privacy": one sentence, its two links as close as its words. */
+[data-design="v2"] .sign-in-accept > .btn.compact { min-block-size: 0; padding-inline: 0; }

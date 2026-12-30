@@ -2998,7 +2998,7 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__step--done { color: var(--el-role-success-default); }
 /* The tick is as wide as the dot with its margins: the line keeps its length, and "Done" does not jump to a second line. */
 .el-wizard__step > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); flex: none; }
-.el-wizard__dot { margin-inline: 2px; inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
+.el-wizard__dot { margin-inline: var(--el-space-2); inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
 .el-wizard__body { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
 .el-wizard__body > :is(h2, .el-wizard__group):not(:first-child) { margin-block-start: var(--el-space-12); }
@@ -3012,6 +3012,8 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__verdict { margin: 0; padding-inline-start: var(--el-space-20); }
 .el-wizard__actions { display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); align-self: stretch; margin-block-start: var(--el-space-8); }
 .el-wizard__actions--end { justify-content: flex-end; }
+/* "Skip setup" has no frame: its words, not its padding, stand at the text's edge. */
+.el-wizard__actions > .el-button--quiet:first-child { margin-inline-start: calc(-1 * var(--el-component-button-padding-x)); }
 
 /* ---- The Library's filters and views (PLAN_LIBRARY_FILTERS) ------------------------------------------------------- */
 /* The sidebar: section headers in small capitals of the caption size, rows 32 px with 16 px icons, the current row on a
@@ -4233,82 +4235,3 @@ button.el-submission__part-main:hover .el-submission__part-name { text-decoratio
 :lang(ur) .msg-size-large { font-size: var(--el-text-urdu-title-m-size); }
 /* A sender's colour: the label preset of that name (.el-label--<name>, a data colour of lib/dataColours) sets the shade. */
 .msg-colour { color: var(--label-text); }
-
-/* ---- Classic's windows in the new design --------------------------------------------------------------------- */
-/* Share, moving or deleting a project and the question window ("Put the original text back?") are still classic's
-   .sheet (views/main/ProjectDialogs.tsx, SettingsControls.tsx). They stand on the page itself, so the new design reaches
-   them by its mark on the root (components/designMark.ts): its colours under classic's names, and its Dialog's, Button's,
-   field's, switch's and radio's shapes. Classic without the mark keeps its own look. */
-[data-design="v2"] .sheet-backdrop {
-  --surface: var(--el-role-bg-overlay); --surface-2: var(--el-role-bg-subtle); --surface-3: var(--el-role-state-hover);
-  --border: var(--el-role-border-default); --border-strong: var(--el-role-border-control);
-  --text: var(--el-role-text-primary); --text-muted: var(--el-role-text-secondary); --text-faint: var(--el-role-text-secondary);
-  --accent: var(--el-role-accent-default); --accent-strong: var(--el-role-accent-default); --accent-pressed: var(--el-role-accent-hover);
-  --accent-soft: var(--el-role-accent-soft); --accent-text: var(--el-role-accent-text); --on-accent: var(--el-role-text-on-accent);
-  --danger: var(--el-role-danger-default); --danger-soft: var(--el-role-danger-soft); --success: var(--el-role-success-default);
-  --scrim: var(--el-role-scrim-default);
-  --radius-field: var(--el-desktop-control-radius); --radius-sm: var(--el-desktop-control-radius);
-  --text-xs: var(--el-text-caption-size); --text-sm: var(--el-text-body-size); --text-md: var(--el-text-body-size); --text-xl: var(--el-text-title-s-size);
-  z-index: var(--el-layer-dialog);
-  align-items: center;
-  padding: var(--el-space-24);
-}
-[data-design="v2"] .sheet-backdrop:not(:lang(ur)) {
-  font-family: var(--el-text-body-font); font-size: var(--el-text-body-size); line-height: var(--el-text-body-line);
-}
-[data-design="v2"] .sheet:not(.screen-viewer) {
-  inline-size: min(100%, calc(var(--el-space-64) * 7.5));
-  max-block-size: 100%;
-  gap: var(--el-space-16);
-  padding: var(--el-space-24);
-  border: 0;
-  border-radius: var(--el-component-dialog-radius);
-  box-shadow: var(--el-shadow-2);
-}
-[data-design="v2"] .sheet-title { font-size: var(--el-text-title-s-size); font-weight: var(--el-text-title-s-weight); }
-[data-design="v2"] .sheet-title:not(:lang(ur)) { line-height: var(--el-text-title-s-line); }
-[data-design="v2"] .sheet .btn {
-  block-size: auto; min-block-size: var(--el-component-button-height);
-  padding-inline: var(--el-component-button-padding-x);
-  border-radius: var(--el-desktop-control-radius);
-  font-weight: var(--el-text-body-strong-weight);
-}
-[data-design="v2"] .sheet .btn:active:not(:disabled) { transform: none; }
-[data-design="v2"] .sheet .btn.compact { min-block-size: calc(var(--el-space-24) + var(--el-space-4)); padding-inline: var(--el-space-8); font-size: var(--el-text-caption-size); }
-[data-design="v2"] .sheet .btn.icon-only { min-inline-size: var(--el-component-button-height); padding-inline: 0; }
-[data-design="v2"] .sheet .btn:not(.primary, .ghost, .danger, .text) { background: var(--el-role-bg-surface); border-color: var(--el-role-border-control); }
-[data-design="v2"] .sheet .btn:not(.primary, .ghost, .danger, .text):hover:not(:disabled) { background: var(--el-role-state-hover); }
-/* The window's own buttons: the way out as the new design's plain button, and one that deletes in red words. */
-[data-design="v2"] .sheet-actions > .btn.ghost:not(.danger) { border-color: var(--el-role-border-control); color: var(--el-role-text-primary); }
-[data-design="v2"] .sheet .btn.danger.solid { background: transparent; border-color: var(--el-role-border-control); color: var(--el-role-danger-default); }
-[data-design="v2"] .sheet .btn.danger:hover:not(:disabled) { background: var(--el-role-danger-soft); color: var(--el-role-danger-default); }
-[data-design="v2"] .sheet :is(.input, .select) { min-block-size: var(--el-component-field-height); border-color: var(--el-role-border-strong); }
-[data-design="v2"] .sheet .links-list { gap: var(--el-space-8); }
-[data-design="v2"] .sheet .link-row { padding: var(--el-space-8) var(--el-space-12); }
-[data-design="v2"] .sheet .segmented { justify-self: start; gap: var(--el-space-2); padding: var(--el-space-2); border-radius: var(--el-radius-sm); }
-[data-design="v2"] .sheet .segmented > button { min-block-size: calc(var(--el-space-32) - var(--el-space-4)); border-radius: var(--el-radius-sm); }
-[data-design="v2"] .sheet .segmented > button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
-  background: var(--el-role-bg-surface); box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-border-default);
-}
-[data-design="v2"] .sheet .switch {
-  inline-size: calc(var(--el-space-32) + var(--el-space-4)); block-size: var(--el-space-20);
-  border: 0; background: var(--el-role-border-strong);
-}
-[data-design="v2"] .sheet .switch::after {
-  inset: var(--el-space-2) auto auto; inset-inline-start: var(--el-space-2);
-  inline-size: var(--el-space-16); block-size: var(--el-space-16);
-  background: var(--el-role-bg-surface);
-  transform: none;
-  transition: inset-inline-start var(--el-motion-fast) var(--el-motion-ease-out);
-}
-[data-design="v2"] .sheet .switch.on { background: var(--el-role-accent-default); }
-[data-design="v2"] .sheet .switch.on::after { inset-inline-start: calc(100% - var(--el-space-16) - var(--el-space-2)); }
-[data-design="v2"] .sheet .radio-row input {
-  appearance: none;
-  inline-size: var(--el-space-16); block-size: var(--el-space-16);
-  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
-  background: var(--el-role-bg-surface);
-  cursor: pointer;
-}
-[data-design="v2"] .sheet .radio-row input:checked { border-color: var(--el-role-accent-default); border-width: calc(var(--el-space-4) + var(--el-space-2) / 2); }
-[data-design="v2"] .sheet :is(button, input, select, textarea):focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }

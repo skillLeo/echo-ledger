@@ -1,4 +1,7 @@
 import { cleanup, render } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { useDesignMark } from "./designMark";
 
@@ -21,5 +24,9 @@ describe("the new design's mark on the page's root", () => {
     rerender(<Window on />);
     unmount();
     expect(root.dataset.design).toBeUndefined();
+  });
+
+  it("brings the styles that go with it: the sign-in page stands before v2.css is loaded", () => {
+    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "designMark.ts"), "utf8")).toContain('import "../styles/classicForms.css";');
   });
 });
