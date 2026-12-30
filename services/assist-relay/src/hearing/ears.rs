@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::future::ready;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ use madad_record::record;
 use madad_sound::{Clip, Heard as Sounds, Side};
 use serde_json::json;
 use serde_json::value::RawValue;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep};
 
@@ -39,6 +39,7 @@ use super::every_line::OPENAI;
 use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
 use super::limits::{Hold, Meter};
 use super::lines::{Answer, Word};
+use super::marks::{self, More, Rule, Voter, WordMarks};
 use super::money::Money;
 use super::numbers::{live, row_of};
 use super::room::Rows;
@@ -174,6 +175,8 @@ pub struct Started {
     sounds: Sounds,
     heard: mpsc::UnboundedReceiver<(Instant, Heard)>,
     no_more: Arc<AtomicBool>,
+    /// Who waits to hear whether the third ear should hear the line too ([`marks`]): only the finished line can say that.
+    more: Option<oneshot::Sender<More>>,
     #[allow(dead_code, reason = "the engines stop when it is dropped")]
     engines: JoinSet<()>,
 }
@@ -183,6 +186,7 @@ impl Started {
         heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
         (clip_from_ms, sounds): (u64, Sounds),
         no_more: Arc<AtomicBool>,
+        more: Option<oneshot::Sender<More>>,
         held: Hold,
     ) -> Self {
         let (tell, told) = mpsc::unbounded_channel();
@@ -202,6 +206,7 @@ impl Started {
             sounds,
             heard: told,
             no_more,
+            more,
             engines,
         }
     }
@@ -372,14 +377,37 @@ pub fn engines(deps: &SessionDeps) -> Arc<dyn Ears> {
 pub struct SecondEars {
     engines: Engines,
     early: bool,
+    word_marks: WordMarks,
+    rule: Mutex<Rule>,
 }
 
 impl SecondEars {
     pub fn new(config: EarsConfig, again: AgainConfig) -> Self {
         SecondEars {
             early: config.early,
+            word_marks: config.word_marks,
+            rule: Mutex::default(),
             engines: Engines::new(config, again),
         }
+    }
+
+    /// Another rule for the marks of the ears, for a test.
+    pub fn vote_by(&self, rule: Rule) {
+        *self.rule.lock().unwrap_or_else(PoisonError::into_inner) = rule;
+    }
+
+    fn rule(&self) -> Rule {
+        *self.rule.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The rule for the marks of the ears. `None`: they are off.
+    fn vote(&self) -> Option<Rule> {
+        (self.word_marks != WordMarks::Off).then(|| self.rule())
+    }
+
+    /// Whether the third ear may be asked for more lines than today: only for what the other side says.
+    fn asks_more(&self, is_theirs: bool) -> bool {
+        self.word_marks == WordMarks::EveryLine && is_theirs
     }
 
     /// With engines and judges that only pretend, for a test.
@@ -391,9 +419,19 @@ impl SecondEars {
     ) -> Self {
         SecondEars {
             early: config.early,
+            word_marks: config.word_marks,
+            rule: Mutex::default(),
             engines: Engines::made_by(config, again, make, make_judge),
         }
     }
+}
+
+/// Who decides for a finished line whether the third ear hears it too ([`marks::asks_ear3`]). `None`: nobody is asked.
+fn more_for(rule: Rule, ask: &Ask<impl Sized>, clip_from_ms: u64) -> Option<More> {
+    let words: Vec<HeardWord> = ask.words.iter().cloned().map(heard_word).collect();
+    let (at_ms, text, lang) = ((ask.start_ms, ask.end_ms), ask.text.clone(), ask.lang.clone().unwrap_or_default());
+    let of_line = move |heard: &Heard| compare::words_of_the_line(heard, clip_from_ms, at_ms, (&text, &lang));
+    marks::asks_ear3(rule, ask.lang.as_deref(), &ask.text, &words, of_line)
 }
 
 impl Ears for SecondEars {
@@ -408,15 +446,22 @@ impl Ears for SecondEars {
         let (ask, clip) = ask.without_clip();
         let (from_ms, sounds) = (clip.from_ms(), clip.heard());
         drop(clip);
-        let heard = compare::heard(
+        let more = self.asks_more(ask.side == Side::Them).then(|| more_for(self.rule(), &ask, from_ms)).flatten().map(|more| {
+            let (tell, told) = oneshot::channel();
+            // The line is finished, so the answer is there before anybody asks.
+            let _ = tell.send(more);
+            told
+        });
+        let heard = compare::heard_and(
             &row,
             question,
             from_ms,
             (ask.start_ms, ask.end_ms),
             &ask.text,
             Arc::default(),
+            more,
         );
-        answers(ask, heard, from_ms, sounds, NO_EAR)
+        answers(ask, heard, from_ms, sounds, NO_EAR, self.vote())
     }
 
     fn starts_early(&self) -> bool {
@@ -441,18 +486,29 @@ impl Ears for SecondEars {
         }
         let (from_ms, sounds) = (clip.from_ms(), clip.heard());
         let no_more = Arc::default();
-        let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms), "", Arc::clone(&no_more));
-        Some(Started::new(heard, (from_ms, sounds), no_more, held))
+        // Only the other side is heard this early, and only its finished line says whether the third ear is wanted.
+        let (tell, more) = match self.asks_more(true) {
+            true => Some(oneshot::channel()).unzip(),
+            false => (None, None),
+        };
+        let heard = compare::heard_and(&row, question, from_ms, (start_ms, end_ms), "", Arc::clone(&no_more), more);
+        Some(Started::new(heard, (from_ms, sounds), no_more, tell, held))
     }
 
     fn go_on(&self, ask: Ask<Started>) -> Listening {
-        let (ask, started) = ask.without_clip();
+        let (ask, mut started) = ask.without_clip();
         let (from_ms, sounds) = (started.clip_from_ms, started.sounds);
-        answers(ask, started.answers(), from_ms, sounds, NO_EAR)
+        if let Some(tell) = started.more.take()
+            && let Some(more) = (ask.side == Side::Them).then(|| more_for(self.rule(), &ask, from_ms)).flatten()
+        {
+            // Nobody waits for it any more: the engines are through.
+            let _ = tell.send(more);
+        }
+        answers(ask, started.answers(), from_ms, sounds, NO_EAR, self.vote())
     }
 
     fn only_a_part(&self, ask: Ask<()>, why: &'static str) -> Listening {
-        answers(ask, stream::empty(), 0, Sounds::Normal, why)
+        answers(ask, stream::empty(), 0, Sounds::Normal, why, None)
     }
 
     fn listeners(&self, language: &str, english_inside: bool) -> Option<Listeners> {
@@ -517,6 +573,7 @@ fn answers(
     clip_from_ms: u64,
     sounds: Sounds,
     why: &'static str,
+    vote: Option<Rule>,
 ) -> Listening {
     let Ask {
         side,
@@ -543,6 +600,8 @@ fn answers(
         return Box::pin(stream::once(ready(no_clip(why))));
     };
     let mut words: Vec<HeardWord> = words.into_iter().map(heard_word).collect();
+    // The ears vote on the words as the live engine wrote them, and what an engine says goes to the app before any vote.
+    let (voter, marks) = vote.and_then(|rule| Voter::new(rule, lang.as_deref(), &text, &words)).unzip();
     if sounds != Sounds::Normal {
         nothing_sure_of(&facts, &mut words);
     }
@@ -571,32 +630,47 @@ fn answers(
         ear1: None,
     };
     let mut of_the_part = part.map(|part| (part, job.clone(), names.clone()));
-    let data = compare::compared(heard, job, clip_from_ms, names.list.clone(), before);
+    let data = compare::compared_for_a_vote(heard, job, clip_from_ms, names.list.clone(), before, voter.is_some());
     let mut answered = false;
-    Box::pin(
-        data.map(Some)
+    let mut voter = voter;
+    let of_the_engines = data.map(Some)
             .chain(stream::once(ready(None)))
             .flat_map(move |data| {
                 // The bytes count for as long as an engine may have the sound.
                 let _ = &held;
                 stream::iter(match data {
-                    Some((data, wrote)) => {
+                    Some((data, wrote, for_the_vote)) => {
                         answered = true;
+                        if let (Some(voter), Some(heard)) = (&voter, for_the_vote) {
+                            voter.heard(heard);
+                        }
                         vec![Answer {
                             of: "ear2",
                             data,
                             wrote: Some(wrote),
                         }]
                     }
-                    None if answered => Vec::new(),
-                    // Nobody had an answer: the app need not wait to the end, also not for what stands beside a question about the beginning.
                     None => {
-                        let of_the_part = of_the_part.take().and_then(|(part, job, names)| part.answer(&job, &names));
-                        of_the_part.into_iter().chain([no_clip(why)]).collect()
+                        // No engine says anything more. The vote ends with what it has.
+                        voter = None;
+                        if answered {
+                            Vec::new()
+                        } else {
+                            // Nobody had an answer: the app need not wait to the end, also not for what stands beside a question about the beginning.
+                            let of_the_part = of_the_part.take().and_then(|(part, job, names)| part.answer(&job, &names));
+                            of_the_part.into_iter().chain([no_clip(why)]).collect()
+                        }
                     }
                 })
-            }),
-    )
+            });
+    match marks {
+        // A mark comes only after the answer it was found in, so the first thing a line gets is what it gets today.
+        Some(marks) => {
+            let marks = stream::unfold(marks, |mut marks| async move { marks.recv().await.map(|mark| (mark, marks)) });
+            Box::pin(stream::select(of_the_engines, marks))
+        }
+        None => Box::pin(of_the_engines),
+    }
 }
 
 fn no_ear() -> Answer {
