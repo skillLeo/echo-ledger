@@ -158,6 +158,8 @@ describe("a group's page (UX-11)", () => {
       expect(screen.getByRole("switch", { name })).toBeInTheDocument();
     }
     await waitFor(() => expect(document.querySelector(".is-highlighted")?.id).toBe("setting-app.autostart"));
+    // Why one would want it: nothing is recorded by an app that is not running.
+    expect(document.getElementById("setting-app.autostart")).toHaveTextContent("Calls are recorded only while EchoLedger is running.");
     fireEvent.click(screen.getByRole("switch", { name: "Start when I sign in" }));
     await act(flushAsync);
     expect(callsOf("update_settings")).toContainEqual({ patch: { autostart: !SETTINGS.autostart } });
