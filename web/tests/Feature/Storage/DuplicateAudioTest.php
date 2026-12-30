@@ -608,3 +608,68 @@ it('has the night\'s recount count a file where it is still played when the row 
         ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => $bytes, 'trash' => 0])
         ->and(stoeCounter($user))->toBe($bytes);
 });
+
+/*
+| The file a new upload is pointed at replaces that upload, so it must be whole: there, and of the size it was written
+| with. Otherwise the upload keeps its own file, and the damaged one and every recording that reads it stay as they were.
+*/
+describe('an upload of a sound whose stored file is damaged', function () {
+    beforeEach(function () {
+        $this->user = Fx::user();
+        $this->plain = Fixtures::audio(3000, 'SENT-AGAIN-');
+        $this->send = fn (): Recording => stoeUpload(Fx::session($this->user, Fx::device($this->user)), $this->plain);
+        $this->first = ($this->send)();
+        $this->travel(1)->minutes();
+    });
+
+    it('keeps its own file, touches nothing of the damaged one, and the next upload shares the whole one', function (Closure $damage) {
+        $sharer = ($this->send)();
+        $this->travel(1)->minutes();
+        expect($sharer->stored_path)->toBe($this->first->stored_path)->and($sharer->stored_size_bytes)->toBe(0);
+        $disk = Storage::disk('recordings');
+        $disk->put($this->first->stored_path, $left = $damage($disk->get($this->first->stored_path)));
+
+        $again = ($this->send)();
+        expect($again->isReady())->toBeTrue()
+            ->and($again->stored_path)->not->toBe($this->first->stored_path)
+            ->and($again->shared_file_of)->toBeNull()
+            ->and(stoePlays($again))->toBe($this->plain)
+            ->and($disk->get($this->first->stored_path))->toBe($left)
+            ->and($this->first->fresh()->getAttributes())->toBe($this->first->getAttributes())
+            ->and($sharer->fresh()->getAttributes())->toBe($sharer->getAttributes());
+
+        $this->travel(1)->minutes();
+        $third = ($this->send)();
+        expect($third->stored_path)->toBe($again->stored_path)
+            ->and($third->stored_size_bytes)->toBe(0)
+            ->and(stoePlays($third))->toBe($this->plain)
+            ->and(stoeStoredFiles())->toHaveCount(2)
+            ->and(stoeCounter($this->user))->toBe($this->first->stored_size_bytes + $again->stored_size_bytes)
+            ->and(stoeCounter($this->user))->toBe(app(StorageMeter::class)->count($this->user->id)['total']);
+    })->with([
+        'emptied' => [fn (string $stored): string => ''],
+        'cut to 1000 bytes' => [fn (string $stored): string => substr($stored, 0, 1000)],
+        'one byte short' => [fn (string $stored): string => substr($stored, 0, -1)],
+        'with bytes added' => [fn (string $stored): string => $stored.'x'],
+    ]);
+
+    it('keeps its own file when no size was written down for the stored one', function (?int $size) {
+        $this->first->update(['stored_size_bytes' => $size]);
+
+        $again = ($this->send)();
+        expect($again->stored_path)->not->toBe($this->first->stored_path)->and(stoePlays($again))->toBe($this->plain);
+    })->with(['none' => [null], 'zero' => [0]]);
+
+    it('keeps its own file when the damaged size was written down by the nightly count', function () {
+        ($this->send)();
+        $disk = Storage::disk('recordings');
+        $disk->put($this->first->stored_path, substr($disk->get($this->first->stored_path), 0, -10));
+        DB::table('recordings')->update(['stored_size_bytes' => 0]);
+        app(StorageMeter::class)->recountAll(log: false);
+        expect((int) Recording::query()->max('stored_size_bytes'))->toBe($disk->size($this->first->stored_path));
+
+        $this->travel(1)->minutes();
+        $again = ($this->send)();
+        expect($again->stored_path)->not->toBe($this->first->stored_path)->and(stoePlays($again))->toBe($this->plain);
+    });
+});

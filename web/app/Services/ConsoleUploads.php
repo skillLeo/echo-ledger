@@ -19,6 +19,7 @@ use App\Services\Data\CompleteOutcome;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\FilingRules;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\WholeRecordings;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
@@ -32,8 +33,8 @@ use League\MimeTypeDetection\FinfoMimeTypeDetector;
 /**
  * Library → Upload in the console: sound and video files sent from the browser in chunks, through the same
  * chunk / assemble / verify path the devices use (ChunkedUploadService). Each file becomes its own Web recording titled
- * from its file name. The browser hashes the file first, so a file whose sound is already in the workspace's Library
- * is skipped before any of it is sent, and the same file picked again resumes its unfinished upload.
+ * from its file name. The browser hashes the file first, so a file whose sound the person's Library already has
+ * whole is skipped before any of it is sent, and the same file picked again resumes its unfinished upload.
  */
 final class ConsoleUploads
 {
@@ -147,8 +148,8 @@ final class ConsoleUploads
 
     /**
      * Starts the upload of one file, or picks up the person's unfinished upload of the same file. Throws ApiError
-     * 409 `duplicate_recording` when the file's sound is already in the workspace's Library, 403 at a plan limit and
-     * 409 `too_many_open_uploads`.
+     * 409 `duplicate_recording` when the person's Library already has the file's sound whole (WholeRecordings, the
+     * same rule as the apps' imports), 403 at a plan limit and 409 `too_many_open_uploads`.
      *
      * @param  array{name: string, size: int, sha256: string, type?: string|null, duration_ms?: int|null, client_id?: string|null, language?: string|null}  $file
      * @return array{recording: Recording, resumed: bool}
@@ -161,13 +162,27 @@ final class ConsoleUploads
         }
         $sha = strtolower($file['sha256']);
         $size = (int) $file['size'];
+        $library = app(WholeRecordings::class);
+        do {
+            // Before the person's row is locked: it asks the storage.
+            $sent = $library->sentIds($workspaceId, $user->id, $sha);
+            $inLibrary = $library->withSound($workspaceId, $user->id, $sha);
+            if ($inLibrary !== null) {
+                throw new ApiError(409, 'duplicate_recording', self::DUPLICATE_MESSAGE, $this->sessionLink($inLibrary->loadMissing('captureSession')->captureSession));
+            }
 
-        return DB::transaction(function () use ($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize): array {
-            // The same file in two tabs, or two files with one upload left today: the second finds what the first one made.
-            ChunkedUploadService::holdStarts($workspaceId, $user->id);
+            $started = DB::transaction(function () use ($library, $sent, $user, $workspaceId, $file, $mime, $size, $sha, $chunkSize): ?array {
+                // The same file in two tabs, or two files with one upload left today: the second finds what the first one made.
+                ChunkedUploadService::holdStarts($workspaceId, $user->id);
+                if (array_diff($library->sentIds($workspaceId, $user->id, $sha), $sent) !== []) {
+                    return null; // Sent to the end since the look: look again, with nothing locked.
+                }
 
-            return $this->startNow($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize);
-        });
+                return $this->startNow($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize);
+            });
+        } while ($started === null);
+
+        return $started;
     }
 
     /**
@@ -178,17 +193,12 @@ final class ConsoleUploads
      */
     private function startNow(User $user, int $workspaceId, array $file, string $mime, int $size, string $sha, int $chunkSize): array
     {
-        // Live recordings only: the undo bin and deleted recordings do not count.
-        $matches = Recording::query()->with('captureSession')
+        // The website's own unfinished upload of it, not in Trash. Any other recording that is not whole is left as it is.
+        $unfinished = Recording::query()->with('captureSession')
             ->where('role', RecordingRole::Primary->value)->where('sha256', $sha)
             ->whereIn('capture_session_id', CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson()->select('id'))
-            ->orderBy('created_at')->get();
-        $inLibrary = $matches->first(fn (Recording $r): bool => ! $this->isResumable($r, $user, $size));
-        if ($inLibrary instanceof Recording) {
-            throw new ApiError(409, 'duplicate_recording', self::DUPLICATE_MESSAGE, $this->sessionLink($inLibrary->captureSession));
-        }
+            ->orderBy('created_at')->get()->first(fn (Recording $r): bool => $this->isResumable($r, $user, $size));
         $client = $this->client($workspaceId, $file['client_id'] ?? null);
-        $unfinished = $matches->first();
         if ($unfinished instanceof Recording) {
             // The batch's client and language apply to the resumed file too.
             $unfinished->captureSession->update(['client_id' => $client?->id, 'language' => LanguageChoice::normalize($file['language'] ?? null)]);

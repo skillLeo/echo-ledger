@@ -20,6 +20,7 @@ use App\Services\Data\CompleteOutcome;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAlerts;
+use App\Services\Storage\WholeRecordings;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -404,8 +405,9 @@ final class ChunkedUploadService
     /**
      * Stores a verified upload once per person (STO-E, docs/PLAN_STORAGE.md §2): when the same person already has the
      * very same file (same SHA-256 and size) stored for a recording in the same workspace that is not in Trash, the new
-     * recording reads that file and adds nothing to their storage; otherwise it is encrypted as its own file. Never
-     * across people or workspaces. Off (`echoledger.dedupe_recordings`): every upload stores its own file.
+     * recording reads that file and adds nothing to their storage; otherwise it is encrypted as its own file. So it is
+     * when the stored file is damaged: that file and the recordings that read it stay as they are. Never across people or
+     * workspaces. Off (`echoledger.dedupe_recordings`): every upload stores its own file.
      *
      * Two identical uploads finishing at the same moment may both find no stored copy: then each keeps its own file and
      * both count. Nothing is lost; the next identical upload reads the earlier of the two.
@@ -418,10 +420,11 @@ final class ChunkedUploadService
     }
 
     /**
-     * Points [$recording] at the same person's stored copy of its file in the same workspace. The copy's file is looked
-     * for first (on S3 a request, never made while rows are locked); then the copy's row is locked and read again, so a
-     * delete running at the same time either sees this recording using the file (and keeps it) or has already removed
-     * the row (and this recording keeps its own file).
+     * Points [$recording] at the same person's stored copy of its file in the same workspace: the earliest whose file is
+     * whole (WholeRecordings), since the upload itself is thrown away afterwards. The files are looked at first (on S3 a
+     * request, never made while rows are locked); then the copy's row is locked and read again, so a delete running at
+     * the same time either sees this recording using the file (and keeps it) or has already removed the row (and this
+     * recording keeps its own file).
      */
     private function reuseStoredFile(Recording $recording): bool
     {
@@ -440,8 +443,8 @@ final class ChunkedUploadService
                 ->where('upload_status', UploadStatus::Ready->value)->whereNotNull('stored_path')->where('stored_path', '!=', '')
                 ->whereIn('capture_session_id', $live)->orderBy('created_at')->orderBy('id');
         };
-        $candidate = $copies()->first();
-        if ($candidate === null || ! $this->files()->exists((string) $candidate->stored_path)) {
+        $candidate = app(WholeRecordings::class)->firstWhole($copies()->get());
+        if ($candidate === null) {
             return false;
         }
 

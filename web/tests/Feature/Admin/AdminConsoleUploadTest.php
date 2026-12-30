@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
 use App\Enums\SourceDevice;
+use App\Enums\UploadStatus;
 use App\Enums\WorkspaceRole;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Models\CaptureSession;
@@ -17,6 +18,7 @@ use App\Models\Workspace;
 use App\Services\ChunkedUploadService;
 use App\Services\ConsoleUploads;
 use App\Services\RecordingIngestor;
+use App\Services\Storage\AudioBin;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Support\WavFile;
@@ -313,6 +315,165 @@ describe('duplicates', function () {
         $this->readyRecording(CaptureSession::factory()->create(['user_id' => $this->admin->id]), uplWav(4096));
 
         uplStart($this, $bytes)->assertCreated();
+    });
+});
+
+/*
+ * "Already in your Library" tells a person the file is safe, so the server must have its whole sound: the same rule as the
+ * apps' imports (WholeRecordings, tests/Feature/Api/DuplicateImportTest.php).
+ */
+describe('the same sound when the server does not have it whole', function () {
+    beforeEach(function () {
+        $this->sound = uplWav(4096);
+        // The same person's recording of it, sent by one of their apps.
+        $this->earlier = CaptureSession::factory()->create(['user_id' => $this->admin->id, 'status' => SessionStatus::Uploading]);
+        $this->unsent = fn (): Recording => app(ChunkedUploadService::class)->createRecording($this->earlier, [
+            'role' => 'primary', 'mime' => 'audio/wav', 'channels' => 1, 'size_bytes' => 4096, 'sha256' => hash('sha256', $this->sound),
+        ], 1024);
+        $this->takesItIn = function (): void {
+            $start = uplStart($this, $this->sound)->assertCreated()->assertJson(['resumed' => false, 'status' => 'pending']);
+            expect($start->json('session_id'))->not->toBe($this->earlier->id);
+        };
+    });
+
+    it('takes the file in while an app has sent nothing of it', function () {
+        ($this->unsent)();
+
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in while an app has sent half of it', function () {
+        $recording = ($this->unsent)();
+        $body = fopen('php://memory', 'r+');
+        fwrite($body, substr($this->sound, 0, 1024));
+        rewind($body);
+        app(ChunkedUploadService::class)->storeChunk($recording, 0, hash('sha256', substr($this->sound, 0, 1024)), $body);
+        expect($recording->refresh()->upload_status)->toBe(UploadStatus::Uploading)->and($recording->received_chunks)->toBe([0]);
+
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in while its sound is still being put together and checked', function () {
+        ($this->unsent)()->update(['upload_status' => UploadStatus::Assembling, 'received_chunks' => [0, 1, 2, 3], 'assembling_since' => now()]);
+
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in while the website\'s own upload of it is still being checked', function () {
+        $first = uplStart($this, $this->sound)->assertCreated()->json('recording_id');
+        Recording::query()->findOrFail($first)->update(['upload_status' => UploadStatus::Assembling, 'assembling_since' => now()]);
+
+        expect(uplStart($this, $this->sound)->assertCreated()->json('recording_id'))->not->toBe($first);
+    });
+
+    it('takes the file in when an app\'s upload of it failed', function () {
+        ($this->unsent)()->update(['upload_status' => UploadStatus::Failed, 'error' => 'Checksum mismatch.']);
+
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in while the recording is in Trash, and skips it once the recording is restored', function () {
+        $this->readyRecording($this->earlier, $this->sound);
+        $this->earlier->update(['status' => SessionStatus::Completed]);
+        $this->earlier->delete();
+        expect($this->earlier->fresh()->restorable())->toBeTrue()->and($this->earlier->primaryRecording()->first()?->isReady())->toBeTrue();
+        ($this->takesItIn)();
+
+        $this->earlier->restore();
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $this->earlier->id);
+    });
+
+    it('takes the file in while the sound alone is in Trash, and skips it once the sound is restored', function () {
+        $this->readyRecording($this->earlier, $this->sound);
+        app(AudioBin::class)->trash($this->earlier);
+        expect($this->earlier->primaryRecording()->first()?->isReady())->toBeTrue();
+        ($this->takesItIn)();
+
+        app(AudioBin::class)->restore($this->earlier);
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $this->earlier->id);
+    });
+
+    it('takes the file in when the stored file is lost', function () {
+        Storage::disk('recordings')->delete((string) $this->readyRecording($this->earlier, $this->sound)->stored_path);
+
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in when the stored file is damaged, and what is sent again plays whole', function (Closure $damage) {
+        $damaged = $this->readyRecording($this->earlier, $this->sound);
+        $disk = Storage::disk('recordings');
+        $disk->put($damaged->stored_path, $left = $damage($disk->get($damaged->stored_path)));
+
+        $kept = Recording::query()->findOrFail(uplWhole($this, $this->sound));
+        expect($kept->isReady())->toBeTrue()->and($kept->capture_session_id)->not->toBe($this->earlier->id);
+        $plain = app(ChunkedUploadService::class)->decryptToTemp($kept);
+        expect(file_get_contents($plain))->toBe($this->sound);
+        @unlink($plain);
+        // The damaged file and its recording stay as they were, and from now on the whole one is in the Library.
+        expect($disk->get($damaged->stored_path))->toBe($left)
+            ->and($damaged->fresh()->getAttributes())->toBe($damaged->getAttributes());
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $kept->capture_session_id);
+    })->with([
+        'emptied' => [fn (string $stored): string => ''],
+        'cut to 1000 bytes' => [fn (string $stored): string => substr($stored, 0, 1000)],
+        'one byte short' => [fn (string $stored): string => substr($stored, 0, -1)],
+        'with bytes added' => [fn (string $stored): string => $stored.'x'],
+    ]);
+
+    it('goes by the size another recording carries for a shared file: whole it counts, cut short it does not', function () {
+        $first = $this->readyRecording($this->earlier, $this->sound);
+        $this->travel(1)->minutes();
+        $other = $this->readyRecording(CaptureSession::factory()->create(['user_id' => $this->admin->id]), $this->sound);
+        $other->update(['stored_path' => $first->stored_path, 'shared_file_of' => $first->id]);
+        $first->update(['stored_size_bytes' => 0]);
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $this->earlier->id);
+
+        $disk = Storage::disk('recordings');
+        $disk->put($first->stored_path, substr($disk->get($first->stored_path), 0, 1000));
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in when no size was written down for an old recording', function () {
+        $this->readyRecording($this->earlier, $this->sound)->update(['stored_size_bytes' => null]);
+
+        ($this->takesItIn)();
+    });
+
+    it('takes the file in when the storage does not answer', function () {
+        $this->readyRecording($this->earlier, $this->sound);
+        $disk = Mockery::mock(Storage::disk('recordings'))->makePartial();
+        $disk->shouldReceive('getDriver')->once()->andThrow(new RuntimeException('storage unreachable'));
+        Storage::set('recordings', $disk);
+
+        ($this->takesItIn)();
+    });
+
+    it('carries on with the website\'s own unfinished upload when an app\'s is unfinished too', function () {
+        ($this->unsent)();
+        $own = uplStart($this, $this->sound)->assertCreated()->json('recording_id');
+
+        uplStart($this, $this->sound)->assertOk()->assertJson(['resumed' => true, 'recording_id' => $own]);
+    });
+
+    it('still says "Already in your Library" for a recording it has whole, also beside an unfinished one', function () {
+        ($this->unsent)();
+        $whole = CaptureSession::factory()->create(['user_id' => $this->admin->id]);
+        $this->readyRecording($whole, $this->sound);
+
+        uplStart($this, $this->sound)->assertStatus(409)
+            ->assertJson(['code' => 'duplicate_recording', 'message' => 'Already in your Library', 'session_id' => $whole->id]);
+        expect(CaptureSession::query()->count())->toBe(2);
+    });
+
+    it('names the earlier of two whole recordings, and the later one once the earlier one\'s file is lost', function () {
+        $path = (string) $this->readyRecording($this->earlier, $this->sound)->stored_path;
+        $this->travel(1)->minutes();
+        $later = CaptureSession::factory()->create(['user_id' => $this->admin->id]);
+        $this->readyRecording($later, $this->sound);
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $this->earlier->id);
+
+        Storage::disk('recordings')->delete($path);
+        uplStart($this, $this->sound)->assertStatus(409)->assertJsonPath('session_id', $later->id);
     });
 });
 

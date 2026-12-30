@@ -323,6 +323,59 @@ describe('an upload', function () {
     });
 });
 
+describe('a sound the bucket already has', function () {
+    beforeEach(function () {
+        $this->sound = Fixtures::audio(3000);
+        $this->path = $this->makeReadySession($this->device, $this->sound)->primaryRecording()->first()->stored_path;
+        $this->bucket->log = [];
+        $this->again = fn () => $this->createSession($this->sound, ['skip_duplicate' => true]);
+    });
+
+    it('is a duplicate after one request, with nothing downloaded', function () {
+        ($this->again)()->assertStatus(409)->assertJsonPath('code', 'duplicate_recording');
+
+        expect($this->bucket->log)->toBe(['HEAD '.$this->path]);
+    });
+
+    it('is no duplicate when its file is cut short, gone or cannot be asked for', function (Closure $trouble, int $requests) {
+        $trouble($this->bucket, $this->path);
+        ($this->again)()->assertCreated();
+
+        expect($this->bucket->requests('HEAD '))->toBe($requests)->and($this->bucket->requests('GET '))->toBe(0);
+    })->with([
+        'cut short' => [fn (FakeS3Server $bucket, string $path) => $bucket->objects[$path]['body'] = substr($bucket->objects[$path]['body'], 0, 1000), 1],
+        'emptied' => [fn (FakeS3Server $bucket, string $path) => $bucket->objects[$path]['body'] = '', 1],
+        'gone' => [function (FakeS3Server $bucket, string $path): void {
+            unset($bucket->objects[$path]);
+        }, 1],
+        // The adapter tries a request three times before it gives up.
+        'the bucket is down' => [fn (FakeS3Server $bucket, string $path) => $bucket->failNext('HEAD', 503, 3), 3],
+    ]);
+
+    it('is stored again when its file is damaged or cannot be asked for, and plays whole', function (Closure $trouble) {
+        $trouble($this->bucket, $this->path);
+        $sent = $this->uploadRecording($this->sound);
+        $sent['complete']->assertStatus(202)->assertJsonPath('status', 'ready');
+
+        $recording = Recording::query()->findOrFail($sent['recording']);
+        expect($recording->stored_path)->not->toBe($this->path)
+            ->and(s3PlainOf($recording))->toBe($this->sound)
+            ->and($this->bucket->keys('files/'))->toHaveCount(2);
+        s3ExpectNoLocalCopies($this);
+    })->with([
+        'cut short' => [fn (FakeS3Server $bucket, string $path) => $bucket->objects[$path]['body'] = substr($bucket->objects[$path]['body'], 0, 1000)],
+        'the bucket does not answer the question' => [fn (FakeS3Server $bucket, string $path) => $bucket->failNext('HEAD', 503, 3, 'files/')],
+    ]);
+
+    it('names the later whole recording when the earlier file is gone from the bucket', function () {
+        $this->travel(1)->minutes();
+        $later = $this->makeReadySession($this->device, $this->sound);
+        unset($this->bucket->objects[$this->path]);
+
+        ($this->again)()->assertStatus(409)->assertJsonPath('session_id', $later->id);
+    });
+});
+
 describe('a queued assembly', function () {
     beforeEach(function () {
         config(['queue.default' => 'database']);

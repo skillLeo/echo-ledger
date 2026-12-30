@@ -288,7 +288,7 @@ function produceError(object $test, string $code): TestResponse
 
             return $test->postJson("/api/transcripts/{$transcript->id}/suggestions/0", ['accept' => true]);
         case 'duplicate_recording':
-            $test->createSession($test->bytes)->assertCreated();
+            $test->makeReadySession($test->device, $test->bytes);
 
             return $test->createSession($test->bytes, ['skip_duplicate' => true]);
         case 'screen_limit_reached':

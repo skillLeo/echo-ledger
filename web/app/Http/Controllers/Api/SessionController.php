@@ -30,6 +30,7 @@ use App\Services\FinalTranscriptCoordinator;
 use App\Services\SessionLifecycle;
 use App\Services\SessionMarkers;
 use App\Services\Sharing\Teammates;
+use App\Services\Storage\WholeRecordings;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
@@ -196,25 +197,17 @@ final class SessionController extends Controller
     }
 
     /**
-     * The id of a live recording of this workspace whose primary file has the same SHA-256 as the one about to be
-     * uploaded, or null. Deleted recordings (tombstones and the undo bin) do not count.
+     * The id of this person's recording in this workspace that has the sound about to be uploaded whole
+     * (WholeRecordings), or null.
      *
      * @param  list<array<string, mixed>>  $artifacts
      */
     private function duplicateOf(Device $device, array $artifacts): ?string
     {
         $primary = collect($artifacts)->firstWhere('role', RecordingRole::Primary->value);
-        $sha = is_array($primary) ? strtolower((string) ($primary['sha256'] ?? '')) : '';
-        if ($sha === '') {
-            return null;
-        }
-        $found = Recording::query()
-            ->where('role', RecordingRole::Primary->value)
-            ->where('sha256', $sha)
-            ->whereHas('captureSession', fn ($q) => $q->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id))
-            ->value('capture_session_id');
+        $sha = is_array($primary) ? (string) ($primary['sha256'] ?? '') : '';
 
-        return is_string($found) ? $found : null;
+        return $sha === '' ? null : app(WholeRecordings::class)->withSound($device->workspace_id, $device->user_id, $sha)?->capture_session_id;
     }
 
     /** POST /api/sessions/{id}/finish — attach the artifacts of an open session (creator device only; idempotent). */

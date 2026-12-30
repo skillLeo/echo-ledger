@@ -56,6 +56,9 @@ require_once __DIR__.'/../Api/Support/screen_helpers.php';
 
 uses(InteractsWithDeviceApi::class);
 
+/** The last question of the look before a start (WholeRecordings::withSound()) when nothing matches; nothing is locked yet. */
+const LOOK_INTO_THE_LIBRARY = '/^select \* from recordings where role = \? and sha256 = \? and upload_status = /';
+
 /*
  * Two saves of one person that meet: uploads, the storage count, screens, sharing, submissions, labels, the Library and
  * projects. What is decided under a lock is read under it, and speech companies and files wait until the rows are saved.
@@ -127,7 +130,8 @@ describe('uploads', function () {
         $file = ['name' => 'call.mp3', 'size' => 5000, 'sha256' => hash('sha256', 'call'), 'type' => 'audio/mpeg'];
         $start = fn (): array => app(ConsoleUploads::class)->start($this->owner, $this->team, $file, 1024 * 1024);
         $waits = null;
-        $happened = meanwhile('/^select .* from recordings where role = /', function () use ($start, &$waits): void {
+        // At the question asked under the lock; the look into the Library comes before it and asks for upload_status.
+        $happened = meanwhile('/^select \* from recordings where role = \? and sha256 = \? and capture_session_id in /', function () use ($start, &$waits): void {
             $waits = hasToWait($start);
         });
         $mine = $start();
@@ -136,6 +140,38 @@ describe('uploads', function () {
             ->and($start())->resumed->toBeTrue()->recording->id->toBe($mine['recording']->id)
             ->and(CaptureSession::acrossPeople()->count())->toBe(1);
     })->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+
+    it('goes on with the upload another tab started after this one had looked into the Library', function () {
+        $file = ['name' => 'call.mp3', 'size' => 5000, 'sha256' => hash('sha256', 'call'), 'type' => 'audio/mpeg'];
+        $start = fn (): array => app(ConsoleUploads::class)->start($this->owner, $this->team, $file, 1024 * 1024);
+        $other = null;
+        $happened = meanwhile(LOOK_INTO_THE_LIBRARY, function () use ($start, &$other): void {
+            $other = $start();
+        });
+        $mine = $start();
+
+        expect($happened())->toBe(1)->and($other['resumed'])->toBeFalse()
+            ->and($mine['resumed'])->toBeTrue()->and($mine['recording']->id)->toBe($other['recording']->id)
+            ->and(CaptureSession::acrossPeople()->count())->toBe(1)->and(Recording::query()->count())->toBe(1);
+    });
+
+    it('looks into the Library again when the sound was sent to the end after the first look', function (bool $whole) {
+        $sound = Fixtures::audio(3000);
+        $file = ['name' => 'call.mp3', 'size' => 3000, 'sha256' => hash('sha256', $sound), 'type' => 'audio/mpeg'];
+        $sent = null;
+        $happened = meanwhile(LOOK_INTO_THE_LIBRARY, function () use ($sound, $whole, &$sent): void {
+            $sent = Fx::readyRecording(Fx::session($this->owner), $sound);
+            $whole || Storage::disk('recordings')->put($sent->stored_path, '');
+        });
+        $start = fn (): array => app(ConsoleUploads::class)->start($this->owner, $this->team, $file, 1024 * 1024);
+
+        if ($whole) {
+            expect($start)->toThrow(ApiError::class, ConsoleUploads::DUPLICATE_MESSAGE);
+        } else {
+            expect($start())->resumed->toBeFalse()->recording->id->not->toBe($sent->id);
+        }
+        expect($happened())->toBe(1)->and(CaptureSession::acrossPeople()->count())->toBe($whole ? 1 : 2);
+    })->with(['whole' => true, 'its file damaged' => false]);
 
     it('gives the last recording of the day to one of two devices', function () {
         St::plan($this->owner, null, ['uploads_per_day' => 1]);
