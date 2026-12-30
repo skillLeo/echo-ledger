@@ -51,7 +51,10 @@ export function WordsPage({ settings, patch }: { settings: Settings; patch: Patc
   }, []);
   return (
     <>
-      <Section footer={<p>A project's names and terms help the transcript of recordings in that project.</p>}>
+      <Section footer={<>
+        <p>A project's names and terms help the transcript of recordings in that project.</p>
+        <p>New recordings made on this computer go into the project you choose here, and whoever can open its share link can open them too.</p>
+      </>}>
         {/* "None" sends clientId: null (clears it); a missing key would keep the stored client (A6.DU4). */}
         <SelectRow id="words.project" value={settings.clientId ?? ""} options={[["", "None"], ...clients.map((c) => [c.id, c.name] as const)]} width={260}
           onChange={(v) => void patch({ clientId: v || null })} />

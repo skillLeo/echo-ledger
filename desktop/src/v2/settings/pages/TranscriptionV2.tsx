@@ -31,7 +31,12 @@ export function WordsPageV2({ settings, patch }: { settings: Settings; patch: Pa
   }, []);
   return (
     <>
-      <Group footer={<p>{t("A project's names and terms help the transcript of recordings in that project.")}</p>}>
+      {/* The second line: src-tauri/src/actions.rs, recording_project (calls, voice notes and Record now; an import asks for its
+          own project). A project's share link always opens what is in it now; a teammate gets what it held when it was sent. */}
+      <Group footer={<>
+        <p>{t("A project's names and terms help the transcript of recordings in that project.")}</p>
+        <p>{t("New recordings made on this computer go into the project you choose here, and whoever can open its share link can open them too.")}</p>
+      </>}>
         {/* "None" sends clientId: null (clears it); a missing key would keep the stored project. */}
         <SelectSetting id="words.project" value={settings.clientId ?? ""} options={[{ value: "", label: t("None") }, ...clients.map((c) => ({ value: c.id, label: c.name }))]}
           onChange={(v) => void patch({ clientId: v || null })} />
