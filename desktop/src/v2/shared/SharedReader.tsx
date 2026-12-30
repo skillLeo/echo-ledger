@@ -14,7 +14,7 @@ import { failureLine, needsKeyAction, normalizeLanguage, partsText, retryLine, s
 import { openSettingsSection } from "../../lib/entitlements";
 import { needsKeyText } from "../../views/main/PlanBadge";
 import { playerHint, activeIndex, findMatches, KEY_SECONDS, markParts, playerKey, playerLength, skipTarget, speakerName } from "../../lib/player";
-import { transcribingLine } from "../../lib/progress";
+import { transcribingLine, viewLang } from "../../lib/progress";
 import { checksOf, checkText } from "../../lib/checkMarks";
 import { noAudioHint } from "../../lib/pending";
 import { bookmarksOf, type Bookmark } from "../../lib/library";
@@ -385,7 +385,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
             {canShowAs && (
               <div className="el-recording__viewbar">
                 <Segmented label={t("Show as")} value={showAs} onChange={(v) => void chooseView(v)}
-                  options={[...VIEW_ORDER.filter((v) => tDetail!.views!.available.includes(v)).map((v) => ({ value: v as ShowAs, label: viewLabel(v) })),
+                  options={[...VIEW_ORDER.filter((v) => tDetail!.views!.available.includes(v)).map((v) => ({ value: v as ShowAs, label: viewLabel(v), lang: viewLang(v) })),
                     { value: "original" as ShowAs, label: t("Original") }]} />
                 {showAs !== "original" && (
                   <span className="el-caption el-secondary" role="status">

@@ -72,6 +72,21 @@ const help = async (page, t) => {
   await page.getByRole("menuitem", { name: t("Help") }).first().click();
 };
 
+const list = async (page, t) => {
+  const back = page.locator("main .el-page__back, main").getByRole("button", { name: t("Library"), exact: true }).first();
+  if (await back.count()) await back.click();
+};
+const rowMenu = async (page, t) => { await list(page, t); await page.locator("[data-recording-id], [data-row-id]").nth(1).click({ button: "right" }); };
+const recordingTab = (name) => async (page, t) => page.locator("main").getByRole("tab", { name: t(name), exact: true }).first().click();
+
+/** A project's page with its menu open (its "More"), or one item of it picked. */
+const projectMenu = async (page, t, name) => {
+  await page.locator("main").getByRole("button", { name: /Acme Holdings/ }).first().click();
+  await page.getByText("Chicago", { exact: false }).first().waitFor({ timeout: 8000 });
+  await page.locator("main").getByRole("button", { name: t("More"), exact: true }).first().click({ timeout: 8000 });
+  if (name) await page.getByRole("menuitem", { name: t(name) }).first().click({ timeout: 8000 });
+};
+
 /** name, the fixture's address, what to do. `mac` / `win`: only there. */
 const STEPS = [
   ["01-sign-in", "sign-in"],
@@ -96,10 +111,42 @@ const STEPS = [
   ["07-record-not-ready", "record-not-ready"],
   ["08-recording", "record-recording"],
   ["09-library", "library"],
+  // The open recording's Back leads to the list; its tabs, its Share, its menus and a row's own menu.
+  ["09-list", "library", async (page, t) => list(page, t)],
+  ["09-list-menu", "library", async (page, t) => rowMenu(page, t)],
+  ["09-rec-notes", "library", recordingTab("Call notes")],
+  ["09-rec-details", "library", recordingTab("Details")],
+  ["09-rec-share", "library", async (page, t) => page.locator("main").getByRole("button", { name: t("Share"), exact: true }).first().click()],
+  ["09-rec-export", "library", async (page, t) => page.locator("main").getByRole("button", { name: t("Export"), exact: true }).first().click()],
+  // The windows that open over a page: each one a new customer meets while the first recordings are looked through.
+  ...["Send to WhatsApp…", "Speakers", "History", "Find", "Find and replace", "Edit text", "Review"].map((name) =>
+    [`30-${name.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "")}`, "library", async (page, t) => page.locator("main").getByRole("button", { name: t(name), exact: true }).first().click()]),
+  ["30-more", "library", async (page, t) => page.locator("main").getByRole("button", { name: new RegExp(`^(${t("More")}|${t("More actions")}|⋯)`) }).first().click()],
+  ["31-new-project", "projects", async (page, t) => page.getByRole("button", { name: t("New project") }).first().click()],
+  ["31-move", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Move to project") }).first().click(); }],
+  ["31-labels", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Labels") }).first().click(); }],
+  ["31-rename", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Rename…") }).first().click(); }],
+  ["31-chosen", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Select") }).first().click(); }],
+  ["31-trash", "library", async (page, t) => { await rowMenu(page, t); await page.getByRole("menuitem", { name: t("Move to Trash") }).first().click(); }],
+  // The windows that are still classic's, in the new design's clothes: a question, a project moved, a project deleted.
+  // (`pagemenus`: on a Mac these menus are the system's own, which no picture can show, so the page draws them.)
+  ["32-question", "library&bin=1&pagemenus=1", async (page, t) => {
+    await list(page, t);
+    if (!(await page.getByTestId("nav-panel").isVisible().catch(() => false))) await page.evaluate(() => window.dispatchEvent(new Event("echoledger:show-panel")));
+    await page.getByRole("button", { name: new RegExp(`^${t("Trash")}`) }).first().click({ timeout: 8000 });
+    await page.getByText("Supplier call with Bilal").first().waitFor();
+    await page.locator("main").click({ button: "right", position: { x: 300, y: 420 } });
+    await page.getByRole("menuitem", { name: new RegExp(`^${t("Empty Trash")}`) }).first().click({ timeout: 8000 });
+  }],
+  ["32-project-menu", "projects", async (page, t) => projectMenu(page, t)],
+  ["32-project-move", "projects", async (page, t) => projectMenu(page, t, "Move…")],
+  ["32-project-share", "projects", async (page, t) => projectMenu(page, t, "Share link…")],
+  ["32-project-delete", "projects", async (page, t) => projectMenu(page, t, "Delete project…")],
   ["15-help", "library", help],
   ["15-help-keys", "library", async (page, t) => { await help(page, t); await page.getByRole("tab", { name: t("Shortcuts") }).click(); }],
   ["10-people", "projects"],
   ["10-people-none", "projects&people=none"],
+  ["10-project", "projects", async (page) => page.locator("main").getByRole("button", { name: /Acme Holdings/ }).first().click()],
   ["10-person", "projects", async (page) => { await page.locator("main").getByRole("button", { name: /James/ }).first().click(); }],
   ["11-assistant", "library&plan=pro&assistant=1", async (page, t) => onRail(page, t, "Call Assistant")],
   ["12-tools", "library", place("Tools")],

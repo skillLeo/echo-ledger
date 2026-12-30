@@ -611,6 +611,10 @@ const commands: Record<string, (args: Args) => unknown> = {
   request_submission: ({ id }) => ({ data: params.get("longmessage") === "1" && id === LONG_SUBMISSION.id ? LONG_SUBMISSION : SUBMISSIONS.find((s) => s.id === id) }),
   session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: SPEAKER_NAMES }),
   // `&failure=<error_code>`: the failed call fails for that reason instead (D-130: Try again only where it can help).
+  // History: the words as heard, then one line changed by hand.
+  transcript_revisions: () => ({ data: [
+    { id: "v2", source: "edit", author: "Sana Malik", created_at: new Date(Date.now() - 2 * 3_600_000).toISOString() },
+    { id: "v1", source: "original", author: null, created_at: new Date(Date.now() - 3 * 3_600_000).toISOString() }] }),
   // `&check=1`: a second transcription disagreed on the "la ravel" line (D-132: said without the engine's name).
   transcript_detail: ({ id }) => (id === "t-r4" && params.get("failure") ? { ...TRANSCRIPTS["t-r4"], error_code: params.get("failure") }
     : id === "t-r5" && oddSpeakers ? { ...TRANSCRIPTS["t-r5"], segments: TRANSCRIPTS["t-r5"].segments.map((s, i) => (i === 1 || i === 2 ? { ...s, speaker: "" } : i === 6 ? { ...s, speaker: "Client 2" } : s)) }

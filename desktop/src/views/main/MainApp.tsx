@@ -88,6 +88,7 @@ import type { LivePart } from "../../v2/live/LiveV2";
 import { noteRecentProject } from "../../v2/shell/recentProjects";
 import { readKept, writeKept } from "../../v2/shell/kept";
 import type { ActivityShow } from "../../v2/shell/PlacePanels";
+import { useDesignMark } from "../../v2/components/designMark";
 import * as Icons from "../../v2/components/icons";
 import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
@@ -1060,6 +1061,7 @@ export default function MainApp() {
   // In the new design's window the message is the new design's toast: Open goes where it is about, Esc or × closes it.
   // The new design's window keeps its message regions mounted; only the message in them changes.
   const toastV2 = inApp && ui.flags["ui_v2.shell"];
+  useDesignMark(!!ui.flags["ui_v2.shell"]);
   const toastShown = toastV2 ? (
     <Suspense fallback={null}>
       <div className="el-root el-embedded">
