@@ -49,8 +49,9 @@ describe("where Urdu words stand in their line", () => {
   });
 
   it("every list of Urdu words starts with a face that says where they stand", () => {
-    // The rules that keep the computer's own face first: names in Latin letters, which it draws, and a pill's problem.
-    const LATIN = [/:dir\(ltr\)/, /^\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\)$/];
+    // The rules that keep the computer's own face first: names in Latin letters, which it draws, Urdu in an English
+    // window, and a pill's problem.
+    const LATIN = [/:dir\(ltr\)/, /^\.el-root:where\(:not\(:lang\(ur\)\)\) \[lang="ur"\]$/, /^\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\)$/];
     for (const sheet of [v2, classicForms]) {
       const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => /font-family:[^;]*var\(--el-[\w-]*urdu[\w-]*-font\)/.test(body));
       expect(rules.length).toBeGreaterThanOrEqual(4);
@@ -59,6 +60,13 @@ describe("where Urdu words stand in their line", () => {
         expect(body, selector.trim()).toMatch(/font-family: "(EL Urdu Line|Noto Nastaliq Urdu Field)", var\(/);
       }
     }
+  });
+
+  it("in an English window a word of Urdu, as the choice \"اردو\", keeps the line of the English words beside it", () => {
+    const urdu = v2.indexOf('.el-root [lang="ur"] {'), english = v2.indexOf('.el-root:where(:not(:lang(ur))) [lang="ur"] {');
+    // As strong as the Urdu rule, so it must come after it.
+    expect(english).toBeGreaterThan(urdu);
+    expect(v2.slice(english, v2.indexOf("}", english))).toContain("font-family: var(--el-text-urdu-body-font)");
   });
 
   it("the classic design keeps its own list", () => {

@@ -69,6 +69,8 @@
   font-size: var(--el-text-urdu-body-size);
   line-height: var(--el-text-urdu-body-line);
 }
+/* In an English window a word of Urdu (the choice "اردو" among English ones) stands on the English words' line. */
+.el-root:where(:not(:lang(ur))) [lang="ur"] { font-family: var(--el-text-urdu-body-font); }
 .el-root [lang="en"] { font-family: var(--el-text-body-font); }
 /* Latin words, initials and numbers with a box of their own (a name, an address, a letter in a circle) stand in the
    middle of the sans face's line, so there the Urdu line is left out. The rail's 14 px labels have no room for it. */
