@@ -31,4 +31,11 @@ describe("Urdu sentences in the call window", () => {
     expect([...new Set(high)].filter((one) => !onTheirLine.includes(one) && !KEEP.includes(one))).toEqual([]);
     expect(onTheirLine.filter((one) => KEEP.includes(one))).toEqual([]);
   });
+
+  // The box of this face is 2.5 times the letter's size, more than the line. Chromium counts what the last line of a card reaches out as
+  // words without a place: a narrow card then took its smallest size and a scroll bar for nothing (CallStrip.tsx, fit).
+  it("at the end of a card reach out of their line without making the card look too small for its words", () => {
+    const [, free = ""] = /:is\(([^()]+)\)\[data-face="ur"\] \{ contain: layout; \}/.exec(read("cards/cards.css")) ?? [];
+    expect(free.split(",").map((one) => one.trim())).toEqual([".mdc-say", ".mdc-meaning", ".mdc-point-says"]);
+  });
 });
