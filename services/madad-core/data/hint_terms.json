@@ -611,6 +611,17 @@
     {"lang": "en", "term": "Monday.Abdul Ahad", "send": null},
     {"lang": "ar", "term": "الخميس.عبد الواحد", "send": null},
     {"lang": "ur", "term": "ماہ نور.مئی", "send": null},
-    {"lang": "ur-Latn", "term": "Friday.ud din Omar", "send": "Omar"}
+    {"lang": "ur-Latn", "term": "Friday.ud din Omar", "send": "Omar"},
+    {"lang": "ar", "term": "مليونا", "send": null},
+    {"lang": "ar", "term": "خالد مليارا", "send": "خالد"},
+    {"lang": "ar", "term": "ترليون", "send": null},
+    {"lang": "ar", "term": "ألوف", "send": null},
+    {"lang": "ar", "term": "خمسا", "send": null},
+    {"lang": "ar", "term": "مستشفى الوفا", "send": "مستشفى الوفا"},
+    {"lang": "ur", "term": "ملینوں", "send": null},
+    {"lang": "ur-Latn", "term": "karoro", "send": null},
+    {"lang": "ur-Latn", "term": "Bilal laakhon", "send": "Bilal"},
+    {"lang": "ur-Latn", "term": "Lakho Traders", "send": "Lakho Traders"},
+    {"lang": "ar", "term": "وستا", "send": "وستا"}
   ]
 }
