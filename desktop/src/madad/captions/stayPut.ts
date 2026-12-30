@@ -153,7 +153,14 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     passed += Math.min(FRAME_MS, Math.max(0, now - drawnAt));
     drawnAt = now;
     if (passed < MOVE_MS) draw(1 - eased(passed / MOVE_MS));
-    else stop();
+    else {
+      stop();
+      // Now, while no word waits for it: the next one would come later to the screen.
+      if (!at && !fitting) {
+        places = seen();
+        markFar();
+      }
+    }
     frame = moving.size ? requestAnimationFrame(step) : 0;
   }
 
@@ -440,7 +447,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       if (!goOn()) return;
       scrollTop = box.scrollTop;
       seenAreNear();
-      // While they go up the browser has enough to do: then with the next word.
+      // While they go up the browser has enough to do: then when they are there (step).
       if (!fitting && !moving.size) markFar();
     }
     otherSizes = sudden = false;

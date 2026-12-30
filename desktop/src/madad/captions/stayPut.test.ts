@@ -60,6 +60,8 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
   frame.append(box);
   document.body.append(frame);
   page.style.rowGap = `${GAP}px`;
+  /** What was written into the page: which element got another look or another place. */
+  const written = new Set<HTMLElement>();
   const here = new Map<string, Drawn>();
   let room: PageWindow = { start: 0, ids: [], above: 0, below: 0 };
   let scroll = 0;
@@ -144,11 +146,15 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     const marks = new Set<string>();
     const room = { minBlockSize: "", paddingBlockStart: "" };
     const style = { transform: "" };
+    let lift = "";
+    Object.defineProperty(style, "transform", { get: () => lift, set: (to: string) => { if (to !== lift) written.add(it); lift = to; } });
     for (const name of ["minBlockSize", "paddingBlockStart"] as const) {
-      Object.defineProperty(style, name, { get: () => room[name], set: (to: string) => { room[name] = to; version++; } });
+      Object.defineProperty(style, name, { get: () => room[name], set: (to: string) => { if (to !== room[name]) written.add(it); room[name] = to; version++; } });
     }
-    const rest = { setAttribute: (name: string) => marks.add(name), removeAttribute: (name: string) => marks.delete(name), hasAttribute: (name: string) => marks.has(name) };
-    return { style, ...rest, ...more } as unknown as HTMLElement;
+    const mark = (name: string, isOn: boolean) => { if (marks.has(name) !== isOn) written.add(it); if (isOn) marks.add(name); else marks.delete(name); };
+    const rest = { setAttribute: (name: string) => mark(name, true), removeAttribute: (name: string) => mark(name, false), hasAttribute: (name: string) => marks.has(name) };
+    const it = { style, ...rest, ...more } as unknown as HTMLElement;
+    return it;
   };
   function make(id: string): Drawn {
     const el = element({
@@ -287,6 +293,12 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     },
     async wide(to: number) { width = to; version++; resize(); await drawn(); },
     look: () => at,
+    /** Which lines were written to since the last time somebody asked, by themselves or in one of their rows. */
+    changed() {
+      const out = room.ids.filter((id) => { const { el, parts } = here.get(id)!; return written.has(el) || parts.some((part) => written.has(part.el)); });
+      written.clear();
+      return out;
+    },
     fit: () => fit,
     ids: () => room.ids,
     /** The lines in the page that are drawn with all they have, and those above that are plain blocks. */
@@ -1003,6 +1015,29 @@ describe("a long call costs a new word no more than a short one", () => {
     for (const [id, top] of it.seen()) if (before.has(id)) expect(top - before.get(id)!, id).toBeCloseTo(100, 0);
     await it.scroll(1e9);
     expect([it.look(), it.near().length < 25]).toEqual([{}, true]);
+  });
+
+  it("the far ones are told when all lines are in their places: the word after that changes nothing but its own line", async () => {
+    const it = await after(40);
+    const before = it.far();
+    await it.say({ l41: 80 });
+    it.frames(REST);
+    expect(it.far().length).toBe(before.length + 1);
+    it.changed();
+    await it.say({ l41: 70 });
+    expect(it.changed()).toEqual(["l41"]);
+  });
+
+  it("whoever scrolls up while the lines go up keeps every line with all it has", async () => {
+    for (const frames of [1, 6, 11]) {
+      const it = await after(40);
+      await it.say({ l41: 80 });
+      it.frames(frames);
+      await it.scroll(it.box.scrollTop - 100);
+      it.frames(REST);
+      expect(it.far()).toEqual([]);
+      it.leave();
+    }
   });
 
   it("a view that shows one line has none that is far", async () => {
