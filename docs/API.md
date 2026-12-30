@@ -3589,10 +3589,14 @@ first; the provider's text stays restorable (`POST /api/transcripts/{id}/restore
 calendar entry) names the far side after them: the session starts with `speaker_names.Client` = the caller's name,
 unless a name was already given. Double-check (`accuracy.double_check_clients`, on by default) also runs for every
 recording filed under a client when the general switch is off.
-No number is ever suggested to a speech engine: of "Studio 54" or "Omar 0500000000" it gets `Studio` and `Omar`, and "5,000"
-or "10Pearls" is not sent at all. Nor is a day, a month, a price word or a number word: of "April Johnson" it gets `Johnson`,
-and "Monday" or "half price" is not sent at all. The words stay stored as they were typed. After an edit no word with a number is
-offered for the vocabulary, and no rule (`learn`) that changes one: "covid 19" → "COVID-19" is offered, "4,000" → "5,000" is not.
+While the server's switch `gt_numbers` is on, no number is suggested to a speech engine, live or for a finished recording: of
+"Studio 54" or "Omar 0500000000" it gets `Studio` and `Omar`, and "5,000" or "10Pearls" is not sent at all. Nor is a day, a
+month, a price word or a number word: of "April Johnson" it gets `Johnson`, and "Monday" or "half price" is not sent at all.
+After an edit no word with a number is offered for the vocabulary then. While the switch is off, the words go to the engine as
+they were typed. The two ears of a call with Madad (docs/MADAD_API.md) never get one of these, whatever the switch says; the
+engine that takes over from a full one (`other_engine`) and the finished recording of that call go by the switch.
+The words stay stored as they were typed. A rule (`learn`) that changes a number is never offered: "covid 19" → "COVID-19" is
+offered, "4,000" → "5,000" is not.
 
 ### `GET /api/vocabulary?client_id=` — `library:read` (since v1.1)
 `200 {"keyterms": [...], "replacements": [{"from","to","match_case","whole_word"}], "client": {"id","keyterms","replacements"} | null}`.
