@@ -466,6 +466,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     return !!there && !!line?.contains(there);
   };
   /**
+   * Words weren't saved, and the page was left, perhaps for a place without the Library: the window's own message names
+   * the recording they wait in, and opens it. Closing the window ends its page, and the words with it (lifecycle.rs
+   * main_closing). `why` is null when they weren't sent: the line has a newer text, as it says itself.
+   */
+  const sayTheyWait = (why: string | null) => {
+    const stays = t("What you typed stays in its line until you close this window.");
+    const name = { name: title, why: why === null ? stays : ended(t(why)) };
+    const said = why === null ? t("Your changes to :name weren't saved: :why", name)
+      : `${isAnswerLost(why) ? t("Your changes to :name may not be saved: :why", name) : t("Your changes to :name weren't saved: :why", name)} ${stays}`;
+    if (!sayWordsWait(said, item.id)) onMessage(said, undefined, true);
+  };
+  /**
    * Words typed in line `index` go to the server, in the place of `was` (the same line's words not saved before). `over`:
    * the person pressed Try again beside a newer text. Without that nothing ever goes over one: the words wait under it.
    */
@@ -477,6 +489,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (!over && hasNewerText({ text, base }, before)) {
       keepLine(id, index, { text, base }, was);
       closeLine(index);
+      if (!stillShown(id)) sayTheyWait(null);
       return;
     }
     const line = sendingLine(id, index, { text, base }, was);
@@ -498,13 +511,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       if (!waits) return;
       if (stillShown(id)) {
         if (!reasonInSight(index)) onMessage(notSavedText(why), undefined, true);
-        return;
-      }
-      // Left before the answer, perhaps for a place without the Library: the window's own message names the recording the
-      // words wait in, and opens it. Closing the window ends its page, and the words with it (lifecycle.rs main_closing).
-      const name = { name: title, why: ended(t(why)) };
-      const said = `${isAnswerLost(why) ? t("Your changes to :name may not be saved: :why", name) : t("Your changes to :name weren't saved: :why", name)} ${t("What you typed stays in its line until you close this window.")}`;
-      if (!sayWordsWait(said, item.id)) onMessage(said, undefined, true);
+      } else sayTheyWait(why);
     }
   };
   // Suggested fixes (since v1.4): open ones are marked in their line; one at a time opens with Accept and Dismiss. They
