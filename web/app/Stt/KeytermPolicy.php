@@ -104,11 +104,12 @@ final class KeytermPolicy
     }
 
     /**
-     * The terms an engine may be given: cleaned as sanitize() does, and no number among them. An engine leans toward the
-     * words it is given, so a price, a share or a date could decide what was "heard". From a term with a number the name
-     * goes alone ("Omar 0500000000" as "Omar", "Studio 54" as "Studio", "Budget five thousand" as "Budget"); a term without
-     * a name does not go at all ("SAR 4,000", "15%", "Q3", "پانچ ہزار"), and neither does a name whose only word has a digit
-     * ("10Pearls"). Only what is sent: the vocabulary people wrote stays stored as they wrote it (sanitize()).
+     * The terms an engine may be given: cleaned as sanitize() does, and no number, day, month or price among them. An engine
+     * leans toward the words it is given, so any of these could decide what was "heard". From a term with one the name goes
+     * alone ("Omar 0500000000" as "Omar", "Studio 54" as "Studio", "Budget five thousand" as "Budget", "April Johnson" as
+     * "Johnson"); a term without a name does not go at all ("SAR 4,000", "15%", "Q3", "پانچ ہزار", "Monday", "half price"), and
+     * neither does a name whose only word has a digit ("10Pearls") or is such a word ("June"). Only what is sent: the
+     * vocabulary people wrote stays stored as they wrote it (sanitize()).
      *
      * @param  iterable<mixed>  $terms
      * @return list<string>
@@ -119,8 +120,8 @@ final class KeytermPolicy
     }
 
     /**
-     * What an engine is sent of [$terms]: without numbers (forEngines()) while the server's switch for it is on
-     * (NumberChecks), as people wrote them while it is off. The switch is asked only when there is a number to take out.
+     * What an engine is sent of [$terms]: without numbers, days, months and prices (forEngines()) while the server's switch for
+     * it is on (NumberChecks), as people wrote them while it is off. The switch is asked only when there is one to take out.
      *
      * @param  iterable<mixed>  $terms
      * @param  bool  $noCurrencies  a term that is only a currency does not go either (ChangeSwitch::RIYALS)
@@ -172,7 +173,10 @@ final class KeytermPolicy
         return $currency;
     }
 
-    /** Whether forEngines() takes a number out of [$term]: a digit of any script, a percent or currency sign, or a number in words. */
+    /**
+     * Whether [$term] has a number: a digit of any script, a percent or currency sign, or a number in words. A single small
+     * one ("Khalid Three"), a day, a month or a price is none: forEngines() takes those out as well.
+     */
     public static function carriesNumber(string $term): bool
     {
         return self::hasDigit($term) || HintNumbers::holds($term);
@@ -183,7 +187,7 @@ final class KeytermPolicy
         return preg_match('/['.self::OF_NUMBERS.']/u', $term) !== 0;
     }
 
-    /** [$term] without its words that carry a number; empty when no name is left. A term without a number stays as it is. */
+    /** [$term] without its numbers, days, months and prices; empty when no name is left. Any other term stays as it is. */
     private static function withoutNumbers(string $term): string
     {
         // Numbers in words first: "half past 3" and "5 thousand riyals" go as a whole.
@@ -193,6 +197,7 @@ final class KeytermPolicy
             [$word, $between] = ['['.self::OF_WORDS.']*', '[^\s'.self::OF_WORDS.']*'];
             $left = HintNumbers::without((string) preg_replace("~{$between}{$word}[".self::OF_NUMBERS."]{$word}{$between}~u", ' ', $left));
         }
+        $left = HintWords::without($left);
         if ($left === $term) {
             return $term;
         }

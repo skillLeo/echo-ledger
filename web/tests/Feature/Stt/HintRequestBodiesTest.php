@@ -22,20 +22,21 @@ use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 uses(InteractsWithDeviceApi::class);
 
 /*
- * What really goes over the wire: the hints in the request of each engine, with numbers in words among the saved words.
- * The names arrive, the numbers do not, in any language. All words are invented.
+ * What really goes over the wire: the hints in the request of each engine, with numbers in words, days, months and prices
+ * among the saved words. The names arrive, the others do not, in any language. All words are invented.
  */
 
-const NUMBER_WORDS = '/five|thousand|percent|twenty|خمس|عشر|[اآ]لاف|بالم|پانچ|ہزار|لاکھ|paanch|haz[a]+r|baje/iu';
+const NUMBER_WORDS = '/five|thousand|percent|twenty|خمس|عشر|[اآ]لاف|بالم|پانچ|ہزار|لاکھ|paanch|haz[a]+r|baje|three|monday|april|نصف|السعر|پرسوں/iu';
 
 beforeEach(function () {
     checkNumbers();
     [$this->device] = $this->enroll(platform: 'windows');
     $this->client = Client::factory()->create(['user_id' => $this->device->user_id]);
-    foreach (['Budget five thousand', 'twenty percent', 'الميزانية خمستعش ألف', 'خمسة عشر بالمئة', 'بجٹ پانچ ہزار', 'ڈیڑھ لاکھ', 'kiraya paanch hazaar', 'teen baje', 'Khalid Three'] as $term) {
+    foreach (['Budget five thousand', 'twenty percent', 'الميزانية خمستعش ألف', 'خمسة عشر بالمئة', 'بجٹ پانچ ہزار', 'ڈیڑھ لاکھ', 'kiraya paanch hazaar', 'teen baje', 'Khalid Three',
+        'Monday', 'April Johnson', 'نصف السعر', 'پرسوں'] as $term) {
         ClientKeyterm::query()->create(['client_id' => $this->client->id, 'term' => $term]);
     }
-    $this->names = ['Budget', 'الميزانية', 'بجٹ', 'kiraya', 'Khalid Three'];
+    $this->names = ['Budget', 'الميزانية', 'بجٹ', 'kiraya', 'Khalid', 'Johnson'];
 });
 
 /** Has the recording written by [$provider], as the queue worker does. */

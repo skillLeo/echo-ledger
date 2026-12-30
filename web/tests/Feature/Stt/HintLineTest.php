@@ -27,7 +27,8 @@ uses(AdminTestHelpers::class);
 
 /*
 | No number goes to a speech engine (KeytermPolicy::forEngines). Where a name is typed, a quiet line says what is listened
-| for; the name is saved as it was typed. The desktop (hintWords.test.ts) and the phone (HintWordsTest.kt) have the same rows.
+| for; the name is saved as it was typed. The desktop (hintWords.test.ts) and the phone (HintWordsTest.kt) have the same rows
+| ("Khalid Three", without a line on all three, stands in the test behind them here).
 */
 
 const HINT_NOTHING = 'Numbers are never suggested to the engine. This is saved, but not used for listening.';
@@ -49,7 +50,14 @@ it('says what is listened for, and it is what the engines get', function (string
         ->and($sent)->toBe($heard === null ? [$typed] : ($heard === '' ? [] : [$heard]));
 })->with([
     ['Studio 54', 'Studio'], ['Omar 0500000000', 'Omar'], ['Khalid (2)', 'Khalid'], ['Al Noor ٥', 'Al Noor'],
-    ['10Pearls', ''], ['5,000', ''], ['٥٠٠٠', ''], ['Farah Khan', null], ['Khalid Three', null],
+    ['10Pearls', ''], ['5,000', ''], ['٥٠٠٠', ''], ['Farah Khan', null],
+]);
+
+it('says nothing about a day, a month, a price or a small number word, though no engine gets it', function (string $typed, array $sent): void {
+    expect(HintLine::for($typed))->toBeNull()->and(HintLine::forMany([$typed, 'Farah Khan']))->toBeNull()
+        ->and(KeytermPolicy::forEngines([$typed]))->toBe($sent);
+})->with([
+    ['Khalid Three', ['Khalid']], ['Monday', []], ['April Johnson', ['Johnson']], ['Half Price Store', ['Store']],
 ]);
 
 it('says nothing about an empty field, spaces alone, or a name that is too long with or without its number', function (?string $typed): void {

@@ -36,7 +36,7 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
 | Rule | Where |
 |---|---|
 | An engine that is off, has no driver or no key, or does not hear the language sends nothing. | `engine` |
-| A term with a number in it is never sent: no digit of any script, no price, percent, number, duration, time, date or code in Arabic, Urdu, Roman Urdu or English. One number word up to ten stays, it is mostly a name ("Khalid Three"). The server cuts the numbers out before, by the same table (`hint_terms.json`). A price in a hint makes an engine hear the old price. Only the count of dropped terms comes back. | `terms` |
+| A term with a number in it is never sent: no digit of any script, no price, percent, number, duration, time, date or code in Arabic, Urdu, Roman Urdu or English. Nor is one with a day, a month, a word for a price or a small number in it, also not as a part of a name ("Monday", "April Johnson", "Khalid Three"): those words are `hint_words` in madad-core's `number_words.json`. The server cuts all of them out before, by the same table (`hint_terms.json`). A price in a hint makes an engine hear the old price. Only the count of dropped terms comes back. | `terms` |
 | The key is in one header, on every request, and shows as `***` anywhere else. A driver never holds it. | `key`, `http` |
 | Fixed HTTPS hosts from the registry. No redirects, no proxy, at most 2 MB of an answer. A wait a vendor asks for, in seconds or as a date, counts for at most five minutes, also when it comes with a 503. | `http` |
 | An answer is checked once, whoever gave it: no more than 60 characters and 20 words a second (and 200 and 20 more), or it is `TooLarge`; words out of order, outside the clip or not the same as the text (a hole looks like silence) are left out, and the text stays; a mark alone is no word; nothing but names we sent is silence, which an engine often fills with the first ones of its list; the lowest confidence of a word is the clip's; one line of plain text, without control or direction characters, and with marks of our own (`___`, `{{`, `===`) broken up. | `answer` |
@@ -108,7 +108,7 @@ A line in:
 
 - `id` comes back as it is. `wav` is a file of 16000 Hz, one channel, 16 bit; another one is refused, not converted.
 - `lang` is one of `langs`, or `ar-mixed` for Arabic with English words in it.
-- `names` may be left out. A name with a number in it is never sent, and at most `max_names` are.
+- `names` may be left out. A name with a number, a day, a month or a price in it is never sent, and at most `max_names` are.
 
 Its line out, one of these:
 

@@ -626,7 +626,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   or several (a referee or a colleague on a CV, "I worked with Bilal"), only when the person typed it in the prep too.
   In the files' text no word with a digit but a short tool form of at most 2 digits (S3, EC2, Vue3, Java17), and no
   word over 20 characters. No number is ever among the terms, also not in a typed name: "Studio 54" goes as "Studio",
-  and "10Pearls", one word with a digit, not at all. `stt.keyterms`
+  and "10Pearls", one word with a digit, not at all. Nor is a day, a month, a price word or a number word: "April
+  Johnson" goes as "Johnson", and "Monday" not at all. `stt.keyterms`
   carries them for the session's own captions (pass them to the provider's key terms where it takes them; without a
   prep, the server's own key terms only). A live session beside a recording gets `captions` (else `null`; Practice is
   always `null`):

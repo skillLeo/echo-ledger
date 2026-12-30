@@ -76,11 +76,11 @@ final class LikelyNames
         $told = [];
         foreach ([...$first, ...array_map(static fn (string $word): array => ['source' => $word, 'target' => $word], $more), ...$others] as $term) {
             $key = mb_strtolower($term['source']);
-            $chars -= isset($told[$key]) || ! self::fits($term['source']) ? 0 : 2 * mb_strlen($term['source']) + mb_strlen($term['target']);
+            $chars -= isset($told[$key]) || ! self::fits($term) ? 0 : 2 * mb_strlen($term['source']) + mb_strlen($term['target']);
             if (count($told) === self::MOST || $chars < 0) {
                 break;
             }
-            if (! isset($told[$key]) && self::fits($term['source'])) {
+            if (! isset($told[$key]) && self::fits($term)) {
                 $told[$key] = $term;
             }
         }
@@ -104,9 +104,18 @@ final class LikelyNames
         return array_values(array_filter($words, static fn (string $word): bool => ! PackNames::isAddress($word)));
     }
 
-    /** No engine takes a longer one, and none may be told a number (KeytermPolicy). */
-    private static function fits(string $word): bool
+    /**
+     * No engine takes a longer one, and none may be told a number, a day, a month or a price (KeytermPolicy), on neither side:
+     * the other alphabet can write one where this one has none. Such a pair does not go at all, as nobody knows which words of
+     * the two belong together.
+     *
+     * @param  array{source: string, target: string}  $term
+     */
+    private static function fits(array $term): bool
     {
-        return mb_strlen($word) <= KeytermPolicy::MAX_CHARS && count(explode(' ', $word)) <= KeytermPolicy::MAX_WORDS && ! KeytermPolicy::carriesNumber($word);
+        $sides = [$term['source'], $term['target']];
+
+        return mb_strlen($sides[0]) <= KeytermPolicy::MAX_CHARS && count(explode(' ', $sides[0])) <= KeytermPolicy::MAX_WORDS
+            && KeytermPolicy::forEngines($sides) === KeytermPolicy::sanitize($sides);
     }
 }

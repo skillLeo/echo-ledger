@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Stt;
+
+use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
+
+/**
+ * Days, months, prices, money and number words among the word hints ("Monday", "tomorrow", "half price", "شباط"): an engine
+ * that is given one can write it where nobody said it. Which words those are stands in the shared table (`hint_words` in
+ * resources/madad/data/number_words.json), which the relay's own guard (services/madad-engines) reads too. A name is no
+ * exception: of "April Johnson" only "Johnson" goes, and a Mr May is heard without help.
+ */
+final class HintWords
+{
+    /** So long is a word at least behind an Arabic "and" or "for": باب is a door and no "in August" (آب). */
+    private const LEAST = 3;
+
+    /** عالخميس, هالأسبوع: "on the" and "this" of spoken Arabic, one letter in front of "the". */
+    private const SPOKEN = '/^[عه](?=ال)/u';
+
+    /** Letters that only Urdu writes: Arabic writes none of its "and" and "for" onto a word with one of them. */
+    private const URDU = '/[ٹڈڑںےۓہۃھکیگچپژ]/u';
+
+    /** Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways. */
+    private const GAPS = ["\u{200B}", "\u{200C}"];
+
+    /** @var array<string, bool>|null the words that never go, folded, and whether Arabic may write its "and" and "for" onto them */
+    private static ?array $listed = null;
+
+    /** @var array<string, true> words that only look like one of them, as they are written */
+    private static array $stays = [];
+
+    /** @var array<string, bool> small words that no name ends with, folded, and whether a name may begin with them */
+    private static array $small = [];
+
+    /** [$term] without the words of the list: its longest part between two of them. Without such a word it stays as it is. */
+    public static function without(string $term): string
+    {
+        $left = self::cut($term, $term);
+        $spaced = str_replace(self::GAPS, ' ', $left);
+
+        return $spaced === $left ? $left : self::cut($left, $spaced);
+    }
+
+    /** What is left of [$term], read as [$read]: the same signs, at most with a space for a GAPS one. */
+    private static function cut(string $term, string $read): string
+    {
+        $goes = self::places($read);
+        if ($goes === []) {
+            return $term;
+        }
+        // What hangs together with a dot is one word: "www.monday.com".
+        $words = [];
+        foreach (Text::tokens($read, 'ur') as $i => $token) {
+            if ($token->gap === '.' && $words !== []) {
+                $words[count($words) - 1][$i] = $token;
+            } else {
+                $words[] = [$i => $token];
+            }
+        }
+        // The parts are not put together: "Omar Friday Khan" is no Omar Khan.
+        $best = $part = [];
+        foreach ([...$words, null] as $word) {
+            if ($word !== null && array_intersect_key($word, $goes) === []) {
+                array_push($part, ...$word);
+
+                continue;
+            }
+            $part = self::withoutSmall($part);
+            $best = count($part) > count($best) ? $part : $best;
+            $part = [];
+        }
+
+        return $best === [] ? '' : mb_substr($term, $best[0]->start, end($best)->end - $best[0]->start);
+    }
+
+    /**
+     * "Rabi al", "meeting on": what is left of a name neither begins nor ends with a small word.
+     *
+     * @param  list<Token>  $part
+     * @return list<Token>
+     */
+    private static function withoutSmall(array $part): array
+    {
+        while ($part !== [] && (self::$small[self::folded($part[0])] ?? true) === false) {
+            array_shift($part);
+        }
+        while ($part !== [] && isset(self::$small[self::folded(end($part))])) {
+            array_pop($part);
+        }
+
+        return $part;
+    }
+
+    /** @return array<int, true> which words of [$term] are listed, by their number */
+    private static function places(string $term): array
+    {
+        if (self::$listed === null) {
+            self::read();
+        }
+        $goes = [];
+        foreach (['ar', 'ur'] as $lang) { // a hint has no language, and each of them has its own ways to write an English word
+            $tokens = Text::tokens($term, $lang);
+            $written = array_map(self::written(...), $tokens);
+            $folded = array_map(self::folded(...), $tokens);
+            for ($i = 0, $count = count($tokens); $i < $count; $i += $length) {
+                for ($length = min(KeytermPolicy::MAX_WORDS, $count - $i); $length > 0; $length--) {
+                    if (isset(self::$stays[implode(' ', array_slice($written, $i, $length))])) {
+                        break;
+                    }
+                    if (self::isListed(implode(' ', array_slice($folded, $i, $length)), $lang)) {
+                        $goes += array_fill($i, $length, true);
+                        break;
+                    }
+                }
+                $length = max(1, $length);
+            }
+        }
+
+        return $goes;
+    }
+
+    private static function isListed(string $words, string $lang): bool
+    {
+        return isset(self::$listed[$words]) || ($lang === 'ar' && array_any(
+            Text::arabicPrefixes((string) preg_replace(self::SPOKEN, '', $words)),
+            static fn (array $cut): bool => (self::$listed[$cut[1]] ?? false) && mb_strlen($cut[1]) >= self::LEAST,
+        ));
+    }
+
+    /** A vowel sign counts only where the table has this very spelling: اِسی. */
+    private static function written(Token $token): string
+    {
+        $text = mb_strtolower($token->text);
+
+        return isset(self::$stays[$text]) ? $text : (string) preg_replace('/['.Text::MARKS.']/u', '', $text);
+    }
+
+    private static function folded(Token $token): string
+    {
+        $word = Text::fold($token->word);
+
+        return str_ends_with($word, "'s") ? substr($word, 0, -2) : $word; // Monday's
+    }
+
+    private static function read(): void
+    {
+        $data = Book::data();
+        $book = $data['hint_words'];
+        $lists = static fn (array $paths): array => self::words(array_map(
+            static fn (string $path): array => array_reduce(explode('.', $path), static fn (array $list, string $name): array => $list[$name], $data),
+            $paths,
+        ));
+        $arabic = [...$book['words']['ar'], ...$lists($book['lists'])];
+        // الخميس is listed: خميس without "the" is one as well.
+        foreach ($arabic as $word) {
+            if (str_starts_with($word, 'ال') && mb_strlen($word) >= 2 + self::LEAST) {
+                $arabic[] = substr($word, strlen('ال'));
+            }
+        }
+        $others = $arabic;
+        foreach (['ar', 'ur', 'ur-Latn', 'en'] as $lang) {
+            $numbers = self::words(array_intersect_key($data['numbers'][$lang], array_flip($book['numbers'])));
+            if ($lang === 'ar') {
+                array_push($arabic, ...$numbers);
+            } else {
+                array_push($others, ...$book['words'][$lang], ...$numbers);
+            }
+        }
+        self::$listed = self::keys($lists($book['loans']), false)
+            + self::keys(preg_grep(self::URDU, $arabic, PREG_GREP_INVERT) ?: [], true)
+            + self::keys($others, false);
+        self::$small = self::keys($book['not_last'], true) + self::keys($book['not_at_an_end'], false);
+        self::$stays = array_fill_keys([...$book['stays'], ...$data['other_words']['ar'], ...$data['other_words']['ur']], true);
+    }
+
+    /**
+     * All in one go: folding them one by one takes many times as long.
+     *
+     * @param  array<int, string>  $words
+     * @return array<string, bool>
+     */
+    private static function keys(array $words, bool $value): array
+    {
+        return array_fill_keys(explode("\n", Text::fold(implode("\n", $words))), $value);
+    }
+
+    /**
+     * The words of a list, however it is made: ["percent"], {"riyal": ["ريال"]}, {"ten": 10}, {"noon": ["pm", 720]}.
+     *
+     * @param  array<int|string, mixed>  $list
+     * @return list<string>
+     */
+    private static function words(array $list): array
+    {
+        $words = [];
+        foreach ($list as $name => $value) {
+            if ($name === 'about') {
+                continue;
+            }
+            if (is_string($value)) {
+                $words[] = $value;
+            } elseif (is_array($value) && ! (array_is_list($value) && array_any($value, static fn (mixed $part): bool => is_int($part)))) {
+                array_push($words, ...self::words($value));
+            } else {
+                $words[] = (string) $name;
+            }
+        }
+
+        return $words;
+    }
+}

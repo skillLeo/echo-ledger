@@ -2,9 +2,10 @@
 //!
 //! A price in a hint makes an engine hear the old price, and then no second engine can find the mistake. So a term that
 //! holds a digit of any script, or in which the key-facts reader finds an amount, a percent, a number, a duration, a
-//! time, a date or a code in any of its languages, is never sent. One number word from zero to ten is mostly a name
-//! (Khalid Three, سبعة) and stays. The server has taken the numbers out before (`HintNumbers` in web/app/Stt); this is the
-//! second lock, and both are held to the same terms, `hint_terms.json` of madad-core.
+//! time, a date or a code in any of its languages, is never sent. Nor is one with a day, a month, a price or any other
+//! word of `hint_words` in it (Monday, April Johnson, Khalid Three, سبعة). The server has taken all of them out before
+//! (`HintNumbers` and `HintWords` in web/app/Stt); this is the second lock, and both are held to the same terms,
+//! `hint_terms.json` of madad-core.
 
 use std::fmt;
 
@@ -12,15 +13,17 @@ use madad_core::key_facts::{self, Fact, LANGS};
 use madad_core::text::{digit_value, is_alpha, is_decimal, is_word_letter, tokens};
 use madad_core::value::is_int;
 
+use crate::hint_words;
+
 /// Longer than this is no name.
 const MAX_CHARS: usize = 50;
 /// More words than this are a sentence.
-const MAX_WORDS: usize = 5;
+pub(crate) const MAX_WORDS: usize = 5;
 /// Characters at least one vendor refuses the whole request for.
 const FORBIDDEN: &str = "<>{}[]\\";
 /// The facts that must never stand in a hint.
 const FACTS: [&str; 7] = ["amount", "percent", "number", "duration", "time", "date", "code"];
-/// Up to here a number of one word stays.
+/// Up to here a number of one word is left to `hint_words`.
 const SMALL: f64 = 10.0;
 
 /// How much one engine takes.
@@ -59,8 +62,8 @@ impl fmt::Debug for Checked {
     }
 }
 
-/// Checks `terms` for one engine. Left out are: terms with a number in them, blank ones, ones given twice, sentences,
-/// and everything past the engine's limits.
+/// Checks `terms` for one engine. Left out are: terms with a number, a day, a month or a price in them, blank ones, ones
+/// given twice, sentences, and everything past the engine's limits.
 pub fn check(terms: &[String], rules: &TermRules) -> Checked {
     let mut kept: Vec<String> = Vec::new();
     let (mut words, mut chars) = (0, 0);
@@ -86,6 +89,7 @@ fn is_a_name(term: &str, forbidden: &str) -> bool {
         && term.split_whitespace().count() <= MAX_WORDS
         && !term.chars().any(|c| c.is_control() || FORBIDDEN.contains(c) || forbidden.contains(c))
         && !holds_a_number(term)
+        && !hint_words::holds(term)
 }
 
 /// A digit in any script (also ², ½, Ⅷ, ①), or a number, price, time or date in words.
@@ -146,6 +150,15 @@ mod tests {
         for term in ["Khalid", "خالد", "حمدان", "Al Noor Trading", "شركة النور", "Fatima Zahra", "فاطمہ", "Riyadh", "الرياض", "لاہور", "EchoLedger", "Bilal Sahib"] {
             assert!(!holds_a_number(term), "{term} is a name");
         }
+    }
+
+    #[test]
+    fn no_day_month_price_or_small_number_goes_out_with_a_name() {
+        let terms = list(&[
+            "Monday", "tomorrow", "half price", "Deposit", "شباط", "الخميس", "نصف السعر", "پرسوں", "قیمت", "budhwar", "April Johnson", "Khalid Three",
+            "مطعم سبعة", "Al Noor Trading", "Mars", "مي زيادة", "رابعہ خان",
+        ]);
+        assert_eq!(check(&terms, &TermRules::up_to(20)).terms, ["Al Noor Trading", "Mars", "مي زيادة", "رابعہ خان"]);
     }
 
     #[test]

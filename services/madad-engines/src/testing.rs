@@ -396,9 +396,9 @@ pub struct JudgeContract<'a> {
     pub good: &'a str,
 }
 
-/// Names with numbers among them, in Arabic, Urdu, Roman Urdu and English. The numbers must never be sent.
-pub const NUMBERS: [&str; 9] = [
-    "تسعة آلاف ريال", "عشرين بالمية", "۱۵ جنوری", "ڈیڑھ لاکھ", "pandrah hazar", "nine thousand", "15 January", "SAR 9,000", "INV-2041",
+/// Names with numbers, a day and a price among them, in Arabic, Urdu, Roman Urdu and English. These must never be sent.
+pub const NUMBERS: [&str; 11] = [
+    "تسعة آلاف ريال", "عشرين بالمية", "۱۵ جنوری", "ڈیڑھ لاکھ", "pandrah hazar", "nine thousand", "15 January", "SAR 9,000", "INV-2041", "Monday", "نصف السعر",
 ];
 /// The names that may be sent.
 pub const NAMES: [&str; 2] = ["خالد", "Al Noor Trading"];
