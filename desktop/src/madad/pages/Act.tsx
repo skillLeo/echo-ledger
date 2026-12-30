@@ -12,6 +12,8 @@ interface ActProps {
   label?: string;
   pressed?: boolean;
   reason?: string | null;
+  /** The reason stands beside the button already, for everybody to see: the id of that line. Then no tip says it again. */
+  reasonAt?: string;
   /** Pressed, and nothing has answered yet. */
   busy?: boolean;
   /** Where the reason stands: always inside the card, or it would be cut off. */
@@ -21,15 +23,15 @@ interface ActProps {
   onPress?: () => void;
 }
 
-export function Act({ look, icon, children, label, pressed, reason = null, busy, tip = "above", submit, onPress }: ActProps) {
+export function Act({ look, icon, children, label, pressed, reason = null, reasonAt, busy, tip = "above", submit, onPress }: ActProps) {
   const why = useId();
   return (
     <span className="mdf-holder">
-      <button type={submit ? "submit" : "button"} className={`mdp-act mdp-act--${look}`} aria-label={label} aria-pressed={pressed} aria-disabled={reason ? true : undefined} aria-describedby={reason ? why : undefined} aria-busy={busy || undefined}
+      <button type={submit ? "submit" : "button"} className={`mdp-act mdp-act--${look}`} aria-label={label} aria-pressed={pressed} aria-disabled={reason ? true : undefined} aria-describedby={reason ? reasonAt ?? why : undefined} aria-busy={busy || undefined}
         onClick={() => { if (!reason) onPress?.(); }}>
         {icon && <FrameIcon name={icon} />}<span>{children}</span>
       </button>
-      {reason && <span className={`mdf-tip mdf-tip--${tip}`} role="tooltip" id={why}>{reason}</span>}
+      {reason && !reasonAt && <span className={`mdf-tip mdf-tip--${tip}`} role="tooltip" id={why}>{reason}</span>}
     </span>
   );
 }

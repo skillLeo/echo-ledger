@@ -1,6 +1,6 @@
 // "Send on WhatsApp" in the real call: the server's saved agreement, a new address for the client, the picture with its text, and what came
 // back. Nothing goes out by itself: the press opens WhatsApp or the system's share, and the person sends it there.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, type CardWent, type SavedCard } from "../../lib/ipc";
 import { uuidV4 } from "../../lib/sites";
 import { menuProps } from "../frame/menuText";
@@ -224,13 +224,16 @@ function wentText(went: CardToSend["went"], lang: WindowLang): string {
 
 /** `isDrawn`: the card itself stands beside it already, so its picture does not stand there twice. */
 export function SendCard({ card, lang, digits, isDrawn }: { card: CardToSend; lang: WindowLang; digits?: Digits; isDrawn?: boolean }) {
-  const { answer, busy, picture, reason } = card;
+  const { answer, busy, picture } = card;
+  const why = useId();
+  const reason = card.reason && word(card.reason === "saving" ? "agreed.savedFirst" : "after.notYet", lang);
   const says = wentText(card.went, lang);
   const sent = answer?.state === "sent" || answer?.state === "yes";
   return (
     <section className="mdg mdg-send" aria-label={word("L.wa", lang)} {...menuProps(lang)}>
       <div className="mdg-acts">
-        <Act look={sent || reason ? "outlined" : "main"} icon="chat" busy={busy} reason={reason && word(reason === "saving" ? "agreed.savedFirst" : "after.notYet", lang)} onPress={() => card.send?.()}>{word("L.wa", lang)}</Act>
+        <Act look={sent || reason ? "outlined" : "main"} icon="chat" busy={busy} reason={reason} reasonAt={why} onPress={() => card.send?.()}>{word("L.wa", lang)}</Act>
+        {reason && <p className="mdg-quiet" id={why}>{reason}</p>}
       </div>
       {/* It stands before it says something, so a screen reader hears it. */}
       <p className="mdg-quiet mdg-went" role="status">{says && <Said text={says} lang={lang} own />}</p>

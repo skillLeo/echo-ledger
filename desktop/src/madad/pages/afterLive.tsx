@@ -37,7 +37,7 @@ export interface AfterNow {
   /** Whether anything stands in the strip. */
   hasStrip: boolean;
   /** `send`: the way of the agreed card to the other side. */
-  page: (as: FrameSize["strip"], send?: ReactNode) => ReactNode;
+  page: (as: FrameSize["strip"], send?: ReactNode, isReady?: boolean) => ReactNode;
   /** What the page is made of; null when the call is gone (`isGone`). */
   data: AfterData | null;
   isGone?: true;
@@ -79,9 +79,9 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     strip: (as) => <AfterStrip lang={lang} as={as} assistant={assistant} data={shown} onAnswer={onAnswer} />,
     hasStrip,
     data: shown,
-    page: (as, send) => (
+    page: (as, send, isReady) => (
       <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
-        send={send} learned={as === "row" ? { onAnswer } : null} onAnswer={(fact, answer) => void onAnswer(fact, answer)} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
+        send={send} isReady={isReady} learned={as === "row" ? { onAnswer } : null} onAnswer={(fact, answer) => void onAnswer(fact, answer)} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
     ),
   }, openRecording);
 }

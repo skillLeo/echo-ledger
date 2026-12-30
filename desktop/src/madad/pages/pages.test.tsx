@@ -172,6 +172,21 @@ describe("after the call", () => {
     expect([onWhatsApp, onCopy].map((f) => f.mock.calls.length)).toEqual([0, 0]);
   });
 
+  it("says why nothing can be sent where everybody sees it, once, and has no button for what the app cannot do yet", () => {
+    const { rerender } = afterPage({ data: after("en", "said"), onWhatsApp: null, onCopy: null });
+    const why = screen.getByText(word("after.needsYes", "en"));
+    expect(why.closest("[role=tooltip]")).toBeNull();
+    expect(button(word("L.wa", "en")).getAttribute("aria-describedby")).toBe(why.id);
+    for (const name of ["L.copy", "L.edit"] as const) expect(screen.queryByRole("button", { name: word(name, "en") })).toBeNull();
+    // Agreed, and on its way to the server: the button of the real call stands there, and the page does not call the card ready.
+    const page = (isReady: boolean) => <After lang="en" assistant="Madad" data={after("en", "agreed")} goal="" onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null} learned={null} send={<b>the button</b>} isReady={isReady} />;
+    rerender(page(false));
+    expect(screen.getByText("the button")).toBeTruthy();
+    expect(screen.queryByText(word("L.cardS", "en"))).toBeNull();
+    rerender(page(true));
+    expect(screen.getByText(word("L.cardS", "en"))).toBeTruthy();
+  });
+
   it("keeps two goods with the same name apart when a value changes", () => {
     const data = after("en", "agreed");
     const wrong = vi.spyOn(console, "error").mockImplementation(() => {});

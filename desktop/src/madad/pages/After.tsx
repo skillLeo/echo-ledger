@@ -22,6 +22,7 @@ export interface AfterProps {
   /** Null: nobody reminds yet, so there is no button for it. */
   onRemind: ((id: string) => void) | null;
   onWhatsApp: (() => void) | null;
+  /** Null: the app cannot do it yet, so there is no button for it. The same for `onEdit`. */
   onCopy: (() => void) | null;
   onEdit: (() => void) | null;
   /** The link was just copied. */
@@ -32,8 +33,10 @@ export interface AfterProps {
   onAnswer?: Answers;
   /** "Keep it there": the call goes to the file that others can see. */
   onKeep?: (id: number) => Promise<unknown>;
-  /** The way of the agreed card to the other side, in the place of the three buttons. */
+  /** The way of the agreed card to the other side, in the place of the buttons. */
   send?: ReactNode;
+  /** `send` can go out now. Before that the page does not call the card ready. */
+  isReady?: boolean;
 }
 
 /** One sentence in place of the page. */
@@ -73,7 +76,7 @@ function Keep({ lang, filing, onKeep, onKept, heading }: { lang: WindowLang; fil
   );
 }
 
-export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onAnswer = null, onKeep, send }: AfterProps) {
+export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onAnswer = null, onKeep, send, isReady = false }: AfterProps) {
   const id = useId();
   const next = useRef<HTMLHeadingElement>(null);
   // An answered question goes at once, also when the page could not be asked for again. A new one has another id.
@@ -81,8 +84,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
   const name = data.them?.name ?? word("before.they", lang);
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
   const { card, message, heard = [] } = data;
-  const why = card.state !== "agreed" ? w("after.needsYes") : null;
-  const built = (work: unknown) => why ?? (work ? null : w("after.notYet"));
+  const waits = card.state !== "agreed" ? w("after.needsYes") : null;
   // No steps, no card and nothing to send: a call that was only read says that once, and nothing beside it.
   if (data.keptNothing) return <Only>{w("after.keptNothing", { assistant })}</Only>;
   return (
@@ -118,7 +120,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
       </section>
       {/* Nobody read a call in a closed language: then nothing is said about a deal at all. */}
       {!(data.notReady && card.state === "none" && data.learned.length === 0) && <section className="mdp-side" aria-labelledby={`${id}-card`}>
-        <div className="mdp-head mdp-head--card"><h2 id={`${id}-card`} className="mdp-big-title">{w("L.cardT")}</h2>{card.state === "agreed" && <span className="mdp-quiet">{w("L.cardS")}</span>}</div>
+        <div className="mdp-head mdp-head--card"><h2 id={`${id}-card`} className="mdp-big-title">{w("L.cardT")}</h2>{!waits && (send ? isReady : onWhatsApp) && <span className="mdp-quiet">{w("L.cardS")}</span>}</div>
         {card.state === "none" ? !data.notReady && <p className="mdp-quiet">{w(data.reading ? "before.notReadYet" : data.learned.length > 0 ? "after.noCard" : "after.nothingAgreed")}</p> : (
           <>
             <AgreementCard card={card} />
@@ -128,10 +130,11 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
             {message && (
               <div className="mdp-message"><span className="mdp-quiet">{w("L.msgT", { name })}</span><span {...langProps(message.text.lang)}><Words lang={message.text.lang}>{message.text.text}</Words></span>{message.meaning && <span className="mdp-meaning" {...langProps(message.meaning.lang)}><Words lang={message.meaning.lang}>{message.meaning.text}</Words></span>}</div>
             )}
-            {card.state === "agreed" && send ? send : <div className="mdp-acts">
-              <Act look="main" icon="chat" reason={built(onWhatsApp)} onPress={() => onWhatsApp?.()}>{w("L.wa")}</Act>
-              <Act look="outlined" icon={copied ? "check" : undefined} reason={built(onCopy)} onPress={() => onCopy?.()}>{w(copied ? "after.copied" : "L.copy")}</Act>
-              <Act look="outlined" reason={onEdit ? null : w("after.notYet")} onPress={() => onEdit?.()}>{w("L.edit")}</Act>
+            {!waits && send ? send : <div className="mdp-acts">
+              {(waits || onWhatsApp) && <Act look="main" icon="chat" reason={waits} reasonAt={`${id}-waits`} onPress={() => onWhatsApp?.()}>{w("L.wa")}</Act>}
+              {onCopy && <Act look="outlined" icon={copied ? "check" : undefined} reason={waits} reasonAt={`${id}-waits`} onPress={onCopy}>{w(copied ? "after.copied" : "L.copy")}</Act>}
+              {onEdit && <Act look="outlined" onPress={onEdit}>{w("L.edit")}</Act>}
+              {waits && <p className="mdp-quiet" id={`${id}-waits`}>{waits}</p>}
             </div>}
           </>
         )}

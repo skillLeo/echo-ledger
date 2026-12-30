@@ -112,6 +112,8 @@ label.mdp-step { cursor: pointer; }
 .mdp-three > li > span { display: grid; flex: none; place-items: center; inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font-size: var(--el-text-caption-size); font-weight: 600; }
 .mdp-message { display: flex; flex: none; flex-direction: column; padding: var(--el-space-8) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); }
 .mdp-acts { display: flex; flex: none; flex-wrap: wrap; gap: var(--el-space-8); }
+/* Why they are grey: under them, on a line of its own. */
+.mdp-acts > p { flex-basis: 100%; }
 .mdp-learned-inside { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }
 
 /* Buttons of the pages */

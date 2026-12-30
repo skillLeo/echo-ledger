@@ -270,6 +270,8 @@ describe("the card for the client", () => {
     await agreed();
     expect(callsOf("madad_card")).toEqual([{ call: "c_1" }]);
     expect(reason(button())).toBe("You can send it as soon as it is saved.");
+    // It stands under the button for everybody, not only for a mouse on it.
+    expect(tab().getByText("You can send it as soon as it is saved.").closest("[role=tooltip]")).toBeNull();
     fireEvent.click(button());
     expect(callsOf("madad_card_link")).toEqual([]);
     expect(reads("tab")).not.toContain("Saved in the file");

@@ -46,6 +46,8 @@
 /* A sentence of one line stands on the page's side. A longer one fills its place, so each line begins on the side of its own language. */
 .mdg :is(.mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-value, .mdg-their-words) { inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 .mdg-acts { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+/* Why it is grey: under it, on a line of its own. */
+.mdg-acts > p { flex-basis: 100%; }
 
 .mdg-covers > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdg-line); }
 .mdg-covers dt, .mdg-covers dd { min-inline-size: 0; }
