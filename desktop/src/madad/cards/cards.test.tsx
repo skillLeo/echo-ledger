@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
@@ -208,6 +211,11 @@ describe("words of another language inside a sentence", () => {
     const { container } = render(<><Said text="Just to be sure: fifteen, one-five, or fifty, five-zero?" lang="en" /><Said text="الموعد 2026-12-25 مناسب" lang="ar" /><Said text="a-very-long-chain-of-words-here" lang="en" /></>);
     expect([...container.querySelectorAll(".mdc-whole")].map((words) => words.textContent)).toEqual(["one-five", "five-zero", "2026-12-25"]);
     expect(container.textContent).toBe("Just to be sure: fifteen, one-five, or fifty, five-zero?الموعد 2026-12-25 مناسبa-very-long-chain-of-words-here");
+  });
+
+  it("sets what stays together apart, or on a Mac a price at the end of an Arabic or Urdu line leaves its card without the unit", () => {
+    const read = (file: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), file), "utf8");
+    for (const [file, name] of [["cards.css", "mdc-whole"], ["../pages/pages.css", "mdp-whole"]]) expect(read(file), file).toMatch(new RegExp(`^\\.${name} \\{ unicode-bidi: isolate; white-space: nowrap; \\}`, "m"));
   });
 
   it("keeps every number whole, in Latin and in Eastern digits, so a shortened line never ends inside of one", () => {

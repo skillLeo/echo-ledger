@@ -168,4 +168,5 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
 .mdc[dir="rtl"] .mdc-point-says { text-align: right; }
 .mdc[dir="ltr"] .mdc-point-says { text-align: left; }
 
-.mdc-whole { white-space: nowrap; }
+/* Set apart: a number and its Arabic or Urdu unit run two ways, and at the end of a line WebKit let the two run out of the card. */
+.mdc-whole { unicode-bidi: isolate; white-space: nowrap; }
