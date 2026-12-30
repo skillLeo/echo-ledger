@@ -4,7 +4,7 @@
 // button whose work is not connected says why.
 import { useLanguage } from "../../i18n";
 import { AdjustPanel, StripChoices, useCallTheme, useChoices } from "../adjust";
-import { SendCard } from "../agreed";
+import { SendCard, toSend } from "../agreed";
 import { CallLines, Guard, LiveCall, type LiveView } from "../live";
 import { NowOf } from "../now";
 import { AfterOf, calledName, FileOf, LiveBefore } from "../pages";
@@ -91,19 +91,19 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         <AfterOf lang={lang} assistant={assistant} call={call} them={who.file?.called ?? calledName({ name: live.them, kind: null })} over={live.moment === "after"} privacy={forCards}>{(after, openRecording) => (
         <SideOf lang={lang} digits={choices.digits} assistant={assistant} call={call} whole={call.whole} them={live.them} facts={keepsNothing ? null : who.facts} live={live.moment === "live" || live.moment === "paused"} keepsNothing={keepsNothing} privacy={forCards}
           send={send} ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
-        <ToolsOf lang={lang} assistant={assistant} them={live.them} live={(live.moment === "live" || live.moment === "paused") && !keepsNothing} sides={call.state && { me: call.state.sides.me.lang, them: call.state.sides.them.lang }} privacy={forCards} other={side.proof?.id}>{(tools) => (
+        <ToolsOf lang={lang} assistant={assistant} them={live.them} live={(live.moment === "live" || live.moment === "paused") && !keepsNothing} sides={call.state && { me: call.state.sides.me.lang, them: call.state.sides.them.lang }} privacy={forCards} sign={privacy} hide={core.hide} other={side.proof?.id}>{(tools) => (
         <NowOf lang={lang} call={call} them={who.file?.called ?? calledName({ name: live.them, kind: null })} over={live.moment === "after"} keepsNothing={keepsNothing} after={after} choices={choices} onChange={change} onHear={side.hear}>{(now) => (
         <RecorderOf lang={lang} moment={live.moment} waits={waits} captionsOn={live.captionsOn} read={keepsNothing ? read : null}>{(recorder) => (
         <FrameView {...live} lang={lang} assistant={assistant} file={who.file && { name: who.file.name ?? (live.them || word("before.they", lang)), about: who.facts?.about && inDigits(who.facts.about, lang, choices.digits) }} picker={who.picker} fileFixed={live.moment === "after" || (keepsNothing && !isBefore)} keepsNothing={keepsNothing} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           signs={keepsNothing ? <LiveReadOnlyYes lang={lang} read={read} onFailed={recorder.failed} /> : <LiveTheirYes lang={lang} yes={yes} />} startReason={keepsNothing ? readWaits(read, lang) : startWhy(yes.step, lang)}
-          noRecording={!openRecording} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff} onlyYou={onlyYou}
+          noRecording={!openRecording} toSend={toSend(side.card)} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff} onlyYou={onlyYou}
           onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : isRecorder(action) ? recorder.press(action) : act(action))} ownButtons={drawsButtons()} panelShown={choices.panel} noStrip={now.asks}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
           proof={opened(tools.proof ?? side.proof)} news={tools.news}
           stripHead={after ? after.head : live.moment !== "after" && !keepsNothing && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           // Before the first word nothing is checked, so nothing is called right either: its places say what will stand there.
           stripOpen={isBefore || keepsNothing || (after ? after.hasStrip : stripOpen(call, choices))}
-          strip={keepsNothing ? ((as) => <LiveReadOnlyStrip lang={lang} as={as} read={read} onFailed={recorder.failed} onRecord={recorder.startAfterReading} />) : isBefore ? undefined : after ? after.strip : ((as) => <Guard of={call} instead={null}><CallStrip key={whose} lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={forCards}
+          strip={keepsNothing ? ((as) => <LiveReadOnlyStrip lang={lang} as={as} read={read} onFailed={recorder.failed} onRecord={recorder.startAfterReading} />) : isBefore ? undefined : after ? after.strip : ((as, low) => <Guard of={call} instead={null}><CallStrip key={whose} lang={lang} as={as} low={low} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={forCards}
             actions={{ ...actions, onHear: side.hear, onHearAgain: side.again, onOpen: side.open, onAsk: side.ask }} /></Guard>)}
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} inCall={switches(lang, live, recorder, keepsNothing)} asks={now.often} />}>
@@ -111,7 +111,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           {({ stacked, strip }, openPicker) => isBefore ? <LiveBefore lang={lang} assistant={assistant} oneColumn={stacked} file={who.file} looks={who.looks} onPick={openPicker} onGone={who.forget} privacy={forCards}
               // What only can be chosen comes with the page. What waits for an answer, or says how the last call ended, brings it at once.
               first={hasChoice(read) ? <LiveKeep lang={lang} read={read} onFailed={recorder.failed} onNotYet={onClose}>{step}</LiveKeep> : step} atOnce={step !== null || keepsNothing || Boolean(read.facts?.says)} keepsNothing={keepsNothing} />
-            : now.around(after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.openForCaptions", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />)}</Guard>
+            : now.around(after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.openForCaptions", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />, side.card?.reason === null, side.card?.answer?.state)}</Guard>
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} isRecorded={live.moment === "live" && !keepsNothing && onlyYou !== "voice.nothing"} />)}
         </FrameView>
         )}</RecorderOf>

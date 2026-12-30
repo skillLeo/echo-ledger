@@ -192,15 +192,39 @@ describe("Look at screen", () => {
 
   it.each([["private", true, true], ["private", false, false], ["visible", true, false], ["may_show", true, false]] as const)("keeps the answer for a window that nobody else sees, and shows nothing of it in any other (%s, stays so: %s)", async (line, staysPrivate, isShown) => {
     respondWith("screen_help_look", () => (state = { ...help, busy: true }));
-    respond("call_facts", { ...facts, line, staysPrivate });
     await openWindow();
     fireEvent.click(button("Look at screen"));
     await act(flushAsync);
     fireEvent.click(button("Look at this window"));
     await act(flushAsync);
+    // Others may see the window only since the look was taken: before, no press takes one.
+    respond("call_facts", { ...facts, line, staysPrivate });
+    await emitEvent("call:changed", null);
+    await act(flushAsync);
     await tell({ type: "screen_answer", suggestion_id: "s-1", say: "Do not go under 4,500.", where: "At the top", code: [{ code: "x = 1" }], looked_at: help.window });
     const text = panel()!.textContent!;
     expect([text.includes("4,500"), text.includes("At the top"), text.includes("x = 1"), text.includes("Preview"), text.includes("Shown only in a private window")]).toEqual([isShown, isShown, isShown, isShown, !isShown]);
+  });
+
+  it("takes no look while others see this window, and one press there hides it, so that the look can be taken", async () => {
+    respond("call_facts", { ...facts, shown: true, line: "visible" });
+    respondWith("call_share", ({ shown }) => ({ ...facts, shown, line: shown ? "visible" : "private" }));
+    respondWith("screen_help_look", () => (state = { ...help, busy: true }));
+    await openWindow();
+    fireEvent.click(button("Look at screen"));
+    await act(flushAsync);
+    fireEvent.click(button("Look at this window"));
+    await act(flushAsync);
+    expect(looks()).toEqual([]);
+    expect(panel()).toBeNull();
+    fireEvent.click(button("Hide from screen shares"));
+    await act(flushAsync);
+    expect(callsOf("call_share")).toEqual([{ shown: false }]);
+    expect(within(popUp()!).queryByRole("button", { name: "Hide from screen shares" })).toBeNull();
+    fireEvent.click(button("Look at this window"));
+    await act(flushAsync);
+    expect(looks()).toHaveLength(1);
+    expect(panel()).toBeTruthy();
   });
 
   it("asks before a picture that seems to show a password goes, and lets it go only with a yes", async () => {
@@ -536,7 +560,7 @@ describe("the titles of other windows", () => {
     ...[...new Set([...Object.values(NOTICES), ...Object.values(CODES)])].flatMap((why): [string, HelpState, Partial<LookAtScreen>][] => (why ? [[why, picked("Mail"), { why }]] : [])),
   ];
   const draw = (lang: WindowLang, privacy: PrivacyKind, [, now, more]: (typeof places)[number]) =>
-    render(<LookPopUp lang={lang} assistant="Madad" look={lookOf(now, more)} privacy={privacy} onClose={nothing} onSent={nothing} onShow={nothing} />);
+    render(<LookPopUp lang={lang} assistant="Madad" look={lookOf(now, more)} privacy={privacy} sign={privacy} onHide={nothing} onClose={nothing} onSent={nothing} onShow={nothing} />);
   const others = (Object.keys(PRIVACY) as PrivacyKind[]).filter((kind) => kind !== "private");
 
   it.each(others)("stand nowhere while others may see this window (%s), and a line says why", (privacy) => {
@@ -567,24 +591,47 @@ describe("the titles of other windows", () => {
 
 describe("a look whose answer could not be shown here", () => {
   const ready: HelpState = { ...help, window: { kind: "window", app: "Mail", title: "Inbox" }, looks_left: 2 };
-  const draw = (lang: WindowLang, privacy: PrivacyKind, now: HelpState, more: Partial<LookAtScreen> = {}) =>
-    render(<LookPopUp lang={lang} assistant="Madad" look={lookOf(now, more)} privacy={privacy} onClose={nothing} onSent={nothing} onShow={nothing} />);
+  const draw = (lang: WindowLang, privacy: PrivacyKind, now: HelpState, more: Partial<LookAtScreen> = {}, sign = privacy, onHide = nothing) =>
+    render(<LookPopUp lang={lang} assistant="Madad" look={lookOf(now, more)} privacy={privacy} sign={sign} onHide={onHide} onClose={nothing} onSent={nothing} onShow={nothing} />);
   /** Every button that sends the picture. */
   const sends: [string, HelpState, WordKey][] = [
     ["ready", ready, "look.go"], ["a password", { ...ready, secret_pending: true }, "look.sendAnyway"], ["not checked", { ...ready, secret_pending: true, unread: true }, "look.sendAnyway"],
   ];
 
-  it("says so before the press, over the button that sends the picture, and the press still works", () => {
+  it("is not taken: the button that sends the picture is off, and why stands over it", () => {
     for (const privacy of (Object.keys(PRIVACY) as PrivacyKind[])) for (const lang of ["en", "ar", "ur"] as const) for (const [name, now, button] of sends) {
       const look = vi.fn(async () => true);
       const { container, unmount } = draw(lang, privacy, now, { look });
-      const says = word("look.answerPrivate", lang);
+      const isMine = privacy === "private";
+      const says = word(PRIVACY[privacy].about, lang);
       const send = screen.getByRole("button", { name: word(button, lang) });
       const line = [...container.querySelectorAll("p")].find((p) => p.textContent === says);
-      expect(Boolean(line), `${privacy} ${lang} ${name}`).toBe(privacy !== "private");
+      expect(Boolean(line), `${privacy} ${lang} ${name}`).toBe(!isMine);
       if (line) expect(line.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING, "it stands before the button").toBeTruthy();
+      expect(reasonOf(send), `${privacy} ${lang} ${name}`).toBe(isMine ? undefined : word("side.privateOnly", lang));
       fireEvent.click(send);
-      expect(look, `${privacy} ${lang} ${name}`).toHaveBeenCalledOnce();
+      expect(look, `${privacy} ${lang} ${name}`).toHaveBeenCalledTimes(isMine ? 1 : 0);
+      unmount();
+    }
+  });
+
+  it("says so also where the sign says private, but the next call could show this window", () => {
+    const look = vi.fn(async () => true);
+    const { container } = draw("en", "not_checked", ready, { look }, "private");
+    expect([...container.querySelectorAll("p")].map((p) => p.textContent)).toContain(word("side.privateOnly", "en"));
+    expect(container.textContent).not.toContain(word(PRIVACY.not_checked.about, "en"));
+    fireEvent.click(screen.getByRole("button", { name: word("look.go", "en") }));
+    expect(look).not.toHaveBeenCalled();
+  });
+
+  it("can be taken after one press that hides the window, where the window is only not hidden", () => {
+    for (const privacy of (Object.keys(PRIVACY) as PrivacyKind[])) for (const lang of ["en", "ar", "ur"] as const) for (const [name, now] of sends) {
+      const onHide = vi.fn();
+      const { unmount } = draw(lang, privacy, now, {}, privacy, onHide);
+      const hide = screen.queryByRole("button", { name: word("phone.hideWindow", lang) });
+      expect(Boolean(hide), `${privacy} ${lang} ${name}`).toBe(privacy === "visible");
+      if (hide) fireEvent.click(hide);
+      expect(onHide).toHaveBeenCalledTimes(hide ? 1 : 0);
       unmount();
     }
   });
@@ -593,7 +640,20 @@ describe("a look whose answer could not be shown here", () => {
     const others: [HelpState, Partial<LookAtScreen>][] = [[{ ...ready, looks_left: 0 }, {}], [{ ...ready, on: false }, {}], [{ ...ready, window: null }, {}], [ready, { windows: [] }], [ready, { windows: "coming" }]];
     for (const [now, more] of others) {
       const { container, unmount } = draw("en", "visible", now, more);
-      expect(container.textContent).not.toContain(word("look.answerPrivate", "en"));
+      expect(container.textContent).not.toContain(word(PRIVACY.visible.about, "en"));
+      expect(screen.queryByRole("button", { name: word("phone.hideWindow", "en") })).toBeNull();
+      unmount();
+    }
+  });
+});
+
+describe("the question about a password", () => {
+  it("offers the safe answer first and as the strong button, and the picture goes only by the other one", () => {
+    for (const lang of ["en", "ar", "ur"] as const) for (const unread of [false, true]) {
+      const { container, unmount } = render(<LookPopUp lang={lang} assistant="Madad" look={lookOf({ ...help, secret_pending: true, unread })} privacy="private" sign="private" onHide={nothing} onClose={nothing} onSent={nothing} onShow={null} />);
+      const both = [...container.querySelectorAll(".mdt-two button")];
+      expect(both.map((b) => b.textContent)).toEqual([word("look.dontSend", lang), word("look.sendAnyway", lang)]);
+      expect(both.map((b) => b.classList.contains("mdp-act--main"))).toEqual([true, false]);
       unmount();
     }
   });
@@ -608,7 +668,7 @@ describe("what stands in the way of a look", () => {
     const assistant = word("brand.assistant", lang);
     for (const [change, says] of steps) {
       const now = { ...help, ...change };
-      const { container, unmount } = render(<LookPopUp lang={lang} assistant={assistant} look={lookOf(now)} privacy="private" onClose={null} onSent={nothing} onShow={null} />);
+      const { container, unmount } = render(<LookPopUp lang={lang} assistant={assistant} look={lookOf(now)} privacy="private" sign="private" onHide={nothing} onClose={null} onSent={nothing} onShow={null} />);
       expect(container.textContent, says).toContain(word(says, lang, { assistant }));
       expect(screen.queryByRole("button", { name: word("look.go", lang) }), says).toBeNull();
       expect(container.querySelector(".mdt")!.getAttribute("dir"), lang).toBe(lang === "en" ? "ltr" : "rtl");

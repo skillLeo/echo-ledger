@@ -109,7 +109,8 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   window_appearance: () => ({ platform, material: "none" }),
   ui_flags: () => ({ ui_flags: { ca_screen_help: params.get("look") === "1", md_page: params.has("page") } }),
   madad_what_now: () => params.get("page"),
-  madad_page_open: () => void does.push("madad_page_open"),
+  // "refused": the browser did not open.
+  madad_page_open: () => { does.push("madad_page_open"); if (params.has("refused")) throw new Error("no_browser"); return "browser"; },
   // Everybody was asked before.
   call_yes: () => ({ step: null, given: null }),
   madad_languages: () => languages,

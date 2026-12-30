@@ -2,7 +2,7 @@
 // person's file and the page after it. The shapes are the server's (docs/MADAD_API.md, MM-04a, MM-05, MM-16b); nobody in it is real.
 //   picked: James was picked before · two: his file has two prices for one thing · reading: the server still reads the call · read: it is through · shared: others can see James's
 //   file, so the call is not in it yet · nothing: the call was only read · gone: it is not there any more · offline: no list comes
-//   unchecked: nobody has looked at what was read (its mark goes with the answer)
+//   unchecked: nobody has looked at what was read (its mark goes with the answer) · nobody: the call is in nobody's file yet · private: it was about something private
 type Lang = "en" | "ar" | "ur";
 const names = (en: string, ar: string, ur: string) => ({ en, ar, ur });
 const topic = (id: string, kind: string, ...[en, ar, ur]: [string, string, string]) => ({ id, kind, names: names(en, ar, ur) });
@@ -68,7 +68,7 @@ export function around(has: string[], spoken: Lang, change: (file: string | unde
         { id: "f_days", topic: DELIVERY, kind: "date", by: "me", yes_by: "them", value: { kind: "date", value: { day: 10, month: 1, year: 2027 } }, status: "accepted", proof: proof("days", "them", DEC22, 411_000) },
       ].map((one) => ({ ...seen(one), answer: answered[one.id] }));
       return {
-        kept: true, state: has.includes("reading") ? "reading" : "ready", file: shared ? null : james,
+        kept: true, state: has.includes("reading") ? "reading" : "ready", file: shared || has.includes("nobody") ? null : james, private: has.includes("private"),
         steps: [{ what: "promise", id: "s_contract", topic: CONTRACT, by: "me", due: "2026-12-27", late: false, times: 1, proof: proof("send", "me", DEC22, 540_000) }].filter(asWas).map(seen),
         open: [{ what: "offer", id: "o_hosting", topic: HOSTING, by: "me", value: sar(1200), proof: proof("logo", "me", DEC22, 498_000) }].filter(asWas).map(seen),
         learned: has.includes("reading") ? learned.slice(0, 1) : learned,

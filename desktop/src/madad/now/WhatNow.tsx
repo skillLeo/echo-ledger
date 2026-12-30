@@ -1,12 +1,13 @@
 // "What now?" after a call (design picture 35), and "What was heard" beside it. It shows and reports; it decides nothing, and nothing is sent
 // from here. What cannot be pressed stays in its place, grey, and says why.
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { CallChoices } from "../adjust";
 import { Pick } from "../adjust/Pick";
 import { langProps, localDigits } from "../bidi";
 import { timeText } from "../frame/clock";
 import { AssistantMark, Drawn, FrameIcon } from "../frame/icons";
 import type { AfterData, Known } from "../pages";
+import { Act } from "../pages/Act";
 import type { Proof } from "../store/events";
 import { Looked } from "../pages/NotChecked";
 import { Words } from "../pages/Words";
@@ -35,6 +36,8 @@ export interface QuestionProps {
   isRead: boolean;
   /** Why no page can be opened now. */
   reason: string | null;
+  /** That reason does not go away by itself: nobody knows yet who this was. The recording opens, and the person is chosen there. */
+  onChoose?: () => void;
   /** What came of the last press. */
   said: { text: string; bad?: boolean } | null;
   busy: boolean;
@@ -50,7 +53,7 @@ function Way({ kind, icon, title, about, isBest, reason, reasonId, busy, onPress
     <button type="button" className={`mdn-way mdn-way--${kind}`} data-best={isBest ? true : undefined} aria-describedby={reason ? reasonId : undefined} aria-disabled={reason ? true : undefined} aria-busy={busy || undefined}
       onClick={() => { if (!reason && !busy) onPress?.(); }}>
       {/* The title is read first, though the sign and the mark stand above it (now.css). */}
-      <span className="mdn-way-words"><strong>{title}</strong>{" "}<span className="mdn-quiet">{isBest && kind === "small" && <><span className="mdn-best">{isBest}</span>{" "}</>}{about}</span></span>{" "}
+      <span className="mdn-way-words"><strong>{title}</strong>{" "}{isBest && kind === "small" && <><span className="mdn-best">{isBest}</span>{" "}</>}<span className="mdn-quiet">{about}</span></span>{" "}
       <span className="mdn-way-top"><span className="mdn-tile">{icon}</span>{isBest && kind === "big" && <span className="mdn-best">{isBest}</span>}</span>{" "}
       {children}
     </button>
@@ -60,36 +63,48 @@ function Way({ kind, icon, title, about, isBest, reason, reasonId, busy, onPress
 const Because = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => <span className="mdn-because">{icon}<span>{children}</span></span>;
 export const ASK: readonly Ask[] = ["always", "needed", "never"];
 
-export function Question({ lang, name, best, why, sample, isRead, reason, said, busy, onOpen, onKeep, ask, onAsk }: QuestionProps) {
+export function Question({ lang, name, best, why, sample, isRead, reason, onChoose, said, busy, onOpen, onKeep, ask, onAsk }: QuestionProps) {
   const id = useId();
   const [changes, setChanges] = useState(false);
+  const [isCopy, setIsCopy] = useState(false);
+  const press = (copy: boolean) => () => { setIsCopy(copy); onOpen(copy); };
+  const answer = useRef<HTMLParagraphElement>(null);
+  const says = said?.text;
+  useEffect(() => { if (says) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [says]);
   const w = (key: Parameters<typeof say>[0], fill?: Record<string, string>) => say(key, lang, fill);
   // Signing is not built yet, so a call that it would suit gets the summary, and says why in the same words as the web.
   const suggests = best === "confirm" || best === "agreement";
   // A private call says it on "Keep it for me" itself.
   const isPrivate = why === "private";
   const because = isPrivate ? null : w(`why.${why}`);
+  // What came of a press counts more than what is still missing, and there is always one line of it at most. It stands under the card that was
+  // pressed: under all four of them it was out of sight in a small window, and the press seemed to do nothing.
+  const told = reason ? !onChoose && <p id={`${id}-why`} className="mdn-lead mdn-told" role="status">{reason}</p> : said && <p ref={answer} className="mdn-lead mdn-told" data-bad={said.bad || undefined} role={said.bad ? "alert" : "status"}>{said.text}</p>;
+  const keeps = <Way kind="small" icon={<FrameIcon name="folder" />} title={w("keep")} about={w(isPrivate ? "why.private" : "keepAbout")} isBest={best === "keep" && w("best")} onPress={onKeep} />;
   return (
     <section className="mdn-question" aria-labelledby={`${id}-title`}>
       <header>
         <h2 id={`${id}-title`} className="mdn-title">{w("title")}</h2>
         <p className="mdn-lead">{w(isRead ? "about" : "aboutReading")}</p>
       </header>
+      {reason && onChoose && <div className="mdn-note"><p id={`${id}-why`} role="status">{reason}</p><Act look="outlined" icon="play" onPress={onChoose}>{word("bar.12", lang)}</Act></div>}
       {because && best !== "confirm" && <p className="mdn-note">{because}</p>}
       <div className="mdn-ways">
-        <Way kind="big" icon={<FrameIcon name="readBack" />} title={w("confirm")} about={<Words lang={lang}>{w("confirmAbout", { name })}</Words>} isBest={suggests && w("best")} reason={reason} reasonId={`${id}-why`} busy={busy} onPress={() => onOpen(false)}>
+        {/* The best way is seen first. In a small window it stood under all the ways to send something. */}
+        {best === "keep" && keeps}
+        <Way kind="big" icon={<FrameIcon name="readBack" />} title={w("confirm")} about={<Words lang={lang}>{w("confirmAbout", { name })}</Words>} isBest={suggests && !onChoose && w("best")} reason={reason} reasonId={`${id}-why`} busy={busy} onPress={press(false)}>
           <span className="mdn-paper" aria-hidden="true"><b>{sample && <Words lang={lang} whole>{sample}</Words>}</b><span className="mdn-paper-yes"><FrameIcon name="readBack" />{w("sampleYes")}</span></span>
           {because && best === "confirm" && <Because icon={<Sign d={EAR} />}>{because}</Because>}
         </Way>
+        {!(isCopy && !reason) && told}
         <Way kind="big" icon={<Sign d={SIGN} />} title={w("sign")} about={w("signAbout")} reason={w("soon")}>
           <span className="mdn-paper" dir="ltr" aria-hidden="true"><Drawn d={SIGN} className="mdn-pen" /></span>
           <Because icon={<FrameIcon name="clock" />}>{w("soon")}</Because>
         </Way>
-        <Way kind="small" icon={<Sign d={PLANE} />} title={w("copy")} about={w("copyAbout")} reason={reason} reasonId={`${id}-why`} busy={busy} onPress={() => onOpen(true)} />
-        <Way kind="small" icon={<FrameIcon name="folder" />} title={w("keep")} about={w(isPrivate ? "why.private" : "keepAbout")} isBest={best === "keep" && w("best")} onPress={onKeep} />
+        <Way kind="small" icon={<Sign d={PLANE} />} title={w("copy")} about={w("copyAbout")} reason={reason} reasonId={`${id}-why`} busy={busy} onPress={press(true)} />
+        {isCopy && !reason && told}
+        {best !== "keep" && keeps}
       </div>
-      {/* What came of a press counts more than what is still missing, and there is always one line of it at most. */}
-      {reason ? <p id={`${id}-why`} className="mdn-lead" role="status">{reason}</p> : said && <p className="mdn-lead" data-bad={said.bad || undefined} role={said.bad ? "alert" : "status"}>{said.text}</p>}
       <div className="mdn-when">
         <span>{w(ask === "always" ? "asksWhen.always" : "asksWhen.needed")} <button type="button" className="mdn-link" aria-expanded={changes} aria-controls={changes ? `${id}-when` : undefined} onClick={() => setChanges(!changes)}>{w("change")}</button></span>
         {changes && <span id={`${id}-when`}><Pick label={w("ask")} value={ask} options={ASK.map((value) => ({ value, label: w(`ask.${value}`) }))} onPick={onAsk} /></span>}

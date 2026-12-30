@@ -1,4 +1,5 @@
 // The deal so far in small tiles: what it is about, its value, and who said it. At most four; all points stand in the side panel.
+import { langProps } from "../bidi";
 import { dayText, valueText } from "../cards";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import type { AgreedItem, CardValue, Proof } from "../store/events";
@@ -57,6 +58,8 @@ export function tileOf({ deal, offer }: Pick<AgreedItem, "deal" | "offer">, lang
 }
 
 export function DealTiles({ items, lang, digits, name }: { items: readonly AgreedItem[]; lang: WindowLang; digits: Digits; /** The other side's name. */ name: string }) {
+  // Who said it goes the way of the window, also when the name is written in other letters.
+  const { dir } = langProps(lang);
   return (
     <ul className="mds-tiles">
       {items.slice(0, TILES).map((item) => {
@@ -65,7 +68,7 @@ export function DealTiles({ items, lang, digits, name }: { items: readonly Agree
           <li key={item.id} className="mds-tile" data-tone={tone}>
             <span className="mds-tile-about">{item.topic.names[lang]}</span>
             <bdi className="mds-tile-value">{value ? inDigits(value, lang, digits) : "…"}</bdi>
-            <span className="mds-tile-state"><FrameIcon name={icon} />{asks ? <bdi className="mds-asks"><span>{asks[0]}</span>{" "}<span>{inDigits(asks[1], lang, digits)}</span></bdi> : <bdi>{icon === "doc" ? word("strip.document", lang) : inDigits(state, lang, digits)}</bdi>}</span>
+            <span className="mds-tile-state"><FrameIcon name={icon} />{asks ? <bdi dir={dir} className="mds-asks"><span>{asks[0]}</span>{" "}<span>{inDigits(asks[1], lang, digits)}</span></bdi> : <bdi dir={dir}>{icon === "doc" ? word("strip.document", lang) : inDigits(state, lang, digits)}</bdi>}</span>
           </li>
         );
       })}

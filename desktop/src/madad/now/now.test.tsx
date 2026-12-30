@@ -130,12 +130,35 @@ describe("the moment a call ends", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(say("failed", "en"));
   });
 
-  it("says why there is no page for a call that is in nobody's file", async () => {
-    respondAll({ madad_after: read({ file: null }) });
+  it("answers a press directly under the card that was pressed: under all the cards it was out of sight in a small window", async () => {
+    respondAll({ madad_after: read({ steps: [STEP] }) });
     await ended();
-    expect(await screen.findByText(say("noFile", "en"))).toBeTruthy();
+    await screen.findByText(say("who", "en"));
+    fireEvent.click(way(say("confirm", "en")));
+    const opened = await screen.findByText(say("opened", "en"));
+    expect(way(say("confirm", "en")).nextElementSibling).toBe(opened);
+    respondWith("madad_page_open", refuse("no_browser"));
+    fireEvent.click(way(say("copy", "en")));
+    const failed = await screen.findByRole("alert");
+    expect(way(say("copy", "en")).nextElementSibling).toBe(failed);
+    expect(screen.queryByText(say("opened", "en"))).toBeNull();
+    cleanup();
+    // While the call is still being saved, the first card says so in the same place.
+    respondWith("madad_after", refuse("not_yet"));
+    await ended();
+    const waits = await screen.findByText(say("wait", "en"));
+    expect(way(say("confirm", "en")).nextElementSibling).toBe(waits);
+  });
+
+  it("says why there is no page for a call that is in nobody's file, marks no way that cannot be gone, and opens the recording to choose who it was", async () => {
+    respondAll({ madad_after: read({ file: null }) });
+    const { call } = await ended();
+    const reason = await screen.findByText(say("noFile", "en"));
     fireEvent.click(way(say("confirm", "en")));
     expect(callsOf("madad_page_open")).toEqual([]);
+    expect(document.querySelector("[data-best]")).toBeNull();
+    fireEvent.click(within(reason.parentElement!).getByRole("button", { name: word("bar.12", "en") }));
+    expect(callsOf("madad_open_recording")).toEqual([{ call }]);
   });
 
   it("keeps it for the person: today's page comes, and the question not again, also after the window was closed", async () => {
@@ -143,7 +166,10 @@ describe("the moment a call ends", () => {
     const { page } = await ended();
     await screen.findByRole("heading", { name: TITLE });
     expect(within(heard()!).getByRole("heading", { name: say("who", "en") })).toBeTruthy();
+    // The small window was scrolled down to this button; the page that comes begins at its top.
+    document.querySelector(".mdn")!.scrollTop = 300;
     fireEvent.click(way(say("keep", "en")));
+    expect(document.querySelector(".mdn")!.scrollTop).toBe(0);
     expect(question()).toBeNull();
     expect(screen.getByRole("heading", { name: word("L.next", "en") })).toBeTruthy();
     // Today's page has the steps itself, so they are not there twice; the prices stay.
@@ -232,6 +258,9 @@ describe("a call about something private", () => {
     await screen.findByText(say("who", "en"));
     expect(marked()).toEqual([say("keep", "en")]);
     expect(way(say("keep", "en")).textContent).toContain(say("why.private", "en"));
+    // It is the first of the ways, and its mark stands beside the title, not on it.
+    expect(document.querySelector(".mdn-ways")!.firstElementChild).toBe(way(say("keep", "en")));
+    expect(document.querySelector(".mdn-best")!.previousElementSibling!.textContent).toBe(say("keep", "en"));
     fireEvent.click(way(say("confirm", "en")));
     await screen.findByText(say("opened", "en"));
     expect(callsOf("madad_page_open")).toEqual([{ call, lang: "en", copy: false }]);
@@ -349,5 +378,12 @@ describe("the look of What now?", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const known = readFileSync(join(here, "../../tokens.css"), "utf8") + readFileSync(join(here, "../frame/frame.css"), "utf8") + css;
     expect([...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name))].filter((name) => !known.includes(`${name}:`))).toEqual([]);
+  });
+
+  it("gives the list all its height in a narrow window: it was cut through its second row over 200 px of nothing", () => {
+    const rules = (text: string) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, of, says]) => ({ of: of.trim(), says }));
+    expect(rules(css).filter(({ of, says }) => of.endsWith(".mdn-heard") && says.includes("max-block-size"))).toEqual([]);
+    const frame = rules(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../frame/frame.css"), "utf8"));
+    expect(frame.find(({ of }) => of === '.mdf[data-side][data-moment="after"] .mdf-strip')?.says).toContain("flex: 0 1 auto");
   });
 });

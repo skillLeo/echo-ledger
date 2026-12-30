@@ -17,6 +17,8 @@ export const STAYS_OFF_MS = 1000;
 
 export interface SwitchedOffProps {
   lang: WindowLang;
+  /** The recording is paused, and no other place in the window says what that means. */
+  paused?: string | null;
   /** The other side's name. */
   them: string;
   voicesOff: VoicesOff | null;
@@ -28,7 +30,7 @@ export interface SwitchedOffProps {
   onTurnOn: (what: FrameAction) => void;
 }
 
-export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onlyYou = null, onTurnOn }: SwitchedOffProps) {
+export function SwitchedOff({ lang, paused = null, them, voicesOff, captionsOff, recorded, onlyYou = null, onTurnOn }: SwitchedOffProps) {
   const noCaptions = useStaysSo(captionsOff);
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const box = useRef<HTMLDivElement>(null);
@@ -50,6 +52,7 @@ export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, only
   );
   return (
     <div ref={box} className="mdf-offs" role="status">
+      {paused && <div className="mdf-off mdf-off--paused"><FrameIcon name="pause" /><p>{paused}</p></div>}
       {recorded && onlyYou && <div className="mdf-off mdf-off--missing"><FrameIcon name="warn" /><p>{w(onlyYou)}</p></div>}
       {/* Without captions no voice is written: which of the two is off makes no difference then. */}
       {noCaptions ? line("captions", "captions", w("window.captionsOff"), w("window.captionsOn")) : (

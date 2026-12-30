@@ -125,16 +125,44 @@ describe("while no card is open", () => {
   });
 
   it("says the same in a low window, where the tick is the sign for it", () => {
+    // In a word or two: the name of the place alone would not say that nothing is checked, or that there is no file.
+    const SHORT: Partial<Record<WordKey, WordKey>> = { "L.okQuiet": "L.okQuiet", "strip.noChecks": "line.notChecked", "strip.noFile": "L.noFile" };
     for (const lang of LANGS) {
       for (const [change, key] of CASES) {
         draw({ lang, as: "row", call: { state: change ? { ...state, ...change } : undefined } });
         const line = document.querySelector(".mds-row .mds-line")!;
         const isGood = key === "L.okQuiet";
-        expect([line.getAttribute("data-tone") === "good", line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(isGood ? key : "switch.check", lang)]);
+        expect([line.getAttribute("data-tone") === "good", line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(SHORT[key] ?? "switch.check", lang)]);
         fireEvent.click(document.querySelector(".mds-row button")!);
         expect(document.querySelector(".mds-over")!.textContent).toContain(word(key, lang));
         cleanup();
       }
+    }
+  });
+
+  it("says that the captions go on only while they do", () => {
+    const OFF = { en: "Checks are off right now.", ar: "التنبيهات متوقفة الآن.", ur: "ابھی تنبیہات بند ہیں۔" };
+    const GO_ON = { en: "The captions go on", ar: "الترجمة مستمرة", ur: "ترجمہ جاری ہے" };
+    for (const lang of LANGS) {
+      for (const captions of ["on", "reconnecting", "off"] as const) {
+        draw({ lang, call: { state: { ...state, checks: "paused", captions } } });
+        const why = screen.getByRole<HTMLInputElement>("textbox").placeholder;
+        expect([text().includes(OFF[lang]), why.includes(OFF[lang])], `${lang} ${captions}`).toEqual([true, true]);
+        expect([text().includes(GO_ON[lang]), why.includes(GO_ON[lang])], `${lang} ${captions}`).toEqual([captions === "on", captions === "on"]);
+        cleanup();
+      }
+    }
+  });
+
+  it("writes who said a point the way the window is read, also when the name is in other letters", () => {
+    const price = (value: number) => ({ kind: "amount", value, unit: "SAR" }) as const;
+    const names = { en: "Website", ar: "Website", ur: "Website" };
+    const offer = { value: price(4000), by: "them", state: "proposed", proof: [] } as const;
+    const items = [{ id: "1", version: 1, topic: { id: "w", names }, deal: { value: price(5000), proof: [] }, offer }, { id: "2", version: 1, topic: { id: "p", names }, offer }] as unknown as AgreedItem[];
+    for (const [lang, name, dir] of [["en", "جیمز", "ltr"], ["ar", "James", "rtl"], ["ur", "James", "rtl"]] as const) {
+      draw({ lang, call: { state: { ...state, sides: { ...state.sides, them: { lang: "en", name } } }, agreed: { state: "draft", items } } });
+      expect([...document.querySelectorAll(".mds-tile-state > bdi")].map((who) => [who.getAttribute("dir"), who.textContent!.includes(name)]), lang).toEqual([[dir, true], [dir, true]]);
+      cleanup();
     }
   });
 
@@ -214,6 +242,11 @@ describe("while a line of the call is still open", () => {
           if (as === "row") {
             fireEvent.click(document.querySelector(".mds-row button")!);
             expect(document.querySelector(".mds-over")!.textContent, `${when}: opened, ${lang}`).toContain(word(key, lang));
+            // The sentence of a doubt is read to its end in a narrow window too: "What to say" beside it is only its sign there.
+            expect(document.querySelector(".mds-line")!.hasAttribute("data-doubt"), `${when}: ${lang}`).toBe(key !== "line.listening");
+            // That sign says its name when the mouse is on it, below it (a red note stands above), and a screen reader hears it from the button alone.
+            const hints = [...document.querySelectorAll(".mds-row > .mdf-tip--below")];
+            expect(hints.map((hint) => [hint.textContent, hint.getAttribute("aria-hidden")]), `${when}: ${lang}`).toEqual([[word(key, lang), "true"], [word("L.whatT", lang), "true"]]);
           }
           cleanup();
         }
@@ -365,6 +398,22 @@ describe("words that need more room than their place has", () => {
     needs({ "": 90 });
     rerender(strip({ call: { state, say: { ...say } } }));
     expect(step()).toBe("");
+  });
+
+  it("lose the air between their lines before any letter gets smaller", () => {
+    const heights: Record<string, number> = {};
+    const box = () => document.querySelector<HTMLElement>(".mds-in")!;
+    const at = (el: HTMLElement) => (el.hasAttribute("data-airy") ? "airy " : "") + el.dataset.fit;
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return this.matches(".mdc-main") ? heights[at(this.closest<HTMLElement>(".mds-in")!)] : 100; });
+    const found = [];
+    const { rerender } = draw({ call: { state, say } });
+    for (const now of [{ "airy ": 100 }, { "airy ": 120, "": 100 }, { "airy ": 180, "": 150, "airy small": 100 }, { "airy ": 180, "": 150, "airy small": 120, small: 100 }]) {
+      Object.assign(heights, now);
+      rerender(strip({ call: { state, say: { ...say } } }));
+      found.push(at(box()));
+    }
+    expect(found).toEqual(["airy ", "", "airy small", "small"]);
   });
 });
 
@@ -585,6 +634,18 @@ describe("a question of the user", () => {
     expect(field().value).toBe("");
   });
 
+  it("says before anybody writes why it cannot go out now, and what is written waits under that reason", () => {
+    const { rerender } = draw({ call: { state: { ...state, sentences: "off" } }, actions: { ...all(), onAsk: null } });
+    const reason = document.querySelector(".mds-why")!;
+    const NO_ANSWERS = "Suggested answers are off right now.";
+    expect([field().placeholder, reason.getAttribute("role"), reason.textContent]).toEqual([NO_ANSWERS, "status", ""]);
+    fireEvent.change(field(), { target: { value: "Tomorrow is fine" } });
+    fireEvent.submit(field().form!);
+    expect([field().value, reason.textContent]).toEqual(["Tomorrow is fine", NO_ANSWERS]);
+    rerender(strip({ actions: all() }));
+    expect([field().value, field().placeholder, reason.textContent, reason.isConnected]).toEqual(["Tomorrow is fine", "Write in Arabic, get polite English", "", true]);
+  });
+
   it("is not lost when a sentence takes its place, nor when it cannot be sent", () => {
     const { rerender } = draw();
     fireEvent.change(field(), { target: { value: "VAT" } });
@@ -638,6 +699,14 @@ describe("the button for help with an answer", () => {
       cleanup();
     }
   });
+});
+
+it("says what a sentence means only in other words than the sentence itself", () => {
+  const means = () => document.querySelector(".mdc-meaning")?.textContent;
+  const { rerender } = draw({ call: { state, say } });
+  expect(means()).toBe("هل نبقيها خمسين بالمئة؟");
+  rerender(strip({ call: { state, say: { ...say, meaning: { lang: "en", text: "Shall we keep fifty percent?" } } } }));
+  expect(means()).toBeUndefined();
 });
 
 describe("a card that is waved away", () => {
@@ -695,6 +764,39 @@ describe("in a low window", () => {
   });
 });
 
+// A window of 418 x 672 beside the meeting on a laptop: under a whole card only the title "Say this" was in sight.
+describe("in the side view on a laptop", () => {
+  const dialog = () => screen.queryByRole("dialog");
+  const low = (call: CallView, more: Partial<CallStripProps> = {}) => strip({ as: "stack", low: true, call, ...more });
+  const place = (what: "check" | "say") => document.querySelector<HTMLElement>(`.mds-place--${what}`)!;
+
+  it("tells a card in two lines while something is to be said, and opens the whole of it", () => {
+    const actions = all();
+    const { rerender } = render(low({ state, card: cardOf(1), say }, { actions }));
+    const line = within(place("check")).getByRole("button", { name: /price changed/ });
+    expect([line.getAttribute("aria-expanded"), line.querySelector(".mdc")!.hasAttribute("data-row")]).toEqual(["false", true]);
+    expect(place("say").querySelector(".mdc-say")!.textContent).toBe(say.text);
+    expect(place("say").querySelector("[data-row]")).toBeNull();
+    fireEvent.click(line);
+    const away = within(dialog()!).getByRole("button", { name: "Not important" });
+    fireEvent.click(away);
+    expect(actions.onNotImportant).toHaveBeenCalledTimes(1);
+    // The card goes with the keyboard on it: the keyboard stays at its place.
+    away.focus();
+    rerender(low({ state, say }, { actions }));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(place("check"));
+  });
+
+  it("leaves a card whole when nothing is to be said, and a question with its answers always", () => {
+    const { rerender } = render(low({ state, card: cardOf(1) }));
+    expect(button("Not important")).toBeTruthy();
+    rerender(low({ state, card: cardOf(7), say }, { fact: open }));
+    expect(document.querySelector(".mds-row")).toBeNull();
+    expect(place("check").querySelector(".mds-answers")).not.toBeNull();
+  });
+});
+
 describe.each([
   ["is not open yet", "language", "strip.language", {
     en: "Translation and checks aren't ready for this language yet. Everything else goes on.",
@@ -715,7 +817,7 @@ describe.each([
     for (const lang of LANGS) {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ lang, as, actions: all(), call: { state: closed } });
-        if (as === "row") fireEvent.click(button(word("switch.check", lang)));
+        if (as === "row") fireEvent.click(button(word("line.notChecked", lang)));
         expect(place().textContent, `${lang} ${as}`).toContain(WORDS[lang]);
         for (const not of ["strip.noChecks", "strip.captionsGoOn", "L.okQuiet", other] as const) expect(document.body.textContent, `${lang} ${as} ${not}`).not.toContain(word(not, lang));
         expect(place().querySelectorAll("section input, section button, [role=alert], a, [data-tone]").length, `${lang} ${as}`).toBe(0);
@@ -748,7 +850,7 @@ describe("when the checks of the call are used up", () => {
     for (const lang of LANGS) {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ lang, as, actions: all(), call: { state: used } });
-        if (as === "row") fireEvent.click(button(word("switch.check", lang)));
+        if (as === "row") fireEvent.click(button(word("line.notChecked", lang)));
         expect(place().textContent, `${lang} ${as}`).toContain(WORDS[lang]);
         expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("strip.noChecks", lang));
         expect(document.body.textContent, `${lang} ${as}`).not.toContain(word("L.okQuiet", lang));
@@ -780,7 +882,7 @@ describe("when the checks of the call are used up", () => {
 
   it("says only what is true: that captions go on while they do, another pause as before, and nothing once the call is over", () => {
     const says = (change: Partial<CallState>) => { draw({ call: { state: { ...used, ...change } } }); const is = [text().includes("used up"), text().includes("The captions go on"), text().includes("off right now")]; cleanup(); return is; };
-    expect([says({}), says({ captions: "reconnecting" }), says({ captions: "off" }), says({ state: "paused" })]).toEqual([[true, true, false], [true, true, false], [true, false, false], [true, false, false]]);
+    expect([says({}), says({ captions: "reconnecting" }), says({ captions: "off" }), says({ state: "paused" })]).toEqual([[true, true, false], [true, false, false], [true, false, false], [true, false, false]]);
     expect([says({ checks_why: undefined }), says({ checks: "off", checks_why: undefined })]).toEqual([[false, true, true], [false, true, true]]);
     expect([says({ state: "after" }), says({ state: "ended" })]).toEqual([[false, false, false], [false, false, false]]);
     // With "Captions only" nobody waits for a check.
@@ -841,7 +943,7 @@ describe("when the suggested answers of the call are used up", () => {
 
   it("says that captions and checks go on only while they do, and nothing of it once the call is over", () => {
     const says = (change: Partial<CallState>) => { draw({ call: { state: { ...used, ...change }, say: change.state ? say : undefined } }); const is = [text().includes("used up"), text().includes("Captions and checks go on")]; cleanup(); return is; };
-    expect([says({}), says({ checks: "paused" }), says({ captions: "off" }), says({ captions: "reconnecting" }), says({ state: "paused" })]).toEqual([[true, true], [true, false], [true, false], [true, true], [true, false]]);
+    expect([says({}), says({ checks: "paused" }), says({ captions: "off" }), says({ captions: "reconnecting" }), says({ state: "paused" })]).toEqual([[true, true], [true, false], [true, false], [true, false], [true, false]]);
     expect([says({ state: "after" }), says({ state: "ended" })]).toEqual([[false, false], [false, false]]);
     // Off for another reason: these words would be wrong.
     expect(says({ sentences_why: undefined })).toEqual([false, false]);

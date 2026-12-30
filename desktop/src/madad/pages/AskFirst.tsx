@@ -25,7 +25,7 @@ export function WhichOne({ lang, which, onWhich }: { lang: WindowLang; which: Wh
   return (
     <section className="mdp-which" aria-labelledby={id}>
       <span className="mdp-words"><span className="mdp-quiet"><Words lang={lang}>{which.topic}</Words></span><strong id={id}>{word(ASKS[which.about], lang)}</strong></span>
-      <Act look="quiet" onPress={() => onWhich("later")}>{word("before.later", lang)}</Act>
+      <Act look="outlined" onPress={() => onWhich("later")}>{word("before.later", lang)}</Act>
       <div className="mdp-which-two">
         {which.options.map((one) => (
           <button key={one.id} type="button" className="mdp-which-one" data-unchecked={one.look ? true : undefined} onClick={() => onWhich({ fact: one.id })}>

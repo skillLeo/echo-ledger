@@ -5,7 +5,7 @@ import { menuProps } from "../frame/menuText";
 import type { Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CardIcon } from "./CardIcon";
-import { pointFrom, pointsOf } from "./cardText";
+import { meaningOf, pointFrom, pointsOf } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said, type Digits } from "./Said";
 import "../styles";
@@ -63,13 +63,14 @@ export function SayCard({ say, lang, digits, name, lineStart, row = false, actio
       </div>
     );
   }
+  const meaning = say.text !== undefined && meaningOf(say);
   return (
     <div {...box}>
       {head}
       <div className="mdc-main">
         {say.text !== undefined && say.note && <Said own className="mdc-note" as="p" text={say.note.text} lang={say.note.lang} digits={digits} />}
         <Said own={say.text === undefined} className={say.text === undefined ? "mdc-note" : "mdc-say"} as="p" text={main.text} lang={main.lang} />
-        {say.text !== undefined && say.meaning && <Said className="mdc-meaning" as="p" text={say.meaning.text} lang={say.meaning.lang} digits={digits} />}
+        {meaning && <Said className="mdc-meaning" as="p" text={meaning.text} lang={meaning.lang} digits={digits} />}
         <Proofs proofs={say.sources} lang={lang} digits={digits} action={actions?.source} />
       </div>
     </div>

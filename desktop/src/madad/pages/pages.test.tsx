@@ -172,6 +172,36 @@ describe("after the call", () => {
     expect([onWhatsApp, onCopy].map((f) => f.mock.calls.length)).toEqual([0, 0]);
   });
 
+  it("says why nothing can be sent where everybody sees it, once, and has no button for what the app cannot do yet", () => {
+    const { rerender } = afterPage({ data: after("en", "said"), onWhatsApp: null, onCopy: null });
+    const why = screen.getByText(word("after.needsYes", "en"));
+    expect(why.closest("[role=tooltip]")).toBeNull();
+    expect(button(word("L.wa", "en")).getAttribute("aria-describedby")).toBe(why.id);
+    for (const name of ["L.copy", "L.edit"] as const) expect(screen.queryByRole("button", { name: word(name, "en") })).toBeNull();
+    // Agreed, and on its way to the server: the button of the real call stands there, and the page does not call the card ready.
+    const page = (isReady: boolean) => <After lang="en" assistant="Madad" data={after("en", "agreed")} goal="" onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null} learned={null} send={<b>the button</b>} isReady={isReady} />;
+    rerender(page(false));
+    expect(screen.getByText("the button")).toBeTruthy();
+    expect(screen.queryByText(word("L.cardS", "en"))).toBeNull();
+    rerender(page(true));
+    expect(screen.getByText(word("L.cardS", "en"))).toBeTruthy();
+  });
+
+  it("ticks a step of the card off only when it is surely done, and shows the one that comes next", () => {
+    const steps = (cardIs: AfterProps["cardIs"]) => {
+      const { container, unmount } = afterPage({ cardIs });
+      const found = [...container.querySelectorAll(".mdp-three > li")].map((li) => (li.querySelector("svg") && li.textContent!.endsWith(word("bar.13", "en")) ? "done" : li.getAttribute("aria-current") ? "next" : "later"));
+      const ready = screen.queryByText(word("L.cardS", "en")) !== null;
+      unmount();
+      return [...found, ready];
+    };
+    // A link that was only made is no sending yet, and "ready to send" goes when it went.
+    expect([undefined, "ready", "taken_back"].map((state) => steps(state as AfterProps["cardIs"]))).toEqual(Array(3).fill(["next", "later", "later", true]));
+    expect(steps("sent")).toEqual(["done", "next", "later", false]);
+    expect(steps("different")).toEqual(["done", "next", "later", true]);
+    expect(steps("yes")).toEqual(["done", "done", "done", false]);
+  });
+
   it("keeps two goods with the same name apart when a value changes", () => {
     const data = after("en", "agreed");
     const wrong = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -208,6 +238,8 @@ describe("after the call", () => {
     expect(note.querySelector(".mdp-asks")?.textContent).toMatch(/[?؟]$/);
     expect(note.firstChild!.textContent).toMatch(/[.۔]$/);
     expect(note.textContent).toBe(word("X.learned", lang, { assistant: "Madad", count: after(lang, "agreed").learned.length }));
+    // "Madad: 3" in one piece runs from left to right: in an Arabic line the number then came before the name.
+    if (lang !== "en") expect([...note.querySelectorAll("bdi")].map((one) => one.textContent).sort()).toEqual(["3", "Madad"]);
   });
 
   it.each([
@@ -220,6 +252,16 @@ describe("after the call", () => {
     const { container } = render(<Words lang={lang} whole>{text}</Words>);
     expect(container.textContent).toBe(text);
     expect([...container.querySelectorAll(".mdp-whole")].map((one) => one.textContent)).toEqual(together);
+  });
+
+  it.each([
+    ["en", "Call · Tue 22 Dec 2026, 11:00 AM · minute 9:00", "minute 9:00"],
+    ["ar", "مكالمة · الثلاثاء 22 ديسمبر 2026، 11:00 ص · الدقيقة 9:00", "الدقيقة 9:00"],
+    ["ur", "کال · منگل 22 دسمبر 2026، 11:00 AM · منٹ 9:00", "منٹ 9:00"],
+  ])("keeps the minute and its number together, also where the rest may break: %s", (lang, text, minute) => {
+    const { container } = render(<Words lang={lang}>{text}</Words>);
+    expect(container.textContent).toBe(text);
+    expect([...container.querySelectorAll(".mdp-whole")].map((one) => one.textContent)).toEqual([minute]);
   });
 
   it("has no button for a reminder that nobody sends", () => {

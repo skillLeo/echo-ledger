@@ -7,7 +7,7 @@ import file from "../../../../tokens/words/call.json";
 import type { CheckCard } from "../store/events";
 import type { Agreed, AgreedItem, CallEvent, CardValue, FinishedLine, Proof, Say } from "../store/events";
 import type { WindowLang } from "../words";
-import { AgreedPanel, BothYes, ClientAnswer, Deal, pointOf, ReadBack, whyNotAgreed, type PageAnswer } from ".";
+import { AgreedPanel, BothYes, ClientAnswer, Deal, pointOf, ReadBack, toSend, whyNotAgreed, type CardToSend, type PageAnswer } from ".";
 import { notAgreedText } from "./points";
 
 afterEach(cleanup);
@@ -140,6 +140,17 @@ describe("the read back", () => {
   const agreed = (state: Agreed["state"]): Agreed => ({ state, items: [item({ offer: offer(sar(5000), "them", state === "waiting_them" ? "yes_me" : "read_back") }), item({ id: "ag-2", offer: offer(sar(100), "me") }, "Said later")] });
   const press = () => ({ onSaidIt: vi.fn(), onSendCard: vi.fn(), onStop: vi.fn(), onHeardYes: vi.fn() });
 
+  it("keeps the button that sends the agreement in sight after a call, until it was sent", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "agreed.css"), "utf8");
+    expect(css).toMatch(/\.mdp-deal > \.mdg-send:not\(:has\(\.mdg-answer, \.mdg-went > \*\)\) \{ position: sticky;[^}]*background: /);
+  });
+
+  it("keeps the buttons of the read back in sight in a low window: the sentence scrolls behind them", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "agreed.css"), "utf8");
+    expect(css).toMatch(/\.mdf-panel-body \.mdg-acts--foot \{ position: sticky; inset-block-end: 0;[^}]*background: /);
+    render(<ReadBack agreed={agreed("reading_back")} say={say} lang="en" name="James" assistant="Madad" onSaidIt={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "I said it" }).closest(".mdg-acts--foot")).not.toBeNull();
+  });
   it("shows the sentence in their language, its meaning, and only the points the yes is for", () => {
     const on = press();
     const { container } = render(<ReadBack agreed={agreed("reading_back")} say={say} lang="en" name="James" assistant="Madad" {...on} />);
@@ -275,12 +286,23 @@ describe("a whole call", () => {
 });
 
 describe("what came back from the client's page", () => {
-  const at = "2027-01-05T08:14:00+03:00";
+  // The server writes in world time.
+  const at = "2027-01-05T05:14:00+00:00";
   const answers: PageAnswer[] = [{ state: "sent", version: 1, at }, { state: "yes", version: 2, at }, { state: "different", version: 1, at, words: "The price was 4,500" }, { state: "taken_back" }, { state: "ended" }, { state: "ready", version: 1, at }];
 
-  it("says that someone with the link confirmed it, with the version and the time", () => {
-    const { container } = render(<ClientAnswer answer={answers[1]} lang="en" />);
-    expect(plain(container.textContent)).toBe("Confirmed on the page by someone with the linkVersion 2 · Tue 5 Jan 2027 · 8:14 AM");
+  it("says that someone with the link confirmed it, with the version and the time on this computer's clock", () => {
+    const riyadh = vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-180);
+    try {
+      const { container, rerender } = render(<ClientAnswer answer={answers[1]} lang="en" />);
+      expect(plain(container.textContent)).toBe("Confirmed on the page by someone with the linkVersion 2 · Tue 5 Jan 2027 · 8:14 AM");
+      // Half past one at night there, and still the day before in world time.
+      rerender(<ClientAnswer answer={{ state: "yes", version: 2, at: "2027-01-04T22:30:00Z" }} lang="en" />);
+      expect(plain(container.textContent)).toContain("Tue 5 Jan 2027 · 1:30 AM");
+      rerender(<ClientAnswer answer={{ state: "yes", version: 2, at: "" }} lang="en" />);
+      expect(plain(container.textContent)).toBe("Confirmed on the page by someone with the linkVersion 2");
+    } finally {
+      riyadh.mockRestore();
+    }
   });
 
   it("takes the link back while it is open, and offers to send again after", () => {
@@ -316,6 +338,14 @@ describe("what came back from the client's page", () => {
       cleanup();
     }
   });
+});
+
+it("knows whether the card is still to be sent: not without one, not when it went, and still when only a link was made or taken back", () => {
+  const card: CardToSend = { saved: true, send: () => {}, reason: null, busy: false, picture: null, went: null, answer: null, takeBack: () => {} };
+  const with_ = (now: Partial<CardToSend>) => toSend({ ...card, ...now });
+  const answer = (state: PageAnswer["state"]) => with_({ answer: { state } as PageAnswer });
+  expect([toSend(null), with_({ send: null, reason: "cannot" }), with_({ went: { kind: "text" } as CardToSend["went"] }), answer("sent"), answer("yes"), answer("different")]).toEqual(Array(6).fill(false));
+  expect([with_({}), with_({ send: null, reason: "saving" }), with_({ went: { kind: "failed" } }), answer("ready"), answer("taken_back"), answer("ended")]).toEqual(Array(6).fill(true));
 });
 
 describe("the words of the deal", () => {

@@ -31,7 +31,9 @@
 .mdf-page { position: relative; display: flex; flex: 1; min-block-size: 0; }
 .mdf-main { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 .mdf-middle { position: relative; display: flex; flex: 1; flex-direction: column; min-block-size: 0; overflow: hidden; }
-.mdf-notice { position: absolute; inset-inline: 0; inset-block-end: var(--el-space-24); margin: 0; padding-inline: var(--el-space-24); color: var(--el-role-text-secondary); text-align: center; }
+/* In a box of its own over the oldest lines: at the foot it lay on the words that were just said. */
+.mdf-notice { position: absolute; inset-inline: var(--el-space-16); inset-block-start: calc(var(--el-space-48) + var(--el-space-8)); z-index: 3; inline-size: fit-content; margin: 0; margin-inline: auto; padding: var(--el-space-8) var(--el-space-16); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-call-raised); box-shadow: var(--el-shadow-1); text-align: center; text-wrap: balance; }
+.mdf[data-side] .mdf-notice { inset-block-start: var(--el-space-8); }
 /* The window's edge says the same as the privacy sign: broken green only when it is proven private. */
 .mdf-edge { position: absolute; inset: 0; z-index: 10; pointer-events: none; border: var(--mdf-edge-width) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); }
 [data-edge="private"] > .mdf-edge { border-style: dashed; border-color: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); }
@@ -71,6 +73,11 @@
 .mdf-sign { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: var(--mdf-control); block-size: var(--mdf-control); padding-inline: var(--el-space-8); border: var(--mdf-edge-width) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); border-radius: var(--el-radius-md); color: var(--el-role-warning-default); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 500; white-space: nowrap; }
 .mdf-sign[data-tone="private"] { border-style: dashed; border-color: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); color: var(--el-role-success-default); }
 .mdf-sign .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+/* In a narrow window the words stand in two lines (Halves.tsx), and what a sign opens hangs from the bar. */
+.mdf:not([data-stacked], [data-side]) .mdf-sign br { display: none; }
+.mdf:is([data-stacked], [data-side]) .mdf-sign { gap: var(--el-space-4); }
+.mdf:is([data-stacked], [data-side]) .mdf-sign > span:has(> br) { font-size: var(--el-text-caption-size); line-height: 1.2; text-align: start; }
+.mdf[data-side] .mdf-sign-place { position: static; }
 .mdf-window-buttons { display: flex; flex: none; }
 .mdf-icon-button { display: grid; place-items: center; inline-size: var(--mdf-press); block-size: var(--mdf-press); border-radius: var(--el-radius-lg); color: var(--el-role-text-secondary); }
 
@@ -81,7 +88,8 @@
 /* A ring round the one who speaks, drawn outside so nothing moves. */
 .mdf-side-head[data-talking] > .mdf-side-face { outline: var(--el-focus-width) solid currentColor; outline-offset: var(--el-space-2); }
 .mdf-side-head > h2 { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow-x: clip; overflow-y: visible; font: inherit; font-weight: 600; text-overflow: ellipsis; }
-.mdf-side-speaks { flex: 0 2 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; }
+/* The name stays whole as long as it can: the language gives way first. */
+.mdf-side-speaks { flex: 0 1000 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; }
 .mdf-side-head > .mdf-bars { margin-inline-start: auto; }
 .mdf-side-head:not([data-talking]) > .mdf-bars { visibility: hidden; }
 
@@ -90,6 +98,7 @@
 .mdf-off { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--mdf-press) + var(--el-space-4)); padding-inline: var(--el-space-16) var(--el-space-8); border-block-start: var(--mdf-line); background: var(--el-role-bg-call-raised); color: var(--el-role-text-secondary); }
 .mdf-off > svg { flex: none; }
 .mdf-off--missing { color: var(--el-role-text-primary); }
+.mdf-off--paused { color: var(--el-role-warning-default); }
 .mdf-off > p { flex: 1; min-inline-size: 0; margin: 0; }
 .mdf-turn-on { flex: none; min-block-size: var(--mdf-press); padding-inline: var(--el-space-12); border-radius: var(--el-radius-lg); color: var(--el-role-accent-text); font-weight: 600; white-space: nowrap; }
 
@@ -101,6 +110,7 @@
 .mdf-mark svg { inline-size: 100%; block-size: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 /* Whole, in two lines where one has no room: "Nothing is written." is what a pause is about. */
 .mdf-strip-note { min-inline-size: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: 1.35; text-wrap: balance; }
+.mdf[data-moment="paused"] .mdf-strip-note { color: var(--el-role-warning-default); }
 .mdf-news { max-inline-size: 100%; min-block-size: var(--el-space-24); padding-inline: var(--el-space-8); overflow: hidden; border: 0; border-radius: var(--el-radius-md); background: var(--mdf-tint); color: var(--el-role-accent-text); font: inherit; text-align: start; text-overflow: ellipsis; cursor: pointer; }
 .mdf-strip-cards { display: flex; gap: var(--el-space-12); block-size: var(--el-call-window-strip); padding: 0 var(--el-space-16) var(--el-space-16); overflow: hidden; }
 .mdf:lang(ur) .mdf-strip-cards { block-size: var(--el-call-window-strip-urdu); }
@@ -109,10 +119,14 @@
 .mdf-hold { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) dashed var(--el-role-border-strong); border-radius: var(--el-radius-sheet); color: var(--el-role-text-secondary); }
 .mdf-hold-title { display: flex; align-items: center; gap: var(--el-space-8); font-weight: 600; }
 .mdf-hold-about { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
-/* The switches stand here only where there is room for all four; narrower they are in Adjust. */
-.mdf[data-panel="over"] .mda-strip-switches, .mdf[data-strip="row"] .mdf-strip-head > .mdf-holder:has(.mda-pick), .mdf[data-strip="row"] .mdf-strip-head > .mda-pick { display: none; }
+/* The switches stand here only where there is room for all four; narrower they are in Adjust. So too in a low window: beside them nothing was
+   left of a warning and of what to say but their first word. */
+.mdf:is([data-panel="over"], [data-strip="row"]) .mda-strip-switches, .mdf[data-strip="row"] .mdf-strip-head > .mdf-holder:has(.mda-pick), .mdf[data-strip="row"] .mdf-strip-head > .mda-pick { display: none; }
 /* Low windows: the head and one line of the strip in one row. */
-.mdf[data-strip="row"] .mdf-strip { display: flex; block-size: var(--el-call-window-strip-head); }
+/* Beside each other the two cards have two short lines each: in one line nothing was left of the sentence but its first words. */
+.mdf { --mdf-row: var(--el-call-window-strip-head); }
+.mdf:not([data-stacked]) { --mdf-row: calc(var(--el-call-window-strip-head) + var(--el-space-12)); }
+.mdf[data-strip="row"] .mdf-strip { display: flex; block-size: var(--mdf-row); }
 .mdf[data-strip="row"] .mdf-strip-head { flex: none; max-inline-size: 60%; padding-inline-end: var(--el-space-12); }
 .mdf[data-strip="row"] .mdf-strip-head:has(+ .mdf-strip-cards:empty) { max-inline-size: 100%; }
 .mdf[data-strip="row"] .mdf-strip-cards { flex: 1; align-items: center; min-inline-size: 0; block-size: auto; padding: 0; padding-inline-end: var(--el-space-16); overflow: visible; }
@@ -125,8 +139,8 @@
 .mdf-tabs { flex: none; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12); border-block-end: var(--mdf-line); }
 .mdf-tab { flex: 1; block-size: var(--mdf-control); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-align: center; }
 .mdf-panel-body { flex: 1; min-block-size: 0; padding: var(--el-space-16); overflow: hidden auto; }
+/* It gets the focus so that a screen reader reads on there. It cannot be pressed, and a ring around all of it was the loudest thing in the window. */
 .mdf-proof:focus { outline: none; }
-.mdf-proof:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
 
 /* The bottom bar */
 .mdf-bottom { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--el-space-4); block-size: var(--el-call-window-bottom-bar); padding-inline: var(--el-space-8); background: var(--el-role-bg-call-raised); border-block-start: var(--mdf-line); }
@@ -161,9 +175,13 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 /* What is drawn over the page: pop-ups and tips, always in the page itself (a system tip could show in a screen share). */
 .mdf-popup { position: absolute; z-index: 5; border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-3); }
 .mdf-about { inset-block-start: calc(100% + var(--el-space-8)); inset-inline-end: 0; display: flex; flex-direction: column; gap: var(--el-space-8); inline-size: calc(var(--el-space-64) * 5); padding: var(--el-space-16); }
+.mdf[data-side] .mdf-about { inset-block-start: calc(100% + var(--el-space-4)); inset-inline: var(--el-space-8); inline-size: auto; max-inline-size: none; }
 .mdf-about strong { font-weight: 600; }
 .mdf-about span { color: var(--el-role-text-secondary); }
 .mdf-panel--over { inset-block: var(--el-space-8); inset-inline-end: var(--el-space-8); max-inline-size: calc(100% - var(--el-space-16)); overflow: hidden; }
+/* In a call it takes its place from the page: somebody asks while the other person speaks, and the newest caption and "Say this" would be
+   the very things under it. */
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) > .mdf-main { margin-inline-end: calc(var(--el-call-window-side-panel) + var(--el-space-16)); }
 /* Beside the narrow one there is only a rest of the page, in which nothing can be read. */
 .mdf[data-side] .mdf-panel--over { inline-size: auto; inset-inline: var(--el-space-8); }
 .mdf-more { inset-block-end: calc(100% + var(--el-space-12)); inset-inline-end: 0; display: grid; grid-template-columns: repeat(3, auto); gap: var(--el-space-4); padding: var(--el-space-8); }
@@ -215,11 +233,15 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
    a card that comes moves no caption here either. */
 .mdf-side-words { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 .mdf-side-words .mdf-file { align-self: flex-start; max-inline-size: 100%; block-size: auto; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-4); }
-.mdf-side-words .mdf-state { flex: 0 1 auto; min-inline-size: 0; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.mdf-side-words .mdf-state { flex: 0 1 auto; min-inline-size: 0; gap: var(--el-space-4); padding-inline-end: 0; color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 .mdf[data-side] .mdf-state-word { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; font-weight: 400; }
 .mdf[data-side] .mdf-top { padding-inline: var(--el-space-12) var(--el-space-8); }
 .mdf[data-side] .mdf-top > .mdf-mark { inline-size: var(--el-space-32); block-size: var(--el-space-32); }
+.mdf[data-side] .mdf-window-buttons { margin-inline: calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4)); }
+.mdf[data-side] .mdf-window-buttons:empty { display: none; }
 .mdf[data-side] .mdf-strip { flex: 0 0 46%; min-block-size: 0; }
+/* After the call no caption comes any more: the strip is as tall as what stands in it, and the page has the rest. */
+.mdf[data-side][data-moment="after"] .mdf-strip { flex: 0 1 auto; max-block-size: 46%; }
 .mdf[data-side] .mdf-strip-cards { flex-direction: column; gap: var(--el-space-8); block-size: 100%; padding: var(--el-space-12); overflow: hidden auto; }
 .mdf[data-side] .mdf-hold { flex: 1 0 auto; }
 .mdf[data-side] .mdf-strip-note { flex: none; white-space: normal; }
@@ -255,12 +277,15 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdt-window > span:not(.mdf-holder) { flex: 1; min-inline-size: 0; }
 .mdt-window .mdp-act { inline-size: auto; }
 .mdt :is(.mdt-window, .mdt-windows) :is(strong, bdi.mdt-quiet) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The picked one is read before its picture goes: beside its button the title has a second line. */
+.mdt .mdt-window bdi.mdt-quiet { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* A window's name runs in its own direction and stands on the page's side, under the app it belongs to. */
 .mdt[dir="rtl"] bdi.mdt-quiet { text-align: right; }
 .mdt[dir="ltr"] bdi.mdt-quiet { text-align: left; }
 .mdt :is(.mdt-window, .mdt-windows) strong { font-weight: 600; }
 /* A long list scrolls by itself, so the title and the switch stay. */
 .mdt-windows { display: flex; flex-direction: column; max-block-size: calc(var(--el-space-64) * 5); overflow: hidden auto; border: var(--mdf-line); border-radius: var(--el-radius-lg); }
+.mdt-windows > li + li { border-block-start: var(--mdf-line); }
 .mdt-windows button { inline-size: 100%; min-block-size: var(--mdf-press); padding: var(--el-space-8) var(--el-space-12); text-align: start; }
 .mdt-windows button:hover { background: var(--el-role-state-hover); }
 .mdt-windows button:focus-visible { outline-offset: calc(-1 * var(--el-focus-width)); }

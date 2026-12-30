@@ -27,6 +27,52 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/\.mdf\[data-strip="row"\] \.mdf-strip-cards \{[^}]*overflow: visible/);
   });
 
+  it("give the open side panel its own place in a call: it never lies over the newest caption and the two cards", () => {
+    const [, says] = /\.mdf:is\(\[data-moment="live"\], \[data-moment="paused"\]\)[^{}]*:has\(> \.mdf-panel--over\) > \.mdf-main \{([^}]*)\}/.exec(css) ?? [];
+    expect(says).toMatch(/margin-inline-end: calc\(var\(--el-call-window-side-panel\) \+/);
+  });
+
+  it("leave the width of a low window to the two cards, and their opened card leaves the newest sentence free", () => {
+    expect(css).toMatch(/\.mdf:is\(\[data-panel="over"\], \[data-strip="row"\]\) \.mda-strip-switches,[^{}]*\{ display: none; \}/);
+    const [, over] = /^\.mds-over \{([^}]*)\}/m.exec(css) ?? [];
+    expect(over).toMatch(/inset-block-start:/);
+    expect(over).not.toMatch(/inset-block-end:|bottom-bar/);
+    // The strip is as high in a pause as in the call before it, and the cards in it are two lines.
+    expect(css).toMatch(/\.mdf\[data-strip="row"\] \.mdf-strip \{[^}]*block-size: var\(--mdf-row\)/);
+    expect(css).toMatch(/\.mdf:not\(\[data-stacked\]\) \.mds-row \.mdc-line \{ flex: 1 0 100%/);
+  });
+
+  it("leave the newest sentence free in a narrow window too, when a place of the strip is opened there", () => {
+    const [, opened] = /\.mdf:is\(\[data-side\], \[data-stacked\]\) \.mdf-over\.mds-over \{([^}]*)\}/.exec(css) ?? [];
+    expect(opened).toMatch(/inset: [^;]* auto; max-block-size: calc\(54%/);
+  });
+
+  it("give a doubt the room of the calm button beside it in a narrow window, where its last words were cut off", () => {
+    expect(css).toMatch(/\.mdf\[data-strip="row"\]\[data-stacked\] \.mds-row:has\(\.mds-line\[data-doubt\]\) \+ \.mds-row:not\(\[data-full\]\) \.mds-line > span \{ position: absolute;/);
+  });
+
+  it("write a doubt there as large as in every window: a long one goes on in a second line", () => {
+    const rules = [...css.matchAll(/([^{}]*\.mds-line\[data-doubt\] > span) \{([^}]*)\}/g)].map(([, , says]) => says);
+    expect(rules.join()).toMatch(/white-space: normal/);
+    expect(rules.join()).not.toMatch(/font-size/);
+  });
+
+  it("draw what can be done with a card as one kind of small button, and no frame around one that does nothing now", () => {
+    expect(css).toMatch(/:is\(\.mds-in \.mdc-end, \.mds-ask-head\) \.mdp-act:not\(\[aria-disabled="true"\], \[aria-busy="true"\]\) \{ border-color: var\(--el-role-border-strong\); color: var\(--el-role-text-primary\); \}/);
+  });
+
+  it("say what is wrong with the captions in a box at their top: at the foot, and without one, it lay on the words that were just said", () => {
+    const [, notice] = /^\.mdf-notice \{([^}]*)\}/m.exec(css) ?? [];
+    expect(notice).toMatch(/inset-block-start: [^;]*; z-index: 3;/);
+    expect(notice).toMatch(/background: var\(--el-role-bg-call-raised\)/);
+    expect(notice).not.toMatch(/inset-block-end/);
+  });
+
+  it("draw no ring around all of a proof: it cannot be pressed, it is only read from there", () => {
+    expect(css).toMatch(/\.mdf-proof:focus \{ outline: none; \}/);
+    expect(css).not.toMatch(/\.mdf-proof:focus-visible/);
+  });
+
   it("are the only styles: no part of the frame sets one itself", () => {
     const parts = [here, adjust, pages, strip, side].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => join(dir, f)));
     expect(parts.length).toBeGreaterThan(8);

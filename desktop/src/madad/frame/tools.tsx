@@ -22,13 +22,16 @@ export interface ToolsOfCall {
   sides?: { me: string; them: string };
   /** What only our user may see goes by this one (privacyOfCards), not by the sign. */
   privacy: PrivacyKind;
+  /** What the sign says, and the way to hide this window from screen shares. */
+  sign: PrivacyKind;
+  hide: (hidden: boolean) => void;
   /** The proof that a card opened in the panel. The one that was opened last stands there. */
   other?: string;
 }
 
 type Tools = Pick<FrameViewProps, "popUps" | "whyNot" | "proof" | "news">;
 
-export function useTools({ lang, assistant, them, live, sides, privacy, other }: ToolsOfCall): Tools {
+export function useTools({ lang, assistant, them, live, sides, privacy, sign, hide, other }: ToolsOfCall): Tools {
   const id = useLineStore().callId();
   const of = live ? id : undefined;
   const languages = useLanguages(of, sides?.me, sides?.them);
@@ -50,7 +53,7 @@ export function useTools({ lang, assistant, them, live, sides, privacy, other }:
       languages: ({ onClose }) => <LanguagesPopUp lang={lang} them={them} languages={languages} onClose={onClose} />,
       look_at_screen: ({ close, onClose }) => {
         const show = () => { setShown(true); close(); };
-        return <LookPopUp lang={lang} assistant={assistant} look={look} privacy={privacy} onClose={onClose} onSent={show} onShow={seen && !isShown ? show : null} />;
+        return <LookPopUp lang={lang} assistant={assistant} look={look} privacy={privacy} sign={sign} onHide={() => hide(true)} onClose={onClose} onSent={show} onShow={seen && !isShown ? show : null} />;
       },
     },
     news: languages.heard === null ? null : (open) => <button type="button" className="mdf-news" onClick={open}>{word("langs.heard", lang, { language: languageName(languages.heard!, lang) })}</button>,
@@ -58,7 +61,7 @@ export function useTools({ lang, assistant, them, live, sides, privacy, other }:
       id: "look_at_screen", label: word("bar.5", lang), onClose: () => setShown(false),
       body: <LookAnswer lang={lang} assistant={assistant} seen={seen} privacy={privacy} onCopy={(text) => void navigator.clipboard?.writeText(text).catch(() => undefined)} onClose={() => setShown(false)} />,
     } : null,
-  }), [assistant, isShown, lang, languages, live, look, mayLook, privacy, seen, them]);
+  }), [assistant, hide, isShown, lang, languages, live, look, mayLook, privacy, seen, sign, them]);
 }
 
 /** For the window, which draws everything of the call inside of it. */
