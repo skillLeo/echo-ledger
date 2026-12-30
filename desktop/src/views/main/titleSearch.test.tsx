@@ -9,6 +9,11 @@ import { CommandPalette, rowPlacement } from "./CommandPalette";
 import { callsOf, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeRecording, makeStatus } from "../../test/fixtures";
 import { registerAction } from "../../v2/actions/registry";
+import { SearchField } from "../../v2/components/fields";
+import { MenuList } from "../../v2/components/Menu";
+import { TitleRow } from "../../v2/shell/TitleRow";
+import type { ClientFolder } from "../../lib/ipc";
+import { ProjectPicker } from "./ProjectDialogs";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -749,6 +754,27 @@ describe("the title row's search of everything (UX-20)", () => {
       cell.remove();
       delete root.dataset.platform;
       root.removeAttribute("data-titlebar");
+    }
+  });
+
+  it("no field that searches lets the system change what is typed: no word correction with its bubble, no capital letter, no spelling mark", () => {
+    const nothing = () => undefined;
+    search();
+    render(
+      <>
+        <SearchField label="Search help" value="" onChange={nothing} />
+        <TitleRow place="library" title={{ title: "All recordings", count: 2, search: { placeholder: "Search recordings", scope: null, query: "", setQuery: nothing } }}
+          toggle={null} back={null} forward={null} onEverything={nothing} />
+        <MenuList label="Labels" id="labels" className="el-menu" items={[]} search={{ label: "Find a label" }} />
+        <ProjectPicker label="Move to" top={{ label: "Inbox", inbox: true }} value={undefined} onChange={nothing} blocked={() => null}
+          projects={Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, name: `Project ${i}`, parent_id: null }) as ClientFolder)} />
+      </>,
+    );
+    const palette = screen.getByRole("combobox");
+    for (const field of [palette, ...["Search help", "Search recordings", "Find a label", "Find a project"].map((name) => screen.getByLabelText(name, { selector: "input" }))]) {
+      expect(field, field.getAttribute("aria-label") ?? "the search of everything").toHaveAttribute("autocorrect", "off");
+      expect(field).toHaveAttribute("autocapitalize", "off");
+      expect(field).toHaveAttribute("spellcheck", "false");
     }
   });
 

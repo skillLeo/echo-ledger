@@ -308,6 +308,7 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
                 its own an empty field's "auto" is left to right); typed, as what was typed. */}
             <input ref={field} type="search" className="el-titlerow__field" aria-label={search.placeholder} placeholder={short || crowded ? shortWords : search.placeholder} value={draft}
               dir={draft || !isRtl() ? "auto" : "rtl"}
+              autoCorrect="off" autoCapitalize="off" spellCheck={false}
               aria-keyshortcuts="Meta+F Control+F"
               onChange={(e) => {
                 type(e.target.value);

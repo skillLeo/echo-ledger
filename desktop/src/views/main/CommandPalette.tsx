@@ -545,7 +545,9 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
       <div className="palette" role="dialog" aria-modal="true" aria-label={t("Command palette")} onKeyDown={onKey} style={fromRow ?? undefined}>
         <div className="palette-field">
           <LucideSearchIcon size={16} />
+          {/* A word typed to find something stays as it was typed: the Mac corrects none, and shows no bubble over the results. */}
           <input ref={inputRef} className="input palette-input" autoFocus value={query} placeholder={t("Search recordings, settings, pages… or type a command")}
+            autoCorrect="off" autoCapitalize="off" spellCheck={false}
             role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={options[selected] ? `${listId}-${options[selected].id}` : undefined}
             dir={fieldDir(query, t("Search recordings, settings, pages… or type a command"))} onChange={(e) => setWords(e.target.value)} />
           {query && <button type="button" className="btn ghost icon-only palette-clear" aria-label={t("Clear")} onMouseDown={(e) => e.preventDefault()} onClick={() => { setWords(""); inputRef.current?.focus(); }}><LucideXIcon size={14} /></button>}
