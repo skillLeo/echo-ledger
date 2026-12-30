@@ -104,6 +104,25 @@ final class UnsureMarkers
         };
     }
 
+    /**
+     * [$text] as a row shows it: at most [$width] wide, with "…" where it is cut. A mark that the cut goes through keeps
+     * its end ("[?five thou…]"): without it nobody could tell which words are not sure.
+     */
+    public static function cut(string $text, int $width): string
+    {
+        $cut = mb_strimwidth($text, 0, $width, '…');
+
+        return $cut === $text || self::closed($cut) === $cut ? $cut : self::closed(mb_strimwidth($text, 0, $width - 1, '…'));
+    }
+
+    /** The start of a text, with the end of a mark that goes on behind it, on its line; one of which no word is left is left out. */
+    public static function closed(string $start): string
+    {
+        $start = preg_replace('/\[\??(?=…?$)/u', '', $start) ?? $start;
+
+        return preg_match('/\[[^\[\]\n]*$/u', $start) === 1 ? rtrim($start).']' : $start;
+    }
+
     /** Whether the text has a marker the note line explains. */
     public static function hasMarkers(string $text): bool
     {

@@ -432,6 +432,26 @@ describe('a place that has only text', function () {
         }
     })->with(['the finished transcript' => [TranscriptKind::Final, true], 'the captions' => [TranscriptKind::Live, false]]);
 
+    it('keeps the end of a mark that is longer than a row of the Library', function (bool $inView, string $said) {
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+        }
+        $kept = hindiStored($this, hindiHeard(trim(str_repeat('यह कीमत पाँच हज़ार रियाल है ', 12))));
+        $said = trim(str_repeat("{$said} ", 12));
+        if ($inView) {
+            hindiInViews($kept, [['roman' => $said, 'english' => $said]]);
+        }
+        $this->actingAs($this->device->user);
+        Filament::setCurrentPanel('app');
+        $row = CaptureSessionsTable::withRowData(CaptureSession::query())->findOrFail($kept->capture_session_id);
+        $item = collect($this->withToken($this->token)->getJson('/api/library')->assertOk()->json('data'))->firstWhere('id', $kept->capture_session_id);
+
+        // 160 characters for the apps, 140 for the console, with "…" and the end of the mark in them.
+        expect($item['transcript']['preview_view'])->toBe($inView ? 'roman' : 'original')
+            ->and($item['transcript']['preview'])->toBe('[?'.mb_substr($said, 0, 156).'…]')
+            ->and(V2RecordingRow::snippet($row))->toBe('[?'.mb_substr($said, 0, 136).'…]');
+    })->with(['in its own words' => [false, 'یہ کیمت پانچ ہزار ریال ہے'], 'in the view it opens in' => [true, 'Yeh keemat paanch hazaar riyal hai']]);
+
     it('finds the words of such a line, and shows it as one mark', function (string $asked, string $found, bool $long) {
         $line = $long ? str_repeat('اور یہ بات ', 20).HINDI_CLIENT.str_repeat(' اور وہ بات', 20) : HINDI_CLIENT;
         $kept = hindiStored($this, hindiHeard($line), hindiHeard('جی بالکل', startMs: 40_000, channel: 2));

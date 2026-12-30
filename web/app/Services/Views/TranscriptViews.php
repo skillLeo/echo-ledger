@@ -648,7 +648,7 @@ final class TranscriptViews
         }
         $text = $said === ['…'] ? '' : trim(implode("\n", $said));
 
-        return $text === '' ? null : ['text' => mb_strimwidth($text, 0, $length, '…'), 'view' => $default];
+        return $text === '' ? null : ['text' => UnsureMarkers::cut($text, $length), 'view' => $default];
     }
 
     /** How much of each view a console Library row reads for its snippet (characters of the stored JSON). */
