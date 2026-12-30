@@ -71,7 +71,7 @@ final class SttManager
         $terms = $noCurrencies ? KeytermPolicy::withoutCurrencies($terms) : $terms;
         $sent = $neverNumbers ? KeytermPolicy::forEngines($terms) : KeytermPolicy::toSend($terms);
         $sent = $noCurrencies ? KeytermPolicy::withoutCurrencies($sent) : $sent;
-        if ($sent !== $terms) {
+        if ($sent !== $terms && ! KeytermPolicy::listsAreBroken()) {
             Log::info('Numbers taken out of word hints', ['count' => count(array_filter($terms, static fn (string $term): bool => KeytermPolicy::forEngines([$term]) !== [$term]))]);
         }
 

@@ -44,7 +44,7 @@ function wordsThatNeverGo(): array
         $collect(array_reduce(explode('.', $path), fn (array $list, string $name): array => $list[$name], $table));
     }
     foreach (['ar', 'ur', 'ur-Latn', 'en'] as $lang) {
-        $collect(array_intersect_key($table['numbers'][$lang], array_flip($book['numbers'])));
+        $collect(array_map(fn (string $name): array => $table['numbers'][$lang][$name], $book['numbers'][$lang]));
     }
 
     return array_values(array_unique($words));
@@ -61,6 +61,13 @@ it('sends of every term what the shared table says', function () {
 
     expect($wrong)->toBe([]);
 });
+
+it('takes a list of numbers from every language that has it', function (string $lang) {
+    ['numbers' => $numbers, 'hint_words' => $book] = hintTable('number_words');
+    $names = array_unique(array_merge(...array_values($book['numbers'])));
+
+    expect($book['numbers'][$lang])->toEqualCanonicalizing(array_values(array_intersect($names, array_keys($numbers[$lang]))));
+})->with(['ar', 'ur', 'ur-Latn', 'en']);
 
 it('has at least 30 terms for each language, and no term twice', function () {
     $rows = collect(hintTable('hint_terms')['rows']);

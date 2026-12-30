@@ -7,6 +7,8 @@ namespace App\Stt;
 use App\Services\NumberChecks;
 use App\Stt\Data\ProviderCapabilities;
 use App\Support\UrduText;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Keyterm hygiene shared by every provider (limits from docs/research/stt-*.md):
@@ -47,6 +49,9 @@ final class KeytermPolicy
         'سعودي', 'قطري', 'عماني', 'إماراتي', 'كويتي', 'بحريني', 'أردني', 'عراقي', 'يمني', 'إيراني', 'مصري', 'باكستاني', 'هندي', 'أمريكي', 'پاکستانی', 'امریکی',
     ];
 
+    /** Whether the word lists were missing or broken when terms were last looked at. */
+    private static bool $listsAreBroken = false;
+
     /**
      * @param  iterable<mixed>  $terms
      * @return list<string>
@@ -77,19 +82,21 @@ final class KeytermPolicy
      * alone ("Omar 0500000000" as "Omar", "Studio 54" as "Studio", "Budget five thousand" as "Budget", "April Johnson" as
      * "Johnson"); a term without a name does not go at all ("SAR 4,000", "15%", "Q3", "پانچ ہزار", "Monday", "half price"), and
      * neither does a name whose only word has a digit ("10Pearls") or is such a word ("June"). Only what is sent: the
-     * vocabulary people wrote stays stored as they wrote it (sanitize()).
+     * vocabulary people wrote stays stored as they wrote it (sanitize()). While the word lists are missing or broken no term
+     * goes at all (listsAreBroken()).
      *
      * @param  iterable<mixed>  $terms
      * @return list<string>
      */
     public static function forEngines(iterable $terms): array
     {
-        return self::sanitize(array_map(self::cut(...), self::sanitize($terms)));
+        return self::names(self::sanitize($terms)) ?? [];
     }
 
     /**
      * What an engine is sent of [$terms]: without numbers, days, months and prices (forEngines()) while the server's switch for
-     * it is on (NumberChecks), as people wrote them while it is off. The switch is asked only when there is one to take out.
+     * it is on (NumberChecks), as people wrote them while it is off. The switch is asked only when there is one to take out, and
+     * says nothing about broken word lists: no term goes then.
      *
      * @param  iterable<mixed>  $terms
      * @param  bool  $noCurrencies  a term that is only a currency does not go either (ChangeSwitch::RIYALS)
@@ -102,9 +109,48 @@ final class KeytermPolicy
             // The currencies once more after the numbers: "100 Saudi riyals" leaves "Saudi riyals".
             return self::withoutCurrencies(self::toSend(self::withoutCurrencies($written)));
         }
-        $without = self::forEngines($written);
+        $without = self::names($written);
+        if ($without === null) {
+            return [];
+        }
 
         return $without === $written || NumberChecks::on() ? $without : $written;
+    }
+
+    /**
+     * Whether the word lists were missing or broken when terms were last looked at. Nobody can tell a name from a day or a price
+     * then, so no engine was given one: what is said is still written down, only without that help.
+     */
+    public static function listsAreBroken(): bool
+    {
+        return self::$listsAreBroken;
+    }
+
+    /**
+     * The names in [$written], or null when nobody can tell (listsAreBroken()). The log says that once, and not in the words of
+     * the exception: a term could stand in them.
+     *
+     * @param  list<string>  $written
+     * @return list<string>|null
+     */
+    private static function names(array $written): ?array
+    {
+        if ($written === []) {
+            return [];
+        }
+        try {
+            $names = self::sanitize(array_map(self::cut(...), $written));
+            self::$listsAreBroken = false;
+
+            return $names;
+        } catch (Throwable $e) {
+            if (! self::$listsAreBroken) {
+                Log::error('No engine is given a name: the word lists are missing or broken', ['error' => $e::class, 'at' => basename($e->getFile()).':'.$e->getLine()]);
+            }
+            self::$listsAreBroken = true;
+
+            return null;
+        }
     }
 
     /**

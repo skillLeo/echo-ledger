@@ -7,6 +7,7 @@ namespace App\Stt;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\KeyFacts\Token;
+use RuntimeException;
 
 /**
  * Days, months, prices, money and number words among the word hints ("Monday", "tomorrow", "half price", "شباط"): an engine
@@ -40,7 +41,7 @@ final class HintWords
     /** @var array<string, bool> small words that no name ends with, folded, and whether a name may begin with them */
     private static array $small = [];
 
-    /** @var array<string, true> words that only belong to a number or a price ("kg"), folded */
+    /** @var array<string, bool> words that only belong to a number or a price ("kg"), folded */
     private static array $noName = [];
 
     /** [$term] without the words of the list: its longest part between two of them. Without such a word it stays as it is. */
@@ -160,15 +161,18 @@ final class HintWords
         return str_ends_with($word, "'s") ? substr($word, 0, -2) : $word; // Monday's
     }
 
+    /** @throws RuntimeException when a list is missing or empty: its words would go out as names. [$listed] is set last, so nothing counts as read then */
     private static function read(): void
     {
         $data = Book::data();
-        $book = $data['hint_words'];
-        $lists = static fn (array $paths): array => self::words(array_map(
-            static fn (string $path): array => array_reduce(explode('.', $path), static fn (array $list, string $name): array => $list[$name], $data),
-            $paths,
-        ));
-        $arabic = [...$book['words']['ar'], ...$lists($book['lists'])];
+        $list = static function (string $path) use ($data): array {
+            $found = array_reduce(explode('.', $path), static fn (mixed $in, string $name): mixed => $in[$name] ?? null, $data);
+
+            return is_array($found) && $found !== [] ? $found : throw new RuntimeException("The list {$path} of number_words.json is missing or empty.");
+        };
+        // The words of every list whose name stands in the one at [$path].
+        $words = static fn (string $path, string $in = ''): array => self::words(array_map(static fn (string $name): array => $list($in.$name), $list($path)));
+        $arabic = [...$list('hint_words.words.ar'), ...$words('hint_words.lists')];
         // الخميس is listed: خميس without "the" is one as well.
         foreach ($arabic as $word) {
             if (str_starts_with($word, 'ال') && mb_strlen($word) >= 2 + self::LEAST) {
@@ -176,42 +180,40 @@ final class HintWords
             }
         }
         $others = $arabic;
-        foreach (['ar', 'ur', 'ur-Latn', 'en'] as $lang) {
-            $numbers = self::words(array_intersect_key($data['numbers'][$lang], array_flip($book['numbers'])));
-            if ($lang === 'ar') {
-                array_push($arabic, ...$numbers);
-            } else {
-                array_push($others, ...$book['words'][$lang], ...$numbers);
-            }
+        array_push($arabic, ...$words('hint_words.numbers.ar', 'numbers.ar.'));
+        foreach (['ur', 'ur-Latn', 'en'] as $lang) {
+            array_push($others, ...$list("hint_words.words.{$lang}"), ...$words("hint_words.numbers.{$lang}", "numbers.{$lang}."));
         }
-        array_push($others, ...self::ordinals($data['numbers'], $book['ordinal_end']));
-        self::$listed = self::keys($lists($book['loans']), false)
+        foreach (['ur' => 3, 'ur-Latn' => 4] as $lang => $least) {
+            $ends = [...$list("numbers.{$lang}.ordinal_end"), ...$list('hint_words.ordinal_end')];
+            array_push($others, ...self::ordinals($list("numbers.{$lang}.value"), $least, $ends));
+        }
+        self::$small = self::keys($list('hint_words.not_last'), true) + self::keys($list('hint_words.not_at_an_end'), false);
+        self::$noName = self::keys($list('hint_words.no_name'), true);
+        self::$stays = array_fill_keys([...$list('hint_words.stays'), ...$list('other_words.ar'), ...$list('other_words.ur')], true);
+        self::$listed = self::keys($words('hint_words.loans'), false)
             + self::keys(preg_grep(self::URDU, $arabic, PREG_GREP_INVERT) ?: [], true)
             + self::keys($others, false);
-        self::$small = self::keys($book['not_last'], true) + self::keys($book['not_at_an_end'], false);
-        self::$noName = self::keys($book['no_name'], true);
-        self::$stays = array_fill_keys([...$book['stays'], ...$data['other_words']['ar'], ...$data['other_words']['ur']], true);
     }
 
     /**
      * گیارہویں, "gyarahwen", "gyarhwan": an ordinal of Urdu is its number and an ending, as the reader of facts takes it. The
-     * first four and the sixth have words of their own, and a shorter front would make names of people: Chevin, Nouwen.
+     * first four and the sixth have words of their own, and a front of less than [$least] letters would make names of people:
+     * Chevin, Nouwen.
      *
-     * @param  array<string, array<string, mixed>>  $numbers
-     * @param  list<string>  $more  endings that the reader of facts does not have
+     * @param  array<string, int|float>  $numbers
+     * @param  list<string>  $ends
      * @return list<string>
      */
-    private static function ordinals(array $numbers, array $more): array
+    private static function ordinals(array $numbers, int $least, array $ends): array
     {
         $words = [];
-        foreach (['ur' => 3, 'ur-Latn' => 4] as $lang => $least) {
-            $high = array_keys(array_filter($numbers[$lang]['value'], static fn (int|float $value): bool => $value === 5 || $value > 6));
-            // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
-            foreach ([...$high, ...(array) preg_replace('/a(?=h$)/', '', $high), ...(array) preg_replace('/(?:ہ|ah?)$/u', '', $high)] as $front) {
-                if (mb_strlen($front) >= $least && ! str_ends_with($front, 'a')) {
-                    foreach ([...$numbers[$lang]['ordinal_end'], ...$more] as $end) {
-                        $words[] = $front.$end;
-                    }
+        $high = array_keys(array_filter($numbers, static fn (int|float $value): bool => $value === 5 || $value > 6));
+        // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
+        foreach ([...$high, ...(array) preg_replace('/a(?=h$)/', '', $high), ...(array) preg_replace('/(?:ہ|ah?)$/u', '', $high)] as $front) {
+            if (mb_strlen($front) >= $least && ! str_ends_with($front, 'a')) {
+                foreach ($ends as $end) {
+                    $words[] = $front.$end;
                 }
             }
         }

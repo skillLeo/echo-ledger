@@ -29,7 +29,7 @@ struct Words {
     no_name: HashSet<String>,
 }
 
-static WORDS: LazyLock<Words> = LazyLock::new(read);
+static WORDS: LazyLock<Words> = LazyLock::new(|| read(number_words()));
 
 /// `term` without the words of the list: its longest part between two of them, or nothing when no name is left. Without such a
 /// word it stays as it is. What is left is asked again until it stays: in "Monday.Abdul Ahad" the name loses its first half with
@@ -170,62 +170,68 @@ fn folded(token: &Token) -> String {
     word.strip_suffix("'s").map(str::to_owned).unwrap_or(word) // Monday's
 }
 
-fn read() -> Words {
-    let data = number_words();
-    let book = &data["hint_words"];
-    // A name with dots is a way into the file.
-    let lists = |names: &Value| -> Vec<String> {
-        strings(names).iter().flat_map(|name| words("", name.split('.').fold(data, |list, part| &list[part]))).collect()
+/// The word lists in `data`. With one of them missing or empty its words would go out as names. The relay reads them when it starts,
+/// before it takes a call, and does not start then.
+fn read(data: &Value) -> Words {
+    let all = |path: &str| strings(list(data, path));
+    // The words of every list whose name stands in the one at `path`.
+    let named = |path: &str, within: &str| -> Vec<String> {
+        all(path).iter().flat_map(|name| words("", list(data, &format!("{within}{name}")))).collect()
     };
-    let numbers = |lang: &str| -> Vec<String> {
-        strings(&book["numbers"]).iter().filter_map(|name| Some(words(name, data["numbers"][lang].get(name)?))).flatten().collect()
-    };
-    let mut arabic = [strings(&book["words"]["ar"]), lists(&book["lists"])].concat();
+    let mut arabic = [all("hint_words.words.ar"), named("hint_words.lists", "")].concat();
     // الخميس is listed: خميس without "the" is one as well.
     let bare = |word: &String| word.strip_prefix("ال").filter(|rest| rest.chars().count() >= LEAST).map(str::to_owned);
     arabic.extend(arabic.iter().filter_map(bare).collect::<Vec<_>>());
     let mut others = arabic.clone();
+    arabic.extend(named("hint_words.numbers.ar", "numbers.ar."));
     for lang in ["ur", "ur-Latn", "en"] {
-        others.extend([strings(&book["words"][lang]), numbers(lang)].concat());
+        others.extend(all(&format!("hint_words.words.{lang}")));
+        others.extend(named(&format!("hint_words.numbers.{lang}"), &format!("numbers.{lang}.")));
     }
-    others.extend(ordinals(&data["numbers"], &strings(&book["ordinal_end"])));
-    arabic.extend(numbers("ar"));
+    for (lang, least) in [("ur", 3), ("ur-Latn", 4)] {
+        let ends = [all(&format!("numbers.{lang}.ordinal_end")), all("hint_words.ordinal_end")].concat();
+        others.extend(ordinals(list(data, &format!("numbers.{lang}.value")), least, &ends));
+    }
     arabic.retain(|word| !word.contains(|c| URDU.contains(c)));
     let mut listed = HashMap::new();
-    for (words, joined) in [(lists(&book["loans"]), false), (arabic, true), (others, false)] {
+    for (words, joined) in [(named("hint_words.loans", ""), false), (arabic, true), (others, false)] {
         for word in words {
             listed.entry(fold(&word, "ar")).or_insert(joined);
         }
     }
-    let stays = [&book["stays"], &data["other_words"]["ar"], &data["other_words"]["ur"]].into_iter().flat_map(strings).collect();
+    let stays = ["hint_words.stays", "other_words.ar", "other_words.ur"].into_iter().flat_map(all).collect();
     let mut small = HashMap::new();
-    for (words, may_begin) in [(&book["not_last"], true), (&book["not_at_an_end"], false)] {
-        for word in strings(words) {
+    for (path, may_begin) in [("hint_words.not_last", true), ("hint_words.not_at_an_end", false)] {
+        for word in all(path) {
             small.entry(fold(&word, "ar")).or_insert(may_begin);
         }
     }
-    let no_name = strings(&book["no_name"]).iter().map(|word| fold(word, "ar")).collect();
+    let no_name = all("hint_words.no_name").iter().map(|word| fold(word, "ar")).collect();
     Words { listed, stays, small, no_name }
 }
 
+/// The list at `path`: a name with dots is a way into the file.
+fn list<'a>(data: &'a Value, path: &str) -> &'a Value {
+    let list = path.split('.').fold(data, |list, name| &list[name]);
+    let is_empty = list.as_array().map(Vec::is_empty).or(list.as_object().map(serde_json::Map::is_empty)).unwrap_or(true);
+    assert!(!is_empty, "the list {path} of number_words.json is missing or empty");
+    list
+}
+
 /// گیارہویں, "gyarahwen", "gyarhwan": an ordinal of Urdu is its number and an ending, as the reader of facts takes it. The first
-/// four and the sixth have words of their own, and a shorter front would make names of people: Chevin, Nouwen. `more` are endings
-/// that the reader of facts does not have.
-fn ordinals(numbers: &Value, more: &[String]) -> Vec<String> {
+/// four and the sixth have words of their own, and a front of less than `least` letters would make names of people: Chevin, Nouwen.
+fn ordinals(numbers: &Value, least: usize, ends: &[String]) -> Vec<String> {
     let mut made = Vec::new();
-    for (lang, least) in [("ur", 3), ("ur-Latn", 4)] {
-        let ends = [strings(&numbers[lang]["ordinal_end"]), more.to_vec()].concat();
-        for (number, value) in numbers[lang]["value"].as_object().into_iter().flatten() {
-            if !value.as_f64().is_some_and(|value| value == 5.0 || value > 6.0) {
-                continue;
-            }
-            // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
-            let thin = number.strip_suffix("ah").map(|front| format!("{front}h"));
-            let short = number.strip_suffix('ہ').or(number.strip_suffix("ah")).or(number.strip_suffix('a')).map(str::to_owned);
-            for front in [Some(number.clone()), thin, short].into_iter().flatten() {
-                if front.chars().count() >= least && !front.ends_with('a') {
-                    made.extend(ends.iter().map(|end| format!("{front}{end}")));
-                }
+    for (number, value) in numbers.as_object().into_iter().flatten() {
+        if !value.as_f64().is_some_and(|value| value == 5.0 || value > 6.0) {
+            continue;
+        }
+        // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
+        let thin = number.strip_suffix("ah").map(|front| format!("{front}h"));
+        let short = number.strip_suffix('ہ').or(number.strip_suffix("ah")).or(number.strip_suffix('a')).map(str::to_owned);
+        for front in [Some(number.clone()), thin, short].into_iter().flatten() {
+            if front.chars().count() >= least && !front.ends_with('a') {
+                made.extend(ends.iter().map(|end| format!("{front}{end}")));
             }
         }
     }
@@ -261,13 +267,33 @@ mod tests {
                 goes(word).is_empty() && goes(&beside) == name
             })
         };
-        for name in strings(&book["lists"]).iter().chain(&strings(&book["loans"])) {
-            assert!(none_goes(&words("", name.split('.').fold(data, |list, part| &list[part]))), "{name}");
-        }
-        for name in strings(&book["numbers"]) {
-            let list = ["ar", "ur", "ur-Latn", "en"].iter().filter_map(|lang| data["numbers"][lang].get(&name)).flat_map(|list| words(&name, list));
-            assert!(none_goes(&list.collect::<Vec<_>>()), "{name}");
+        for path in named() {
+            assert!(none_goes(&words("", list(data, &path))), "{path}");
         }
         assert!(none_goes(&words("", &book["words"])));
+    }
+
+    /// The relay reads the lists when it starts. A list that is not there is told then, and in no call.
+    #[test]
+    fn a_list_that_is_missing_or_empty_is_told_when_the_lists_are_read() {
+        let own = ["lists", "numbers", "loans", "words", "ordinal_end", "no_name", "stays", "not_at_an_end", "not_last"];
+        let own = own.map(|name| format!("hint_words.{name}"));
+        let of_each = ["ar", "ur", "ur-Latn", "en"].map(|lang| [format!("hint_words.words.{lang}"), format!("hint_words.numbers.{lang}")]);
+        let more = ["hint_words", "numbers.ur.ordinal_end", "numbers.ur-Latn.ordinal_end", "other_words.ar", "other_words.ur"].map(str::to_owned);
+        for path in own.into_iter().chain(of_each.concat()).chain(more).chain(named()) {
+            for instead in [Value::Null, Value::Array(Vec::new())] {
+                let mut broken = number_words().clone();
+                *path.split('.').fold(&mut broken, |list, name| &mut list[name]) = instead;
+                assert!(std::panic::catch_unwind(|| read(&broken)).is_err(), "{path}");
+            }
+        }
+    }
+
+    /// The lists that `hint_words` takes whole, each as its way into the file.
+    fn named() -> Vec<String> {
+        let book = &number_words()["hint_words"];
+        let numbers = book["numbers"].as_object().into_iter().flatten();
+        let numbers = numbers.flat_map(|(lang, names)| strings(names).into_iter().map(move |name| format!("numbers.{lang}.{name}")));
+        numbers.chain(strings(&book["lists"])).chain(strings(&book["loans"])).collect()
     }
 }
