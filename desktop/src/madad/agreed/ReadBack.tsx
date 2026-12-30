@@ -47,7 +47,7 @@ export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHea
         </div>
       )}
       {cannotHear && <p className="mdg-why"><FrameIcon name="warn" /><Said text={word("agreed.cannotHear", lang, { assistant, name: them })} lang={lang} own /></p>}
-      <div className="mdg-acts">
+      <div className="mdg-acts mdg-acts--foot">
         {!waiting && !yours && onSaidIt && <Act look="main" icon="check" onPress={onSaidIt}>{word("agreed.iSaidIt", lang)}</Act>}
         {waiting && cannotHear && onHeardYes && <Act look="main" icon="check" onPress={onHeardYes}>{word("agreed.iHeardYes", lang)}</Act>}
         {onSendCard && <Act look="outlined" icon="chat" onPress={onSendCard}>{word("agreed.sendNow", lang)}</Act>}

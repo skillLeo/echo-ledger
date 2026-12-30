@@ -46,6 +46,11 @@
 /* A sentence of one line stands on the page's side. A longer one fills its place, so each line begins on the side of its own language. */
 .mdg :is(.mdg-sentence, .mdg-meaning, .mdg-proof, .mdg-value, .mdg-their-words) { inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 .mdg-acts { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+/* While the deal is read back its buttons never go under the edge of a low window: the sentence and the points scroll behind them. */
+.mdf-panel-body:has(.mdg-acts--foot) { padding-block-end: 0; }
+.mdf-panel-body .mdg:has(> .mdg-acts--foot) { padding-block-end: var(--el-space-16); }
+.mdf-panel-body .mdg-acts--foot { position: sticky; inset-block-end: 0; margin-block: calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-12)); padding-block: var(--el-space-8) var(--el-space-12); background: var(--el-role-bg-call-raised); }
+.mdf-popup .mdg-acts--foot { background: var(--el-role-bg-overlay); }
 /* Why it is grey: under it, on a line of its own. */
 .mdg-acts > p { flex-basis: 100%; }
 

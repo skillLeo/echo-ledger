@@ -140,6 +140,12 @@ describe("the read back", () => {
   const agreed = (state: Agreed["state"]): Agreed => ({ state, items: [item({ offer: offer(sar(5000), "them", state === "waiting_them" ? "yes_me" : "read_back") }), item({ id: "ag-2", offer: offer(sar(100), "me") }, "Said later")] });
   const press = () => ({ onSaidIt: vi.fn(), onSendCard: vi.fn(), onStop: vi.fn(), onHeardYes: vi.fn() });
 
+  it("keeps the buttons of the read back in sight in a low window: the sentence scrolls behind them", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "agreed.css"), "utf8");
+    expect(css).toMatch(/\.mdf-panel-body \.mdg-acts--foot \{ position: sticky; inset-block-end: 0;[^}]*background: /);
+    render(<ReadBack agreed={agreed("reading_back")} say={say} lang="en" name="James" assistant="Madad" onSaidIt={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "I said it" }).closest(".mdg-acts--foot")).not.toBeNull();
+  });
   it("shows the sentence in their language, its meaning, and only the points the yes is for", () => {
     const on = press();
     const { container } = render(<ReadBack agreed={agreed("reading_back")} say={say} lang="en" name="James" assistant="Madad" {...on} />);
