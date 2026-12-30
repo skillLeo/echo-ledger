@@ -15,7 +15,8 @@ import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loadi
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
 import { replaceIn, undoOf } from "./replacePlan";
-import { lineDir, t, tc } from "../../i18n";
+import type { UnsavedLine } from "./unsavedLines";
+import { lineDir, t, tc, useLanguage } from "../../i18n";
 
 /**
  * Find in this transcript: the field, "N of M", previous and next; Enter, Shift+Enter and Esc as classic. While it has
@@ -64,37 +65,56 @@ export function FindBar({ query, onQuery, count, current, onStep, onClose }: {
   );
 }
 
-/** A line being edited: saves on leaving it or Ctrl/Cmd+Enter, Esc puts it back. */
-export function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (text: string) => void; onCancel: () => void }) {
-  const [value, setValue] = useState(text);
+/**
+ * A line being edited: saves on leaving it or Ctrl/Cmd+Enter, Esc puts it back. It stays open until the server has the
+ * words (`unsaved`: what was typed, on its way or not saved): when it can't be saved, the words, the reason and Try again
+ * stand here, and the keyboard is where it was. A line that opens again by itself never takes the keyboard.
+ */
+export function LineEditor({ text, unsaved, onSave, onCancel }: { text: string; unsaved?: UnsavedLine; onSave: (text: string) => void; onCancel: () => void }) {
+  const lang = useLanguage();
+  const [value, setValue] = useState(unsaved?.text ?? text);
+  const saving = !!unsaved?.saving;
+  const why = unsaved?.why ? t("The line wasn't saved: :error", { error: t(unsaved.why) }) : null;
+  const latest = useRef({ value, text, unsaved, onSave });
+  latest.current = { value, text, unsaved, onSave };
+  // Left or saved once; a try that failed opens it for the next one.
   const done = useRef(false);
-  const latest = useRef({ value, text, onSave });
-  latest.current = { value, text, onSave };
   const finish = (save: boolean) => {
     if (done.current) return;
     done.current = true;
     if (save && value.trim() && value.trim() !== text.trim()) onSave(value.trim());
     else onCancel();
   };
-  // Leaving the page or the recording while a line is being edited saves it: an edit is never lost without a word.
+  useEffect(() => { done.current = saving; }, [saving, unsaved]);
+  // Leaving the page or the recording while a line is being edited saves it: an edit is never lost without a word. Words
+  // that couldn't be saved are kept already: they wait, and aren't sent again unasked.
   useEffect(() => () => {
-    if (done.current) return;
+    const { value: v, text: before, unsaved: kept, onSave: save } = latest.current;
+    if (done.current || !v.trim() || v.trim() === before.trim() || v.trim() === kept?.text) return;
     done.current = true;
-    const { value: v, text: before, onSave: save } = latest.current;
-    if (v.trim() && v.trim() !== before.trim()) save(v.trim());
+    save(v.trim());
   }, []);
-  const how = t("Click outside the line to save it. Esc puts it back.");
-  const howId = useId();
+  const how = saving ? t("Saving…")
+    : value.trim() ? t("Click outside the line to save it. Esc puts it back.") : t("A line can't be empty. Click outside it, or press Esc, and the old text is back.");
+  const id = useId();
   return (
-    <>
-      <textarea className="el-line-editor" aria-label={t("Edit line")} aria-describedby={howId} value={value} dir="auto" rows={Math.min(6, Math.max(2, Math.ceil(value.length / 70)))} autoFocus
-        onChange={(e) => setValue(e.target.value)} onBlur={() => finish(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); }
-          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
-        }} />
-      <span id={howId} className="el-line-editor__how el-caption el-secondary" dir={lineDir(how)}>{how}</span>
-    </>
+    // A press in here is not one on the line's words: it never plays them. The keys are the box's and Try again's.
+    <span className="el-line-editing" onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+      }}>
+      <textarea className="el-line-editor" aria-label={t("Edit line")} aria-describedby={why ? `${id}why ${id}how` : `${id}how`} value={value} dir="auto" rows={Math.min(6, Math.max(2, Math.ceil(value.length / 70)))}
+        autoFocus={!why} readOnly={saving} onChange={(e) => setValue(e.target.value)} onBlur={() => finish(true)} />
+      {why && (
+        <span className="el-line-editor__why el-caption el-row__error" lang={lang}>
+          {/* A new one at every refusal, so a screen reader says it each time. */}
+          <Icon icon={Icons.ErrorIcon} size="sm" /><span key={saving ? "again" : "refused"} id={`${id}why`} role={saving ? undefined : "alert"} dir={lineDir(why)}>{why}</span>
+          <Button size="sm" loading={saving} onClick={() => finish(true)}>{t("Try again")}</Button>
+        </span>
+      )}
+      <span id={`${id}how`} className="el-line-editor__how el-caption el-secondary" lang={lang} dir={lineDir(how)}>{how}</span>
+    </span>
   );
 }
 
@@ -126,11 +146,11 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
   const lines = useMemo(() => segments.map((s) => s.text ?? ""), [segments]);
   const plan = useMemo(() => {
     const ask = { find, replace, matchCase, wholeWord: whole };
-    const { lines: after, count } = replaceIn(lines, ask);
-    return { ask, count, sure: undoOf(lines, after, ask) !== null };
+    const { lines: after, count, places, kept } = replaceIn(lines, ask);
+    return { ask, count, places, kept, sure: undoOf(lines, after, ask) !== null };
   }, [lines, find, replace, matchCase, whole]);
   // An empty second field deletes the words: its button says so, and has nothing to do where none are found.
-  const deletes = !replace.trim() && plan.count > 0;
+  const deletes = !replace.trim() && plan.places > 0;
   // What was said about the last try goes when something else is asked for.
   useEffect(() => setNote(null), [find, replace, matchCase, whole]);
   const undo = async (back: NonNullable<ReturnType<typeof undoOf>>) => {
@@ -143,12 +163,15 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
     }
   };
   const run = async () => {
-    const { ask, count, sure } = plan;
+    const { ask, count, kept, sure } = plan;
+    // Every place found is a whole line: nothing can be deleted there.
+    if (deletes && !count) return setNote(t("A line can't be empty. Type what should stand there instead."));
+    const stay = kept ? `${tc(":count line is only these words and stays, because a line can't be empty.|:count lines are only these words and stay, because a line can't be empty.", kept)} ` : "";
     if (count > 0 && !sure && !(await confirmAction({
       title: deletes
         ? tc("Delete “:words” in :count place?|Delete “:words” in :count places?", count, { words: find.trim() })
         : tc("Replace “:words” in :count place?|Replace “:words” in :count places?", count, { words: find.trim() }),
-      body: t("There is no Undo for this. History can bring back only the original text, without your other corrections."),
+      body: stay + t("There is no Undo for this. History can bring back only the original text, without your other corrections."),
       confirm: deletes ? t("Delete all") : t("Replace all"),
       tone: "danger",
     }))) return;
@@ -176,7 +199,7 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
       <TextField label={t("Replace with")} value={replace} onChange={(e) => setReplace(e.target.value)} />
       <Checkbox label={t("Match case")} checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
       <Checkbox label={t("Whole words")} checked={whole} onChange={(e) => setWhole(e.target.checked)} />
-      <DialogLine error={note}>{!find.trim() ? "" : plan.count ? tc(":count place|:count places", plan.count) : t("No matches")}</DialogLine>
+      <DialogLine error={note}>{!find.trim() ? "" : plan.places ? tc(":count place|:count places", plan.places) : t("No matches")}</DialogLine>
     </Dialog>
   );
 }

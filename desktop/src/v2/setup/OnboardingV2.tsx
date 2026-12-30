@@ -133,7 +133,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
-  /** `answered`: the last step's start-up questions were seen (Skip setup saves only that setup is done). */
+  /** `answered`: the last step was seen, with its start-up choices as they stand (else only that setup is done is saved). */
   const finish = async (answered = false) => {
     try {
       await api.updateSettings({
@@ -181,7 +181,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
   const nameOf = (s: Step) => t(s === "Permissions" ? "Welcome" : s);
   const actions = (primary: ReactNode) => (
     <div className="el-wizard__actions">
-      <Button variant="quiet" onClick={() => void finish()}>{t("Skip setup")}</Button>
+      <Button variant="quiet" onClick={() => void finish(reached === steps.length - 1)}>{t("Skip setup")}</Button>
       <div className="el-wizard__on">{back}{primary}</div>
     </div>
   );

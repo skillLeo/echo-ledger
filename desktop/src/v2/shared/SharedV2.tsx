@@ -227,7 +227,7 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, message
   const open = openId ? data.withMe?.find((i) => i.id === openId && i.session) ?? null : null;
   if (open) {
     return (
-      <SharedReader item={open} busy={busy === open.id} notify={notify} onBack={() => { setOpenId(null); setFocused(null); onFocusHandled?.(); }}
+      <SharedReader key={open.id} item={open} busy={busy === open.id} notify={notify} onBack={() => { setOpenId(null); setFocused(null); onFocusHandled?.(); }}
         onSave={() => void save(open)} onRemove={() => void remove(open)} />
     );
   }

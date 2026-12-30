@@ -48,6 +48,7 @@ import { WindowStrip } from "../../v2/shell/WindowStrip";
 import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
+import { forgetUnsavedLines } from "../../v2/library/unsavedLines";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { createLoneKey } from "../../lib/loneKey";
 import { createAskMemory } from "../../v2/ask/askMemory";
@@ -416,6 +417,7 @@ export default function MainApp() {
   useEffect(() => {
     // The people's pictures asked for are the last sign-in's too (the core forgets its copies then).
     forgetPersonPictures();
+    forgetUnsavedLines();
     libraryPlace.current = null;
     lastProject.current = null;
     lastSettings.current = null;

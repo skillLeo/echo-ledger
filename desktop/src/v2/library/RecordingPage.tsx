@@ -5,6 +5,7 @@
 // Copy (the text at once, its chevron for the other ways) · Export ▾; over the transcript: the Improve line, and
 // Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import {
   api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState, type ViewCheck,
@@ -21,6 +22,7 @@ import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen,
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
+import { giveUpLine, lineRefused, lineSaved, onLineSaved, sendingLine, settleLines, useUnsavedLines } from "./unsavedLines";
 import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
@@ -291,7 +293,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     let live = true;
     setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
-      api.transcript(transcriptId).then((t) => live && setTranscript({ state: "ready", value: t }))
+      api.transcript(transcriptId).then((t) => {
+        if (!live) return;
+        settleLines(t.id, t.segments.map((s) => s.text));
+        setTranscript({ state: "ready", value: t });
+      })
         .catch((e) => live && setTranscript({ state: "error", message: errorMessage(e) }));
     }
     return () => {
@@ -425,28 +431,53 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const shownTranscript = useRef<string | null>(null);
   shownTranscript.current = transcript.state === "ready" ? transcript.value?.id ?? null : null;
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    // Said again here: in a development build every effect ends once and starts anew.
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const stillShown = (transcriptId: string) => mounted.current && shownTranscript.current === transcriptId;
   const showTranscript = (t: TranscriptDetail) => {
     if (stillShown(t.id)) setTranscript({ state: "ready", value: t });
   };
+  // Lines whose typed words the server doesn't have: on their way, or not saved. Those stay open until they are.
+  const unsaved = useUnsavedLines(tDetail?.id ?? null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => onLineSaved(showTranscript), []);
+  /** The line closes; another one opened meanwhile stays open. */
+  const closeLine = (index: number) => setEditLine((l) => (l === index ? null : l));
+  /** Why line `index` wasn't saved can be read in the line itself: it isn't scrolled away and nothing lies over it. */
+  const reasonInSight = (index: number) => {
+    const line = page.current?.querySelectorAll("li.el-segment")[index]?.querySelector(".el-line-editing");
+    // With the keyboard in it the line comes into sight as a whole, its reason and Try again too.
+    if (line?.contains(document.activeElement)) line.scrollIntoView?.({ block: "nearest" });
+    const why = line?.querySelector(".el-line-editor__why")?.getBoundingClientRect();
+    const there = why && document.elementFromPoint?.(why.left + why.width / 2, why.top + why.height / 2);
+    return !!there && !!line?.contains(there);
+  };
   const saveLine = async (index: number, text: string) => {
-    // Another line opened meanwhile stays open: only the saved line closes.
-    if (mounted.current) setEditLine((l) => (l === index ? null : l));
-    const id = shownTranscript.current;
+    // The transcript the line was drawn from, also when another one is read by now.
+    const id = tDetail?.id;
     if (!id) return;
-    const before = transcript.state === "ready" ? transcript.value?.segments[index]?.text ?? "" : "";
+    const before = tDetail.segments[index]?.text ?? "";
+    const line = sendingLine(id, index, text);
     try {
       const { learn: offers, ...edited } = await api.editTranscript(id, index, text);
+      lineSaved(id, index, line, edited);
       if (!stillShown(id)) return;
-      setTranscript({ state: "ready", value: edited });
+      closeLine(index);
       // For a project's recording the server names the words worth a rule; that offer takes the vocabulary's place.
       const rules = Array.isArray(offers) ? offers : [];
       setLearn(rules);
       setVocabTerms(rules.length ? [] : newTerms(before, text, peopleNames() || undefined));
       onMessage(t("Line saved"));
     } catch (e) {
-      sayProblem(onMessage, errorMessage(e));
+      const why = errorMessage(e);
+      // Drawn at once: with the reason in sight a message would only say it again, and lie over the next line.
+      flushSync(() => lineRefused(id, index, line, why));
+      if (stillShown(id) && reasonInSight(index)) return;
+      // On another page by now: the message names the recording the words wait in.
+      onMessage(stillShown(id) ? t("The line wasn't saved: :error", { error: t(why) }) : t("Your changes to :name weren't saved: :why", { name: title, why: t(why) }), undefined, true);
     }
   };
   // Suggested fixes (since v1.4): open ones are marked in their line; one at a time opens with Accept and Dismiss. They
@@ -573,8 +604,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   /** The words a line has in the transcript itself (never a Show as view's): what an edit starts from. */
   const rawText = (i: number) => (transcript.state === "ready" ? transcript.value?.segments[i]?.text ?? segments[i].text : segments[i].text);
   const lineText = (i: number, on = -1): ReactNode | undefined => {
-    if (editing && editLine === i) return <LineEditor text={rawText(i)} onSave={(t) => void saveLine(i, t)} onCancel={() => setEditLine(null)} />;
-    if (editing) return <button type="button" className="el-line-edit" aria-label={t("Edit line :n: :text", { n: i + 1, text: rawText(i) })} onClick={(e) => { e.stopPropagation(); setEditLine(i); }}>{rawText(i)}</button>;
+    const typed = canEdit ? unsaved[i] : undefined;
+    // A line that couldn't be saved is open whatever the page shows (Done editing pressed, or come back to it later).
+    if (typed?.why || (editing && editLine === i)) return (
+      <LineEditor text={rawText(i)} unsaved={typed} onSave={(words) => void saveLine(i, words)}
+        onCancel={() => { closeLine(i); if (tDetail) giveUpLine(tDetail.id, i); }} />
+    );
+    // On its way to the server: what was typed, never the old words again.
+    const words = typed?.text ?? rawText(i);
+    if (editing) return <button type="button" className="el-line-edit" aria-label={t("Edit line :n: :text", { n: i + 1, text: words })} onClick={(e) => { e.stopPropagation(); setEditLine(i); }}>{words}</button>;
+    if (typed) return words;
     const inLine = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
     if (!inLine.length) return viewText(i) !== null ? viewMarks(segments[i].text, checks(i)) : heardText(i, on);
     let from = 0;
@@ -788,7 +827,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     })(),
   })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [segments, editing, editLine, matches, findCurrent, tDetail, fixesShown, openFix, fixBusy, screensAfter, canPlay, showAs, views, lang]);
+  [segments, editing, editLine, unsaved, matches, findCurrent, tDetail, fixesShown, openFix, fixBusy, screensAfter, canPlay, showAs, views, lang]);
   const renderText = (i: number) => (i === active && activeWordAt >= 0 ? lineText(i, activeWordAt) : parts[i]?.text);
   const audioError = () => {
     if (refreshedLink.current) return setPlaybackError(playbackExpired());
