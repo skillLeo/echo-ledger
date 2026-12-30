@@ -416,13 +416,15 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     const otherPages = pageRows.filter((p) => !isProject(p.row.id));
     // The window's own state (can it record, the ticks), so a command shows only where it can run, in its state's words.
     // The search list speaks in sentence case (3b: only the Mac's menus use Title Case), in the window's language.
-    const ctx: ActionContext = { platform: status.platform === "macos" ? "macos" : "windows", state: { recording: !!status.recording, ...actionState } };
+    const ctx: ActionContext = { platform: status.platform === "macos" ? "macos" : "windows",
+      state: { recording: !!status.recording, paused: !!status.paused, captionsShown: !!status.captionsLive, ...actionState } };
     const words = (id: string) => actionLabel(id, { ...ctx, platform: "windows" });
     // Its English: what the palette's own commands are named (one command is listed once), and what may be typed.
     const english = (id: string) => actionLabel(id, { ...ctx, platform: "windows" }, "en");
     const taken = new Set(matching.map((c) => (c.name ?? c.label).toLowerCase()));
     const registry = ranked(ACTIONS.filter((a) => canRun(a.id) && available(a.id, ctx) && !taken.has(english(a.id).toLowerCase())),
-      (a) => (q ? actionScore(query, words(a.id), english(a.id), `${a.label} ${a.menu ?? ""}`) : 0))
+      // A switch that is on answers only to what it does then: "pause" over a paused recording offers no Resume.
+      (a) => (q ? actionScore(query, words(a.id), english(a.id), `${a.state?.key && ctx.state?.[a.state.key] ? "" : a.label} ${a.menu ?? ""}`) : 0))
       .map(({ row: a, score }) => ({
         row: { id: `action-${a.id}`, label: words(a.id), detail: a.state?.check ? (ctx.state?.[a.state.check] ? t("On") : t("Off")) : undefined,
           run: () => void runAction(a.id, ctx) } as PaletteCommand,

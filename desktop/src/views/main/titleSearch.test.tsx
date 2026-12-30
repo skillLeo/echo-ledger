@@ -92,6 +92,34 @@ describe("the title row's search of everything (UX-20)", () => {
     expect(screen.queryByRole("option", { name: /Print transcript/ })).toBeNull();
   });
 
+  it("over a paused recording there is no Pause recording, which would let it go on: Resume recording, once, and only by its own words", () => {
+    const toggle = vi.fn();
+    offs.push(registerAction("live.pauseRecording", toggle));
+    const p = search({ status: makeStatus({ recording: makeRecording(), paused: true }), actionState: { canRecord: true, recording: true } });
+    const input = screen.getByRole("combobox");
+    for (const typed of ["pause", "pause recording"]) {
+      fireEvent.change(input, { target: { value: typed } });
+      expect(screen.queryByRole("option", { name: /(Pause|Resume) recording/ })).toBeNull();
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    expect(toggle).not.toHaveBeenCalled();
+    expect(p.run).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "resume" } });
+    expect(screen.getAllByRole("option", { name: /Resume recording/ })).toHaveLength(1);
+    expect(markedRow()).toHaveTextContent("Resume recording");
+  });
+
+  it("while captions are on, the action list's row says Hide captions, for Show captions would turn them off", () => {
+    offs.push(registerAction("live.captions", vi.fn()));
+    search({ status: makeStatus({ recording: makeRecording(), captionsLive: true }), actionState: { canRecord: true, recording: true } });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "captions" } });
+    expect(group("Commands").getByRole("option", { name: /Hide captions/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Show captions/ })).toBeNull();
+    fireEvent.change(input, { target: { value: "show captions" } });
+    expect(screen.queryByRole("option", { name: /(Show|Hide) captions/ })).toBeNull();
+  });
+
   it("opened from Search with nothing typed, no row is highlighted, so Enter runs nothing (Record is never one key away)", () => {
     const p = search();
     const input = screen.getByRole("combobox");
