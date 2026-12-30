@@ -121,12 +121,17 @@
 .mdf[data-strip="stack"] .mds-in :is(.mdc-pair:not(:has([data-words])) dd:has(> .mdc-under), .mdc-pair:not(:has([data-words])) + .mdc-main > .mdc-sentence, .mdc-proof:nth-child(n + 2), .mdc:not(.mdc--say) .mdc-quote:not(:only-child)) { display: none; }
 .mdf[data-strip="stack"] .mds-in .mdc:not(.mdc--say) .mdc-proof { min-block-size: calc(var(--el-space-40) + var(--el-space-4)); }
 .mdf[data-strip="stack"] :is(.mds-good, .mds-ask) { padding-block: var(--el-space-8); gap: var(--el-space-4); }
-/* The deal as a short list, and only its heading while there is something to say. */
-.mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
-.mdf[data-strip="stack"] .mds-good .mds-tile { display: contents; }
-.mdf[data-strip="stack"] .mds-good .mds-tile > * { align-self: center; }
+/* The deal as a short list, and only its heading while there is something to say. Beside the open panel the card is as narrow as here,
+   and four tiles would cut their own words: the same list. */
+.mdf[data-strip="stack"] .mds-good > .mds-tiles,
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
+.mdf[data-strip="stack"] .mds-good .mds-tile,
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile { display: contents; }
+.mdf[data-strip="stack"] .mds-good .mds-tile > *,
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile > * { align-self: center; margin-block: 0; }
 /* A value such as "50%" has its own direction; its place in the row is the window's. */
-.mdf[data-strip="stack"] .mds-good .mds-tile-value { justify-self: start; }
+.mdf[data-strip="stack"] .mds-good .mds-tile-value,
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile-value { justify-self: start; }
 .mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet:not(.mds-used) { display: none; }
 .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* On a laptop the card is two lines. What it opens lies over the captions, from the top down, and never over the strip. */
