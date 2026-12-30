@@ -131,6 +131,17 @@ export function piecesDir(line: unknown, lang: Lang = current): "rtl" | "ltr" | 
   return line !== null && typeof line === "object" && textOf(line) === null ? "rtl" : dir;
 }
 
+/**
+ * The direction of a control's own words, in an Urdu window only: "ltr" for words without one right-to-left letter (a
+ * Latin name, a time, a price, a key, a number alone). They stand in the middle of the sans face's line, and Urdu's own
+ * line is 4 px lower (v2.css, "EL Urdu Line"). Nothing for Urdu words, for words built of pieces and in English.
+ */
+export function latinDir(words: unknown, lang: Lang = current): "ltr" | undefined {
+  if (!isRtl(lang)) return undefined;
+  const text = textOf(words);
+  return text !== null && /[\p{L}\p{N}]/u.test(text) && !RTL_LETTER.test(text) ? "ltr" : undefined;
+}
+
 /** The text without the isolates (for text that leaves the window: the clipboard, a file name, the server). */
 export function stripIsolates(text: string): string {
   return text.replace(/[\u2066-\u2069]/g, "");

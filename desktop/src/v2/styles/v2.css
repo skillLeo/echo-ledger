@@ -77,6 +77,11 @@
 :where(.el-root:lang(ur)) :where([dir="auto"], [dir="ltr"]):dir(ltr) { font-family: var(--el-text-urdu-body-font); }
 :where(.el-root:lang(ur)) :is(.el-avatar, .el-rec-avatar__initials, .el-people-square, .el-step__number, .el-rail__label,
   .el-menu__label:has(> bdi:dir(ltr)), .el-people-card__open:has(> bdi:dir(ltr))) { font-family: var(--el-text-urdu-body-font); }
+/* The same for a count, a key, a clock, an address and a project's name that take their face from the words around them
+   (`font: inherit`): the Urdu line came with it, and they stood 3 to 5 px too low in their tab, chip, menu row or title. */
+.el-root:lang(ur) :is(.el-titlerow__keys, .el-menu__shortcut, .el-menu__step-value, .el-pill-menu__key, .el-lib-tabs__count,
+  .el-list-section__count, .el-people-tools .el-chip__count, .el-screens-mark, .el-home-strip__time, .el-profile__email,
+  .el-wizard__brand, .el-people h1:dir(ltr)) { font-family: var(--el-text-urdu-body-font); }
 /* One or two letters in a small square: the computer's own Urdu letters fit it, a Nastaliq letter's bowl was cut off. */
 :lang(ur) .el-project-icon__letters { font-family: var(--el-text-body-font); }
 :lang(ur) .el-num { font-family: var(--el-text-mono-font); }
@@ -2771,6 +2776,9 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 :lang(ur) .el-pv2-all { min-block-size: var(--el-component-pill-height-urdu); }
 :lang(ur) .el-pv2-all .el-pv2-row__name { margin-block-start: calc(var(--el-space-2) - var(--el-space-16)); }
 :lang(ur) .el-badge { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block-start: var(--el-space-2); }
+/* That is for Nastaliq's strokes: a chip, a badge or a small button that says "Pro", "3" or "1:35" keeps its words in the middle. */
+:lang(ur) :is(button.el-chip, .el-badge):dir(ltr) { padding-block-start: 0; }
+:lang(ur) .el-shell--nav :is(.el-button--sm:not(.el-button--icon), .el-recording__actions .el-button):has(> [dir="ltr"]) { padding-block: calc(var(--el-space-4) + var(--el-space-2) / 2); }
 :lang(ur) .main-share-toggle .share-toggle {
   height: var(--el-component-pill-height); padding-inline: var(--el-space-12);
   font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
@@ -3008,8 +3016,9 @@ body.el-resizing { cursor: col-resize; user-select: none; }
 .el-crumbs__link:hover { text-decoration: underline; }
 .el-crumbs__here { color: var(--el-role-text-primary); }
 .el-tab__count { margin-inline-start: var(--el-space-4); color: var(--el-role-text-secondary); }
-/* Urdu: a word's last letter reaches past its end (ز's tail), so the count keeps a wider gap ("ریکارڈنگز 2", not "ریکارڈنگز2"). */
-:lang(ur) .el-tab__count { margin-inline-start: var(--el-space-8); line-height: var(--el-text-caption-line); }
+/* Urdu: a word's last letter reaches past its end (ز's tail), so the count keeps a wider gap ("ریکارڈنگز 2", not "ریکارڈنگز2").
+   The word stands with its foot far down in the tab: a number on that line was 5 px too low, so it goes up to the middle. */
+:lang(ur) .el-tab__count { margin-inline-start: var(--el-space-8); line-height: var(--el-text-caption-line); position: relative; inset-block-end: var(--el-space-4); }
 /* The count is a number (.el-num, its own fixed direction), which in an Urdu window put its start margin on the far side,
    against nothing (D-267: "ریکارڈنگز2"); a lone number reads the same either way, so it takes the tab's direction. */
 .el-tab .el-tab__count { direction: inherit; }

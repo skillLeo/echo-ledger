@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
+import { latinDir } from "../../i18n";
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger";
 
 /** A short label in a soft tone; at most one per row, never an emoji. */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={`el-badge${tone !== "neutral" ? ` el-badge--${tone}` : ""}`}>{children}</span>;
+  return <span className={`el-badge${tone !== "neutral" ? ` el-badge--${tone}` : ""}`} dir={latinDir(children)}>{children}</span>;
 }
 
 export type StatusKind = "ready" | "setup" | "recording" | "idle" | "offered";
