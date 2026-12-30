@@ -146,11 +146,58 @@ describe("the first-run wizard in the new design", () => {
     fireEvent.click(within(screen.getByTestId("setup-open")).getByRole("button", { name: "Set up" }));
     expect(heading()).toBe("Microphone");
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
-    // Allowed now (all three, as the computer says): Continue ticks it, and the later ones as they are reached.
+    // Allowed now (all three, as the computer says): Continue ticks it, and the later ones, seen before, say it at once.
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     await act(flushAsync);
     next();
-    expect(row()).toEqual(["Welcome (done)", "Microphone (done)", "System audio", "Screen recording", "Sign in", "Test", "Done"]);
+    expect(row()).toEqual(["Welcome (done)", "Microphone (done)", "System audio", "Screen recording (done)", "Sign in (done)", "Test (not done)", "Done"]);
+  });
+
+  it("there is a way back: Back on every page but the first, and a press on any step already seen; what was found stays", async () => {
+    respond("permissions_status", perms({ microphone: "unknown" }));
+    respond("test_capture", { micHeard: true, systemHeard: true });
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "macos", paired: true })} {...props()} /></div>);
+    await act(flushAsync);
+    const back = () => screen.queryByRole("button", { name: "Back" });
+    const opens = () => steps().queryAllByRole("button").map((b) => b.textContent);
+    // Nothing seen yet: no Back, and no step of the list can be pressed.
+    expect(back()).toBeNull();
+    expect(opens()).toEqual([]);
+    next();
+    next();
+    expect(heading()).toBe("System audio");
+    expect(opens()).toEqual(["Welcome (done)", "Microphone (not done)"]);
+    fireEvent.click(back()!);
+    expect(heading()).toBe("Microphone");
+    // The title has the keyboard, as on the way forward; the step gone back from can be opened again.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    expect(opens()).toEqual(["Welcome (done)", "System audio (done)"]);
+    fireEvent.click(steps().getByRole("button", { name: /^System audio/ }));
+    expect(heading()).toBe("System audio");
+    for (let n = 0; n < 3; n++) next();
+    fireEvent.click(screen.getByRole("button", { name: "Start the test" }));
+    await act(flushAsync);
+    next();
+    expect(heading()).toBe("Almost done");
+    fireEvent.click(back()!);
+    // The test's answer is still there, and the last step is no tick yet: it was only looked at.
+    expect(screen.getByRole("list", { name: "Test result" })).toBeInTheDocument();
+    expect(steps().getAllByRole("listitem").at(-1)).toHaveTextContent(/^Done$/);
+    expect(steps().getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
+  it("not signed in, the sign-in page has a way back too, and still no way past it", async () => {
+    respond("permissions_status", perms());
+    respond("auth_options", { password: true, google: true, signUp: true, browserSignIn: true, code: true });
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "windows", paired: false })} {...props()} /></div>);
+    await act(flushAsync);
+    next();
+    expect(heading()).toBe("Sign in or create your account");
+    expect(document.querySelector(".el-wizard__actions")).toHaveTextContent(/^Back$/);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(heading()).toBe("Welcome to EchoLedger");
+    // Not reached: the test and the last page cannot be opened from the list.
+    expect(steps().getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign in (not done)"]);
   });
 
   it("with everything allowed and both sides heard the last page says You are set, with nothing left open", async () => {

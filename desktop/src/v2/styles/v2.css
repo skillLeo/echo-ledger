@@ -3023,7 +3023,13 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__step--current { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 /* The tick (and the dash of a step that was passed without doing it) is as wide as the dot with its margins: the line
    keeps its length, and "Done" does not jump to a second line. */
-.el-wizard__step > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); flex: none; }
+.el-wizard__step svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); flex: none; }
+/* A step already seen is a button: its room to press is taller than its words, and moves nothing. */
+.el-wizard__step-go {
+  display: inline-flex; align-items: center; gap: var(--el-space-4); padding: var(--el-space-4) 0; margin-block: calc(-1 * var(--el-space-4));
+  border: 0; border-radius: var(--el-radius-sm); background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.el-wizard__step-go:hover { color: var(--el-role-text-primary); text-decoration: underline; }
 .el-wizard__dot { margin-inline: var(--el-space-2); inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
 /* The room at the sides is the scrolling part's own, so the focus ring of a field in it is not cut. Where there is more
@@ -3051,6 +3057,8 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__verdict { margin: 0; padding-inline-start: var(--el-space-20); }
 .el-wizard__actions { flex: none; display: flex; justify-content: space-between; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-24) var(--el-space-24); }
 .el-wizard__actions--end { justify-content: flex-end; }
+/* Back stands beside the way on. */
+.el-wizard__on { display: flex; align-items: center; gap: var(--el-space-8); }
 /* "Skip setup" has no frame: its words, not its padding, stand at the text's edge. */
 .el-wizard__actions > .el-button--quiet:first-child { margin-inline-start: calc(-1 * var(--el-component-button-padding-x)); }
 
