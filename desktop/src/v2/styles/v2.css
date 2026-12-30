@@ -2508,6 +2508,13 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 /* Share's two parts: the chosen one lighter than its track, also on the dark window (bg-subtle is that window's colour). */
 [data-design="v2"] .sheet.share-sheet .segmented { background: var(--el-role-bg-panel); }
 [data-design="v2"] .sheet.share-sheet .segmented > button[aria-pressed="true"] { background: var(--el-role-bg-overlay); }
+/* "Stops working" in Urdu: a first ک or گ ("کبھی نہیں", "1 گھنٹے میں") rises 30 px over its line's foot and reaches 6 px before
+   its word, and a select cuts its words at its own line and padding. This line has room for them, and stands level with the
+   label beside it. (A select's own width doesn't count the 8 px before its words.) */
+[data-design="v2"] .sheet.share-sheet .select:lang(ur) {
+  block-size: calc(var(--el-space-48) + 2 * var(--el-border-hairline)); line-height: var(--el-space-48);
+  min-inline-size: calc(var(--el-space-64) * 2); padding-inline-start: var(--el-space-4); text-indent: var(--el-space-8);
+}
 /* Where to move it: the ring of Share's choices; a place it can't go to has none, only its grey name and the reason. */
 [data-design="v2"] .sheet .pick-row input {
   appearance: none;
