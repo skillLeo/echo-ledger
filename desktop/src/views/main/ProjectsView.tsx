@@ -293,7 +293,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
           folders={list.filter((c) => c.parent_id === dialog.project.id).length} parentName={parentName(dialog.project)}
           onDelete={() => remove(dialog.project)} onClose={close} lang={words} />
       )}
-      {dialog.kind === "share" && <ShareDialog target={{ kind: "project", id: dialog.project.id, name: dialog.project.name }} start={dialog.start} notify={notify} onClose={close} />}
+      {dialog.kind === "share" && <ShareDialog target={{ kind: "project", id: dialog.project.id, name: dialog.project.name }} start={dialog.start} notify={notify} onClose={close} saysWhat={words === undefined} />}
       {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} messages={requestMessages} focusId={dialog.focusId} notify={notify} onClose={close} />}
     </>
   );

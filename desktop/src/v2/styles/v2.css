@@ -2381,6 +2381,38 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-meters { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; max-inline-size: 100%; }
 .el-meters .el-meter { inline-size: calc(var(--el-space-64) * 1.5); flex: 0 1 auto; min-inline-size: var(--el-space-32); }
 
+/* ---- Share, Move and Delete a project (classic's .sheet; its look stands in classicForms.css) ------------------------ */
+/* Higher than the window: the middle scrolls, the title and the row with Close stay where they are and end softly over
+   what goes on under them, as a Dialog's do. */
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) { display: flex; flex-direction: column; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > * { flex: none; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > .segmented { align-self: flex-start; }
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet):has(> .sheet-actions) > .sheet-title {
+  position: sticky; inset-block-start: calc(-1 * var(--el-space-24)); z-index: var(--el-layer-sticky);
+  margin: calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-24)) 0; padding: var(--el-space-24) var(--el-space-24) 0;
+  background: var(--el-role-bg-overlay);
+  box-shadow: 0 var(--el-space-12) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
+}
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet) > .sheet-actions {
+  position: sticky; inset-block-end: calc(-1 * var(--el-space-24)); z-index: var(--el-layer-sticky);
+  margin: 0 calc(-1 * var(--el-space-24)) calc(-1 * var(--el-space-24)); padding: 0 var(--el-space-24) var(--el-space-24);
+  background: var(--el-role-bg-overlay);
+  box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
+}
+/* Share's two parts: the chosen one lighter than its track, also on the dark window (bg-subtle is that window's colour). */
+[data-design="v2"] .sheet.share-sheet .segmented { background: var(--el-role-bg-panel); }
+[data-design="v2"] .sheet.share-sheet .segmented > button[aria-pressed="true"] { background: var(--el-role-bg-overlay); }
+/* Where to move it: the ring of Share's choices; a place it can't go to has none, only its grey name and the reason. */
+[data-design="v2"] .sheet .pick-row input {
+  appearance: none;
+  inline-size: var(--el-space-16); block-size: var(--el-space-16);
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface);
+  cursor: pointer;
+}
+[data-design="v2"] .sheet .pick-row input:checked { border-color: var(--el-role-accent-default); border-width: calc(var(--el-space-4) + var(--el-space-2) / 2); }
+[data-design="v2"] .sheet .pick-row input:disabled { visibility: hidden; }
+
 /* ---- The command palette in the new design (CommandPalette look="v2"): the same rows, keys and ranking ------------ */
 .el-palette.palette-backdrop { z-index: var(--el-layer-dialog); background: var(--el-role-scrim-default); padding: calc(var(--el-space-64) * 1.5) var(--el-space-16) var(--el-space-16); animation: none; }
 .el-palette .palette {
