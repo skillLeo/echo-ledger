@@ -27,6 +27,14 @@ export const MAX_ROWS = 200;
 /** Bold, code and link marks are read only in text up to this long; longer text shows as it is written. */
 export const MAX_INLINE = 2000;
 
+/** A guide's line in the list. The server sends the section's text as one line, a table's signs still in it
+ *  ("| | Calls | |---|---| | Mac | Yes |"): its cells stand with a dot between them, as the app's other small lines. */
+export function previewLine(text: string): string {
+  if (!text.includes("|")) return text;
+  const words = text.split("|").map((c) => c.trim()).filter((c) => /[^\s:.…-]/.test(c));
+  return words.join(" · ") + (text.endsWith("…") && words.length > 0 && !words[words.length - 1].endsWith("…") ? "…" : "");
+}
+
 /** The blocks of a Markdown text, in order. */
 export function blocks(markdown: string): Block[] {
   const lines = markdown.slice(0, MAX_CHARS).replace(/\r\n?/g, "\n").split("\n", MAX_LINES);

@@ -10,7 +10,7 @@ import { DURING_CALLS, SHORTCUT_ACTIONS, WINDOW_SIZE_KEYS, shortcutWhen } from "
 import { usePrivacyMode } from "../../components/ShareVisibility";
 import { rowDate, sentenceDate } from "../../lib/format";
 import { Button, Card, Checkbox, Chip, EmptyState, Icons, List, ListRow, Loading, SearchField, Sheet, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
-import { Markdown } from "./markdown";
+import { Markdown, previewLine } from "./markdown";
 import { t as tNow, tc as tcNow, useT } from "../../i18n";
 
 export type HelpTab = "guides" | "shortcuts" | "whats_new" | "contact";
@@ -170,7 +170,7 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
           <Card>
             <List label={query.trim() ? t("Matching guides") : t("Guides")} className="el-group__rows">
               {/* The guides are the server's, in English in every language (their titles and lines too): said so. */}
-              {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={g.excerpt || undefined} lang="en" chevron onClick={() => setOpenId(g.id)} />)}
+              {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={previewLine(g.excerpt ?? "") || undefined} lang="en" chevron onClick={() => setOpenId(g.id)} />)}
             </List>
           </Card>
         </>

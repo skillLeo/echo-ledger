@@ -5,7 +5,7 @@ import { makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import MainApp from "../../views/main/MainApp";
 import { runAction } from "../actions/registry";
 import { HelpV2, MESSAGE_MAX, helpError, reportLine, stripTitle } from "./HelpV2";
-import { MAX_BLOCKS, MAX_CELLS, MAX_INLINE, MAX_LINES, MAX_ROWS, Markdown, blocks, inline } from "./markdown";
+import { MAX_BLOCKS, MAX_CELLS, MAX_INLINE, MAX_LINES, MAX_ROWS, Markdown, blocks, inline, previewLine } from "./markdown";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -161,6 +161,19 @@ describe("Help v2", () => {
     expect(screen.getByRole("list", { name: "Guides" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(onBack).toHaveBeenCalled();
+  });
+
+  it("a guide that begins with a table shows its words in the list, never the table's signs", async () => {
+    // As the server sends "What works where" (Guides::excerpt): the section on one line, cut after 200 characters.
+    respond("help_guides", { data: [{ id: "what-works-where", title: "What works where",
+      excerpt: "| | Voice notes and import | Calls and meetings | |---|---|---| | Mac, Apple Silicon or Intel, macOS 14.4 or newer | Yes | Both sides. | | Windows 11 | Yes | Both sides. EchoLedger hears on…" }] });
+    await show();
+    expect(screen.getByRole("button", { name: "What works where" })).toHaveAccessibleDescription(
+      "Voice notes and import · Calls and meetings · Mac, Apple Silicon or Intel, macOS 14.4 or newer · Yes · Both sides. · Windows 11 · Yes · Both sides. EchoLedger hears on…");
+    // Found in the middle of the table, or cut inside the line under its heads; a text without a table stays as it is.
+    expect(previewLine("…e call's app. | | Windows 10 | Yes | …")).toBe("…e call's app. · Windows 10 · Yes…");
+    expect(previewLine("| | Calls | |---|--…")).toBe("Calls…");
+    expect(previewLine("What happens to a recording - when the call ends.")).toBe("What happens to a recording - when the call ends.");
   });
 
   it("no match says so with Clear search; a failed load has Try again", async () => {
