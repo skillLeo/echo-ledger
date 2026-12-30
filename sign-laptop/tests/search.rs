@@ -51,7 +51,7 @@ fn the_key_under_another_name_in_the_same_folder() {
     folder.write("usual/a.txt", "x".repeat(348));
     folder.write("usual/old.key", &Key::new("").secret);
     let there = folder.write("usual/نئی کلید.txt", &key.secret);
-    assert_eq!(right(near(&key, &folder.0.join("usual/my.key"))), there);
+    assert_eq!(right(near(&key, &folder.path("usual/my.key"))), there);
 }
 
 #[test]
@@ -60,27 +60,27 @@ fn the_key_in_another_folder() {
     folder.write("home/pictures/big.jpg", "x".repeat(5000));
     folder.write("home/another.key", &Key::new("").secret);
     let there = folder.write("home/old things/laptop/keys/my.key", &key.secret);
-    assert_eq!(right(far(&key, &folder.0.join("usual/my.key"), &folder.0)), there);
+    assert_eq!(right(far(&key, &folder.path("usual/my.key"), &folder.0)), there);
     // Another key in the usual place does not hide it either.
     let wrong = folder.write("usual/my.key", &Key::new("").secret);
-    assert_eq!(right(far(&key, &wrong, &folder.0.join("home"))), there);
+    assert_eq!(right(far(&key, &wrong, &folder.path("home"))), there);
 }
 
 #[test]
 fn folders_of_programs_are_left_out() {
     let (folder, key) = (Folder::new(), Key::new(""));
-    let place = folder.0.join("usual/my.key");
+    let place = folder.path("usual/my.key");
     for skipped in ["Windows", "Program Files", "AppData", "node_modules"] {
         folder.write(&format!("home/{skipped}/my.key"), &key.secret);
     }
-    assert_eq!(nothing(far(&key, &place, &folder.0.join("home"))), words::no_key(&place));
+    assert_eq!(nothing(far(&key, &place, &folder.path("home"))), words::no_key(&place));
 }
 
 #[test]
 fn stop_ends_the_search() {
     let (folder, key) = (Folder::new(), Key::new(""));
     folder.write("home/my.key", &key.secret);
-    let place = folder.0.join("usual/my.key");
+    let place = folder.path("usual/my.key");
     let found = find(&key.behind(&place), |search| search.trees(std::slice::from_ref(&folder.0), &|| true));
     assert_eq!(nothing(found), words::no_key(&place));
 }
@@ -88,8 +88,8 @@ fn stop_ends_the_search() {
 #[test]
 fn each_reason_has_its_sentence() {
     let (folder, key) = (Folder::new(), Key::new(""));
-    let nowhere = folder.0.join("nowhere/my.key");
-    let empty = folder.0.join("empty");
+    let nowhere = folder.path("nowhere/my.key");
+    let empty = folder.path("empty");
     assert_eq!(nothing(far(&key, &nowhere, &empty)), words::no_key(&nowhere));
 
     let another = folder.write("a/my.key", &Key::new("").secret);
@@ -99,13 +99,13 @@ fn each_reason_has_its_sentence() {
     assert_eq!(nothing(far(&key, &damaged, &empty)), words::damaged_key(&damaged));
 
     folder.write("c/my.key.pub", &key.public);
-    let gone = folder.0.join("c/my.key");
+    let gone = folder.path("c/my.key");
     assert_eq!(nothing(far(&key, &gone, &empty)), words::no_key(&gone), "only its public half is left");
     let public = folder.write("d/my.key", &key.public);
     assert_eq!(nothing(far(&key, &public, &empty)), words::public_half(&public));
 
     // What lies in the usual folder is told first, although a key elsewhere would come before it.
-    assert_eq!(nothing(far(&key, &damaged, &folder.0.join("a"))), words::damaged_key(&damaged));
+    assert_eq!(nothing(far(&key, &damaged, &folder.path("a"))), words::damaged_key(&damaged));
     // Nothing there: then the best that was found elsewhere.
     assert_eq!(nothing(far(&key, &nowhere, &folder.0)), words::another_key(&another));
 }
@@ -168,11 +168,11 @@ fn no_question_about_the_password_of_another_key() {
     let (folder, key, other) = (Folder::new(), Key::new("one"), Key::new("two"));
     let wrong = folder.write("usual/my.key", &other.secret);
     folder.write("usual/my.key.pub", &other.public);
-    assert_eq!(nothing(far(&key, &wrong, &folder.0.join("empty"))), words::another_key(&wrong));
+    assert_eq!(nothing(far(&key, &wrong, &folder.path("empty"))), words::another_key(&wrong));
 
     let there = folder.write("home/z.key", &key.secret);
     folder.write("home/z.key.pub", &key.public);
     folder.write("home/a.key", &Key::new("three").secret);
-    let Found::Locked(file, _) = far(&key, &wrong, &folder.0.join("home")) else { panic!("this key has a password") };
+    let Found::Locked(file, _) = far(&key, &wrong, &folder.path("home")) else { panic!("this key has a password") };
     assert_eq!(file, there);
 }

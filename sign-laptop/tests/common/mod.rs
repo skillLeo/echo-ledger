@@ -72,8 +72,13 @@ impl Folder {
         Folder(folder)
     }
 
+    /// A place in this folder, written as the system writes it.
+    pub fn path(&self, name: &str) -> PathBuf {
+        name.split('/').fold(self.0.clone(), |path, part| path.join(part))
+    }
+
     pub fn write(&self, name: &str, content: impl AsRef<[u8]>) -> PathBuf {
-        let file = self.0.join(name);
+        let file = self.path(name);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, content).unwrap();
         file
