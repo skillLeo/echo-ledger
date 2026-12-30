@@ -2,7 +2,7 @@
 // transcript that matches, the words marked, and "Show all in the list"), Projects, Ask, Settings, Commands (the
 // palette's and the action list's, UX-21). Arrow keys and Enter choose; Esc closes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CommandPalette, rowPlacement } from "./CommandPalette";
@@ -121,12 +121,18 @@ describe("the title row's search of everything (UX-20)", () => {
     expect(screen.getByRole("option", { selected: true })).toBeTruthy();
   });
 
-  it("arrow keys and Enter choose (the best row first, a recording only when nothing else matches); Esc closes", async () => {
+  it("arrow keys and Enter choose (from the first row, a recording as soon as it is found); Esc closes", async () => {
     const p = search();
     const input = screen.getByRole("combobox");
     fireEvent.change(input, { target: { value: "acme" } });
+    // The first row is marked: the project, until a recording comes in above it.
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Acme Holdings");
     await screen.findByRole("option", { name: /Acme kickoff/ });
-    // The best match is the project (its name starts with it); recordings come in later and never take the highlight.
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Acme kickoff");
+    expect(screen.getByRole("option", { selected: true })).toBe(screen.getAllByRole("option")[0]);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Show all in the list");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Acme Holdings");
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(/^Ask about/);
@@ -135,6 +141,175 @@ describe("the title row's search of everything (UX-20)", () => {
     expect(p.pages[0].open).toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Escape" });
     expect(p.onClose).toHaveBeenCalled();
+  });
+
+  // What stands first is marked, and Enter runs the marked row (customer, 30 Dec: "call" marked a setting further down).
+  const callRows = {
+    pages: [{ id: "project-p2", label: "Invoices", group: "Projects", keywords: "project client", open: vi.fn() }],
+    settings: (q: string) => (/^call/i.test(q) ? [
+      { id: "after", title: "After each call", breadcrumb: "Recording", open: vi.fn() },
+      { id: "calls", title: "Calls & meetings", breadcrumb: "Recording", open: vi.fn() },
+    ] : []),
+  };
+  const callFound = () => respond("search_library", { data: [{ session: makeItem("c1", { title: "Call with +92 300 1234567" }), hit_count: 1,
+    hits: [{ transcript_id: "t", kind: "final", segment_index: 1, start_ms: 84_000, end_ms: 86_000, speaker: "Client", snippet: "the invoice before the call", highlights: [[4, 7]] }] }], next_page: null });
+  const markedRow = () => screen.queryByRole("option", { selected: true });
+  const firstRow = () => screen.getAllByRole("option")[0];
+
+  it("a recording that comes in above a setting or a project takes the mark, and Enter opens it", async () => {
+    for (const [words, there] of [["call", "Calls & meetings"], ["invoice", "Invoices"]]) {
+      const p = search(callRows);
+      callFound();
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: words } });
+      // At once: the best of what this app knows itself, at the top.
+      expect(markedRow()).toHaveTextContent(there);
+      expect(markedRow()).toBe(firstRow());
+      await screen.findByRole("option", { name: /Call with/ });
+      expect(markedRow(), words).toHaveTextContent("Call with +92 300 1234567");
+      expect(markedRow()).toBe(firstRow());
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(p.onOpenRecording).toHaveBeenCalledWith("c1", 84_000);
+      expect(callRows.pages[0].open).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("the mark stays on a row the mouse was moved over, also the one already marked; another letter gives it back to the first row", async () => {
+    for (const name of [/^Calls & meetings/, /^After each call/]) {
+      search(callRows);
+      callFound();
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "call" } });
+      [40, 44].forEach((x) => fireEvent.mouseMove(screen.getByRole("option", { name }), { clientX: x, clientY: 90 }));
+      expect(markedRow()).toHaveAccessibleName(name);
+      await screen.findByRole("option", { name: /Call with/ });
+      expect(markedRow()).toHaveAccessibleName(name);
+      fireEvent.change(input, { target: { value: "calls" } });
+      await waitFor(() => expect(markedRow()).toHaveTextContent("Call with +92 300 1234567"));
+      expect(markedRow()).toBe(firstRow());
+      cleanup();
+    }
+  });
+
+  it("a mouse that lies still over the rows is no choice: the recording that comes in takes the mark", async () => {
+    search(callRows);
+    callFound();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "call" } });
+    [1, 2].forEach(() => fireEvent.mouseMove(screen.getByRole("option", { name: /^After each call/ }), { clientX: 40, clientY: 90 }));
+    await screen.findByRole("option", { name: /Call with/ });
+    expect(markedRow()).toHaveTextContent("Call with +92 300 1234567");
+  });
+
+  it("the group with the best match stands first, so no weaker match is above the marked row", () => {
+    const newProject = vi.fn();
+    const weaker = vi.fn();
+    search({ extra: { newProject }, settings: () => [{ id: "help", title: "Help", breadcrumb: "About & help", open: weaker }] });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "new" } });
+    expect(groups()).toEqual(["Commands", "Ask", "Settings"]);
+    expect(firstRow()).toHaveTextContent("New project");
+    expect(markedRow()).toBe(firstRow());
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(newProject).toHaveBeenCalledTimes(1);
+    expect(weaker).not.toHaveBeenCalled();
+  });
+
+  it("a recording found for the words before goes at once when the new words aren't in it, so Enter never opens it for them", async () => {
+    const p = search({ pages: [] });
+    respond("search_library", { data: [
+      { session: makeItem("r1", { title: "Recap of Monday" }), hit_count: 1, hits: [] },
+      { session: makeItem("r2", { title: "Record label contract" }), hit_count: 1, hits: [] },
+    ], next_page: null });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "rec" } });
+    await screen.findByRole("option", { name: /Recap of Monday/ });
+    expect(markedRow()).toHaveTextContent("Recap of Monday");
+    fireEvent.change(input, { target: { value: "record" } });
+    expect(screen.queryByRole("option", { name: /Recap of Monday/ })).toBeNull();
+    expect(markedRow()).toHaveTextContent("Record label contract");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onOpenRecording).toHaveBeenCalledTimes(1);
+    expect(p.onOpenRecording).toHaveBeenCalledWith("r2", 0);
+  });
+
+  /** Enter as the browser hands it over: pressed at `at` (the page's own clock), handled now. */
+  const enterPressedAt = (input: HTMLElement, at: number) => {
+    const press = createEvent.keyDown(input, { key: "Enter" });
+    Object.defineProperty(press, "timeStamp", { value: at });
+    fireEvent(input, press);
+  };
+  /** "record" typed with Record marked, and the recordings' answer in the test's hand. */
+  const recordTyped = async (over: Parameters<typeof search>[0] = {}) => {
+    const p = search({ pages: [], ...over });
+    let back: (found: unknown) => void = () => undefined;
+    respondWith("search_library", () => new Promise((done) => { back = done; }));
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "record" } });
+    expect(markedRow()).toHaveTextContent(/^Record( now)?$/);
+    const asked = callsOf("search_library").length;
+    await waitFor(() => expect(callsOf("search_library").length).toBeGreaterThan(asked));
+    return { p, input, found: () => act(async () => back({ data: [{ session: makeItem("r1", { title: "Record label contract" }), hit_count: 1, hits: [] }], next_page: null })) };
+  };
+
+  it("Enter with a recording marked opens it and never starts the microphone", async () => {
+    const { p, input, found } = await recordTyped();
+    await found();
+    await waitFor(() => expect(markedRow()).toHaveTextContent("Record label contract"));
+    enterPressedAt(input, performance.now());
+    expect(p.onOpenRecording).toHaveBeenCalledWith("r1", 0);
+    expect(p.run).not.toHaveBeenCalled();
+    // A key whose own clock says nothing (pressed long before the page asked) is for the marked row too.
+    p.onOpenRecording.mockClear();
+    enterPressedAt(input, performance.now() - 60_000);
+    expect(p.onOpenRecording).toHaveBeenCalledTimes(1);
+    expect(p.run).not.toHaveBeenCalled();
+  });
+
+  it("Enter pressed while Record was the marked row on the screen records, though the recordings come in before the key is handled", async () => {
+    const { p, input, found } = await recordTyped();
+    const pressed = performance.now();
+    await found();
+    await waitFor(() => expect(markedRow()).toHaveTextContent("Record label contract"));
+    enterPressedAt(input, pressed);
+    expect(p.run).toHaveBeenCalledTimes(1);
+    expect(p.onOpenRecording).not.toHaveBeenCalled();
+  });
+
+  it("recordings that are back but not drawn yet mark nothing: the list changes in the window's next frame, never before it", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const next = vi.spyOn(window, "requestAnimationFrame").mockImplementation((draw) => frames.push(draw));
+    try {
+      const { p, input, found } = await recordTyped();
+      await found();
+      expect(markedRow()).toHaveTextContent(/^Record( now)?$/);
+      expect(frames).toHaveLength(1);
+      act(() => frames[0](performance.now()));
+      expect(markedRow()).toHaveTextContent("Record label contract");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(p.onOpenRecording).toHaveBeenCalledWith("r1", 0);
+      expect(p.run).not.toHaveBeenCalled();
+    } finally {
+      next.mockRestore();
+    }
+  });
+
+  it("Enter pressed on Stop recording just as the recording ends by itself starts no new one", () => {
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "record" } });
+    fireEvent.change(input, { target: { value: "recording" } });
+    expect(markedRow()).toHaveTextContent("Stop recording");
+    const pressed = performance.now() - 1;
+    rerender(<CommandPalette {...props} status={makeStatus()} />);
+    expect(markedRow()).toHaveTextContent("Record now");
+    enterPressedAt(input, pressed);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    // Seen and pressed: it records.
+    enterPressedAt(input, performance.now() + 1);
+    expect(props.run).toHaveBeenCalledTimes(1);
   });
 
   it("the row chosen with the arrows stays chosen when recordings arrive above it", async () => {
