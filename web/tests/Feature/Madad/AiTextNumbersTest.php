@@ -379,6 +379,16 @@ describe('after a Live Assist call', function (): void {
         'behind a number in words' => ['twenty [?fife] dollars', '20 dollars'],
         'behind a number in digits' => ['5 [?luck] rupees', '5 rupees'],
         'behind an invisible sign' => ["five thousand \u{200E} [?draft] dollars", '5,000 dollars'],
+        'behind "uh"' => ['five uh [?sicks] dollars', '5 dollars'],
+        'behind "matlab"' => ['bees matlab [?panj] rupay', '20 rupees'],
+        'behind a filler in Urdu' => ['بیس یعنی [?پانج] روپے', '20 rupees'],
+        'behind a filler in Arabic' => ['عشرين يعني [?خمصة] ريال', '20 riyals'],
+        'behind digits with a letter' => ['5k [?sicks] dollars', '5,000 dollars'],
+        'behind digits with a letter and "or"' => ['10K or [?xyz] pages', '10,000 pages'],
+        'behind digits with a letter for a million' => ['$5m [?xyz]', '5,000,000 dollars'],
+        'behind a sign for the direction' => ["five \u{202A} [?sicks] dollars", '5 dollars'],
+        'behind a stretched line alone' => ["عشرين \u{0640} [?خمصة] ريال", '20 riyals'],
+        'behind another reading in Arabic letters' => ['[?abc|شكرا جزيلا جدا والله] we pay you twenty [?fife] dollars', '20 dollars'],
         'Latin and Urdu letters in one line' => ['بجٹ paanch lac [unclear: xyz] rupay ہے', '100,000 rupees'],
     ]);
 

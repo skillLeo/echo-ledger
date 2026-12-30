@@ -34,6 +34,9 @@ final class Reader
     /** The same, a line break and an open end too: a new part of the line begins behind it. */
     private const PART = '/[,،.!?؟;؛:۔…\n]/u';
 
+    /** Sounds and words that only fill a pause, as they are folded: also یعنی, اہ and آہ. */
+    private const FILLERS = ['uh', 'um', 'er', 'hmm', 'matlab', 'مطلب', 'يعني', 'اه', 'آه'];
+
     public readonly string $lang;
 
     /** @var list<Token> */
@@ -262,21 +265,30 @@ final class Reader
         return isset($this->toks[$i]) && (in_array($this->look($i)[0] ?? '', ['hundred', 'hundreds', 'scale', 'dual', 'joined'], true) || $this->isPlural($i));
     }
 
-    /** Word [$i] is a number or a part of one, in words or in digits. */
+    /** Word [$i] is a number or a part of one, in words or in digits, also the letter of "5k" and "5m". */
     public function isNumberWord(int $i): bool
     {
-        return $this->isHundredOrMore($i) || in_array($this->look($i)[0] ?? '', ['digits', 'value', 'teen', 'times', 'part', 'before_part', 'half', 'quarter'], true);
+        return $this->isHundredOrMore($i) || ($this->isSizeLetter($i) && ($this->look($i - 1)[0] ?? '') === 'digits') || in_array($this->look($i)[0] ?? '', ['digits', 'value', 'teen', 'times', 'part', 'before_part', 'half', 'quarter'], true);
+    }
+
+    /** Word [$i] is the letter behind digits that makes them thousands, millions or billions: "5k", "5 k", "5m", "5bn". "5 m" is five metres. */
+    private function isSizeLetter(int $i): bool
+    {
+        $t = $this->toks[$i] ?? null;
+
+        return $t !== null && in_array($t->word, ['k', 'm', 'mn', 'bn'], true) && ($t->gap === '' || $t->word === 'k');
     }
 
     /**
      * Behind word [$i] the rest of a number may stand, or the other end of a range: "and", "or", "to", "a", "aur", "ya", یا, أو,
-     * "point" and "minus" (إلا), in any of the languages. "wa" and "ta" are in no list.
+     * "point" and "minus" (إلا), in any of the languages, or a sound or a word that only fills a pause: "uh", "matlab", یعنی.
+     * "wa" and "ta" are in no list.
      */
     public function isJoiningWord(int $i): bool
     {
         $w = $this->word($i);
 
-        return isset($this->toks[$i]) && (self::small($w) || in_array($w, ['wa', 'ta'], true) || array_any(Book::LANGS, static function (string $lang) use ($w): bool {
+        return isset($this->toks[$i]) && (self::small($w) || in_array($w, ['wa', 'ta', ...self::FILLERS], true) || array_any(Book::LANGS, static function (string $lang) use ($w): bool {
             $b = Book::for($lang);
             $l = $b->words;
 
@@ -744,7 +756,7 @@ final class Reader
                         [$cur, $step] = $spaced;
                     }
                     $s = $this->toks[$j + 1] ?? null;
-                    if ($step === 1 && $s !== null && in_array($s->word, ['k', 'm', 'mn', 'bn'], true) && ($s->gap === '' || $s->word === 'k')) {
+                    if ($step === 1 && $s !== null && $this->isSizeLetter($j + 1)) {
                         $times = ['k' => 1000, 'bn' => 1000000000][$s->word] ?? 1000000;
                         if ($lastScale !== null && $times >= $lastScale) {
                             break 2; // 30k, 13k

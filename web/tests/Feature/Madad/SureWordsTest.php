@@ -216,7 +216,48 @@ it('looks past signs that nobody sees between a number and an unsure word', func
     foreach (["[?so]{$sign} lakh rupees", "[?so] {$sign} lakh rupees", "five thousand {$sign} [?draft] dollars", "twenty {$sign} [?fife] dollars", "two hundred {$sign} and {$sign} [?fitty] dollars"] as $line) {
         expect(SureWords::isSure($line, $language))->toBeFalse(bin2hex($sign).' '.$line);
     }
-})->with([null, 'en', 'ur', 'ar'])->with(["\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}", "\u{FEFF}", "\u{00AD}", "\u{200E}\u{2066}", "\u{200E} \u{200F}"]);
+})->with([null, 'en', 'ur', 'ar'])->with(["\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}", "\u{FEFF}", "\u{00AD}", "\u{200E}\u{2066}", "\u{200E} \u{200F}",
+    "\u{061C}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}", "\u{0640}", "\u{202A}\u{202C}", "\u{202B} \u{200F}"]);
+
+it('looks past such a sign alone in Urdu, Arabic and Roman Urdu too', function (?string $language, string $sign): void {
+    foreach (["بیس {$sign} [?پانج] روپے", "پانچ ہزار {$sign} اور {$sign} [?پنسؤ] روپے", "عشرين {$sign} [?خمصة] ريال", "[?يمكن] {$sign} ألف ريال", "bees {$sign} [?panj] rupay", "[?shayad] {$sign} lakh rupay"] as $line) {
+        expect(SureWords::isSure($line, $language))->toBeFalse(bin2hex($sign).' '.$line);
+    }
+})->with([null, 'en', 'ur', 'ar'])->with(["\u{061C}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}", "\u{0640}", "\u{202B}\u{202C}"]);
+
+it('looks past a filler between a number and an unsure word', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeFalse($line);
+})->with([null, 'en', 'ur', 'ar'])->with([
+    'five uh [?sicks] dollars', 'five um [?sicks] dollars', 'five er [?sicks] dollars', 'five, hmm, [?sicks] dollars', '5 uh [?sicks] dollars', 'Five Uh or [?sicks] dollars', 'two hundred and uh [?fitty] dollars', '[?xyz] uh thousand dollars',
+    'bees matlab [?panj] rupay', 'bees uh [?panj] rupay', 'paanch hazar matlab aur [?panso] rupay', '[?shayad] matlab lakh rupay',
+    'بیس یعنی [?پانج] روپے', 'بیس مطلب [?پانج] روپے', 'بیس اہ [?پانج] روپے', 'بیس آہ [?پانج] روپے', 'پانچ ہزار اور یعنی [?پنسؤ] روپے', '[?شاید] مطلب ہزار روپے', '۵ یعنی [?چہے] روپے',
+    'عشرين يعني [?خمصة] ريال', 'عشرين آه [?خمصة] ريال', 'عشرين اه [?خمصة] ريال', 'خمسة آلاف يعني و[?خمسمسة] ريال', '[?يمكن] يعني ألف ريال', '٥ يعني [?صتة] ريال',
+    'بجٹ paanch یعنی [?chay] rupay ہے', 'twenty يعني [?fife] dollars',
+]);
+
+it('looks past no third filler, and past none behind another word', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeTrue($line);
+})->with([null, 'en', 'ur', 'ar'])->with(['five uh um er [?shop]', 'five uh or um [?shop]', 'five dollars uh [?sicks]', 'It is five thousand dollars, um, [?send]', '[?about] uh five dollars', 'paanch rupay matlab [?shayad]', 'پانچ روپے یعنی [?شاید]', 'خمسة ريال يعني [?يمكن]']);
+
+it('takes digits with a letter for thousand or million before an unsure word as unsure', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeFalse($line);
+})->with([null, 'en', 'ur', 'ar'])->with([
+    '5k [?sicks] dollars', '$5k [?xyz]', '10K or [?xyz]', '5m [?xyz]', '5M [?xyz]', '2.5k [?xyz]', '5 k [?xyz]', '5mn [?xyz]', '5bn [?xyz]', '5k-6k [?xyz] dollars', '5k uh [?sicks] dollars', '5k [unclear: xyz] dollars',
+    'budget 5k [?panso] rupay', '10k ya [?xyz] rupay', 'بجٹ 5k [?پنسؤ] روپے', '۵k یا [?چہے] روپے', 'السعر 5k [?خمسمسة] ريال', '٥k أو [?صتة] ريال',
+]);
+
+it('takes no other letter behind digits for a number, and no such letter alone', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeTrue($line);
+})->with([null, 'en', 'ur', 'ar'])->with(['5kg [?xyz]', '5km [?xyz]', '5pm [?xyz]', '5 m [?xyz]', '5 pages, plan k [?xyz]', '[?about] 5k dollars', 'It is 5k dollars for the [?shop]', '5k دکان [?شاید]']);
+
+it('finds the word before a mark behind another reading in Arabic or Urdu letters', function (?string $language): void {
+    foreach (['[?abc|شكرا جزيلا جدا والله] we pay you twenty [?fife] dollars', '[?shop|دکان کی ویبسائٹ] ka budget bees [?panj] rupay', '[?شاپ|دکان کا نام] کی قیمت بیس [?پانج] روپے', '[?المحل|الدكان الجديد] بسعر عشرين [?خمصة] ريال'] as $line) {
+        expect(SureWords::isSure($line, $language))->toBeFalse($line);
+    }
+    foreach (['[?abc|شكرا جزيلا جدا والله] the [?shop] is new and we pay you twenty dollars', '[?شاپ|دکان کا نام] کی [?جگہ] اچھی ہے، قیمت بیس روپے'] as $line) {
+        expect(SureWords::isSure($line, $language))->toBeTrue($line);
+    }
+})->with([null, 'en', 'ur', 'ar']);
 
 it('takes every number right before an unsure word as unsure, in words and in digits', function (?string $language, string $line): void {
     expect(SureWords::isSure($line, $language))->toBeFalse($line);

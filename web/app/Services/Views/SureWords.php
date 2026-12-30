@@ -138,7 +138,7 @@ final class SureWords
     /** Spaces for the brackets of a marker: a number they stand in is read as one, and every character keeps its place. */
     private static function withoutBrackets(string $line): string
     {
-        return preg_replace_callback('/(\[\?|\[unclear:?)([^\]|]*)([^\]]*\])/u', fn (array $m): string => str_repeat(' ', strlen($m[1])).$m[2].str_repeat(' ', strlen($m[3])), $line) ?? $line;
+        return preg_replace_callback('/(\[\?|\[unclear:?)([^\]|]*)([^\]]*\])/u', fn (array $m): string => str_repeat(' ', mb_strlen($m[1])).$m[2].str_repeat(' ', mb_strlen($m[3])), $line) ?? $line;
     }
 
     /**
@@ -209,11 +209,11 @@ final class SureWords
         return false;
     }
 
-    /** The word at [$i], or the next one in the direction of [$step] past up to two that only join: "five and a [?haf]". Signs that nobody sees are no word. */
+    /** The word at [$i], or the next one in the direction of [$step] past up to two that only join or fill a pause: "five and a [?haf]", "five uh [?sicks]". Signs that nobody sees and a stretched line (ـ) are no word. */
     private static function pastJoiningWords(Reader $reader, int $i, int $step): int
     {
         $seen = function (int $i) use ($reader, $step): int {
-            while (isset($reader->toks[$i]) && preg_match('/^[\x{200B}-\x{200F}\x{2066}-\x{2069}\x{FEFF}\x{00AD}]+$/u', $reader->toks[$i]->text) === 1) {
+            while (isset($reader->toks[$i]) && preg_match('/^[\x{061C}\x{0640}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}\x{00AD}]+$/u', $reader->toks[$i]->text) === 1) {
                 $i += $step;
             }
 
