@@ -190,7 +190,7 @@ describe("a project's page with projects_v2", () => {
     await openTab("Settings");
     const part = screen.getByRole("region", { name: "Delete" });
     const [lost, stays] = part.querySelectorAll("p");
-    expect(lost).toHaveTextContent("Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working. It can't be undone.");
+    expect(lost).toHaveTextContent("Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.");
     expect(lost.className).toBe("");
     expect(stays).toHaveTextContent("Its recordings stay in your Library, without a project.");
     expect(part).not.toHaveTextContent(/nothing is lost|Inbox/);

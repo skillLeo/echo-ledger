@@ -268,18 +268,19 @@ export function MoveRecordingsDialog({ ids, title = null, current, projects, not
 }
 
 /**
- * What a deleted project takes with it for good (the server's ProjectTree::delete): the new design's words, the parts by
- * the names the project's page gives them. Its recordings stay.
+ * What a deleted project takes with it for good (the server's ProjectTree::delete), the parts by the names the project's
+ * page gives them. Its recordings stay with the person, but a teammate it was sent to reached them through it (the
+ * server's Teammates::reachable) and loses them. [lang]: classic's English, whose page has the names of old.
  */
-export function projectLoss(): string {
-  const { t } = wordsIn();
-  const lost = peopleNames()
+export function projectLoss(lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  const lost = !lang && peopleNames()
     ? t("Its documents, rules, agreements and everything remembered about it are deleted for good, and its share links stop working.")
     : t("Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working.");
-  return `${lost} ${t("It can't be undone.")}`;
+  return `${lost} ${t("Teammates you sent it to can't open it or its recordings any more.")} ${t("It can't be undone.")}`;
 }
 
-/** Deletes a project after saying what goes with it for good and what stays: the loss first in the new design. */
+/** Deletes a project after saying what goes with it for good, first, and then what stays. */
 export function DeleteProjectDialog({ project, recordings, folders, parentName, onDelete, onClose, lang }: {
   project: ClientFolder;
   /** Recordings directly in it (they stay, in no project). */
@@ -290,7 +291,7 @@ export function DeleteProjectDialog({ project, recordings, folders, parentName, 
   parentName: string | null;
   onDelete: () => Promise<boolean>;
   onClose: () => void;
-  /** Classic's English; left out in the new design: the window's language (D-263), and no place called Inbox. */
+  /** Classic's English; left out in the new design: the window's language (D-263). */
   lang?: Lang;
 }) {
   const { t, tc } = wordsIn(lang);
@@ -299,28 +300,15 @@ export function DeleteProjectDialog({ project, recordings, folders, parentName, 
     setBusy(true);
     if (!(await onDelete())) setBusy(false);
   };
-  const up = folders > 0 && <p>{parentName
-    ? tc("Its folder moves up to :parent, with its recordings.|Its :count folders move up to :parent, with their recordings.", folders, { parent: parentName })
-    : tc("Its folder moves up to the top level, with its recordings.|Its :count folders move up to the top level, with their recordings.", folders)}</p>;
   return (
     <Sheet title={t("Delete :name?", { name: project.name })} onClose={onClose} busy={busy}>
-      {lang ? (
-        <>
-          <p>{recordings > 0
-            ? tc("Its recording goes to the Inbox, so nothing is lost.|Its :count recordings go to the Inbox, so nothing is lost.", recordings)
-            : t("Its recordings go to the Inbox, so nothing is lost.")}</p>
-          {up}
-          <p className="small muted">{t("Its files, brief, notes, memory and filing rules are deleted with it.")}</p>
-        </>
-      ) : (
-        <>
-          <p>{projectLoss()}</p>
-          <p>{recordings > 0
-            ? tc("Its recording stays in your Library, without a project.|Its :count recordings stay in your Library, without a project.", recordings)
-            : t("Its recordings stay in your Library, without a project.")}</p>
-          {up}
-        </>
-      )}
+      <p>{projectLoss(lang)}</p>
+      <p>{recordings > 0
+        ? tc("Its recording stays in your Library, without a project.|Its :count recordings stay in your Library, without a project.", recordings)
+        : t("Its recordings stay in your Library, without a project.")}</p>
+      {folders > 0 && <p>{parentName
+        ? tc("Its folder moves up to :parent, with its recordings.|Its :count folders move up to :parent, with their recordings.", folders, { parent: parentName })
+        : tc("Its folder moves up to the top level, with its recordings.|Its :count folders move up to the top level, with their recordings.", folders)}</p>}
       <div className="row sheet-actions">
         <span className="spacer" />
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>{t("Cancel")}</button>
