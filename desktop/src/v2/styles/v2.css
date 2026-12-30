@@ -2400,6 +2400,8 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
   background: var(--el-role-bg-overlay);
   box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
 }
+/* Two-step sign-in's key, typed by hand: never broken over two lines; it takes a line of its own when it doesn't fit. */
+[data-design="v2"] .account-key code { display: inline-block; }
 /* Paying: the window takes the height there is, its head and foot reach its edges; whose account it must be stands above
    the account, as a caution, not below the edge; and a button on the line of the foot says that there is more. */
 [data-design="v2"] .sheet.upgrade-sheet.flow-sheet { max-height: 100%; padding: 0; gap: 0; }
