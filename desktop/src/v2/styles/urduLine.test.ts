@@ -50,8 +50,8 @@ describe("where Urdu words stand in their line", () => {
 
   it("every list of Urdu words starts with a face that says where they stand", () => {
     // The rules that keep the computer's own face first: names in Latin letters, which it draws, counts and keys (the
-    // next test), Urdu in an English window, and a pill's problem.
-    const LATIN = [/:dir\(ltr\)/, /^\.el-root:lang\(ur\) :is\(\.el-titlerow__keys,/, /^\.el-root:where\(:not\(:lang\(ur\)\)\) \[lang="ur"\]$/, /^\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\)$/];
+    // next test), and Urdu in an English window.
+    const LATIN = [/:dir\(ltr\)/, /^\.el-root:lang\(ur\) :is\(\.el-titlerow__keys,/, /^\.el-root:where\(:not\(:lang\(ur\)\)\) \[lang="ur"\]$/];
     // Urdu words on an English page keep that page's line; the rule after it is the Urdu window's own.
     const BOTH: Record<string, string> = {
       '.el-root .el-people [lang="ur"]': '.el-root .el-people:lang(ur) [lang="ur"]',

@@ -40,7 +40,10 @@ export type SearchFieldProps = Omit<InputProps, "value" | "onChange" | "type"> &
   clearLabel?: string;
 };
 
-/** Search: a magnifier, the query, and a clear button once there is text. Esc clears, then leaves the field alone. */
+/**
+ * Search: a magnifier, the query, and a clear button once there is text. Esc clears, then leaves the field alone. A word
+ * typed to find something stays as it was typed: the Mac corrects none and shows no bubble under the field.
+ */
 export function SearchField({ label, value, onChange, clearLabel = "Clear search", placeholder, onKeyDown, className, ...rest }: SearchFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   const keyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -55,6 +58,7 @@ export function SearchField({ label, value, onChange, clearLabel = "Clear search
     <div className={["el-input", "el-search", className].filter(Boolean).join(" ")} role="search">
       <Icon icon={SearchIcon} />
       <input ref={input} type="search" aria-label={label} placeholder={placeholder ?? label} value={value} dir={fieldDir(value, placeholder ?? label)}
+        autoCorrect="off" autoCapitalize="off" spellCheck={false}
         onChange={(e) => onChange(e.target.value)} onKeyDown={keyDown} {...rest} />
       {value && (
         <Button variant="quiet" size="sm" icon={CloseIcon} aria-label={clearLabel}

@@ -720,7 +720,7 @@ describe("the Live Assist button on a call's pill", () => {
       expect(again).toHaveAttribute("lang", "ur");
       const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
       expect(css).toMatch(/\n\.el-pill-problem > \.el-button \{ font-size: inherit; font-weight: inherit; \}/);
-      expect(css).toMatch(/\n\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\) \{ font-family: var\(--el-component-pill-text-urdu-font\); line-height: var\(--el-text-body-line\); \}/);
+      expect(css).toMatch(/\n\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\) \{ font-family: "EL Urdu Line", var\(--el-component-pill-text-urdu-font\); line-height: var\(--el-component-pill-text-urdu-line\); \}/);
     } finally {
       resetLanguageForTests();
     }
@@ -932,5 +932,56 @@ describe("their voice following the device the call app plays on (Windows 10)", 
     expect(css).toMatch(/\n\.el-pill-news__text:lang\(ur\) \{[^}]*font-size: var\(--el-text-urdu-caption-size\);/);
     expect(css).toContain("\n.el-pill-news__words { flex: none; white-space: pre; }");
     expect(css).toMatch(/\n\.el-pill-news__name \{ flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+  });
+});
+
+// A line that ends in an ellipsis hides what stands outside of its box, and Urdu letters do: a first ک without its arm
+// is a ل, another word ("کیپشنز" read "لیپشنز"). Measured in WebKit and Chromium, a Mac's view and a Windows PC's.
+describe("the room of Urdu letters in the pill", () => {
+  const read = (...path: string[]) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", ...path), "utf8");
+  const css = read("styles", "v2.css").replace(/\/\*[\s\S]*?\*\//g, ""), tokens = read("..", "tokens.css");
+  const px = (name: string) => Number(new RegExp(`${name}:\\s*([\\d.]+)px;`).exec(tokens)![1]);
+  /** The one rule with this selector, its tokens as numbers, and where it stands. */
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at, selector).toBeGreaterThan(-1);
+    expect(css.indexOf(`\n${selector} {`, at + 1), `${selector} once`).toBe(-1);
+    return { at, body: css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at)).replace(/var\((--[\w-]+)\)/g, (whole, name: string) => (/font/.test(name) ? whole : String(px(name)))) };
+  };
+  /** The room on every side, which the margin gives back: the words stay where they were. */
+  const room = (body: string) => {
+    const [, inside] = /(?:^|\s)padding: ([\d.]+);/.exec(body) ?? [];
+    expect(body).toContain(`margin: calc(-1 * ${inside});`);
+    return Number(inside);
+  };
+  const ROW = 2 * px("--el-space-2") + 2 * px("--el-border-hairline"), LINE = px("--el-component-pill-text-urdu-line");
+  const WORDS = ".el-pill-warning:not(.el-pill-warning--stacked) .el-pill-warning__text:lang(ur), .el-pill-news__text:lang(ur)";
+
+  it("the row under the pill: its letters reach 6.5 px past the line at most", () => {
+    expect(room(rule(WORDS).body)).toBeGreaterThanOrEqual(6.5);
+  });
+
+  it("a failed control's row stands on the pill's own Urdu line, and still fits the closed window", () => {
+    const { body } = rule(".el-pill-problem .el-pill-warning__text:lang(ur), .el-pill-problem > .el-button:lang(ur)");
+    expect(body).toContain('font-family: "EL Urdu Line", ');
+    expect(body).toContain(`line-height: ${LINE};`);
+    // The pill, 4 px of the window over it and under it, the row: 84 px (overlay/mod.rs).
+    expect(px("--el-space-4") + px("--el-component-pill-height-urdu") + px("--el-space-4") + LINE + ROW).toBeLessThanOrEqual(84);
+  });
+
+  it("a warning of one line is as high as the pill in Urdu, a failed control's row is not", () => {
+    expect(rule(".el-pill-warning:not(.el-pill-warning--stacked, .el-pill-problem):lang(ur)").body).toContain(`min-block-size: ${px("--el-component-pill-height-urdu")};`);
+  });
+
+  it("the name on the pill, in an English window too: 7 px, and as wide as before", () => {
+    const base = rule(".el-pill__slot > .el-pill__name"), urdu = rule(".el-pill__name:is(:lang(ur), :dir(rtl))");
+    const inside = room(urdu.body);
+    expect(inside).toBeGreaterThanOrEqual(7);
+    // As strong as the pill's own width for a name, so it must come after it; the box counts its room as its width.
+    expect(urdu.at).toBeGreaterThan(base.at);
+    const [, wide] = /max-inline-size: calc\((\d+) \* 2\);/.exec(base.body)!;
+    const [, sixtyFour, more] = /max-inline-size: calc\((\d+) \* 2 \+ (\d+)\);/.exec(urdu.body)!;
+    expect(sixtyFour).toBe(wide);
+    expect(Number(more)).toBe(2 * inside);
   });
 });

@@ -472,7 +472,7 @@ export function MenuList({ label, items: given, id, className, initial, onBack, 
       {search && (
         <li role="none" className="el-menu__search">
           <input ref={field} type="text" className="el-menu__search-field" aria-label={search.label} placeholder={search.label} value={query} dir={fieldDir(query, search.label)}
-            autoComplete="off" spellCheck={false} tabIndex={active < 0 && sub === null ? 0 : -1}
+            autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} tabIndex={active < 0 && sub === null ? 0 : -1}
             onChange={(e) => { setQuery(e.target.value); setSub(null); }} onFocus={() => { setActive(-1); setSub(null); }} />
         </li>
       )}

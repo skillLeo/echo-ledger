@@ -9,6 +9,11 @@ import { CommandPalette, rowPlacement } from "./CommandPalette";
 import { callsOf, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeRecording, makeStatus } from "../../test/fixtures";
 import { registerAction } from "../../v2/actions/registry";
+import { SearchField } from "../../v2/components/fields";
+import { MenuList } from "../../v2/components/Menu";
+import { TitleRow } from "../../v2/shell/TitleRow";
+import type { ClientFolder } from "../../lib/ipc";
+import { ProjectPicker } from "./ProjectDialogs";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -90,6 +95,34 @@ describe("the title row's search of everything (UX-20)", () => {
     // One the window has no way to run is not listed.
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "print transcript" } });
     expect(screen.queryByRole("option", { name: /Print transcript/ })).toBeNull();
+  });
+
+  it("over a paused recording there is no Pause recording, which would let it go on: Resume recording, once, and only by its own words", () => {
+    const toggle = vi.fn();
+    offs.push(registerAction("live.pauseRecording", toggle));
+    const p = search({ status: makeStatus({ recording: makeRecording(), paused: true }), actionState: { canRecord: true, recording: true } });
+    const input = screen.getByRole("combobox");
+    for (const typed of ["pause", "pause recording"]) {
+      fireEvent.change(input, { target: { value: typed } });
+      expect(screen.queryByRole("option", { name: /(Pause|Resume) recording/ })).toBeNull();
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    expect(toggle).not.toHaveBeenCalled();
+    expect(p.run).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "resume" } });
+    expect(screen.getAllByRole("option", { name: /Resume recording/ })).toHaveLength(1);
+    expect(markedRow()).toHaveTextContent("Resume recording");
+  });
+
+  it("while captions are on, the action list's row says Hide captions, for Show captions would turn them off", () => {
+    offs.push(registerAction("live.captions", vi.fn()));
+    search({ status: makeStatus({ recording: makeRecording(), captionsLive: true }), actionState: { canRecord: true, recording: true } });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "captions" } });
+    expect(group("Commands").getByRole("option", { name: /Hide captions/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Show captions/ })).toBeNull();
+    fireEvent.change(input, { target: { value: "show captions" } });
+    expect(screen.queryByRole("option", { name: /(Show|Hide) captions/ })).toBeNull();
   });
 
   it("opened from Search with nothing typed, no row is highlighted, so Enter runs nothing (Record is never one key away)", () => {
@@ -259,11 +292,6 @@ describe("the title row's search of everything (UX-20)", () => {
     enterPressedAt(input, performance.now());
     expect(p.onOpenRecording).toHaveBeenCalledWith("r1", 0);
     expect(p.run).not.toHaveBeenCalled();
-    // A key whose own clock says nothing (pressed long before the page asked) is for the marked row too.
-    p.onOpenRecording.mockClear();
-    enterPressedAt(input, performance.now() - 60_000);
-    expect(p.onOpenRecording).toHaveBeenCalledTimes(1);
-    expect(p.run).not.toHaveBeenCalled();
   });
 
   it("Enter pressed while Record was the marked row on the screen records, though the recordings come in before the key is handled", async () => {
@@ -310,6 +338,79 @@ describe("the title row's search of everything (UX-20)", () => {
     // Seen and pressed: it records.
     enterPressedAt(input, performance.now() + 1);
     expect(props.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("Enter pressed on Stop and save voice note just as the note ends by itself starts no new one, whether the arrows or the mouse chose the row", () => {
+    const note = makeStatus({ recording: makeRecording({ mode: "mic_note", sourceApp: "voice_note" }) });
+    for (const chooseIt of [
+      (input: HTMLElement) => { for (let i = 0; i < 9 && !markedRow()?.textContent?.startsWith("Stop and save"); i++) fireEvent.keyDown(input, { key: "ArrowDown" }); },
+      () => [10, 14].forEach((at) => fireEvent.mouseMove(screen.getByRole("option", { name: "Stop and save voice note" }), { clientX: at, clientY: 60 })),
+    ]) {
+      const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+      const { rerender } = render(<CommandPalette {...props} status={note} />);
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "voice note" } });
+      chooseIt(input);
+      expect(markedRow()).toHaveTextContent("Stop and save voice note");
+      const pressed = performance.now() - 1;
+      rerender(<CommandPalette {...props} status={makeStatus()} />);
+      expect(screen.getByRole("option", { name: "Record a voice note" })).toBeInTheDocument();
+      enterPressedAt(input, pressed);
+      expect(props.run).not.toHaveBeenCalled();
+      expect(props.onClose).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("Enter pressed on Turn captions off just as the call ends starts no recording: Turn captions on would", () => {
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus({ recording: makeRecording(), captionsLive: true })} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "captions" } });
+    expect(markedRow()).toHaveTextContent("Turn captions off");
+    const pressed = performance.now() - 1;
+    rerender(<CommandPalette {...props} status={makeStatus()} />);
+    expect(markedRow()).toHaveTextContent("Turn captions on");
+    enterPressedAt(input, pressed);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("Enter pressed on Stop recording runs nothing either when the recording ends and then a recording is found, both before the key is handled", async () => {
+    respond("search_library", { data: [{ session: makeItem("r1", { title: "Recording rights" }), hit_count: 1, hits: [] }], next_page: null });
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn(), look: "v2" as const, inRow: true };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "recording" } });
+    expect(markedRow()).toHaveTextContent("Stop recording");
+    const pressed = performance.now();
+    rerender(<CommandPalette {...props} status={makeStatus()} />);
+    expect(markedRow()).toHaveTextContent(/^Record$/);
+    await waitFor(() => expect(markedRow()).toHaveTextContent("Recording rights"));
+    enterPressedAt(input, pressed);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onOpenRecording).not.toHaveBeenCalled();
+  });
+
+  it("the window hung for a second or longer after Enter was pressed, and another row is marked by then: nothing runs, however often it was pressed", async () => {
+    const props = { onClose: vi.fn(), onGo: vi.fn(), run: vi.fn(), onOpenRecording: vi.fn() };
+    const { rerender } = render(<CommandPalette {...props} status={makeStatus({ recording: makeRecording() })} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "recording" } });
+    expect(markedRow()).toHaveTextContent("Stop recording");
+    rerender(<CommandPalette {...props} status={makeStatus()} />);
+    expect(markedRow()).toHaveTextContent("Record now");
+    for (const waited of [5_000, 1_500, 1_000]) enterPressedAt(input, performance.now() - waited);
+    expect(props.run).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    // The recordings came in meanwhile: it opens none of them either.
+    cleanup();
+    const { p, input: field, found } = await recordTyped();
+    await found();
+    await waitFor(() => expect(markedRow()).toHaveTextContent("Record label contract"));
+    enterPressedAt(field, performance.now() - 1_500);
+    expect(p.run).not.toHaveBeenCalled();
+    expect(p.onOpenRecording).not.toHaveBeenCalled();
   });
 
   it("the row chosen with the arrows stays chosen when recordings arrive above it", async () => {
@@ -653,6 +754,27 @@ describe("the title row's search of everything (UX-20)", () => {
       cell.remove();
       delete root.dataset.platform;
       root.removeAttribute("data-titlebar");
+    }
+  });
+
+  it("no field that searches lets the system change what is typed: no word correction with its bubble, no capital letter, no spelling mark", () => {
+    const nothing = () => undefined;
+    search();
+    render(
+      <>
+        <SearchField label="Search help" value="" onChange={nothing} />
+        <TitleRow place="library" title={{ title: "All recordings", count: 2, search: { placeholder: "Search recordings", scope: null, query: "", setQuery: nothing } }}
+          toggle={null} back={null} forward={null} onEverything={nothing} />
+        <MenuList label="Labels" id="labels" className="el-menu" items={[]} search={{ label: "Find a label" }} />
+        <ProjectPicker label="Move to" top={{ label: "Inbox", inbox: true }} value={undefined} onChange={nothing} blocked={() => null}
+          projects={Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, name: `Project ${i}`, parent_id: null }) as ClientFolder)} />
+      </>,
+    );
+    const palette = screen.getByRole("combobox");
+    for (const field of [palette, ...["Search help", "Search recordings", "Find a label", "Find a project"].map((name) => screen.getByLabelText(name, { selector: "input" }))]) {
+      expect(field, field.getAttribute("aria-label") ?? "the search of everything").toHaveAttribute("autocorrect", "off");
+      expect(field).toHaveAttribute("autocapitalize", "off");
+      expect(field).toHaveAttribute("spellcheck", "false");
     }
   });
 

@@ -54,6 +54,21 @@ describe("the Record button and the storage", () => {
     expect(rule).toMatch(/-webkit-line-clamp: 2/);
   });
 
+  it("in Urdu nothing of a letter is cut: its strokes reach 3 px past the two lines, and the words stay where they were", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(join(here, "..", "styles", "v2.css"), "utf8"), tokens = readFileSync(join(here, "..", "..", "tokens.css"), "utf8");
+    const rule = css.match(/^:lang\(ur\) \.el-rail__storage \{[^}]*\}/m)?.[0] ?? "";
+    const [, token] = / padding: var\((--el-space-\d+)\);/.exec(rule) ?? [];
+    expect(token, "room on every side").toBeDefined();
+    expect(Number(new RegExp(`${token}: (\\d+)px;`).exec(tokens)![1])).toBeGreaterThanOrEqual(3);
+    expect(rule).toContain(`margin: calc(-1 * var(${token}));`);
+    // The box counts its room as its width: without this a line had 8 px less and broke elsewhere.
+    expect(rule).toContain(`max-inline-size: calc(100% + 2 * var(${token}));`);
+  });
+
   it("nothing at warning or with Unlimited storage", () => {
     show();
     act(() => noteStorage(makeSpace({ level: "warning" })));

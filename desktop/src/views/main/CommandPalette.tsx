@@ -195,9 +195,11 @@ export function paletteCommands(status: AppStatus, actions: {
   list.push(
     { id: "captions", ...said(status.captionsLive ? "Turn captions off" : "Turn captions on"), keywords: "live subtitles", run: () => actions.run(api.toggleCaptions) },
     { id: "voice", ...said("Capture voice note playing now"), keywords: "whatsapp audio", run: () => actions.run(api.toggleVoiceNote) },
-    // Over a call or Record now's recording in the room (REC-02) there is no voice note to start or stop.
+    // Over a call or Record now's recording in the room (REC-02) there is no voice note to start or stop. Two commands,
+    // as Stop and Record above: a Stop that was chosen never turns into the one that starts the microphone.
     ...(recording && !isMicNote(status.recording) ? [] : [{
-      id: "mic_note", ...said(isMicNote(status.recording) ? "Stop and save voice note" : "Record a voice note"), keywords: "microphone new dictate n",
+      ...(isMicNote(status.recording) ? { id: "mic_note_stop", ...said("Stop and save voice note") } : { id: "mic_note", ...said("Record a voice note") }),
+      keywords: "microphone new dictate n",
       run: () => actions.run(api.toggleMicNote),
     }]),
     { id: "live-translate", ...said("Live Translate"), keywords: "translate subtitles captions game video language", feature: "live_translate", run: () => actions.go("record") },
@@ -414,13 +416,15 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     const otherPages = pageRows.filter((p) => !isProject(p.row.id));
     // The window's own state (can it record, the ticks), so a command shows only where it can run, in its state's words.
     // The search list speaks in sentence case (3b: only the Mac's menus use Title Case), in the window's language.
-    const ctx: ActionContext = { platform: status.platform === "macos" ? "macos" : "windows", state: { recording: !!status.recording, ...actionState } };
+    const ctx: ActionContext = { platform: status.platform === "macos" ? "macos" : "windows",
+      state: { recording: !!status.recording, paused: !!status.paused, captionsShown: !!status.captionsLive, ...actionState } };
     const words = (id: string) => actionLabel(id, { ...ctx, platform: "windows" });
     // Its English: what the palette's own commands are named (one command is listed once), and what may be typed.
     const english = (id: string) => actionLabel(id, { ...ctx, platform: "windows" }, "en");
     const taken = new Set(matching.map((c) => (c.name ?? c.label).toLowerCase()));
     const registry = ranked(ACTIONS.filter((a) => canRun(a.id) && available(a.id, ctx) && !taken.has(english(a.id).toLowerCase())),
-      (a) => (q ? actionScore(query, words(a.id), english(a.id), `${a.label} ${a.menu ?? ""}`) : 0))
+      // A switch that is on answers only to what it does then: "pause" over a paused recording offers no Resume.
+      (a) => (q ? actionScore(query, words(a.id), english(a.id), `${a.state?.key && ctx.state?.[a.state.key] ? "" : a.label} ${a.menu ?? ""}`) : 0))
       .map(({ row: a, score }) => ({
         row: { id: `action-${a.id}`, label: words(a.id), detail: a.state?.check ? (ctx.state?.[a.state.check] ? t("On") : t("Off")) : undefined,
           run: () => void runAction(a.id, ctx) } as PaletteCommand,
@@ -460,17 +464,19 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   // arrows, so a stray Enter runs nothing (Record would otherwise be one key away). Cmd+K keeps its first-row default.
   const idle = inRow && q === "" && chosenAt < 0;
   const selected = chosenAt >= 0 ? chosenAt : idle || (nothing && lookingUp) ? -1 : 0;
-  // The mark goes to another row by itself when a recording comes in above it (or its own row goes away). An Enter
-  // pressed before that, but handled after it, was for the row marked on the screen: which one, and until when.
-  const markedId = options[selected]?.id;
-  const mark = useRef<{ id?: string; query: string; chosen: string | null }>({ query, chosen: chosenId });
-  const before = useRef<{ id: string; until: number } | null>(null);
+  // The mark goes to another row by itself when a recording comes in above it, or when its own row goes away or says
+  // something else ("Turn captions off" once they are off). An Enter pressed before that, but handled after it, was for
+  // the row marked on the screen then: the rows that were, each until when. Other words or a choice begin anew.
+  const asShown = (o: PaletteCommand) => `${o.id} ${o.label}`;
+  const markedRow = options[selected] && asShown(options[selected]);
+  const mark = useRef<{ row?: string; query: string; chosen: string | null }>({ query, chosen: chosenId });
+  const before = useRef<{ row: string; until: number }[]>([]);
   useLayoutEffect(() => {
     const last = mark.current;
-    mark.current = { id: markedId, query, chosen: chosenId };
-    if (last.id === markedId) return;
-    const byItself = last.id !== undefined && last.query === query && last.chosen === chosenId;
-    before.current = byItself ? { id: last.id!, until: performance.now() } : null;
+    mark.current = { row: markedRow, query, chosen: chosenId };
+    if (last.row === markedRow) return;
+    const byItself = last.row !== undefined && last.query === query && last.chosen === chosenId;
+    before.current = byItself ? [...before.current, { row: last.row!, until: performance.now() }] : [];
   });
   // A row chosen while an Enter waits calls that Enter off: the row runs by an Enter of its own.
   const choice = (at: number) => {
@@ -503,12 +509,12 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     if (entered === query && !unsearched && row && (late(row) || isAsk(row))) choose(row);
   });
 
-  /** The row an Enter is for: the marked one, or the one marked when it was pressed (gone meanwhile: none). A key that
-   * says it waited a second or longer has a clock of its own, so it says nothing. */
+  /** The row an Enter is for: the marked one, or, once the mark went on by itself, the one marked when it was pressed
+   * (gone meanwhile: none). A window that hung for a second or longer in between runs neither. */
   const rowFor = (pressed: number) => {
-    const was = before.current;
-    const waited = was ? was.until - pressed : 0;
-    return was && waited > 0 && waited < 1000 ? options.find((o) => o.id === was.id) : options[selected];
+    const was = before.current.find((m) => m.until > pressed);
+    if (!was) return options[selected];
+    return was.until - pressed < 1000 ? options.find((o) => asShown(o) === was.row) : undefined;
   };
 
   useEscFromNothing(inputRef, dismiss);
@@ -539,7 +545,9 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
       <div className="palette" role="dialog" aria-modal="true" aria-label={t("Command palette")} onKeyDown={onKey} style={fromRow ?? undefined}>
         <div className="palette-field">
           <LucideSearchIcon size={16} />
+          {/* A word typed to find something stays as it was typed: the Mac corrects none, and shows no bubble over the results. */}
           <input ref={inputRef} className="input palette-input" autoFocus value={query} placeholder={t("Search recordings, settings, pages… or type a command")}
+            autoCorrect="off" autoCapitalize="off" spellCheck={false}
             role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={options[selected] ? `${listId}-${options[selected].id}` : undefined}
             dir={fieldDir(query, t("Search recordings, settings, pages… or type a command"))} onChange={(e) => setWords(e.target.value)} />
           {query && <button type="button" className="btn ghost icon-only palette-clear" aria-label={t("Clear")} onMouseDown={(e) => e.preventDefault()} onClick={() => { setWords(""); inputRef.current?.focus(); }}><LucideXIcon size={14} /></button>}

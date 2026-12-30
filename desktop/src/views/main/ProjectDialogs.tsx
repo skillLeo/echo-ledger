@@ -147,7 +147,8 @@ export function ProjectPicker({ projects, top, value, onChange, blocked, label, 
       {rows.length > 6 && (
         <label className="searchbox compact">
           <SearchIcon size={16} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Find a project")} aria-label={t("Find a project")} />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Find a project")} aria-label={t("Find a project")}
+            autoCorrect="off" autoCapitalize="off" spellCheck={false} />
         </label>
       )}
       <div className="pick-list" role="radiogroup" aria-label={label}>
