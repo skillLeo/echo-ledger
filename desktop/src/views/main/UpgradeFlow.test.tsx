@@ -236,6 +236,33 @@ describe("step 2 with JazzCash (2.0.0-bw)", () => {
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("03001234567"));
   });
 
+  it("in the new design: the line that says whose account it must be stands above the account, and a button shows that there is more below", () => {
+    const heights = [vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900), vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(400)];
+    const scrollBy = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollBy", { configurable: true, value: scrollBy });
+    try {
+      const sheet = open(withRequest("awaiting_payment"), { step: "pay" });
+      expect(within(sheet()).queryByRole("button", { name: "Show more" }), "classic is as it was").toBeNull();
+      document.documentElement.dataset.design = "v2";
+      fireEvent(window, new Event("resize"));
+      fireEvent.click(within(sheet()).getByRole("button", { name: "Show more" }));
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+      const body = sheet().querySelector(".flow-body") as HTMLElement;
+      body.scrollTop = 500;
+      fireEvent.scroll(body);
+      expect(within(sheet()).queryByRole("button", { name: "Show more" }), "at the end there is no more").toBeNull();
+      expect(within(sheet()).getByText(/^Your app shows the account title before you confirm\./)).toHaveClass("pay-check");
+    } finally {
+      delete document.documentElement.dataset.design;
+      for (const h of heights) h.mockRestore();
+      delete (Element.prototype as { scrollBy?: unknown }).scrollBy;
+    }
+    // Its place is the new design's own (v2.css): after the amount, before everything else.
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "v2", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\.flow-body > \.pay-amount \{ order: -2; \}/);
+    expect(css).toMatch(/\.flow-body > \.pay-check \{\s*order: -1;/);
+  });
+
   it("reads an account without a method as the bank, leaves out a JazzCash one without a number, and checks a second name", () => {
     const bank: PaymentAccount = { bank: "Example Bank", branch: null, title: "EXAMPLE PRIVATE LIMITED", account_number: "0123456789", iban: null };
     expect(payAccounts([bank]).heading(bank)).toBe("Pay to");

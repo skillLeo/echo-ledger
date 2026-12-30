@@ -2400,6 +2400,23 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
   background: var(--el-role-bg-overlay);
   box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay);
 }
+/* Paying: the window takes the height there is; whose account it must be stands above the account, as a caution, not
+   below the edge; and a button at the lower edge says that there is more. */
+[data-design="v2"] .sheet.flow-sheet { max-height: 100%; }
+[data-design="v2"] .flow-body > .pay-amount { order: -2; }
+[data-design="v2"] .flow-body > .pay-check {
+  order: -1; padding: var(--el-space-8) var(--el-space-16);
+  border-radius: var(--el-desktop-control-radius); background: var(--el-role-warning-soft); color: var(--el-role-text-primary);
+}
+[data-design="v2"] .flow-foot { position: relative; }
+[data-design="v2"] .flow-more {
+  position: absolute; inset-block-end: calc(100% + var(--el-space-8)); inset-inline-start: calc(50% - var(--el-space-16));
+  inline-size: var(--el-space-32); block-size: var(--el-space-32); display: grid; place-items: center; padding: 0;
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); cursor: pointer;
+}
+[data-design="v2"] .flow-more:hover { background: var(--el-role-bg-panel); }
+[data-design="v2"] .flow-more:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 /* Share's two parts: the chosen one lighter than its track, also on the dark window (bg-subtle is that window's colour). */
 [data-design="v2"] .sheet.share-sheet .segmented { background: var(--el-role-bg-panel); }
 [data-design="v2"] .sheet.share-sheet .segmented > button[aria-pressed="true"] { background: var(--el-role-bg-overlay); }
