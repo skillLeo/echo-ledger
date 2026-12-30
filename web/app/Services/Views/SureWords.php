@@ -201,7 +201,7 @@ final class SureWords
             while ($behind < $all && $reader->toks[$behind]->start < $to) {
                 $behind++;
             }
-            if ($reader->isNumberWord(self::pastJoiningWord($reader, $before - 1, -1)) || $reader->isHundredOrMore(self::pastJoiningWord($reader, $behind, 1))) {
+            if ($reader->isNumberWord(self::pastJoiningWords($reader, $before - 1, -1)) || $reader->isHundredOrMore(self::pastJoiningWords($reader, $behind, 1))) {
                 return true;
             }
         }
@@ -209,8 +209,8 @@ final class SureWords
         return false;
     }
 
-    /** The word at [$i], or the next one in the direction of [$step] when it only joins: "two hundred and [?fitty]". Signs that nobody sees are no word. */
-    private static function pastJoiningWord(Reader $reader, int $i, int $step): int
+    /** The word at [$i], or the next one in the direction of [$step] past up to two that only join: "five and a [?haf]". Signs that nobody sees are no word. */
+    private static function pastJoiningWords(Reader $reader, int $i, int $step): int
     {
         $seen = function (int $i) use ($reader, $step): int {
             while (isset($reader->toks[$i]) && preg_match('/^[\x{200B}-\x{200F}\x{2066}-\x{2069}\x{FEFF}\x{00AD}]+$/u', $reader->toks[$i]->text) === 1) {
@@ -220,8 +220,11 @@ final class SureWords
             return $i;
         };
         $i = $seen($i);
+        for ($passed = 0; $passed < 2 && $reader->isJoiningWord($i); $passed++) {
+            $i = $seen($i + $step);
+        }
 
-        return $reader->isJoiningWord($i) ? $seen($i + $step) : $i;
+        return $i;
     }
 
     /**

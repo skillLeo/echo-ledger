@@ -268,15 +268,19 @@ final class Reader
         return $this->isHundredOrMore($i) || in_array($this->look($i)[0] ?? '', ['digits', 'value', 'teen', 'times', 'part', 'before_part', 'half', 'quarter'], true);
     }
 
-    /** Behind word [$i] the rest of a number may stand: "and", "aur", "wa", or "point" and "minus" (إلا), in any of the languages. */
+    /**
+     * Behind word [$i] the rest of a number may stand, or the other end of a range: "and", "or", "to", "a", "aur", "ya", یا, أو,
+     * "point" and "minus" (إلا), in any of the languages. "wa" and "ta" are in no list.
+     */
     public function isJoiningWord(int $i): bool
     {
         $w = $this->word($i);
 
-        return isset($this->toks[$i]) && ($w === 'wa' || array_any(Book::LANGS, static function (string $lang) use ($w): bool {
-            $l = Book::for($lang)->words;
+        return isset($this->toks[$i]) && (self::small($w) || in_array($w, ['wa', 'ta'], true) || array_any(Book::LANGS, static function (string $lang) use ($w): bool {
+            $b = Book::for($lang);
+            $l = $b->words;
 
-            return isset($l->and[$w]) || isset($l->englishAnd[$w]) || isset($l->point[$w]) || isset($l->less[$w]);
+            return $b->has('range', $w) || isset($l->and[$w]) || isset($l->englishAnd[$w]) || isset($l->point[$w]) || isset($l->less[$w]);
         }));
     }
 

@@ -198,6 +198,20 @@ it('looks past one joining word between a number and an unsure word', function (
     'five point [?sicks] dollars', '5 point [?sicks] dollars', 'خمسة آلاف إلا [?ربغ] ريال',
 ]);
 
+it('looks past up to two small words between a number and an unsure word', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeFalse($line);
+})->with([null, 'en', 'ur', 'ar'])->with([
+    'five and a [?haf] dollars', 'five or [?sicks] dollars', 'five to [?sicks] dollars', 'five or a [?sicks] dollars', '5 and an [?ate] dollars', "five \u{200E} and \u{200E} a \u{200E} [?haf] dollars",
+    'paanch ya [?chay] hazar', 'paanch ya [?chay] rupay', 'paanch se [?chay] rupay', 'paanch ta [?chay] rupay', 'paanch aur ya [?chay] rupay',
+    'پانچ سے [?چھ] ہزار', 'پانچ سے [?چہے] روپے', 'پانچ یا [?چہے] روپے', 'پانچ تا [?چہے] روپے', 'پانچ اور یا [?چہے] روپے',
+    'خمسة أو [?ستة] آلاف', 'خمسة أو [?صتة] ريال', 'خمسة او [?صتة] ريال', 'خمسة إلى [?صتة] ريال', 'خمسة الى [?صتة] ريال', 'خمسة و أو [?صتة] ريال',
+    '[?xyz] or a thousand dollars', '[?xyz] to thousand dollars', '[?شاید] یا ہزار روپے', '[?يمكن] أو ألف ريال',
+]);
+
+it('looks past no third small word and past no other word', function (?string $language, string $line): void {
+    expect(SureWords::isSure($line, $language))->toBeTrue($line);
+})->with([null, 'en', 'ur', 'ar'])->with(['five or to a [?shop]', 'five dollars or [?sicks]', '[?about] or five thousand dollars', '[?about] a five dollars', 'It is five thousand dollars to [?send]']);
+
 it('looks past signs that nobody sees between a number and an unsure word', function (?string $language, string $sign): void {
     foreach (["[?so]{$sign} lakh rupees", "[?so] {$sign} lakh rupees", "five thousand {$sign} [?draft] dollars", "twenty {$sign} [?fife] dollars", "two hundred {$sign} and {$sign} [?fitty] dollars"] as $line) {
         expect(SureWords::isSure($line, $language))->toBeFalse(bin2hex($sign).' '.$line);
