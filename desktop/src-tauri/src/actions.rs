@@ -3545,7 +3545,7 @@ fn discard_reached(app: &AppHandle, session: String, asked: &crate::owner::SignI
     Ok(())
 }
 
-/// Removes an uploaded (or server-deleted) item and its local audio.
+/// Removes an item whose sound is, or was, whole on the server, and its local audio.
 fn finish_item(app: &AppHandle, item: &PendingUpload) {
     let state = app.state::<crate::AppState>();
     let path = paths::uploads(&state.data_dir);
@@ -3989,15 +3989,17 @@ async fn run_upload_cycle(app: &AppHandle) {
         if let Ok(UploadOutcome::Ready { session_id }) = &result {
             last_records.uploaded(&item, session_id, current.as_ref(), workspace);
         }
-        match after_attempt(&mut item, was_verifying, &result) {
-            // Every artifact is ready (the server holds the encrypted copy now), or the session was deleted there.
+        let after = after_attempt(&mut item, was_verifying, &result);
+        match after {
+            // Every artifact is ready (the server holds the encrypted copy now), or was before it was deleted there.
             AfterAttempt::Remove => finish_item(app, &item),
             AfterAttempt::Keep => store_item(app, &item),
         }
-        // Screen moments go once the recording is on the server; one deleted there (or a file it already had) has none.
+        // Screen moments go once the recording is on the server; one deleted there (or a file it already had) has none,
+        // unless its sound stays here: Try again sends them with it.
         match &result {
             Ok(UploadOutcome::Ready { session_id } | UploadOutcome::Verifying { session_id }) => crate::screens::link(app, &id, session_id),
-            Ok(UploadOutcome::Deleted { .. } | UploadOutcome::Duplicate) => crate::screens::forget(app, &id),
+            Ok(UploadOutcome::Deleted { .. } | UploadOutcome::Duplicate) if after == AfterAttempt::Remove => crate::screens::forget(app, &id),
             _ => {}
         }
         // A recovered recording keeps its mark in the Library and Activity after its transcript renames it.
@@ -4029,6 +4031,8 @@ async fn run_upload_cycle(app: &AppHandle) {
         }
         match result {
             Ok(UploadOutcome::Ready { .. }) => uploaded += 1,
+            // Tried again after its row said that it was deleted: the next round sends it, as a new recording.
+            Ok(UploadOutcome::Deleted { .. }) if item.state == states::QUEUED => state.upload_notify.notify_one(),
             Ok(UploadOutcome::Deleted { .. }) => {
                 let _ = app.emit("app:toast", "This recording was deleted on the server, so its upload was stopped.");
             }
@@ -6048,6 +6052,15 @@ mod upload_round_tests {
         assert!(at(undo, "api.delete_session(&session).await") < at(undo, "discard_reached(app, session, &sign_in)?;"), "{undo}");
         assert!(!undo.contains("state.api()"), "{undo}");
         assert!(body(code, "async fn run_upload_cycle(").contains("surfaces.uploaded(&id, session_id, sign_in.clone(), Instant::now());"));
+    }
+
+    #[test]
+    fn a_recording_deleted_there_keeps_its_pictures_while_its_sound_stays_and_tried_again_it_goes_at_once() {
+        let cycle = body(code(), "async fn run_upload_cycle(");
+        assert!(cycle.contains("Ok(UploadOutcome::Deleted { .. } | UploadOutcome::Duplicate) if after == AfterAttempt::Remove => crate::screens::forget(app, &id),"), "{cycle}");
+        // Back in the queue: the next round starts now, and nothing says that its upload was stopped.
+        let again = at(cycle, "Ok(UploadOutcome::Deleted { .. }) if item.state == states::QUEUED => state.upload_notify.notify_one(),");
+        assert!(again < at(cycle, "\"This recording was deleted on the server, so its upload was stopped.\""), "{cycle}");
     }
 
     /// A state signed in as `owner` with `token` (account.json, the settings' server), and how a sign-in as someone else

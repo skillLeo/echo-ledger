@@ -16,8 +16,8 @@ use desktop_lib::error::AppError;
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::net::models::{SegmentDto, ServerConfig, UsageReport};
 use desktop_lib::net::uploader::{
-    AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, StreamingCheckpoints, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
-    UploadTiming, UsageQueue, after_attempt, delete_local_audio, drain_discards, drain_ends, drain_usage,
+    AfterAttempt, CallEnd, DELETED_THERE, DiscardQueue, EndQueue, PendingUpload, StreamingCheckpoints, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
+    UploadSlot, UploadTiming, UsageQueue, after_attempt, delete_local_audio, drain_discards, drain_ends, drain_usage,
     effective_ended_at, file_sha256, finish_report, flac_stream_info, is_final_failure, keep_checkpoint, missing_chunks, mime_for,
     plan_chunks, recover_checkpoints, states, upload, upload_percent, upload_with, use_case,
 };
@@ -1585,7 +1585,157 @@ async fn a_tombstone_answer_means_the_session_was_deleted_and_nothing_is_sent() 
     let (result, _) = attempt(&server, &config, &mut item).await;
     assert!(matches!(result, Ok(UploadOutcome::Deleted { .. })), "{result:?}");
     assert!(chunk_requests(&server, "primary").is_empty());
+    // The server never had all of its sound: it stays here, and its row says what to do.
+    assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Keep);
+    assert_eq!((item.state.as_str(), item.last_error.as_deref(), item.attempts), (states::FAILED, Some(DELETED_THERE), 0));
+}
+
+/// A file as the server last told of it.
+fn told(status: &str) -> UploadSlot {
+    UploadSlot { id: "REC-primary".into(), role: "primary".into(), status: status.into(), chunk_size_bytes: 1_000 }
+}
+
+/// The answers to a create: the recording is there, or it was deleted. A deleted one lists its files while it can be
+/// restored; an upload that wasn't finished is erased at once, as anything whose time in the Trash is over: no files.
+const THERE: &str = "session_created.json";
+const DELETED: &str = "server/sessions_store_200_after_delete.json";
+
+/// One of these answers, with a file of two chunks: its status and the chunks the server has.
+fn answer(name: &str, file: Option<(&str, &[u64])>) -> Reply {
+    let mut answer = fixture(name);
+    answer["recordings"] = file
+        .map(|(status, received)| json!({"id": "REC-primary", "role": "primary", "upload": {"chunk_size_bytes": 1_000, "total_chunks": 2, "received_chunks": received, "status": status}}))
+        .into_iter()
+        .collect();
+    Reply::json(200, answer)
+}
+
+/// "Try again" on its row (as `actions::retry_upload`), after the queue was stored and read again. Until then it waits.
+fn try_again(dir: &Path, item: &PendingUpload) -> PendingUpload {
+    let path = dir.join("uploads.json");
+    UploadQueue { items: vec![item.clone()] }.save(&path).unwrap();
+    let mut queue = UploadQueue::load(&path);
+    assert!(queue.sendable(None).is_empty(), "nothing goes by itself");
+    assert_eq!(queue.retry_failed(None), 1);
+    queue.items.remove(0)
+}
+
+#[test]
+fn a_recording_deleted_before_all_of_its_sound_was_there_keeps_it_here() {
+    let deleted: Result<UploadOutcome, AppError> = Ok(UploadOutcome::Deleted { session_id: SESSION_ID.into() });
+    let item = |files: &[&str]| PendingUpload { slots: files.iter().map(|s| told(s)).collect(), created_session_id: Some(SESSION_ID.into()), state: states::UPLOADING.into(), ..PendingUpload::default() };
+    for (files, verifying) in [(&[][..], false), (&["pending"], false), (&["uploading"], false), (&["assembling"], true), (&["failed"], true), (&["ready", "uploading"], false)] {
+        let mut item = item(files);
+        let reference = item.client_ref.clone();
+        assert_eq!(after_attempt(&mut item, verifying, &deleted), AfterAttempt::Keep, "{files:?}");
+        assert_eq!((item.state.as_str(), item.last_error.as_deref(), item.attempts), (states::FAILED, Some(DELETED_THERE), 0), "{files:?}");
+
+        // Tried again and deleted there still: once more by itself, as a recording the server has not seen.
+        item.state = states::QUEUED.into();
+        assert_eq!(after_attempt(&mut item, false, &deleted), AfterAttempt::Keep, "{files:?}");
+        assert_eq!((item.state.as_str(), item.last_error.as_deref(), item.server_session(), item.slots.len()), (states::QUEUED, None, None, 0), "{files:?}");
+        assert_ne!(item.client_ref, reference, "{files:?}");
+
+        // Deleted again on its way: its row says so, it never goes round and round.
+        assert_eq!(after_attempt(&mut item, false, &deleted), AfterAttempt::Keep, "{files:?}");
+        assert_eq!((item.state.as_str(), item.last_error.as_deref()), (states::FAILED, Some(DELETED_THERE)), "{files:?}");
+    }
+    // The server had all of it: it goes here too, as before.
+    for files in [&["ready"][..], &["ready", "ready", "ready"]] {
+        assert_eq!(after_attempt(&mut item(files), false, &deleted), AfterAttempt::Remove, "{files:?}");
+    }
+}
+
+#[tokio::test]
+async fn try_again_uploads_a_recording_deleted_there_as_a_new_one() {
+    // However the upload heard of it: from its create, from the finish of the call's open session, or from a look at a
+    // file the server checks.
+    for heard in ["create", "finish", "check"] {
+        let dir = tempfile::tempdir().unwrap();
+        let first = recorded_call(dir.path(), 2_000);
+        let reference = first.client_ref.clone();
+        let deleted = reference.clone();
+        let flow = Flow::new(1_000, vec![Slot::fresh("primary", 2_000)])
+            .v1_1()
+            .finish(|_, _| Reply::json(404, fixture("server/sessions_finish_404.json")))
+            .sessions(move |request, _| if request.json()["client_ref"] == deleted.as_str() { answer(DELETED, None) } else { answer(THERE, Some(("pending", &[]))) });
+        let config = config_of(&flow.config);
+        let (server, stored) = flow.start();
+        let mut item = match heard {
+            "create" => first,
+            "finish" => PendingUpload { server_session_id: Some(OPEN_ID.into()), created_session_id: Some(OPEN_ID.into()), ..first },
+            _ => PendingUpload { state: states::VERIFYING.into(), created_session_id: Some(SESSION_ID.into()), slots: vec![UploadSlot { id: "GONE".into(), ..told("assembling") }], ..first },
+        };
+
+        let (result, _) = attempt(&server, &config, &mut item).await;
+        assert!(matches!(result, Ok(UploadOutcome::Deleted { .. })), "{heard}: {result:?}");
+        assert_eq!(after_attempt(&mut item, heard == "check", &result), AfterAttempt::Keep, "{heard}: its sound stays here");
+        assert_eq!((item.state.as_str(), item.last_error.as_deref()), (states::FAILED, Some(DELETED_THERE)), "{heard}");
+
+        let mut item = try_again(dir.path(), &item);
+        let row = item.id();
+        let (result, _) = attempt(&server, &config, &mut item).await;
+        assert!(matches!(result, Ok(UploadOutcome::Deleted { .. })), "{heard}: {result:?}");
+        assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Keep, "{heard}: still here");
+        assert_eq!((item.id(), item.state.as_str(), item.last_error.as_deref()), (row, states::QUEUED, None), "{heard}: the same row, and the next round sends it");
+        assert!(chunk_requests(&server, "primary").is_empty(), "{heard}: nothing went to the deleted one");
+
+        let (result, _) = attempt(&server, &config, &mut item).await;
+        assert!(matches!(result, Ok(UploadOutcome::Ready { .. })), "{heard}: {result:?}");
+        assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Remove, "{heard}: all of it is there now");
+        assert_eq!(stored.lock().unwrap().values().flatten().count(), 2_000, "{heard}: the whole file");
+        let asked: Vec<String> = server.requests_to("POST", "/api/sessions").iter().map(|r| r.json()["client_ref"].as_str().unwrap().to_string()).collect();
+        let (new, before) = asked.split_last().unwrap();
+        assert!(before.iter().all(|r| *r == reference), "{heard}: {asked:?}");
+        assert_eq!(uuid::Uuid::parse_str(new).expect("a UUID").get_version_num(), 4, "{heard}");
+        assert_ne!(*new, reference, "{heard}: a new recording");
+    }
+}
+
+#[tokio::test]
+async fn a_recording_restored_before_try_again_goes_on_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let flow = Flow::new(1_000, vec![Slot { role: "primary", size: 2_000, already_received: vec![0], status: "uploading" }])
+        .sessions(|_, nth| answer(if nth == 0 { DELETED } else { THERE }, Some(("uploading", &[0]))));
+    let config = config_of(&flow.config);
+    let (server, _) = flow.start();
+    let mut item = recorded_call(dir.path(), 2_000);
+    let (result, _) = attempt(&server, &config, &mut item).await;
+    assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Keep, "{result:?}");
+    assert_eq!(item.last_error.as_deref(), Some(DELETED_THERE));
+
+    let mut item = try_again(dir.path(), &item);
+    let (result, _) = attempt(&server, &config, &mut item).await;
+    assert!(matches!(result, Ok(UploadOutcome::Ready { .. })), "{result:?}");
+    assert_eq!(chunk_requests(&server, "primary").iter().map(index_of).collect::<Vec<_>>(), [1], "only what was missing");
+    assert!(server.requests_to("POST", "/api/sessions").iter().all(|r| r.json()["client_ref"] == item.client_ref.as_str()), "the same recording, no second one");
+    assert!(!item.deleted_there, "deleted once more, its row says so once more");
+}
+
+#[tokio::test]
+async fn a_recording_that_lies_in_the_trash_with_all_of_its_sound_goes_here_as_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let flow = Flow::new(1_000, vec![Slot::fresh("primary", 2_000)]).sessions(|_, _| answer(DELETED, Some(("ready", &[0, 1]))));
+    let config = config_of(&flow.config);
+    let (server, _) = flow.start();
+    // When this computer last heard of it, the server was still putting it together.
+    let mut item = PendingUpload { slots: vec![told("assembling")], ..recorded_call(dir.path(), 2_000) };
+    let (result, _) = attempt(&server, &config, &mut item).await;
+    assert!(matches!(result, Ok(UploadOutcome::Deleted { .. })), "{result:?}");
     assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Remove);
+}
+
+#[test]
+fn the_row_of_a_recording_deleted_there_says_so_in_the_window_s_language() {
+    use desktop_lib::words::{Words, accept, set};
+    let row = || UploadItem::from(&PendingUpload { last_error: Some(DELETED_THERE.into()), ..PendingUpload::default() }).last_error;
+    // This line only, in a language that is written left to right: the tests beside this one go on in English.
+    let line = "Binura na ang recording na ito. Pindutin ang Subukan ulit para i-upload ito.";
+    set(accept("fil", [(DELETED_THERE.to_string(), line.to_string())].into()));
+    let said = row();
+    set(Words { language: "en".into(), ..Words::default() });
+    assert_eq!(said.as_deref(), Some(line), "one of the lines the window sends");
+    assert_eq!(row().as_deref(), Some(DELETED_THERE));
 }
 
 /// A WhatsApp voice note brought in with Import (or a drop): its own title, the batch's client and language.
@@ -1865,7 +2015,8 @@ fn the_queue_outcome_of_each_attempt() {
     let ok = |o: UploadOutcome| -> Result<UploadOutcome, AppError> { Ok(o) };
     let sid = || SESSION_ID.to_string();
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Ready { session_id: sid() })), AfterAttempt::Remove);
-    assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Deleted { session_id: sid() })), AfterAttempt::Remove);
+    let mut whole = PendingUpload { slots: vec![told("ready")], ..PendingUpload::default() };
+    assert_eq!(after_attempt(&mut whole, false, &ok(UploadOutcome::Deleted { session_id: sid() })), AfterAttempt::Remove, "all of it was there");
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Duplicate)), AfterAttempt::Remove);
 
     let transient: Result<UploadOutcome, AppError> = Err(AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::TimedOut, detail: "timed out".into() }));

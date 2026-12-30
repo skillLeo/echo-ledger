@@ -32,6 +32,10 @@ pub mod states {
 
 /// Shown when the server rejected the assembled file twice (one automatic full restart, A5/DR8).
 pub const UNVERIFIABLE: &str = "The server could not verify this upload.";
+/// Why an upload stopped whose recording was deleted at the server before all of its sound was there: the sound is only
+/// here then, so it stays, and Try again sends it as a new recording (`PendingUpload::start_anew`). Kept in English; its
+/// row says it in the window's language.
+pub const DELETED_THERE: &str = "This recording was deleted. Press Try again to upload it.";
 
 /// Sample rate of every file the recorder writes.
 const RECORDED_RATE: u32 = 16_000;
@@ -60,6 +64,12 @@ pub struct UploadSlot {
     pub status: String,
     #[serde(default)]
     pub chunk_size_bytes: u64,
+}
+
+impl From<&RecordingUpload> for UploadSlot {
+    fn from(r: &RecordingUpload) -> Self {
+        Self { id: r.id.clone(), role: r.role.clone(), status: r.upload.status.clone(), chunk_size_bytes: r.upload.chunk_size_bytes }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -150,6 +160,10 @@ pub struct PendingUpload {
     /// The last safety-net notification about it (`crate::storage::stage_due`): each goes once, across restarts.
     #[serde(default)]
     pub storage_stage: u8,
+    /// Its row says [`DELETED_THERE`], or said so until the person tried again: deleted at the server still, it goes as a
+    /// new recording.
+    #[serde(default)]
+    pub deleted_there: bool,
 }
 
 fn transcribe_default() -> bool {
@@ -195,6 +209,7 @@ impl Default for PendingUpload {
             storage_full_at: None,
             storage_full_days: None,
             storage_stage: 0,
+            deleted_there: false,
         }
     }
 }
@@ -223,6 +238,22 @@ impl PendingUpload {
     /// The server session to delete when the item is discarded.
     pub fn server_session(&self) -> Option<String> {
         self.server_session_id.clone().or_else(|| self.created_session_id.clone())
+    }
+
+    /// The server had all of its sound when it last told its files.
+    fn is_whole_there(&self) -> bool {
+        !self.slots.is_empty() && self.slots.iter().all(|s| s.status == "ready")
+    }
+
+    /// Back in the queue as a recording the server has not seen: nothing ties it to the one deleted there.
+    fn start_anew(&mut self) {
+        self.client_ref = uuid::Uuid::new_v4().to_string();
+        self.server_session_id = None;
+        self.created_session_id = None;
+        self.slots.clear();
+        self.deleted_there = false;
+        self.last_error = None;
+        self.state = queued_state();
     }
 
     fn file_for(&self, role: &str) -> Option<PathBuf> {
@@ -284,7 +315,7 @@ impl From<&PendingUpload> for UploadItem {
             started_at: p.started_at.clone(),
             duration_ms: p.duration_ms,
             state: p.state.clone(),
-            last_error: p.last_error.clone(),
+            last_error: p.last_error.as_deref().map(crate::words::tr),
             attempts: p.attempts,
             imported: p.imported,
             progress: p.progress,
@@ -306,7 +337,7 @@ pub enum UploadOutcome {
     Ready { session_id: String },
     /// Sent, but the server is still assembling: keep the audio and check again next cycle.
     Verifying { session_id: String },
-    /// The session was deleted on the server (a tombstone, or the recording is gone): nothing left to send.
+    /// The session was deleted on the server (a tombstone, or the recording is gone): nothing more is sent to it.
     Deleted { session_id: String },
     /// An imported file the Library already holds (`409 duplicate_recording`): nothing was stored, nothing to retry.
     Duplicate,
@@ -338,17 +369,25 @@ impl Default for UploadTiming {
 /// What the queue does with an item after an upload attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AfterAttempt {
-    /// Remove the item and delete its local audio: every artifact is `ready`, or the session is gone.
+    /// Remove the item and delete its local audio: every artifact is `ready`, or was before the session was deleted.
     Remove,
     /// Keep the item (and its audio) in the state set on it.
     Keep,
 }
 
 /// Applies an attempt's result to the queue entry (pure; the worker stores the item or removes it). The local audio
-/// only goes once the server holds a verified copy (A6.DR8).
+/// only goes once the server holds a verified copy (A6.DR8). One deleted there before that stays: the server erases an
+/// upload that isn't finished at once, so the sound here is all there is of it.
 pub fn after_attempt(item: &mut PendingUpload, was_verifying: bool, result: &AppResult<UploadOutcome>) -> AfterAttempt {
     let resume = if was_verifying { states::VERIFYING } else { states::QUEUED };
     match result {
+        // The person tried again after its row said so, and it is still deleted there.
+        Ok(UploadOutcome::Deleted { .. }) if item.deleted_there => item.start_anew(),
+        Ok(UploadOutcome::Deleted { .. }) if !item.is_whole_there() => {
+            item.state = states::FAILED.into();
+            item.last_error = Some(DELETED_THERE.into());
+            item.deleted_there = true;
+        }
         Ok(UploadOutcome::Ready { .. } | UploadOutcome::Deleted { .. } | UploadOutcome::Duplicate) => return AfterAttempt::Remove,
         Ok(UploadOutcome::Verifying { .. }) => {
             item.state = states::VERIFYING.into();
@@ -561,12 +600,8 @@ pub async fn upload_with(
     };
     let session_id = created.session.id.clone();
     item.created_session_id = Some(session_id.clone());
-    item.slots = created
-        .recordings
-        .iter()
-        .filter(|r| declared.contains(&r.role))
-        .map(|r| UploadSlot { id: r.id.clone(), role: r.role.clone(), status: r.upload.status.clone(), chunk_size_bytes: r.upload.chunk_size_bytes })
-        .collect();
+    item.slots = created.recordings.iter().filter(|r| declared.contains(&r.role)).map(UploadSlot::from).collect();
+    item.deleted_there = false; // new, or restored there
     persist(item);
 
     for recording in &created.recordings {
@@ -662,7 +697,13 @@ async fn open_slots(
             }
         };
         match result {
-            Ok(created) if created.session.deleted => return Ok(Slots::Deleted(created.session.id)),
+            Ok(created) if created.session.deleted => {
+                // One that can still be restored lists its files; one that was erased lists none.
+                if !created.recordings.is_empty() {
+                    item.slots = created.recordings.iter().filter(|r| artifacts.iter().any(|a| a.role == r.role)).map(UploadSlot::from).collect();
+                }
+                return Ok(Slots::Deleted(created.session.id));
+            }
             Ok(created) => return Ok(Slots::Created(created)),
             Err(e) if item.imported && e.code() == Some("duplicate_recording") => return Ok(Slots::Duplicate),
             Err(e) if e.code() == Some("client_not_found") && item.client_id.is_some() && !client_cleared => {
