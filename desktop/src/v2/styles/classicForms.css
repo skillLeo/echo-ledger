@@ -51,8 +51,10 @@
 [data-design="v2"] :is(.sheet, .sign-in, .pairing, .lock-card) input[type="password"].input:lang(ur) { font-family: var(--el-text-body-font); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) input[type="password"].input:lang(ur)::placeholder { font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) textarea.input:lang(ur) { padding-block: var(--el-space-8); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
-/* The focus ring lies outside the field: its label and its help line keep clear of it. */
-[data-design="v2"] :is(.sheet, .sign-in, .pairing) .field:lang(ur) { gap: var(--el-space-8); }
+/* The focus ring lies outside the field: its label (the long last letter of "نام") and its help line keep clear of it. */
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .field:lang(ur) { gap: var(--el-space-12); }
+/* The words stand in the lower half of their line: the tick box beside them goes down to them. */
+[data-design="v2"] .sign-in-accept > input:lang(ur) { margin-block-start: var(--el-space-8); }
 [data-design="v2"] .sheet-backdrop { z-index: var(--el-layer-dialog); align-items: center; padding: var(--el-space-24); }
 [data-design="v2"] .sheet:not(.screen-viewer) {
   inline-size: min(100%, calc(var(--el-space-64) * 7.5));

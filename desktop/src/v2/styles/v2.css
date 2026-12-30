@@ -235,8 +235,8 @@
    Nastaliq has none (a row of empty boxes). The words that stand in such a field while it is empty stay Urdu's. */
 :lang(ur) :is(.el-input > input, input.el-input):is([type="password"], [type="time"], [type="date"], [type="number"], [type="email"], [type="url"], [type="tel"]) { font-family: var(--el-text-body-font); }
 :lang(ur) :is(.el-input > input, input.el-input):is([type="password"], [type="number"], [type="email"], [type="url"], [type="tel"])::placeholder { font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font); }
-/* The focus ring lies 4 px outside the frame: the label and the help line keep 4 more from it. */
-:lang(ur) .el-field { gap: var(--el-space-8); }
+/* The focus ring lies 4 px outside the frame, and the last letter of "نام" reaches 6 px under its line: they don't meet. */
+:lang(ur) .el-field { gap: var(--el-space-12); }
 /* A textarea scrolls, so it clips at its own padding edge: the frame's padding moves onto the textarea, 12 px above the
    first line and below the last, so the tallest and the deepest strokes stay inside. */
 :lang(ur) .el-input--area { padding: 0; }
@@ -4075,6 +4075,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-project-icon--md { inline-size: var(--el-space-32); block-size: var(--el-space-32); font-size: var(--el-text-caption-size); border-radius: var(--el-radius-md); }
 .el-project-icon--lg { inline-size: var(--el-space-48); block-size: var(--el-space-48); font-size: var(--el-text-title-s-size); border-radius: var(--el-radius-lg); }
 .el-project-icon__letters { overflow: hidden; white-space: nowrap; }
+/* The dots under an Urdu name's first letters ("نپ") reach under their line: the box that clips them is taller. */
+.el-project-icon__letters:dir(rtl) { padding-block: var(--el-space-4); }
 /* Its icon in place of the initials: 14 on the sidebar's 20 square, the icon sizes on the larger ones. */
 .el-project-icon--sm .el-icon > svg { inline-size: calc(var(--el-space-12) + var(--el-space-2)); block-size: calc(var(--el-space-12) + var(--el-space-2)); }
 .el-project-icon--teal { background: var(--el-role-label-teal-fill); color: var(--el-role-label-teal-text); }

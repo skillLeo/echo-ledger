@@ -18,13 +18,13 @@ const px = (name: string) => Number(new RegExp(`${name}:\\s*([\\d.]+)px;`).exec(
 /** How far down its line the words' baseline stands, in px. */
 const baseline = (file: string, size: number, line: number) => { const { up, down } = lineOf(font(file)); return line / 2 + ((up[0] - down[0]) / 2) * size; };
 
+// Measured in both engines, in parts of the letter's size above and below the baseline: "کریں" and "سائن اِن".
+const TALL = [1.69, 0.35], SHORT = [1.2, 0.35];
+/** The middle of a word's ink over its baseline. */
+const over = ([above, below]: number[]) => (above - below) / 2;
+
 describe("where Urdu words stand in their line", () => {
   const SIZES = [["body", 16, 30], ["caption", 14, 28], ["title-s", 16, 30], ["title-m", 20, 40], ["title-l", 24, 44]] as const;
-
-  // Measured in both engines, in parts of the letter's size above and below the baseline: "کریں" and "سائن اِن".
-  const TALL = [1.69, 0.35], SHORT = [1.2, 0.35];
-  /** The middle of a word's ink over its baseline. */
-  const over = ([above, below]: number[]) => (above - below) / 2;
 
   it.each(SIZES)("a word with a tall stroke stands a little over the middle, one without a little under it (%s)", (name, size, line) => {
     expect([px(`--el-text-urdu-${name}-size`), px(`--el-text-urdu-${name}-line`)]).toEqual([size, line]);
@@ -76,6 +76,27 @@ describe("where Urdu words stand in their line", () => {
     expect(Math.abs(top(".el-check") + 8 - words)).toBeLessThanOrEqual(1);
     expect(Math.abs(top(":is(.el-check-box, .el-toggle)") + own + 8 - words)).toBeLessThanOrEqual(1);
     expect(Math.abs(top(":is(.el-check-box, .el-toggle)") + 10 - words)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("what lies beside Urdu words", () => {
+  const rule = (sheet: string, selector: string) => sheet.split("\n").find((line) => line.startsWith(`${selector} {`)) ?? "";
+  const space = (body: string) => px(/var\((--el-space-\d+)\)/.exec(body)?.[1] ?? "none");
+
+  it("a field's focus ring stays clear of the label over it", () => {
+    // The ring lies 4 px outside the frame; the last letter of "نام" reaches 6 px under its line.
+    expect(space(rule(v2, ":lang(ur) .el-field"))).toBeGreaterThan(4 + 6);
+    expect(space(rule(classicForms, '[data-design="v2"] :is(.sheet, .sign-in, .pairing) .field:lang(ur)'))).toBeGreaterThan(4 + 6);
+  });
+
+  it("the tick box of the sign-in page goes down to its words", () => {
+    const words = baseline("urdu-line.ttf", 16, 30) - ((over(TALL) + over(SHORT)) / 2) * 16;
+    expect(Math.abs(space(rule(classicForms, '[data-design="v2"] .sign-in-accept > input:lang(ur)')) + 8 - words)).toBeLessThanOrEqual(1);
+  });
+
+  it("a project icon shows the dots under its letters", () => {
+    // "نپ" lost 3 px at the foot of the box that clips the letters.
+    expect(space(rule(v2, ".el-project-icon__letters:dir(rtl)"))).toBeGreaterThanOrEqual(3);
   });
 });
 
