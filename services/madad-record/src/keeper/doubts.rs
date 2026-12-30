@@ -551,7 +551,7 @@ impl Keeper {
                 self.counts.old_text += 1;
                 return;
             };
-            self.new_doubt(i, Fact { id: "#0".to_string(), ..fact }, None);
+            self.new_doubt_of(i, Fact { id: "#0".to_string(), ..fact }, None, news.vote);
             return;
         }
         let Some(old) = entry.fact(&news.fact.id).cloned() else {
@@ -586,6 +586,10 @@ impl Keeper {
             && (mine == self.standing(i, &old.id) && self.is_odd(i, &old.id) || mine.is_some_and(|k| facts::in_pieces(&fact.kind, &fact.readings[k]) || self.is_last_piece(i, &fact.readings[k])) || facts::or_a_thousandth(&fact));
         if is_odd {
             fact.state = State::Held;
+        }
+        if news.vote {
+            // A mark of the ears' vote on a fact of the line: from now on only a person settles it.
+            self.voted.insert(old.id.clone());
         }
         match (old.state, wanted) {
             // The quiet check is over, and it has heard the same words.
@@ -731,6 +735,11 @@ impl Keeper {
 
     /// Something only a later ear heard, for example a "not". It comes into the record as a doubt.
     fn new_doubt(&mut self, i: usize, fact: Fact, heard_by: Option<(u32, Option<Ear2>)>) {
+        self.new_doubt_of(i, fact, heard_by, false);
+    }
+
+    /// `vote`: it is a mark of the ears' vote (`FactNews::vote`), and the keeper knows it as one before anybody sees it.
+    fn new_doubt_of(&mut self, i: usize, fact: Fact, heard_by: Option<(u32, Option<Ear2>)>, vote: bool) {
         let entry = &self.lines[i];
         let line = &entry.line;
         let is_late = self.now.steady_ms > self.ended(i) + limit::HELD;
@@ -760,6 +769,9 @@ impl Keeper {
         fact.id = format!("{}/f{}", line.id, entry.highest + 1);
         fact.tries = Some(fact.tries.unwrap_or(0).max(1));
         let id = fact.id.clone();
+        if vote {
+            self.voted.insert(id.clone());
+        }
         self.put_new(i, Change { heard_by, ..Change::new(fact, State::Checking, By::Ears) });
         if wanted == State::Unsure {
             self.give_up(i, &id);
@@ -1076,7 +1088,8 @@ impl Keeper {
             let line_id = self.lines[i].line.id.clone();
             self.hand_out(Job::StopListening { line_id, fact_id: id.to_string(), round });
         }
-        let is_as_before = before.is_some_and(|(state, readings)| state == State::Clear && readings == fact.readings.len());
+        // The ears do not agree there: however their readings are counted, it is not as it was.
+        let is_as_before = before.is_some_and(|(state, readings)| state == State::Clear && readings == fact.readings.len()) && !self.voted.contains(id);
         let was_unsure = before.is_some_and(|(state, _)| state == State::Unsure);
         let state = match fact.kind.as_str() {
             _ if is_as_before && may_stay_clear(&fact) => State::Clear,
