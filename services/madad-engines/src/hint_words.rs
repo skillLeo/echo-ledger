@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use madad_core::data::{number_words, strings};
 use madad_core::key_facts::arabic_prefixes;
-use madad_core::text::{Token, fold, is_mark, tokens};
+use madad_core::text::{Token, fold, is_mark, is_space, is_word_letter, tokens};
 use serde_json::Value;
 
 use crate::terms::MAX_WORDS;
@@ -34,7 +34,29 @@ pub(crate) fn holds(term: &str) -> bool {
     stands_in(term) || (term.contains(GAPS) && stands_in(&term.replace(GAPS, " ")))
 }
 
+/// `term` with a space for the dot of an initial in front of a word: "A. March", د. كانون, ر. سعيد. The reader of facts cuts the
+/// first letter off that word, for "a.m.", a dinar (د.ك) or a riyal (ر.س).
+fn read_initials(term: &str) -> String {
+    let mut signs: Vec<char> = term.chars().collect();
+    for i in 1..signs.len() {
+        let seconds: &[char] = match signs[i - 1] {
+            'A' | 'a' | 'P' | 'p' => &['M', 'm'],
+            'د' => &['إ', 'ك'],
+            'ر' => &['س', 'ق', 'ع'],
+            _ => continue,
+        };
+        let alone = i < 2 || !(is_word_letter(signs[i - 2]) || is_mark(signs[i - 2]));
+        let at = i + 1 + usize::from(signs.get(i + 1).is_some_and(|c| is_space(*c)));
+        let goes_on = || signs[at + 1..].iter().find(|c| !is_mark(**c)).is_some_and(|c| is_word_letter(*c));
+        if signs[i] == '.' && alone && signs.get(at).is_some_and(|c| seconds.contains(c)) && goes_on() {
+            signs[i] = ' ';
+        }
+    }
+    signs.into_iter().collect()
+}
+
 fn stands_in(term: &str) -> bool {
+    let term = &read_initials(term);
     // A name has no language, and each of them has its own ways to write an English word.
     ["ar", "ur"].iter().any(|lang| {
         let tokens = tokens(term, lang);

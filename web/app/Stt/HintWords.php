@@ -25,6 +25,12 @@ final class HintWords
     /** Letters that only Urdu writes: Arabic writes none of its "and" and "for" onto a word with one of them. */
     private const URDU = '/[ٹڈڑںےۓہۃھکیگچپژ]/u';
 
+    /**
+     * The dot of an initial in front of a word: "A. March", د. كانون, ر. سعيد. The reader of facts cuts the first letter off that
+     * word, for "a.m.", a dinar (د.ك) or a riyal (ر.س).
+     */
+    private const INITIAL = '/(?<!['.Text::LETTER.Text::MARKS.'])(?=(?:[AaPp]\.'.Text::SPACE.'?[Mm]|د\.'.Text::SPACE.'?[إك]|ر\.'.Text::SPACE.'?[سقع])['.Text::MARKS.']*['.Text::LETTER.']).\K\./u';
+
     /** Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways. */
     private const GAPS = ["\u{200B}", "\u{200C}"];
 
@@ -49,6 +55,7 @@ final class HintWords
     /** What is left of [$term], read as [$read]: the same signs, at most with a space for a GAPS one. */
     private static function cut(string $term, string $read): string
     {
+        $read = (string) preg_replace(self::INITIAL, ' ', $read);
         $goes = self::places($read);
         if ($goes === []) {
             return $term;
@@ -71,7 +78,10 @@ final class HintWords
                 continue;
             }
             $part = self::withoutSmall($part);
-            $best = count($part) > count($best) ? $part : $best;
+            // An initial alone is no name: of "J. April Johnson" goes "Johnson".
+            if (count($part) > count($best) && array_any($part, static fn (Token $token): bool => mb_strlen($token->word) > 1)) {
+                $best = $part;
+            }
             $part = [];
         }
 
