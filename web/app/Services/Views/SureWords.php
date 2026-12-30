@@ -8,8 +8,10 @@ use App\Models\Transcript;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\NoteCheck;
+use App\Services\Madad\KeyFacts\Reader;
 use App\Stt\HindiLines;
 use App\Stt\ScriptCheck;
+use App\Support\HindiLetters;
 use App\Support\UnsureMarkers;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -47,7 +49,7 @@ final class SureWords
         $out = [];
         foreach ($lines as $i => $line) {
             $line = trim((string) $line);
-            if ($line === '' || HindiLines::isUnsure((array) ($segments[$i] ?? [])) || ($check[$i] ?? []) !== [] || self::hasUnsureNumber($line, self::LANGUAGE[$view] ?? self::languageOf($line, $language))) {
+            if ($line === '' || HindiLines::isUnsure((array) ($segments[$i] ?? [])) || ($check[$i] ?? []) !== [] || self::hasUnsureNumber($line, self::LANGUAGE[$view] ?? self::languageOf($line, $language), $view !== null || $language !== null)) {
                 continue;
             }
             $line = self::withoutMarkers($line);
@@ -93,22 +95,28 @@ final class SureWords
      */
     public static function isSure(string $line, ?string $language): bool
     {
-        return ! str_contains($line, SaidNumbers::VERIFY) && ! str_contains($line, SaidNumbers::VERIFY_URDU) && ! self::hasUnsureNumber($line, self::languageOf($line, $language));
+        return ! str_contains($line, SaidNumbers::VERIFY) && ! str_contains($line, SaidNumbers::VERIFY_URDU) && ! self::hasUnsureNumber($line, self::languageOf($line, $language), $language !== null);
     }
 
     /**
      * Whether a marker of [$line] stands on a number, or "[unclear]" right beside one ("[unclear] thousand"): what was
-     * said there nobody knows.
+     * said there nobody knows. A mark that holds a number word has one, whatever stands beside it ("[?نو] پیج").
+     *
+     * @param  bool  $known  false: the call's language is not known, and [$language] only tells the letters
      */
-    private static function hasUnsureNumber(string $line, string $language): bool
+    private static function hasUnsureNumber(string $line, string $language, bool $known): bool
     {
         if (preg_match_all('/\[(?:\?|unclear)[^\]]*\]/u', $line, $markers, PREG_OFFSET_CAPTURE) === 0) {
             return false;
         }
         try {
+            preg_match_all(UnsureMarkers::PATTERN, $line, $marked);
+            if (array_any($marked[1], fn (string $words): bool => self::holdsNumber($words, $line, $language, $known))) {
+                return true;
+            }
             // Spaces for the brackets: a number they stand in is read as one, and every character keeps its place.
             $plain = preg_replace_callback('/(\[\?|\[unclear:?)([^\]|]*)([^\]]*\])/u', fn (array $m): string => str_repeat(' ', strlen($m[1])).$m[2].str_repeat(' ', strlen($m[3])), $line) ?? $line;
-            $facts = array_filter(KeyFacts::read($plain, $language), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true));
+            $facts = array_filter(array_merge(...array_map(fn (string $l): array => KeyFacts::read($plain, $l), self::languagesOf($line, $line, $language, $known))), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true));
             foreach ($markers[0] as [$marker, $at]) {
                 $from = mb_strlen(substr($line, 0, $at));
                 $to = $from + mb_strlen($marker);
@@ -126,6 +134,36 @@ final class SureWords
 
             return true;
         }
+    }
+
+    /**
+     * Whether [$words] of [$line] hold a digit or a number word, also one that is often no number ("نو", "دو", "do"): when a
+     * text is checked against its line, such a word proves a number too.
+     */
+    private static function holdsNumber(string $words, string $line, string $language, bool $known): bool
+    {
+        if (preg_match('/\p{N}/u', $words) === 1) {
+            return true;
+        }
+        $words = HindiLetters::inUrdu($words);
+
+        return array_any(self::languagesOf($words, $line, $language, $known),
+            fn (string $l): bool => array_any(array_merge(...(new Reader($words, $l))->factsAndWeak()), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true)));
+    }
+
+    /**
+     * Every language that [$words] of [$line] may be read in when a text is checked against the line.
+     *
+     * @return list<string>
+     */
+    private static function languagesOf(string $words, string $line, string $language, bool $known): array
+    {
+        return match (true) {
+            ScriptCheck::counts($words)['arabic'] > 0 => $known ? [$language === 'ar' ? 'ar' : 'ur'] : ['ur', 'ar'],
+            // In an English line "so" and "do" are no hundred and no two.
+            $known && ($language === 'ar' || ($language === 'en' && KeyFacts::guessLang($line) === 'en')) => ['en'],
+            default => ['ur-Latn', 'en'],
+        };
     }
 
     private static function languageOf(string $line, ?string $language): string

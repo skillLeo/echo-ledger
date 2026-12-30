@@ -17,6 +17,7 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\CredentialVault;
 use App\Services\Views\SaidNumbers;
+use App\Support\HindiLetters;
 use Filament\Facades\Filament;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Facades\Queue;
@@ -327,6 +328,35 @@ describe('after a Live Assist call', function (): void {
             ->and($report['action_items'])->toBe(['Send the plan on 5 March', 'Send an invoice for 2,700 dollars (verify)'])
             ->and($report['mistakes'])->toBe([['said' => 'It is 5,400 dollars (verify)', 'fact' => 'It is 4,500 dollars']])
             ->and(ClientMemoryItem::query()->withoutGlobalScopes()->orderBy('id')->pluck('text')->all())->toEqualCanonicalizing(['My action: Send the plan on 5 March', 'My action: Send an invoice for 2,700 dollars (verify)']);
+    });
+
+    /** The report of a call whose other side says [$said], where the model writes that we build [$written]; the line is kept as the call keeps it. */
+    $promised = function (string $said, string $written): array {
+        $session = ($this->ended)();
+        AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => 't9', 'channel' => 'other', 'start_ms' => 90_000, 'end_ms' => 95_000, 'text' => HindiLetters::inUrduMarked($said), 'language' => 'ur']);
+        fakeAssistReportAi(($this->words)(['summary' => "They want a shop. They need {$written}.", 'mistakes' => [], 'promises' => ["Build {$written}"], 'action_items' => ["Send a draft of {$written}"],
+            'follow_up_email' => ['subject' => 'The shop', 'body' => "Thank you for the call. We will build {$written}."]]));
+
+        return array_intersect_key(app(AssistReport::class)->make($session, null), array_flip(['summary', 'promises', 'action_items', 'follow_up_email']));
+    };
+    $signedAs = fn (string $written): array => ['summary' => "They want a shop. They need {$written} (verify).", 'promises' => ["Build {$written} (verify)"], 'action_items' => ["Send a draft of {$written} (verify)"],
+        'follow_up_email' => ['subject' => 'The shop', 'body' => 'Thank you for the call.', 'left_out' => ["We will build {$written}."]]];
+
+    it('marks a number that rests only on a word with a mark, whatever is counted, and keeps it out of the email', function () use ($promised, $signedAs): void {
+        expect(HindiLetters::inUrduMarked('हमें नो पेज चाहिए'))->toBe('ہمیں [?نو] پیج چاہئے')
+            ->and($promised->call($this, 'हमें नो पेज चाहिए', '9 pages'))->toBe($signedAs('9 pages'));
+
+        // What HindiLetters keeps "نو" before: page, piece, screen, item, user, child, people, and the small words.
+        $things = ['पेज', 'पेजेज', 'पेजेस', 'पन्ने', 'सफ़े', 'पीस', 'स्क्रीन', 'स्क्रीन्स', 'आइटम', 'आइटम्स', 'यूज़र', 'यूज़र्स', 'बच्चे', 'बच्चों', 'बच्चा', 'लोग', 'बंदे', 'आदमी', 'बार', 'नंबर', 'पॉइंट', 'वाले', 'से', 'तक', 'के', 'पर', 'ही'];
+        foreach ($things as $thing) {
+            expect($promised->call($this, "हमें नो {$thing} चाहिए", '9 of them'))->toBe($signedAs('9 of them'), $thing);
+        }
+    });
+
+    it('says a number as sure when the mark stands on a word that is none', function () use ($promised): void {
+        $kept = 'ہمیں پانچ پیج کی [?ویبسائٹ] چاہیے';
+        expect($promised->call($this, $kept, '5 pages'))->toBe(['summary' => 'They want a shop. They need 5 pages.', 'promises' => ['Build 5 pages'], 'action_items' => ['Send a draft of 5 pages'],
+            'follow_up_email' => ['subject' => 'The shop', 'body' => 'Thank you for the call. We will build 5 pages.']]);
     });
 
     it('leaves the sentence out of the email, and says which', function (): void {

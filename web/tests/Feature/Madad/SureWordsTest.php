@@ -145,6 +145,35 @@ describe('a title', function (): void {
     });
 });
 
+/*
+| A mark on a number word is an unsure number, whatever stands beside it: a word that is often no number ("نو", "دو", "do")
+| proves one all the same when a text is checked against its line.
+*/
+it('sees an unsure number in a mark on a number word alone, in every kind of letters', function (?string $language, string $marked): void {
+    foreach (['%s', 'x %s y', 'ہمیں %s پیج چاہیے', '%s، اور کچھ', 'we need %s pages', 'hamein %s bande chahiye'] as $line) {
+        expect(SureWords::isSure(sprintf($line, $marked), $language))->toBeFalse(sprintf($line, $marked));
+    }
+})->with([null, 'ur'])->with(['[?نو]', '[?دو]', '[?سو]', '[?ایک]', '[?نائن]', '[?پانچ ہزار]', '[?پانچ لوگ]', '[?نو،]', '[?नौ]', '[?दो]', '[?९]', '[?9]', '[?۹]', '[?5k]', '[?nau]', '[?do]', '[?saat]', '[?nine]', '[?one]', '[?Five thousand]']);
+
+it('reads a line of a call whose language is not known in each it may be in', function (string $line): void {
+    expect(SureWords::isSure($line, null))->toBeFalse();
+})->with(['[?sawa] hazar rupay', 'paanch [?so] log', '[?نصف] ألف ريال', 'نريد [?تسع] صفحات']);
+
+it('sees one in an English and an Arabic call too, and none in a word that is no number there', function (): void {
+    foreach (['We need [?two] pages', 'We need [?one] page', 'That is [?12] users'] as $line) {
+        expect(SureWords::isSure($line, 'en'))->toBeFalse($line);
+    }
+    expect(SureWords::isSure('نريد [?تسع] صفحات', 'ar'))->toBeFalse()->and(SureWords::isSure('نريد [?واحد] منهم', 'ar'))->toBeFalse()
+        // "So" and "do" are a hundred and two only in Urdu.
+        ->and(SureWords::isSure('[?So] we need 5 pages', 'en'))->toBeTrue()->and(SureWords::isSure('We [?do] need 5 pages', 'en'))->toBeTrue();
+});
+
+it('changes nothing for a mark on another word and for a line without a mark', function (string $line): void {
+    foreach ([null, 'ur', 'en'] as $language) {
+        expect(SureWords::isSure($line, $language))->toBeTrue($line);
+    }
+})->with(['ہمیں پانچ پیج کی [?ویبسائٹ] چاہیے', '[?no], پانچ پیج نہیں', 'ہمیں نو پیج چاہیے', 'We need 5 pages for the [?shop]', 'We need nine pages', 'Hamein nau pages chahiye']);
+
 it('leaves out every number when the check itself breaks, and logs no word', function (): void {
     expect(SureWords::keepsNumbers('Shop for 15,000', [['no text']], 'en'))->toBeFalse() // @phpstan-ignore argument.type
         ->and(SureWords::keepsNumbers('The new shop', [['no text']], 'en'))->toBeTrue(); // @phpstan-ignore argument.type
