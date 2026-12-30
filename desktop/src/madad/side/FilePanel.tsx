@@ -31,6 +31,8 @@ export interface FilePanelProps {
   name: string;
   /** The call runs: its own words are read as they come. */
   live: boolean;
+  /** Nothing is heard right now: "live" would not be true. */
+  paused?: boolean;
   /** Nobody has started a call yet. */
   waits?: boolean;
   /** False: a call that is read only. The assistant reads nothing in it, so nothing says that it does. */
@@ -49,7 +51,7 @@ export interface FilePanelProps {
 
 const READS: readonly { key: WordKey; count?: keyof FileCounts }[] = [{ key: "reads.0" }, { key: "reads.1", count: "calls" }, { key: "reads.2", count: "documents" }, { key: "reads.3", count: "rules" }];
 
-export function FilePanel({ lang, digits = "latin", assistant, name, live, waits = false, isRead = true, pack, counts = {}, items = [], facts = [], open = [], privacy, onOpenFile }: FilePanelProps) {
+export function FilePanel({ lang, digits = "latin", assistant, name, live, paused = false, waits = false, isRead = true, pack, counts = {}, items = [], facts = [], open = [], privacy, onOpenFile }: FilePanelProps) {
   const say = (text: string, className?: string) => <Said own className={className} text={text} lang={lang} digits={digits} />;
   // What both said yes to stands here also while one side wants something else: that is in the strip and in Agreed.
   const known: (Tile & Pick<Fact, "id" | "about" | "unchecked">)[] = items.filter(({ deal, offer }) => deal ?? offer).map((item) => ({ id: item.id, about: item.topic.names[lang], ...tileOf(item.deal ? { deal: item.deal } : item, lang, name) }));
@@ -67,7 +69,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, waits
               <li key={key} data-now={(n === 0 && live) || undefined}>
                 <span className="mdx-number" aria-hidden="true">{say(String(n + 1))}</span>
                 {say(word(key, lang), "mdx-read")}
-                {n === 0 && live && say(word("reads.4", lang), "mdx-live")}
+                {n === 0 && live && say(word(paused ? "L.paused" : "reads.4", lang), paused ? "mdx-paused" : "mdx-live")}
                 {n === 0 && waits && say(word("reads.waiting", lang), "mdx-quiet")}
                 {many !== undefined && say(String(many), "mdx-quiet")}
               </li>

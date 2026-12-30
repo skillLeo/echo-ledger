@@ -1,6 +1,7 @@
 // The moment after "Read back": the sentence to read aloud, big and in their language, and then the wait for their yes. Nothing here can
 // make a deal: the user's presses go out as commands, and what is agreed comes back in the message.
 import { menuProps } from "../frame/menuText";
+import { meaningOf } from "../cards/cardText";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
 import { Act } from "../pages/Act";
@@ -34,6 +35,7 @@ export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHea
   const yours = agreed.state === "waiting_me";
   const them = nameOf(name, lang);
   const sentence = say?.purpose === "read_back" && say.text !== undefined ? say : undefined;
+  const meaning = sentence && meaningOf(sentence);
   const points = inReadBack(agreed).map((item) => pointOf(item, lang, name));
   return (
     <section className="mdg" aria-label={word("card.readBack", lang)} {...menuProps(lang)}>
@@ -43,7 +45,7 @@ export function ReadBack({ agreed, say, lang, name, assistant, digits, cannotHea
           {!waiting && !yours && <Said className="mdg-quiet" text={word("agreed.readAloud", lang, { name: them })} lang={lang} own />}
           {/* It is read aloud as it stands: its digits are its own. */}
           <Said as="p" className="mdg-sentence" text={sentence.text} lang={sentence.lang} />
-          <Said as="p" className="mdg-meaning" text={sentence.meaning.text} lang={sentence.meaning.lang} digits={digits} />
+          {meaning && <Said as="p" className="mdg-meaning" text={meaning.text} lang={meaning.lang} digits={digits} />}
         </div>
       )}
       {cannotHear && <p className="mdg-why"><FrameIcon name="warn" /><Said text={word("agreed.cannotHear", lang, { assistant, name: them })} lang={lang} own /></p>}

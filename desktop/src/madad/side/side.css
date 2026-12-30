@@ -21,6 +21,8 @@
 .mdx-head { display: flex; align-items: flex-start; gap: var(--el-space-8); }
 .mdx-head > span:first-child { flex: 1; min-inline-size: 0; }
 .mdx-head h2 { font-size: var(--el-desktop-text-panel-title-size); line-height: 1.5; }
+/* The sign itself stands on the line of the title and on the edge of the cards; the room to press reaches past them. */
+.mdx-head > .mdf-holder { margin-block: calc((1.5 * var(--el-desktop-text-panel-title-size) - var(--mdf-press)) / 2); margin-inline-end: calc((var(--el-icon-md) - var(--mdf-press)) / 2); }
 /* The panel cuts off what leaves it, so the button's name stands inside. */
 .mdx-head .mdf-tip { inset-inline: auto 0; translate: none; }
 .mdx .mdx-head .mdf-icon { inline-size: var(--el-icon-md); block-size: var(--el-icon-md); }
@@ -30,7 +32,7 @@
 .mdx-play-button { display: grid; flex: none; place-items: center; inline-size: calc(var(--el-space-40) + var(--el-space-4)); block-size: calc(var(--el-space-40) + var(--el-space-4)); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .mdx-play-button:not([aria-disabled="true"]):hover { background: var(--el-role-accent-hover); }
 .mdx-play-button[aria-disabled="true"] { background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); cursor: default; }
-.mdx-play-button > .mdf-icon { fill: currentColor; stroke: none; }
+.mdx .mdx-play-button > .mdf-icon { inline-size: var(--el-space-32); block-size: var(--el-space-32); fill: currentColor; stroke: none; }
 .mdx-wave { flex: 1; min-inline-size: 0; block-size: var(--el-space-32); fill: none; stroke: var(--el-role-border-strong); stroke-width: 3; stroke-linecap: round; }
 .mdx-wave > line { vector-effect: non-scaling-stroke; }
 .mdx-wave > [data-played] { stroke: var(--el-role-accent-default); }
@@ -66,7 +68,8 @@
 .mdx-reads > [data-now] { font-weight: 600; }
 .mdx-reads > [data-now] > .mdx-number { background: var(--mdf-tint); color: var(--el-role-accent-text); }
 .mdx-read { flex: 1; min-inline-size: 0; }
-.mdx-live { color: var(--el-role-danger-default); font-size: var(--el-desktop-text-secondary-size); font-weight: 400; }
+:is(.mdx-live, .mdx-paused) { color: var(--el-role-danger-default); font-size: var(--el-desktop-text-secondary-size); font-weight: 400; }
+.mdx-paused { color: var(--el-role-warning-default); }
 
 .mdx-facts { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .mdx-facts > li { padding: var(--el-space-8) var(--el-space-12); border: var(--mdx-line); border-radius: var(--el-radius-lg); }

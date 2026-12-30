@@ -275,6 +275,9 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
 export const saidBy = (line: string, lang: WindowLang, name?: string): string =>
   line.startsWith("me-") ? word("W.youS", lang) : line.startsWith("them-") && name ? word("W.he", lang, { name: own(name) }) : word("card.said", lang);
 
+/** What it means, unless that says the same words again: who reads what to say in the window's own language needs no second line. */
+export const meaningOf = <T extends { text: string }>({ text, meaning }: { text?: string; meaning?: T }): T | undefined => (meaning && meaning.text.trim() !== text?.trim() ? meaning : undefined);
+
 /** "What did I miss?" (contract 1.3.0): the last minute in one to three points, each from one line. */
 export type Missed = Extract<Say, { purpose: "missed" }>;
 export const MOST_POINTS = 3;

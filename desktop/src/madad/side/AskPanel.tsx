@@ -1,6 +1,7 @@
 // The tab Ask: what our user asked in this call, and each answer with its source. What to say stands apart from what is only for our
 // user, so nobody reads a hint aloud.
 import { useEffect, useId, useRef } from "react";
+import { meaningOf } from "../cards/cardText";
 import { Proofs } from "../cards/Proofs";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
@@ -74,6 +75,7 @@ const Hint = ({ text, said, lang }: { text: string; said: string; lang: WindowLa
 function Answer({ say: given, privacy, lang, digits, onHear, onOpen }: { say: Say | undefined; lang: WindowLang; digits?: Digits } & Pick<AskPanelProps, "privacy" | "onHear" | "onOpen">) {
   const say = sayFor(given, privacy);
   if (!say) return null;
+  const meaning = meaningOf(say);
   return (
     <>
       {say.note && <Hint text={say.note.text} said={say.note.lang} lang={lang} />}
@@ -81,7 +83,7 @@ function Answer({ say: given, privacy, lang, digits, onHear, onOpen }: { say: Sa
         <div className="mdx-say">
           <span className="mdx-say-title"><FrameIcon name="say" />{word("L.sayT", lang)}</span>
           <Said as="p" className="mdx-sentence" text={say.text} lang={say.lang} />
-          {say.meaning && <Said as="p" className="mdx-quiet" text={say.meaning.text} lang={say.meaning.lang} digits={digits} />}
+          {meaning && <Said as="p" className="mdx-quiet" text={meaning.text} lang={meaning.lang} digits={digits} />}
         </div>
       )}
       {say.sources && <div className="mdc mdx-sources" {...menuProps(lang)}><Proofs proofs={say.sources} lang={lang} digits={digits} action={(n) => <ProofButton proof={say.sources![n]} lang={lang} onHear={onHear} onOpen={onOpen} />} /></div>}

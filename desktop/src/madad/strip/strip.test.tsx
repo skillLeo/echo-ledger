@@ -640,6 +640,14 @@ describe("the button for help with an answer", () => {
   });
 });
 
+it("says what a sentence means only in other words than the sentence itself", () => {
+  const means = () => document.querySelector(".mdc-meaning")?.textContent;
+  const { rerender } = draw({ call: { state, say } });
+  expect(means()).toBe("هل نبقيها خمسين بالمئة؟");
+  rerender(strip({ call: { state, say: { ...say, meaning: { lang: "en", text: "Shall we keep fifty percent?" } } } }));
+  expect(means()).toBeUndefined();
+});
+
 describe("a card that is waved away", () => {
   it("is wrong or not important, one press for both, and only a warning can be", () => {
     const actions = all();
