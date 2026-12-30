@@ -56,7 +56,7 @@ interface Around {
 type Place = CallStripProps & { card: Card | undefined; around: Around };
 
 /** Its place keeps its height, so many words get smaller letters; only what does not fit even then can be scrolled. Nothing is cut off.
- *  Each size is tried with more air first (`data-airy`): lines farther apart. */
+ *  Each size is tried with more air first (`data-airy`): lines farther apart, and a long quote in two lines. */
 const FITS = [["", true], ["", false], ["small", true], ["small", false], ["scroll", false]] as const;
 function fit(box: HTMLElement) {
   for (const [step, airy] of FITS) {

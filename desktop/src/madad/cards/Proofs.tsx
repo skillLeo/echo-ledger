@@ -12,6 +12,13 @@ const ROOM = 2;
 /** Between where it is from and the minute or the page. It goes with the first of them. */
 const POINT = " · ";
 
+/** "Call · Tue 1 Dec 2026, 3:12 PM": what stands around the day goes as a whole where it has no room (cards.css, mdc-said). */
+function DayOf({ from, day, lang, digits }: { from: string; day: string; lang: WindowLang; digits?: Digits }) {
+  const at = from.indexOf(day);
+  const more = (text: string) => text && <Said own className="mdc-source-more" text={text} lang={lang} digits={digits} />;
+  return <span className="mdc-source-from">{more(from.slice(0, at))}<Said own text={day} lang={lang} digits={digits} />{more(from.slice(at + day.length))}</span>;
+}
+
 export function Proofs({ proofs, lang, digits, action }: { proofs: readonly Proof[] | undefined; lang: WindowLang; digits?: Digits; action?: (n: number) => ReactNode }) {
   // `n` counts as the card does, also over a proof that is not drawn.
   const known = (proofs ?? []).flatMap((proof, n) => {
@@ -22,7 +29,7 @@ export function Proofs({ proofs, lang, digits, action }: { proofs: readonly Proo
   const more = known.length - ROOM;
   return (
     <ul className="mdc-proofs">
-      {known.map(({ n, icon, quote, source, place, named }, i) => (
+      {known.map(({ n, icon, quote, source, place, day, named }, i) => (
         <li key={n} className="mdc-proof">
           <CardIcon name={icon} />
           <span className="mdc-proof-text">
@@ -31,7 +38,8 @@ export function Proofs({ proofs, lang, digits, action }: { proofs: readonly Proo
             {source && place && (
               <span className="mdc-small mdc-source">
                 <span className="mdc-source-lead">
-                  <Said own className="mdc-source-from" text={source.slice(0, -place.length)} lang={named ? "" : lang} name={named} digits={named ? undefined : digits} />
+                  {day ? <DayOf from={source.slice(0, -place.length)} day={day} lang={lang} digits={digits} />
+                    : <Said own className="mdc-source-from" text={source.slice(0, -place.length)} lang={named ? "" : lang} name={named} digits={named ? undefined : digits} />}
                   <span className="mdc-source-point">{POINT}</span>
                 </span>
                 <Said own className="mdc-source-place" text={place.slice(POINT.length)} lang={lang} digits={digits} />

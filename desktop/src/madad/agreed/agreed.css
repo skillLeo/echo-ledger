@@ -61,7 +61,8 @@
 /* The deal inside the green card of the strip (cards.css draws the card). The strip has one height: the points stand in one row and the two
    sentences beside each other. Where the card may grow, all of them stand under each other. */
 .mdg-tiles { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: var(--el-space-8); }
-.mdg-tile { min-inline-size: 0; padding: var(--el-space-8) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+/* The tick stands at the foot of every tile, also beside one whose value takes two lines. */
+.mdg-tile { display: flex; flex-direction: column; min-inline-size: 0; padding: var(--el-space-8) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
 .mdg-tile[data-over] { display: none; }
 .mdg-tile--more { display: grid; place-items: center; color: var(--el-role-text-secondary); font-weight: 600; }
 .mdc[data-check="9"] .mdc-proofs { flex-direction: row; }
@@ -71,14 +72,14 @@
 @container mdc-place (inline-size < 440px) {
   .mdg-tiles { grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) + var(--el-space-48)), 1fr)); grid-auto-flow: row; }
   .mdg-tile { padding-inline: var(--el-space-12); }
-  .mdg-tile[data-over] { display: block; }
+  .mdg-tile[data-over] { display: flex; }
   .mdg-tile--more { display: none; }
   .mdg-tile .mdg-ok { display: flex; }
   .mdc[data-check="9"] .mdc-proofs { flex-direction: column; }
   .mdc[data-check="9"] .mdc-proof { flex: none; }
 }
 .mdg-tile .mdg-topic { font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); }
-.mdg-ok { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-success-default); font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); }
+.mdg-ok { display: flex; align-items: center; margin-block-start: auto; gap: var(--el-space-4); color: var(--el-role-success-default); font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line); }
 .mdg-ok > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mdg-time { color: var(--el-role-success-default); font-weight: 600; }
 .mdg-by-you { display: block; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-small-size); }

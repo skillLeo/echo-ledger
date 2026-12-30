@@ -108,6 +108,8 @@
 .mdx .mdx-sources .mdc-source-point { white-space: normal; }
 .mdx .mdx-sources .mdc-source-place { white-space: normal; }
 .mdx .mdx-sources .mdc-small .mdc-whole { display: inline; }
+/* A long quote takes a second line before it is cut. */
+.mdx .mdx-sources .mdc-proof-text > .mdc-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; inline-size: fit-content; max-inline-size: 100%; overflow: hidden; text-align: start; white-space: normal; }
 .mdx form { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }
 .mdx input { appearance: none; text-overflow: ellipsis; inline-size: 100%; min-block-size: calc(var(--el-space-40) + var(--el-space-4)); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 .mdx input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }

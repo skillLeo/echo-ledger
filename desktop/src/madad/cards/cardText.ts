@@ -223,6 +223,8 @@ export interface ProofText {
   source?: string;
   /** The end of the source, with the point before it: the minute or the page. It is never cut off. */
   place?: string;
+  /** The day of a call as it stands in the source: where the whole of it has no room, the day and the minute find the call. */
+  day?: string;
   /** The source is a name that is not ours, of a file or of a list of holidays: it runs in its own direction, or an Arabic row
    *  would cut off its beginning. */
   named?: boolean;
@@ -241,8 +243,12 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "this_call":
       return { icon: "clock", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places.this_call[lang]], minuteIn(proof.start_ms, lang)) };
     case "call":
-    case "voice_note":
-      return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)) };
+    case "voice_note": {
+      // "Voice note" has to stay: its minute is no minute of a call.
+      const at = proof.kind === "call" ? proof.at?.slice(0, 10) : undefined;
+      const day = at && dayText(at, lang, { short: true, weekday: false, year: Number(at.slice(0, 4)) !== new Date().getFullYear() });
+      return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)), ...(day && { day }) };
+    }
     case "document":
       return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, named: true, ...from([own(proof.name)], proof.page === undefined ? undefined : places.page[lang].replace("{n}", String(proof.page))) };
     case "rule":

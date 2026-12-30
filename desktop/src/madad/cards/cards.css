@@ -62,6 +62,10 @@
 .mdc-source-from { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
 .mdc-source-point { flex: none; white-space: pre; }
 .mdc-source-place { flex: none; order: -1; }
+/* Cut in its middle the day of a call ended in dots and a hole before the minute. Where there is less room its day and its minute stand alone. */
+.mdc-proof-text { container: mdc-said / inline-size; }
+@container mdc-said (inline-size < 300px) { .mdc-source-more { display: none; } }
+.mdc--say .mdc-proofs:has(> :nth-child(2)) .mdc-source-more { display: none; }
 /* A quote runs in its own direction and stands on the card's side. Nastaliq stands higher than its size says: its row is higher too, or
    the letters would stand on the edge. */
 .mdc[dir="rtl"] :is(.mdc-quote, .mdc-name) { text-align: right; }
