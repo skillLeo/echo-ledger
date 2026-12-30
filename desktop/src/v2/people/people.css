@@ -170,6 +170,13 @@
 /* It is cut at its own end, whatever the page's direction is, and stands on the page's side. */
 /* Two lines of it: the words are the proof, and in one line their end was cut on a usual window. */
 .el-people-fact__quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-align: -webkit-match-parent; text-align: match-parent; }
+/* Urdu letters stand far above and below their line, a first ک also before it: the box has room for them all (measured:
+   13.5 px above, 9.5 px below, whatever the window's language is), and the card's edge and the next line stay clear. */
+.el-people-fact__quote:lang(ur) { padding: var(--el-space-16) var(--el-space-8) var(--el-space-12); margin: calc(-1 * var(--el-space-8)); }
+/* With more words than two lines the third line's strokes stood in the second, cut. An empty shape as wide as the box and
+   under its two lines sends the third line far down, out of sight. */
+.el-people-fact__quote[data-more]:lang(ur) { box-sizing: content-box; block-size: calc(2 * var(--el-text-urdu-body-line)); }
+.el-people-fact__quote[data-more]:lang(ur) > .el-people-said::before { content: ""; float: left; inline-size: 100%; block-size: calc(6 * var(--el-text-urdu-body-line)); shape-outside: inset(calc(2 * var(--el-text-urdu-body-line)) 0 0); }
 .el-people-state { flex: none; font-size: var(--el-text-mono-size); font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); white-space: nowrap; }
 .el-people:lang(ur) .el-people-state { font-size: var(--el-text-urdu-caption-size); }
 .el-people-state[data-state="agreed"] { color: var(--el-role-success-default); }

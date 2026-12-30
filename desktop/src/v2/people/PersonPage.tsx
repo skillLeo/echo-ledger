@@ -5,7 +5,7 @@ import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../compone
 import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Form, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
 import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
-import { callIcon, inOrder, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
+import { callIcon, inOrder, proofsWords, Quiet, Quote, ReadMark, Square, StateMark } from "./parts";
 import { LABEL_WORD } from "./rowLine";
 import { HearIcon, SendIcon } from "./callIcons";
 import { TryIt } from "./TryIt";
@@ -14,7 +14,6 @@ import { Whereabouts, type WhereActions } from "./Whereabouts";
 import { dayFull, dayShort, dayYear } from "./when";
 import { fieldDir } from "../../i18n";
 import { timestamp } from "../../lib/format";
-import { langProps } from "../../madad/bidi";
 import { say } from "../../madad/now/words";
 import { word } from "../../madad/words";
 
@@ -109,7 +108,7 @@ function FactRow({ topic, name, actions, lookAt }: { topic: Topic; name: string;
         {topic.unseen?.map((look) => <span key={look.id} className="el-people-unseen" data-unchecked><span className="el-caption" dir="auto">{inOrder(look.value)}</span><LookMark look={look} actions={actions} here={lookAt === look.id} /></span>)}
       </div>
       <div className="el-people-fact__why">
-        {topic.quote && <p className="el-people-fact__quote" {...langProps(saidIn(topic.quote))} title={topic.quote.text}><Said text={topic.quote.text} lang={topic.quote.lang} /></p>}
+        {topic.quote && <Quote text={topic.quote.text} lang={topic.quote.lang} />}
         <span className="el-caption">{proofsWords(topic.proofs, words)}</span>
       </div>
       <StateMark topic={topic} name={name} />
