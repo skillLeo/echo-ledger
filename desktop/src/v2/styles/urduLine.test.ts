@@ -52,13 +52,20 @@ describe("where Urdu words stand in their line", () => {
     // The rules that keep the computer's own face first: names in Latin letters, which it draws, Urdu in an English
     // window, and a pill's problem.
     const LATIN = [/:dir\(ltr\)/, /^\.el-root:where\(:not\(:lang\(ur\)\)\) \[lang="ur"\]$/, /^\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\)$/];
-    for (const sheet of [v2, classicForms]) {
-      const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => /font-family:[^;]*var\(--el-[\w-]*urdu[\w-]*-font\)/.test(body));
-      expect(rules.length).toBeGreaterThanOrEqual(4);
-      for (const [, selector, body] of rules) {
-        if (LATIN.some((one) => one.test(selector.trim()))) continue;
-        expect(body, selector.trim()).toMatch(/font-family: "(EL Urdu Line|Noto Nastaliq Urdu Field)", var\(/);
-      }
+    // Urdu words on an English page keep that page's line; the rule after it is the Urdu window's own.
+    const BOTH: Record<string, string> = {
+      '.el-root .el-people [lang="ur"]': '.el-root .el-people:lang(ur) [lang="ur"]',
+      ".el-root .el-doubt-note__heard:lang(ur)": ".el-root:lang(ur) .el-doubt-note__heard:lang(ur)",
+    };
+    for (const [name, least] of [["v2/styles/v2.css", 4], ["v2/styles/classicForms.css", 4], ["v2/people/people.css", 2], ["v2/components/checkMark.css", 2], ["v2/assist/screenHelp/projectChange.css", 2]] as const) {
+      const rules = [...css(name).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }))
+        .filter(({ body }) => /font-family:[^;]*var\(--el-(?:[\w-]*urdu[\w-]*-font|font-family-urdu)\)/.test(body));
+      expect(rules.length, name).toBeGreaterThanOrEqual(least);
+      rules.forEach(({ selector, body }, at) => {
+        if (LATIN.some((one) => one.test(selector))) return;
+        if (BOTH[selector]) return expect(rules[at + 1]?.selector).toBe(BOTH[selector]);
+        expect(body, `${name} ${selector}`).toMatch(/font-family: "(EL Urdu Line|Noto Nastaliq Urdu Field)", var\(/);
+      });
     }
   });
 

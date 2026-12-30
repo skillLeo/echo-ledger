@@ -6,7 +6,7 @@
 .el-pc__counts { flex-shrink: 0; font-family: var(--el-font-family-mono); }
 /* "(new)" is words, so in the window's own face (Urdu's in Urdu); the +/− counts stay mono. */
 .el-pc__counts.el-pc__counts--words { font-family: var(--el-font-family-sans); }
-.el-root:lang(ur) .el-pc__counts.el-pc__counts--words, :lang(ur) .el-root .el-pc__counts.el-pc__counts--words { font-family: var(--el-font-family-urdu); }
+.el-root:lang(ur) .el-pc__counts.el-pc__counts--words, :lang(ur) .el-root .el-pc__counts.el-pc__counts--words { font-family: "EL Urdu Line", var(--el-font-family-urdu); }
 .el-pc__code { white-space: pre; overflow-wrap: normal; padding-inline: 0; }
 .el-pc__line { display: flex; min-inline-size: max-content; padding-inline-end: var(--el-space-8); }
 .el-pc__line--added { background: var(--el-role-success-soft); }
@@ -25,7 +25,7 @@
 /* The lines left out: words, in the window's own face (the code's mono face is for code only). */
 .el-pc__gap { display: block; padding: var(--el-space-2) var(--el-space-8); color: var(--el-role-text-secondary); background: var(--el-role-bg-surface); text-align: start; }
 .el-root .el-sh .el-sh__code .el-pc__gap { font-family: var(--el-font-family-sans); }
-.el-root:lang(ur) .el-sh .el-sh__code .el-pc__gap, :lang(ur) .el-root .el-sh .el-sh__code .el-pc__gap { font-family: var(--el-font-family-urdu); }
+.el-root:lang(ur) .el-sh .el-sh__code .el-pc__gap, :lang(ur) .el-root .el-sh .el-sh__code .el-pc__gap { font-family: "EL Urdu Line", var(--el-font-family-urdu); }
 /* A long change's rows past the first ones: never "unchanged", its own row with Show all; Apply waits for it. */
 .el-pc__more {
   display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8);

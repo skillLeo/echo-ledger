@@ -15,6 +15,8 @@
    which float outside this element. Urdu keeps Nastaliq: neither is ever drawn in the other's letters. */
 .el-root .el-people:lang(ar), .el-root .el-people [lang="ar"], .el-root.el-layer:lang(ar) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .el-root .el-people [lang="ur"] { font-family: var(--el-text-urdu-body-font); }
+/* On an Urdu page they stand on its words' line (v2.css, "EL Urdu Line"), on an English or Arabic one on that page's. */
+.el-root .el-people:lang(ur) [lang="ur"] { font-family: "EL Urdu Line", var(--el-text-urdu-body-font); }
 /* A field with words from right to left takes the face of an Urdu field (v2.css); on an Arabic page it takes the page's. */
 :is(.el-root .el-people:lang(ar), .el-root.el-layer:lang(ar)) .el-input > :is(input, textarea):dir(rtl) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .el-people__in { display: flex; flex-direction: column; gap: var(--el-space-20); min-block-size: 100%; }
