@@ -20,11 +20,14 @@
   font-family: var(--el-text-body-font); font-size: var(--el-text-body-size); line-height: var(--el-text-body-line);
 }
 [data-design="v2"] .sheet-backdrop { z-index: var(--el-layer-dialog); align-items: center; padding: var(--el-space-24); }
-[data-design="v2"] .sheet:not(.screen-viewer) {
+/* The plan and payment window (.flow-sheet) keeps its own width and room: its head, body and foot have theirs. */
+[data-design="v2"] .sheet:not(.screen-viewer, .flow-sheet) {
   inline-size: min(100%, calc(var(--el-space-64) * 7.5));
-  max-block-size: 100%;
   gap: var(--el-space-16);
   padding: var(--el-space-24);
+}
+[data-design="v2"] .sheet:not(.screen-viewer) {
+  max-block-size: 100%;
   border: 0;
   border-radius: var(--el-component-dialog-radius);
   box-shadow: var(--el-shadow-2);
@@ -43,8 +46,8 @@
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:not(.primary, .ghost, .danger, .text, .sign-in-google, .sign-in-passkey) { background: var(--el-role-bg-surface); border-color: var(--el-role-border-control); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:not(.primary, .ghost, .danger, .text, .sign-in-google, .sign-in-passkey):hover:not(:disabled) { background: var(--el-role-state-hover); }
 /* The window's own buttons: the way out as the new design's plain button, and one that deletes in red words. */
-[data-design="v2"] .sheet-actions > .btn.ghost:not(.danger) { border-color: var(--el-role-border-control); color: var(--el-role-text-primary); }
-[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.danger.solid { background: transparent; border-color: var(--el-role-border-control); color: var(--el-role-danger-default); }
+[data-design="v2"] .sheet-actions > .btn.ghost:not(.danger, :disabled) { border-color: var(--el-role-border-control); color: var(--el-role-text-primary); }
+[data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.danger.solid:not(:disabled) { background: transparent; border-color: var(--el-role-border-control); color: var(--el-role-danger-default); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn.danger:hover:not(:disabled) { background: var(--el-role-danger-soft); color: var(--el-role-danger-default); }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) :is(.input, .select) { min-block-size: var(--el-component-field-height); border-color: var(--el-role-border-strong); }
 [data-design="v2"] .sheet .links-list { gap: var(--el-space-8); }
@@ -85,6 +88,8 @@
   color: color-mix(in srgb, var(--el-role-text-secondary) 75%, var(--el-role-text-disabled));
 }
 [data-design="v2"] :is(.sheet, .sign-in, .pairing) .btn:is(.ghost, .text):disabled { border-color: transparent; background: transparent; }
+/* The window's way out keeps its frame while the window works, only grey, so nothing jumps. */
+[data-design="v2"] .sheet .sheet-actions > .btn.ghost:disabled:not(.danger) { border-color: var(--el-role-border-default); }
 
 /* ---- Before anybody signed in ------------------------------------------------------------------------------------ */
 /* The ground behind the sign-in page, up to the window's edges (html and body draw it from --bg). */

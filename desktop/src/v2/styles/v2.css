@@ -2759,6 +2759,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   inset-block: calc((var(--el-component-button-height) - var(--el-space-40) - var(--el-space-4)) / 2);
 }
 .el-shell--nav .el-split--secondary > :is(.el-split__main, .el-split__more):not(:disabled) { background: transparent; border-color: var(--el-role-border-control); }
+.el-shell--nav .el-split--secondary > :is(.el-split__main, .el-split__more):hover:not(:disabled),
+.el-shell--nav .el-split--secondary > .el-split__more[aria-expanded="true"]:not(:disabled),
 .el-split--secondary > :is(.el-split__main, .el-split__more):hover:not(:disabled),
 .el-split--secondary > .el-split__more[aria-expanded="true"] { background: var(--el-role-bg-subtle); }
 .el-split--primary > :is(.el-split__main, .el-split__more) { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
