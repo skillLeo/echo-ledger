@@ -8,6 +8,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { Button, Icon, Icons, ResizeEdge, SearchField, Segmented, useFocusTrap } from "../components";
 import { Layer, placeMenu, regionOf } from "../components/Menu";
 import { lineDir, useT } from "../../i18n";
+import { useEscFromNothing } from "../../lib/overPage";
 import {
   activeSections, clearSection, pillWords, SECTION_NAMES, SECTIONS, sectionOn, setDate, setNot, toggleValue,
   type DatePreset, type FacetOption, type FilterSpec, type Names, type SectionKey,
@@ -288,6 +289,7 @@ function PillEditor({ section, spec, onSpec, options, anchor, onClose }: {
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [anchor, onClose]);
+  useEscFromNothing(box, () => onClose(true));
   // "is not" for every section, Date too (Date is not This month).
   const not = spec[section]?.op === "is_not";
   return (

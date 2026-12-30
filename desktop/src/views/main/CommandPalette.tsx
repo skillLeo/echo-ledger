@@ -21,6 +21,7 @@ import { LucideSearchIcon, LucideXIcon } from "../../components/Icons";
 import { ACTIONS, actionLabel, available, canRun, runAction, type ActionContext } from "../../v2/actions/registry";
 import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { fieldDir, t, withParts } from "../../i18n";
+import { useEscFromNothing } from "../../lib/overPage";
 
 export interface PaletteCommand {
   id: string;
@@ -441,6 +442,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     else option.run();
   };
 
+  useEscFromNothing(inputRef, dismiss);
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();

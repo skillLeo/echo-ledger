@@ -43,7 +43,10 @@ export function Sheet({ title, onClose, busy = false, className = "", closeButto
   const titleId = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
+      if (e.key !== "Escape" || busy || e.defaultPrevented) return;
+      // Taken: the page below, which may hear the key after it, leaves it alone.
+      e.preventDefault();
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

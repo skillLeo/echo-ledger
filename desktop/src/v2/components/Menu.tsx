@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Button, Icon, type ButtonProps, type IconType } from "./Button";
 import { CheckIcon, ChevronDownIcon, ChevronEndIcon, MinusIcon, PlusIcon } from "./icons";
 import { fieldDir, t } from "../../i18n";
+import { useEscFromNothing } from "../../lib/overPage";
 import { placeRowMenu, placeSubMenu, type RowMenuFrom } from "./rowMenuPlace";
 import { edgeAttributes, useScrollEdges } from "./scrollEdges";
 
@@ -231,6 +232,7 @@ export function MenuList({ label, items: given, id, className, initial, onBack, 
     if (typeof listRef === "function") listRef(el);
     else if (listRef) (listRef as MutableRefObject<HTMLUListElement | null>).current = el;
   };
+  useEscFromNothing(own, onBack);
   // The list stays inside the window, measured once where it first opens (never again from a moved spot, so it can't
   // flicker). A sub-menu with no room on its end side opens on the start side, and moves up when it would run off the
   // bottom. A button's menu with no room below opens upwards when there is more room above (a ⋮ on the last rows). A

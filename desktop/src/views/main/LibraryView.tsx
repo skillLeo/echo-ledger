@@ -46,6 +46,7 @@ import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import { confirmAction } from "../../lib/confirm";
 import { useChipKey } from "../../lib/chipSelect";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
+import { overPage } from "../../lib/overPage";
 
 type SourceFilter = "all" | "phone" | "desktop" | "web";
 
@@ -910,7 +911,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       setFindOpen(true);
       return;
     }
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".palette-backdrop, .sheet-backdrop")) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || overPage()) return;
     const audio = audioRef.current;
     const target = e.target instanceof HTMLElement ? e.target : document.body;
     const action = playerKey(e.key, target.tagName, target.isContentEditable, e.shiftKey);
@@ -943,7 +944,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     if (e.defaultPrevented || e.repeat) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-    if (document.querySelector(".palette-backdrop, .sheet-backdrop, .menu-pop, .row-menu-pop, details[open] > .bulk-pop, .suggest-pop, .filter-panel")) return;
+    if (overPage() || document.querySelector("details[open] > .bulk-pop, .suggest-pop, .filter-panel")) return;
     // Shared with me has no Library list to move through; only Esc (back from the open recording) applies there.
     if (shared && listKey(e) !== "close") return;
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {

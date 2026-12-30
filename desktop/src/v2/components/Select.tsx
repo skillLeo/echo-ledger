@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { Icon } from "./Button";
 import { CheckIcon, ChevronDownIcon } from "./icons";
 import { Layer, placeMenu, regionOf, type MenuPlace } from "./Menu";
+import { useEscFromNothing } from "../../lib/overPage";
 
 /**
  * `dir` for labels with no letters ("1.5×"), which otherwise follow the page's direction. `end`: what the option shows at
@@ -80,6 +81,8 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
   useEffect(() => {
     if (open) document.getElementById(`${id}-opt-${active}`)?.scrollIntoView?.({ block: "nearest" });
   }, [open, active, id]);
+
+  useEscFromNothing(list, () => setOpen(false), open);
 
   const show = (at = selected) => {
     setActive(at);

@@ -64,6 +64,7 @@ import { moveRecordings } from "../../views/main/ProjectDialogs";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { projectLabel } from "../../lib/projects";
 import { t, tc, useLanguage } from "../../i18n";
+import { overPage } from "../../lib/overPage";
 
 /** The recording page's own parts of the menu; `ai` copies for AI in the view on screen (a row copies in its default view). */
 export type { RecordingMenuParts } from "./recordingMenuParts";
@@ -1445,6 +1446,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [paneItem?.id, paneOn]);
   keys.current = (e: KeyboardEvent) => {
     if (organise || context || savingView || newLabel) return;
+    // Something lies over the page (a window, a question, a menu): the keys are its own, wherever the keyboard stands.
+    // One Esc closes it alone; the recording, the picked rows and the filters wait for the next one. A recording opened
+    // beside the table is the page's own, and Esc closes the filters' drawer below.
+    if (overPage(e.key === "Escape" ? ".el-drawer, .el-filter--drawer" : ".el-drawer")) return;
     const mod = e.metaKey || e.ctrlKey;
     // With a non-Latin layout on (Urdu), the Latin key at the same place: J, K, X, F, / and ⌘F, ⌘A answer (D-221).
     const key = latinKey(e);
@@ -1471,7 +1476,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       }
     }
     if (paneOn && inside && !modal && !e.defaultPrevented) {
-      if (inPreview && e.key === "Escape") {
+      if (inPreview && e.key === "Escape" && !paneSection.current?.querySelector(".el-findbar")) {
         e.preventDefault();
         focusPaneRow();
         return;
@@ -1523,8 +1528,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     // One-letter keys (F, /, J, K, X) answer only while focus is in the Library (WCAG 2.1.4, as the web): never while
     // it is in the sidebar, the player or anywhere else in the window.
     if (!mod && !e.altKey && ["f", "F", "/", "j", "k", "x"].includes(key) && !inside) return;
-    // Esc closes the open recording and goes back to the list (its row gets focus again).
+    // Esc closes the open recording and goes back to the list (its row gets focus again); an open Find bar first, which
+    // the recording's page closes.
     if (open && e.key === "Escape" && !e.defaultPrevented) {
+      if (root.current?.querySelector(".el-findbar")) return;
       e.preventDefault();
       setOpenId(null);
       setFocusAfter({ rowId: open.id, seq: ++seq.current });

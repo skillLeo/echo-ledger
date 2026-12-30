@@ -47,6 +47,7 @@ import { rowState, STATE_WORDS } from "./model";
 import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./recordingMenuParts";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
+import { overPage } from "../../lib/overPage";
 import "./unsure.css";
 
 type Tab = "transcript" | "notes" | "details";
@@ -216,6 +217,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [unsure, setUnsure] = useState<UnsureMarkers>(DEFAULT_UNSURE);
   // The transcript tools (classic's): Find, editing a line, Find and replace, Speakers, History.
   const [findOpen, setFindOpen] = useState(false);
+  const closeFind = () => { setFindOpen(false); setFindQuery(""); };
   const [findQuery, setFindQuery] = useState("");
   const [findAt, setFindAt] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -744,9 +746,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const fixBox = (fix: TranscriptSuggestion) => (
     <div className="el-suggest-pop" role="group" aria-label={t("Suggested fix")} data-fix={fix.id}>
       <span dir={rtl ? "rtl" : "auto"}>{withParts(t("Change :from to :to?"), { from: <b>{fix.from}</b>, to: <b>{fix.to}</b> })}{fix.reason ? <span className="el-secondary"> ({fix.reason})</span> : null}</span>
-      <Button size="sm" variant="primary" loading={fixBusy} loadingLabel={t("Changing…")} onClick={() => void decideFix(fix, true)}>{t("Accept")}</Button>
-      <Button size="sm" disabled={fixBusy} onClick={() => void decideFix(fix, false)}>{t("Dismiss")}</Button>
-      <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Close")} onClick={() => closeFix()} />
+      {/* The three stay together when the box has no room for one line: the × never stands alone in the next. */}
+      <span className="el-suggest-pop__buttons">
+        <Button size="sm" variant="primary" loading={fixBusy} loadingLabel={t("Changing…")} onClick={() => void decideFix(fix, true)}>{t("Accept")}</Button>
+        <Button size="sm" disabled={fixBusy} onClick={() => void decideFix(fix, false)}>{t("Dismiss")}</Button>
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Close")} onClick={() => closeFix()} />
+      </span>
     </div>
   );
 
@@ -1029,6 +1034,14 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e: KeyboardEvent) => {
     if (outsidePane(e)) return;
+    // Behind a window or a menu nothing plays and nothing opens, wherever the keyboard stands.
+    if (overPage(".el-drawer")) return;
+    // Esc outside the Find field (one of its buttons, or nothing has the keyboard) closes Find, not the recording.
+    if (e.key === "Escape" && findOpen && !e.defaultPrevented && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select")) {
+      e.preventDefault();
+      closeFind();
+      return;
+    }
     // Nothing to find (no transcript): Cmd/Ctrl+F is left to app search.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.altKey && !inField(e.target)) {
       if (!segments.length) return;
@@ -1288,14 +1301,14 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               {canEdit && (
                 <div className="el-recording__viewbar" role="toolbar" aria-label={t("Transcript tools")}>
                   <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-pressed={findOpen} aria-keyshortcuts="Meta+F Control+F" onClick={() => setFindOpen(!findOpen)}>{t("Find")}</Button>
-                  <Button size="sm" variant="quiet" icon={Icons.RenameIcon} aria-pressed={editing} onClick={() => { if (!editing) void chooseView("original"); setEditing(!editing); setEditLine(null); }}>{editing ? t("Done editing") : t("Edit text")}</Button>
+                  <Button size="sm" variant={editing ? "primary" : "quiet"} icon={editing ? Icons.CheckIcon : Icons.RenameIcon} aria-pressed={editing} onClick={() => { if (!editing) void chooseView("original"); setEditing(!editing); setEditLine(null); }}>{editing ? t("Done editing") : t("Edit text")}</Button>
                   <Button size="sm" variant="quiet" onClick={() => setTool("replace")}>{t("Find and replace")}</Button>
                   <Button size="sm" variant="quiet" icon={Icons.UserIcon} onClick={() => setTool("speakers")}>{t("Speakers")}</Button>
                   <Button size="sm" variant="quiet" icon={Icons.ClockIcon} onClick={() => setTool("history")}>{t("History")}</Button>
                 </div>
               )}
               {findOpen && <FindBar query={findQuery} onQuery={setFindQuery} count={matches.length} current={Math.max(0, findCurrent)}
-                onStep={(d) => matches.length && setFindAt((findCurrent + d + matches.length) % matches.length)} onClose={() => { setFindOpen(false); setFindQuery(""); }} />}
+                onStep={(d) => matches.length && setFindAt((findCurrent + d + matches.length) % matches.length)} onClose={closeFind} />}
               {learn[0] && <LearnOfferV2 key={`${learn[0].from}-${learn[0].to}`} offer={learn[0]} onAnswer={(yes) => void answerLearn(yes)} />}
               {!learn.length && <VocabularyOfferV2 terms={vocabTerms} projectName={item.client?.name ?? null} onAdd={(t) => void addToVocabulary(t)} onDismiss={() => setVocabTerms([])} />}
               {fixesShown.length > 0 && (

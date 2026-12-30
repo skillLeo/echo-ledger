@@ -27,6 +27,7 @@ import { FindBar } from "../library/TranscriptToolsV2";
 import { aiHeader } from "../library/organise";
 import { quoted, sentLine, sharedTitle, when } from "./model";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
+import { overPage } from "../../lib/overPage";
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
 type ShowAs = "original" | TranscriptView;
@@ -211,6 +212,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   // Space plays or pauses, the arrows jump 5 s and Shift with an arrow 10 s; Cmd/Ctrl+F opens Find. Never while typing.
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e: KeyboardEvent) => {
+    // Behind a window or a menu nothing plays and nothing opens, wherever the keyboard stands.
+    if (overPage()) return;
     // Nothing to find (no transcript): Cmd/Ctrl+F is left to app search, as on the recording page.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.altKey && !inField(e.target)) {
       if (!segments.length) return;

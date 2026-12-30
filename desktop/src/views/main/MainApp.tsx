@@ -98,6 +98,7 @@ import { placeEnglish, placeText, setPeopleNames } from "../../lib/placeNames";
 import { setNumbersKept } from "../../lib/hintWords";
 import { retryAllWords } from "../../lib/retryWords";
 import { useHears } from "../../lib/hears";
+import { overPage } from "../../lib/overPage";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
@@ -620,7 +621,7 @@ export default function MainApp() {
         return;
       }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typingIn(e.target)) return;
-      const open = !!document.querySelector(".palette-backdrop, .sheet-backdrop");
+      const open = overPage();
       // "[" folds the sidebar to its rail and back; "?" lists every key (v1.6, P4.1).
       // Not with the three levels: the panel's ⊟ and ⌘\ hide it there (a single key never folds it).
       if (e.key === "[" && statusRef.current?.paired && !open && !threeLevels.current) {
@@ -973,7 +974,7 @@ export default function MainApp() {
   useEffect(() => {
     if (!toast) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".palette-backdrop, .sheet-backdrop, .menu-pop, .row-menu-pop")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || overPage()) return;
       e.preventDefault();
       e.stopPropagation();
       setToast(null);

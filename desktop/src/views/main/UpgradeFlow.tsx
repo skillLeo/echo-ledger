@@ -56,7 +56,9 @@ function FlowSheet({ title, onClose, guard, footer, children }: { title: string;
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       // While a question is on screen its own Escape answers it; the sheet behind leaves it alone.
-      if (ev.key === "Escape" && !isConfirmOpen()) close();
+      if (ev.key !== "Escape" || isConfirmOpen()) return;
+      ev.preventDefault();
+      close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
