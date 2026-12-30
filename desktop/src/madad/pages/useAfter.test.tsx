@@ -76,6 +76,22 @@ describe("the page after a call", () => {
     expect([first().text, first().answer, first().failed]).toEqual([before, "right", undefined]);
   });
 
+  it("shows what the server has when a correction arrived after all, but keeps the words that it refused", async () => {
+    const page_ = { ...after("en", "agreed"), reading: true };
+    const load = vi.fn<Core["load"]>().mockResolvedValue(page_);
+    const answer = vi.fn<Core["answer"]>().mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce({ code: "fix_needs_value" });
+    const { result } = page({ load, answer });
+    await wait();
+    await act(() => result.current.onAnswer("l0", { answer: "fix", text: "40%" }));
+    await act(() => result.current.onAnswer("l1", { answer: "fix", text: "soon" }));
+    load.mockResolvedValue({ ...page_, learned: page_.learned.map((one, n) => (n > 1 ? one : { ...one, text: "40% before the work starts", answer: "fixed" as const, now: `n${n}` })) });
+    await wait(AFTER_EVERY_MS);
+    expect(result.current.data!.learned.slice(0, 2).map(({ text, answer: says, failed }) => [text, says, failed])).toEqual([
+      ["40% before the work starts", "fixed", undefined],
+      ["40% before the work starts", undefined, { typed: "soon", why: "value" }],
+    ]);
+  });
+
   it("says what is missing in a correction, and shows the value as the server has read it", async () => {
     const page_ = after("en", "agreed");
     const load = vi.fn<Core["load"]>().mockResolvedValue(page_);

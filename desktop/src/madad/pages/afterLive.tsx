@@ -14,6 +14,7 @@ import { afterFrom, type AfterAnswer } from "./afterAnswer";
 import type { AfterData, Filing } from "./data";
 import { PlacesOf } from "./Place";
 import { AfterStrip, AfterStripHead } from "./strips";
+import { typedFor, TypedOf } from "./typed";
 import { useAfter } from "./useAfter";
 
 type Asked = Awaited<ReturnType<typeof api.madadFiling>>;
@@ -49,11 +50,12 @@ export interface AfterNow {
 export function AfterOf({ lang, assistant, call, them, over, privacy, children }: { lang: WindowLang; assistant: string; call: CallView; /** What the window calls the other side; empty when nobody knows. */ them: string; over: boolean; privacy: PrivacyKind; children: (after: AfterNow | null, openRecording: (() => void) | null) => ReactNode }) {
   const id = useLineStore().callId();
   const of = over && id ? id : null;
+  const typed = of === null ? null : typedFor(of);
   const { data, gone, onAnswer, again } = useAfter(of, {
     load: () => load(of!),
     read: ({ answer, filing }): AfterData => ({ ...afterFrom(answer, lang, them), card: { state: "none", sides: [] }, message: null, filing, isPrivate: answer.private === true }),
     answer: (fact, answer) => api.madadAnswer(fact, answer),
-  });
+  }, typed);
   // Who it was is chosen in the app, so the page asks for it again when our user comes back from there.
   const isNobodys = data !== null && !data.keptNothing && data.them?.id === undefined;
   useEffect(() => {
@@ -78,7 +80,7 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
   const isTheirs = call.agreed?.file_id === undefined || call.agreed.file_id === call.state?.file_id;
   const card = useMemo(() => (call.agreed && call.agreed.state !== "none" && isTheirs && sides ? cardOf(call.agreed, sides.me.lang, sides.them.lang) : undefined), [call.agreed, isTheirs, sides]);
   // Always around it, also while nobody knows whose call it was: the window below stays the same one when a call ends.
-  const around = (after: AfterNow | null, open: (() => void) | null) => <PlacesOf value={data?.them?.id ?? null}>{children(after, open)}</PlacesOf>;
+  const around = (after: AfterNow | null, open: (() => void) | null) => <PlacesOf value={data?.them?.id ?? null}><TypedOf value={typed}>{children(after, open)}</TypedOf></PlacesOf>;
   if (gone) return around({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} />, data: null, isGone: true }, null);
   // Refused only while the app is locked, and then this page is covered as well.
   const openRecording = of && !data?.keptNothing ? () => void api.madadOpenRecording(of).catch(() => undefined) : null;

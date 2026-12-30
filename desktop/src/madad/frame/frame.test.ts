@@ -27,6 +27,14 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/\.mdf\[data-strip="row"\] \.mdf-strip-cards \{[^}]*overflow: visible/);
   });
 
+  it("bring a card after a call whole into sight, above the fade at the end of the page", () => {
+    expect(css).toMatch(/^\.mdp-learned \{ scroll-margin-block: var\(--el-space-16\); \}/m);
+  });
+
+  it("give a card after a call the room it needs while it is corrected and when that was not saved: its buttons were cut off", () => {
+    expect(css).toMatch(/\.mdf\[data-moment="after"\]\[data-strip="cards"\] \.mdf-strip-cards:has\(\.mdp-learned :is\(form, \.mdp-help\)\) \{ block-size: auto; min-block-size: var\(--el-call-window-strip-after\); \}/);
+  });
+
   it("give the open side panel its own place in a call: it never lies over the newest caption and the two cards", () => {
     const [, says] = /\.mdf:is\(\[data-moment="live"\], \[data-moment="paused"\]\)[^{}]*:has\(> \.mdf-panel--over\) > \.mdf-main \{([^}]*)\}/.exec(css) ?? [];
     expect(says).toMatch(/margin-inline-end: calc\(var\(--el-call-window-side-panel\) \+/);

@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { word, type WindowLang } from "../words";
 import type { Known } from "./data";
 import { LearnedCard, type LearnedAnswer } from "./LearnedCards";
+import { useTyped } from "./typed";
 
 export type Answers = ((id: string, answer: LearnedAnswer) => void) | null;
 
@@ -17,11 +18,13 @@ export function NotChecked({ lang, about, onPress }: { lang: WindowLang; about?:
 /** One thing that is known, drawn by `children` with the mark at its value, or without one when somebody looked at it. */
 export function Looked({ lang, known, onAnswer, heading, children }: { lang: WindowLang; known: Known; onAnswer: Answers; /** Where the keyboard goes on when this one leaves its place. */ heading?: RefObject<HTMLElement | null>; children: (mark: ReactNode) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const { look } = known;
+  const typed = useTyped();
+  // Words that were typed here before something else had the place: the question is open again, and the keyboard belongs to its field.
+  const [open, setOpen] = useState<"pressed" | "typed" | null>(() => (look && typed.text(look.id) !== undefined ? "typed" : null));
   const asks = Boolean(look && onAnswer && (open || look.answer || look.failed));
   // The mark that was pressed is gone: the keyboard goes on at its question.
-  useLayoutEffect(() => { if (open && asks) box.current?.querySelector<HTMLElement>("button")?.focus(); }, [open, asks]);
+  useLayoutEffect(() => { if (open === "pressed" && asks) box.current?.querySelector<HTMLElement>("button")?.focus(); }, [open, asks]);
   useLayoutEffect(() => {
     const own = box.current!;
     return () => { if (own.contains(document.activeElement)) heading?.current?.focus(); };
@@ -29,7 +32,7 @@ export function Looked({ lang, known, onAnswer, heading, children }: { lang: Win
   return (
     <div ref={box} className="mdp-looked" data-unchecked={(look && !look.answer) || undefined}>
       {look && asks ? <LearnedCard lang={lang} learned={look} onAnswer={(answer) => onAnswer!(look.id, answer)} />
-        : children(look && <NotChecked lang={lang} about={known.text} onPress={onAnswer ? () => setOpen(true) : undefined} />)}
+        : children(look && <NotChecked lang={lang} about={known.text} onPress={onAnswer ? () => setOpen("pressed") : undefined} />)}
     </div>
   );
 }
