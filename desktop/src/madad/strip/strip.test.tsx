@@ -154,6 +154,18 @@ describe("while no card is open", () => {
     }
   });
 
+  it("writes who said a point the way the window is read, also when the name is in other letters", () => {
+    const price = (value: number) => ({ kind: "amount", value, unit: "SAR" }) as const;
+    const names = { en: "Website", ar: "Website", ur: "Website" };
+    const offer = { value: price(4000), by: "them", state: "proposed", proof: [] } as const;
+    const items = [{ id: "1", version: 1, topic: { id: "w", names }, deal: { value: price(5000), proof: [] }, offer }, { id: "2", version: 1, topic: { id: "p", names }, offer }] as unknown as AgreedItem[];
+    for (const [lang, name, dir] of [["en", "جیمز", "ltr"], ["ar", "James", "rtl"], ["ur", "James", "rtl"]] as const) {
+      draw({ lang, call: { state: { ...state, sides: { ...state.sides, them: { lang: "en", name } } }, agreed: { state: "draft", items } } });
+      expect([...document.querySelectorAll(".mds-tile-state > bdi")].map((who) => [who.getAttribute("dir"), who.textContent!.includes(name)]), lang).toEqual([[dir, true], [dir, true]]);
+      cleanup();
+    }
+  });
+
   it("shows the deal so far: what both agreed, what one side said, and what nobody said yet", () => {
     const topic = (en: string) => ({ id: en, names: { en, ar: en, ur: en } });
     const sar = (value: number) => ({ kind: "amount", value, unit: "SAR" }) as const;
