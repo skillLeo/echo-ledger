@@ -35,4 +35,8 @@ describe("the brand mark", () => {
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(container).toHaveTextContent("EchoLedger");
   });
+
+  it("says that the name is Latin, so an Urdu sign-in page draws it on the mark's middle and not 4 px lower", () => {
+    expect(render(<Wordmark />).container.querySelector(".brand-name")).toHaveAttribute("dir", "ltr");
+  });
 });

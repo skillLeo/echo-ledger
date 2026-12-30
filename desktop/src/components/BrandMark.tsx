@@ -28,7 +28,7 @@ export function Wordmark({ size = 24 }: { size?: number }) {
   return (
     <div className="wordmark">
       <BrandMark size={size} />
-      <span className="brand-name">EchoLedger</span>
+      <span className="brand-name" dir="ltr">EchoLedger</span>
     </div>
   );
 }
