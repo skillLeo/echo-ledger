@@ -181,11 +181,38 @@ final class HintWords
                 array_push($others, ...$book['words'][$lang], ...$numbers);
             }
         }
+        array_push($others, ...self::ordinals($data['numbers'], $book['ordinal_end']));
         self::$listed = self::keys($lists($book['loans']), false)
             + self::keys(preg_grep(self::URDU, $arabic, PREG_GREP_INVERT) ?: [], true)
             + self::keys($others, false);
         self::$small = self::keys($book['not_last'], true) + self::keys($book['not_at_an_end'], false);
         self::$stays = array_fill_keys([...$book['stays'], ...$data['other_words']['ar'], ...$data['other_words']['ur']], true);
+    }
+
+    /**
+     * گیارہویں, "gyarahwen", "gyarhwan": an ordinal of Urdu is its number and an ending, as the reader of facts takes it. The
+     * first four and the sixth have words of their own, and a shorter front would make names of people: Chevin, Nouwen.
+     *
+     * @param  array<string, array<string, mixed>>  $numbers
+     * @param  list<string>  $more  endings that the reader of facts does not have
+     * @return list<string>
+     */
+    private static function ordinals(array $numbers, array $more): array
+    {
+        $words = [];
+        foreach (['ur' => 3, 'ur-Latn' => 4] as $lang => $least) {
+            $high = array_keys(array_filter($numbers[$lang]['value'], static fn (int|float $value): bool => $value === 5 || $value > 6));
+            // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
+            foreach ([...$high, ...(array) preg_replace('/a(?=h$)/', '', $high), ...(array) preg_replace('/(?:ہ|ah?)$/u', '', $high)] as $front) {
+                if (mb_strlen($front) >= $least && ! str_ends_with($front, 'a')) {
+                    foreach ([...$numbers[$lang]['ordinal_end'], ...$more] as $end) {
+                        $words[] = $front.$end;
+                    }
+                }
+            }
+        }
+
+        return $words;
     }
 
     /**

@@ -114,6 +114,7 @@ fn read() -> Words {
     for lang in ["ur", "ur-Latn", "en"] {
         others.extend([strings(&book["words"][lang]), numbers(lang)].concat());
     }
+    others.extend(ordinals(&data["numbers"], &strings(&book["ordinal_end"])));
     arabic.extend(numbers("ar"));
     arabic.retain(|word| !word.contains(|c| URDU.contains(c)));
     let mut listed = HashMap::new();
@@ -124,6 +125,30 @@ fn read() -> Words {
     }
     let stays = [&book["stays"], &data["other_words"]["ar"], &data["other_words"]["ur"]].into_iter().flat_map(strings).collect();
     Words { listed, stays }
+}
+
+/// گیارہویں, "gyarahwen", "gyarhwan": an ordinal of Urdu is its number and an ending, as the reader of facts takes it. The first
+/// four and the sixth have words of their own, and a shorter front would make names of people: Chevin, Nouwen. `more` are endings
+/// that the reader of facts does not have.
+fn ordinals(numbers: &Value, more: &[String]) -> Vec<String> {
+    let mut made = Vec::new();
+    for (lang, least) in [("ur", 3), ("ur-Latn", 4)] {
+        let ends = [strings(&numbers[lang]["ordinal_end"]), more.to_vec()].concat();
+        for (number, value) in numbers[lang]["value"].as_object().into_iter().flatten() {
+            if !value.as_f64().is_some_and(|value| value == 5.0 || value > 6.0) {
+                continue;
+            }
+            // In front of the ending the last vowel of گیارہ and "gyarah" is often not written, or the whole end.
+            let thin = number.strip_suffix("ah").map(|front| format!("{front}h"));
+            let short = number.strip_suffix('ہ').or(number.strip_suffix("ah")).or(number.strip_suffix('a')).map(str::to_owned);
+            for front in [Some(number.clone()), thin, short].into_iter().flatten() {
+                if front.chars().count() >= least && !front.ends_with('a') {
+                    made.extend(ends.iter().map(|end| format!("{front}{end}")));
+                }
+            }
+        }
+    }
+    made
 }
 
 /// The words of a list, however it is made: ["percent"], {"riyal": ["ريال"]}, {"ten": 10}, {"noon": ["pm", 720]}.
