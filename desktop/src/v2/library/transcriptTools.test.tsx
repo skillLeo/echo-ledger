@@ -2,7 +2,7 @@
 // Find (Ctrl/Cmd+F, every match, N of M, Enter, Shift+Enter, Esc), editing a line, Find and replace, Speakers,
 // History with Restore original, and a project recording's call notes.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
@@ -134,6 +134,22 @@ describe("transcript tools", () => {
     const points = (name: string) => screen.getByRole("button", { name }).querySelector("path")?.getAttribute("d");
     expect(points("Previous match")).toBe("m7 14 5-5 5 5");
     expect(points("Next match")).toBe("m7 10 5 5 5-5");
+  });
+
+  it("an emptied line says that it can't be empty and what leaving it does; the old text is back then", async () => {
+    await open();
+    fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+    const box = screen.getByRole("textbox", { name: "Edit line" });
+    fireEvent.change(box, { target: { value: " " } });
+    expect(box).toHaveAccessibleDescription("A line can't be empty. Click outside it, or press Esc, and the old text is back.");
+    fireEvent.change(box, { target: { value: "Hello" } });
+    expect(box).toHaveAccessibleDescription("Click outside the line to save it. Esc puts it back.");
+    fireEvent.change(box, { target: { value: "" } });
+    fireEvent.blur(box);
+    await act(flushAsync);
+    expect(callsOf("transcript_edit")).toEqual([]);
+    expect(screen.getByRole("button", { name: "Edit line 1: Hello, this is Sam." })).toBeInTheDocument();
   });
 
   it("an edit's answer after another recording opened is dropped; a line being edited is saved when the page closes", async () => {
@@ -293,6 +309,30 @@ describe("transcript tools", () => {
       asked.mockReturnValue(true);
       await press("Delete all");
       expect(callsOf("transcript_replace")).toEqual([{ id: "tr-1", find: "Sam", replace: "", matchCase: false, wholeWord: false }]);
+    });
+
+    it("lines that are only the word are counted too, and it says that they stay: a line can't be empty", async () => {
+      respond("transcript_detail", makeTranscript({ id: "tr-1", segments: ["Okay", "We go", "Okay", "Okay then"].map((text, n) => ({ channel: 1, speaker: "Me", start_ms: n * 1000, end_ms: n * 1000 + 900, text })) }));
+      cleanup();
+      await open();
+      fireEvent.click(within(tools()).getByRole("button", { name: "Find and replace" }));
+      const asked = answerConfirm();
+      const said = () => within(window_()).getByRole("status").textContent;
+      type("Find", "okay");
+      expect(said(), "the same number before and after the second field is filled").toBe("3 places");
+      type("Replace with", "Fine");
+      expect(said()).toBe("3 places");
+      type("Replace with", "");
+      await press("Delete all");
+      expect(asked).toHaveBeenCalledWith("Delete “okay” in 1 place? 2 lines are only these words and stay, because a line can't be empty. There is no Undo for this. History can bring back only the original text, without your other corrections.");
+      // The only place is a whole line: it is found, and the window says why nothing is deleted, without asking the server.
+      asked.mockClear();
+      type("Find", "We go");
+      expect(said()).toBe("1 place");
+      await press("Delete all");
+      expect(within(window_()).getByRole("alert")).toHaveTextContent("A line can't be empty. Type what should stand there instead.");
+      expect(asked).not.toHaveBeenCalled();
+      expect(callsOf("transcript_replace")).toEqual([]);
     });
 
     it("the message has Undo, which puts every word back", async () => {

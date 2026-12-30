@@ -84,7 +84,9 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
 
   useEscFromNothing(list, () => setOpen(false), open);
 
+  // On a Mac a press with the mouse gives a button no focus: without it the arrows and Esc would go to what is around it.
   const show = (at = selected) => {
+    control.current?.focus();
     setActive(at);
     setOpen(true);
   };

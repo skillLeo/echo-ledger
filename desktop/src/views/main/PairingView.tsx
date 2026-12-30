@@ -34,7 +34,7 @@ export function PairingView({ onPaired, notify, notice, onUseAccount, serverUrl 
     e.preventDefault();
     setBusy(true);
     try {
-      onPaired(await api.pair(server.trim(), code.trim(), name.trim()));
+      onPaired(await api.pair(server.trim() || defaultServer, code.trim(), name.trim()));
       notify(t("Signed in. Your library will sync now."), false, NO_TARGET);
     } catch (err) {
       notify(errorMessage(err), true);

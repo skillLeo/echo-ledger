@@ -112,11 +112,12 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
   const [resendAt, setResendAt] = useState<number | null>(null);
   const [pairing, setPairing] = useState<"chosen" | "only" | null>(null);
   const wait = useCountdown(resendAt);
-  const options = useAuthOptions(server);
+  // An address emptied under Advanced is the built-in one again: that field may be out of sight by then.
+  const target = server.trim() || builtIn;
+  const options = useAuthOptions(target);
   const ids = { server: useId(), device: useId(), accept: useId(), adult: useId() };
   const parent = useRef({ onSignedIn, notify });
   parent.current = { onSignedIn, notify };
-  const target = server.trim();
 
   // Under "or" (v1.6.2): "Continue with Google" when the server offers it, and Passkey when it signs in in the browser;
   // both finish in the browser, where Google and passkeys work. An older server (no options) offers both there.
@@ -349,7 +350,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
 
           {problem && <div className="notice error small" role="alert" dir="auto">{problem}</div>}
 
-          {step.kind === "email" && primary("Continue", "Checking…", !email.trim() || !usableServer(server))}
+          {step.kind === "email" && primary("Continue", "Checking…", !email.trim() || !usableServer(target))}
           {step.kind === "password" && primary("Sign in", "Signing in…", !password)}
           {step.kind === "code" && primary("Continue", "Checking…", code.replace(/\D/g, "").length !== 6)}
           {step.kind === "otp" && primary("Sign in", "Signing in…", !otp.trim())}
@@ -374,13 +375,13 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
               <div className="sign-in-or" aria-hidden="true"><span>{t("or")}</span></div>
               <div className="sign-in-alt" data-testid="sign-in-alt">
                 {withGoogle && (
-                  <button className="btn sign-in-google" type="button" disabled={busy || !usableServer(server)} onClick={() => void browser()}>
+                  <button className="btn sign-in-google" type="button" disabled={busy || !usableServer(target)} onClick={() => void browser()}>
                     <GoogleMark />{t("Continue with Google")}
                   </button>
                 )}
                 {withPasskey && (
                   <button className="btn sign-in-passkey" type="button" aria-label={t("Sign in with a passkey")} title={t("Opens the browser, where your passkey works")}
-                    disabled={busy || !usableServer(server)} onClick={() => void browser()}>
+                    disabled={busy || !usableServer(target)} onClick={() => void browser()}>
                     <KeyIcon size={18} />{t("Passkey")}
                   </button>
                 )}
@@ -396,7 +397,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
           {step.kind === "email" && (
             <SignInAdvanced open={advanced} onToggle={() => setAdvanced((a) => !a)}>
               {serverField(builtIn ? t("Use a different server") : t("Server address"))}
-              {builtIn && target !== builtIn && (
+              {builtIn && server.trim() !== builtIn && (
                 <button type="button" className="btn text compact" onClick={() => setServer(builtIn)}>{t("Use :host again", { host: serverHost(builtIn) })}</button>
               )}
               <label className="field" htmlFor={ids.device}>{t("Name for this computer (optional)")}

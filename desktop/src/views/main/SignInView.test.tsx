@@ -161,6 +161,24 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     expect(server.value).toBe(BUILT_IN);
   });
 
+  it("an address emptied under Advanced and out of sight again is the built-in server, for the email and for the code", async () => {
+    respond("auth_options", OPTIONS);
+    respond("auth_start", { account: "existing", methods: ["password", "code", "google"], signUp: true });
+    respond("pair_device", makeStatus());
+    setup();
+    fireEvent.click(button("Advanced"));
+    fireEvent.change(screen.getByLabelText(/Use a different server/), { target: { value: "" } });
+    // While the field is in sight it can be filled again with one press.
+    expect(button("Use ledger.example.com again")).toBeInTheDocument();
+    fireEvent.click(button("Advanced"));
+    fireEvent.click(button("Sign in with a code"));
+    expect(document.body.textContent).not.toMatch(/server/i);
+    fireEvent.click(button("Sign in with an account instead"));
+    await continueWith("sam@example.test");
+    await waitFor(() => expect(callsOf("auth_start")).toHaveLength(1));
+    expect(callsOf("auth_start")[0].serverUrl).toBe(BUILT_IN);
+  });
+
   it("signs a new email up: code, name, Terms, then the account on the Free plan", async () => {
     respond("auth_start", { account: "new", methods: ["code", "google"], signUp: true });
     respond("auth_code_send", { resendAfter: 60, expiresIn: 600, sent: true });

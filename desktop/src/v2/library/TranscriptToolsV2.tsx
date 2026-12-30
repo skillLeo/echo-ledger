@@ -83,7 +83,7 @@ export function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (
     const { value: v, text: before, onSave: save } = latest.current;
     if (v.trim() && v.trim() !== before.trim()) save(v.trim());
   }, []);
-  const how = t("Click outside the line to save it. Esc puts it back.");
+  const how = value.trim() ? t("Click outside the line to save it. Esc puts it back.") : t("A line can't be empty. Click outside it, or press Esc, and the old text is back.");
   const howId = useId();
   return (
     <>
@@ -126,11 +126,11 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
   const lines = useMemo(() => segments.map((s) => s.text ?? ""), [segments]);
   const plan = useMemo(() => {
     const ask = { find, replace, matchCase, wholeWord: whole };
-    const { lines: after, count } = replaceIn(lines, ask);
-    return { ask, count, sure: undoOf(lines, after, ask) !== null };
+    const { lines: after, count, places, kept } = replaceIn(lines, ask);
+    return { ask, count, places, kept, sure: undoOf(lines, after, ask) !== null };
   }, [lines, find, replace, matchCase, whole]);
   // An empty second field deletes the words: its button says so, and has nothing to do where none are found.
-  const deletes = !replace.trim() && plan.count > 0;
+  const deletes = !replace.trim() && plan.places > 0;
   // What was said about the last try goes when something else is asked for.
   useEffect(() => setNote(null), [find, replace, matchCase, whole]);
   const undo = async (back: NonNullable<ReturnType<typeof undoOf>>) => {
@@ -143,12 +143,15 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
     }
   };
   const run = async () => {
-    const { ask, count, sure } = plan;
+    const { ask, count, kept, sure } = plan;
+    // Every place found is a whole line: nothing can be deleted there.
+    if (deletes && !count) return setNote(t("A line can't be empty. Type what should stand there instead."));
+    const stay = kept ? `${tc(":count line is only these words and stays, because a line can't be empty.|:count lines are only these words and stay, because a line can't be empty.", kept)} ` : "";
     if (count > 0 && !sure && !(await confirmAction({
       title: deletes
         ? tc("Delete “:words” in :count place?|Delete “:words” in :count places?", count, { words: find.trim() })
         : tc("Replace “:words” in :count place?|Replace “:words” in :count places?", count, { words: find.trim() }),
-      body: t("There is no Undo for this. History can bring back only the original text, without your other corrections."),
+      body: stay + t("There is no Undo for this. History can bring back only the original text, without your other corrections."),
       confirm: deletes ? t("Delete all") : t("Replace all"),
       tone: "danger",
     }))) return;
@@ -176,7 +179,7 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
       <TextField label={t("Replace with")} value={replace} onChange={(e) => setReplace(e.target.value)} />
       <Checkbox label={t("Match case")} checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
       <Checkbox label={t("Whole words")} checked={whole} onChange={(e) => setWhole(e.target.checked)} />
-      <DialogLine error={note}>{!find.trim() ? "" : plan.count ? tc(":count place|:count places", plan.count) : t("No matches")}</DialogLine>
+      <DialogLine error={note}>{!find.trim() ? "" : plan.places ? tc(":count place|:count places", plan.places) : t("No matches")}</DialogLine>
     </Dialog>
   );
 }

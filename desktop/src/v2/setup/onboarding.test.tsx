@@ -259,6 +259,20 @@ describe("the first-run wizard in the new design", () => {
     expect(heading()).toBe("Welcome to EchoLedger");
   });
 
+  it("Skip setup after going back from the last page keeps its start-up choices, as they were left there", async () => {
+    respond("permissions_status", perms());
+    render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "macos", paired: true })} {...props()} /></div>);
+    await act(flushAsync);
+    for (let n = 0; n < 5; n++) next();
+    fireEvent.click(screen.getByRole("button", { name: "Skip the test" }));
+    expect(screen.getByRole("checkbox", { name: /^Open EchoLedger at login/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Show EchoLedger in the menu bar/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
+    await act(flushAsync);
+    expect(callsOf("update_settings")).toEqual([{ patch: { onboardingDone: true, autostart: true, menuBarIcon: false } }]);
+  });
+
   it("DT-HLP-008: the share check runs from the last step and says what it found", async () => {
     respond("permissions_status", perms({ platform: "windows" }));
     respond("share_check_run", { result: "pass", reason: null, methods: [], system: "Windows 11", at: new Date().toISOString(), picture: null, width: 0, height: 0, testArea: null, controlArea: null });

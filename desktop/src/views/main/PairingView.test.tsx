@@ -148,6 +148,21 @@ describe("PairingView with a built-in server (v1.6)", () => {
     expect(callsOf("pair_device")[0].serverUrl).toBe("https://other.example.test");
   });
 
+  it("an address emptied under Advanced and out of sight again is the built-in server, not an error about a field nobody sees", async () => {
+    respond("pair_device", makeStatus());
+    const onPaired = vi.fn();
+    render(<PairingView onPaired={onPaired} notify={vi.fn()} serverUrl="https://ledger.example.com" defaultServer="https://ledger.example.com" />);
+    const advanced = screen.getByRole("button", { name: "Advanced" });
+    fireEvent.click(advanced);
+    fireEvent.change(screen.getByLabelText(/Use a different server/), { target: { value: " " } });
+    fireEvent.click(advanced);
+    expect(screen.queryByLabelText(/Use a different server/)).not.toBeInTheDocument();
+    fireEvent.change(code(), { target: { value: "ABCD-1234" } });
+    fireEvent.click(submit());
+    await waitFor(() => expect(onPaired).toHaveBeenCalled());
+    expect(callsOf("pair_device")[0].serverUrl).toBe("https://ledger.example.com");
+  });
+
   it("with another server chosen on the sign-in screen, Advanced is open and says which", () => {
     render(<PairingView onPaired={vi.fn()} notify={vi.fn()} serverUrl="https://old.example.test" defaultServer="https://ledger.example.com" />);
     expect(screen.getByRole("button", { name: "Advanced" })).toHaveAttribute("aria-expanded", "true");
