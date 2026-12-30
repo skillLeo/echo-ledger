@@ -25,8 +25,9 @@ export type SelectProps = {
 
 /**
  * A select-only combobox: one press anywhere on the control or on its label opens the list (not only the arrow). Arrow keys, Home and
- * End move, Enter or Space picks, Esc closes without a change, typing a letter jumps to the next match. Focus stays on
- * the control; the highlighted option is its active descendant. The list floats in its own layer above the page (D-235:
+ * End move, Enter or Space picks, Esc closes without a change, typing a letter jumps to the next match (and opens a closed
+ * list there). Every letter typed on it is its own, never a shortcut of the window. Focus stays on the control; the
+ * highlighted option is its active descendant. The list floats in its own layer above the page (D-235:
  * inside a dialog, whose body scrolls and clips, it was cut off), placed from the control as a button's menu is: under
  * it, or over it when there is more room above, at least as wide as the control, inside the window.
  */
@@ -82,6 +83,8 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
   }, [open, active, id]);
 
   const show = (at = selected) => {
+    // On a Mac a press gives a button no focus: without this Esc and the arrows would not reach the open list.
+    control.current?.focus();
     setActive(at);
     setOpen(true);
   };
@@ -95,6 +98,14 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
 
   const keyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     const last = options.length - 1;
+    if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      const from = (i: number) => ((open ? active : selected) + 1 + i) % options.length;
+      const hit = options.findIndex((_, i) => options[from(i)].label.toLocaleLowerCase().startsWith(e.key.toLocaleLowerCase()));
+      if (hit >= 0) show(from(hit));
+      return;
+    }
     if (!open) {
       if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
         e.preventDefault();
@@ -111,12 +122,6 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
       case " ": e.preventDefault(); pick(active); break;
       case "Escape": e.preventDefault(); e.stopPropagation(); setOpen(false); break;
       case "Tab": if (options[active]?.disabled) setOpen(false); else pick(active); break;
-      default:
-        if (e.key.length === 1) {
-          const from = (i: number) => (active + 1 + i) % options.length;
-          const hit = options.findIndex((_, i) => options[from(i)].label.toLocaleLowerCase().startsWith(e.key.toLocaleLowerCase()));
-          if (hit >= 0) setActive(from(hit));
-        }
     }
   };
 
@@ -124,7 +129,7 @@ export function Select({ label, hideLabel, options, value, onChange, disabled, c
     <div className={["el-field", "el-select", className].filter(Boolean).join(" ")} ref={root}>
       {/* Like a native label: a press on it focuses the control, and here opens it too. */}
       <span id={`${id}-label`} className={hideLabel ? "el-visually-hidden" : "el-field__label el-select__label"}
-        onClick={() => { if (disabled) return; control.current?.focus(); if (!open) show(); }}>{label}</span>
+        onClick={() => { if (disabled) return; if (open) control.current?.focus(); else show(); }}>{label}</span>
       <button ref={control} type="button" className="el-select__control" role="combobox" disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-labelledby={`${id}-label ${id}-value`}
         aria-activedescendant={open ? `${id}-opt-${active}` : undefined}

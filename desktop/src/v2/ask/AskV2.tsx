@@ -4,7 +4,7 @@
 // recordings" isn't offered or mentioned at all until the server can ask across them. Its words are the window's
 // language (D-261); the projects' names, the answer and its sources are as they are.
 import { PanelToggle } from "../shell/NavRail";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { notifyWhenAway } from "../../lib/notify";
 import { api, errorMessage, type AnswerCitation, type AnswerLanguage, type ClientAnswer } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
@@ -92,13 +92,29 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
   useEffect(() => {
     if (askNow && initialQuestion.trim()) void askRef.current?.();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The cursor stands in the question when Ask opens, as in every chat: what is typed at once is the question, and no
+  // letter of it is a shortcut of the window. A press on a project or a language gives it back; who picks them with the
+  // keyboard (a click without a pointer has detail 0) stays there. Inside a project's page the tabs keep the focus.
+  const box = useRef<HTMLDivElement>(null);
+  const toQuestion = () => {
+    const field = box.current?.querySelector("textarea");
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+  };
+  const none = projects.length === 0;
+  useEffect(() => {
+    if (!embedded && !none) toQuestion();
+  }, [embedded, none]);
+  const picked = (e: MouseEvent) => {
+    if (e.detail > 0 && e.target instanceof Element && e.target.closest('[role="option"], [role="radio"]')) toQuestion();
+  };
   // Another project: the answer on screen was about the last one.
   const choose = (id: string) => {
     if (id !== chosen?.id) setState({ kind: "idle" });
     setProjectId(id);
   };
 
-  if (projects.length === 0) {
+  if (none) {
     return (
       <div className="el-page el-page--narrow" data-v2="ask">
         <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Ask")}</h1></header>
@@ -126,7 +142,7 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
   askRef.current = ask;
 
   return (
-    <div className={embedded ? "el-ask el-ask--embedded" : "el-page el-page--narrow"} data-v2="ask">
+    <div className={embedded ? "el-ask el-ask--embedded" : "el-page el-page--narrow"} data-v2="ask" ref={box} onClick={picked}>
       {!embedded && <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Ask")}</h1></header>}
       <Card className="el-form">
         {!embedded && <div className="el-field">

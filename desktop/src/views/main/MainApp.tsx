@@ -48,6 +48,7 @@ import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
+import { createLoneKey } from "../../lib/loneKey";
 import { SPEAK_EVENT } from "../../lib/speak";
 import { createRecordedClock, RecordedClockContext } from "../../lib/recordedClock";
 import { LibraryView } from "./LibraryView";
@@ -191,10 +192,11 @@ async function placeOfRecording(id: string): Promise<{ in: "library" } | { in: "
   return saved(await api.refreshLibrary().catch(() => [])) ? { in: "library" } : null;
 }
 
-/** A key typed into a field, a select or editable text is the field's, never a shortcut. */
+/** A key typed into a field, a select or editable text is the field's, never a shortcut; the same in an open dialog, menu or list. */
 export function typingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+    || !!target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 }
 
 /** The menu bar's commands the main window answers itself (FIX-05); the shell (NavShell) and the pages add theirs. */
@@ -612,11 +614,13 @@ export default function MainApp() {
     };
   }, []);
 
-  // Ctrl / Cmd + K opens search (the command palette) from anywhere in the window; N starts or stops a voice note.
+  // Ctrl / Cmd + K opens search (the command palette) from anywhere in the window; N alone starts or stops a voice note
+  // (never as a letter of a word typed before a field had the cursor: lib/loneKey).
   // Space and J / L belong to the player of the open recording (LibraryView).
   const statusRef = useRef(status);
   statusRef.current = status;
   useEffect(() => {
+    const lone = createLoneKey();
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -626,7 +630,9 @@ export default function MainApp() {
         setPalette((open) => !open);
         return;
       }
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typingIn(e.target)) return;
+      const typing = typingIn(e.target);
+      const alone = lone.press(e.key, typing);
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing) return;
       const open = !!document.querySelector(".palette-backdrop, .sheet-backdrop");
       // "[" folds the sidebar to its rail and back; "?" lists every key (v1.6, P4.1).
       // Not with the three levels: the panel's ⊟ and ⌘\ hide it there (a single key never folds it).
@@ -635,12 +641,12 @@ export default function MainApp() {
         toggleSidebar();
         return;
       }
-      if (e.key === "?" && statusRef.current?.paired && !open) {
+      if (e.key === "?" && alone && statusRef.current?.paired && !open) {
         e.preventDefault();
         openHelpRef.current();
         return;
       }
-      if (e.key.toLowerCase() === "n" && statusRef.current?.paired && !open) {
+      if (e.key.toLowerCase() === "n" && alone && statusRef.current?.paired && !open) {
         const recording = statusRef.current.recording;
         e.preventDefault();
         // Like the Record page: a call, a captured voice note or Record now's recording in the room has to stop first.
@@ -648,14 +654,19 @@ export default function MainApp() {
           showToast(t("A recording is running. Stop it before starting a voice note."), true, { kind: "page", page: "record" });
           return;
         }
-        setTab("record");
-        // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
-        void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
-          .then((started) => { if (started && !recording) setSpoken(t("Recording a voice note. Press N again to stop.")); });
+        lone.whenAlone(e.key, () => {
+          setTab("record");
+          // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
+          void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
+            .then((started) => { if (started && !recording) setSpoken(t("Recording a voice note. Press N again to stop.")); });
+        });
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      lone.stop();
+      window.removeEventListener("keydown", onKey);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

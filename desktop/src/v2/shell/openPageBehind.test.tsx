@@ -4,9 +4,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
-import { emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { ALONE_MS, SAME_WORD_MS } from "../../lib/loneKey";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -39,7 +40,8 @@ async function app(flags: Record<string, boolean> = {}, projects = PROJECTS) {
   respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.ask": true, "ui_v2.settings": true, "ui_v2.live": true, ...flags }, ui_classic: false });
   render(<MainApp />);
   await settle();
-  await screen.findByRole("navigation", { name: "Main" });
+  // The first test of the file loads the new design's pages: longer than a second on a busy machine.
+  await screen.findByRole("navigation", { name: "Main" }, { timeout: 10_000 });
 }
 async function openAsk() {
   fireEvent.click(rail().getByRole("button", { name: "Ask" }));
@@ -82,6 +84,39 @@ describe.each([["the three levels", {}], ["the older sidebar", { "ui_v2.library"
     await act(() => emitEvent("main:navigate", { view: "library", pendingId: null }));
     await settle();
     expect(askShown()).toBeNull();
+  });
+});
+
+describe("typed before a field has the cursor", () => {
+  /** What the window gets when somebody types: one key after the other, without a pause. */
+  const type = (words: string) => { for (const key of words) fireEvent.keyDown(document.activeElement ?? document.body, { key }); };
+  const later = () => act(() => new Promise((r) => setTimeout(r, ALONE_MS + 100)));
+
+  it("words typed on the Library or on Tools start no voice note and open no Help; N alone still starts one", async () => {
+    respond("toggle_mic_note", makeStatus());
+    await app();
+    type("Northwind");
+    await later();
+    fireEvent.click(rail().getByRole("button", { name: /^Tools|^Live/ }));
+    await settle();
+    type("Client wants a new site?");
+    await later();
+    expect(callsOf("toggle_mic_note")).toHaveLength(0);
+    expect(screen.queryByRole("heading", { level: 1, name: /Help|Home/ })).toBeNull();
+    await act(() => new Promise((r) => setTimeout(r, SAME_WORD_MS)));
+    fireEvent.keyDown(document.body, { key: "n" });
+    await later();
+    expect(callsOf("toggle_mic_note")).toHaveLength(1);
+  });
+
+  it("on Ask the words are the question", async () => {
+    await app();
+    await openAsk();
+    expect(screen.getByRole("textbox", { name: "Your question" })).toHaveFocus();
+    type("Northwind?");
+    await later();
+    expect(callsOf("toggle_mic_note")).toHaveLength(0);
+    expect(askShown()).not.toBeNull();
   });
 });
 
