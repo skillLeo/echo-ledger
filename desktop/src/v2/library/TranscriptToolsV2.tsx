@@ -1,7 +1,7 @@
 // The recording page's transcript tools in the new design (PLAN_V2_PARITY 4; classic's views/main/TranscriptTools.tsx
 // and CallNotes.tsx): Find with every match marked and "N of M", Find and replace, Speakers, History with Restore
 // original, a line edited in place, and the call notes of a recording filed under a project. Same commands as classic.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   api, errorMessage, type AnswerLanguage, type CallNotes, type NoteItem, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
 } from "../../lib/ipc";
@@ -15,7 +15,8 @@ import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loadi
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
 import { replaceIn, undoOf } from "./replacePlan";
-import type { UnsavedLine } from "./unsavedLines";
+import { sameWords, type UnsavedLine } from "./unsavedLines";
+import { isAnswerLost } from "../../lib/connection";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
 
 /**
@@ -65,56 +66,118 @@ export function FindBar({ query, onQuery, count, current, onStep, onClose }: {
   );
 }
 
+/** A line's words weren't saved, and why. With no answer from the server nobody knows: then it doesn't claim it. */
+export const notSavedText = (why: string): string => (!why ? t("The line wasn't saved.")
+  : isAnswerLost(why) ? t("The line may not be saved: :error", { error: t(why) }) : t("The line wasn't saved: :error", { error: t(why) }));
+
+/** Why words weren't saved, and what to do; a new one at every refusal, so a screen reader says it each time. */
+function Refused({ id, text, saving, children }: { id?: string; text: string; saving: boolean; children?: ReactNode }) {
+  return (
+    <span className="el-line-editor__why el-caption el-row__error" lang={useLanguage()}>
+      <Icon icon={Icons.ErrorIcon} size="sm" /><span key={saving ? "again" : "refused"} id={id} role={saving ? undefined : "alert"} dir={lineDir(text)}>{text}</span>
+      {children}
+    </span>
+  );
+}
+
 /**
  * A line being edited: saves on leaving it or Ctrl/Cmd+Enter, Esc puts it back. It stays open until the server has the
  * words (`unsaved`: what was typed, on its way or not saved): when it can't be saved, the words, the reason and Try again
- * stand here, and the keyboard is where it was. A line that opens again by itself never takes the keyboard.
+ * stand here, and the keyboard is where it was. Leaving it sends only what was typed since it was opened or refused;
+ * without a word typed only Try again sends. A line that opens again by itself never takes the keyboard.
  */
-export function LineEditor({ text, unsaved, onSave, onCancel }: { text: string; unsaved?: UnsavedLine; onSave: (text: string) => void; onCancel: () => void }) {
+export function LineEditor({ text, unsaved, onSave, onCancel }: {
+  /** The transcript's own words. */
+  text: string;
+  unsaved?: UnsavedLine;
+  /** The words, and the line's text when typing began (it can have a newer one by now). */
+  onSave: (text: string, base: string) => void;
+  onCancel: () => void;
+}) {
   const lang = useLanguage();
-  const [value, setValue] = useState(unsaved?.text ?? text);
+  const [typed, setTyped] = useState<{ words: string; base: string } | null>(null);
+  const value = typed?.words ?? unsaved?.text ?? text;
   const saving = !!unsaved?.saving;
-  const why = unsaved?.why ? t("The line wasn't saved: :error", { error: t(unsaved.why) }) : null;
-  const latest = useRef({ value, text, unsaved, onSave });
-  latest.current = { value, text, unsaved, onSave };
-  // Left or saved once; a try that failed opens it for the next one.
-  const done = useRef(false);
-  const finish = (save: boolean) => {
-    if (done.current) return;
-    done.current = true;
-    if (save && value.trim() && value.trim() !== text.trim()) onSave(value.trim());
-    else onCancel();
+  const why = unsaved && unsaved.why !== null ? notSavedText(unsaved.why) : null;
+  const latest = useRef({ typed, text, unsaved, onSave, onCancel });
+  latest.current = { typed, text, unsaved, onSave, onCancel };
+  /** What was typed goes out once; the old words typed back, or none at all, end the edit as Esc does. */
+  const send = () => {
+    const now = latest.current;
+    if (!now.typed || now.unsaved?.saving) return;
+    const { words, base } = now.typed;
+    now.typed = null;
+    setTyped(null);
+    if (words.trim() && !sameWords(words, base) && !sameWords(words, now.text)) now.onSave(words.trim(), base);
+    else now.onCancel();
   };
-  useEffect(() => { done.current = saving; }, [saving, unsaved]);
+  const leave = () => {
+    if (typed) send();
+    else if (!unsaved) onCancel();
+  };
+  const again = () => {
+    if (typed) send();
+    else if (unsaved && !saving) onSave(unsaved.text, unsaved.base);
+  };
+  const putBack = () => {
+    if (saving) return;
+    latest.current.typed = null;
+    onCancel();
+  };
   // Leaving the page or the recording while a line is being edited saves it: an edit is never lost without a word. Words
   // that couldn't be saved are kept already: they wait, and aren't sent again unasked.
-  useEffect(() => () => {
-    const { value: v, text: before, unsaved: kept, onSave: save } = latest.current;
-    if (done.current || !v.trim() || v.trim() === before.trim() || v.trim() === kept?.text) return;
-    done.current = true;
-    save(v.trim());
-  }, []);
+  useEffect(() => () => send(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The words it was open for are saved, or wait under a newer text: with nothing typed since, the line closes.
+  const openFor = useRef(unsaved);
+  useLayoutEffect(() => {
+    if (openFor.current && !unsaved && !typed) onCancel();
+    openFor.current = unsaved;
+  }, [unsaved]); // eslint-disable-line react-hooks/exhaustive-deps
   const how = saving ? t("Saving…")
-    : value.trim() ? t("Click outside the line to save it. Esc puts it back.") : t("A line can't be empty. Click outside it, or press Esc, and the old text is back.");
+    : !value.trim() ? t("A line can't be empty. Click outside it, or press Esc, and the old text is back.")
+      : unsaved && !typed ? t("Esc puts the old text back.") : t("Click outside the line to save it. Esc puts it back.");
   const id = useId();
   return (
     // A press in here is not one on the line's words: it never plays them. The keys are the box's and Try again's.
     <span className="el-line-editing" onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); }
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); leave(); }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); putBack(); }
       }}>
       <textarea className="el-line-editor" aria-label={t("Edit line")} aria-describedby={why ? `${id}why ${id}how` : `${id}how`} value={value} dir="auto" rows={Math.min(6, Math.max(2, Math.ceil(value.length / 70)))}
-        autoFocus={!why} readOnly={saving} onChange={(e) => setValue(e.target.value)} onBlur={() => finish(true)} />
-      {why && (
-        <span className="el-line-editor__why el-caption el-row__error" lang={lang}>
-          {/* A new one at every refusal, so a screen reader says it each time. */}
-          <Icon icon={Icons.ErrorIcon} size="sm" /><span key={saving ? "again" : "refused"} id={`${id}why`} role={saving ? undefined : "alert"} dir={lineDir(why)}>{why}</span>
-          <Button size="sm" loading={saving} onClick={() => finish(true)}>{t("Try again")}</Button>
-        </span>
-      )}
+        autoFocus={!why} readOnly={saving} onChange={(e) => setTyped({ words: e.target.value, base: typed?.base ?? text })} onBlur={leave} />
+      {why && <Refused id={`${id}why`} text={why} saving={saving}><Button size="sm" loading={saving} onClick={again}>{t("Try again")}</Button></Refused>}
       <span id={`${id}how`} className="el-line-editor__how el-caption el-secondary" lang={lang} dir={lineDir(how)}>{how}</span>
     </span>
+  );
+}
+
+/**
+ * Words typed in a line that has a newer text by now (Find and replace, History, another device): the line shows that
+ * text as every line does, and these wait under it. Only Try again puts them in its place; Discard drops them.
+ */
+export function WaitingWords({ line, heard, onSend, onDrop }: {
+  line: UnsavedLine;
+  /** The transcript's language: the face the words are drawn in. */
+  heard?: string;
+  onSend: () => void;
+  onDrop: () => void;
+}) {
+  const lang = useLanguage();
+  const id = useId();
+  // Still on its way for the first time, or no answer came: nobody knows whether it is saved.
+  const unsure = line.why === null || isAnswerLost(line.why);
+  const newer = unsure ? t("This line has a newer text now. What you typed may not be saved:") : t("This line has a newer text now. What you typed wasn't saved:");
+  return (
+    <div className="el-line-waiting" role="group" aria-labelledby={id} lang={lang}>
+      <span id={id} className="el-caption" dir={lineDir(newer)}>{newer}</span>
+      <span className="el-line-waiting__words" dir="auto" lang={heard}>{line.text}</span>
+      {line.why && <Refused text={t(line.why)} saving={line.saving} />}
+      <span className="el-line-waiting__buttons">
+        <Button size="sm" loading={line.saving} onClick={onSend}>{t("Try again")}</Button>
+        <Button size="sm" variant="quiet" disabled={line.saving} onClick={onDrop}>{t("Discard")}</Button>
+      </span>
+    </div>
   );
 }
 

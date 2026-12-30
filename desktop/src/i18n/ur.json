@@ -4524,5 +4524,12 @@
   "Its files, brief, notes, memory, contacts, custom words and filing rules are deleted for good, and its share links stop working.": "اس کی فائلیں، بریف، نوٹس، یادداشت، رابطے، اپنے الفاظ اور فائلنگ کے قاعدے ہمیشہ کے لیے مٹ جائیں گے، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔",
   "Its documents, rules, agreements, contacts, custom words and everything remembered about it are deleted for good, and its share links stop working.": "اس کی دستاویزات، ہدایات، معاہدے، رابطے، اپنے الفاظ اور اس کے بارے میں یاد رکھی ہوئی ہر بات ہمیشہ کے لیے مٹ جائے گی، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔",
   "This recording was deleted. Press Try again to upload it.": "یہ ریکارڈنگ حذف ہو گئی۔ اسے اپ لوڈ کرنے کے لیے “دوبارہ کوشش کریں” دبائیں۔",
-  "New recordings made on this computer go into the project you choose here, and whoever can open its share link can open them too.": "اس کمپیوٹر پر بننے والی نئی ریکارڈنگز یہاں چنے ہوئے پروجیکٹ میں جاتی ہیں، اور جو کوئی اس کا شیئر لنک کھول سکتا ہے، وہ انہیں بھی کھول سکتا ہے۔"
+  "New recordings made on this computer go into the project you choose here, and whoever can open its share link can open them too.": "اس کمپیوٹر پر بننے والی نئی ریکارڈنگز یہاں چنے ہوئے پروجیکٹ میں جاتی ہیں، اور جو کوئی اس کا شیئر لنک کھول سکتا ہے، وہ انہیں بھی کھول سکتا ہے۔",
+  "The line wasn't saved.": "لائن محفوظ نہیں ہو سکی۔",
+  "The line may not be saved: :error": "شاید لائن محفوظ نہیں ہوئی: :error",
+  "Esc puts the old text back.": "Esc دبانے سے پرانا متن واپس آ جائے گا۔",
+  "This line has a newer text now. What you typed wasn't saved:": "اس لائن میں اب نیا متن ہے۔ آپ کا لکھا ہوا محفوظ نہیں ہوا:",
+  "This line has a newer text now. What you typed may not be saved:": "اس لائن میں اب نیا متن ہے۔ شاید آپ کا لکھا ہوا محفوظ نہیں ہوا:",
+  "Your changes to :name may not be saved: :why": "شاید :name میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں: :why",
+  "What you typed stays in its line until you close this window.": "آپ کا لکھا ہوا اپنی لائن میں رہے گا، جب تک آپ یہ ونڈو بند نہ کریں۔"
 }

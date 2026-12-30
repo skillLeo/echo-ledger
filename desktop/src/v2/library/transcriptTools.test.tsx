@@ -223,7 +223,8 @@ describe("transcript tools", () => {
       await act(flushAsync);
       expect(box()).toHaveValue(typed);
       expect(box()).toHaveFocus();
-      expect(box()).toHaveAccessibleDescription(`The line wasn't saved: ${NO_NET} Click outside the line to save it. Esc puts it back.`);
+      // Nothing is typed since: a click outside sends nothing, so it isn't promised.
+      expect(box()).toHaveAccessibleDescription(`The line wasn't saved: ${NO_NET} Esc puts the old text back.`);
       // The reason stands in the line itself, not only in a message that goes.
       expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
       respondWith("transcript_edit", saves);
@@ -241,12 +242,17 @@ describe("transcript tools", () => {
       type(typed, true);
       await act(flushAsync);
       fireEvent.change(box(), { target: { value: `${typed} Hi.` } });
+      expect(box()).toHaveAccessibleDescription(`The line wasn't saved: ${NO_NET} Click outside the line to save it. Esc puts it back.`);
       fireEvent.blur(box());
       await act(flushAsync);
       expect(box()).toHaveValue(`${typed} Hi.`);
       expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
       respondWith("transcript_edit", saves);
+      // Left once more without a word typed since: nothing is sent. Try again sends it.
       fireEvent.blur(box());
+      await act(flushAsync);
+      expect(callsOf("transcript_edit").map((c) => c.text)).toEqual([typed, `${typed} Hi.`]);
+      fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
       await act(flushAsync);
       expect(callsOf("transcript_edit").map((c) => c.text)).toEqual([typed, `${typed} Hi.`, `${typed} Hi.`]);
       expect(lines()[0]).toBe(`${typed} Hi.`);
@@ -391,6 +397,7 @@ describe("transcript tools", () => {
       expect(scrolled.mock.results[0].value).toBe("el-line-editing");
       scrolled.mockClear();
       act(() => box().focus());
+      fireEvent.change(box(), { target: { value: `${typed} Hi.` } });
       fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
       fireEvent.blur(screen.getAllByRole("textbox", { name: "Edit line" })[0]);
       await act(flushAsync);
@@ -418,9 +425,12 @@ describe("transcript tools", () => {
       type(typed, true);
       await act(flushAsync);
       const again = within(lineOne()).getByRole("button", { name: "Try again" });
-      // Tab goes there and leaves the box: that is a try by itself. While it runs Esc does nothing at all.
-      again.focus();
+      // Tab goes there and leaves the box: nothing is typed since the refusal, so only a press sends it again.
+      act(() => { box().focus(); again.focus(); });
+      expect(callsOf("transcript_edit")).toHaveLength(1);
+      fireEvent.click(again);
       expect(callsOf("transcript_edit")).toHaveLength(2);
+      // While it runs Esc does nothing at all.
       fireEvent.keyDown(again, { key: "Escape" });
       expect(box()).toHaveValue(typed);
       await act(flushAsync);
@@ -456,6 +466,238 @@ describe("transcript tools", () => {
       await open();
       expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
       expect(lines()[0]).toBe(typed);
+    });
+
+    it("without a word typed nothing is sent: a click into it and out, Ctrl/Cmd+Enter, another line, Done editing; Try again sends it", async () => {
+      fail("transcript_edit", NO_NET);
+      await open();
+      type(typed, true);
+      await act(flushAsync);
+      const sent = () => callsOf("transcript_edit").length;
+      expect(sent()).toBe(1);
+      act(() => box().focus());
+      act(() => box().blur());
+      expect(sent(), "a click into the line and out of it").toBe(1);
+      act(() => box().focus());
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      expect(sent(), "the keys that save a line").toBe(1);
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+      act(() => screen.getAllByRole("textbox", { name: "Edit line" })[0].focus());
+      act(() => screen.getAllByRole("textbox", { name: "Edit line" })[0].blur());
+      fireEvent.click(within(tools()).getByRole("button", { name: "Done editing" }));
+      await act(flushAsync);
+      expect(sent(), "another line, and the end of editing").toBe(1);
+      expect(box()).toHaveValue(typed);
+      expect(lineOne()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+      respondWith("transcript_edit", saves);
+      fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(sent()).toBe(2);
+      expect(lines()[0]).toBe(typed);
+    });
+
+    it.each([["the old text is typed back", "Hello, this is Sam."], ["the line is emptied", "  "]])("%s in it, and the recording left: the words not saved are given up", async (_, value) => {
+      fail("transcript_edit", NO_NET);
+      await open();
+      type(typed, true);
+      await act(flushAsync);
+      fireEvent.change(box(), { target: { value } });
+      cleanup();
+      await open();
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe("Hello, this is Sam.");
+      expect(callsOf("transcript_edit")).toHaveLength(1);
+      // The same with a click outside the line, the recording still open.
+      type(typed, true);
+      await act(flushAsync);
+      fireEvent.change(box(), { target: { value } });
+      fireEvent.blur(box());
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(lines()[0]).toBe("Hello, this is Sam.");
+      expect(callsOf("transcript_edit")).toHaveLength(2);
+    });
+
+    it.each(["The server took too long to answer. Try again in a moment.", "The connection to the server was lost. Try again."])("no answer came (%s): the server may have it, so nothing says that it wasn't saved", async (lost) => {
+      fail("transcript_edit", lost);
+      await open();
+      type(typed, true);
+      await act(flushAsync);
+      expect(box()).toHaveAccessibleDescription(`The line may not be saved: ${lost} Esc puts the old text back.`);
+      expect(document.body).not.toHaveTextContent("wasn't saved");
+    });
+  });
+
+  describe("a line that has a newer text than the one that was typed over: never hidden, never overwritten by itself", () => {
+    const NO_NET = "You're offline. Check your internet connection and try again.";
+    const mine = "one Sam mine";
+    /** The server: its own words, a change made on another device (`first`), and whether it can be reached. */
+    let there = makeTranscript({ id: "tr-1" });
+    let net = false;
+    const first = (text: string) => { there = { ...there, segments: there.segments.map((s, i) => (i === 0 ? { ...s, text } : s)) }; };
+    const sent = () => callsOf("transcript_edit").map((c) => c.text);
+    const row = () => document.querySelectorAll<HTMLElement>("li.el-segment")[0];
+    const waiting = () => within(row()).queryByRole("group", { name: "This line has a newer text now. What you typed wasn't saved:" });
+    const press = async (name: string, where: HTMLElement = row()) => {
+      fireEvent.click(within(where).getByRole("button", { name }));
+      await act(flushAsync);
+    };
+    /** Opens line 1 for editing (Edit text first, when it isn't on). */
+    const edit = () => {
+      if (!screen.queryByRole("button", { name: "Done editing" })) fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+      return screen.getByRole("textbox", { name: "Edit line" });
+    };
+    const type = async (text: string) => {
+      const box = edit();
+      fireEvent.change(box, { target: { value: text } });
+      act(() => box.blur());
+      await act(flushAsync);
+    };
+    const again = async () => {
+      cleanup();
+      await open();
+    };
+    const replaceAll = async (find: string, replace: string) => {
+      await press("Find and replace", tools());
+      const window_ = screen.getByRole("dialog", { name: "Find and replace" });
+      fireEvent.change(within(window_).getByRole("textbox", { name: "Find" }), { target: { value: find } });
+      fireEvent.change(within(window_).getByRole("textbox", { name: "Replace with" }), { target: { value: replace } });
+      await press("Replace all", window_);
+    };
+    beforeEach(async () => {
+      there = makeTranscript({ id: "tr-1" });
+      net = false;
+      first("one Sam");
+      respondWith("transcript_detail", () => there);
+      respondWith("transcript_edit", (a) => {
+        const { index, text } = a as { index: number; text: string };
+        if (!net) return Promise.reject(NO_NET);
+        // As the server keeps them: spaces and line breaks in a row are one space.
+        there = { ...there, segments: there.segments.map((s, i) => (i === index ? { ...s, text: text.replace(/\s+/g, " ").trim() } : s)) };
+        return there;
+      });
+      respondWith("transcript_replace", (a) => {
+        const { lines: after, count } = replaceIn(there.segments.map((s) => s.text), a as never);
+        there = { ...there, segments: there.segments.map((s, i) => ({ ...s, text: after[i] })) };
+        return { replaced: count, transcript: there };
+      });
+      await open();
+    });
+
+    it("refused, left, opened again, Replace all, a click into the line and out: the server keeps the new text", async () => {
+      await type(mine);
+      await again();
+      expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue(mine);
+      await replaceAll("Sam", "Tom");
+      expect(there.segments[0].text).toBe("one Tom");
+      // The line shows the server's text like every other line; the words wait under it, with what can be done.
+      expect(lines()[0]).toBe("one Tom");
+      expect(waiting()).toHaveTextContent(mine);
+      expect(waiting()).toHaveTextContent(NO_NET);
+      net = true;
+      const box = edit();
+      expect(box).toHaveValue("one Tom");
+      act(() => box.blur());
+      await act(flushAsync);
+      fireEvent.click(within(tools()).getByRole("button", { name: "Done editing" }));
+      await again();
+      expect(sent(), "only the first try, before the new text").toEqual([mine]);
+      expect(there.segments[0].text).toBe("one Tom");
+      expect(waiting()).toHaveTextContent(mine);
+    });
+
+    it("changed on another device meanwhile: only Try again puts the words in its place, and a second refusal hides nothing", async () => {
+      await type(mine);
+      first("one Tom");
+      await again();
+      expect(lines()[0]).toBe("one Tom");
+      expect(waiting()).toHaveTextContent(mine);
+      await press("Try again");
+      expect(sent()).toEqual([mine, mine]);
+      expect(lines()[0]).toBe("one Tom");
+      expect(within(waiting()!).getByRole("alert")).toHaveTextContent(NO_NET);
+      net = true;
+      await press("Try again");
+      expect(there.segments[0].text).toBe(mine);
+      expect(lines()[0]).toBe(mine);
+      expect(waiting()).toBeNull();
+    });
+
+    it("Discard drops them for good; the new text stays", async () => {
+      await type(mine);
+      first("one Tom");
+      await again();
+      await press("Discard");
+      expect(waiting()).toBeNull();
+      expect(lines()[0]).toBe("one Tom");
+      await again();
+      expect(waiting()).toBeNull();
+      expect(sent()).toEqual([mine]);
+    });
+
+    it("the text changes while a line is typed in: left, nothing is sent and the words wait under the new text", async () => {
+      let answer: () => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((done) => { answer = () => { first("one Tom"); done(there); }; }));
+      fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Edit line" }), { target: { value: "Hi Sam." } });
+      act(() => screen.getByRole("textbox", { name: "Edit line" }).blur());
+      const box = edit();
+      fireEvent.change(box, { target: { value: mine } });
+      // The answer to line 2 brings a line 1 that another device has changed by now.
+      await act(async () => answer());
+      expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue(mine);
+      act(() => screen.getByRole("textbox", { name: "Edit line" }).blur());
+      await act(flushAsync);
+      expect(sent()).toEqual(["Hi Sam."]);
+      expect(lines()[0]).toBe("one Tom");
+      expect(waiting()).toHaveTextContent(mine);
+      expect(within(waiting()!).queryByRole("alert"), "nothing was tried yet").toBeNull();
+      // The same when the recording is left instead.
+      await press("Discard");
+      const more = edit();
+      fireEvent.change(more, { target: { value: "one Tom and me" } });
+      first("one Tim");
+      cleanup();
+      await open();
+      expect(sent()).toEqual(["Hi Sam.", "one Tom and me"]);
+    });
+
+    it("typed in again while older words still wait: both are kept, each with its own Try again", async () => {
+      await type(mine);
+      first("one Tom");
+      await again();
+      await type("one Tom too");
+      expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("one Tom too");
+      expect(waiting()).toHaveTextContent(mine);
+      net = true;
+      fireEvent.click(within(document.querySelector<HTMLElement>(".el-line-editing")!).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(lines()[0]).toBe("one Tom too");
+      expect(waiting()).toHaveTextContent(mine);
+      expect(sent()).toEqual([mine, "one Tom too", "one Tom too"]);
+    });
+
+    it("Undo brings back the text they were typed over: the line is open with them as before", async () => {
+      await type(mine);
+      await replaceAll("Sam", "Tom");
+      expect(lines()[0]).toBe("one Tom");
+      expect(waiting()).toHaveTextContent(mine);
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await act(flushAsync);
+      expect(there.segments[0].text).toBe("one Sam");
+      expect(waiting()).toBeNull();
+      expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue(mine);
+      expect(sent()).toEqual([mine]);
+    });
+
+    it("the words stand there by now, written the server's way: they are forgotten", async () => {
+      await type("one  Sam\nmine");
+      first(mine);
+      await again();
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+      expect(waiting()).toBeNull();
+      expect(lines()[0]).toBe(mine);
     });
   });
 

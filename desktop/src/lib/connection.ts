@@ -12,8 +12,16 @@ export const CONNECTION_WORDS: readonly string[] = [
   "The connection to the server was lost. Try again.",
 ];
 
+/** Those of them after which the server may have done what was asked: it was reached, and only its answer didn't come. */
+const NO_ANSWER: readonly string[] = [
+  "The server took too long to answer. Try again in a moment.",
+  "The connection to the server was lost. Try again.",
+];
+
+const says = (sentences: readonly string[], text: string) => sentences.some((sentence) => text.trim() === sentence || text.trim() === t(sentence));
+
 /** Whether a failure's text is the core's connection sentence, in English or in the window's language. */
-export function isConnectionText(text: string): boolean {
-  const said = text.trim();
-  return CONNECTION_WORDS.some((sentence) => said === sentence || said === t(sentence));
-}
+export const isConnectionText = (text: string): boolean => says(CONNECTION_WORDS, text);
+
+/** Whether the server may have done what was asked all the same: then nothing says that it didn't. */
+export const isAnswerLost = (text: string): boolean => says(NO_ANSWER, text);

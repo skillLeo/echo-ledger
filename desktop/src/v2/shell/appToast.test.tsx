@@ -1,12 +1,16 @@
 // The app's messages in the new design's window (docs/v2/audit/parity.csv DT-HLP-013): the new design's toast, a press
 // on the message goes where it is about, Esc on it or × closes it, an error is read out at once; classic's toast stays away.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import MainApp from "../../views/main/MainApp";
-import { emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { forgetUnsavedLines } from "../library/unsavedLines";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -87,6 +91,67 @@ describe("the app's messages in the new design", () => {
     expect(screen.getByTestId("app-messages")).toBe(polite);
     expect(polite).toBeEmptyDOMElement();
     expect(screen.getByTestId("app-problems")).toBe(assertive);
+  });
+
+  describe("a line typed in a transcript that couldn't be saved, and the Library left before the answer", () => {
+    const NO_NET = "You're offline. Check your internet connection and try again.";
+    const LOST = "The connection to the server was lost. Try again.";
+    const typed = "Hello, this is Sam from Acme.";
+    /** Types in the recording's first line and goes to Projects before the server answers; what is handed back is that answer. */
+    const leaveIt = async () => {
+      let refuse: (why: string) => void = () => undefined;
+      await app({ "ui_v2.shell": true, "ui_v2.library": true });
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+      await act(() => emitEvent("app:toast", { text: "Ready", target: { kind: "recording", id: "a" } }));
+      await act(flushAsync);
+      fireEvent.click(await screen.findByRole("button", { name: "Ready" }));
+      await act(flushAsync);
+      await act(flushAsync);
+      fireEvent.click(await screen.findByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Edit line" }), { target: { value: typed } });
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /^Projects/ }));
+      await act(flushAsync);
+      expect(screen.queryByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeNull();
+      expect(callsOf("transcript_edit")).toEqual([{ id: "tr-a", index: 0, text: typed }]);
+      return async (why: string) => {
+        await act(async () => refuse(why));
+        await act(flushAsync);
+      };
+    };
+    beforeEach(() => forgetUnsavedLines());
+
+    it("the app itself says so, naming the recording; pressing it opens the recording, and the words wait in their line", async () => {
+      const answer = await leaveIt();
+      await answer(NO_NET);
+      const said = `Your changes to Bilal Usmani weren't saved: ${NO_NET} What you typed stays in its line until you close this window.`;
+      expect(screen.getByTestId("app-problems")).toHaveTextContent(said);
+      fireEvent.click(within(screen.getByTestId("app-problems")).getByRole("button", { name: said }));
+      await act(flushAsync);
+      await act(flushAsync);
+      expect(await screen.findByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue(typed);
+      expect(callsOf("transcript_edit")).toHaveLength(1);
+    });
+
+    it("with no answer from the server it doesn't say that nothing was saved", async () => {
+      const answer = await leaveIt();
+      await answer(LOST);
+      expect(screen.getByTestId("app-problems")).toHaveTextContent(`Your changes to Bilal Usmani may not be saved: ${LOST} What you typed stays in its line until you close this window.`);
+    });
+
+    it("another sign-in before the answer: nothing is said about words its window doesn't have", async () => {
+      const answer = await leaveIt();
+      act(() => forgetUnsavedLines());
+      await answer(NO_NET);
+      expect(screen.getByTestId("app-problems")).toBeEmptyDOMElement();
+    });
+  });
+
+  it("in a small window the message stands over the panel that lies over the page: its first words are never covered", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\.el-panel--flyout \{[^}]*z-index: var\(--el-layer-overlay\);/);
+    expect(css).toContain("body:has(.el-panel--flyout):not(:has(.el-scrim)) .el-app-toast { z-index: calc(var(--el-layer-overlay) + 1); }");
   });
 
   it("DT-HLP-013: classic's window keeps classic's toast", async () => {

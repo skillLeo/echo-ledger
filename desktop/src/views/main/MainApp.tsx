@@ -48,7 +48,7 @@ import { WindowStrip } from "../../v2/shell/WindowStrip";
 import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
-import { forgetUnsavedLines } from "../../v2/library/unsavedLines";
+import { forgetUnsavedLines, onWordsWait } from "../../v2/library/unsavedLines";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { createLoneKey } from "../../lib/loneKey";
 import { createAskMemory } from "../../v2/ask/askMemory";
@@ -1031,6 +1031,8 @@ export default function MainApp() {
   const notify: Notify = showToast;
   // A view saved offline that the server then refused (30 already): said once, where the views are.
   useEffect(() => viewsStore.onProblem((text) => showToast(text, true, { kind: "library", view: null })), [showToast]);
+  // A transcript's line that couldn't be saved, its recording left before the answer: said wherever the person is by now.
+  useEffect(() => onWordsWait((text, id) => showToast(text, true, { kind: "recording", id })), [showToast]);
   /** The Import button: the core's multi-select picker, then the sheet for the chosen files. */
   const pickImport = async () => {
     if (viewer.current) {
