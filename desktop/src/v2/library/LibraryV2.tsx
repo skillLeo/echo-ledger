@@ -858,9 +858,19 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [scope, applied, query, tab]);
   // Only pinned recordings on screen already (Marked is Pinned alone): no Pinned section of its own.
   const onlyPinned = applied.marked?.values.length === 1 && applied.marked.values[0] === "pinned" && applied.marked.op !== "is_not";
-  const groups = useMemo(() => sections(shownItems, choice.group, choice.sort, heldOpened ?? opened, !onlyPinned),
+  // A recording whose upload failed stands in the queue above ("Not uploaded", Try again). The server's row of the same
+  // recording would say Waiting to upload or Failed beside it, so it is left out while that one is there (not in Needs
+  // you, which has its own list, and not while recordings are picked: the queue is away then). Ids as one text, so an
+  // upload's percent never builds the list anew.
+  const notUploaded = baseView === "needs" || selecting || picked.size > 0 ? "" : queue.failed.map((u) => u.sessionId).filter(Boolean).join(" ");
+  const listed = useMemo(() => {
+    if (!notUploaded) return shownItems;
+    const ids = new Set(notUploaded.split(" "));
+    return shownItems.filter((i) => !ids.has(i.id) || !["waiting_to_upload", "failed"].includes(rowState(i)?.key ?? ""));
+  }, [shownItems, notUploaded]);
+  const groups = useMemo(() => sections(listed, choice.group, choice.sort, heldOpened ?? opened, !onlyPinned),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownItems, choice, opened, heldOpened, onlyPinned]);
+    [listed, choice, opened, heldOpened, onlyPinned]);
   const shown = useMemo(() => groups.filter((g) => !collapsed.has(g.key)).flatMap((g) => g.items), [groups, collapsed]);
   const matching = shownItems.length;
   const filtersOn = activeSections(spec).length;

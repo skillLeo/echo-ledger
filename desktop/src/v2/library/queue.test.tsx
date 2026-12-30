@@ -507,6 +507,40 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
   });
 
+  it("a failed upload the server lists too stands once: its row there comes back when the upload goes on, or while recordings are picked", async () => {
+    const list = [
+      makeItem("a", { title: "Zoom with Acme" }),
+      makeItem("s1", { title: "Board call", status: "uploading", transcript: null }),
+      makeItem("s2", { title: "Budget call", status: "failed", transcript: null }),
+      makeItem("s3", { title: "Design call" }),
+    ];
+    const failed = [["u1", "s1", "Board call"], ["u2", "s2", "Budget call"], ["u3", "s3", "Design call"]]
+      .map(([id, sessionId, title]) => makeUploadItem(id, { sessionId, title, state: "failed" }));
+    respond("library_list", list);
+    respond("library_refresh", list);
+    respond("bin_list", { data: [] });
+    respond("pending_list", []);
+    respond("upload_list", failed);
+    respond("list_clients", CLIENTS);
+    render(<LibraryV2 scopeRequest={{ scope: { kind: "view", view: "all" }, seq: 1 }} />);
+    await act(flushAsync);
+    const rows = () => screen.getAllByRole("button", { name: /call$|Acme$/ }).filter((b) => b.dataset.rowId).map((b) => b.dataset.rowId);
+    const queued = () => within(screen.getByRole("list", { name: "Not uploaded" })).getAllByRole("group").map((g) => g.getAttribute("aria-label"));
+    expect(queued()).toEqual(["Board call", "Budget call", "Design call"]);
+    // The server says of these two that they wait or failed; the third is there to read, so its row stays.
+    expect(rows().sort()).toEqual(["a", "s3"]);
+    expect(title()).toHaveTextContent(/^All recordings4$/);
+    // Picking puts the queue away: every recording is in the list.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Zoom with Acme" }));
+    expect(screen.queryByRole("list", { name: "Not uploaded" })).toBeNull();
+    expect(rows().sort()).toEqual(["a", "s1", "s2", "s3"]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    // Tried again, it is on its way: its own row says so.
+    await act(() => emitEvent("uploads:changed", [{ ...failed[0], state: "queued" }, failed[1]]));
+    await waitFor(() => expect(queued()).toEqual(["Budget call"]));
+    expect(rows().sort()).toEqual(["a", "s1", "s3"]);
+  });
+
   it("Needs you lists a failed upload once", async () => {
     await open("needs", [], [makeUploadItem("u1", { state: "failed", title: "Board call" })]);
     expect(screen.getAllByText("Board call")).toHaveLength(1);
