@@ -207,6 +207,16 @@ describe("what lies beside Urdu words", () => {
     expect(foot - 26.7).toBeGreaterThan(2);
   });
 
+  it("a chip holds \"پروجیکٹس\"", () => {
+    const body = rule(v2, ":lang(ur) button.el-chip");
+    const height = [.../min-block-size: calc\(([^;]*)\);/.exec(body)![1].matchAll(/var\((--el-space-\d+)\)/g)].reduce((sum, [, name]) => sum + px(name), 0);
+    const above = px(/padding-block: var\((--el-space-\d+)\) 0;/.exec(body)?.[1] ?? "none");
+    // Its 1 px border, the room over the words, and the line in the middle of what is left.
+    const foot = 1 + above + (height - 2 - above - 28) / 2 + FOOT;
+    expect(foot - 27.3).toBeGreaterThan(0);
+    expect(height - foot - 4.8).toBeGreaterThan(2);
+  });
+
   it("a badge holds \"نہ پڑھی گئی\"", () => {
     const all = v2.split("\n").filter((line) => line.startsWith(":lang(ur) .el-badge {")).join(" ");
     const height = [.../min-block-size: calc\(([^;]*)\);/.exec(all)![1].matchAll(/var\((--el-space-\d+)\)/g)].reduce((sum, [, name]) => sum + px(name), 0);

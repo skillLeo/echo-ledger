@@ -2759,7 +2759,8 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 :lang(ur) .el-shell--nav :is(.el-dialog__actions, .el-empty__action, .el-plan-card__actions, .el-profile__actions, .el-help__sent, .el-how__actions, .el-understood__go, .el-prose, .el-pv2-step) .el-button:not(.el-button--sm, .el-button--icon) {
   min-block-size: calc(var(--el-space-40) + var(--el-space-4)); padding-block: calc(var(--el-space-4) + var(--el-space-2)) var(--el-space-4);
 }
-:lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+/* A chip's words stand 1 px lower than its middle: "پروجیکٹس" (Projects) crossed the upper edge by a hair. */
+:lang(ur) button.el-chip { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block: var(--el-space-2) 0; font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 /* The panel's rows are 32 in English: the chosen one's grey row would be lower than the strokes of its words. */
 :lang(ur) .el-shell--nav .el-panel .el-nav-item { min-block-size: calc(var(--el-space-32) + var(--el-space-4)); }
 /* The row over the projects always says "تمام پروجیکٹس", with its first kaf one of the tallest words: it is as high as a control. */
