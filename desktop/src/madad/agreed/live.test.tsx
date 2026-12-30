@@ -446,6 +446,68 @@ describe("the card for the client", () => {
     unmount();
   });
 
+  const YES_TO_1 = { ...SENT, first_yes: { version: 1, at: "2026-12-25T08:30:00+00:00" }, answers: [{ version: 1, answer: "yes" as const, words: null, at: "2026-12-25T08:30:00+00:00" }] };
+  const SECOND = { ...deals.agreed, agreed_at: "2026-12-25T11:14:00+03:00", items: [item(4500, "deal")] };
+  const ofPage = () => plain(screen.getByTestId("tab").querySelector(".mdg-answer")?.textContent) ?? "";
+  const again = () => act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
+
+  it.each(["in the same call", "in a later call"])("takes a yes for the version that got it: the next one, made %s, is still to be sent", async (where) => {
+    respond("madad_card", saved({}, YES_TO_1));
+    const { say, next } = await agreed();
+    expect(button().className).toMatch(/--outlined\b/);
+    if (where === "in a later call") { next("c_2"); say("call.state", state()); }
+    say("agreed.changed", SECOND);
+    await act(flushAsync);
+    // Not saved yet: it cannot be sent, and nothing says that it was.
+    expect([reason(button()), button().className]).toEqual(["You can send it as soon as it is saved.", expect.stringMatching(/--outlined\b/)]);
+    respond("madad_card", saved({ version: 2, agreed_at: "2026-12-25T08:14:00.000000Z" }, YES_TO_1));
+    await again();
+    expect([reason(button()), button().className]).toEqual([null, expect.stringMatching(/--main\b/)]);
+    // What came back stands there with the number of its version.
+    expect(ofPage()).toMatch(/Confirmed on the page.*Version 1 /);
+    // Its own yes counts.
+    respond("madad_card", saved({ version: 2, agreed_at: "2026-12-25T08:14:00.000000Z" }, { ...YES_TO_1, sent: { version: 2, at: SENT.sent.at }, answers: [{ ...YES_TO_1.answers[0], version: 2 }, ...YES_TO_1.answers] }));
+    await again();
+    expect(ofPage()).toMatch(/Confirmed on the page.*Version 2 /);
+    expect(button().className).toMatch(/--outlined\b/);
+  });
+
+  it("says what to do in WhatsApp for the version that was opened there, and only until an answer comes to it", async () => {
+    respond("madad_card", saved());
+    respondWith("madad_card_link", () => { respond("madad_card", saved({}, SENT)); return URL_OF_CARD; });
+    respond("madad_card_share", { kind: "text" });
+    vi.mocked(drawCard).mockResolvedValue(null);
+    const { say } = await agreed();
+    const told = () => tab().queryByText(/Pick the chat and press send there/) !== null;
+    const send = () => act(async () => { fireEvent.click(button()); await flushAsync(); });
+    await send();
+    expect([told(), button().className]).toEqual([true, expect.stringMatching(/--outlined\b/)]);
+    // Another version is on the screen: not yet saved, and then saved.
+    say("agreed.changed", SECOND);
+    await act(flushAsync);
+    expect(told()).toBe(false);
+    const second = (page: Partial<SavedCard["page"]>) => respond("madad_card", saved({ version: 2, agreed_at: "2026-12-25T08:14:00.000000Z" }, page));
+    second(SENT);
+    await again();
+    expect([told(), button().className]).toEqual([false, expect.stringMatching(/--main\b/)]);
+    const sent = { ...SENT, sent: { version: 2, at: SENT.sent.at } };
+    respondWith("madad_card_link", () => { second(sent); return URL_OF_CARD; });
+    await send();
+    expect(told()).toBe(true);
+    respond("madad_card_link", URL_OF_CARD);
+    // Somebody pressed there, so nobody has to pick the chat any more.
+    const no = { version: 2, answer: "different" as const, words: "We said 40%.", at: "2026-12-25T13:20:00+00:00" };
+    second({ ...sent, answers: [no] });
+    await again();
+    expect([told(), reads("tab")!.includes("We said 40%.")]).toEqual([false, true]);
+    // The same card once more: the words are of this press.
+    await send();
+    expect(told()).toBe(true);
+    second({ ...sent, answers: [{ ...no, answer: "yes", words: null, at: "2026-12-25T13:25:00+00:00" }, no] });
+    await again();
+    expect(told()).toBe(false);
+  });
+
   it("says that it did not work, and the button can be pressed again", async () => {
     respond("madad_card", saved());
     fail("madad_card_link", "no connection to 10.0.0.1");

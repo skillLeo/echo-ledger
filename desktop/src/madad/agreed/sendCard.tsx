@@ -44,6 +44,8 @@ export function pageAnswer({ page: { state, sent, first_yes, answers } }: SavedC
 const second = (at: string | null | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
 /** One version of one agreement: the next agreement of a call counts its versions from 1 again. */
 const versionOf = (agreement: string, version: number) => `${agreement} ${version}`;
+/** The version that a press sends, and the newest answer to it by then: another one came after the press. */
+const pressedFor = ({ agreement, version, page: { answers } }: SavedCard) => `${versionOf(agreement, version)} ${answers.find((one) => one.version === version)?.at}`;
 /** What both said yes to. A point that nobody said a value for comes and goes with the file, and is on no card and in no saved version. */
 const dealOf = ({ items }: Agreed) => JSON.stringify(items.flatMap(({ id, topic, deal }) => (deal ? [[id, topic.names, deal.value]] : [])));
 
@@ -66,13 +68,17 @@ export interface CardToSend {
   /** Undefined while it is drawn; null: it could not be. */
   picture: Blob | null | undefined;
   went: CardWent | { kind: "failed" } | null;
+  /** The newest thing known, also when it is of a version before: it says of which one. */
   answer: PageAnswer | null;
+  /** How far the version on the screen has come. Undefined while it is not saved, and while nothing is known of it: a yes to the version
+   *  before is none to this one. */
+  cardIs?: PageAnswer["state"];
   takeBack: () => void;
 }
 
 /** Something is still to be sent: the card can go or soon can, and as far as anybody knows it did not go yet. A link alone is no sending. */
 export const toSend = (card: CardToSend | null): boolean =>
-  card !== null && card.reason !== "cannot" && (card.went === null || card.went.kind === "failed") && !["sent", "yes", "different"].includes(card.answer?.state ?? "");
+  card !== null && card.reason !== "cannot" && (card.went === null || card.went.kind === "failed") && !["sent", "yes", "different"].includes(card.cardIs ?? "");
 
 export interface CardOfCall {
   /** The call. */
@@ -146,9 +152,9 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
     return () => { gone = true; };
   }, [toDraw]);
 
-  /** What this window did with the card of a call, so that an answer that comes late never stands at the next call. `shared`: the version
-   *  that the system said was shared (`versionOf`). */
-  const [did, setDid] = useState<{ of?: string; busy?: boolean; went?: CardToSend["went"]; shared?: string }>({});
+  /** What this window did with the card of a call, so that an answer that comes late never stands at the next call. `about`: what `went`
+   *  is about (`pressedFor`). `shared`: the version that the system said was shared (`versionOf`). */
+  const [did, setDid] = useState<{ of?: string; busy?: boolean; went?: CardToSend["went"]; about?: string; shared?: string }>({});
   const mineNow = did.of === of ? did : {};
   const now = useRef(of);
   now.current = of;
@@ -157,14 +163,17 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
   /** The deal on the screen. What was pressed for another one goes nowhere. */
   const deals = useRef("");
   deals.current = wants ? `${of} ${at} ${says}` : "";
-  const went = mineNow.went ?? null;
+  const { went: last = null, about } = mineNow;
   useEffect(() => {
-    if (!went || went.kind === "failed") return;
+    if (!last || last.kind === "failed") return;
     const end = setTimeout(() => setDid((old) => ({ ...old, went: null })), WENT_MS);
     return () => clearTimeout(end);
-  }, [went]);
+  }, [last]);
+  const isSaved = isThis(card);
+  // What to do in WhatsApp is over once another version is on the screen, or somebody answered on the page.
+  const went = about === undefined || (card && isSaved && pressedFor(card) === about) ? last : null;
 
-  const ready = isThis(card) && toDraw !== undefined;
+  const ready = isSaved && toDraw !== undefined;
   const send = useCallback(async () => {
     if (!deal || !card || !toDraw) return;
     const { agreement, version, page } = card;
@@ -183,7 +192,7 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
       const went = await api.madadCardShare({ picture: png, day: deal.agreed_at?.slice(0, 10) ?? null, text: hand.text });
       const cancelled = went.kind === "cancelled";
       if (!cancelled) kept.current = null;
-      tell({ went: cancelled ? null : went, shared: went.kind === "shared" ? versionOf(agreement, version) : shared });
+      tell({ went: cancelled ? null : went, about: pressedFor(card), shared: went.kind === "shared" ? versionOf(agreement, version) : shared });
     } catch {
       tell({ went: { kind: "failed" }, shared });
     }
@@ -204,14 +213,16 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
 
   if (!wants) return null;
   const known = card && pageAnswer(card);
+  const answer: PageAnswer | null = card && known?.state === "ready" && versionOf(card.agreement, known.version) === mineNow.shared ? { ...known, state: "sent" } : known;
   return {
-    saved: isThis(card),
+    saved: isSaved,
     send: ready && !mineNow.busy ? () => void send() : null,
-    reason: ready ? null : isThis(card) ? "cannot" : "saving",
+    reason: ready ? null : isSaved ? "cannot" : "saving",
     busy: mineNow.busy ?? false,
     picture: picture?.card === toDraw ? picture?.blob : undefined,
     went,
-    answer: card && known?.state === "ready" && versionOf(card.agreement, known.version) === mineNow.shared ? { ...known, state: "sent" } : known,
+    answer,
+    cardIs: isSaved && answer && "version" in answer && answer.version === card?.version ? answer.state : undefined,
     takeBack: () => void takeBack(),
   };
 }

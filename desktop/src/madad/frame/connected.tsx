@@ -111,7 +111,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           {({ stacked, strip }, openPicker) => isBefore ? <LiveBefore lang={lang} assistant={assistant} oneColumn={stacked} file={who.file} looks={who.looks} onPick={openPicker} onGone={who.forget} privacy={forCards}
               // What only can be chosen comes with the page. What waits for an answer, or says how the last call ended, brings it at once.
               first={hasChoice(read) ? <LiveKeep lang={lang} read={read} onFailed={recorder.failed} onNotYet={onClose}>{step}</LiveKeep> : step} atOnce={step !== null || keepsNothing || Boolean(read.facts?.says)} keepsNothing={keepsNothing} />
-            : now.around(after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.openForCaptions", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />, side.card?.reason === null, side.card?.answer?.state)}</Guard>
+            : now.around(after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.openForCaptions", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />, side.card?.reason === null, side.card?.cardIs)}</Guard>
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} isRecorded={live.moment === "live" && !keepsNothing && onlyYou !== "voice.nothing"} />)}
         </FrameView>
         )}</RecorderOf>
