@@ -30,7 +30,7 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Profile, SHGetKnownFolderPath, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DialogBoxParamW, EndDialog, FindWindowW, GetDlgItemTextW, GetWindowLongPtrW, HWND_MESSAGE, HWND_TOPMOST, IDCANCEL, IDOK,
+    CreateWindowExW, DestroyWindow, DialogBoxParamW, EndDialog, FindWindowW, GetDlgItemTextW, GetWindowLongPtrW, HWND_MESSAGE, HWND_NOTOPMOST, HWND_TOPMOST, IDCANCEL, IDOK,
     MB_ICONWARNING, MB_OKCANCEL, MessageBoxW, PostMessageW, SW_SHOWNORMAL, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetDlgItemTextW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WM_COMMAND, WM_INITDIALOG,
 };
@@ -83,10 +83,18 @@ pub fn alone() -> bool {
     unsafe { !CreateMutexW(null(), 0, name.as_ptr()).is_null() && GetLastError() != ERROR_ALREADY_EXISTS }
 }
 
-/// Brings the window with this title to the front.
+/// Brings the window with this title to the front. After a quick second double-click it may not be on the screen yet, so it is
+/// tried for three seconds.
 pub fn to_front(title: &str) -> bool {
-    let window = unsafe { FindWindowW(wide("#32770").as_ptr(), wide(title).as_ptr()) };
-    !window.is_null() && unsafe { SetForegroundWindow(window) } != 0
+    let (class, title) = (wide("#32770"), wide(title));
+    (0..60).any(|_| {
+        let window = unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) };
+        let there = !window.is_null() && unsafe { SetForegroundWindow(window) } != 0;
+        if !there {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        there
+    })
 }
 
 pub struct Dialog<'a> {
@@ -151,10 +159,12 @@ unsafe extern "system" fn notice(window: HWND, message: u32, _: WPARAM, _: LPARA
     let open = unsafe { &*(open as *const Open) };
     match message as i32 {
         TDN_CREATED => unsafe {
-            SetForegroundWindow(window);
-            if open.on_top {
-                SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            // Above every other window, also when Windows does not give it the keyboard at once; only the last one stays there.
+            SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            if !open.on_top {
+                SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             }
+            SetForegroundWindow(window);
             if open.until.is_some() {
                 SendMessageW(window, TDM_SET_PROGRESS_BAR_MARQUEE as u32, 1, 0);
             }
