@@ -319,8 +319,9 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
   };
   const minutes = e.limits.monthly_minutes;
   const ownKey = isLocked(e, "platform_transcription") || !minutes || minutes.limit === 0;
-  // Without that key nothing is transcribed: said plainly, with the way to it. (An older server doesn't say: no claim.)
-  const keyMissing = ownKey && e.transcription_key?.set === false;
+  // Without that key nothing is transcribed: said plainly, with the way to it. (An older server doesn't say: no claim; and
+  // while trial minutes are left, EchoLedger still transcribes.)
+  const keyMissing = ownKey && e.transcription_key?.set === false && !plan?.trial_minutes_left;
   const uploads = e.limits.uploads_per_day;
   const onUpgrade = next ? () => flow(next.key) : undefined;
   const title = t(":plan plan", { plan: isFree ? planName({ key: "free", name: "" }) : name });

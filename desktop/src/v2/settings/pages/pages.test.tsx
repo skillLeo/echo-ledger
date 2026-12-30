@@ -1016,6 +1016,16 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
   });
 
+  it("Free with trial minutes left and no key yet: calls become text, so nothing says that they don't; the key can be added all the same", async () => {
+    const e = sampleEntitlements("free");
+    e.plan!.trial_minutes_left = 30;
+    await showPlan(e);
+    expect(screen.getByText("30 trial minutes left")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-no-key")).toBeNull();
+    expect(screen.queryByText(/don't become text yet/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Add key" })).toHaveLength(1);
+  });
+
   it("Free with minutes included (the launch's plan): its minutes where the own key's line was", async () => {
     const e = sampleEntitlements("free");
     e.features.platform_transcription = { ...e.features.platform_transcription, enabled: true };
