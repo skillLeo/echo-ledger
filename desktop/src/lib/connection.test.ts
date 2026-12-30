@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import CORE_WORDS from "../i18n/coreWords.json";
 import ur from "../i18n/ur.json";
 import { resetLanguageForTests, setLanguage } from "../i18n";
-import { CONNECTION_WORDS, isConnectionText } from "./connection";
+import { CONNECTION_WORDS, isAnswerLost, isConnectionText } from "./connection";
 import { improveRefusal } from "./improve";
 
 const URDU = ur as Record<string, string>;
@@ -36,6 +36,16 @@ describe("a failed connection, in the core's calm words", () => {
       // Before the core has the window's Urdu it still says its English.
       expect(isConnectionText(sentence)).toBe(true);
     }
+  });
+
+  it("after two of them the server may have done what was asked: it was reached, only its answer didn't come", async () => {
+    const lost = CONNECTION_WORDS.filter((sentence) => isAnswerLost(sentence));
+    expect(lost).toEqual(["The server took too long to answer. Try again in a moment.", "The connection to the server was lost. Try again."]);
+    expect(isAnswerLost(URDU[lost[0]])).toBe(false);
+    expect(isAnswerLost("The server is busy. Try again in 30 s.")).toBe(false);
+    await setLanguage("ur", { root: false });
+    expect(CONNECTION_WORDS.filter((sentence) => isAnswerLost(URDU[sentence]))).toEqual(lost);
+    expect(CONNECTION_WORDS.filter((sentence) => isAnswerLost(sentence))).toEqual(lost);
   });
 
   it("no other failure is taken for one", () => {

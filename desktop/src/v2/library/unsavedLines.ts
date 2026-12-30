@@ -1,47 +1,65 @@
-// The words typed in a transcript's lines that the server doesn't have yet: on their way, or not saved (no connection).
-// They are kept apart from the page, so a save that fails never loses them: not when another line was opened meanwhile,
-// not when the recording was left. The line stands open again with its words and the reason. In memory only, gone with the
-// window: a transcript's words are never written to this computer's disk from here.
+// The words typed in a transcript's lines that the server doesn't have yet: on their way, not saved (no connection), or
+// not sent because the line had got a newer text. They are kept apart from the page, so nothing typed is lost: not when
+// another line was opened meanwhile, not when the recording was left. In memory only, gone with the window: a
+// transcript's words are never written to this computer's disk from here.
 import { useSyncExternalStore } from "react";
 import type { TranscriptDetail } from "../../lib/ipc";
 
 export type UnsavedLine = {
   /** What was typed. */
   text: string;
+  /** The line's text when typing began: what the person saw and changed. */
+  base: string;
   /** On its way to the server now. */
   saving: boolean;
-  /** Why the last try didn't save it; null before one failed. */
+  /** Why the last try didn't save it: null before one failed, empty when nothing was sent (a newer text stood there). */
   why: string | null;
 };
-export type UnsavedLines = Readonly<Record<number, UnsavedLine>>;
+/** By line. A line has more than one only when it was typed in again while older words still wait under its newer text. */
+export type UnsavedLines = Readonly<Record<number, readonly UnsavedLine[]>>;
 
 const NONE: UnsavedLines = {};
 /** By transcript, then by line. */
 let kept: Readonly<Record<string, UnsavedLines>> = {};
 const listeners = new Set<() => void>();
 
-const put = (transcript: string, index: number, line: UnsavedLine | null) => {
-  const { [index]: _, ...others } = kept[transcript] ?? NONE;
-  kept = { ...kept, [transcript]: line ? { ...others, [index]: line } : others };
+/** `now` in the place of `was` (null: it goes); without a `was` that is kept it is added. */
+const put = (transcript: string, index: number, was: UnsavedLine | undefined, now: UnsavedLine | null) => {
+  const line = kept[transcript]?.[index] ?? [];
+  const next = was && line.includes(was) ? line.flatMap((l) => (l !== was ? [l] : now ? [now] : [])) : now ? [...line, now] : line;
+  kept = { ...kept, [transcript]: { ...kept[transcript], [index]: next } };
   listeners.forEach((l) => l());
 };
+const isKept = (transcript: string, index: number, line: UnsavedLine) => !!kept[transcript]?.[index]?.includes(line);
 
-/** A line goes to the server. What is handed back names this very try: a later one of the same line is another. */
-export function sendingLine(transcript: string, index: number, text: string): UnsavedLine {
-  const line = { text, saving: true, why: kept[transcript]?.[index]?.why ?? null };
-  put(transcript, index, line);
+/** The same words as the server keeps them: spaces and line breaks in a row are one space (TranscriptEditor::cleanText). */
+export const sameWords = (a: string, b: string): boolean => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+/** The line has a newer text than the one these words were typed over, and it isn't these words. */
+export const hasNewerText = (line: Pick<UnsavedLine, "text" | "base">, now: string): boolean => !sameWords(now, line.base) && !sameWords(now, line.text);
+
+/** Words go to the server, in the place of `was`. What is handed back names this very try. */
+export function sendingLine(transcript: string, index: number, words: Pick<UnsavedLine, "text" | "base">, was?: UnsavedLine): UnsavedLine {
+  const line = { text: words.text, base: words.base, saving: true, why: was?.why ?? null };
+  put(transcript, index, was, line);
   return line;
 }
 
-/** That try didn't save it, and why. A newer try of the line has its own end. */
-export function lineRefused(transcript: string, index: number, line: UnsavedLine, why: string): void {
-  if (kept[transcript]?.[index] === line) put(transcript, index, { text: line.text, saving: false, why });
+/** Words that aren't sent, because the line has a newer text than the one they were typed over: they wait under it. */
+export function keepLine(transcript: string, index: number, words: Pick<UnsavedLine, "text" | "base">, was?: UnsavedLine): void {
+  put(transcript, index, was, { text: words.text, base: words.base, saving: false, why: was?.why ?? "" });
+}
+
+/** That try didn't save it, and why. False when the words aren't kept any more (another sign-in meanwhile). */
+export function lineRefused(transcript: string, index: number, line: UnsavedLine, why: string): boolean {
+  if (!isKept(transcript, index, line)) return false;
+  put(transcript, index, line, { ...line, saving: false, why });
+  return true;
 }
 
 const pages = new Set<(edited: TranscriptDetail) => void>();
 /** That try saved it: the transcript as it is now goes to the page that shows it. */
 export function lineSaved(transcript: string, index: number, line: UnsavedLine, edited: TranscriptDetail): void {
-  if (kept[transcript]?.[index] === line) put(transcript, index, null);
+  put(transcript, index, line, null);
   pages.forEach((take) => take(edited));
 }
 /** A page hears of every line saved: the recording can have been left and opened again while one was on its way. */
@@ -50,15 +68,15 @@ export function onLineSaved(take: (edited: TranscriptDetail) => void): () => voi
   return () => void pages.delete(take);
 }
 
-/** The old text is back in a line that wasn't saved; one on its way is not stopped. */
-export function giveUpLine(transcript: string, index: number): void {
-  if (kept[transcript]?.[index]?.saving === false) put(transcript, index, null);
+/** These words are given up, the line has the transcript's own; words on their way are not stopped. */
+export function giveUpLine(transcript: string, index: number, line: UnsavedLine | undefined): void {
+  if (line && !line.saving && isKept(transcript, index, line)) put(transcript, index, line, null);
 }
 
-/** A transcript was read: a line that wasn't saved but stands there with its words was (only the answer got lost). */
+/** The transcript as it is now: words that weren't saved but stand in their line were (only the answer got lost). */
 export function settleLines(transcript: string, words: readonly string[]): void {
-  for (const [index, line] of Object.entries(kept[transcript] ?? NONE)) {
-    if (words[Number(index)]?.trim() === line.text) giveUpLine(transcript, Number(index));
+  for (const [index, lines] of Object.entries(kept[transcript] ?? NONE)) {
+    for (const line of lines) if (sameWords(words[Number(index)] ?? "", line.text)) giveUpLine(transcript, Number(index), line);
   }
 }
 
@@ -66,6 +84,18 @@ export function settleLines(transcript: string, words: readonly string[]): void 
 export function forgetUnsavedLines(): void {
   kept = {};
   listeners.forEach((l) => l());
+}
+
+const windows = new Set<(text: string, recording: string) => void>();
+/** The window's own message line (MainApp): it says what a recording's page can't, because it was left before the answer. */
+export function onWordsWait(say: (text: string, recording: string) => void): () => void {
+  windows.add(say);
+  return () => void windows.delete(say);
+}
+/** Says it there, wherever the person is by now; false in a window without such a line. */
+export function sayWordsWait(text: string, recording: string): boolean {
+  windows.forEach((say) => say(text, recording));
+  return windows.size > 0;
 }
 
 const subscribe = (heard: () => void) => {

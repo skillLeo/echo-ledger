@@ -2481,6 +2481,12 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-line-editor__why { display: flex; align-items: center; gap: var(--el-space-8); margin-block: var(--el-space-4); }
 .el-line-editor__why > :is(.el-icon, .el-button) { flex: none; }
 .el-line-editing:not(:focus-within) > .el-line-editor:read-write ~ .el-line-editor__why + .el-line-editor__how { visibility: hidden; }
+/* Words that weren't saved, under a line that has a newer text by now: a box like a suggested fix's, in the words' column. */
+.el-line-waiting { display: grid; justify-items: start; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); }
+.el-segment > .el-line-waiting { grid-column: 2; justify-self: start; min-inline-size: 0; margin-block: calc(var(--el-space-8) * -1) 0; }
+.el-line-waiting__words { min-inline-size: 0; overflow-wrap: anywhere; }
+.el-line-waiting__words:lang(ur) { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
+.el-line-waiting__buttons { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
 /* A window's own line over its buttons (how many places, what failed): kept free, so the buttons never move. */
 .el-dialog__line { display: flex; align-items: center; gap: var(--el-space-8); margin: var(--el-space-12) 0 0; min-block-size: var(--el-space-20); }
 .el-dialog__line:empty::before { content: "\200b"; }

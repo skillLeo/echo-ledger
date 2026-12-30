@@ -4,7 +4,7 @@
 // Export ▸ in the view on screen with PDF and the meeting packs, and Save audio. Under the player: Send to WhatsApp ·
 // Copy (the text at once, its chevron for the other ways) · Export ▾; over the transcript: the Improve line, and
 // Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
   api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
@@ -21,8 +21,9 @@ import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
 import { peopleNames } from "../../lib/placeNames";
-import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
-import { giveUpLine, lineRefused, lineSaved, onLineSaved, sendingLine, settleLines, useUnsavedLines } from "./unsavedLines";
+import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
+import { giveUpLine, hasNewerText, keepLine, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
+import { isAnswerLost } from "../../lib/connection";
 import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
@@ -294,9 +295,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
       api.transcript(transcriptId).then((t) => {
-        if (!live) return;
-        settleLines(t.id, t.segments.map((s) => s.text));
-        setTranscript({ state: "ready", value: t });
+        if (live) setTranscript({ state: "ready", value: t });
       })
         .catch((e) => live && setTranscript({ state: "error", message: errorMessage(e) }));
     }
@@ -430,6 +429,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // replaces what is shown now. The edit itself is saved on the server either way.
   const shownTranscript = useRef<string | null>(null);
   shownTranscript.current = transcript.state === "ready" ? transcript.value?.id ?? null : null;
+  /** The transcript as last read: what a line that is left compares itself with. */
+  const newest = useRef<TranscriptDetail | null>(null);
+  newest.current = tDetail;
   const mounted = useRef(true);
   useEffect(() => {
     // Said again here: in a development build every effect ends once and starts anew.
@@ -442,30 +444,47 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   // Lines whose typed words the server doesn't have: on their way, or not saved. Those stay open until they are.
   const unsaved = useUnsavedLines(tDetail?.id ?? null);
+  // Whenever the transcript is another one (read again, Find and replace, Undo, History, a line saved): what stands in it
+  // by now isn't unsaved any more.
+  useLayoutEffect(() => {
+    if (tDetail) settleLines(tDetail.id, tDetail.segments.map((s) => s.text));
+  }, [tDetail]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onLineSaved(showTranscript), []);
+  /** A reason as a whole sentence, so that another one can follow it. */
+  const ended = (why: string) => (/[.!?؟۔…]$/.test(why.trim()) ? why.trim() : `${why.trim()}${lang === "ur" ? "۔" : "."}`);
   /** The line closes; another one opened meanwhile stays open. */
   const closeLine = (index: number) => setEditLine((l) => (l === index ? null : l));
-  /** Why line `index` wasn't saved can be read in the line itself: it isn't scrolled away and nothing lies over it. */
+  /** Why line `index` wasn't saved can be read in the line itself, or under it: it isn't scrolled away and nothing lies over it. */
   const reasonInSight = (index: number) => {
-    const line = page.current?.querySelectorAll("li.el-segment")[index]?.querySelector(".el-line-editing");
+    const line = page.current?.querySelectorAll("li.el-segment")[index];
     // With the keyboard in it the line comes into sight as a whole, its reason and Try again too.
-    if (line?.contains(document.activeElement)) line.scrollIntoView?.({ block: "nearest" });
+    const typing = document.activeElement?.closest(".el-line-editing, .el-line-waiting");
+    if (typing && line?.contains(typing)) typing.scrollIntoView?.({ block: "nearest" });
     const why = line?.querySelector(".el-line-editor__why")?.getBoundingClientRect();
     const there = why && document.elementFromPoint?.(why.left + why.width / 2, why.top + why.height / 2);
     return !!there && !!line?.contains(there);
   };
-  const saveLine = async (index: number, text: string) => {
+  /**
+   * Words typed in line `index` go to the server, in the place of `was` (the same line's words not saved before). `over`:
+   * the person pressed Try again beside a newer text. Without that nothing ever goes over one: the words wait under it.
+   */
+  const saveLine = async (index: number, { text, base }: Pick<UnsavedLine, "text" | "base">, was?: UnsavedLine, over = false) => {
     // The transcript the line was drawn from, also when another one is read by now.
     const id = tDetail?.id;
     if (!id) return;
-    const before = tDetail.segments[index]?.text ?? "";
-    const line = sendingLine(id, index, text);
+    const before = (newest.current?.id === id ? newest.current : tDetail).segments[index]?.text ?? "";
+    if (!over && hasNewerText({ text, base }, before)) {
+      keepLine(id, index, { text, base }, was);
+      closeLine(index);
+      return;
+    }
+    const line = sendingLine(id, index, { text, base }, was);
     try {
       const { learn: offers, ...edited } = await api.editTranscript(id, index, text);
       lineSaved(id, index, line, edited);
       if (!stillShown(id)) return;
-      closeLine(index);
+      if (!over) closeLine(index);
       // For a project's recording the server names the words worth a rule; that offer takes the vocabulary's place.
       const rules = Array.isArray(offers) ? offers : [];
       setLearn(rules);
@@ -474,10 +493,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     } catch (e) {
       const why = errorMessage(e);
       // Drawn at once: with the reason in sight a message would only say it again, and lie over the next line.
-      flushSync(() => lineRefused(id, index, line, why));
-      if (stillShown(id) && reasonInSight(index)) return;
-      // On another page by now: the message names the recording the words wait in.
-      onMessage(stillShown(id) ? t("The line wasn't saved: :error", { error: t(why) }) : t("Your changes to :name weren't saved: :why", { name: title, why: t(why) }), undefined, true);
+      const waits = flushSync(() => lineRefused(id, index, line, why));
+      // Another sign-in meanwhile: its window has none of these words.
+      if (!waits) return;
+      if (stillShown(id)) {
+        if (!reasonInSight(index)) onMessage(notSavedText(why), undefined, true);
+        return;
+      }
+      // Left before the answer, perhaps for a place without the Library: the window's own message names the recording the
+      // words wait in, and opens it. Closing the window ends its page, and the words with it (lifecycle.rs main_closing).
+      const name = { name: title, why: ended(t(why)) };
+      const said = `${isAnswerLost(why) ? t("Your changes to :name may not be saved: :why", name) : t("Your changes to :name weren't saved: :why", name)} ${t("What you typed stays in its line until you close this window.")}`;
+      if (!sayWordsWait(said, item.id)) onMessage(said, undefined, true);
     }
   };
   // Suggested fixes (since v1.4): open ones are marked in their line; one at a time opens with Accept and Dismiss. They
@@ -603,12 +630,17 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   /** The words a line has in the transcript itself (never a Show as view's): what an edit starts from. */
   const rawText = (i: number) => (transcript.state === "ready" ? transcript.value?.segments[i]?.text ?? segments[i].text : segments[i].text);
+  /** The words typed in a line that the server doesn't have: `now` its own, `older` those with a newer text over them. */
+  const typedIn = (i: number): { now?: UnsavedLine; older: readonly UnsavedLine[] } => {
+    const all = (canEdit && unsaved[i]) || [];
+    return { now: all.find((l) => !hasNewerText(l, rawText(i))), older: all.filter((l) => hasNewerText(l, rawText(i))) };
+  };
   const lineText = (i: number, on = -1): ReactNode | undefined => {
-    const typed = canEdit ? unsaved[i] : undefined;
+    const typed = typedIn(i).now;
     // A line that couldn't be saved is open whatever the page shows (Done editing pressed, or come back to it later).
-    if (typed?.why || (editing && editLine === i)) return (
-      <LineEditor text={rawText(i)} unsaved={typed} onSave={(words) => void saveLine(i, words)}
-        onCancel={() => { closeLine(i); if (tDetail) giveUpLine(tDetail.id, i); }} />
+    if ((typed && (typed.why !== null || !typed.saving)) || (editing && editLine === i)) return (
+      <LineEditor text={rawText(i)} unsaved={typed} onSave={(text, base) => void saveLine(i, { text, base }, typed)}
+        onCancel={() => { closeLine(i); if (tDetail) giveUpLine(tDetail.id, i, typed); }} />
     );
     // On its way to the server: what was typed, never the old words again.
     const words = typed?.text ?? rawText(i);
@@ -823,7 +855,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     after: (() => {
       const at = screensAfter.get(i);
       const fix = pendingFix?.index === i ? fixBox(pendingFix) : null;
-      return at || fix ? <>{fix}{at && <LineScreens screens={at} onOpen={openScreen} />}</> : null;
+      const older = typedIn(i).older;
+      return at || fix || older.length ? (
+        <>
+          {older.map((line, k) => (
+            <WaitingWords key={k} line={line} heard={normalizeLanguage(tDetail?.language) ?? undefined} onSend={() => void saveLine(i, line, line, true)}
+              onDrop={() => { if (tDetail) giveUpLine(tDetail.id, i, line); }} />
+          ))}
+          {fix}{at && <LineScreens screens={at} onOpen={openScreen} />}
+        </>
+      ) : null;
     })(),
   })),
   // eslint-disable-next-line react-hooks/exhaustive-deps

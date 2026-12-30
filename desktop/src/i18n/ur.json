@@ -4402,5 +4402,12 @@
   ":count line is only these words and stays, because a line can't be empty.|:count lines are only these words and stay, because a line can't be empty.": ":count لائن میں صرف یہی الفاظ ہیں، وہ ویسی ہی رہے گی کیونکہ لائن خالی نہیں ہو سکتی۔|:count لائنوں میں صرف یہی الفاظ ہیں، وہ ویسی ہی رہیں گی کیونکہ لائن خالی نہیں ہو سکتی۔",
   "A line can't be empty. Type what should stand there instead.": "لائن خالی نہیں ہو سکتی۔ لکھیں کہ اس کی جگہ کیا ہونا چاہیے۔",
   "A line can't be empty. Click outside it, or press Esc, and the old text is back.": "لائن خالی نہیں ہو سکتی۔ لائن سے باہر کلک کریں یا Esc دبائیں، پرانا متن واپس آ جائے گا۔",
-  "The line wasn't saved: :error": "لائن محفوظ نہیں ہو سکی: :error"
+  "The line wasn't saved: :error": "لائن محفوظ نہیں ہو سکی: :error",
+  "The line wasn't saved.": "لائن محفوظ نہیں ہو سکی۔",
+  "The line may not be saved: :error": "شاید لائن محفوظ نہیں ہوئی: :error",
+  "Esc puts the old text back.": "Esc دبانے سے پرانا متن واپس آ جائے گا۔",
+  "This line has a newer text now. What you typed wasn't saved:": "اس لائن میں اب نیا متن ہے۔ آپ کا لکھا ہوا محفوظ نہیں ہوا:",
+  "This line has a newer text now. What you typed may not be saved:": "اس لائن میں اب نیا متن ہے۔ شاید آپ کا لکھا ہوا محفوظ نہیں ہوا:",
+  "Your changes to :name may not be saved: :why": "شاید :name میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں: :why",
+  "What you typed stays in its line until you close this window.": "آپ کا لکھا ہوا اپنی لائن میں رہے گا، جب تک آپ یہ ونڈو بند نہ کریں۔"
 }
