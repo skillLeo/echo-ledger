@@ -644,7 +644,8 @@ export default function MainApp() {
       const typing = typingIn(e.target);
       const alone = lone.press(e.key, typing);
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing) return;
-      const open = overPage();
+      // An open recording beside the list is the page itself: its drawer doesn't stop these keys.
+      const open = overPage(".el-drawer, .drawer");
       // "[" folds the sidebar to its rail and back; "?" lists every key (v1.6, P4.1).
       // Not with the three levels: the panel's ⊟ and ⌘\ hide it there (a single key never folds it).
       if (e.key === "[" && statusRef.current?.paired && !open && !threeLevels.current) {
