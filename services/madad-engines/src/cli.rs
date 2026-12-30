@@ -55,8 +55,9 @@ Then a line in, and its line out:
   --list             every engine with its languages, regions, limits and price, one line of JSON each
   --help             this text
 
-A clip is a WAV file of 16000 Hz, one channel, 16 bit. A name with a number, a day, a month or a price in it is never
-sent. The key is read from the engine's environment variable (--list names it), never from the command line.
+A clip is a WAV file of 16000 Hz, one channel, 16 bit. A name with a number in it is never sent, and a day, a month or a
+price is cut out of a name. The key is read from the engine's environment variable (--list names it), never from the
+command line.
 
 Errors of a line: timeout, busy, refused, bad_sound, network, vendor_error, unsupported (the engine does not hear this
 language), bad_line (the line itself cannot be read).

@@ -1,14 +1,14 @@
 //! Days, months, prices, money and number words among the names ("Monday", "half price", "شباط"): an engine that is given one
-//! can write it where nobody said it. Which words those are stands in madad-core's `number_words.json` (`hint_words`), and the
-//! server's filter (web/app/Stt/HintWords.php) reads the same list. It cuts such a word out of a name; this is the second lock,
-//! and here the whole name is dropped.
+//! can write it where nobody said it. Which words those are stands in madad-core's `number_words.json` (`hint_words`). They are
+//! cut out of a name here as the server cuts them (web/app/Stt/HintWords.php): of "April Johnson" goes "Johnson". The names of a
+//! call come here as people wrote them, the server only keeps back those with a number in them.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use madad_core::data::{number_words, strings};
 use madad_core::key_facts::arabic_prefixes;
-use madad_core::text::{Token, fold, is_mark, is_space, is_word_letter, tokens};
+use madad_core::text::{Token, fold, is_alpha, is_mark, is_space, is_word_letter, slice, tokens};
 use serde_json::Value;
 
 use crate::terms::MAX_WORDS;
@@ -23,13 +23,26 @@ struct Words {
     listed: HashMap<String, bool>,
     /// Words that only look like one of them, as they are written.
     stays: HashSet<String>,
+    /// Small words that no name ends with, folded, and whether a name may begin with them.
+    small: HashMap<String, bool>,
+    /// Words that only belong to a number or a price ("kg"), folded.
+    no_name: HashSet<String>,
 }
 
 static WORDS: LazyLock<Words> = LazyLock::new(read);
 
-/// Whether a word of the list stands in `term`.
-pub(crate) fn holds(term: &str) -> bool {
-    stands_in(term) || spaced(term).is_some_and(|term| stands_in(&term))
+/// `term` without the words of the list: its longest part between two of them, or nothing when no name is left. Without such a
+/// word it stays as it is. What is left is asked again until it stays: in "Monday.Abdul Ahad" the name loses its first half with
+/// the dot, and Ahad is Sunday.
+pub(crate) fn without(term: &str) -> String {
+    let left = cut(term);
+    if left != term {
+        return without(&left);
+    }
+    match spaced(term) {
+        Some(spaced) if cut(&spaced) != spaced => without(&spaced),
+        _ => left,
+    }
 }
 
 /// Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways.
@@ -37,15 +50,65 @@ fn is_gap(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
-/// `term` with a space for every such sign, so as long as before; nothing when it has none.
+/// `term` with a space for every such sign; nothing when it has none.
 pub(crate) fn spaced(term: &str) -> Option<String> {
     term.contains(is_gap).then(|| term.replace(is_gap, " "))
+}
+
+/// What is left of `term` as it is written.
+fn cut(term: &str) -> String {
+    let read = &read_initials(term);
+    let mut words: Vec<(Token, bool)> = tokens(read, "ur").into_iter().zip(places(read)).collect();
+    if !words.iter().any(|(_, goes)| *goes) {
+        return term.to_owned();
+    }
+    // What hangs together with a dot is one word: "www.monday.com".
+    for word in words.chunk_by_mut(|_, (next, _)| next.gap == ".") {
+        let one_goes = word.iter().any(|(_, goes)| *goes);
+        word.iter_mut().for_each(|(_, goes)| *goes = one_goes);
+    }
+    // The parts are not put together: "Omar Friday Khan" is no Omar Khan. Of two equal ones the first goes.
+    let parts = words.split(|(_, goes)| *goes).map(without_small);
+    let names = parts.filter(|part| part.iter().any(|(token, _)| is_name(&token.word)));
+    let best = names.rev().max_by_key(|part| part.len()).unwrap_or_default();
+    let (Some((first, _)), Some((last, _))) = (best.first(), best.last()) else { return String::new() };
+    // A bracket or a quotation mark can have lost the other one of its pair.
+    let left = slice(&signs(term), first.start, last.end).replace(['(', ')', '"', '“', '”', '«', '»'], " ");
+    let is_no_end = |c: char| !is_alpha(c) && (!is_mark(c) || is_gap(c));
+    let left = left.trim_start_matches(|c| !is_alpha(c)).trim_end_matches(is_no_end);
+    left.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn signs(term: &str) -> Vec<char> {
+    term.chars().collect()
+}
+
+/// "Rabi al", "meeting on": what is left of a name neither begins nor ends with a small word.
+fn without_small(mut part: &[(Token, bool)]) -> &[(Token, bool)] {
+    while let [(first, _), rest @ ..] = part
+        && WORDS.small.get(&folded(first)) == Some(&false)
+    {
+        part = rest;
+    }
+    while let [rest @ .., (last, _)] = part
+        && WORDS.small.contains_key(&folded(last))
+    {
+        part = rest;
+    }
+    part
+}
+
+/// Whether a word can be a name when it is all that is left: no initial, and no "kg" of "half kg".
+fn is_name(word: &str) -> bool {
+    let word = &fold(word, "ar");
+    let is_none = |word: &str| WORDS.no_name.contains(word);
+    word.chars().count() > 1 && !is_none(word) && !word.strip_prefix("ال").is_some_and(is_none)
 }
 
 /// `term` with a space for the dot of an initial in front of a word: "A. March", د. كانون, ر. سعيد. The reader of facts cuts the
 /// first letter off that word, for "a.m.", a dinar (د.ك) or a riyal (ر.س).
 fn read_initials(term: &str) -> String {
-    let mut signs: Vec<char> = term.chars().collect();
+    let mut signs = signs(term);
     for i in 1..signs.len() {
         let seconds: &[char] = match signs[i - 1] {
             'A' | 'a' | 'P' | 'p' => &['M', 'm'],
@@ -63,11 +126,13 @@ fn read_initials(term: &str) -> String {
     signs.into_iter().collect()
 }
 
-fn stands_in(term: &str) -> bool {
-    let term = &read_initials(term);
+/// Which words of `term` are listed.
+fn places(term: &str) -> Vec<bool> {
+    let mut goes = Vec::new();
     // A name has no language, and each of them has its own ways to write an English word.
-    ["ar", "ur"].iter().any(|lang| {
+    for lang in ["ar", "ur"] {
         let tokens = tokens(term, lang);
+        goes.resize(tokens.len(), false);
         let written: Vec<String> = tokens.iter().map(written).collect();
         let folded: Vec<String> = tokens.iter().map(folded).collect();
         let mut at = 0;
@@ -76,14 +141,15 @@ fn stands_in(term: &str) -> bool {
             let mut length = MAX_WORDS.min(tokens.len() - at);
             while length > 0 && !WORDS.stays.contains(&written[at..at + length].join(" ")) {
                 if is_listed(&folded[at..at + length].join(" "), lang) {
-                    return true;
+                    goes[at..at + length].fill(true);
+                    break;
                 }
                 length -= 1;
             }
             at += length.max(1);
         }
-        false
-    })
+    }
+    goes
 }
 
 fn is_listed(words: &str, lang: &str) -> bool {
@@ -132,7 +198,14 @@ fn read() -> Words {
         }
     }
     let stays = [&book["stays"], &data["other_words"]["ar"], &data["other_words"]["ur"]].into_iter().flat_map(strings).collect();
-    Words { listed, stays }
+    let mut small = HashMap::new();
+    for (words, may_begin) in [(&book["not_last"], true), (&book["not_at_an_end"], false)] {
+        for word in strings(words) {
+            small.entry(fold(&word, "ar")).or_insert(may_begin);
+        }
+    }
+    let no_name = strings(&book["no_name"]).iter().map(|word| fold(word, "ar")).collect();
+    Words { listed, stays, small, no_name }
 }
 
 /// گیارہویں, "gyarahwen", "gyarhwan": an ordinal of Urdu is its number and an ending, as the reader of facts takes it. The first
@@ -173,16 +246,20 @@ fn words(name: &str, list: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terms::{TermRules, check};
+    use crate::terms::{TermRules, check, holds_a_number};
 
     /// A list whose name is written wrongly, or that is made in a way `words()` does not know, would let its words out.
     #[test]
     fn no_word_of_any_list_goes_out_alone_or_beside_a_name() {
         let data = number_words();
         let book = &data["hint_words"];
+        let goes = |term: &str| check(&[term.to_owned()], &TermRules::up_to(1)).terms;
         let none_goes = |list: &[String]| {
-            let terms: Vec<String> = list.iter().flat_map(|word| [word.clone(), format!("Falcon {word}")]).collect();
-            !terms.is_empty() && check(&terms, &TermRules::up_to(terms.len())).terms.is_empty()
+            !list.is_empty() && list.iter().all(|word| {
+                let beside = format!("Falcon {word}");
+                let name: &[&str] = if holds_a_number(&beside) { &[] } else { &["Falcon"] };
+                goes(word).is_empty() && goes(&beside) == name
+            })
         };
         for name in strings(&book["lists"]).iter().chain(&strings(&book["loans"])) {
             assert!(none_goes(&words("", name.split('.').fold(data, |list, part| &list[part]))), "{name}");

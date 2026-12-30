@@ -29,41 +29,6 @@ final class KeytermPolicy
     private const GAPS = '/[\x{200b}-\x{200f}\x{061c}\x{202a}-\x{202e}\x{2066}-\x{2069}]/u';
 
     /**
-     * Words that only belong to a number. When no other word is left of a term whose number was taken out, there is no name
-     * in it. A word missing here does little harm: it goes without its number. The number words themselves are not here.
-     */
-    private const NO_NAMES = [
-        // Currencies.
-        'aed', 'dh', 'dhs', 'dirham', 'dirhams', 'sar', 'sr', 'riyal', 'riyals', 'rial', 'rials', 'qar', 'qr', 'kwd', 'kd', 'bhd', 'bd',
-        'omr', 'dinar', 'dinars', 'jod', 'egp', 'pkr', 'inr', 'rs', 're', 'rupee', 'rupees', 'usd', 'us', 'dollar', 'dollars', 'cad', 'aud',
-        'sgd', 'hkd', 'eur', 'euro', 'euros', 'gbp', 'pound', 'pounds', 'chf', 'franc', 'francs', 'cny', 'yuan', 'jpy', 'yen', 'try', 'lira',
-        'fils', 'halala', 'halalas', 'cent', 'cents', 'paisa', 'paise', 'pence',
-        'درهم', 'درهما', 'دراهم', 'درہم', 'ريال', 'ريالا', 'ريالات', 'دينار', 'دينارا', 'دنانير', 'جنيه', 'جنيها', 'ليرة', 'فلس', 'هللة', 'قرش', 'دولار', 'دولارا',
-        'يورو', 'یورو', 'روبية', 'روپے', 'روپیہ', 'روپیے', 'پیسے', 'پیسہ', 'ڈالر', 'پاؤنڈ',
-        // Months.
-        'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'january', 'february', 'march',
-        'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
-        'جنوری', 'فروری', 'مارچ', 'اپریل', 'مئی', 'جون', 'جولائی', 'اگست', 'ستمبر', 'اکتوبر', 'نومبر', 'دسمبر',
-        'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
-        // Shares, sizes and measures.
-        'percent', 'pct', 'فيصد', 'فیصد', 'بالمئة', 'بالمائة', 'المئة', 'المائة', 'في',
-        'mn', 'mln', 'bn', 'bln', 'tn', 'kg', 'kgs', 'kilo', 'kilos', 'gm', 'gms', 'gram', 'grams', 'mg', 'lb', 'lbs', 'oz', 'ton', 'tons', 'ltr',
-        'litre', 'litres', 'liter', 'liters', 'ml', 'km', 'cm', 'mm', 'meter', 'meters', 'metre', 'metres', 'mile', 'miles', 'ft', 'feet', 'foot',
-        'sqft', 'sqm', 'inch', 'inches', 'kb', 'mb', 'gb', 'tb', 'hz', 'khz', 'mhz', 'ghz', 'kw', 'kwh', 'mw', 'hp', 'pc', 'pcs', 'piece', 'pieces',
-        'کلو', 'كيلو', 'كجم', 'گرام', 'غرام', 'جرام', 'کلوگرام', 'میٹر', 'متر', 'لیٹر', 'لتر',
-        // Times and ordinals.
-        'am', 'pm', 'hr', 'hrs', 'hour', 'hours', 'min', 'mins', 'minute', 'minutes', 'sec', 'secs', 'second', 'seconds', 'day', 'days', 'week',
-        'weeks', 'wk', 'wks', 'month', 'months', 'mo', 'yr', 'yrs', 'year', 'years', 'st', 'nd', 'rd', 'th',
-        'ثانية', 'ثواني', 'دقيقة', 'دقائق', 'ساعة', 'ساعات', 'يوم', 'يوما', 'أيام', 'أسبوع', 'أسابيع', 'شهر', 'شهرا', 'أشهر', 'شهور', 'سنة', 'سنوات', 'سنين', 'عام', 'أعوام', 'تاريخ',
-        'سیکنڈ', 'منٹ', 'گھنٹہ', 'گھنٹے', 'دن', 'روز', 'ہفتہ', 'ہفتے', 'ماہ', 'مہینہ', 'مہینے', 'سال', 'تاریخ', 'بجے', 'واں', 'ویں',
-        'first', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'أول', 'أولى', 'ثاني', 'ثانية', 'ثالث', 'ثالثة', 'رابع', 'رابعة', 'خامس',
-        'خامسة', 'پہلا', 'پہلی', 'پہلے', 'دوسرا', 'دوسری', 'دوسرے', 'تیسرا', 'تیسری', 'تیسرے', 'چوتھا', 'چوتھی', 'پانچواں', 'پانچویں', 'pehla', 'pehli', 'pehle', 'dusra',
-        'dusri', 'doosra', 'doosri', 'teesra', 'teesri', 'chautha', 'chauthi',
-        // Sizes. The other number words stand in Madad's shared table (HintNumbers::isWord()).
-        'cr', 'trillion', 'ألفا',
-    ];
-
-    /**
      * Words that name a currency and nothing else, and the three-letter codes of the ones people deal in. Letters that also
      * mean something else (CAD, QR, BD, US, TRY) and pounds, which are a weight too, are not here: they are sent as before.
      */
@@ -195,17 +160,19 @@ final class KeytermPolicy
         return (string) preg_replace(self::GAPS, ' ', $term);
     }
 
-    /** What an engine may be given of [$term], as it is written and then once more with a space for every GAPS sign. */
+    /**
+     * What an engine may be given of [$term], as it is written and then once more with a space for every GAPS sign. What is left
+     * is asked again until it stays: in "Monday.Abdul Ahad" the name loses its first half with the dot, and Ahad is Sunday.
+     */
     private static function cut(string $term): string
     {
         $left = self::withoutNumbers($term);
-        $spaced = self::spaced($left);
-        if ($spaced === $left) {
-            return $left;
+        if ($left !== $term) {
+            return self::cut($left);
         }
-        $cut = self::withoutNumbers($spaced);
+        $spaced = self::spaced($term);
 
-        return $cut === $spaced ? $left : $cut;
+        return $spaced === $term || self::withoutNumbers($spaced) === $spaced ? $term : self::cut($spaced);
     }
 
     /** [$term] without its numbers, days, months and prices; empty when no name is left. Any other term stays as it is. */
@@ -218,6 +185,7 @@ final class KeytermPolicy
             [$word, $between] = ['['.self::OF_WORDS.']*', '[^\s'.self::OF_WORDS.']*'];
             $left = HintNumbers::without((string) preg_replace("~{$between}{$word}[".self::OF_NUMBERS."]{$word}{$between}~u", ' ', $left));
         }
+        $hadNumber = $left !== $term;
         $left = HintWords::without($left);
         if ($left === $term) {
             return $term;
@@ -225,25 +193,18 @@ final class KeytermPolicy
         $left = (string) preg_replace('/[()"“”«»]+/u', ' ', $left);
         $left = (string) preg_replace('/^[^\p{L}]+|[^\p{L}\p{M}]+$/u', '', $left);
 
-        return self::hasName($left) ? $left : '';
+        return $hadNumber && ! self::hasName($left) ? '' : $left;
     }
 
-    /** Whether a word of two letters or more is left that is no number and does not only belong to one (NO_NAMES). */
+    /**
+     * Whether a word is left beside a number that can be a name and is not a part of the number. Only beside one: سمية and متين
+     * are names of people, though the reader takes them for hundreds in a longer number.
+     */
     private static function hasName(string $text): bool
     {
-        /** @var array<string, int>|null $none */
-        static $none = null;
-        $none ??= array_flip(array_map(UrduText::fold(...), self::NO_NAMES));
-
         preg_match_all('/['.self::OF_WORDS.']+/u', UrduText::fold($text), $words);
-        foreach ($words[0] as $word) {
-            // Arabic writes "the" onto the word: "الدرهم" is "درهم".
-            if (mb_strlen($word) >= 2 && ! isset($none[$word]) && ! isset($none[(string) preg_replace('/^ال/u', '', $word)]) && ! HintNumbers::isWord($word)) {
-                return true;
-            }
-        }
 
-        return false;
+        return array_any($words[0], static fn (string $word): bool => HintWords::isName($word) && ! HintNumbers::isWord($word));
     }
 
     /**

@@ -2,10 +2,11 @@
 //!
 //! A price in a hint makes an engine hear the old price, and then no second engine can find the mistake. So a term that
 //! holds a digit of any script, or in which the key-facts reader finds an amount, a percent, a number, a duration, a
-//! time, a date or a code in any of its languages, is never sent. Nor is one with a day, a month, a price or any other
-//! word of `hint_words` in it (Monday, April Johnson, Khalid Three, سبعة). The server has taken all of them out before
-//! (`HintNumbers` and `HintWords` in web/app/Stt); this is the second lock, and both are held to the same terms,
-//! `hint_terms.json` of madad-core.
+//! time, a date or a code in any of its languages, is never sent. A day, a month, a price or any other word of
+//! `hint_words` is cut out of it, and what is left goes when it is still a name: of "April Johnson" and "Khalid Three"
+//! go "Johnson" and "Khalid", of "Monday" and سبعة nothing. The server's own filter (`HintNumbers` and `HintWords` in
+//! web/app/Stt) makes the same cut, and both are held to the same terms, `hint_terms.json` of madad-core. But the names
+//! of a call come here as people wrote them: of them the server keeps back only those with a number (`PackNames`).
 
 use std::fmt;
 
@@ -62,8 +63,8 @@ impl fmt::Debug for Checked {
     }
 }
 
-/// Checks `terms` for one engine. Left out are: terms with a number, a day, a month or a price in them, blank ones, ones
-/// given twice, sentences, and everything past the engine's limits.
+/// Checks `terms` for one engine. Left out are: terms with a number in them, blank ones, ones given twice, sentences, and
+/// everything past the engine's limits. Of a term with a day, a month or a price in it the name goes alone, if there is one.
 pub fn check(terms: &[String], rules: &TermRules) -> Checked {
     let mut kept: Vec<String> = Vec::new();
     let (mut words, mut chars) = (0, 0);
@@ -72,24 +73,28 @@ pub fn check(terms: &[String], rules: &TermRules) -> Checked {
             break;
         }
         let term = term.trim();
-        let (term_words, term_chars) = (term.split_whitespace().count(), term.chars().count());
-        let fits = words + term_words <= rules.max_words && chars + term_chars <= rules.max_chars;
-        if fits && is_a_name(term, rules.forbidden) && !kept.iter().any(|k| k == term) {
-            words += term_words;
-            chars += term_chars;
-            kept.push(term.to_owned());
+        if !is_short(term, rules.forbidden) {
+            continue;
+        }
+        let name = hint_words::without(term);
+        let (name_words, name_chars) = (name.split_whitespace().count(), name.chars().count());
+        let fits = words + name_words <= rules.max_words && chars + name_chars <= rules.max_chars;
+        // What is left of a term could read as a number that it was no part of before.
+        let has_none = || !holds_a_number(term) && (name == term || !holds_a_number(&name));
+        if !name.is_empty() && fits && !kept.contains(&name) && has_none() {
+            words += name_words;
+            chars += name_chars;
+            kept.push(name);
         }
     }
     Checked { dropped: terms.len() - kept.len(), terms: kept }
 }
 
-fn is_a_name(term: &str, forbidden: &str) -> bool {
-    !term.is_empty()
-        && term.chars().count() <= MAX_CHARS
+/// As long as a name at most, and without a sign that a vendor refuses.
+fn is_short(term: &str, forbidden: &str) -> bool {
+    term.chars().count() <= MAX_CHARS
         && term.split_whitespace().count() <= MAX_WORDS
         && !term.chars().any(|c| c.is_control() || FORBIDDEN.contains(c) || forbidden.contains(c))
-        && !holds_a_number(term)
-        && !hint_words::holds(term)
 }
 
 /// A digit in any script (also ², ½, Ⅷ, ①), or a number, price, time or date in words.
@@ -161,7 +166,8 @@ mod tests {
             "Monday", "tomorrow", "half price", "Deposit", "شباط", "الخميس", "نصف السعر", "پرسوں", "قیمت", "budhwar", "April Johnson", "Khalid Three",
             "مطعم سبعة", "Al Noor Trading", "Mars", "مي زيادة", "رابعہ خان",
         ]);
-        assert_eq!(check(&terms, &TermRules::up_to(20)).terms, ["Al Noor Trading", "Mars", "مي زيادة", "رابعہ خان"]);
+        let left = ["Johnson", "Khalid", "مطعم", "Al Noor Trading", "Mars", "مي زيادة", "رابعہ خان"];
+        assert_eq!(check(&terms, &TermRules::up_to(20)).terms, left);
     }
 
     #[test]

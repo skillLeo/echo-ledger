@@ -1,5 +1,5 @@
 {
-  "about": "What may go to a speech engine of a word hint: `send`, or null for nothing. A number, price, share, length of time, time or date among the hints makes an engine hear it where another was said, and so does a day, a month, \"tomorrow\" or \"half price\" (`hint_words` in number_words.json). It is taken out, with its unit, and the name beside it goes alone: the longest part between two such words, the first of two equal ones. A name is no exception: a Mr May and the shop Noon are heard without help. All terms are invented. Read by web (KeytermPolicy::forEngines) and by the relay's guard (madad-engines, terms.rs), which drops a term whole when `send` is another text.",
+  "about": "What may go to a speech engine of a word hint: `send`, or null for nothing. A number, price, share, length of time, time or date among the hints makes an engine hear it where another was said, and so does a day, a month, \"tomorrow\" or \"half price\" (`hint_words` in number_words.json). It is taken out, with its unit, and the name beside it goes alone: the longest part between two such words, the first of two equal ones. A name is no exception: a Mr May and the shop Noon are heard without help. All terms are invented. Read by web (KeytermPolicy::forEngines) and by the relay's guard (madad-engines, terms.rs), which makes the same cut and drops only a term with a larger number in it whole.",
   "rows": [
     {"lang": "en", "term": "Budget five thousand", "send": "Budget"},
     {"lang": "en", "term": "five thousand", "send": null},
@@ -591,6 +591,26 @@
     {"lang": "ur-Latn", "term": "Bilal\u200dkal", "send": "Bilal"},
     {"lang": "ur", "term": "شاہ\u200cرخ\u200cمئی", "send": "شاہ رخ"},
     {"lang": "ur", "term": "پان\u200cچوں", "send": null},
-    {"lang": "en", "term": "noon\u200ctime", "send": null}
+    {"lang": "en", "term": "noon\u200ctime", "send": null},
+    {"lang": "ur-Latn", "term": "Rohit Das", "send": "Rohit"},
+    {"lang": "ur-Latn", "term": "Muhammad Din", "send": "Muhammad"},
+    {"lang": "en", "term": "Dubai Free Zone", "send": "Dubai"},
+    {"lang": "ar", "term": "محمد آل ثاني", "send": "محمد"},
+    {"lang": "ar", "term": "سمية رمضان", "send": "سمية"},
+    {"lang": "ar", "term": "متين رمضان", "send": "متين"},
+    {"lang": "ar", "term": "لمية شعبان", "send": "لمية"},
+    {"lang": "ur", "term": "ثانیہ رمضان", "send": "ثانیہ"},
+    {"lang": "en", "term": "half kg", "send": null},
+    {"lang": "en", "term": "price per kg", "send": null},
+    {"lang": "en", "term": "kg half Falcon", "send": "Falcon"},
+    {"lang": "ar", "term": "نصف كيلو", "send": null},
+    {"lang": "ur", "term": "کلو قیمت", "send": null},
+    {"lang": "en", "term": "Omar (Khan) April", "send": "Omar Khan"},
+    {"lang": "en", "term": "\"Falcon\" Group Monday", "send": "Falcon Group"},
+    {"lang": "en", "term": "April (Omar Khan)", "send": "Omar Khan"},
+    {"lang": "en", "term": "Monday.Abdul Ahad", "send": null},
+    {"lang": "ar", "term": "الخميس.عبد الواحد", "send": null},
+    {"lang": "ur", "term": "ماہ نور.مئی", "send": null},
+    {"lang": "ur-Latn", "term": "Friday.ud din Omar", "send": "Omar"}
   ]
 }

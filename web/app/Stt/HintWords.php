@@ -40,6 +40,9 @@ final class HintWords
     /** @var array<string, bool> small words that no name ends with, folded, and whether a name may begin with them */
     private static array $small = [];
 
+    /** @var array<string, true> words that only belong to a number or a price ("kg"), folded */
+    private static array $noName = [];
+
     /** [$term] without the words of the list: its longest part between two of them. Without such a word it stays as it is. */
     public static function without(string $term): string
     {
@@ -66,14 +69,26 @@ final class HintWords
                 continue;
             }
             $part = self::withoutSmall($part);
-            // An initial alone is no name: of "J. April Johnson" goes "Johnson".
-            if (count($part) > count($best) && array_any($part, static fn (Token $token): bool => mb_strlen($token->word) > 1)) {
+            // Of "J. April Johnson" goes "Johnson".
+            if (count($part) > count($best) && array_any($part, static fn (Token $token): bool => self::isName($token->word))) {
                 $best = $part;
             }
             $part = [];
         }
 
         return $best === [] ? '' : mb_substr($term, $best[0]->start, end($best)->end - $best[0]->start);
+    }
+
+    /** Whether [$word] can be a name when it is all that is left: no initial, and no "kg" of "half kg". */
+    public static function isName(string $word): bool
+    {
+        if (self::$listed === null) {
+            self::read();
+        }
+        $word = Text::fold($word);
+
+        // Arabic writes "the" onto the word: الكيلو.
+        return mb_strlen($word) > 1 && ! isset(self::$noName[$word]) && ! isset(self::$noName[(string) preg_replace('/^ال/u', '', $word)]);
     }
 
     /**
@@ -174,6 +189,7 @@ final class HintWords
             + self::keys(preg_grep(self::URDU, $arabic, PREG_GREP_INVERT) ?: [], true)
             + self::keys($others, false);
         self::$small = self::keys($book['not_last'], true) + self::keys($book['not_at_an_end'], false);
+        self::$noName = self::keys($book['no_name'], true);
         self::$stays = array_fill_keys([...$book['stays'], ...$data['other_words']['ar'], ...$data['other_words']['ur']], true);
     }
 
