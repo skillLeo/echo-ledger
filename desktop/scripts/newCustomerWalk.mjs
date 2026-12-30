@@ -47,11 +47,15 @@ const onRail = async (page, t, name) => {
 const onward = (times) => async (page, t) => {
   for (let i = 0; i < times; i++) await page.getByRole("button", { name: t("Continue"), exact: true }).or(page.getByRole("button", { name: t("Skip the test"), exact: true })).first().click({ timeout: 8000 });
 };
-/** The setup's sign-in page on a computer nobody has signed in on: after the welcome page and a Mac's permissions. */
+/**
+ * The setup's sign-in page on a computer nobody has signed in on: after the welcome page and a Mac's permissions. The last button
+ * of the row goes on. Without the setup around it the form is the page after "Skip setup": that is another page, so it says so.
+ */
 const toSignIn = async (page, t) => {
   for (let i = 0; i < 6 && !(await page.locator("form.sign-in").isVisible().catch(() => false)); i++) {
-    await page.locator(".el-wizard__actions > button").last().click({ timeout: 8000 });
+    await page.locator(".el-wizard__actions button").last().click({ timeout: 8000 });
   }
+  await page.locator(".el-wizard form.sign-in").waitFor({ timeout: 8000 });
 };
 /** That sign-in page with this password sent. */
 const typedPassword = (password) => async (page, t) => {
