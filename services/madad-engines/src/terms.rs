@@ -95,8 +95,11 @@ fn is_a_name(term: &str, forbidden: &str) -> bool {
 /// A digit in any script (also ², ½, Ⅷ, ①), or a number, price, time or date in words.
 pub fn holds_a_number(term: &str) -> bool {
     let digit = |c: char| is_decimal(c) || digit_value(c).is_some() || (is_word_letter(c) && !is_alpha(c));
-    term.chars().any(digit)
-        || LANGS.iter().any(|lang| key_facts::read(term, Some(lang)).iter().any(|fact| never_in_a_hint(fact, term, lang)))
+    let in_words = |term: &str| {
+        LANGS.iter().any(|lang| key_facts::read(term, Some(lang)).iter().any(|fact| never_in_a_hint(fact, term, lang)))
+    };
+    // For the reader خمسمية\u{200C}درهم is one word: once more with a space there.
+    term.chars().any(digit) || in_words(term) || hint_words::spaced(term).is_some_and(|term| in_words(&term))
 }
 
 /// The rule of `HintNumbers::goes()` in web/app/Stt/HintNumbers.php. "A week" is no length anybody could mishear.

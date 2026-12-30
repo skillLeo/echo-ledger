@@ -31,9 +31,6 @@ final class HintWords
      */
     private const INITIAL = '/(?<!['.Text::LETTER.Text::MARKS.'])(?=(?:[AaPp]\.'.Text::SPACE.'?[Mm]|د\.'.Text::SPACE.'?[إك]|ر\.'.Text::SPACE.'?[سقع])['.Text::MARKS.']*['.Text::LETTER.']).\K\./u';
 
-    /** Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways. */
-    private const GAPS = ["\u{200B}", "\u{200C}"];
-
     /** @var array<string, bool>|null the words that never go, folded, and whether Arabic may write its "and" and "for" onto them */
     private static ?array $listed = null;
 
@@ -46,16 +43,7 @@ final class HintWords
     /** [$term] without the words of the list: its longest part between two of them. Without such a word it stays as it is. */
     public static function without(string $term): string
     {
-        $left = self::cut($term, $term);
-        $spaced = str_replace(self::GAPS, ' ', $left);
-
-        return $spaced === $left ? $left : self::cut($left, $spaced);
-    }
-
-    /** What is left of [$term], read as [$read]: the same signs, at most with a space for a GAPS one. */
-    private static function cut(string $term, string $read): string
-    {
-        $read = (string) preg_replace(self::INITIAL, ' ', $read);
+        $read = (string) preg_replace(self::INITIAL, ' ', $term);
         $goes = self::places($read);
         if ($goes === []) {
             return $term;

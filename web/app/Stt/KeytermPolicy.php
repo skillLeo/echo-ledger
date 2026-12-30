@@ -25,6 +25,9 @@ final class KeytermPolicy
     /** What a word is made of. Everything else, a space as well as a hyphen, a slash, a comma or a dot, stands between two. */
     private const OF_WORDS = "\\p{L}\\p{M}'’".self::OF_NUMBERS;
 
+    /** Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways. */
+    private const GAPS = '/[\x{200b}-\x{200f}\x{061c}\x{202a}-\x{202e}\x{2066}-\x{2069}]/u';
+
     /**
      * Words that only belong to a number. When no other word is left of a term whose number was taken out, there is no name
      * in it. A word missing here does little harm: it goes without its number. The number words themselves are not here.
@@ -116,7 +119,7 @@ final class KeytermPolicy
      */
     public static function forEngines(iterable $terms): array
     {
-        return self::sanitize(array_map(self::withoutNumbers(...), self::sanitize($terms)));
+        return self::sanitize(array_map(self::cut(...), self::sanitize($terms)));
     }
 
     /**
@@ -179,12 +182,30 @@ final class KeytermPolicy
      */
     public static function carriesNumber(string $term): bool
     {
-        return self::hasDigit($term) || HintNumbers::holds($term);
+        return self::hasDigit($term) || array_any(array_unique([$term, self::spaced($term)]), HintNumbers::holds(...));
     }
 
     private static function hasDigit(string $term): bool
     {
         return preg_match('/['.self::OF_NUMBERS.']/u', $term) !== 0;
+    }
+
+    private static function spaced(string $term): string
+    {
+        return (string) preg_replace(self::GAPS, ' ', $term);
+    }
+
+    /** What an engine may be given of [$term], as it is written and then once more with a space for every GAPS sign. */
+    private static function cut(string $term): string
+    {
+        $left = self::withoutNumbers($term);
+        $spaced = self::spaced($left);
+        if ($spaced === $left) {
+            return $left;
+        }
+        $cut = self::withoutNumbers($spaced);
+
+        return $cut === $spaced ? $left : $cut;
     }
 
     /** [$term] without its numbers, days, months and prices; empty when no name is left. Any other term stays as it is. */

@@ -17,8 +17,6 @@ use crate::terms::MAX_WORDS;
 const LEAST: usize = 3;
 /// Letters that only Urdu writes: Arabic writes none of its "and" and "for" onto a word with one of them.
 const URDU: &str = "ٹڈڑںےۓہۃھکیگچپژ";
-/// Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways.
-const GAPS: [char; 2] = ['\u{200B}', '\u{200C}'];
 
 struct Words {
     /// The words that never go, folded, and whether Arabic may write its "and" and "for" onto them.
@@ -31,7 +29,17 @@ static WORDS: LazyLock<Words> = LazyLock::new(read);
 
 /// Whether a word of the list stands in `term`.
 pub(crate) fn holds(term: &str) -> bool {
-    stands_in(term) || (term.contains(GAPS) && stands_in(&term.replace(GAPS, " ")))
+    stands_in(term) || spaced(term).is_some_and(|term| stands_in(&term))
+}
+
+/// Signs without a width. They stand inside a word and in place of a space (جمعہ\u{200C}کو): a term with one is read both ways.
+fn is_gap(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `term` with a space for every such sign, so as long as before; nothing when it has none.
+pub(crate) fn spaced(term: &str) -> Option<String> {
+    term.contains(is_gap).then(|| term.replace(is_gap, " "))
 }
 
 /// `term` with a space for the dot of an initial in front of a word: "A. March", د. كانون, ر. سعيد. The reader of facts cuts the

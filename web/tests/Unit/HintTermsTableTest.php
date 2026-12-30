@@ -92,7 +92,7 @@ it('sends no word of the list, neither alone nor beside a name', function () {
 
 it('counts a number in words as a number', function (string $term) {
     expect(KeytermPolicy::carriesNumber($term))->toBeTrue();
-})->with(['Budget five thousand', 'five thousand', 'خمستعش', 'بجٹ پانچ ہزار', 'paanch hazaar', 'half past three', 'two weeks', 'أسبوعين']);
+})->with(['Budget five thousand', 'five thousand', 'خمستعش', 'بجٹ پانچ ہزار', 'paanch hazaar', 'half past three', 'two weeks', 'أسبوعين', "پانچ\u{200C}ہزار"]);
 
 it('still stores a number in words as it was written', function () {
     expect(KeytermPolicy::sanitize(['Budget five thousand', 'پانچ ہزار']))->toBe(['Budget five thousand', 'پانچ ہزار']);
