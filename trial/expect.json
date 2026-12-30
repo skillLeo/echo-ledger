@@ -1,0 +1,17 @@
+{
+  "version": "2.3.4",
+  "zip": "EchoLedger-sign-2.3.4.zip",
+  "code": "KNE 7WU",
+  "codeWithPassword": "4MV 4TU",
+  "password": "throw-away 7",
+  "program": "c9d6306e120d5be969ba88b6baa3a95fe968204c778385c3fee905854baeb5c2",
+  "size": 628224,
+  "inside": [
+    "83415b4e454b36185909ae5647a5ec40ae610683c967141bf16da73caebbbb89",
+    "75febcdd6c55e6a29b0cfad2878dee34c8d2b39fb6da3435a4721d0aa6e4b298",
+    "24524b9187edfd809ba6db3fac62d24271f5a9bcd5103df10d6743525c07db2f",
+    "a3cee1a88e1cfe70459a8464623762166154d2c632998c0d5e45d641ee2d55c6",
+    "454d4d8202dcbe98b5ea6542286613068c1ca748e55082e804d9d39b88021707",
+    "ff3e50345786e30da3fd53d1acf2d0f29a814310ada6f407836cb43212884484"
+  ]
+}

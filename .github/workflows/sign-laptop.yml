@@ -57,8 +57,37 @@ jobs:
           if (-not $parts) { throw 'no list' }
           if ($parts -match '^(ws2_32|wsock32|winhttp|wininet|urlmon|dnsapi|iphlpapi|mswsock|websocket)') { throw 'the program can reach the network' }
           if ($parts -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt)') { throw 'the program needs something that may not be on the computer' }
+      - name: The same program as the one that is tried out
+        if: hashFiles('trial/expect.json') != ''
+        run: |
+          $expect = Get-Content trial\expect.json -Raw | ConvertFrom-Json
+          $sum = (Get-FileHash -Algorithm SHA256 sign-laptop\target\release\sign-laptop.exe).Hash.ToLower()
+          "built now: $sum", "tried out: $($expect.program)", "the same: $($sum -eq $expect.program)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sign-laptop
           path: sign-laptop/target/release/sign-laptop.exe
           if-no-files-found: error
+
+  # The zip is used as a person uses it. The branch then also holds the folder trial/: the zip, throw-away keys that open nothing,
+  # and what has to be seen.
+  trial:
+    name: Trial on ${{ matrix.windows }}
+    if: contains(github.event.head_commit.message, 'trial')
+    strategy:
+      fail-fast: false
+      matrix:
+        windows: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.windows }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: A double-click, and every wrong case
+        run: ./sign-laptop/windows-trial/trial.ps1 -Out "$env:RUNNER_TEMP\trial"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: trial-${{ matrix.windows }}
+          path: ${{ runner.temp }}/trial
