@@ -266,7 +266,6 @@ struct Said {
 
 type Next = Pin<Box<dyn Future<Output = Said> + Send>>;
 
-/// Waits for the next answer.
 /// News about a fact, with the word that its app needs to know a mark of the ears ([`super::marks`]).
 fn as_a_mark(mut answer: Answer) -> Answer {
     if let Some(news) = answer.data.as_object_mut() {
@@ -275,6 +274,7 @@ fn as_a_mark(mut answer: Answer) -> Answer {
     answer
 }
 
+/// Waits for the next answer.
 fn next_answer(line_id: String, first: bool, mut rest: Listening, until: Instant) -> Next {
     Box::pin(async move {
         let answer = timeout_at(until, rest.next()).await.ok().flatten();

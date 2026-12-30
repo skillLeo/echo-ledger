@@ -62,7 +62,10 @@ final class ReplacedWords
         }
         $new = [...$new, ...$marks];
 
-        return isset($line[DoubleCheck::NOT_HEARD]) && ShortNoteCheck::wasToHear($new, $meta) ? [...$new, DoubleCheck::NOT_HEARD => $line[DoubleCheck::NOT_HEARD]] : $new;
+        // Also when no word is unsure any more, but the second engine heard another one in what nobody replaced.
+        $isInDoubt = isset($marks[DoubleCheck::SECOND_READING]) || ShortNoteCheck::wasToHear($new, $meta);
+
+        return isset($line[DoubleCheck::NOT_HEARD]) && $isInDoubt ? [...$new, DoubleCheck::NOT_HEARD => $line[DoubleCheck::NOT_HEARD]] : $new;
     }
 
     /**
@@ -229,14 +232,16 @@ final class ReplacedWords
 
     /**
      * Whether two texts of [$line] differ in something that [$key] stands for. A second reading is for Madad alone: while it is shut
-     * nobody can say.
+     * nobody can say, and while it is open any other word counts, a name too, as DoubleCheck::note() keeps it.
      *
      * @param  array<string, mixed>  $line
      */
     private static function differ(string $key, array $line, string $one, string $other): bool
     {
-        return ($key === 'check' ? ! DoubleCheck::agrees($one, $other, 1.0) : config('madad.open') !== true)
-            || DoubleCheck::isInDoubt(['text' => $one, 'language' => $line['language'] ?? null], $other);
+        $part = ['text' => $one, 'language' => $line['language'] ?? null];
+
+        return ($key === 'check' ? ! DoubleCheck::agrees($one, $other, 1.0) : config('madad.open') !== true || (trim($one.$other) !== '' && ! DoubleCheck::isSameLine($part, $other)))
+            || DoubleCheck::isInDoubt($part, $other);
     }
 
     /** How many of [$words] are unsure. */

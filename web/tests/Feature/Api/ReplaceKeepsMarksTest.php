@@ -327,6 +327,35 @@ describe('what only Madad reads', function () {
         'neither' => ['website', 'web site', true],
     ]);
 
+    it('stays in doubt while the second engine heard another word in what nobody replaced', function (string $said, string $heard, string $other, string $theirs) {
+        // Only "tomorow" was unsure, so the line was heard again, and there the second engine wrote something else too.
+        $second = ['provider' => 'soniox', 'text' => $heard];
+        $transcript = swappedCall([swappedLine($said, [DoubleCheck::SECOND_READING => $second, DoubleCheck::NOT_HEARD => true])], ['double_check' => ['checked' => 1]]);
+        $before = $transcript->segments;
+
+        $new = swapped($transcript, 'tomorow', 'tomorrow')->segments[0];
+        expect($new[DoubleCheck::SECOND_READING] ?? null)->toBe($second)->and($new[DoubleCheck::NOT_HEARD] ?? false)->toBeTrue()
+            ->and(Lines::ofCall($transcript->segments)[0]->clear)->toBeFalse();
+
+        // A person writes that word too: nothing is left to doubt.
+        $new = swapped($transcript, $other, $theirs)->segments[0];
+        expect($new)->not->toHaveKey(DoubleCheck::SECOND_READING)->not->toHaveKey(DoubleCheck::NOT_HEARD)
+            ->and(Lines::ofCall($transcript->segments)[0]->clear)->toBeTrue()
+            ->and(swappedBack($transcript)->segments)->toBe($before);
+    })->with([
+        'a name' => ['Ahmed will bring the signed papers to the office [?tomorow.]', 'Hamad will bring the signed papers to the office tomorrow.', 'Ahmed', 'Hamad'],
+        'a name, and the person writes a third one' => ['Ahmed will bring the signed papers to the office [?tomorow.]', 'Hamad will bring the signed papers to the office tomorrow.', 'Ahmed', 'Omar'],
+        'a small word' => ['You may bring the signed papers to the office [?tomorow.]', 'You must bring the signed papers to the office tomorrow.', 'may', 'must'],
+        'a number' => ['Ahmed will bring five signed papers to the office [?tomorow.]', 'Ahmed will bring nine signed papers to the office tomorrow.', 'five', 'nine'],
+    ]);
+
+    it('is settled when the person wrote the only word that the second engine heard otherwise', function (string $heard) {
+        $line = swappedLine('Ahmed will bring the signed papers to the office [?tomorow.]', [DoubleCheck::NOT_HEARD => true, DoubleCheck::SECOND_READING => ['provider' => 'soniox', 'text' => $heard]]);
+        $new = swapped(swappedCall([$line], ['double_check' => ['checked' => 1]]), 'tomorow', 'tomorrow')->segments[0];
+
+        expect($new)->not->toHaveKey(DoubleCheck::SECOND_READING)->not->toHaveKey(DoubleCheck::NOT_HEARD);
+    })->with(['Ahmed will bring the signed papers to the office tomorrow.', 'ahmed will bring the signed papers to the office, today']);
+
     it('keeps what the second engine heard while Madad is shut, for then nobody can say what is meant by it', function () {
         config(['madad.open' => false]);
         $second = ['provider' => 'groq', 'text' => 'The website is nine thousand riyals.'];

@@ -631,7 +631,7 @@ final class DoubleCheck
      *
      * @param  array<string, mixed>  $segment
      */
-    private static function isSameLine(array $segment, string $heard): bool
+    public static function isSameLine(array $segment, string $heard): bool
     {
         $language = is_string($segment['language'] ?? null) ? $segment['language'] : null;
 
