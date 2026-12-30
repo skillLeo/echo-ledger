@@ -529,10 +529,8 @@ it('takes the doubt from a line only when what the second engine heard can be th
     'en: the same line, written another way' => ['en', true, [
         ['We will do the roof tomorrow.', 'we will do the roof tomorrow'],
         ['We will do the roof tomorrow.', "We'll do the roof tomorrow."],
-        ['We will do the roof tomorrow.', 'will do the roof tomorrow'],
         ['The price is nine thousand riyals.', 'The price is 9,000 SAR.'],
         ['The colour is grey.', 'The color is gray.'],
-        ['So, nine thousand.', 'Nine thousand.'],
         ['Nine thousand.', '9000'],
         ['Okay, sure.', 'OK, sure.'],
         ['Yeah.', 'Yes.'],
@@ -559,14 +557,9 @@ it('takes the doubt from a line only when what the second engine heard can be th
         ['OK sir theek hai done', 'OK sir theek nahi hai done'],
     ]],
     'ur: the same line, written another way' => ['ur', true, [
-        ['ہم چھت کا کام کریں گے', 'hum chhat ka kaam karenge'],
-        ['ہم چھت کا کام نہیں کریں گے', 'hum chhat ka kaam nahi karen ge'],
         ['قیمت نو ہزار ریال ہے', 'قیمت 9,000 ریال ہے'],
-        ['کل meeting ہے', 'کل میٹنگ ہے'],
-        ['کل میٹنگ ہے', 'کل meeting ہے'],
         ['پیر کو آئیں گے', 'پیر کو آئینگے'],
         ['یہ کام کردیں', 'یہ کام کر دیں'],
-        ['ٹھیک ہے', 'ٹھیک'],
         ['ہاں', 'haan'],
         ['نہیں', 'nahi'],
     ]],
@@ -642,10 +635,26 @@ it('takes the doubt from a line only when what the second engine heard can be th
         ["It's the same roof, and they're at the office.", 'It is the same roof, and they are at the office.'],
         ["We don't do the walls.", 'We do not do the walls.'],
         ['The theatre is in the centre.', 'The theater is in the center.'],
-        ['Um, we will do the roof tomorrow.', 'We will do the roof tomorrow.'],
         ['Send the photos to Ahmed.', 'send the photos to ahmed'],
     ]],
-    'ur: the same names in other letters' => ['ur', true, [
+    'en: a sound of somebody who thinks' => ['en', true, [
+        ['Uhm, we will do the roof tomorrow.', 'We will do the roof tomorrow.'],
+        ['We will do the roof tomorrow.', 'Hmm, we will do the roof tomorrow.'],
+        ['We will do the roof tomorrow.', 'We will do roof tomorrow.'],
+    ]],
+    'ur: a sound of somebody who thinks' => ['ur', true, [['ہمم ہم چھت کا کام کریں گے', 'ہم چھت کا کام کریں گے']]],
+    'ar: a sound of somebody who thinks' => ['ar', true, [['آه سنرسل الصور الجديدة غدا', 'سنرسل الصور الجديدة غدا']]],
+    'en: a small word may say who, or that something follows from it' => ['en', false, [
+        ['We will do the roof tomorrow.', 'will do the roof tomorrow'],
+        ['So, nine thousand.', 'Nine thousand.'],
+        ['Um, we will do the roof tomorrow.', 'We will do the roof tomorrow.'],
+    ]],
+    'ur: "is" is no filler, and a word in other letters may be another one' => ['ur', false, [
+        ['ٹھیک ہے', 'ٹھیک'],
+        ['ہم چھت کا کام کریں گے', 'hum chhat ka kaam karenge'],
+        ['ہم چھت کا کام نہیں کریں گے', 'hum chhat ka kaam nahi karen ge'],
+        ['کل meeting ہے', 'کل میٹنگ ہے'],
+        ['کل میٹنگ ہے', 'کل meeting ہے'],
         ['یہ بل احمد کو دینا ہے', 'یہ بل Ahmed کو دینا ہے'],
         ['یہ بل جمال کو دینا ہے', 'یہ بل Jamal کو دینا ہے'],
     ]],
@@ -666,6 +675,75 @@ it('keeps what the second engine heard with a line that stays in doubt for one o
     'en' => ['en', 'Please send the invoice to Ahmed before the meeting on the roof.', 'Please send the invoice to Hamad before the meeting on the roof.'],
     'ur' => ['ur', 'یہ بل احمد کو چھت کے کام سے پہلے دینا ہے', 'یہ بل حامد کو چھت کے کام سے پہلے دینا ہے'],
     'ar' => ['ar', 'أرسل الفاتورة إلى أحمد قبل الاجتماع في المكتب', 'أرسل الفاتورة إلى حامد قبل الاجتماع في المكتب'],
+]);
+
+// Each of these small words once counted as a filler. A line that lost one says another "if", "may", "or", person, time or sum, and nobody would see it.
+it('keeps the doubt, the words of the line and what was heard when only one of the two has a small word that changes what is said', function (string $language, string $line, string $heard) {
+    foreach ([[$line, $heard], [$heard, $line]] as [$one, $other]) {
+        $w = laterAnswers($language, [[$one, $other]]);
+        $kept = $w['transcript']->segments[0];
+
+        expect(laterInDoubt($w))->toBe([0])->and($kept['text'])->toBe($one)->and($kept['check']['text'] ?? $kept['second_reading']['text'] ?? null)->toBe($other);
+    }
+})->with([
+    'ar: if' => ['ar', 'سأدفع تسعة آلاف ريال انتهى العمل', 'سأدفع تسعة آلاف ريال إن انتهى العمل'],
+    'ar: may' => ['ar', 'ندفع تسعة آلاف ريال', 'قد ندفع تسعة آلاف ريال'],
+    'ar: another person' => ['ar', 'أرسل الفاتورة إلى أحمد قبل الاجتماع', 'أرسل الفاتورة إلى أم أحمد قبل الاجتماع'],
+    'ar: or' => ['ar', 'نبدأ العمل في السقف اليوم غدا', 'نبدأ العمل في السقف اليوم أم غدا'],
+    'ar: good, or a name' => ['ar', 'أرسل الفاتورة إلى المكتب قبل الاجتماع', 'أرسل الفاتورة إلى طيب المكتب قبل الاجتماع'],
+    'ar: that means' => ['ar', 'هذا العمل الجديد في السقف', 'هذا يعني العمل الجديد في السقف'],
+    'ur: another person' => ['ur', 'یہ بل حبیبہ کو چھت کے کام سے پہلے دینا', 'یہ بل ام حبیبہ کو چھت کے کام سے پہلے دینا'],
+    'ur: good' => ['ur', 'انہوں نے چھت کا کام کیا', 'انہوں نے چھت کا اچھا کام کیا'],
+    'ur: he pays, he would pay' => ['ur', 'وہ چھت کے کام کے پیسے دیتا', 'وہ چھت کے کام کے پیسے دیتا ہے'],
+    'ur: they pay, they would pay' => ['ur', 'وہ چھت کے کام کے پیسے دیتے', 'وہ چھت کے کام کے پیسے دیتے ہیں'],
+    'ur: or' => ['ur', 'چھت کا کام احمد کرے کمال', 'چھت کا کام احمد کرے کہ کمال'],
+    'ur: if' => ['ur', 'وہ پیسے دیں ہم چھت کا کام کریں', 'وہ پیسے دیں تو ہم چھت کا کام کریں'],
+    'ur: he will, he may' => ['ur', 'احمد چھت کے کام کے پیسے دے', 'احمد چھت کے کام کے پیسے دے گا'],
+    'ur: they will, they may' => ['ur', 'وہ چھت کے کام کے پیسے دیں', 'وہ چھت کے کام کے پیسے دیں گے'],
+    'ur: she will, she may' => ['ur', 'سارہ چھت کے کام کے پیسے دے', 'سارہ چھت کے کام کے پیسے دے گی'],
+    'ur: who' => ['ur', 'چھت کے کام کے پیسے دیں', 'ہم چھت کے کام کے پیسے دیں'],
+    'Roman Urdu: another person' => ['ur', 'yeh bill Habiba ko chhat ke kaam se pehle dena', 'yeh bill um Habiba ko chhat ke kaam se pehle dena'],
+    'Roman Urdu: good' => ['ur', 'unhon ne chhat ka kaam kiya', 'unhon ne chhat ka acha kaam kiya'],
+    'Roman Urdu: he pays, he would pay' => ['ur', 'woh chhat ke kaam ke paise deta', 'woh chhat ke kaam ke paise deta hai'],
+    'Roman Urdu: they pay, they would pay' => ['ur', 'woh chhat ke kaam ke paise dete', 'woh chhat ke kaam ke paise dete hain'],
+    'Roman Urdu: whose' => ['ur', 'paise Ahmed bhai ko chhat par dena', 'paise Ahmed ke bhai ko chhat par dena'],
+    'Roman Urdu: or' => ['ur', 'chhat ka kaam Ahmed kare Kamal', 'chhat ka kaam Ahmed kare keh Kamal'],
+    'Roman Urdu: if' => ['ur', 'woh paise dein hum chhat ka kaam karein', 'woh paise dein to hum chhat ka kaam karein'],
+    'Roman Urdu: he will, he may' => ['ur', 'Ahmed chhat ke kaam ke paise de', 'Ahmed chhat ke kaam ke paise de ga'],
+    'Roman Urdu: they will, they may' => ['ur', 'woh chhat ke kaam ke paise dein', 'woh chhat ke kaam ke paise dein ge'],
+    'Roman Urdu: she will, she may' => ['ur', 'Sara chhat ke kaam ke paise de', 'Sara chhat ke kaam ke paise de gi'],
+    'Roman Urdu: who' => ['ur', 'chhat ke kaam ke paise dein', 'hum chhat ke kaam ke paise dein'],
+    'Roman Urdu: no' => ['ur', 'chhat ka kaam Ahmed kare', 'uh uh chhat ka kaam Ahmed kare'],
+    'en: a name' => ['en', 'Send the photos of the roof to.', 'Send the photos of the roof to Will.'],
+    'en: well' => ['en', 'They did the roof of the office.', 'They did the roof of the office well.'],
+    'en: who pays whom' => ['en', 'Ahmed paid for the roof of the office.', 'Ahmed is paid for the roof of the office.'],
+    'en: who pays whom, of many' => ['en', 'The men paid for the roof of the office.', 'The men are paid for the roof of the office.'],
+    'en: who pays whom, of me' => ['en', 'I paid for the roof of the office.', 'I am paid for the roof of the office.'],
+    'en: we' => ['en', 'Pay for the roof of the office.', 'We pay for the roof of the office.'],
+    'en: I' => ['en', 'Pay for the roof of the office.', 'I pay for the roof of the office.'],
+    'en: it' => ['en', 'They send to the office before the meeting.', 'They send it to the office before the meeting.'],
+    'en: that' => ['en', 'Pay for the roof of office.', 'Pay for the roof of that office.'],
+    'en: so' => ['en', 'Do the roof, they pay the office.', 'Do the roof so they pay the office.'],
+    'en: two people or one' => ['en', 'Send the photos of the roof to Sara Ali.', 'Send the photos of the roof to Sara and Ali.'],
+    'en: one of many' => ['en', 'They ask for the price of old roof.', 'They ask for the price of an old roof.'],
+    'en: another person' => ['en', 'Send the photos of the roof to Ahmed.', 'Send the photos of the roof to Um Ahmed.'],
+    'en: another person, written another way' => ['en', 'Send the photos of the roof to Ahmed.', 'Send the photos of the roof to Umm Ahmed.'],
+    'en: no' => ['en', 'Pay for the roof of the office.', 'Uh uh, pay for the roof of the office.'],
+    'en: a place' => ['en', 'Send the photos of the roof to the office.', 'Send the photos of the ER roof to the office.'],
+    'en: a measure' => ['en', 'Leave a gap in the roof of the office.', 'Leave a mm gap in the roof of the office.'],
+    'en: a measure of a battery' => ['en', 'Bring the battery to the roof of the office.', 'Bring the Ah battery to the roof of the office.'],
+    'en: a zero' => ['en', 'The code of the office door on the roof.', 'The code of the office door on the roof oh.'],
+]);
+
+it('never takes a word in other letters for the same word: it may be another name', function (string $line, string $heard) {
+    $w = laterAnswers('ur', [[$line, $heard]]);
+    $kept = $w['transcript']->segments[0];
+
+    expect(laterInDoubt($w))->toBe([0])->and($kept['text'])->toBe($line)->and($kept['check']['text'] ?? $kept['second_reading']['text'] ?? null)->toBe($heard);
+})->with([
+    'Hasan, Hussain' => ['یہ بل حسن کو چھت کے کام سے پہلے دینا ہے', 'یہ بل Hussain کو چھت کے کام سے پہلے دینا ہے'],
+    'Kamal, Kamil' => ['یہ بل کمال کو چھت کے کام سے پہلے دینا ہے', 'یہ بل Kamil کو چھت کے کام سے پہلے دینا ہے'],
+    'Salim, Salma' => ['یہ بل سلیم کو چھت کے کام سے پہلے دینا ہے', 'یہ بل Salma کو چھت کے کام سے پہلے دینا ہے'],
 ]);
 
 it('holds back a quarter that the second engine heard as a third, as any other number, and lets it pass when both heard it', function (string $language, string $line, string $heard, string $quote) {

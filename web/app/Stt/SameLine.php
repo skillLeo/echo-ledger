@@ -10,20 +10,19 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
-use App\Services\Views\SoundCheck;
 
 /**
  * Whether what a second engine heard can be the same line at all. Only then may it take away the doubt that the first engine left on it:
  * "Thank you for watching." says nothing about the roof. One line too many in doubt is better than one that is falsely sure.
  *
  * At least 60 % of the letters of each of the two have to stand in words that the other one has too, in the same order. A number is one word,
- * however it is written; a known other spelling counts as the same, and so does the same word in other letters (Urdu and Roman Urdu), by its
- * sound. A word that only one of the two has must be one of SMALL, and may not stand where the other one has another word: "Ahmed" and "Hamad",
- * "twice" and "once", "before" and "after" say something else, and nobody but us sees it. (Another number, day or "not", also "a third" for
- * "a quarter", the gates of Madad's facts see themselves: DoubleCheck::isInDoubt.) And no "not" may be in only one of the two that nobody sees who reads the line in its
- * own language: "nahi".
+ * however it is written, a yes is a yes, and a known other spelling counts as the same. A word in other letters (Urdu and Roman Urdu) is never
+ * the same word: by its sound alone "حسن" may be Hasan or Hussain. A word that only one of the two has must be one of SMALL, and may not stand
+ * where the other one has another word: "Ahmed" and "Hamad", "twice" and "once", "before" and "after" say something else, and nobody but us
+ * sees it. (Another number, day or "not", also "a third" for "a quarter", the gates of Madad's facts see themselves: DoubleCheck::isInDoubt.)
+ * And no "not" may be in only one of the two that nobody sees who reads the line in its own language: "nahi".
  *
- * @phpstan-type Word array{word: string, text: string, size: int, script: string, sound: string, answer: string|null, fact: Fact|null}
+ * @phpstan-type Word array{word: string, text: string, size: int, script: string, answer: string|null, fact: Fact|null}
  * @phpstan-type Gap array{0: list<Word>, 1: list<Word>}
  */
 final class SameLine
@@ -33,12 +32,16 @@ final class SameLine
     /** What a number counts, in letters: "9,000" and "nine thousand" are as long as each other. */
     private const NUMBER = 4;
 
-    /** What a line says as well without them. None of them says who, when, how much, "only", "if" or "not". */
+    /**
+     * Sounds of somebody who thinks, and "the". Nothing else: the loss of a word in this list may never change who, what, when, how much, "if",
+     * "or", "may" or "not". So "will" (a name), "is" ("Ahmed is paid"), "um" ("Um Ahmed", another person), "uh" ("uh uh" is a no), "ہے" ("دیتا ہے",
+     * he pays; "دیتا", he would pay) and "قد" (may) are not in it.
+     */
     private const SMALL = [
-        'en' => ['the', 'an', 'is', 'are', 'am', 'will', 'we', 'i', 'it', 'that', 'so', 'well', 'and', 'um', 'uh', 'uhm', 'umm', 'er', 'hm', 'hmm', 'mm', 'ah', 'oh'],
-        'ur-Latn' => ['hai', 'hain', 'ke', 'keh', 'to', 'ga', 'ge', 'gi', 'hum', 'acha', 'um', 'uh', 'hm', 'hmm'],
-        'ur' => ['ہے', 'ہیں', 'کہ', 'تو', 'گا', 'گے', 'گی', 'ہم', 'اچھا', 'ام', 'اہ', 'ہمم'],
-        'ar' => ['ان', 'قد', 'يعني', 'طيب', 'ام', 'اه', 'همم'],
+        'en' => ['the', 'uhm', 'hm', 'hmm'],
+        'ur-Latn' => ['hm', 'hmm'],
+        'ur' => ['اہ', 'ہمم'],
+        'ar' => ['اه', 'همم'],
     ];
 
     /** Two words in one, as English writes them. */
@@ -168,7 +171,7 @@ final class SameLine
 
     /**
      * The same word, or the same two words written as one. A yes is a yes ("Okay", "OK"), and no two words are the same that say another
-     * number, day or "not", however alike they sound.
+     * number, day or "not".
      *
      * @param  non-empty-list<Word>  $x
      * @param  non-empty-list<Word>  $y
@@ -188,33 +191,13 @@ final class SameLine
         if (array_any([...$x, ...$y], static fn (array $w): bool => $w['fact'] !== null || ! isset($langs[$w['script']]))) {
             return false;
         }
-        [$sound, $otherSound] = [implode('', array_column($x, 'sound')), implode('', array_column($y, 'sound'))];
-        $isAlike = match (true) {
-            $x[0]['script'] === $y[0]['script'] => $one === $other,
-            default => $sound === $otherSound && self::beginsAlike($one, $other),
-        };
-        if (! $isAlike) {
+        if ($one !== $other || $x[0]['script'] !== $y[0]['script']) {
             return false;
         }
         [$said, $otherSaid] = [implode(' ', array_column($x, 'text')), implode(' ', array_column($y, 'text'))];
-        [$lang, $otherLang] = [$langs[$x[0]['script']], $langs[$y[0]['script']]];
+        $lang = $langs[$x[0]['script']];
 
-        return KeyFacts::compare($said, $otherSaid, $lang, $otherLang) === [] && KeyFacts::answer($said, $lang) === KeyFacts::answer($otherSaid, $otherLang);
-    }
-
-    /** The sound has no vowels and no "h", so "احمد" sounds like "Hamad": the two words must begin alike too. */
-    private static function beginsAlike(string $one, string $other): bool
-    {
-        $begin = static fn (string $word): string => match (true) {
-            preg_match('/^[اآأإعء]/u', $word) === 1 => 'aeiou',
-            preg_match('/^[حهہھ]/u', $word) === 1 => 'h',
-            preg_match('/^[يیى]/u', $word) === 1 => 'yie',
-            preg_match('/^و/u', $word) === 1 => 'wvou',
-            preg_match('/^[aeiouhywv]/', $word) === 1 => $word[0],
-            default => '-',
-        };
-
-        return strpbrk($begin($one), $begin($other)) !== false;
+        return KeyFacts::compare($said, $otherSaid, $lang) === [] && KeyFacts::answer($said, $lang) === KeyFacts::answer($otherSaid, $lang);
     }
 
     /**
@@ -236,7 +219,7 @@ final class SameLine
             if ($fact !== null) {
                 $toks = array_slice($line->toks, $i, $to - $i);
                 $said = implode(' ', array_column($toks, 'text'));
-                $out[] = ['word' => implode('', array_column($toks, 'word')), 'text' => $said, 'size' => self::NUMBER, 'script' => self::script($said), 'sound' => '', 'answer' => null, 'fact' => $fact];
+                $out[] = ['word' => implode('', array_column($toks, 'word')), 'text' => $said, 'size' => self::NUMBER, 'script' => self::script($said), 'answer' => null, 'fact' => $fact];
 
                 continue;
             }
@@ -245,7 +228,7 @@ final class SameLine
                 $word = (string) preg_replace(array_keys(self::SPELLINGS), array_values(self::SPELLINGS), $word);
                 if ($out === [] || $word !== $out[count($out) - 1]['word']) {
                     $script = self::script($word);
-                    $out[] = ['word' => $word, 'text' => $word, 'size' => mb_strlen($word), 'script' => $script, 'sound' => SoundCheck::skeleton($word),
+                    $out[] = ['word' => $word, 'text' => $word, 'size' => mb_strlen($word), 'script' => $script,
                         'answer' => isset($langs[$script]) ? KeyFacts::answer($word, $langs[$script]) : null, 'fact' => null];
                 }
             }
