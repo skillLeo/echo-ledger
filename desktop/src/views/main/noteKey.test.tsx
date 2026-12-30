@@ -106,6 +106,18 @@ describe.each([["the classic design", false, "drawer"], ["the new design", true,
     expect(toggled()).toBe(1);
   });
 
+  it("an N that waits is called off by Enter too, which presses the button it is on; N alone from there starts one", async () => {
+    await app();
+    act(() => within(screen.getByRole("table")).getByRole("button", { name: "Zoom with Acme" }).focus());
+    press("n");
+    press("Enter");
+    await later();
+    expect(toggled()).toBe(0);
+    press("n");
+    await later();
+    expect(toggled()).toBe(1);
+  });
+
   it("an N that waits does nothing once what it was meant for has changed: a call began, or the note was stopped elsewhere", async () => {
     await app();
     press("n");

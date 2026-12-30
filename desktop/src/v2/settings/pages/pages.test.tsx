@@ -1038,30 +1038,49 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
   });
 
-  it("while the account is going to be deleted the page says so first, with the day; cancelled on the website, the line goes (designer-2 #91)", async () => {
-    respond("account_get", { ...ACCOUNT, deletes_at: "2026-11-24T10:00:00Z" });
+  it("once the account's deletion was asked for here the page says so first, with the day and the way back; the server signed this computer out, so the line stays until the next sign-in (designer-2 #91)", async () => {
+    resetEntitlementsForTests(sampleEntitlements("pro"));
+    respond("upgrade_request_latest", null);
     respond("server_page_open", null);
-    await showPlan(sampleEntitlements("pro"));
+    // As the server does it: asking signs every device out, this one too, and its old sign-in is refused from then on.
+    respondWith("account_delete", () => {
+      fail("account_get", "This computer is not signed in to an EchoLedger server yet.");
+      return "2026-11-24T10:00:00Z";
+    });
+    const page = (id: string, seq: number) => (
+      <div className="el-root"><SettingsPagesV2 section={{ id, seq }} onHome={vi.fn()} run={run} status={makeStatus()} onUnpaired={vi.fn()} /></div>
+    );
+    const { rerender } = render(page("privacy", 1));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Delete my account" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Delete your account?" });
+    fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value: "four plain words here" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete my account" }));
+    await act(flushAsync);
+    const wayBack = "Your account will be deleted on 24 November 2026. To keep it, sign in on the website and choose Keep my account. Then sign in here again.";
+    expect(screen.getByText(wayBack)).toBeInTheDocument();
+
+    rerender(page("plan", 2));
+    await act(flushAsync);
     const line = screen.getByTestId("plan-deleting");
     expect(screen.getByTestId("plan-usage").firstElementChild).toBe(line);
-    expect(line).toHaveTextContent("Your account will be deleted on 24 November 2026. To keep it, sign in on the website and choose Keep my account.");
+    expect(line).toHaveTextContent(wayBack);
     fireEvent.click(within(line).getByRole("button", { name: "Cancel deletion, opens in browser" }));
     await act(flushAsync);
     expect(callsOf("server_page_open")).toEqual([{ page: "app/profile", serverUrl: null }]);
-    // Back from the website without having cancelled: it still says so.
-    fireEvent.focus(window);
-    await act(flushAsync);
-    expect(screen.getByTestId("plan-deleting")).toBeInTheDocument();
-    respond("account_get", ACCOUNT);
-    fireEvent.focus(window);
-    await act(flushAsync);
-    expect(screen.queryByTestId("plan-deleting")).toBeNull();
-    expect(screen.getByTestId("plan-usage")).toHaveTextContent(/^Pro plan/);
-    // From then on the account isn't read each time the window comes back.
+    // Back from the website, where the account was kept: this computer can't read that yet, and doesn't ask in vain.
     const read = callsOf("account_get").length;
     fireEvent.focus(window);
     await act(flushAsync);
+    expect(screen.getByTestId("plan-deleting")).toHaveTextContent(wayBack);
     expect(callsOf("account_get")).toHaveLength(read);
+
+    // Signed in here again (the sign-in page stood in between): the account is read anew, and the line is gone.
+    cleanup();
+    respond("account_get", ACCOUNT);
+    await showPlan(sampleEntitlements("pro"));
+    expect(screen.queryByTestId("plan-deleting")).toBeNull();
+    expect(screen.getByTestId("plan-usage")).toHaveTextContent(/^Pro plan/);
   });
 
   it("an account that isn't being deleted: no such line", async () => {

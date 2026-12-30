@@ -64,7 +64,7 @@ export function PrivacyPageV2({ account, settings, patch, onAccount, onConsent }
           <p>{t("One ZIP with every recording's audio, transcripts, screens, project files and notes. It is kept for 24 hours, and we email you when it is ready.")}</p>
           {exportError && <p className="el-field__error" role="alert">{exportError}</p>}
           {account.deletes_at
-            ? <p>{t("Your account will be deleted on :date.", { date: longDate(account.deletes_at) })} {t("To keep it, sign in on the website and choose Keep my account.")}</p>
+            ? <p>{t("Your account will be deleted on :date.", { date: longDate(account.deletes_at) })} {t("To keep it, sign in on the website and choose Keep my account.")} {t("Then sign in here again.")}</p>
             : <p>{t("Your account and everything only you own are deleted after 7 days. Signing in again before then and choosing Keep my account cancels it.")}</p>}
         </>}>
           <ListRow compact anchor="privacy.export" title={setting("privacy.export").title} meta={exporting?.status === "failed" ? exportLabel ?? undefined : undefined}

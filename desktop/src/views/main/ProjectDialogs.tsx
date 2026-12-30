@@ -278,8 +278,8 @@ export function MoveRecordingsDialog({ ids, title = null, current, projects, not
 export function projectLoss(lang?: Lang): string {
   const { t } = wordsIn(lang);
   const lost = !lang && peopleNames()
-    ? t("Its documents, rules, agreements and everything remembered about it are deleted for good, and its share links stop working.")
-    : t("Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working.");
+    ? t("Its documents, rules, agreements, contacts, custom words and everything remembered about it are deleted for good, and its share links stop working.")
+    : t("Its files, brief, notes, memory, contacts, custom words and filing rules are deleted for good, and its share links stop working.");
   return `${lost} ${t("Teammates you sent it to can't open it or its recordings any more.")} ${t("It can't be undone.")}`;
 }
 

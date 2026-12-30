@@ -98,15 +98,6 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
     setTarget(targetOf(goal, section.seq, grouped));
   }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // While the account is going to be deleted it is read again whenever the window comes back: Cancel deletion is done on
-  // the website, and then no page says any more that the account goes.
-  const deleting = !!account?.deletes_at;
-  useEffect(() => {
-    if (!deleting) return;
-    window.addEventListener("focus", readAccount);
-    return () => window.removeEventListener("focus", readAccount);
-  }, [deleting]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const open = (next: string) => {
     // In two levels a page of another group opens through the app, so the panel shows its group.
     if (grouped && onSection && groupOf(next) !== groupOf(page)) return onSection(next);

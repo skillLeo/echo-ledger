@@ -2811,8 +2811,6 @@
   "Too deep: 4 levels at most": "بہت گہرا: زیادہ سے زیادہ 4 سطحیں",
   "Its folder moves up to :parent, with its recordings.|Its :count folders move up to :parent, with their recordings.": "اس کا فولڈر اپنی ریکارڈنگز سمیت :parent میں چلا جاتا ہے۔|اس کے :count فولڈرز اپنی ریکارڈنگز سمیت :parent میں چلے جاتے ہیں۔",
   "Its folder moves up to the top level, with its recordings.|Its :count folders move up to the top level, with their recordings.": "اس کا فولڈر اپنی ریکارڈنگز سمیت اوپری سطح پر چلا جاتا ہے۔|اس کے :count فولڈرز اپنی ریکارڈنگز سمیت اوپری سطح پر چلے جاتے ہیں۔",
-  "Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working.": "اس کی فائلیں، بریف، نوٹس، یادداشت اور فائلنگ کے قاعدے ہمیشہ کے لیے مٹ جائیں گے، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔",
-  "Its documents, rules, agreements and everything remembered about it are deleted for good, and its share links stop working.": "اس کی دستاویزات، ہدایات، معاہدے اور اس کے بارے میں یاد رکھی ہوئی ہر بات ہمیشہ کے لیے مٹ جائے گی، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔",
   "Its recording stays in your Library, without a project.|Its :count recordings stay in your Library, without a project.": "اس کی ریکارڈنگ آپ کی لائبریری میں رہے گی، بغیر پروجیکٹ کے۔|اس کی :count ریکارڈنگز آپ کی لائبریری میں رہیں گی، بغیر پروجیکٹ کے۔",
   "Its recordings stay in your Library, without a project.": "اس کی ریکارڈنگز آپ کی لائبریری میں رہیں گی، بغیر پروجیکٹ کے۔",
   ":count recording stays in your Library|:count recordings stay in your Library": ":count ریکارڈنگ آپ کی لائبریری میں ہے|:count ریکارڈنگز آپ کی لائبریری میں ہیں",
@@ -4514,12 +4512,15 @@
   "Every global shortcut gets its first keys back, also one you changed or cleared.": "ہر گلوبل شارٹ کٹ کی اصل کیز واپس آ جائیں گی، ان کی بھی جو آپ نے بدلیں یا صاف کیں۔",
   "All notifications and their sounds are turned on, and quiet hours are turned off. The times of your quiet hours stay.": "تمام اطلاعات اور ان کی آوازیں آن ہو جائیں گی، اور خاموش اوقات آف ہو جائیں گے۔ خاموش اوقات کے چنے ہوئے وقت ویسے ہی رہیں گے۔",
   "New recordings go back to Auto. Transcripts you already have stay as they are.": "نئی ریکارڈنگز “خودکار” پر واپس آ جائیں گی۔ جو ٹرانسکرپٹس پہلے سے ہیں وہ ویسے ہی رہیں گے۔",
-  "No project is chosen any more. The project and its words stay.": "اب کوئی پروجیکٹ چنا ہوا نہیں ہوگا۔ پروجیکٹ اور اس کے الفاظ ویسے ہی رہیں گے۔",
   "Move :size to Trash": ":size ردی میں ڈالیں",
   "The audio's space comes back the next time the Trash is emptied.": "آڈیو کی جگہ اگلی بار ردی خالی ہونے پر واپس ملے گی۔",
   "Teammates you sent it to can't open it or its recordings any more.": "جن ساتھیوں کو آپ نے یہ بھیجا ہے، وہ اسے اور اس کی ریکارڈنگز اب نہیں کھول سکیں گے۔",
   ":count line is only these words and stays, because a line can't be empty.|:count lines are only these words and stay, because a line can't be empty.": ":count لائن میں صرف یہی الفاظ ہیں، وہ ویسی ہی رہے گی کیونکہ لائن خالی نہیں ہو سکتی۔|:count لائنوں میں صرف یہی الفاظ ہیں، وہ ویسی ہی رہیں گی کیونکہ لائن خالی نہیں ہو سکتی۔",
   "A line can't be empty. Type what should stand there instead.": "لائن خالی نہیں ہو سکتی۔ لکھیں کہ اس کی جگہ کیا ہونا چاہیے۔",
   "A line can't be empty. Click outside it, or press Esc, and the old text is back.": "لائن خالی نہیں ہو سکتی۔ لائن سے باہر کلک کریں یا Esc دبائیں، پرانا متن واپس آ جائے گا۔",
-  "The line wasn't saved: :error": "لائن محفوظ نہیں ہو سکی: :error"
+  "The line wasn't saved: :error": "لائن محفوظ نہیں ہو سکی: :error",
+  "No project is chosen any more. The project and its words stay. New recordings no longer all go into it by themselves.": "اب کوئی پروجیکٹ چنا ہوا نہیں ہوگا۔ پروجیکٹ اور اس کے الفاظ ویسے ہی رہیں گے۔ اب ہر نئی ریکارڈنگ خود بخود اس میں نہیں جائے گی۔",
+  "Then sign in here again.": "پھر یہاں دوبارہ سائن اِن کریں۔",
+  "Its files, brief, notes, memory, contacts, custom words and filing rules are deleted for good, and its share links stop working.": "اس کی فائلیں، بریف، نوٹس، یادداشت، رابطے، اپنے الفاظ اور فائلنگ کے قاعدے ہمیشہ کے لیے مٹ جائیں گے، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔",
+  "Its documents, rules, agreements, contacts, custom words and everything remembered about it are deleted for good, and its share links stop working.": "اس کی دستاویزات، ہدایات، معاہدے، رابطے، اپنے الفاظ اور اس کے بارے میں یاد رکھی ہوئی ہر بات ہمیشہ کے لیے مٹ جائے گی، اور اس کے شیئر لنک کام کرنا بند کر دیں گے۔"
 }

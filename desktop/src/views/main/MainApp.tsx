@@ -683,14 +683,15 @@ export default function MainApp() {
         });
       }
     };
-    // An N that waits is called off by Esc (heard here before a notice or the drawer keeps it) and by a press anywhere.
-    const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") lone.stop(); };
-    window.addEventListener("keydown", onEsc, true);
+    // An N that waits is called off by Esc (heard here before a notice or the drawer keeps it), by Enter (it presses the
+    // button or opens the row it is on: the next thing done, as a click is) and by a press anywhere.
+    const onNext = (e: KeyboardEvent) => { if (e.key === "Escape" || e.key === "Enter") lone.stop(); };
+    window.addEventListener("keydown", onNext, true);
     window.addEventListener("pointerdown", lone.stop, true);
     window.addEventListener("keydown", onKey);
     return () => {
       lone.stop();
-      window.removeEventListener("keydown", onEsc, true);
+      window.removeEventListener("keydown", onNext, true);
       window.removeEventListener("pointerdown", lone.stop, true);
       window.removeEventListener("keydown", onKey);
     };
