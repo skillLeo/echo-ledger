@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { word, type WindowLang, type WordKey } from "../words";
 import { BarButton, IconButton } from "./BarButton";
+import { CheckPlace } from "./CheckPlace";
 import { Bars } from "./Bars";
 import { CallClock, type CallTime } from "./clock";
 import { AssistantMark, FrameIcon, type FrameIconName } from "./icons";
@@ -399,6 +400,7 @@ function PrivacySign({ lang, privacy, short }: { lang: WindowLang; privacy: Priv
         <PopUp id={about} label={says} from={place} onClose={() => setOpen(false)} className="mdf-about">
           <strong>{says}</strong>
           <span>{word(explains, lang)}</span>
+          <CheckPlace lang={lang} sign={privacy} />
         </PopUp>
       )}
     </span>

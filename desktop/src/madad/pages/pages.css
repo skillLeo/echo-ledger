@@ -163,7 +163,8 @@ label.mdp-step { cursor: pointer; }
 .mdp-fold > span { flex: 1; min-inline-size: 0; }
 .mdp-fold > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); color: var(--el-role-text-secondary); rotate: 180deg; }
 .mdp-fold[aria-expanded="true"] > .mdf-icon { rotate: none; }
-.mdp-fold-cards { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }
+/* The cards stand in the strip as its own children, in a row or one under the other. */
+.mdp-fold-cards { display: contents; }
 .mdp-fold-cards[hidden] { display: none; }
 
 /* The choice of the person or project */

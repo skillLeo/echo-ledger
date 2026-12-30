@@ -1,7 +1,7 @@
 // What stands over the button "Look at screen", and the answer on the right side. A look needs a press on "Look at this window" every time, and
 // the window it goes by is named beside it. What stands in the way is said here, in the window's own words. The title of a window can be an
 // email's subject or a client's name: it stands here only while nobody else sees this window.
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { Switch } from "../adjust/Switch";
 import { Said } from "../cards/Said";
 import { Act } from "../pages/Act";
@@ -11,6 +11,7 @@ import { nthOf, type LookAtScreen, type LookedAt, type Seen, type Step } from ".
 import { menuProps } from "./menuText";
 import { PRIVACY, type PrivacyKind } from "./privacy";
 import { IconButton } from "./BarButton";
+import { CheckPlace } from "./CheckPlace";
 import { ToolPage } from "./ToolPage";
 
 /** What is said where no press can look: the reason, and nothing else to press but what takes it away. */
@@ -61,10 +62,13 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
   const held = isMine ? null : w("side.privateOnly");
   // Hiding is off: one press here is enough. Any other window is not private for a reason that no press here takes away.
   const canHide = held !== null && sign === "visible";
+  // Where that button stood no look goes: when it is gone its place stays empty, for a second press that comes too fast.
+  const [twoStood, setTwoStood] = useState(canHide);
+  if (canHide && !twoStood) setTwoStood(true);
   // On the grey button: what to press where a press helps, and else what it waits for.
   const reason = canHide ? w("phone.hideWindow") : held;
   // The button says the rule. In words it stands only where the sign does not say what is wrong.
-  const why = held && <p className="mdt-why">{sign === "private" ? held : w(PRIVACY[sign].about)}</p>;
+  const why = held && <><p className="mdt-why">{sign === "private" ? held : w(PRIVACY[sign].about)}</p><CheckPlace lang={lang} sign={sign} /></>;
   const hide = canHide && <Act look={asks ? "outlined" : "main"} icon="lock" onPress={onHide}>{w("phone.hideWindow")}</Act>;
   const goNow = <Act look="main" icon="screen" reason={reason} busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>;
   const namesOne = windows ? windows !== "coming" && windows.length > 0 : state.window !== null;
@@ -108,7 +112,7 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
       {canLook && namesOne && !isMine && <p className="mdt-quiet">{w("look.noTitles")}</p>}
       {look.why && !first && <p className="mdt-why" role="alert">{w(look.why, { assistant })}</p>}
       {step === "pick" && !windows && <Act look="main" onPress={look.choose}>{w("look.pick")}</Act>}
-      {step === "ready" && !windows && <>{why}{hide ? <div className="mdt-two">{hide}{goNow}</div> : goNow}</>}
+      {step === "ready" && !windows && <>{why}{twoStood ? <div className="mdt-two">{hide || <span />}{goNow}</div> : goNow}</>}
       {onShow && <Act look="outlined" onPress={onShow}>{w("look.show")}</Act>}
       {/* While others may see this window no press sends one. */}
       {canLook && !windows && isMine && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}

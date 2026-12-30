@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { after, before, goal, people } from "../../../scripts/screens/madadPagesData";
+import { FrameView } from "../frame/FrameView";
 import { word, type WindowLang } from "../words";
 import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
@@ -398,6 +399,48 @@ describe("what was learned", () => {
     // Without an agreement nothing else needs the place: the question and its cards stand there as they are.
     rerender(strip({ ...data, card: { state: "none", sides: [] } }));
     expect([screen.queryByRole("button", { name: says }), screen.getByRole("status").textContent, screen.getAllByRole("region").length]).toEqual([null, says, 3]);
+  });
+
+  // The cards stood at another place in the tree in each window, so what was typed went with them.
+  const SIDE = [418, 860] as const, BIG = [1440, 900] as const;
+  it.each([["the side view becomes the big window", SIDE, BIG, "agreed"], ["the big window becomes the side view", BIG, SIDE, "agreed"], ["the agreement arrives", SIDE, SIDE, "none"]] as const)(
+    "keeps what is being typed, and its card in sight, when %s", (_, from, to, before) => {
+      const data = after("en", "agreed");
+      const page = ([width, height]: typeof SIDE | typeof BIG, now: AfterData) => {
+        vi.stubGlobal("innerWidth", width);
+        vi.stubGlobal("innerHeight", height);
+        return (
+          <FrameView lang="en" moment="after" time={{ ms: 0, running: false }} assistant="Madad" file={{ name: "James", about: "Client" }} them="James" app="Google Meet" privacy="private" layout="split" onLayout={() => {}}
+            onAction={() => {}} captionsOn ownButtons sideView={width < 480} strip={(as) => <AfterStrip lang="en" assistant="Madad" as={as} data={now} onAnswer={() => {}} />}>
+            <p>the agreement</p>
+          </FrameView>
+        );
+      };
+      const { container, rerender } = render(page(from, before === "none" ? { ...data, card: { state: "none", sides: [] } } : data));
+      const line = () => container.querySelector(".mdp-fold");
+      if (line()) fireEvent.click(line()!);
+      fireEvent.click(screen.getAllByRole("button", { name: /^Fix: / })[0]);
+      const field = screen.getByRole<HTMLInputElement>("textbox");
+      fireEvent.change(field, { target: { value: "4,750" } });
+      rerender(page(to, data));
+      expect(container.querySelector<HTMLElement>(".mdf")!.dataset.strip).toBe(to === SIDE ? "stack" : "cards");
+      // The very same field, so the pointer in it stays as well.
+      expect([screen.getByRole("textbox") === field, field.value, document.activeElement === field]).toEqual([true, "4,750", true]);
+      expect(line()?.getAttribute("aria-expanded")).toBe(to === SIDE ? "true" : undefined);
+      vi.unstubAllGlobals();
+    });
+
+  it("opens by itself when an answer could not be saved, and a press still puts it away", () => {
+    const data = after("en", "agreed");
+    const strip = (failed: boolean) => <AfterStrip lang="en" assistant="Madad" as="stack" data={{ ...data, learned: data.learned.map((l, n) => (failed && n === 0 ? { ...l, failed: { typed: "40%" } } : l)) }} onAnswer={() => {}} />;
+    const { container, rerender } = render(strip(false));
+    const line = container.querySelector(".mdp-fold")!;
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    rerender(strip(true));
+    expect([line.getAttribute("aria-expanded"), screen.getByRole("alert").textContent]).toEqual(["true", word("after.notSaved", "en")]);
+    fireEvent.click(line);
+    rerender(strip(true));
+    expect([line.getAttribute("aria-expanded"), screen.queryByRole("alert")]).toEqual(["false", null]);
   });
 
   it("an answer that was not saved is asked again, and Fix begins with what was typed", () => {
