@@ -188,8 +188,12 @@ describe("what lies beside Urdu words", () => {
     // Clear of the button's border, which is 1 px.
     expect(foot + lower - 30.3).toBeGreaterThan(1);
     expect(height - foot - lower - 3.5).toBeGreaterThan(1);
-    expect(copy + lower - 16).toBeGreaterThan(1);
-    expect(HIGH - copy - lower - 7.8).toBeGreaterThan(1);
+    // Copy, "WhatsApp پر بھیجیں" and a shared page's Find have no letter so tall: their words are not lowered.
+    expect(copy - 16).toBeGreaterThan(1);
+    expect(HIGH - copy - 7.8).toBeGreaterThan(2);
+    expect(LOWERED).toContain(":is(.el-recording__actions > .el-menu-anchor:not(.el-split) > .el-button,");
+    expect(LOWERED.match(/\.el-recording__actions/g)).toHaveLength(1);
+    expect(LOWERED).not.toContain(".el-split__main");
   });
 
   it("only the buttons that say one of the tallest words lower them: \"کاپی\" and \"شروع کریں\" beside them keep their room", () => {
