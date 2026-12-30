@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Support\HindiLetters;
+use App\Support\UnsureMarkers;
 
 /*
  * Urdu speech that an engine wrote in Hindi letters, in Urdu letters: the same table as the live captions', and no number, day
@@ -261,3 +262,70 @@ it('reads 77 and 91 to 99 however they are spelled', function (int $number, stri
 it('writes 77 and 99 as Urdu spells them, and no word that ends like one of them as a number', function (string $heard, string $written) {
     expect(HindiLetters::inUrdu($heard))->toBe($written);
 })->with([['सतहत्तर', 'ستتر'], ['सत्तहत्तर', 'ستتر'], ['सतहतर', 'ستتر'], ['सत्हत्तर', 'ستتر'], ['सथत्तर', 'ستتر'], ['सत्तर', 'ستر'], ['निन्यानवे', 'ننانوے'], ['निन्यानबे', 'ننانوے'], ['जानवर', 'جانور'], ['मकान बेचा', 'مکان بیچا'], ['पहचान बे', 'پہچان بے'], ['मानवेंद्र', 'مانویندر']]);
+
+it('leaves the letters of nine before things that are counted, one or many, in either script', function () {
+    $counted = 'पेज पेजेज पेजेस पन्ने सफ़े सफे पीस पीसेज स्क्रीन स्क्रीन्स स्क्रीनें आइटम आइटम्स यूज़र यूजर यूज़र्स यूजर्स बच्चे बच्चों बच्चा '
+        .'پیج پیجز صفحے صفحہ صفحات پیس سکرین سکرینز اسکرین اسکرینز اسکرینیں آئٹم آئٹمز یوزر یوزرز بچے بچوں بچہ';
+    foreach (explode(' ', $counted) as $thing) {
+        expect(HindiLetters::inUrdu("वेबसाइट में नो {$thing} हैं"))->toStartWith('ویبسائٹ میں نو ', $thing)
+            ->and(HindiLetters::inUrduMarked("वेबसाइट में नो {$thing} हैं"))->toStartWith('ویبسائٹ میں [?نو] ', $thing);
+    }
+    // What says "no" still does.
+    expect(HindiLetters::inUrdu('नो इश्यू'))->toBe('no اشیو')->and(HindiLetters::inUrdu('नो, पेज कल देंगे'))->toBe('no, پیج کل دینگے');
+});
+
+/*
+ * A line of a call has no list of its words, so what is not sure in it can only say so itself: "[?word]". There that is a word
+ * of several meanings that the words beside it do not decide, and no other.
+ */
+
+it('marks a word of several meanings where the words beside it do not decide which one it is', function (string $heard, string $marked) {
+    expect(HindiLetters::inUrduMarked($heard))->toBe($marked)
+        ->and(preg_replace(UnsureMarkers::PATTERN, '$1', $marked))->toBe(HindiLetters::inUrdu($heard));
+})->with([
+    'a "no" that may be nine' => ['नो।', '[?no]۔'],
+    'nine between two commas' => ['आठ, नो, दस', 'آٹھ, [?no], دس'],
+    'nine at the end' => ['वो नो थे', 'وو [?no] تھے'],
+    'a "no" and then a price' => ['नो, पाँच हज़ार', '[?no], پانچ ہزار'],
+    'nine people, or no people' => ['नो लोग आएंगे', '[?نو] لوگ آئےنگے'],
+    'nine pages, or no page' => ['नो पेज की वेबसाइट', '[?نو] پیج کی ویبسائٹ'],
+    'asleep, or a hundred' => ['वह सो गया', 'وہ [?سو] گیا'],
+    'a hundred people' => ['आई थिंक सो लोग हैं', 'آئی تھنک [?سو] لوگ ہیں'],
+    'a face, or rupees' => ['कानून की रू से', 'کانون کی [?رو] سے'],
+    'rupees without a number' => ['कितने रु लगे', 'کتنے [?روپے] لگے'],
+    'one on each side of a word' => ['सो जाओ या नो', '[?سو] جاؤ یا [?no]'],
+    'one beside another' => ['हाँ नो नो', 'ہاں [?no] [?no]'],
+    'with a hyphen' => ['हाँ-नो', 'ہاں-[?no]'],
+    'with a dot under it' => ["न\u{093C}ो।", '[?no]۔'],
+    'between words in Urdu letters' => ['جی नो، ٹھیک ہے', 'جی [?no]، ٹھیک ہے'],
+    'beside a sure one' => ['पाँच सो रुपये, नो', 'پانچ سو روپے, [?no]'],
+    // One that nobody can know decides no other: "so no" is not 109, nor "no, so sorry" nine hundred.
+    'so, no' => ['तो सो नो', 'تو [?سو] [?نو]'],
+    'no, so sorry' => ['नो सो सॉरी', '[?نو] so سوری'],
+    'nine hundred people, or no' => ['नो सो लोग', '[?نو] [?سو] لوگ'],
+    'nine rupees, or no' => ['नो रु', '[?نو] [?روپے]'],
+    'so so, or a hundred twice' => ['सो सो', '[?سو] [?سو]'],
+    // A day, a place in a row, or what stands behind a price is no number that counts it.
+    'no meeting today' => ['आज नो मीटिंग', 'آج [?نو] میٹنگ'],
+    'nobody tomorrow' => ['कल नो लोग आएंगे', 'کل [?نو] لوگ آئےنگے'],
+    'no, not today' => ['नो आज नहीं', '[?نو] آج نہیں'],
+    'no, the second one' => ['नो दूसरा वाला', '[?نو] دوسرا والا'],
+    'no, first the price' => ['नो पहले रेट', '[?نو] پہلے ریٹ'],
+    'five thousand rupees, no' => ['पाँच हज़ार रुपये नो', 'پانچ ہزار روپے [?نو]'],
+    'at five o\'clock, no' => ['पाँच बजे नो', 'پانچ بجے [?نو]'],
+    'yesterday he slept' => ['वह कल सो गया', 'وہ کل [?سو] گیا'],
+    'today a face, or rupees' => ['आज रु लगे', 'آج [?روپے] لگے'],
+    'today rupees, no' => ['आज रु नो', 'آج [?روپے] [?نو]'],
+]);
+
+it('marks no word that the words beside it decide, and nothing else that was in Hindi letters', function (string $heard) {
+    expect(HindiLetters::inUrduMarked($heard))->toBe(HindiLetters::inUrdu($heard))->not->toContain('[');
+})->with([
+    'no problem' => ['नो प्रॉब्लम'], 'no problem behind a price' => ['पाँच सो नो-प्रॉब्लम'], 'you know' => ['यू नो, रेट पाँच हज़ार है'], 'let me know' => ['लेट मी नो'],
+    'nine o\'clock' => ['कल सुबह नो बजे'], 'ten past nine' => ['नो बजकर दस मिनट'], 'ten past nine tomorrow' => ['कल नो बजकर दस मिनट'], 'nine minutes' => ['नो मिनट'], 'nine days from today' => ['आज से नो दिन'], 'eight or nine' => ['आठ या नो बजे'], 'nine thousand' => ['नो हज़ार रुपये'], 'nine hundred and fifty' => ['नो सो पचास रुपये'],
+    'five hundred and nine' => ['पाँच सो नो'], 'a hundred rupees, spelled short' => ['सो रु'], 'the same with a full stop' => ['सो रु. लगे'], 'numbers one behind the other' => ['सो सो पचास रु'], 'the ninth of May' => ['नो मई को'], 'a number told digit by digit' => ['ज़ीरो तीन नो नो पाँच'], 'nine in Urdu letters beside a number' => ['نو नो ہزار'],
+    'so much' => ['थैंक यू सो मच'], 'a "so" that ends' => ['आई थिंक सो।'], 'so no problem' => ['सो नो प्रॉब्लम'], 'five hundred' => ['पाँच सो'], 'a hundred rupees' => ['सो रुपये'],
+    'rupees and a number' => ['रु 500'], 'a number and rupees' => ['पाँच हज़ार रू'], 'rupees with a full stop' => ['कितने रू. लगे'], 'face to face' => ['रू-ब-रू'],
+    'nine as it is written' => ['नौ लोग'], 'a hundred as it is written' => ['सौ लोग'], 'words with those letters inside' => ['सोमवार नोट रुक सोना'],
+    'numbers, a day and a "not"' => ['पाँच मई से पहले नहीं, ५ बजे।'], 'no Hindi at all' => ['No, not before 6:30, نو لوگ'], 'nothing' => [''],
+]);

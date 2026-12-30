@@ -46,15 +46,37 @@ final class HindiLetters
      */
     private const SEVERAL = ['नो', 'सो', 'रु', 'रू'];
 
+    /** How the words beside such a one decide it. */
+    private const BY_A_WORD = 'word';
+
+    private const BY_A_NUMBER = 'number';
+
+    private const NOT_DECIDED = 'not';
+
+    /** They tell a day or a place in a row and count nothing: "आज नो मीटिंग" is "no meeting today". */
+    private const NO_COUNT = 'آج|پرسوں|صبح|دوپہر|شام|سویرے|جمعرات|جمعہ|جمعے|ہفتہ|اتوار|سوموار|منڈے|ٹیوزڈے|سنیچر|سینچر|پہلا|پہلی|دوسرا|دوسری|دوسرے|تیسرا|تیسری|تیسرے'
+        .'|چوتھا|چوتھی|چوتھے|today|tomorrow|yesterday|tonight|morning|afternoon|evening|first|third';
+
+    /** What is counted stands behind its number; before another word it has a number of its own: "पाँच हज़ार रुपये नो". */
+    private const MEASURES = 'روپے|روپیہ|روپیے|روپیا|پیسے|پیسہ|ڈالر|ڈالرز|پاؤنڈ|یورو|ریال|درہم|دینار|فیصد|پرسنٹ|پرسینٹ|کلو|کلوگرام|گرام|میٹر|لیٹر|سیکنڈ|منٹ|منٹس'
+        .'|گھنٹہ|گھنٹے|گھنٹوں|دن|دنوں|ہفتے|ہفتوں|ماہ|مہینہ|مہینے|مہینوں|سال|سالوں|تاریخ|بجے|جنوری|فروری|مارچ|اپریل|مئی|جون|جولائی|اگست|ستمبر|اکتوبر|نومبر|دسمبر'
+        .'|rupees?|dollars?|dirhams?|riyals?|percent|seconds?|minutes?|hours?|days?|weeks?|months?|years?';
+
     /** Before these "नो" is the "no", also behind a number: "पाँच सो नो प्रॉब्लम". */
     private const NO_BEFORE = 'प्रॉब्लम|प्रोब्लम|इश्यू|इशू|नीड|चांस|डाउट';
 
     /** Behind these it is "know". In Urdu letters, as the next two lists: the words beside it may have come in either script. */
     private const KNOW_BEHIND = ['آئی', 'یو', 'وی', 'دے', 'می', 'ڈونٹ', 'ٹو'];
 
-    /** Before the first and behind the others it may be nine, as it is beside a number or a time. */
-    private const NINE_BEFORE = ['سے', 'تک', 'کے', 'کا', 'کی', 'کو', 'میں', 'پر', 'ہی', 'بج', 'بجکر', 'بجنے', 'نمبر', 'والا', 'والے', 'والی',
-        'لوگ', 'لوگوں', 'بندے', 'بندوں', 'آدمی', 'بار', 'پوئنٹ', 'پوائنٹ', 'ڈبل', 'ٹرپل'];
+    /** Before these it is nine, as it is beside a number or a time. */
+    private const O_CLOCK = ['بج', 'بجکر', 'بجنے'];
+
+    /** Before the first and behind the others it may be nine: the last of the first are things that are counted, one or many. */
+    private const NINE_BEFORE = ['سے', 'تک', 'کے', 'کا', 'کی', 'کو', 'میں', 'پر', 'ہی', 'نمبر', 'والا', 'والے', 'والی',
+        'لوگ', 'لوگوں', 'بندے', 'بندوں', 'آدمی', 'بار', 'پوئنٹ', 'پوائنٹ', 'ڈبل', 'ٹرپل',
+        'پیج', 'پیجیج', 'پیجیس', 'پیجز', 'پنے', 'سفے', 'سپھے', 'صفحے', 'صفحہ', 'صفحات', 'پیس', 'پیسیج',
+        'سکرین', 'سکرینس', 'سکرینیں', 'سکرینز', 'اسکرین', 'اسکرینز', 'اسکرینیں', 'آئٹم', 'آئٹمس', 'آئٹمز',
+        'یوزر', 'یوجر', 'یوزرس', 'یوجرس', 'یوزرز', 'بچے', 'بچوں', 'بچا', 'بچہ'];
 
     private const NINE_BEHIND = ['کے', 'نمبر', 'سیکٹر', 'بلوک', 'بلاک', 'پھیج', 'فیز', 'پھلور', 'فلور', 'کلاس', 'روم', 'گیٹ', 'پیج', 'ڈبل', 'ٹرپل'];
 
@@ -116,10 +138,22 @@ final class HindiLetters
     /** [$text] with every Hindi letter in Urdu letters and Hindi digits as 0-9; everything else in it stays byte for byte. */
     public static function inUrdu(string $text): string
     {
-        if (! self::has($text)) {
-            return $text;
-        }
-        $chars = mb_str_split(self::prepared($text));
+        return self::has($text) ? self::written(self::prepared($text, false)) : $text;
+    }
+
+    /**
+     * As [inUrdu], for a text that has no list of its words: one of SEVERAL that the words beside it do not decide says itself
+     * that it is not sure, "[?word]" (UnsureMarkers). Without those signs it is what [inUrdu] writes.
+     */
+    public static function inUrduMarked(string $text): string
+    {
+        return self::has($text) ? self::written(self::prepared($text, true)) : $text;
+    }
+
+    /** [$text], prepared, letter by letter. */
+    private static function written(string $text): string
+    {
+        $chars = mb_str_split($text);
         $letter = static fn (?string $char): bool => $char !== null && preg_match('/^'.self::LETTER.'/u', $char) === 1;
         $out = '';
         for ($at = 0, $count = count($chars); $at < $count; $at++) {
@@ -149,19 +183,42 @@ final class HindiLetters
     /**
      * What the letters alone cannot say: a few whole words and God's name as they are written, no joiner behind a sign, the "m"
      * in "नवंबर", 91 to 99 with "नवे" at the end, which many write "नबे", and a doubled letter once, as Urdu writes it. "सत्तर" is
-     * "ستر" (70), and "ستتر" would be 77.
+     * "ستر" (70), and "ستتر" would be 77. [$marked]: with a sign on each of SEVERAL that is not decided.
      */
-    private static function prepared(string $text): string
+    private static function prepared(string $text, bool $marked): string
     {
         $text = preg_replace(['/(?<=[\x{0900}-\x{097F}])[\x{200C}\x{200D}]+/u', '/\x{0902}(?=[पफबभम])/u', '/(?<=ान)[बव]े\x{0902}?(?!'.self::LETTER.')/u'], ['', "म\u{094D}", 'वे'], $text) ?? $text;
         // The runs of letters stand at the odd places, what is between them at the even ones.
         $parts = preg_split('/('.self::LETTER.'+)/u', str_replace('अल्लाह', 'اللہ', $text), -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+        $beside = static fn (array $parts, int $at): array => [implode('', array_slice($parts, max(0, $at - 4), min(4, $at))), implode('', array_slice($parts, $at + 1, 4))];
+        $how = [];
         for ($at = 1, $count = count($parts); $at < $count; $at += 2) {
             $word = self::withoutDots($parts[$at]);
-            $written = in_array($word, self::SEVERAL, true)
-                ? self::oneOf($word, implode('', array_slice($parts, max(0, $at - 4), min(4, $at))), implode('', array_slice($parts, $at + 1, 4)))
-                : self::WORDS[$word] ?? null;
+            if (in_array($word, self::SEVERAL, true)) {
+                [$written, $how[$at]] = self::oneOf($word, ...$beside($parts, $at));
+            } else {
+                $written = self::WORDS[$word] ?? null;
+            }
             $parts[$at] = $written ?? $parts[$at];
+        }
+        if ($marked) {
+            // A day beside it, or a price before it, is no number that decides it.
+            $how = array_combine(array_keys($how), array_map(static fn (string $by, int $at): string => $by === self::BY_A_NUMBER
+                && ! self::isCounted(...[...$beside($parts, $at), true]) ? self::NOT_DECIDED : $by, $how, array_keys($how)));
+            // Such a word decides no other one until a number decides it: "सो नो" is "so, no" or 109. Once from the left and once from the right.
+            $counted = array_keys($how, self::BY_A_NUMBER, true);
+            $isMoney = static fn (int $at): bool => $parts[$at] === 'روپے' && $how[$at] !== self::NOT_DECIDED;
+            $known = array_replace($parts, array_fill_keys(array_filter(array_keys($how), static fn (int $at): bool => ! $isMoney($at)), '?'));
+            foreach ([...$counted, ...array_reverse($counted)] as $at) {
+                if (self::isCounted(...[...$beside($known, $at), true])) {
+                    $known[$at] = $parts[$at];
+                }
+            }
+            foreach (array_keys($how) as $at) {
+                if ($known[$at] === '?' && $how[$at] !== self::BY_A_WORD) {
+                    $parts[$at] = "[?{$parts[$at]}]";
+                }
+            }
         }
         $text = implode('', $parts);
         $consonant = '([\x{0915}-\x{0939}\x{0958}-\x{095F}]\x{093C}?)';
@@ -170,34 +227,58 @@ final class HindiLetters
             static fn (array $found): string => $found[1] === $found[2] || (self::BREATHED[$found[1]] ?? null) === $found[2] ? '' : $found[0], $text) ?? $text;
     }
 
-    /** What [$word], one of SEVERAL, is between [$before] and [$behind]; null where its own letters say it, or nobody can know. */
-    private static function oneOf(string $word, string $before, string $behind): ?string
+    /**
+     * What [$word], one of SEVERAL, is between [$before] and [$behind], and how they decide it. Null where its own letters say
+     * it, or nobody can know.
+     *
+     * @return array{0: string|null, 1: self::BY_A_WORD|self::BY_A_NUMBER|self::NOT_DECIDED}
+     */
+    private static function oneOf(string $word, string $before, string $behind): array
     {
         [$before, $behind] = [self::withoutDots($before), self::withoutDots($behind)];
-        // The words right beside it, in Urdu letters: a comma or a full stop parts them. In "आठ या नो" the number stands one further.
+        // The words right beside it, in Urdu letters: a comma or a full stop parts them.
         preg_match('/([\p{L}\p{M}\p{N}]+)[\s\p{Pd}]+$/u', $before, $last);
-        preg_match('/([\p{L}\p{M}\p{N}]+)[\s\p{Pd}]+(?:(?:या|और|से|یا|اور|سے)\s+)?$/u', $before, $counted);
         preg_match('/^[\s\p{Pd}]+([\p{L}\p{M}\p{N}]+)/u', $behind, $next);
-        [$last, $counted, $next] = array_map(self::inUrdu(...), [$last[1] ?? '', $counted[1] ?? '', $next[1] ?? '']);
-        $isNumber = static fn (string $said): bool => $said !== '' && NumberWords::only($said);
+        [$last, $next] = array_map(self::inUrdu(...), [$last[1] ?? '', $next[1] ?? '']);
+        $isCounted = self::isCounted($before, $behind);
         $goesOn = static fn (string $words): bool => preg_match('/^[\s\p{Pd}]+(?:'.$words.')(?!'.self::LETTER.')/u', $behind) === 1;
 
         return match ($word) {
             'नो' => match (true) {
-                $goesOn(self::NO_BEFORE) => 'no',
-                $isNumber($counted) || $isNumber($next) => null,
-                in_array($last, self::KNOW_BEHIND, true) => 'know',
+                $goesOn(self::NO_BEFORE) => ['no', self::BY_A_WORD],
+                $isCounted => [null, in_array($next, self::O_CLOCK, true) ? self::BY_A_WORD : self::BY_A_NUMBER],
+                in_array($last, self::KNOW_BEHIND, true) => ['know', self::BY_A_WORD],
+                in_array($next, self::O_CLOCK, true) => [null, self::BY_A_WORD],
                 // "मैं" is "I" and "में" is "in", which Urdu writes alike: "no, I …".
-                (in_array($next, self::NINE_BEFORE, true) && ! $goesOn('मैं')) || in_array($last, self::NINE_BEHIND, true) => null,
-                default => 'no',
+                (in_array($next, self::NINE_BEFORE, true) && ! $goesOn('मैं')) || in_array($last, self::NINE_BEHIND, true) => [null, self::NOT_DECIDED],
+                default => ['no', self::NOT_DECIDED],
             },
-            'सो' => ! $isNumber($counted) && ($goesOn(self::SO_BEFORE) || ($next === '' && in_array($last, self::SO_BEHIND, true))) ? 'so' : null,
+            'सो' => match (true) {
+                ! self::isCounted($before, '') && ($goesOn(self::SO_BEFORE) || ($next === '' && in_array($last, self::SO_BEHIND, true))) => ['so', self::BY_A_WORD],
+                default => [null, $isCounted ? self::BY_A_NUMBER : self::NOT_DECIDED],
+            },
             default => match (true) {
-                $last === 'ب' || $next === 'ب' => 'رو', // "रू-ब-रू", face to face
-                $word === 'रु' || $isNumber($counted) || $isNumber($next) || preg_match('/^[.॰]/u', $behind) === 1 => 'روپے',
-                default => null,
+                $last === 'ب' || $next === 'ب' => ['رو', self::BY_A_WORD], // "रू-ब-रू", face to face
+                preg_match('/^[.॰]/u', $behind) === 1 => ['روپے', self::BY_A_WORD],
+                $isCounted => ['روپے', self::BY_A_NUMBER],
+                default => [$word === 'रु' ? 'روپے' : null, self::NOT_DECIDED],
             },
         };
+    }
+
+    /** Whether a number stands right before or behind a word; in "आठ या नो" it stands one further. [$sure]: one that can be nothing else. */
+    private static function isCounted(string $before, string $behind, bool $sure = false): bool
+    {
+        preg_match('/([\p{L}\p{M}\p{N}]+)[\s\p{Pd}]+(?:(?:या|और|से|یا|اور|سے)\s+)?$/u', $before, $last);
+        preg_match('/^[\s\p{Pd}]+([\p{L}\p{M}\p{N}]+)/u', $behind, $next);
+
+        [$last, $next] = array_map(static fn (string $said): string => self::inUrdu(self::withoutDots($said)), [$last[1] ?? '', $next[1] ?? '']);
+        if ($sure) {
+            return (NumberWords::sure($last) && preg_match('/^(?:'.self::NO_COUNT.'|'.self::MEASURES.')$/iu', $last) !== 1)
+                || (NumberWords::sure($next) && preg_match('/^(?:'.self::NO_COUNT.')$/iu', $next) !== 1);
+        }
+
+        return NumberWords::only($last) || NumberWords::only($next);
     }
 
     /** [$text] without the dots under Hindi letters, which many engines leave out. */
