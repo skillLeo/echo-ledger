@@ -205,10 +205,28 @@ export const opensStorage = (item: { kind?: string | null }): boolean => item.ki
 export type FreeUpChoice = "old_audio" | "large_imports" | "empty_trash";
 export const FREE_UP_CHOICES: readonly FreeUpChoice[] = ["old_audio", "large_imports", "empty_trash"];
 
-/** "Free 1.4 GB": the sum of the chosen items that have something to free. */
+/** The chosen items that have something, in two sums: `now` is free at once (the Trash emptied), `later` moves to the
+ *  Trash and is free only once that is emptied (audio). */
+export function chosenSpace(preview: Pick<FreeUp, "items"> | null | undefined, chosen: ReadonlySet<FreeUpChoice>): { now: number; later: number } {
+  const space = { now: 0, later: 0 };
+  for (const c of FREE_UP_CHOICES) {
+    const item = preview?.items[c];
+    if (item && chosen.has(c) && item.count > 0) space[item.frees_now ? "now" : "later"] += item.bytes;
+  }
+  return space;
+}
+
+/** All that is chosen, whenever its space comes back. */
 export function chosenBytes(preview: Pick<FreeUp, "items"> | null | undefined, chosen: ReadonlySet<FreeUpChoice>): number {
-  if (!preview) return 0;
-  return FREE_UP_CHOICES.reduce((sum, c) => sum + (chosen.has(c) && preview.items[c].count > 0 ? preview.items[c].bytes : 0), 0);
+  const { now, later } = chosenSpace(preview, chosen);
+  return now + later;
+}
+
+/** What the button does: "Free 30 MB" only for space that is free after the press, "Move 1.4 GB to Trash" for audio. */
+export function freeUpLabel({ now, later }: { now: number; later: number }, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  if (now > 0) return t("Free :size", { size: sizeText(now) });
+  return later > 0 ? t("Move :size to Trash", { size: sizeText(later) }) : t("Free up");
 }
 
 /** Nothing any choice could free. */
@@ -240,8 +258,7 @@ export const previewAll = (days: number) => freeUpRequest(new Set(FREE_UP_CHOICE
 /** What the toast says once space is freed: "1.4 GB freed", or that it comes back when the Trash is emptied. */
 export function freedText(done: FreeUp, chosen: ReadonlySet<FreeUpChoice>, lang?: Lang): string {
   const { t } = wordsIn(lang);
-  const now = FREE_UP_CHOICES.filter((c) => chosen.has(c) && done.items[c].frees_now).reduce((s, c) => s + done.items[c].bytes, 0);
-  const later = FREE_UP_CHOICES.filter((c) => chosen.has(c) && !done.items[c].frees_now).reduce((s, c) => s + done.items[c].bytes, 0);
+  const { now, later } = chosenSpace(done, chosen);
   if (now > 0 && later === 0) return t(":size freed", { size: sizeText(now) });
   if (now === 0 && later > 0) return t("Audio moved to the Trash. :size comes back when the Trash is emptied.", { size: sizeText(later) });
   if (now > 0) return t(":size freed. :more comes back when the Trash is emptied.", { size: sizeText(now), more: sizeText(later) });

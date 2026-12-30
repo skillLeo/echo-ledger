@@ -274,6 +274,28 @@ describe("Calls & meetings v2", () => {
     expect(screen.getByRole("switch", { name: "Read browser tab addresses" })).toBeInTheDocument();
   });
 
+  it("Call sites' row says as many sites as its page lists, the built-in ones too (designer-2 #74)", async () => {
+    const listed = async (siteRules: Settings["siteRules"]) => {
+      respond("get_settings", { ...SETTINGS, siteRules });
+      await show("calls");
+      const row = screen.getByRole("button", { name: "Call sites" });
+      const said = row.closest("li")?.textContent;
+      fireEvent.click(row);
+      const sites = [screen.getByRole("list", { name: "Call sites" }), screen.getByRole("list", { name: "Never record" })].flatMap((list) => within(list).getAllByRole("listitem"));
+      cleanup();
+      return [said, sites.length];
+    };
+    const own = { titlePrefix: null, titleContains: null, titleEquals: null, enabled: true };
+    // Nothing added yet: it said "0 rules" while the page listed eight sites.
+    expect(await listed([])).toEqual(["Call sites8 sites", 8]);
+    // One added to each list, and a built-in one switched off, which stays in its list.
+    expect(await listed([
+      { ...own, id: "u1", app: "zoom", host: "calls.example.org", priority: 50 },
+      { ...own, id: "u2", app: "never", host: "rooms.example.org", priority: 100 },
+      { ...own, id: "builtin.zoom", app: "zoom", host: "zoom.us", priority: 30, enabled: false },
+    ])).toEqual(["Call sites10 sites", 10]);
+  });
+
   it("call sites: a built-in rule switched off and a site added", async () => {
     await show("calls.sites");
     fireEvent.click(screen.getByRole("switch", { name: "Record calls on zoom.us" }));
@@ -1014,6 +1036,48 @@ describe("Plan & usage v2", () => {
     expect(screen.getByRole("button", { name: /^See every feature/ })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Promo code" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
+  });
+
+  it("while the account is going to be deleted the page says so first, with the day; cancelled on the website, the line goes (designer-2 #91)", async () => {
+    respond("account_get", { ...ACCOUNT, deletes_at: "2026-11-24T10:00:00Z" });
+    respond("server_page_open", null);
+    await showPlan(sampleEntitlements("pro"));
+    const line = screen.getByTestId("plan-deleting");
+    expect(screen.getByTestId("plan-usage").firstElementChild).toBe(line);
+    expect(line).toHaveTextContent("Your account will be deleted on 24 November 2026. To keep it, sign in on the website and choose Keep my account.");
+    fireEvent.click(within(line).getByRole("button", { name: "Cancel deletion, opens in browser" }));
+    await act(flushAsync);
+    expect(callsOf("server_page_open")).toEqual([{ page: "app/profile", serverUrl: null }]);
+    // Back from the website without having cancelled: it still says so.
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(screen.getByTestId("plan-deleting")).toBeInTheDocument();
+    respond("account_get", ACCOUNT);
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(screen.queryByTestId("plan-deleting")).toBeNull();
+    expect(screen.getByTestId("plan-usage")).toHaveTextContent(/^Pro plan/);
+    // From then on the account isn't read each time the window comes back.
+    const read = callsOf("account_get").length;
+    fireEvent.focus(window);
+    await act(flushAsync);
+    expect(callsOf("account_get")).toHaveLength(read);
+  });
+
+  it("an account that isn't being deleted: no such line", async () => {
+    await showPlan(sampleEntitlements("pro"));
+    expect(screen.queryByText(/will be deleted/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Cancel deletion/ })).toBeNull();
+  });
+
+  it("Free with trial minutes left and no key yet: calls become text, so nothing says that they don't; the key can be added all the same", async () => {
+    const e = sampleEntitlements("free");
+    e.plan!.trial_minutes_left = 30;
+    await showPlan(e);
+    expect(screen.getByText("30 trial minutes left")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-no-key")).toBeNull();
+    expect(screen.queryByText(/don't become text yet/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Add key" })).toHaveLength(1);
   });
 
   it("Free with minutes included (the launch's plan): its minutes where the own key's line was", async () => {

@@ -195,11 +195,15 @@ async function placeOfRecording(id: string): Promise<{ in: "library" } | { in: "
   return saved(await api.refreshLibrary().catch(() => [])) ? { in: "library" } : null;
 }
 
-/** A key typed into a field, a select or editable text is the field's, never a shortcut; the same in an open dialog, menu or list. */
+/** What has keys of its own: a window, a question, a menu or a list. The drawer beside the Library's table (in either
+ * design) is none of them but a recording's page: N stops a voice note there too. */
+const OWN_KEYS = '[role="dialog"]:not(.el-drawer):not(.drawer), [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+/** A key typed into a field, a select or editable text is the field's, never a shortcut; the same in what has keys of its own. */
 export function typingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
-    || !!target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
+    || !!target.closest(OWN_KEYS);
 }
 
 /** The menu bar's commands the main window answers itself (FIX-05); the shell (NavShell) and the pages add theirs. */
@@ -661,7 +665,14 @@ export default function MainApp() {
           showToast(t("A recording is running. Stop it before starting a voice note."), true, { kind: "page", page: "record" });
           return;
         }
+        const windows = () => [...document.querySelectorAll(OWN_KEYS)];
+        const before = windows();
         lone.whenAlone(e.key, () => {
+          // Half a second later N must still be what was meant: no window opened and no field got the cursor meanwhile, and
+          // what is recorded is what it was (a call that began, a note stopped from the pill: N would do the opposite).
+          const now = statusRef.current;
+          if (!now?.paired || now.recording?.clientRef !== recording?.clientRef) return;
+          if (typingIn(document.activeElement) || windows().some((w) => !before.includes(w))) return;
           setTab("record");
           // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
           void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
@@ -669,9 +680,15 @@ export default function MainApp() {
         });
       }
     };
+    // An N that waits is called off by Esc (heard here before a notice or the drawer keeps it) and by a press anywhere.
+    const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") lone.stop(); };
+    window.addEventListener("keydown", onEsc, true);
+    window.addEventListener("pointerdown", lone.stop, true);
     window.addEventListener("keydown", onKey);
     return () => {
       lone.stop();
+      window.removeEventListener("keydown", onEsc, true);
+      window.removeEventListener("pointerdown", lone.stop, true);
       window.removeEventListener("keydown", onKey);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

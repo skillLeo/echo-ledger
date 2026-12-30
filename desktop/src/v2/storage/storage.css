@@ -70,7 +70,7 @@
 .el-freeup__choice { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); }
 .el-freeup__choice + .el-freeup__choice { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-freeup__choice .el-check-row { display: flex; }
-.el-freeup__days { display: flex; align-items: center; gap: var(--el-space-8); padding-inline-start: calc(var(--el-space-24) + var(--el-space-4)); }
+.el-freeup__days { display: flex; align-items: center; gap: var(--el-space-8); padding-inline-start: var(--el-space-24); }
 .el-freeup__days .el-select { min-inline-size: calc(var(--el-space-64) * 2); }
 .el-freeup__later { margin: 0; }
 

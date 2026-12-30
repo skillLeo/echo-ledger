@@ -347,14 +347,19 @@ describe("the project menu", () => {
     expect(screen.getByRole("dialog", { name: "Move Invoices" })).toBeInTheDocument();
   });
 
-  it("deletes a project after saying its recordings go to the Inbox", async () => {
+  it("deletes a project after saying what is lost for good, also for teammates, and what stays", async () => {
     respond("client_delete", { moved_sessions: 2, moved_projects: 1 });
     await renderProjects();
     menu("Delete project…");
     const dialog = screen.getByRole("dialog", { name: "Delete Acme Holdings?" });
-    expect(dialog).toHaveTextContent("Its 2 recordings go to the Inbox, so nothing is lost.");
-    expect(dialog).toHaveTextContent("Its folder moves up to the top level, with its recordings.");
-    expect(dialog).toHaveTextContent("Its files, brief, notes, memory and filing rules are deleted with it.");
+    const lines = [...dialog.querySelectorAll("p")];
+    expect(lines.map((p) => p.textContent)).toEqual([
+      "Its files, brief, notes, memory and filing rules are deleted for good, and its share links stop working. Teammates you sent it to can't open it or its recordings any more. It can't be undone.",
+      "Its 2 recordings stay in your Library, without a project.",
+      "Its folder moves up to the top level, with its recordings.",
+    ]);
+    // The loss is no longer the small grey line at the end.
+    expect(lines.map((p) => p.className)).toEqual(["", "", ""]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
     await waitFor(() => expect(callsOf("client_delete")).toEqual([{ id: "c1" }]));
     await waitFor(() => expect(props.notify).toHaveBeenCalledWith("Deleted Acme Holdings · 2 recordings moved to the Inbox · 1 folder moved up", false, { kind: "library", folder: "inbox" }));

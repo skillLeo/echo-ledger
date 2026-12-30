@@ -283,6 +283,14 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   // The row the arrows or the pointer chose, by its id (rows arriving later never move the choice to another row);
   // none, or gone: the best match (Enter runs it).
   const [chosenId, setChosen] = useState<string | null>(null);
+  // Enter pressed before the search is back, with no row to run yet: the words it waits for, and only for them.
+  const [entered, setEntered] = useState<string | null>(null);
+  /** Other words (typed, or cleared with the ×): no row is chosen for them yet, and an Enter that waited is off. */
+  const setWords = (words: string) => {
+    setQuery(words);
+    setChosen(null);
+    setEntered(null);
+  };
   // Where focus goes back on Esc or a press outside: what had it when the search opened, else the title row's search
   // (WebKit leaves focus on the page when a button is clicked). A choice that goes somewhere keeps focus there.
   const opener = useRef<HTMLElement | null>(null);
@@ -440,7 +448,11 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   // arrows, so a stray Enter runs nothing (Record would otherwise be one key away). Cmd+K keeps its best-match default.
   const idle = inRow && q === "" && chosenAt < 0;
   const selected = chosenAt >= 0 ? chosenAt : idle || (nothing && lookingUp) ? -1 : Math.min(best, Math.max(0, options.length - 1));
-  const choice = (at: number) => setChosen(options[at]?.id ?? null);
+  // A row chosen while an Enter waits calls that Enter off: the row runs by an Enter of its own.
+  const choice = (at: number) => {
+    setChosen(options[at]?.id ?? null);
+    setEntered(null);
+  };
 
   // The pointer chooses a row only by moving: rows re-ranked or arriving under a still pointer (recordings coming in, a
   // group appearing) leave what Enter runs alone, so a mouse entering a row or a move event in place chooses nothing.
@@ -457,12 +469,13 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     if (option.feature && isLocked(entitlements, option.feature)) openUpgradeSheet(option.feature);
     else option.run();
   };
-  // Enter pressed before the search is back, with no row to run yet: it runs what the search brings.
-  const [entered, setEntered] = useState(false);
+  // The search is back: the Enter that waited runs what it brought for its words (a recording, else Ask), never a
+  // command, which the words may name by then ("stop" once a recording runs).
   useEffect(() => {
-    if (!entered || lookingUp) return;
-    setEntered(false);
-    if (!unsearched) choose(options[selected]);
+    if (entered === null || (lookingUp && entered === query)) return;
+    setEntered(null);
+    const row = options[selected];
+    if (entered === query && !unsearched && row && (late(row) || isAsk(row))) choose(row);
   });
 
   useEscFromNothing(inputRef, dismiss);
@@ -478,7 +491,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
       choice(selected < 0 ? options.length - 1 : (selected - 1 + options.length) % Math.max(1, options.length));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (selected < 0 && q !== "" && lookingUp) setEntered(true);
+      if (look === "v2" && selected < 0 && q !== "" && lookingUp) setEntered(query);
       else choose(options[selected]);
     }
   };
@@ -495,8 +508,8 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
           <LucideSearchIcon size={16} />
           <input ref={inputRef} className="input palette-input" autoFocus value={query} placeholder={t("Search recordings, settings, pages… or type a command")}
             role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={options[selected] ? `${listId}-${options[selected].id}` : undefined}
-            dir={fieldDir(query, t("Search recordings, settings, pages… or type a command"))} onChange={(e) => { setQuery(e.target.value); setChosen(null); setEntered(false); }} />
-          {query && <button type="button" className="btn ghost icon-only palette-clear" aria-label={t("Clear")} onMouseDown={(e) => e.preventDefault()} onClick={() => { setQuery(""); setChosen(null); inputRef.current?.focus(); }}><LucideXIcon size={14} /></button>}
+            dir={fieldDir(query, t("Search recordings, settings, pages… or type a command"))} onChange={(e) => setWords(e.target.value)} />
+          {query && <button type="button" className="btn ghost icon-only palette-clear" aria-label={t("Clear")} onMouseDown={(e) => e.preventDefault()} onClick={() => { setWords(""); inputRef.current?.focus(); }}><LucideXIcon size={14} /></button>}
         </div>
         <div id={listId} className="palette-list" role="listbox" aria-label={t("Results")}>
           {nothing && <div className="palette-empty small muted" role="status">{emptyLine(query, lookingUp, unsearched)}</div>}

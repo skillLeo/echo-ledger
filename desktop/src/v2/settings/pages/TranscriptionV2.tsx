@@ -19,7 +19,7 @@ export function LanguagePageV2({ settings, patch }: { settings: Settings; patch:
           // In the window's language (FIX-09: classic's list is English, "Auto (English / Urdu / Arabic)" on an Urdu page).
           options={LANGUAGE_OPTIONS.map((o) => ({ value: (o.value ?? "") as "" | TranscriptionLanguage, label: o.more ? languageLabel(o.value) : menuLabel(o) }))} onChange={(v) => void patch({ transcriptionLanguage: v === "" ? null : v })} />
       </Group>
-      <ResetDefaults page={t("Language")} onReset={() => void patch({ transcriptionLanguage: null })} />
+      <ResetDefaults page={t("Language")} what={t("New recordings go back to Auto. Transcripts you already have stay as they are.")} onReset={() => void patch({ transcriptionLanguage: null })} />
     </>
   );
 }
@@ -36,7 +36,7 @@ export function WordsPageV2({ settings, patch }: { settings: Settings; patch: Pa
         <SelectSetting id="words.project" value={settings.clientId ?? ""} options={[{ value: "", label: t("None") }, ...clients.map((c) => ({ value: c.id, label: c.name }))]}
           onChange={(v) => void patch({ clientId: v || null })} />
       </Group>
-      <ResetDefaults page={t("Custom words")} onReset={() => void patch({ clientId: null })} />
+      <ResetDefaults page={t("Custom words")} what={t("No project is chosen any more. The project and its words stay.")} onReset={() => void patch({ clientId: null })} />
     </>
   );
 }

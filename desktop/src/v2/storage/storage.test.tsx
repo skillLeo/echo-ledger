@@ -112,7 +112,7 @@ describe("Free up space", () => {
   };
   const requests = () => callsOf("storage_free_up").map((a) => (a as { request: FreeUpRequest }).request);
 
-  it("previews every choice first, with old audio and large imports chosen, and sums them", async () => {
+  it("previews every choice first, with old audio and large imports chosen, and sums them: that audio moves to the Trash, nothing is free yet", async () => {
     await open();
     expect(requests()).toEqual([{ preview: true, old_audio_days: 30, large_imports: true, empty_trash: true }]);
     const sheet = screen.getByTestId("free-up-sheet");
@@ -122,7 +122,7 @@ describe("Free up space", () => {
     expect(sheet).toHaveTextContent("12 recordings · 1.1 GB");
     expect(sheet).toHaveTextContent("4 items · 30 MB · Can't be undone");
     expect(sheet).toHaveTextContent("The space comes back when the Trash is emptied.");
-    expect(screen.getByTestId("free-up-apply")).toHaveTextContent(`Free 1.4 GB`);
+    expect(screen.getByTestId("free-up-apply").textContent).toBe("Move 1.4 GB to Trash");
     fireEvent.click(within(sheet).getByRole("checkbox", { name: /Delete old audio/ }));
     fireEvent.click(within(sheet).getByRole("checkbox", { name: /large imported files/ }));
     expect(screen.getByTestId("free-up-apply")).toBeDisabled();
@@ -159,6 +159,53 @@ describe("Free up space", () => {
     await flush();
     expect(requests()[1]).toEqual({ preview: false, old_audio_days: null, large_imports: false, empty_trash: true });
     expect(notify).toHaveBeenCalledWith("30 MB freed", false, expect.anything());
+  });
+
+  it("the button names only the space that is free after the press: the Trash's own, never the audio's that moves there meanwhile", async () => {
+    await open();
+    const sheet = screen.getByTestId("free-up-sheet");
+    const button = () => screen.getByTestId("free-up-apply");
+    // All three: the Trash is emptied first, so the audio waits there for the next time.
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: /Empty Trash/ }));
+    expect(button().textContent).toBe("Free 30 MB");
+    expect(sheet).toHaveTextContent("The audio's space comes back the next time the Trash is emptied.");
+    fireEvent.click(button());
+    expect(button().textContent).toBe("Empty Trash and free 30 MB");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    // The Trash alone: nothing waits.
+    for (const name of [/Delete old audio/, /large imported files/]) fireEvent.click(within(sheet).getByRole("checkbox", { name }));
+    expect(button().textContent).toBe("Free 30 MB");
+    expect(sheet).not.toHaveTextContent("comes back");
+    // Nothing chosen: no size, off.
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: /Empty Trash/ }));
+    expect(button().textContent).toBe("Free up");
+    expect(button()).toBeDisabled();
+  });
+
+  it("in Urdu too", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    await open();
+    const sheet = screen.getByTestId("free-up-sheet");
+    // Without the marks that keep a size in its own order inside an Urdu line.
+    const button = () => screen.getByTestId("free-up-apply").textContent?.replace(/[\u2066-\u2069]/g, "");
+    expect(button()).toBe("1.4 GB ردی میں ڈالیں");
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: new RegExp(ur["Empty Trash"]) }));
+    expect(button()).toBe("30 MB خالی کریں");
+    expect(sheet).toHaveTextContent("آڈیو کی جگہ اگلی بار ردی خالی ہونے پر واپس ملے گی۔");
+  });
+
+  it("while it works it says what it does: audio is moving, the Trash is being freed", async () => {
+    await open();
+    respondWith("storage_free_up", (args) => ((args as { request: FreeUpRequest }).request.preview ? makeFreeUp() : new Promise(() => undefined)));
+    fireEvent.click(screen.getByTestId("free-up-apply"));
+    expect(screen.getByTestId("free-up-apply")).toHaveTextContent("Moving…");
+    cleanup();
+    await open();
+    respondWith("storage_free_up", (args) => ((args as { request: FreeUpRequest }).request.preview ? makeFreeUp() : new Promise(() => undefined)));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Empty Trash/ }));
+    fireEvent.click(screen.getByTestId("free-up-apply"));
+    fireEvent.click(screen.getByTestId("free-up-apply"));
+    expect(screen.getByTestId("free-up-apply")).toHaveTextContent("Freeing…");
   });
 
   it("nothing to free: says so, with Done", async () => {
