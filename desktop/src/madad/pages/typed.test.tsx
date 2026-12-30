@@ -188,6 +188,30 @@ describe("what is typed under Fix after a call", () => {
     expect(size === SIDE ? isOpen() : true).toBe(true);
   });
 
+  it.each([["before the window was hidden", false], ["after it was closed, right behind Save", true]])("is there again when it could not be saved: the server said so %s", async (_, isLate) => {
+    const { call } = await over(HIGH);
+    let late = () => {};
+    answers("madad_answer", () => new Promise((_done, fail) => { late = () => fail(Object.assign(new Error("no number"), { code: "fix_needs_value" })); }));
+    await fix("the usual");
+    await press(/^Save: /);
+    if (!isLate) late();
+    await pass();
+    cleanup();
+    if (isLate) late();
+    await pass();
+    await over(HIGH, false, call);
+    expect(within(card("Website")).queryByRole("alert")?.textContent).toBe(word("after.needsValue", "en"));
+    await press(/^Fix: /);
+    expect(typing()).toEqual(["the usual", true, 0, 9]);
+    // Saved, it is no longer kept.
+    answers("madad_answer", undefined);
+    type("4,750");
+    await press(/^Save: /);
+    cleanup();
+    await over(HIGH, false, call);
+    expect([within(card("Website")).queryByRole("alert"), screen.queryByRole("textbox")]).toEqual([null, null]);
+  });
+
   it("draws nothing else with a key: the page would read the whole call again", async () => {
     const page = await over(HIGH);
     await fix("4");
@@ -241,5 +265,66 @@ describe("the line over the agreement in the side view", () => {
     late(new Error("offline"));
     await pass();
     expect([isOpen(), within(card("Website")).getByRole("alert").textContent], "what was not saved is new").toEqual([true, word("after.notSaved", "en")]);
+  });
+});
+
+describe("when the server has an answer for the point that is being typed", () => {
+  it.each([["right", "5,000 SAR · Saved as right", "f-3"], ["not_important", "5,000 SAR · Left out", "f-3"], ["fixed", "4,900 SAR · Fixed and saved", "f-9"]] as const)(
+    "keeps the words and Save, and says what the server has: %s", async (answer, told, saved) => {
+      await over(HIGH);
+      await fix("4,750");
+      says({ learned: [price("f-3", "Website", 5000, { answer, ...(answer === "fixed" && { now: price("f-9", "Website", 4900) }) })] });
+      await pass(AFTER_EVERY_MS);
+      expect(typing().slice(0, 2)).toEqual(["4,750", true]);
+      expect(within(card("Website")).queryByRole("button", { name: /^Save: / }), "a way to save it").not.toBeNull();
+      expect(within(card("Website")).getByRole("status").textContent).toBe(told);
+      await press(/^Save: /);
+      // A corrected point is corrected where it stands now; for the one before it is too late.
+      expect(callsOf("madad_answer")).toEqual([{ fact: saved, answer: { answer: "fix", text: "4,750" } }]);
+      expect(card("Website").textContent).toMatch(/4,750.*Fixed and saved/);
+    });
+
+  it("closes the field on Cancel, and shows what the server has", async () => {
+    await over(HIGH);
+    await fix("4,750");
+    says({ learned: [price("f-3", "Website", 5000, { answer: "right" })] });
+    await pass(AFTER_EVERY_MS);
+    await press("Cancel");
+    expect([screen.queryByRole("textbox"), card("Website").textContent]).toEqual([null, expect.stringMatching(/5,000 SAR.*Saved as right/)]);
+  });
+
+  it("loses no word when it comes only with Save: the card says that it was not saved, and Fix goes on with them", async () => {
+    await over(HIGH);
+    await fix("4,750");
+    // Corrected on the phone a moment ago.
+    says({ learned: [price("f-3", "Website", 5000, { answer: "fixed", now: price("f-9", "Website", 4900) })] });
+    answers("madad_answer", refused("fact_changed", 409));
+    await press(/^Save: /);
+    await pass();
+    expect([within(card("Website")).getByRole("alert").textContent, card("Website").textContent]).toEqual([word("after.notSaved", "en"), expect.stringContaining("4,900 SAR")]);
+    await press(/^Fix: /);
+    expect(field().value).toBe("4,750");
+    answers("madad_answer", undefined);
+    await press(/^Save: /);
+    expect(callsOf("madad_answer").map(({ fact }) => fact)).toEqual(["f-3", "f-9"]);
+  });
+
+  it("stays in its place when the server's list goes on without the point, until it is saved or put away", async () => {
+    const heard = promise("s-1", "Contract");
+    says({ steps: [heard], learned: [price("f-3", "Website", 5000), price("f-4", "Logo", 900)] });
+    await over(HIGH);
+    await fix("4,750");
+    fireEvent.click(screen.getByRole("button", { name: /^Not checked yet: .*Contract/ }));
+    await fix("Friday", "Contract");
+    // More of the call is read, and five other points are newer; the promise was answered on the phone, so it is a step now.
+    says({ steps: [promise("s-1", "Contract", { checked: true })], learned: [5, 6, 7, 8, 9].map((n) => price(`f-${n}0`, `Part ${n}`, n)) });
+    await pass(AFTER_EVERY_MS);
+    expect([field().value, field("Contract").value]).toEqual(["4,750", "Friday"]);
+    expect(screen.getAllByRole("region", { name: /said yes/ })).toHaveLength(5);
+    await press(/^Save: /, "Contract");
+    await press(/^Save: /);
+    expect(callsOf("madad_answer").map(({ fact }) => fact)).toEqual(["s-1", "f-3"]);
+    await pass(AFTER_EVERY_MS);
+    expect([screen.queryByRole("region", { name: /Contract/ }), screen.queryByRole("region", { name: /Website/ })]).toEqual([null, null]);
   });
 });

@@ -55,7 +55,7 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     load: () => load(of!),
     read: ({ answer, filing }): AfterData => ({ ...afterFrom(answer, lang, them), card: { state: "none", sides: [] }, message: null, filing, isPrivate: answer.private === true }),
     answer: (fact, answer) => api.madadAnswer(fact, answer),
-  });
+  }, typed);
   // Who it was is chosen in the app, so the page asks for it again when our user comes back from there.
   const isNobodys = data !== null && !data.keptNothing && data.them?.id === undefined;
   useEffect(() => {

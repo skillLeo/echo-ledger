@@ -43,7 +43,7 @@ export function afterFrom(answer: AfterAnswer, lang: WindowLang, known?: string)
       const says = ANSWERS.includes(entry.answer ?? "") ? (entry.answer as Learned["answer"]) : undefined;
       // A corrected card keeps its place and its id, and shows what is right now.
       const [now] = says === "fixed" && entry.now ? learned(entry.now, false) : [];
-      return learned(entry, entry.status === "accepted" && !says).map(({ unchecked, ...one }) => ({ ...one, ...(now && { text: now.text, from: now.from }), ...(says ? { answer: says } : unchecked && { unchecked }) }));
+      return learned(entry, entry.status === "accepted" && !says).map(({ unchecked, ...one }) => ({ ...one, ...(now && { text: now.text, from: now.from, now: now.id }), ...(says ? { answer: says } : unchecked && { unchecked }) }));
     }),
   };
 }

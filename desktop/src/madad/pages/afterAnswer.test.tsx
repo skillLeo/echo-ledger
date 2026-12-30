@@ -33,6 +33,7 @@ describe("the server's answer about a call that ended", () => {
     expect(page.open.map(({ text }) => text)).toEqual(["Mobile app: James promised it, 2 times, by Sunday 27 December", "Website: you offered 50%. No answer yet"]);
     expect(page.learned.map(({ id, topic, text, answer: says }) => [id, topic, text, says])).toEqual([["l1", "Website: James said yes. Is that right?", "5,000 SAR plus VAT", undefined], ["l2", "Mobile app", "1,800 SAR", "fixed"]]);
     expect(page.learned[1].from).toContain("minute 15:10");
+    expect(page.learned.map(({ now }) => now)).toEqual([undefined, "l3"]);
   });
 
   it("says \"said yes\" only for the one who said it, and only while our user has not answered", () => {

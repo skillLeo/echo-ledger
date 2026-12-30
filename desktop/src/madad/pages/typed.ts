@@ -2,6 +2,7 @@
 // while a question has the place or the window is hidden, so the words stand above all of that: they go when they are saved or put away,
 // and when the page of another call opens. In memory only, and no state of the page: with every key it would read the whole call again.
 import { createContext, useContext, useState } from "react";
+import type { Given } from "./useAfter";
 
 function memory() {
   const texts = new Map<string, string>();
@@ -29,6 +30,8 @@ function memory() {
       if (at && document.activeElement?.contains(own)) { own.focus(); own.setSelectionRange(at.from, at.to); own.closest("section")?.scrollIntoView?.({ block: "nearest" }); }
       return () => { if (document.activeElement === own) left = { id, from: own.selectionStart ?? 0, to: own.selectionEnd ?? 0 }; };
     },
+    /** Corrections that could not be saved, by the same ids. */
+    lost: new Map<string, Given>(),
   };
 }
 export type Typed = ReturnType<typeof memory>;

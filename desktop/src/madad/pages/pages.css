@@ -157,6 +157,8 @@ label.mdp-step { cursor: pointer; }
 .mdp-answered:has(.mdf-icon) { color: var(--el-role-success-default); }
 .mdf[data-moment="after"] .mdf-strip-cards { overflow: auto hidden; }
 .mdf[data-moment="after"][data-side] .mdf-strip-cards { overflow: hidden auto; }
+/* While somebody corrects a point, or after a correction that could not be saved, a card can need a line more: the strip gives it the room, so no button is cut. */
+.mdf[data-moment="after"][data-strip="cards"] .mdf-strip-cards:has(.mdp-learned :is(form, .mdp-help)) { block-size: auto; min-block-size: var(--el-call-window-strip-after); }
 .mdf[data-side] .mdp-learned, .mdp-learned-inside > .mdp-learned { flex: none; }
 /* A card that comes into sight comes whole, above the fade at the end of the page. */
 .mdp-learned { scroll-margin-block: var(--el-space-16); }

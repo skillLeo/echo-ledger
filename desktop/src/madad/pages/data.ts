@@ -96,6 +96,8 @@ export interface Learned extends Known {
   /** Nobody has looked at it yet. */
   unchecked?: true;
   answer?: "right" | "fixed" | "not_important";
+  /** Corrected: the id of what stands there now. The next answer is about that one. */
+  now?: string;
   /** The answer was not saved: the card asks again, and Fix begins with what was typed. `why`: it arrived, but no clear number or day was in it, or
    *  it does not say whether it is included. */
   failed?: { typed?: string; why?: "value" | "day" | "included" };

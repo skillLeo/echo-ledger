@@ -46,15 +46,17 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
         </form>
       )}
       {learned.unchecked && !learned.answer && <NotChecked lang={lang} />}
+      {/* Answered somewhere else meanwhile: what stands there is told, and the typed words and Save stay. */}
+      {learned.answer && fixing !== undefined && <span className="mdp-quiet" role="status"><Words lang={lang}>{`${learned.text} · ${w(SAYS[learned.answer])}`}</Words></span>}
       <Place lang={lang} from={learned.from} still={learned.answer !== undefined} />
       {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w(learned.failed.why === "value" ? "after.needsValue" : learned.failed.why === "day" ? "after.needsDay" : learned.failed.why === "included" ? "after.needsIncluded" : "after.notSaved")}</span>}
       <div className="mdp-learned-acts">
-        {learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : fixing !== undefined ? (
+        {fixing !== undefined ? (
           <>
             <Act look="tint" label={`${w("after.save")}: ${learned.topic}`} reason={text ? null : w("after.whatIsRight")} onPress={() => answered({ answer: "fix", text })}>{w("after.save")}</Act>
             <Act look="quiet" onPress={() => fix(null)}>{w("after.cancel")}</Act>
           </>
-        ) : (
+        ) : learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : (
           <>
             <Act look="tint" label={`${w("L.right")}: ${about}`} onPress={() => answered({ answer: "right" })}>{w("L.right")}</Act>
             <Act look="outlined" label={`${w("L.fix")}: ${about}`} onPress={() => fix(learned.failed?.typed ?? learned.exact ?? learned.text)}>{w("L.fix")}</Act>
