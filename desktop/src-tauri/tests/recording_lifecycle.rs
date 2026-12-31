@@ -2149,3 +2149,123 @@ fn a_card_under_the_mouse_keeps_itself_at_a_later_time_only_while_it_still_asks(
     assert!(!files.hold_card("gone", held).unwrap());
     assert_eq!(files.load().find("d").and_then(PendingDecision::keep_at), None);
 }
+
+/// A grouped card with a Delete, a Transcribe and an audio call, and Undo pressed on the audio one at `now` (as
+/// `actions::call_undo` does): its card asks again for 8 s with the other two under it. Returns the card's time.
+fn reopened_over_rows(root: &Path, now: chrono::DateTime<Utc>) -> (DecisionFiles, desktop_lib::after_call::Surfaces, chrono::DateTime<Utc>) {
+    use desktop_lib::after_call::{CallChoice, CallDone, Surfaces, rows_after};
+    let files = DecisionFiles::in_dir(root);
+    let group = now + chrono::Duration::seconds(5);
+    let mut calls = Vec::new();
+    for (id, choice) in [("del", CallChoice::Delete), ("tr", CallChoice::Transcribe), ("aud", CallChoice::Audio)] {
+        let call = decision(root, id, None, now);
+        calls.push(CallDone::of(&call, choice, now));
+        files.add(call.chosen_at(choice, group)).unwrap();
+    }
+    let mut surfaces = Surfaces::default();
+    surfaces.group_with(calls, Instant::now());
+    let card = now + chrono::Duration::seconds(pending::CHIP_SECONDS);
+    files.ask_again("aud", card).unwrap();
+    surfaces.ask_again("aud", |_| None, Instant::now());
+    let paused = card + rows_after();
+    files.discard_later("del", paused + chrono::Duration::seconds(2)).unwrap();
+    files.choose("tr", CallChoice::Transcribe, paused).unwrap();
+    (files, surfaces, card)
+}
+
+/// The mouse or the menu on the card (`over`) or off it at `now`, as `actions::card_hover` does; the card's new time.
+fn hold(files: &DecisionFiles, surfaces: &mut desktop_lib::after_call::Surfaces, hover: &mut desktop_lib::after_call_card::Hover, over: bool, now: chrono::DateTime<Utc>) -> chrono::DateTime<Utc> {
+    let id = surfaces.card().unwrap().to_string();
+    let keep_at = files.load().find(&id).and_then(PendingDecision::keep_at);
+    let at = hover.deadline(&id, over, keep_at, now).unwrap();
+    let rows: Vec<String> = surfaces.held().iter().map(|row| row.id.clone()).collect();
+    let held = files.hold_card_and_rows(&id, at, &rows, over).unwrap().unwrap();
+    surfaces.move_held(&id, &held);
+    at
+}
+
+#[test]
+fn a_delete_under_a_held_card_keeps_its_files_and_its_undo_and_goes_at_its_new_time_once_let_go() {
+    let root = tempfile::tempdir().unwrap();
+    let recording = root.path().join("recordings/del/recording.flac");
+    let now = Utc::now();
+    let after = |seconds: i64| now + chrono::Duration::seconds(seconds);
+    let (files, mut surfaces, card) = reopened_over_rows(root.path(), now);
+    assert_eq!(card, after(8));
+    let mut hover = desktop_lib::after_call_card::Hover::default();
+    // 3 s in, 5 s left: the menu opens. The rows were to go at 17 s, the Delete's files at 19 s.
+    assert_eq!(hold(&files, &mut surfaces, &mut hover, true, after(3)), after(63));
+    for seconds in [17, 19, 20, 40] {
+        assert!(files.keep_due(after(seconds)).unwrap().is_empty(), "{seconds} s: no row is applied under the held card");
+        let (gone, failed) = files.discard_due(after(seconds));
+        assert!(gone.is_empty() && failed.is_empty() && recording.exists(), "{seconds} s: its Undo is on screen, its files are there");
+    }
+    assert_eq!(surfaces.held().iter().map(|row| (row.id.as_str(), row.until.clone())).collect::<Vec<_>>(), [("del", after(72).to_rfc3339()), ("tr", after(72).to_rfc3339())]);
+    // Let go at 40 s: the card counts its 5 s again, and the rows go 9 s after it, later than they were to before the hold.
+    assert_eq!(hold(&files, &mut surfaces, &mut hover, false, after(40)), after(45));
+    assert!(surfaces.held().iter().all(|row| row.until == after(54).to_rfc3339()));
+    assert_eq!(files.keep_due(after(53)).unwrap(), ["aud"], "the card's own call only");
+    assert!(files.discard_due(after(55)).0.is_empty() && recording.exists());
+    assert_eq!(files.keep_due(after(54)).unwrap(), ["tr"]);
+    let (gone, failed) = files.discard_due(after(56));
+    assert_eq!(gone.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["del"], "applied at the new time");
+    assert!(failed.is_empty() && !recording.exists());
+
+    // The same held card, and Undo on the Delete long past its old time: it works, and the recording stays.
+    let root = tempfile::tempdir().unwrap();
+    let (files, mut surfaces, _) = reopened_over_rows(root.path(), now);
+    hold(&files, &mut surfaces, &mut Default::default(), true, after(3));
+    assert!(files.discard_due(after(30)).0.is_empty());
+    assert!(surfaces.listed("del", Instant::now()).is_some());
+    files.ask_again("del", after(38)).unwrap();
+    assert!(files.discard_due(after(600)).0.is_empty());
+    assert!(root.path().join("recordings/del/recording.flac").exists());
+}
+
+#[test]
+fn the_rows_under_a_card_held_to_its_60_seconds_outlast_it() {
+    let root = tempfile::tempdir().unwrap();
+    let recording = root.path().join("recordings/del/recording.flac");
+    let now = Utc::now();
+    let after = |seconds: i64| now + chrono::Duration::seconds(seconds);
+    let (files, mut surfaces, _) = reopened_over_rows(root.path(), now);
+    let mut hover = desktop_lib::after_call_card::Hover::default();
+    assert_eq!(hold(&files, &mut surfaces, &mut hover, true, now), after(60));
+    assert_eq!(hover.deadline("aud", true, Some(after(60)), after(50)), None, "still held: never longer than its 60 s");
+    assert!(!files.time_out_card("aud", after(59), after(67)).unwrap());
+    // Its time is over with the menu still open: saved as audio, and its rows come back as the grouped card.
+    assert!(files.time_out_card("aud", after(60), after(68)).unwrap());
+    let rows = surfaces.clear_card("aud").unwrap();
+    assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["del", "tr"]);
+    // Until the grouped card has given them their time (8 s) and past it, nothing was applied.
+    assert!(files.keep_due(after(67)).unwrap().is_empty());
+    for seconds in [60, 68, 70] {
+        assert!(files.discard_due(after(seconds)).0.is_empty() && recording.exists(), "{seconds} s");
+    }
+    assert_eq!(files.discard_due(after(71)).0.len(), 1, "and then it is, never kept for ever");
+}
+
+#[test]
+fn a_hold_moves_only_the_rows_under_that_card_that_still_wait_and_never_to_a_sooner_time() {
+    use desktop_lib::after_call::CallChoice;
+    let root = tempfile::tempdir().unwrap();
+    let now = Utc::now();
+    let after = |seconds: i64| now + chrono::Duration::seconds(seconds);
+    let (files, _, card) = reopened_over_rows(root.path(), now);
+    // Not under the card: another Delete. Under it: one applied already, one that waits longer, one opened meanwhile.
+    files.add(decision(root.path(), "other", None, now).chosen_at(CallChoice::Delete, after(19))).unwrap();
+    files.add(decision(root.path(), "long", None, now).chosen_at(CallChoice::Delete, after(300))).unwrap();
+    files.add(decision(root.path(), "open", None, now)).unwrap();
+    let rows = ["del", "applied", "long", "open", "aud"].map(String::from);
+    let held = files.hold_card_and_rows("aud", after(60), &rows, true).unwrap().unwrap();
+    assert_eq!(held.moved, [("del".to_string(), after(69)), ("long".to_string(), after(298))], "later only");
+    assert_eq!(held.gone, ["applied"]);
+    let store = files.load();
+    assert_eq!(store.find("aud").map(|d| (d.keep_at(), d.chosen())), Some((Some(after(60)), None)), "the card still asks");
+    assert_eq!(store.find("open").map(|d| (d.keep_at(), d.chosen(), d.discarding())), Some((None, None, false)), "no choice waits: left alone");
+    assert_eq!(files.discard_due(after(70)).0.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["other"], "not under this card: at its own time");
+    // The card answered meanwhile: neither it nor its rows move.
+    files.choose("aud", CallChoice::Audio, card).unwrap();
+    assert_eq!(files.hold_card_and_rows("aud", after(500), &rows, true).unwrap(), None);
+    assert_eq!(files.discard_due(after(71)).0.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["del"]);
+}

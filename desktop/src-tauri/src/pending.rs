@@ -506,6 +506,15 @@ impl PendingStore {
     }
 }
 
+/// What holding or letting go of an asking card did to the rows under it ([`DecisionFiles::hold_card_and_rows`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldRows {
+    /// The rows whose choice waits with the card now, and when each is applied (a Delete's files a little later).
+    pub moved: Vec<(String, DateTime<Utc>)>,
+    /// The rows whose choice was applied already: there is nothing left to undo.
+    pub gone: Vec<String>,
+}
+
 /// The queue files a decision touches, all in the app data dir. The caller holds the queue lock.
 #[derive(Clone, Debug)]
 pub struct DecisionFiles {
@@ -711,11 +720,39 @@ impl DecisionFiles {
     /// The small card's time while the mouse is over it (`after_call_card::Hover`): the card of `id`, still counting with
     /// no choice made, keeps itself at `keep_at` instead. False when it is not such a card (answered, opened or gone).
     pub fn hold_card(&self, id: &str, keep_at: DateTime<Utc>) -> AppResult<bool> {
-        let asking = self.load().find(id).is_some_and(|d| d.chosen.is_none() && d.discard_at.is_none() && d.keep_at.is_some());
-        if asking {
-            self.update(id, |d| d.keep_at = Some(keep_at))?;
+        Ok(self.hold_card_and_rows(id, keep_at, &[], true)?.is_some())
+    }
+
+    /// [`DecisionFiles::hold_card`] with the `rows` listed under that card: their choices wait past its new time
+    /// (`after_call::rows_after`), so none is applied, and no recording deleted, while its Undo is on screen. Held
+    /// (`over`), a row's time only ever moves later; let go, it follows the card's back, never sooner than before the
+    /// hold, since the card's own time never is. The card and its rows are saved in one step: when that fails, nothing
+    /// moved and the rows still outlast the card. A row with no choice waiting (undone or opened meanwhile) is left
+    /// alone. None when the card no longer asks: then nothing moves.
+    pub fn hold_card_and_rows(&self, id: &str, keep_at: DateTime<Utc>, rows: &[String], over: bool) -> AppResult<Option<HeldRows>> {
+        use crate::after_call::{CallChoice, DISCARD_SLACK, rows_after};
+        let mut store = self.load();
+        let Some(card) = store.items.iter_mut().find(|d| d.id == id && d.chosen.is_none() && d.discard_at.is_none() && d.keep_at.is_some()) else {
+            return Ok(None);
+        };
+        card.keep_at = Some(keep_at);
+        let slack = chrono::Duration::from_std(DISCARD_SLACK).unwrap_or_default();
+        let mut held = HeldRows::default();
+        for row in rows.iter().filter(|row| row.as_str() != id) {
+            let Some(d) = store.items.iter_mut().find(|d| d.id == *row) else {
+                held.gone.push(row.clone());
+                continue;
+            };
+            let Some(choice) = d.chosen else { continue };
+            let files_later = if choice == CallChoice::Delete { slack } else { chrono::Duration::zero() };
+            let Some(had) = (if choice == CallChoice::Delete { d.discard_at } else { d.keep_at }) else { continue };
+            let new = keep_at + rows_after();
+            let at = if over { new.max(had - files_later) } else { new };
+            apply_choice(d, choice, at + files_later);
+            held.moved.push((row.clone(), at));
         }
-        Ok(asking)
+        store.save(&self.pending)?;
+        Ok(Some(held))
     }
 
     /// The card of `id` ran out of time with no choice while on screen: it is saved as audio only at `at`, after the

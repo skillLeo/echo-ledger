@@ -1,7 +1,7 @@
 // The call choice (docs/v2/copy/call-choice.md): the words, the setting and the card's small rules, shared by both
 // designs' after-call card, the pill's menu and Settings. The words are said in the window's language (getters through
 // t()); names and numbers stay isolated so a right-to-left window reads them right.
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties, type FocusEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type AfterEachCall, type CallChoice, type CallDone, type PendingItem, type RuleOffer, type Settings, type SettingsPatch } from "./ipc";
 import { sourceAppLabel } from "./format";
@@ -77,8 +77,6 @@ export const CARD_SECONDS = 8;
 export const CONFIRM_SECONDS = 8;
 /** The seconds the start banner stays beside the pill. */
 export const START_BANNER_SECONDS = 5;
-/** How far the card is dragged sideways before letting go saves the audio only ("Swipe away"). */
-export const SWIPE_AWAY_PX = 80;
 
 /** The card's name: the recording's title, else who the call was with, else "Call" ("Recording" for Record now's
  * recording in the room, REC-02). */
@@ -174,6 +172,28 @@ export function progressStyle(deadlineAt: string | null, now: number): CSSProper
   return { animationDuration: `${left}s`, "--from": String(left / CARD_SECONDS) } as CSSProperties;
 }
 
+/** Whether the core holds the card (the mouse is over it, or its menu is open): its deadline is past the card's own 8 s. */
+export function heldAt(deadlineAt: string | null, now: number): boolean {
+  if (!deadlineAt) return false;
+  const deadline = Date.parse(deadlineAt);
+  return !Number.isNaN(deadline) && deadline - now > (CARD_SECONDS + 1) * 1000;
+}
+
+/** The asking card's progress line, in every look: its `key` and `style`, worked out once per deadline (it runs on by
+ * itself from there; a new deadline, after Undo, starts it again). While the core holds the card the line stays where it
+ * stopped, the same one, paused; the new deadline once it is let go runs it on from there. */
+export function useCardLine(deadlineAt: string | null, now: number): { key: string; style: CSSProperties; held: boolean } {
+  const held = heldAt(deadlineAt, now);
+  const last = useRef<{ key: string; style: CSSProperties } | null>(null);
+  const line = useMemo(() => {
+    if (held && last.current) return last.current;
+    last.current = { key: deadlineAt ?? "", style: progressStyle(deadlineAt, now) };
+    return last.current;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadlineAt]);
+  return { key: line.key, style: held ? { ...line.style, animationPlayState: "paused" } : line.style, held };
+}
+
 /** Whether a key went to a text field (an input that takes typing, a text area, editable text). */
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -182,7 +202,7 @@ function typing(target: EventTarget | null): boolean {
 }
 
 /**
- * Esc on a floating window: what its × does (the after-call card: Save audio only). The window never takes the
+ * Esc on a floating window: what its × does (the after-call card: off the screen, nothing else). The window never takes the
  * keyboard, so the core reads Esc while the pointer is over the captions, the Live Assist card or the dictation box and
  * says so (`window:escape`, PILL-06); never for the after-call card, since the key also reaches the app in front. With
  * focus, as in a browser and the tests, the key itself works too.
@@ -203,40 +223,6 @@ export function useEscape(on: boolean, action: () => void) {
       void heard.then((unlisten) => unlisten?.());
     };
   }, [on]);
-}
-
-/**
- * "Swipe away to keep audio only": the card follows a sideways drag and, let go past [SWIPE_AWAY_PX], saves the audio
- * only; less than that, it goes back. Buttons inside the card keep their clicks.
- */
-export function useSwipeAway(onAway: () => void): { style: CSSProperties; handlers: Record<string, (e: ReactPointerEvent<HTMLElement>) => void> } {
-  const [dx, setDx] = useState(0);
-  const start = useRef<number | null>(null);
-  const end = (e: ReactPointerEvent<HTMLElement>) => {
-    if (start.current === null) return;
-    const moved = e.clientX - start.current;
-    start.current = null;
-    setDx(0);
-    if (Math.abs(moved) >= SWIPE_AWAY_PX) onAway();
-  };
-  return {
-    style: dx ? { transform: `translateX(${dx}px)`, opacity: Math.max(0.3, 1 - Math.abs(dx) / (SWIPE_AWAY_PX * 2.5)) } : {},
-    handlers: {
-      onPointerDown: (e) => {
-        if (e.button !== 0 || (e.target as Element).closest("button")) return;
-        start.current = e.clientX;
-        (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-      },
-      onPointerMove: (e) => {
-        if (start.current !== null) setDx(e.clientX - start.current);
-      },
-      onPointerUp: end,
-      onPointerCancel: () => {
-        start.current = null;
-        setDx(0);
-      },
-    },
-  };
 }
 
 /**

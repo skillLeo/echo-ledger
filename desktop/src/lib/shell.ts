@@ -137,6 +137,18 @@ export function changePreferences(change: Partial<Preferences>): Preferences {
   window.dispatchEvent(new CustomEvent(PREFERENCES_EVENT, { detail: next }));
   return next;
 }
+/**
+ * Preferences changed in another window of the app: this one applies them and tells its parts, at once. (The browser
+ * sends "storage" to every window but the one that saved.)
+ */
+export function watchPreferences(): void {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== PREFS_KEY && e.key !== null) return;
+    const prefs = loadPreferences();
+    applyPreferences(prefs);
+    window.dispatchEvent(new CustomEvent(PREFERENCES_EVENT, { detail: prefs }));
+  });
+}
 
 /** A page the window's search (the palette) can open: its name, where it sits ("Library", "Account") and the words it answers to. */
 export interface PageEntry {

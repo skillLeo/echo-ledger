@@ -67,7 +67,7 @@ else if (process.argv[2] !== '-S') {
   const parts = [];
   process.stdin.on('data', (part) => parts.push(part)).on('end', () => {
     const { ears, password } = JSON.parse(Buffer.concat(parts).toString('utf8'));
-    require('node:fs').writeFileSync(process.env.MADAD_RUN + '/php-got.json', JSON.stringify({ ears, has_password: Boolean(password), may_hear: process.env.MADAD_ASSEMBLYAI_MAY_HEAR ?? null, money: ['MADAD_LOOK_CENTS', 'MADAD_CALL_CENTS', 'MADAD_TRANSLATES_CENTS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS'].map((name) => process.env[name] ?? null) }));
+    require('node:fs').writeFileSync(process.env.MADAD_RUN + '/php-got.json', JSON.stringify({ ears, has_password: Boolean(password), may_hear: process.env.MADAD_ASSEMBLYAI_MAY_HEAR ?? null, openai_may_hear: process.env.MADAD_OPENAI_MAY_HEAR ?? null, sessions: process.env.SESSION_DRIVER, recordings_key: Buffer.from(process.env.ECHOLEDGER_RECORDINGS_KEY ?? '', 'base64').length, money: ['MADAD_LOOK_CENTS', 'MADAD_CALL_CENTS', 'MADAD_TRANSLATES_CENTS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS'].map((name) => process.env[name] ?? null) }));
     console.log(${JSON.stringify(paired)});
   });
 }
@@ -362,14 +362,50 @@ test('a person is heard by AssemblyAI only with the word for it, and without it 
     const [folder, ports, env] = [newFolder(), await freePorts(), pretendPrograms()];
     const { code, says } = await command({ folder, ports, companies: Object.keys(keys), most_usd: 1, speaks }, env, linesOf(keys));
     assert.equal(code, 0, says);
-    const { ears, has_password, may_hear } = madeOf(read(folder));
+    const { ears, has_password, may_hear, sessions, recordings_key } = madeOf(read(folder));
     assert.deepEqual([ears, has_password, may_hear], wanted);
+    // Whoever signs in on its website stays signed in, and a finished recording of the app can be kept (RecordingCipher wants 32 bytes).
+    assert.deepEqual([sessions, recordings_key], ['database', 32]);
     assert.equal(read(folder).sign_in.email, 'omar@example.com');
     assert.deepEqual((await stop({ folder })).left, []);
   }
   const folder = newFolder();
   for (const speaks of [undefined, 'somebody']) await assert.rejects(start({ folder, companies: Object.keys(FOUR), most_usd: 1, speaks, input: typed(linesOf(FOUR)) }), /assemblyai: not for a machine that an app comes to/);
   assert.deepEqual(readdirSync(folder), []);
+});
+
+test('OpenAI hears a line behind AssemblyAI only when the start says so, and only where it is known who speaks', async () => {
+  const keys = { soniox: KEYS.soniox, assemblyai: FOUR.assemblyai, anthropic: KEYS.anthropic, openai: 'test-openai-that-nobody-may-see' };
+  for (const [more, wanted, row] of [[{ MADAD_OPENAI_MAY_HEAR: '1' }, ['assemblyai-sync', 'gpt-transcribe'], '1'], [{}, ['assemblyai-sync'], null], [{ MADAD_OPENAI_MAY_HEAR: '0' }, ['assemblyai-sync'], null]]) {
+    const [folder, ports, env] = [newFolder(), await freePorts(), { ...pretendPrograms(), MADAD_OPENAI_MAY_HEAR: '', ...more }];
+    const { code, says } = await command({ folder, ports, companies: Object.keys(keys), most_usd: 1, speaks: 'person' }, env, linesOf(keys));
+    assert.equal(code, 0, says);
+    const made = madeOf(read(folder));
+    assert.deepEqual([made.ears, made.may_hear, made.openai_may_hear], [wanted, '1', row]);
+    for (const language of ['ar', '"ar+en"', 'ur', 'en', 'other']) assert.ok(made.row.includes(`\n${language} = ${JSON.stringify(wanted).replaceAll(',', ', ')}\n`), made.row);
+    assert.deepEqual((await stop({ folder })).left, []);
+  }
+  // Nobody has said who speaks there: then OpenAI hears nothing, whatever the setting says.
+  const [folder, ports, env] = [newFolder(), await freePorts(), { ...pretendPrograms(), MADAD_OPENAI_MAY_HEAR: '1' }];
+  const unsaid = { ...KEYS, openai: keys.openai };
+  assert.equal((await command({ folder, ports, companies: Object.keys(unsaid), most_usd: 1 }, env, linesOf(unsaid))).code, 0);
+  assert.deepEqual([madeOf(read(folder)).ears, madeOf(read(folder)).openai_may_hear], [['groq-whisper'], null]);
+  assert.deepEqual((await stop({ folder })).left, []);
+});
+
+test('the start says how the ears mark the words that they do not agree on, and without a word it is as in the relay', async () => {
+  const marksOf = (folder) => readFileSync(join(read(folder).place, 'relay.toml'), 'utf8').match(/^word_marks = .*$/gm);
+  for (const [said, wanted] of [['every_line', 'every_line'], ['as_today', 'as_today'], ['', 'off']]) {
+    const [folder, ports, env] = [newFolder(), await freePorts(), { ...pretendPrograms(), MADAD_WORD_MARKS: said }];
+    const { code, says } = await command({ folder, ports, companies: COMPANIES, most_usd: 1 }, env, linesOf(KEYS));
+    assert.equal(code, 0, says);
+    assert.deepEqual(marksOf(folder), [`word_marks = "${wanted}"`]);
+    assert.deepEqual((await stop({ folder })).left, []);
+  }
+  const [folder, ports, env] = [newFolder(), await freePorts(), { ...pretendPrograms(), MADAD_WORD_MARKS: 'always' }];
+  const { code, says } = await command({ folder, ports, companies: COMPANIES, most_usd: 1 }, env, linesOf(KEYS));
+  assert.notEqual(code, 0);
+  assert.match(says, /MADAD_WORD_MARKS is off or as_today or every_line/);
 });
 
 test('a play that would pass what Groq has left today stops before anything is played, and the next machine still knows it', async () => {

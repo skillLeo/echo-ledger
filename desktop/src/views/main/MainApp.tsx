@@ -386,7 +386,7 @@ export default function MainApp() {
   // Trash), the request that tells the Library, and the recordings the sidebar counts from (read here, and fresher from
   // the Library while it is open, with what was opened there).
   const [libraryScope, setLibraryScope] = useState<LibraryScope>(ALL_SCOPE);
-  const [scopeRequest, setScopeRequest] = useState<{ scope: LibraryScope; seq: number; restore?: LibraryPlaceState } | null>(null);
+  const [scopeRequest, setScopeRequest] = useState<{ scope: LibraryScope; seq: number; restore?: LibraryPlaceState; start?: true } | null>(null);
   // The three levels' memory (PLAN_NAV_3_LEVELS §6): each place as it was left, to come back to from the rail.
   const libraryPlace = useRef<LibraryPlaceState | null>(null);
   const lastProject = useRef<string | null>(null);
@@ -541,6 +541,8 @@ export default function MainApp() {
     };
   }, []);
   const [focus, setFocus] = useState<PendingFocus | null>(null);
+  /** Classic's Library opens with its Trash (Storage's Trash row), once. */
+  const [classicTrash, setClassicTrash] = useState(false);
   const navigations = useRef(0);
   const [palette, setPalette] = useState(false);
   // What was typed in the title row before searching everything (UX-20: the scope chip's ✕).
@@ -706,6 +708,7 @@ export default function MainApp() {
   };
 
   const clearFocus = useCallback(() => setFocus(null), []);
+  const clearClassicTrash = useCallback(() => setClassicTrash(false), []);
   const clearRequestFocus = useCallback(() => setRequestFocus(null), []);
   const clearProjectRequest = useCallback(() => setProjectRequest(null), []);
 
@@ -929,6 +932,14 @@ export default function MainApp() {
     };
   }, [paired, ready]);
   const entitlements = useEntitlements();
+  // Under Ask's lock nothing can be asked again: an answer (or one on its way) stays, whatever else is pressed.
+  const askLocked = isLocked(entitlements, "ai_notes");
+  const keepsAnswer = () => askLocked && ["asking", "answer"].includes(askMemory.read().state.kind);
+  /** A new question, except under the lock while a question or an answer is kept there. */
+  const newQuestion = () => {
+    if (askLocked && (keepsAnswer() || askMemory.read().question.trim())) return;
+    setAskProject((a) => ({ id: null, seq: a.seq + 1 }));
+  };
   // "Add my Groq key" on a recording (and other places): Settings → Account → that section.
   const [settingsSection, setSettingsSection] = useState<{ id: string; seq: number } | null>(null);
   /** Counts the times Settings was pressed again while open: the v2 Settings starts again from its list. */
@@ -1205,14 +1216,31 @@ export default function MainApp() {
     // The new design's sidebar: every recording is All (a folder is a Source or Project filter there now).
     if (folder === null && ui.flags["ui_v2.library"]) openScope(ALL_SCOPE);
   };
-  /** The new design's Library on what the sidebar chose: a library view, one of My views, a label or Trash. */
-  const openScope = (scope: LibraryScope) => {
+  /** The new design's Library on what the sidebar chose: a library view, one of My views, a label or Trash (`start`: LibraryV2's). */
+  const openScope = (scope: LibraryScope, start?: true) => {
     setTab("library");
     setLibraryFolder(null);
     setLibraryView(null);
     setSharedFocus(null);
     setLibraryScope(scope);
-    setScopeRequest({ scope, seq: ++navigations.current });
+    setScopeRequest({ scope, seq: ++navigations.current, start });
+  };
+  /** Storage's Trash row: the Library's Trash; Back (the title row's ←) is Settings › Storage again. */
+  const openTrashFromStorage = () => {
+    lastSettings.current = "storage";
+    // The Library opens afresh and would follow what was asked of it before (a recording, a view, Activity's Review, the
+    // filters, the recording of the last start), over the Trash: that is done with.
+    setOpenRequest(null);
+    setLibraryViewV2(null);
+    setReviewV2(null);
+    setFiltersRequest(null);
+    setRestoredRecording(null);
+    if (!ui.flags["ui_v2.library"]) {
+      openFolder(null);
+      setClassicTrash(true);
+      return;
+    }
+    openScope({ kind: "trash" }, true);
   };
   /** The Library on Waiting, Pinned or Failed uploads (v1.6, P4.2). */
   const openLibraryView = (view: LibraryViewKey | null) => {
@@ -1301,7 +1329,7 @@ export default function MainApp() {
         if (again) setActivityShow("all");
         return setTab("activity");
       case "ask":
-        if (again) setAskProject((a) => ({ id: null, seq: a.seq + 1 }));
+        if (again) newQuestion();
         return;
       case "live":
         if (again) setLivePart("overview");
@@ -1510,7 +1538,7 @@ export default function MainApp() {
         </Suspense>
       )}
       {tab === "library" && !ui.flags["ui_v2.library"] && (
-        <LibraryView notify={notify} focus={focus} onFocusHandled={clearFocus} openRequest={openRequest}
+        <LibraryView notify={notify} focus={focus} onFocusHandled={clearFocus} openRequest={openRequest} openTrash={classicTrash} onTrashOpened={clearClassicTrash}
           initialSelected={restoredRecording} onSelectedChange={rememberRecording} onImport={canRecord ? () => void pickImport() : undefined} onOpenClient={(id) => openProject(id)}
           smartFolder={libraryFolder} onSmartFolder={openFolder} smartView={libraryView} crumb={libraryCrumb} sharedFocus={sharedFocus} projects={projects}
           aside={<LibraryColumn places={places} folder={libraryFolder} view={libraryView} onOpen={openPlace} projects={projects} expanded={expanded}
@@ -1653,7 +1681,8 @@ export default function MainApp() {
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])
                     ? <SettingsPagesV2 section={section} threeLevels={ui.flags["ui_v2.library"]} grouped={ui.flags["ui_v2.library"]} available={settingsAvailable} zoom={ui.flags.v21_zoom}
                       language={urdu && account ? { value: accountLanguage(account) ?? lang, onChange: (l) => void changeLanguage(l), error: languageError } : undefined}
-                      onHome={onHome} onUp={onUp} onSection={(id) => openAccount(id)} run={run} status={status} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} />
+                      onHome={onHome} onUp={onUp} onSection={(id) => openAccount(id)} onTrash={openTrashFromStorage}
+                      run={run} status={status} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} />
                     : <SettingsView status={status} run={run} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} section={section} pageOnly={{ onHome }} callRules={ui.flags.call_rules} />} />
           </div>
         </Suspense>
@@ -1678,7 +1707,7 @@ export default function MainApp() {
             setScopeRequest({ scope: ALL_SCOPE, seq: ++navigations.current, restore: { scope: ALL_SCOPE, spec: {}, query: q, tab: "all" } });
           }}
           onAsk={ui.flags["ui_v2.ask"] ? (q) => {
-            setAskProject((a) => ({ id: a.id, seq: a.seq + 1, question: q }));
+            if (!keepsAnswer()) setAskProject((a) => ({ id: a.id, seq: a.seq + 1, question: q }));
             setPlaceRequest((r) => ({ place: "ask", seq: (r?.seq ?? 0) + 1 }));
           } : undefined}
           folders={shownFolders(views?.folders, tab === "library" ? libraryFolder : null)} onFolder={openFolder}
@@ -1834,7 +1863,10 @@ export default function MainApp() {
                 live: <Suspense fallback={null}><LivePanelV2 status={status} onPart={showLivePart} current={livePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
                   // Another project under the same words, as the page's own list does.
-                  onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1, question: id ? askMemory.read().question : undefined }))} /></Suspense>,
+                  onAsk={(id) => {
+                    if (!id) newQuestion();
+                    else if (!keepsAnswer()) setAskProject((a) => ({ id, seq: a.seq + 1, question: askMemory.read().question }));
+                  }} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
                 settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable}
                   setup={setupPage === "setup_health" ? { attention: setupNeeded } : undefined} /></Suspense>,

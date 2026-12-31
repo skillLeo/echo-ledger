@@ -1,8 +1,9 @@
 // Ask in the new look (ui_v2.ask, docs/v2/IA.md 4), the same as the phone's Ask v2: pick what to ask about, ask in
 // your own words, get the answer with the recordings and files it comes from (a recording opens at its moment). The
 // server answers per project today (`client_ask`, POST /api/clients/{id}/ask), so the scope is a project. "All
-// recordings" isn't offered or mentioned at all until the server can ask across them. Its words are the window's
-// language (D-261); the projects' names, the answer and its sources are as they are.
+// recordings" isn't offered or mentioned at all until the server can ask across them. A plan without Ask (`ai_notes`)
+// says so before anything is typed, with its way to the plans; what was written or answered before stays to be read. Its
+// words are the window's language (D-261); the projects' names, the answer and its sources are as they are.
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { notifyWhenAway } from "../../lib/notify";
@@ -11,6 +12,7 @@ import { timestamp } from "../../lib/format";
 import { isConnectionText } from "../../lib/connection";
 import { Banner, Button, Card, EmptyState, Icons, List, ListRow, ListSection, Loading, Segmented, Select, Skeleton, TextArea } from "../components";
 import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
+import { LockedChip, useLocked } from "../../views/main/Upgrade";
 import { AnswerFeedback } from "./AnswerFeedback";
 import { createAskMemory, type AskMemory, type AskState } from "./askMemory";
 
@@ -75,6 +77,9 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
   const held = memory ?? own;
   const { projectId, question, language, ...now } = useSyncExternalStore(held.watch, held.read);
   const [copied, setCopied] = useState(false);
+  const [inQuestion, setInQuestion] = useState(false);
+  // Only when the server's answer says the plan leaves Ask out: not read yet, offline or an older server locks nothing.
+  const locked = useLocked("ai_notes");
   const picked = projects.find((p) => p.id === projectId);
   const chosen = picked ?? projects[0] ?? null;
   // An answer is about the project it was asked of: when that one is gone, it is no answer about the first one.
@@ -105,9 +110,14 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
     field?.setSelectionRange(field.value.length, field.value.length);
   };
   const none = projects.length === 0;
+  // The plan can bring Ask while the page is open, under the upgrade sheet too: the cursor is then taken from nobody.
+  const wasLocked = useRef(false);
   useEffect(() => {
-    if (!embedded && !none) toQuestion();
-  }, [embedded, none]);
+    if (locked) wasLocked.current = true;
+    if (embedded || none || locked) return;
+    if (wasLocked.current && document.activeElement && document.activeElement !== document.body) return;
+    toQuestion();
+  }, [embedded, none, locked]);
   const pressed = (e: MouseEvent) => {
     if (e.detail > 0 && e.target instanceof Element && e.target.closest('[role="option"], [role="radio"]')) toQuestion();
   };
@@ -116,7 +126,8 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
     held.put(id === chosen?.id ? { projectId: id } : { projectId: id, state: { kind: "idle" } });
   };
 
-  if (none) {
+  // A plan without Ask says that first: projects alone would not bring it.
+  if (none && !locked) {
     return (
       <div className="el-page el-page--narrow" data-v2="ask">
         <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Ask")}</h1></header>
@@ -128,7 +139,7 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
   }
 
   const ask = async () => {
-    if (!chosen || !question.trim() || aiReady === false) return;
+    if (locked || !chosen || !question.trim() || aiReady === false) return;
     const asking: AskState = { kind: "asking" };
     held.put({ projectId: chosen.id, state: asking });
     setCopied(false);
@@ -150,34 +161,45 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
     <div className={embedded ? "el-ask el-ask--embedded" : "el-page el-page--narrow"} data-v2="ask" ref={box} onClick={pressed}>
       {!embedded && <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Ask")}</h1></header>}
       <Card className="el-form">
-        {!embedded && <div className="el-field">
+        {locked && <LockedChip feature="ai_notes" label={embedded ? t("Ask: answers about this project, from its recordings and files") : t("Ask: answers about your projects, from their recordings and files")} />}
+        {locked && <span className="el-secondary" role="status">{t("Not in your plan")}</span>}
+        {!locked && !embedded && <div className="el-field">
           {/* Projects only: asking across all recordings comes when the server can; until then it isn't offered at all. */}
           <Select label={t("Ask about")} value={chosen?.id ?? ""} onChange={choose} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
         </div>}
-        <TextArea label={t("Your question")} value={question} placeholder={t("What did Bilal Traders agree on payment?")} rows={3}
-          onChange={(e) => held.put({ question: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
-        <div className="el-ask__row">
+        {/* The project's choice is away under the lock: a kept answer still says which one it is about. */}
+        {locked && !embedded && chosen && (state.kind === "asking" || state.kind === "answer") && (
+          <span className="el-caption" dir="auto">{t("Project: :name", { name: chosen.name })}</span>
+        )}
+        {/* One field, locked or not: a lock that comes while someone types leaves the cursor in it, so no next letter is
+            a shortcut of the window. Under the lock it only holds what was written, and an empty one goes with the cursor. */}
+        {(!locked || !!question.trim() || inQuestion) && (
+          <TextArea label={t("Your question")} value={question} placeholder={locked ? undefined : t("What did Bilal Traders agree on payment?")} rows={3} readOnly={locked}
+            onFocus={() => setInQuestion(true)} onBlur={() => setInQuestion(false)}
+            onChange={(e) => held.put({ question: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
+        )}
+        {!locked && <div className="el-ask__row">
           <div className="el-field">
             <span className="el-field__label">{t("Answer in")}</span>
             <Segmented label={t("Answer in")} options={LANGUAGES} value={language} onChange={(language) => held.put({ language })} />
           </div>
           <Button variant="primary" disabled={!question.trim() || aiReady === false} loading={state.kind === "asking"} loadingLabel={t("Asking")} onClick={() => void ask()}>{t("Ask")}</Button>
-        </div>
+        </div>}
       </Card>
-      {aiReady === false && (
+      {!locked && aiReady === false && (
         <Banner tone="warning" icon={Icons.WarningIcon} testId="ask-no-ai">
           {t("Ask needs AI set up on the server. Ask the person who runs the console to set it up.")}
         </Banner>
       )}
 
-      {state.kind === "idle" && (
+      {!locked && state.kind === "idle" && (
         <EmptyState icon={Icons.AskIcon} title={t("Ask your recordings")} body={t("Pick a project, then ask in your own words. Answers say which recording they come from.")} />
       )}
       {state.kind === "asking" && (
         <Loading label={t("Asking")}><Card className="el-form"><Skeleton width="long" /><Skeleton width="full" /><Skeleton width="medium" /></Card></Loading>
       )}
-      {state.kind === "failed" && (
+      {!locked && state.kind === "failed" && (
         <Banner tone="danger" icon={Icons.ErrorIcon} action={<Button size="sm" onClick={() => void ask()}>{t("Ask")}</Button>}>
           {state.words}
         </Banner>

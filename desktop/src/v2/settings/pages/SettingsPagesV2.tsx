@@ -49,7 +49,7 @@ function targetOf(goal: { page: string; setting: string | null }, seq: number, g
 const ICON_IDS: readonly string[] = ["app.menu_bar_icon", "app.menu_bar_timer", "app.dock_badge"];
 const TRAY_IDS: readonly string[] = ["app.tray_icon", "app.tray_timer", "app.taskbar_badge"];
 
-export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true, onUp }: {
+export function SettingsPagesV2({ section, onHome, onSection, onTrash, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true, onUp }: {
   section: { id: string; seq: number };
   /** Two levels, the panel not beside the page: a group's page has its own way back to the list of the groups. */
   onUp?: () => void;
@@ -66,6 +66,8 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
   onHome: () => void;
   /** Opens a section outside these pages (Help, from the Mac check); without it the way back is Settings. */
   onSection?: (id: string) => void;
+  /** Opens the Library's Trash (Storage's row); without it that row only says how long Trash keeps a recording. */
+  onTrash?: () => void;
   run: Run;
   status: AppStatus;
   /** The app's status after signing out (Sign out everywhere). */
@@ -136,7 +138,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
         const keeping = account && retentionOf(account) ? account : null;
         return (
           <StoragePageV2 limitBytes={entitlements?.limits.storage_bytes?.limit ?? status.plan.storageBytes}
-            retention={keeping && <RetentionGroup account={keeping} onAccount={setAccount} run={run} />} />
+            retention={keeping && <RetentionGroup account={keeping} onAccount={setAccount} run={run} />} onTrash={onTrash} />
         );
       }
       case "appearance": return <AppearancePageV2 theme={themeChoice} onTheme={chooseTheme} rail={threeLevels} zoom={zoom} language={language} />;

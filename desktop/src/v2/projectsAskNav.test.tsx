@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import MainApp from "../views/main/MainApp";
 import type { ClientFolder, ClientWorkspace, LibraryItem } from "../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../test/fixtures";
+import { makeEntitlements, makeItem, makeSettings, makeStatus, withFeature } from "../test/fixtures";
 import { lowestPlan, planName, resetEntitlementsForTests } from "../lib/entitlements";
 import { Shell, type ShellWorkspace } from "./shell/Shell";
 import { LibraryV2 } from "./library/LibraryV2";
@@ -329,6 +329,7 @@ describe("request links", () => {
 });
 
 describe("Ask", () => {
+  beforeEach(() => resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes")));
   const PROJECTS = [{ id: "c0", name: "Qureshi Textiles" }];
   const ask = () => render(<AskV2 projects={PROJECTS} onOpenAt={vi.fn()} onOpenProject={vi.fn()} onLibrary={vi.fn()} />);
 

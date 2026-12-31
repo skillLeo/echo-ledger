@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup as cleanupPage, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ClientFolder, ClientWorkspace, MemoryLine } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { makeItem } from "../../test/fixtures";
+import { makeEntitlements, makeItem, withFeature } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { WorkspaceV2 } from "../workspace/WorkspaceV2";
 import { overviewSummary } from "./ProjectOverview";
@@ -135,6 +135,29 @@ describe("a project's page with projects_v2", () => {
     await openTab("Overview");
     fireEvent.click(within(screen.getByRole("region", { name: "Recent" })).getByRole("button", { name: "View all" }));
     expect(screen.getByRole("tab", { name: /^Recordings/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("the Ask box's question is sent once: not again when the plan ends and is back, nor when its tab opens again", async () => {
+    respond("client_ask", { data: { answer: "Meezan Bank.", citations: [] } });
+    resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes"));
+    await show();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask anything about this project" }), { target: { value: "Which bank opens the LC?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await act(flushAsync);
+    expect(screen.getByText("Meezan Bank.")).toBeInTheDocument();
+    act(() => resetEntitlementsForTests(makeEntitlements()));
+    expect(screen.getByTestId("locked-ai_notes")).toBeInTheDocument();
+    expect(screen.getByText("Meezan Bank.")).toBeInTheDocument();
+    await openTab("Overview");
+    expect(screen.queryByRole("textbox", { name: "Ask anything about this project" })).toBeNull();
+    await openTab("Ask");
+    act(() => resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes")));
+    await act(flushAsync);
+    await openTab("Overview");
+    await openTab("Ask");
+    expect(screen.getByRole("textbox", { name: "Your question" })).toHaveValue("Which bank opens the LC?");
+    expect(screen.getByText("Meezan Bank.")).toBeInTheDocument();
+    expect(callsOf("client_ask")).toHaveLength(1);
   });
 
   it("a project with nothing in it: three first steps (Record here, Request files, Add a filing rule → Settings)", async () => {

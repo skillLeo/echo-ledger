@@ -61,15 +61,13 @@ return (static function (): Application {
         // database lives as long as the run, and the key it holds is a made-up one (way-out.mjs). A machine that stands is
         // for an app, and there a person may speak: AssemblyAI stays not allowed, unless `start` was told who speaks there.
         $mayHear = getenv('MADAD_STANDS') !== '1' || getenv('MADAD_ASSEMBLYAI_MAY_HEAR') === '1' ? ['assemblyai', 'groq'] : ['groq'];
+        // OpenAI hears only in the owner's own trial, whose voice it is, and only when its start says so (machine.mjs).
+        if (getenv('MADAD_STANDS') === '1' && getenv('MADAD_OPENAI_MAY_HEAR') === '1') {
+            $mayHear[] = 'openai';
+        }
         $ears = array_values(array_intersect($mayHear, $real));
-        if ($ears !== []) {
-            $rights = 'madad.MA-04d.rights';
-            config(['madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), $ears)),
-                "{$rights}.ear2.engines" => $ears, "{$rights}.again.engines" => $ears]);
-        } elseif ($real === []) {
-            // OpenAI hears a line again, as if our privacy page named it, and AssemblyAI before it in the calls that show every end
-            // of a doubt: one company alone cannot outvote the live engine. Groq is let in too, so that only the relay's row keeps
-            // it out. Only this copy of the list says so.
+        // As if our privacy page named OpenAI for this: only this copy of the list says so.
+        $withOpenAi = static function (): string {
             $engines = storage_path('engines.jsonl');
             if (! is_file($engines)) {
                 $rows = array_map(static function (string $line): string {
@@ -79,7 +77,20 @@ return (static function (): Application {
                 }, array_filter(explode("\n", (string) file_get_contents(config('madad.MA-14a.engines')))));
                 file_put_contents($engines, implode("\n", $rows)."\n", LOCK_EX);
             }
-            config(['madad.MA-14a.engines' => $engines, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['openai', 'assemblyai', 'groq']))]);
+
+            return $engines;
+        };
+        if ($ears !== []) {
+            $rights = 'madad.MA-04d.rights';
+            config(['madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), $ears)),
+                "{$rights}.ear2.engines" => $ears, "{$rights}.again.engines" => $ears]);
+            if (in_array('openai', $ears, true)) {
+                config(['madad.MA-14a.engines' => $withOpenAi()]);
+            }
+        } elseif ($real === []) {
+            // OpenAI hears a line again, and AssemblyAI before it in the calls that show every end of a doubt: one company alone
+            // cannot outvote the live engine. Groq is let in too, so that only the relay's row keeps it out.
+            config(['madad.MA-14a.engines' => $withOpenAi(), 'madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['openai', 'assemblyai', 'groq']))]);
         }
         // The models that translate every finished line (MADAD_TRANSLATES): as if our privacy page named OpenAI, only in this copy.
         if (EveryLine::models() !== []) {

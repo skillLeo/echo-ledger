@@ -8,7 +8,7 @@ import MainApp from "../../views/main/MainApp";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { fileDropClaim } from "../../lib/dropTarget";
 import { answerConfirm } from "../../test/confirm";
-import { makeEntitlements, makeItem, makeScreen, makeSettings, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makeScreen, makeSettings, makeStatus, withFeature } from "../../test/fixtures";
 import { ClientWorkspace as ClientWorkspacePage } from "../../views/main/ClientWorkspace";
 import { RulesSection } from "../../views/main/FilingRules";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
@@ -596,6 +596,70 @@ describe("a locked tab (parity DT-PRJ-012)", () => {
       // Screens is a section of Files (UX-09): its title carries the plan.
       await openTab("Files");
       expect(screen.getByRole("heading", { name: /^Screens Pro$/ })).toBeInTheDocument();
+    } finally {
+      resetEntitlementsForTests(null);
+    }
+  });
+
+  it("Ask says it before a question can be typed, with the way to the plans", async () => {
+    resetEntitlementsForTests(makeEntitlements());
+    try {
+      await show();
+      await openTab("Ask");
+      const lock = screen.getByTestId("locked-ai_notes");
+      expect(lock).toHaveTextContent("Ask: answers about this project, from its recordings and files");
+      expect(within(lock).getByRole("button", { name: "Call notes, memory and Ask, in Business" })).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Your question" })).toBeNull();
+    } finally {
+      resetEntitlementsForTests(null);
+    }
+  });
+
+  it("on Free, where the app's status leaves Ask out too, the tab is there with its lock, and opens when the plan has it", async () => {
+    resetEntitlementsForTests(makeEntitlements());
+    try {
+      await show({ aiNotesInPlan: false });
+      expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Recordings1", "Files2", "Memory & instructions", "Ask", "Members"]);
+      await openTab("Ask");
+      expect(screen.getByTestId("locked-ai_notes")).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Your question" })).toBeNull();
+      // The account's answer is read before the app's status says the same.
+      act(() => resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes")));
+      expect(screen.getByRole("tab", { name: "Ask" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.queryByTestId("locked-ai_notes")).toBeNull();
+      expect(screen.getByRole("textbox", { name: "Your question" })).not.toHaveAttribute("readonly");
+    } finally {
+      resetEntitlementsForTests(null);
+    }
+  });
+
+  it("Ask's question and answer are still there when the plan ends and when it is back, also after another tab", async () => {
+    respond("client_ask", { data: { answer: "40% in advance.", citations: [] } });
+    resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes"));
+    try {
+      await show();
+      await openTab("Ask");
+      const question = () => screen.getByRole("textbox", { name: "Your question" });
+      fireEvent.change(question(), { target: { value: "What's the advance?" } });
+      fireEvent.click(within(document.querySelector("[data-v2=ask]") as HTMLElement).getByRole("button", { name: "Ask" }));
+      await act(flushAsync);
+      const kept = () => {
+        expect(question()).toHaveValue("What's the advance?");
+        expect(screen.getByText("40% in advance.")).toBeInTheDocument();
+      };
+      kept();
+      act(() => resetEntitlementsForTests(makeEntitlements()));
+      expect(screen.getByTestId("locked-ai_notes")).toBeInTheDocument();
+      expect(question()).toHaveAttribute("readonly");
+      kept();
+      await openTab("Members");
+      await openTab("Ask");
+      kept();
+      act(() => resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes")));
+      expect(screen.queryByTestId("locked-ai_notes")).toBeNull();
+      expect(question()).not.toHaveAttribute("readonly");
+      kept();
+      expect(callsOf("client_ask")).toHaveLength(1);
     } finally {
       resetEntitlementsForTests(null);
     }

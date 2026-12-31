@@ -27,8 +27,9 @@ export function retentionWords(days: number): string {
 /**
  * `retention`: Keep recordings for (STO-A, RET-01: RetentionV2's group) once the account says it; it says and changes the
  * days in place of the Recordings kept row, after Free up space (or after today's rows on an older server).
+ * `onTrash`: opens the Library's Trash from its row; without it (a window with no such place) the row only says the time.
  */
-export function StoragePageV2({ limitBytes = null, retention = null }: { limitBytes?: number | null; retention?: ReactNode }) {
+export function StoragePageV2({ limitBytes = null, retention = null, onTrash }: { limitBytes?: number | null; retention?: ReactNode; onTrash?: () => void }) {
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const trashHours = useTrashKeepHours();
@@ -49,7 +50,7 @@ export function StoragePageV2({ limitBytes = null, retention = null }: { limitBy
     <ListRow compact anchor="storage.count" title={setting("storage.count").title}
       value={info ? tc(":count recording|:count recordings", info.recordings_count, { count: count(info.recordings_count) }) : undefined} />
     {!retention && <ListRow compact anchor="storage.retention" title={setting("storage.retention").title} value={info ? retentionWords(info.retention_days) : undefined} />}
-    <ListRow compact anchor="storage.bin" title={titleV2(setting("storage.bin"))} value={trashTime(trashHours)} />
+    <ListRow compact anchor="storage.bin" title={titleV2(setting("storage.bin"))} value={trashTime(trashHours)} chevron={!!onTrash} onClick={onTrash} />
   </>;
   // The account's storage (STO-C) from a server that says it, with these rows after Free up space; today's page from an older one.
   return (

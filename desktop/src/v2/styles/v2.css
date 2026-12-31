@@ -1309,10 +1309,13 @@ button.el-step__head { cursor: pointer; }
   cursor: pointer;
 }
 .el-mini__name:hover:not(:disabled) { text-decoration: underline; }
-.el-mini__name--plain { cursor: default; }
+.el-mini__name--plain { cursor: inherit; }
 .el-mini__name--plain:hover { text-decoration: none; }
 .el-mini__time { font-variant-numeric: tabular-nums; }
 .el-mini__actions { justify-content: flex-end; gap: var(--el-space-4); }
+/* The × ends the first line in every state, on the side the language ends on; the text before it gives way, and the line
+   stays as tall as its logo. */
+.el-mini__close { margin-block: calc(-1 * var(--el-space-2)); margin-inline-end: calc(-1 * var(--el-space-8)); }
 /* The card's choice: [Transcribe] at the start, the quiet Delete at the end. */
 .el-mini__actions--choice { justify-content: space-between; }
 .el-mini__status { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-role-text-secondary); }
@@ -4621,3 +4624,21 @@ button.el-submission__part-main:hover .el-submission__part-name { text-decoratio
 :lang(ur) .msg-size-large { font-size: var(--el-text-urdu-title-m-size); }
 /* A sender's colour: the label preset of that name (.el-label--<name>, a data colour of lib/dataColours) sets the shade. */
 .msg-colour { color: var(--label-text); }
+
+/* ---- Compact (Appearance › Density) -------------------------------------------------------------------------
+   The one switch, on <html>: rows, the sidebar and the pages' gaps come closer. The floating windows have no
+   data-design, so they keep their size; the Library's own rows have theirs (.el-rec--compact). Nothing pressed is
+   lower than the small control (28 px). Urdu keeps its line height, its rows' padding, its sidebar and its tables:
+   Nastaliq rises and falls out of anything lower. The Trash's rows are the Library's compact rows, in Urdu too. */
+:root[data-design="v2"][data-density="compact"] .el-row:not(.el-row--compact, .el-row--library) { min-block-size: var(--el-component-list-row-height-compact); }
+:root[data-design="v2"][data-density="compact"] .el-row:not(.el-row--compact, .el-row--library, :lang(ur)) { padding-block: var(--el-space-4); }
+:root[data-design="v2"][data-density="compact"] .el-row--compact:not(.el-row--library, .el-row--note) { min-block-size: var(--el-component-button-height); padding-block: var(--el-space-2); row-gap: var(--el-space-2); }
+:root[data-design="v2"][data-density="compact"] .el-row--compact:not(.el-row--library, .el-row--note):lang(ur) { min-block-size: var(--el-space-40); padding-block: var(--el-space-4); row-gap: var(--el-space-4); }
+:root[data-design="v2"][data-density="compact"] .el-row--library { min-block-size: calc(var(--el-space-48) + var(--el-space-8)); padding-block: var(--el-space-4); }
+:root[data-design="v2"][data-density="compact"] :is(.el-table th, .el-table td):not(:lang(ur)) { padding-block: var(--el-space-4); }
+:root[data-design="v2"][data-density="compact"] .el-sidebar .el-nav-item:not(.el-nav-item--sub, :lang(ur)) { min-block-size: var(--el-desktop-panel-item-height); }
+:root[data-design="v2"][data-density="compact"] .el-shell--nav .el-panel :is(.el-nav-item, .el-pv2-all, .el-pv2-row__main, .el-pv2-rec__hit):not(:lang(ur)) { min-block-size: var(--el-desktop-control-height-small); }
+:root[data-design="v2"][data-density="compact"] .el-panel__body:not(:lang(ur)) { gap: var(--el-space-4); }
+:root[data-design="v2"][data-density="compact"] :is(.el-page:not(.el-lib__main), .el-settings-part) { gap: var(--el-space-12); }
+:root[data-design="v2"][data-density="compact"] .el-group:not(:lang(ur)) { gap: var(--el-space-4); }
+:root[data-design="v2"][data-density="compact"] .el-settings-part + .el-settings-part { padding-block-start: var(--el-space-16); }

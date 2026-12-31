@@ -40,6 +40,7 @@ function setup() {
   respondAll({
     overlay_set_hit_regions: undefined, pending_open: undefined, ask_answer: undefined, call_card_answer: undefined, call_undo: undefined,
     call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined, call_undo_hover: undefined,
+    call_card_hide: undefined, pill_drag: undefined,
   });
 }
 
@@ -57,10 +58,10 @@ describe("the card (Ask me, after the call)", () => {
     expect(card).toHaveTextContent("0:44 · just now");
     expect(card).toHaveTextContent("Close to keep audio only");
     expect(card.querySelector(".call-card-logo .source-logo"), "WhatsApp's own logo, as in the Library").not.toBeNull();
-    // One filled button, Transcribe; Delete is a quiet text button; the × saves the audio only.
+    // One filled button, Transcribe; Delete is a quiet text button; the × only closes.
     expect(button("Transcribe")).toHaveClass("ctl-btn", "primary");
     expect(button("Delete")).toHaveClass("call-text-btn");
-    expect(button("Save audio only")).toBeInTheDocument();
+    expect(button("Close")).toBeInTheDocument();
     expect(card.querySelectorAll(".primary")).toHaveLength(1);
     expect(card.textContent).not.toMatch(/\b(Keep|Skip|Discard)\b/);
   });
@@ -84,23 +85,16 @@ describe("the card (Ask me, after the call)", () => {
     expect(callsOf("pending_keep")).toEqual([]);
   });
 
-  it("the ×, Esc and a swipe away save the audio only", async () => {
+  it.each([
+    ["the ×", () => fireEvent.click(button("Close"))],
+    ["Esc", () => fireEvent.keyDown(window, { key: "Escape" })],
+  ])("%s puts the card away and answers nothing", async (_how, close) => {
     await renderWindow(makeAfterCallState({ ask: makeChipItem("p1") }));
-    fireEvent.click(button("Save audio only"));
+    close();
     await flushAsync();
-    fireEvent.keyDown(window, { key: "Escape" });
-    await flushAsync();
-    const card = chip()!;
-    fireEvent.pointerDown(card, { button: 0, clientX: 200, pointerId: 1 });
-    fireEvent.pointerMove(card, { clientX: 260, pointerId: 1 });
-    fireEvent.pointerUp(card, { clientX: 260, pointerId: 1 });
-    await flushAsync();
-    expect(callsOf("call_card_answer")).toHaveLength(2);
-    fireEvent.pointerDown(card, { button: 0, clientX: 200, pointerId: 1 });
-    fireEvent.pointerMove(card, { clientX: 100, pointerId: 1 });
-    fireEvent.pointerUp(card, { clientX: 100, pointerId: 1 });
-    await flushAsync();
-    expect(callsOf("call_card_answer")).toEqual([1, 2, 3].map(() => ({ id: "p1", choice: "audio" })));
+    expect(callsOf("call_card_hide")).toEqual([{ ids: ["p1"] }]);
+    expect(callsOf("call_card_answer")).toEqual([]);
+    expect(chip()).toBeNull();
   });
 
   it("8 s with no choice: the core sends Saved as audio, with Transcribe and Undo", async () => {
@@ -170,6 +164,27 @@ describe("the card (Ask me, after the call)", () => {
     const line = container.querySelector<HTMLElement>(".call-card-line > span")!;
     expect(line.style.animationDuration).toBe("4s");
     expect(line.style.getPropertyValue("--from")).toBe("0.5");
+  });
+
+  it("held by the core (its menu open), the line stands still where it was, then runs on from there", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-04T10:00:04Z"));
+    const item = makeChipItem("p1", { deadlineAt: "2026-11-04T10:00:08Z" });
+    const { container } = await renderWindow(makeAfterCallState({ ask: item }));
+    const line = () => container.querySelector<HTMLElement>(".call-card-line > span")!;
+    const before = line();
+    await emitEvent("aftercall:state", makeAfterCallState({ ask: { ...item, deadlineAt: "2026-11-04T10:01:04Z" } }));
+    expect(line(), "the same line, not a new one from full").toBe(before);
+    expect(line().style.animationDuration).toBe("4s");
+    expect(line().style.getPropertyValue("--from")).toBe("0.5");
+    expect(line().style.animationPlayState).toBe("paused");
+    // Let go 20 s later with its 4 s left: a new line from the same place, running.
+    vi.setSystemTime(new Date("2026-11-04T10:00:24Z"));
+    await emitEvent("aftercall:state", makeAfterCallState({ ask: { ...item, deadlineAt: "2026-11-04T10:00:28Z" } }));
+    expect(line()).not.toBe(before);
+    expect(line().style.animationDuration).toBe("4s");
+    expect(line().style.getPropertyValue("--from")).toBe("0.5");
+    expect(line().style.animationPlayState).toBe("");
   });
 
   it("keeps the card and says why when an answer fails", async () => {
@@ -311,7 +326,7 @@ describe("back-to-back calls", () => {
     expect(callsOf("call_undo")).toEqual([{ id: "b" }]);
   });
 
-  it("one grouped card says how many were saved as audio; Review opens the Library, × closes it", async () => {
+  it("one grouped card says how many were saved as audio; Review opens the Library, × only hides it", async () => {
     await renderWindow(makeAfterCallState({ group: makeCallGroup(["g1", "g2", "g3"].map((id) => makeCallDone({ id, kind: "audio" }))) }));
     expect(screen.getByTestId("call-group")).toHaveTextContent("3 calls saved as audio");
     expect(document.querySelectorAll("[data-testid=keep-chip], [data-testid=call-group]")).toHaveLength(1);
@@ -323,7 +338,9 @@ describe("back-to-back calls", () => {
     expect(screen.getAllByTestId("call-group-row"), "the newest three; the rest are a Review away").toHaveLength(3);
     fireEvent.click(button("Close"));
     await flushAsync();
-    expect(callsOf("call_group_close")).toEqual([{ review: true }, { review: false }]);
+    expect(callsOf("call_group_close"), "the × applies nothing").toEqual([{ review: true }]);
+    expect(callsOf("call_card_hide")).toEqual([{ ids: ["g1", "g2", "g3", "g4"] }]);
+    expect(screen.queryByTestId("call-group")).not.toBeInTheDocument();
   });
 });
 
@@ -547,6 +564,13 @@ describe("a call not recorded for full storage (STO-C)", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(callsOf("after_call_refused")).toHaveLength(2));
     expect(callsOf("after_call_refused")[1]).toEqual({ freeUp: false });
+  });
+
+  it.each([true, false])("its × is Not now (small card: %s)", async (compact) => {
+    await renderWindow(makeAfterCallState({ refused: refused(), compact }));
+    fireEvent.click(within(await screen.findByTestId("call-not-recorded")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(callsOf("after_call_refused")).toEqual([{ freeUp: false }]));
+    await waitFor(() => expect(screen.queryByTestId("call-not-recorded")).toBeNull());
   });
 
   it("the small card says it too", async () => {

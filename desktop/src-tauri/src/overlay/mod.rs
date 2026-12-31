@@ -790,9 +790,18 @@ fn place_dictation<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
 }
 
 /// Puts the after-call window next to the recording pill (the call choice): under the pill where it is now, else
-/// where it would open (its saved position or top-centre), above it when there is no room below.
+/// where it would open (its saved position or top-centre), above it when there is no room below. Once the person dragged
+/// it somewhere it goes there instead, while that display is connected ([`place::card_spot`]); never while it is dragged.
 pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+    if window.label() == REVIEW && drag::holds(REVIEW) {
+        return;
+    }
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
+    let left = app.try_state::<crate::AppState>().and_then(|s| place::saved(&s.settings(), window.label()));
+    if let Some(at) = place::card_spot(left, &desk.areas, size, frame_scale(window)) {
+        put(window, at);
+        return;
+    }
     let logical = scaled_size(floating::pill_frame(PILL_SIZE), text_scale());
     let logical = (logical.0 as u32, logical.1 as u32);
     // A pill window built but not placed yet (the windows are built at once on threads of their own, as at a start)
@@ -824,7 +833,8 @@ pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<
 }
 
 /// [`fit_to_text_size`] and [`place_beside_pill`] for the after-call window, on a task of its own (they wait for the
-/// main thread): each time it shows something, so it follows the pill wherever it was dragged.
+/// main thread): each time it shows something, so it follows the pill wherever it was dragged, or stays where the
+/// person put it.
 fn place_review_later<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1052,8 +1062,9 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
             placed_pill(&window);
         }
         // Captions the person placed keep their new place there (with their size), not the one on the display they left.
-        if label == OVERLAY && app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some()) {
-            place::keep(app, OVERLAY, None);
+        // So does the card after a call.
+        if [OVERLAY, REVIEW].contains(&label) && app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), label).is_some()) {
+            place::keep(app, label, None);
         }
     }
     Ok(())

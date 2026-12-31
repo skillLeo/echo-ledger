@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makeSettings, makeStatus, withFeature } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -90,6 +90,7 @@ describe("People & projects in the app", () => {
 
   it("opens the project's Files, not what is known of the person, from the document under an answer of Ask", async () => {
     app({ md_people: true });
+    resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes"));
     respond("client_ask", { data: { answer: "On December 2.", citations: [{ type: "file", file_id: "f1", title: "Offer.pdf", page: 2 }] } });
     await openPlace("Ask");
     fireEvent.change(await screen.findByRole("textbox", { name: "Your question" }, WAIT), { target: { value: "When?" } });

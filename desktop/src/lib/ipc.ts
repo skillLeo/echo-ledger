@@ -670,6 +670,7 @@ export interface Settings {
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
   floatingPlaces: FloatingPlaces; // small by default (ui_compact_floating): their place and size on each display (overlay/floating.rs)
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
+  afterCallPlace: WindowPlace | null; // where the person dragged the card after a call to (its size is its own)
   browserAutomation: boolean;
   browserAutomationAsked: boolean; // macOS: Automation was asked once, as the "Record?" prompt first named a browser (CA-A6)
   autoRecordApps: Record<string, boolean>;
@@ -3250,7 +3251,8 @@ export const api = {
    *  call or none (overlay/follow.rs). */
   assistCardFit: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) =>
     invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
-  /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
+  /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule
+   * and the card after a call beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   /** Small by default (ui_compact_floating): the window that asks at S, M or L in its language now (Urdu captions are
    *  taller at S and M), grown from its nearest corner and kept for its display; refused for a window that isn't
@@ -3266,7 +3268,8 @@ export const api = {
   setPillHidden: (hidden: boolean) => invoke<AppStatus>("set_pill_hidden", { hidden }),
   pillMoved: () => invoke<void>("pill_moved"),
   /** A press on the pill's body moved 4 px: the core starts the system's drag while the press is held, and glides the
-   * dropped pill onto a near edge and keeps its place for that display. */
+   * dropped pill onto a near edge and keeps its place for that display. The card after a call asks for the same drag of
+   * its own window, which stays where it is dropped. */
   pillDrag: () => invoke<void>("pill_drag"),
   recordingState: () => invoke<RecordingState>("recording_state"),
   /** The pill's watchdog: the recording as it stands; the core closes the pill when nothing records. */
@@ -3303,7 +3306,8 @@ export const api = {
   pendingOpen: (id: string, rename: boolean) => invoke<void>("pending_open", { id, rename }),
   /** What the after-call window shows now (the card, a confirmation or the grouped card). */
   afterCallState: () => invoke<AfterCallState>("after_call_state"),
-  /** The card's answer: Transcribe, Save audio only (its ×, Esc or a swipe) or Delete; applied after its 8 s Undo. */
+  /** The card's answer: Transcribe, Save audio only or Delete; applied after its 8 s Undo. Closing the card is no
+   * answer (`callCardHide`). */
   callCardAnswer: (id: string, choice: CallChoice) => invoke<void>("call_card_answer", { id, choice }),
   /** Undo on a confirmation: the call is back on its card. */
   callUndo: (id: string) => invoke<void>("call_undo", { id }),
@@ -3311,14 +3315,20 @@ export const api = {
   callCardHover: (id: string, over: boolean) => invoke<void>("call_card_hover", { id, over }),
   /** The mouse over the Undo confirmation or the grouped card (`over`) or off it: its time held, then counting on. */
   callUndoHover: (over: boolean) => invoke<void>("call_undo_hover", { over }),
+  /** The after-call card's menu (Reset position) opened or closed: the card's time waits while it is open, also with the
+   * mouse on the menu or gone from the card, then counts on. */
+  callCardMenu: (open: boolean) => invoke<void>("call_card_menu", { open }),
   /** The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows
    * to hold it (UX-12). */
   callCardFit: (needed: number, view: number) => invoke<void>("call_card_fit", { needed, view }),
+  /** The card's ×, Esc or two fingers sideways: the card with these calls on it leaves the screen, and nothing about
+   * their recordings changes. */
+  callCardHide: (ids: string[]) => invoke<void>("call_card_hide", { ids }),
   /** Transcribe on "Saved as audio". */
   callDoneTranscribe: (id: string) => invoke<void>("call_done_transcribe", { id }),
   /** "Always do this?" › Yes. */
   callAlways: (id: string, value: AfterEachCall) => invoke<void>("call_always", { id, value }),
-  /** The grouped card: Review (opens the Library) or its ×. */
+  /** The grouped card's choices applied now; Review also opens the Library. Its × only hides it (`callCardHide`). */
   callGroupClose: (review: boolean) => invoke<void>("call_group_close", { review }),
   /** The pill's menu or the start banner opened or closed: its window grows for it and gives the screen back after. */
   /** The pill's Hide from screen shares ›: the main window hidden for one of the menus' times; null: Stop hiding. */

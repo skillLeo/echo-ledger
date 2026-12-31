@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SettingsPatch } from "../../../lib/ipc";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../../test/tauri";
-import { makeItem, makeMicUser, makeSettings, makeStatus, sampleEntitlements } from "../../../test/fixtures";
+import { makeItem, makeMicUser, makePendingItem, makeSettings, makeStatus, makeTranscript, sampleEntitlements } from "../../../test/fixtures";
 import { resetEntitlementsForTests } from "../../../lib/entitlements";
 import { setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { GOAL_GROUPS, entryOf } from "../groups";
@@ -271,7 +271,8 @@ describe("the app in two levels (ui_v2.library)", () => {
     Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
     return () => Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true, writable: true });
   });
-  const app = async (flags: Record<string, boolean> = {}) => {
+  /** `more`: the core's other answers, for an app that was used before. */
+  const app = async (flags: Record<string, boolean> = {}, more?: () => void) => {
     respond("app_status", makeStatus({ platform: "macos" }));
     respond("library_list", [makeItem("a")]);
     respond("library_refresh", [makeItem("a")]);
@@ -282,6 +283,7 @@ describe("the app in two levels (ui_v2.library)", () => {
     respond("dock_activity_set", null);
     respond("activity_list", { data: [], unread_count: 0 });
     respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.settings": true, "ui_v2.library": true, ...flags }, ui_classic: false });
+    more?.();
     render(<MainApp />);
     for (let i = 0; i < 3; i++) await act(flushAsync);
     await screen.findByRole("navigation", { name: "Main" }, { timeout: 15_000 });
@@ -362,6 +364,131 @@ describe("the app in two levels (ui_v2.library)", () => {
     fireEvent.click(arrow("Back"));
     await settle();
     expect(onRail(/^Settings/)).not.toHaveAttribute("aria-current");
+  });
+
+  it("Storage's Trash row opens the Library's Trash; one Back is Storage again, never All recordings on the way", async () => {
+    await app();
+    fireEvent.click(onRail(/^Settings/));
+    await settle();
+    fireEvent.click(panel().getByRole("button", { name: /^Storage/ }));
+    await settle();
+    await pageTitle("Storage");
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-setting="storage.bin"]')!).getByRole("button", { name: "Trash" }));
+    await settle();
+    expect(await screen.findByRole("region", { name: "Trash is empty" })).toBeInTheDocument();
+    expect(onRail(/^Library/)).toHaveAttribute("aria-current", "page");
+    fireEvent.click(arrow("Back"));
+    await settle();
+    await pageTitle("Storage");
+    expect(onRail(/^Settings/)).toHaveAttribute("aria-current", "page");
+    // And Forward is the Trash again.
+    fireEvent.click(arrow("Forward"));
+    await settle();
+    expect(await screen.findByRole("region", { name: "Trash is empty" })).toBeInTheDocument();
+  });
+
+  const storageTrash = () => within(document.querySelector<HTMLElement>('[data-setting="storage.bin"]')!).getByRole("button", { name: "Trash" });
+  const trashShown = () => screen.findByRole("region", { name: "Trash is empty" });
+  const go = async (nav: Record<string, unknown>) => {
+    await act(() => emitEvent("main:navigate", { pendingId: null, rename: false, ...nav }));
+    await settle();
+  };
+  const h1 = () => screen.getByRole("heading", { level: 1 });
+  /** Two recordings, one of them audio only, and a call that waits for a decision. */
+  const usedBefore = () => {
+    const items = [
+      makeItem("a", { title: "Bilal Usmani" }),
+      makeItem("b", { title: "Voice memo", status: "audio_only", transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }),
+    ];
+    respond("app_status", makeStatus({ platform: "macos", pendingDecisions: 1 }));
+    respond("library_list", items);
+    respond("library_refresh", items);
+    respond("session_detail", {});
+    respond("transcript_detail", makeTranscript({ id: "tr-a" }));
+    respond("pending_list", [makePendingItem("p1", { title: "Board call" })]);
+    respond("upload_list", []);
+    respond("skipped_list", []);
+  };
+
+  it.each<[string, () => Promise<void>]>([
+    ["a recording opened from a notice", async () => {
+      await go({ view: "library", recordingId: "a" });
+      expect(await screen.findByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeInTheDocument();
+    }],
+    ["Home's audio only recordings", async () => {
+      await go({ view: "record" });
+      fireEvent.click(await screen.findByRole("button", { name: "1 recording is audio only" }));
+      await settle();
+      expect(h1()).toHaveTextContent(/^Audio only/);
+    }],
+    ["Home's waiting call", async () => {
+      await go({ view: "record" });
+      fireEvent.click(await screen.findByRole("button", { name: "1 call waits for your decision" }));
+      await settle();
+      expect(h1()).toHaveTextContent(/^Needs you/);
+    }],
+    ["Activity's Review", async () => {
+      fireEvent.click(onRail(/^Activity/));
+      await settle();
+      fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+      await settle();
+      expect(h1()).toHaveTextContent(/^Needs you/);
+    }],
+    // Kept from the last start, and the Library not opened since.
+    ["the recording that was open when the window last closed", async () => undefined],
+  ])("Storage's Trash row is always the Trash, also after %s; one Back is Storage", async (name, before) => {
+    await app({ "ui_v2.home": true }, () => {
+      usedBefore();
+      if (name.startsWith("the recording that was open")) respond("main_view_get", JSON.stringify({ tab: "settings", recordingId: "a", scroll: {} }));
+    });
+    await before();
+    await go({ view: "settings", section: "storage" });
+    await pageTitle("Storage");
+    fireEvent.click(storageTrash());
+    await settle();
+    expect(await trashShown()).toBeInTheDocument();
+    expect(h1()).toHaveTextContent(/^Trash/);
+    expect(onRail(/^Library/)).toHaveAttribute("aria-current", "page");
+    fireEvent.click(arrow("Back"));
+    await settle();
+    await pageTitle("Storage");
+  });
+
+  it("only the way in from Storage skips All recordings: the Library opened again later has it as its step, as for every view", async () => {
+    await app({}, usedBefore);
+    await go({ view: "settings", section: "storage" });
+    await pageTitle("Storage");
+    fireEvent.click(storageTrash());
+    await settle();
+    await trashShown();
+    await go({ view: "settings" });
+    await pageTitle("Storage");
+    // The window is asked for the Library, no place named: where it was.
+    await go({ view: "library" });
+    await trashShown();
+    fireEvent.click(arrow("Back"));
+    await settle();
+    expect(h1()).toHaveTextContent(/^All recordings/);
+    expect(onRail(/^Library/)).toHaveAttribute("aria-current", "page");
+  });
+
+  it("with the Library still classic's, Storage's Trash row opens its Trash, once, without the recording opened before", async () => {
+    await app({ "ui_v2.library": false }, usedBefore);
+    const bin = () => screen.queryByRole("region", { name: "Trash" });
+    await go({ view: "library", recordingId: "a" });
+    expect(await screen.findByRole("heading", { name: "Bilal Usmani" })).toBeInTheDocument();
+    await go({ view: "settings", section: "storage" });
+    await pageTitle("Storage");
+    fireEvent.click(storageTrash());
+    await settle();
+    expect(bin()).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "Bilal Usmani" })).toBeNull();
+    // Settings again is Storage still, and the Library opened later is the Library.
+    await go({ view: "settings" });
+    await pageTitle("Storage");
+    await go({ view: "library" });
+    expect(screen.getByRole("heading", { level: 1, name: "Library" })).toBeInTheDocument();
+    expect(bin()).toBeNull();
   });
 
   it("in a small window (no panel beside the page) a group's page has \"‹ Settings\": to the list, the keyboard on the group it came from; Esc does it too", async () => {

@@ -1588,7 +1588,8 @@ pub async fn overlay_resize(app: AppHandle, window: WebviewWindow, edge: crate::
     crate::overlay::place::start_resize(&app, &window, edge, "page");
 }
 
-/// "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill.
+/// "Reset position": the captions or the card go back to their own place and size, the dictation capsule and the card
+/// after a call beside the pill.
 #[tauri::command]
 pub async fn overlay_reset_place(app: AppHandle, window: WebviewWindow) {
     crate::overlay::place::reset(&app, window.label());
@@ -5339,7 +5340,7 @@ pub fn after_call_discard_undo(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::call_undo(&app, &id)
 }
 
-/// The card's answer: `transcribe`, `audio` (its ×, Esc or a swipe: Save audio only) or `delete`. Applied once the
+/// The card's answer: `transcribe`, `audio` (Save audio only) or `delete`. Applied once the
 /// confirmation's 5 s are over.
 #[tauri::command]
 pub fn call_card_answer(app: AppHandle, id: String, choice: crate::after_call::CallChoice) -> AppResult<()> {
@@ -5376,11 +5377,26 @@ pub fn call_card_hover(app: AppHandle, id: String, over: bool) -> AppResult<()> 
     crate::actions::card_hover(&app, &id, over)
 }
 
+/// The after-call card's menu (Reset position) opened or closed: the card's time waits while it is open.
+#[tauri::command]
+pub fn call_card_menu(app: AppHandle, open: bool) -> AppResult<()> {
+    crate::actions::card_menu(&app, open)
+}
+
 /// The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows to
 /// hold it. Async: the window's size is set on the main thread.
 #[tauri::command]
 pub async fn call_card_fit(app: AppHandle, needed: f64, view: f64) -> AppResult<()> {
     crate::overlay::fit_review_to(&app, needed, view);
+    Ok(())
+}
+
+/// The card after a call closed (its ×, Esc, two fingers sideways) with the calls `ids` on it: off the screen only,
+/// nothing about their recordings changes. As the card's other commands it works while EchoLedger is locked: the card
+/// shows then too, and hiding it reveals nothing.
+#[tauri::command]
+pub fn call_card_hide(app: AppHandle, ids: Vec<String>) -> AppResult<()> {
+    crate::actions::card_hide(&app, &ids);
     Ok(())
 }
 

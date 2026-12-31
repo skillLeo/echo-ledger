@@ -375,8 +375,57 @@
 .call-error { color: var(--danger); font-size: var(--text-xs); }
 /* The rest of a grouped card under a reopened card: each row with its own Undo, apart from the card's own choices. */
 .call-held { display: flex; flex-direction: column; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--border); }
-/* Taller than the window allows (many Delete rows): the card scrolls, every row still there. */
-.review-root { overflow-y: auto; }
+/* Taller than the window allows (many Delete rows): the card scrolls, every row still there. Never sideways: that is
+   the card's own slide. */
+.review-root { overflow-x: hidden; overflow-y: auto; }
+/* Every after-call card is moved with the mouse (its window goes with it), its buttons still buttons. */
+.review-root .call-card,
+.review-root .el-mini,
+.review-root .el-aftercall { cursor: grab; user-select: none; -webkit-user-select: none; }
+.review-root .call-card:active,
+.review-root .el-mini:active,
+.review-root .el-aftercall:active { cursor: grabbing; }
+/* Two fingers sideways (lib/afterCallCard.ts): the card is under them at once, then goes back to its place or off. */
+.review-root [data-slide] {
+  animation-name: none;
+  transition: transform var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out);
+}
+.review-root [data-slide="follow"] { transition: none; }
+/* A right-click on the card: Reset position, over it where it was asked for (views/review/CardMenu.tsx). */
+.card-menu {
+  position: fixed;
+  z-index: 2;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+/* Urdu: the face, size and line of the small card's buttons beside it (v2.css). */
+.card-menu:lang(ur) {
+  font-family: "EL Urdu Line", var(--el-text-urdu-body-font);
+  font-size: var(--el-text-urdu-caption-size);
+  line-height: var(--el-text-urdu-caption-line);
+}
+/* The card's time waits while its menu is open: its line stands still. */
+.review-root:has(> .card-menu) :is(.call-card-line, .el-aftercall__line, .el-mini__line) > span { animation-play-state: paused; }
+.card-menu-item {
+  display: block;
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.card-menu-item:hover { background: var(--surface-2); }
 
 .ctl-btn {
   display: inline-flex;
@@ -424,6 +473,7 @@
 .rec-choice:focus-visible,
 .rec-menu-item:focus-visible,
 .call-text-btn:focus-visible,
+.card-menu-item:focus-visible,
 .call-card-name:focus-visible {
   outline: 2px solid var(--ctl-focus);
   outline-offset: 2px;
@@ -438,6 +488,7 @@
   .ask-chip { animation: none; }
   .call-card-line > span { animation: none; transform: scaleX(var(--from, 1)); }
   .ask-progress { display: none; }
+  .review-root [data-slide] { transition: none; }
 }
 
 /* The screens button (v1.5, SCR-01): on in the text colour with an accent dot, waiting in the pause colour, off muted and

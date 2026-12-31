@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makeSettings, makeStatus, makeTranscript, withFeature } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { ALONE_MS, SAME_WORD_MS } from "../../lib/loneKey";
 
@@ -52,7 +52,7 @@ async function openAsk() {
 beforeEach(() => {
   Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
   resetTauriMock();
-  resetEntitlementsForTests(makeEntitlements());
+  resetEntitlementsForTests(withFeature(makeEntitlements(), "ai_notes"));
   localStorage.clear();
 });
 

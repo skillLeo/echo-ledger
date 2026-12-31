@@ -6,7 +6,7 @@
 //   screens kept in its meetings (once a tab of their own);
 // - Memory & instructions: the AI notes switch and budget, the brief (Edit, Save brief, Write again), memory (pin,
 //   remove, add), instructions; then the call notes (once a tab of their own);
-// - Ask: Ask with Copy answer (when the plan has AI notes);
+// - Ask: Ask with Copy answer (a plan without it shows its lock there);
 // - Members: who can open it (UX-09): you, and whoever its share links let in, with Share and Send a copy;
 // and Share, Request files and the project menu, whose dialogs stay the Projects page's. The tabs' order is UX-09's:
 // Recordings · Files · Memory & instructions · Ask · Members.
@@ -23,10 +23,11 @@ import { ancestors } from "../../lib/projects";
 import { notifyWhenAway } from "../../lib/notify";
 import { confirmAction } from "../../lib/confirm";
 import { noAiNotes } from "../../lib/plan";
+import { useEntitlements } from "../../lib/entitlements";
 import { placeText } from "../../lib/placeNames";
 import { BRIEF_FIELDS, budgetLine, workspaceBusy } from "../../views/main/ClientWorkspace";
 import { NotesSections } from "../../views/main/CallNotes";
-import { LockedChip, PlanBadge, useLocked, useLockedTag } from "../../views/main/Upgrade";
+import { PlanBadge, useLocked, useLockedTag } from "../../views/main/Upgrade";
 import { ProjectScreensV2 } from "./ProjectScreensV2";
 import type { Notify } from "../../lib/notice";
 import {
@@ -36,6 +37,7 @@ import {
 import { Menu, type MenuItem } from "../components/Menu";
 import { MembersTab } from "./MembersTab";
 import { AskV2 } from "../ask/AskV2";
+import { createAskMemory } from "../ask/askMemory";
 import { RulesV2 } from "./Rules";
 import { RecordingsTab } from "./RecordingsTab";
 import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
@@ -184,6 +186,13 @@ export function WorkspaceV2({
   const [tab, setTab] = useState<Tab>(startTab?.tab ?? (v2 ? "overview" : "recordings"));
   // The Overview's Ask box: Ask opens with the question and asks it.
   const [asked, setAsked] = useState<{ question: string; seq: number } | null>(null);
+  // Ask's question and answer stay while the project's other tabs are open; a question of the Overview's box begins anew.
+  const askMemory = useMemo(() => createAskMemory({ projectId: project.id, question: asked?.question ?? "" }), [project.id, asked?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  // That question is sent once, as Ask opens with it: coming back to the tab, or the plan coming back, sends nothing.
+  const sentAsk = useRef<number | null>(null);
+  useEffect(() => {
+    if (tab === "ask" && asked) sentAsk.current = asked.seq;
+  }, [tab, asked]);
   // Its submissions' count: the tab's first page, asked for as the page opens and again by the tab, so the tab has its
   // number from the start and the row of tabs doesn't move when it's opened.
   const [sent, setSent] = useState<number | null>(null);
@@ -207,6 +216,9 @@ export function WorkspaceV2({
   const say = useCallback((text: string, action?: { label: string; run: () => void }, error?: boolean) => setMessage({ id: Date.now(), text, action, error }), []);
   const update: WorkspaceUpdate = useCallback((change) => setWs((cur) => (cur ? change(cur) : cur)), []);
   const askLocked = useLocked("ai_notes");
+  // Ask has its tab when the plan has it, and with its lock when the account's answer says the plan leaves it out. While
+  // that answer is not known, only the app's status speaks (`aiNotesInPlan`), and its no shows no tab.
+  const askTab = !!useEntitlements()?.features.ai_notes || aiNotesInPlan;
   const screensLock = useLockedTag("screen_moments");
   // The brief, memory and recent call notes as one text for another AI chat, as today.
   const copyForAi = async () => {
@@ -270,7 +282,7 @@ export function WorkspaceV2({
   const filesTab: TabItem = { value: "files", label: t("Files"), count: ws ? ws.files.length : null, countLabel: ws ? tc(":count file|:count files", ws.files.length) : undefined };
   // Request links' submissions (request_messages), after Files in both layouts.
   const submissionsTabs: TabItem[] = submissions ? [{ value: "submissions", label: t("Submissions"), count: sent, countLabel: sent === null ? undefined : tc(":count submission|:count submissions", sent) }] : [];
-  const askTabs: TabItem[] = aiNotesInPlan ? [{ value: "ask", label: t("Ask") }] : [];
+  const askTabs: TabItem[] = askTab ? [{ value: "ask", label: t("Ask") }] : [];
   const tabs: TabItem[] = v2 ? [
     { value: "overview", label: t("Overview") }, recordingsTab, filesTab, ...submissionsTabs, ...askTabs,
     { value: "memory", label: t("Memory & instructions") }, { value: "members", label: t("Members") }, { value: "settings", label: t("Settings") },
@@ -326,7 +338,7 @@ export function WorkspaceV2({
       <Tabs label={t("Project")} value={tabs.some((item) => item.value === tab) ? tab : tabs[0].value} onChange={setTab} tabs={tabs}>
         {tab === "overview" && v2 && (
           <ProjectOverview projectName={project.name} recent={newest} ws={ws} aiOn={aiNotes && !askLocked && ws?.ai.configured !== false} summaryFor={rowViews.summaryFor}
-            onAsk={aiNotesInPlan && !askLocked ? (question) => { setAsked({ question, seq: Date.now() }); setTab("ask"); } : null}
+            onAsk={askTab && !askLocked ? (question) => { setAsked({ question, seq: Date.now() }); setTab("ask"); } : null}
             onOpenRecording={onOpenRecording} onRecordings={() => setTab("recordings")} onRecordHere={onRecordHere} onRequest={onRequest}
             onRules={rules ? () => setTab("settings") : null} labelsV2={labelsV2} />
         )}
@@ -356,12 +368,10 @@ export function WorkspaceV2({
         {tab === "submissions" && submissions && (
           <SubmissionsPanel clientId={project.id} projects={all} notify={notify} onOpenRecording={(id) => onOpenRecording(id)} onCount={setSent} />
         )}
-        {tab === "ask" && (askLocked ? (
-          <LockedChip feature="ai_notes" label={t("Ask: answers about this project, from its recordings and files")} />
-        ) : (
-          <AskV2 key={asked?.seq ?? 0} embedded projects={[project]} initialProjectId={project.id} initialQuestion={asked?.question} askNow={!!asked}
+        {tab === "ask" && (
+          <AskV2 key={asked?.seq ?? 0} embedded projects={[project]} memory={askMemory} initialQuestion={asked?.question} askNow={!!asked && sentAsk.current !== asked.seq}
             onOpenAt={(id, ms) => onOpenRecording(id, ms)} onOpenProject={() => setTab("files")} onLibrary={onLibrary} />
-        ))}
+        )}
         {tab === "memory" && wsPart((w) => (
           <>
             <Memory projectId={project.id} projectName={project.name} ws={w} onChanged={update} onOpenRecording={onOpenRecording} say={say}

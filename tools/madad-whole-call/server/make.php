@@ -26,6 +26,7 @@ use App\Models\Device;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\Assist\RelaySecret;
+use App\Services\CallRules;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\InterfaceFlags;
@@ -67,6 +68,16 @@ foreach (['gt_captions', 'md_window', 'md_ear2', 'gt_doubt', 'md_check', 'md_agr
     ...(EveryLine::models() !== [] ? ['md_every_line'] : []),
     ...($asked['trial'] ? [InterfaceFlags::MADAD_TRIAL] : [])] as $flag) {
     $flags->set($flag, false, 0, [], [$user->id]);
+}
+// The owner tries the new version here as people will see it: its design is chosen, with the switches the pictures of the
+// app are made with (desktop/scripts/newCustomerWalk.mjs), and the app's windows may be seen in a screenshot.
+if (getenv('MADAD_STANDS') === '1') {
+    $flags->setDesign($user, 'v2');
+    foreach ([InterfaceFlags::LIVE_ASSIST, ...InterfaceFlags::V21, 'call_rules', 'projects_v2', 'row_menu_v2', 'labels_v2', 'md_page',
+        'ca_card_v2', 'ca_prep_v2', 'ca_names', 'ca_tiers', 'ca_mic_prompt_v2', 'ca_privacy_v2'] as $flag) {
+        $flags->set($flag, false, 0, [], [$user->id]);
+    }
+    app(CallRules::class)->updatePreferences($user, ['hide_live_words' => false, 'private_calls_migrated' => true]);
 }
 
 app(CredentialVault::class)->put('soniox', 'api_key', 'pretend-soniox-account-key');
@@ -165,6 +176,11 @@ if ($file !== null) {
     if ($rule = $file['rule'] ?? null) {
         ClientRule::query()->create([...$of, 'topic_id' => $topics[$rule['topic']], 'kind' => 'price', 'op' => 'at_least', 'value' => ['kind' => 'amount', 'value' => $rule['value'], 'unit' => $rule['unit']], 'text' => $rule['text']]);
     }
+}
+
+// What this person has recorded before (server/library.php).
+if (getenv('MADAD_STANDS') === '1' && ($library = (string) getenv('MADAD_LIBRARY')) !== '') {
+    (require __DIR__.'/library.php')($library, $user, $workspace);
 }
 
 echo json_encode(['email' => $user->email, 'before' => isset($before) ? $before->id : null, 'token' => $device->createToken('device', Device::ABILITIES, now()->addDay())->plainTextToken, 'project' => $project->id], JSON_THROW_ON_ERROR), "\n";

@@ -1,6 +1,6 @@
 // UX-12: the small after-call card next to the pill (interface flag v21_aftercall_card). The core decides it shows and
-// says so (`compact`); the window draws it at 320 x 72, holds its 8 s while the mouse is over it, saves the audio only
-// on Esc, and turns into "Deleted · Undo" on Delete. Without `compact` the window is exactly as before.
+// says so (`compact`); the window draws it at 320 x 72, holds its 8 s while the mouse is over it, only leaves the
+// screen on Esc or its ×, and turns into "Deleted · Undo" on Delete. Without `compact` the window is exactly as before.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function setup() {
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   respondAll({
     overlay_set_hit_regions: undefined, pending_open: undefined, call_card_answer: undefined, call_undo: undefined, call_card_hover: undefined, call_undo_hover: undefined,
-    call_card_fit: undefined, call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined,
+    call_card_fit: undefined, call_card_hide: undefined, pill_drag: undefined, call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined,
   });
 }
 
@@ -89,7 +89,7 @@ describe("the small after-call card", () => {
     expect(screen.getByTestId("after-call-mini-done")).toHaveTextContent("Recording · 2:38");
   });
 
-  it("Transcribe and Delete send the card's answer, Esc saves the audio only, the name opens the recording", async () => {
+  it("Transcribe and Delete send the card's answer, Esc only hides the card, the name opens the recording", async () => {
     draw(small({ ask: ali() }));
     fireEvent.click(screen.getByRole("button", { name: "Transcribe" }));
     await flushAsync();
@@ -97,7 +97,8 @@ describe("the small after-call card", () => {
     await flushAsync();
     fireEvent.keyDown(window, { key: "Escape" });
     await flushAsync();
-    expect(callsOf("call_card_answer")).toEqual([{ id: "p1", choice: "transcribe" }, { id: "p1", choice: "delete" }, { id: "p1", choice: "audio" }]);
+    expect(callsOf("call_card_answer")).toEqual([{ id: "p1", choice: "transcribe" }, { id: "p1", choice: "delete" }]);
+    expect(callsOf("call_card_hide")).toEqual([{ ids: ["p1"] }]);
     fireEvent.click(screen.getByRole("button", { name: "Ali" }));
     await flushAsync();
     expect(callsOf("pending_open")).toEqual([{ id: "p1", rename: true }]);

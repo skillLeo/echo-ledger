@@ -11,8 +11,11 @@
 //!   all: no card and no notification, since either would put the call's name on the shared screen (asked again right
 //!   before a notification shows: [`Center::hidden`]);
 //! - Delete shows "Deleted · Undo" on the same card for 8 s ([`DELETED_SECONDS`]), as every confirmation now lasts;
-//! - the mouse over the card holds its 8 s ([`Hover`], followed by the click-through poll: [`pointer`]); Esc or doing
-//!   nothing saves the audio only and the card goes.
+//! - the mouse over the card holds its 8 s ([`Hover`], followed by the click-through poll: [`pointer`]); doing nothing
+//!   saves the audio only and the card goes;
+//! - its ×, Esc or two fingers sideways on a trackpad close it, in every state it has: the card is off the screen and
+//!   nothing else happens ([`Showing::close`]). The call goes on as if nobody had touched the card: its time runs on, a
+//!   choice made stays made, and nothing is stopped, undone, confirmed or deleted by closing.
 //!
 //! What shows is decided once, when the window has something to show after having nothing, and kept until it is empty
 //! again, so a card never turns into a notification under the person ([`Showing`]). With the flag off the decision is
@@ -161,7 +164,7 @@ pub enum Render {
 }
 
 /// What `state` turns into on `surface` (pure). `asked`: the call whose card was shown since the window last had nothing,
-/// whose audio-only confirmation (Esc, a swipe, its 8 s over) is the card going away, not one more thing to read.
+/// whose audio-only confirmation (its 8 s over) is the card going away, not one more thing to read.
 ///
 /// Away from the card, the window never opens: a pending Delete's Undo goes in a notification of its own (with
 /// notifications off too, quietly), whether it is a confirmation, a row held under a card or a row of the grouped card;
@@ -465,8 +468,29 @@ fn undo_holding() -> bool {
     lock(&UNDO_HOVER).holding().is_some()
 }
 
+/// The card's own menu (Reset position) is open: the card's time waits, wherever the mouse goes meanwhile.
+static MENU: AtomicBool = AtomicBool::new(false);
+/// What the mouse was last said to do, by the page, the poll or the cursor's check: over the card, or off it.
+static OVER: AtomicBool = AtomicBool::new(false);
+
+/// The card's menu opened or closed (or its card went): what the mouse was last said to do, for the card's time from now.
+pub fn menu(open: bool) -> bool {
+    MENU.store(open, Ordering::SeqCst);
+    OVER.load(Ordering::SeqCst)
+}
+
+/// Whether the card's time waits now that the mouse is said to be `over` it or off it: also off it while its menu is open.
+pub fn waits(over: bool) -> bool {
+    OVER.store(over, Ordering::SeqCst);
+    over || menu_open()
+}
+
+fn menu_open() -> bool {
+    MENU.load(Ordering::SeqCst)
+}
+
 /// While the Undo confirmation or grouped card is held, the cursor is checked a few times a second, as for the card
-/// asking ([`watch_hover`]): once it is off the window, it counts on.
+/// asking ([`watch_hover`]): once it is off the window and the card's menu is closed, it counts on.
 pub fn watch_undo_hover(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -474,6 +498,7 @@ pub fn watch_undo_hover(app: &AppHandle) {
         while undo_holding() {
             tokio::time::sleep(Duration::from_millis(250)).await;
             match crate::overlay::cursor_over(&app, crate::overlay::REVIEW) {
+                _ if menu_open() => away = 0,
                 Some(true) => away = 0,
                 Some(false) | None => away += 1,
             }
@@ -488,7 +513,8 @@ pub fn watch_undo_hover(app: &AppHandle) {
 }
 
 /// While the card of `id` is held, the cursor is checked a few times a second: once it is off the window (the page's
-/// own pointer-leave can be missed in a window that lets clicks through around the card), the card counts on.
+/// own pointer-leave can be missed in a window that lets clicks through around the card) and the card's menu is closed,
+/// the card counts on.
 pub fn watch_hover(app: &AppHandle, id: &str) {
     let (app, id) = (app.clone(), id.to_string());
     tauri::async_runtime::spawn(async move {
@@ -496,6 +522,7 @@ pub fn watch_hover(app: &AppHandle, id: &str) {
         while hover_holding(&id) {
             tokio::time::sleep(Duration::from_millis(250)).await;
             match crate::overlay::cursor_over(&app, crate::overlay::REVIEW) {
+                _ if menu_open() => away = 0,
                 Some(true) => away = 0,
                 // Two looks in a row, so a window being moved or rebuilt is not taken for the mouse leaving.
                 Some(false) | None => away += 1,
@@ -558,6 +585,9 @@ pub struct Showing {
     surface: Option<Surface>,
     /// The call whose card showed meanwhile.
     asked: Option<String>,
+    /// The calls whose card the person closed: off the screen until the window has nothing to show or another call
+    /// comes to the card.
+    closed: Vec<String>,
 }
 
 impl Showing {
@@ -575,6 +605,29 @@ impl Showing {
         (surface, self.asked.clone())
     }
 
+    /// The person closed the card with these calls on it. Only the calls the page drew: one that ended meanwhile, never
+    /// seen, still shows.
+    pub fn close(&mut self, ids: &[String]) {
+        for id in ids {
+            if !self.closed.contains(id) {
+                self.closed.push(id.clone());
+            }
+        }
+    }
+
+    /// Undo pressed somewhere else (the Library): that call's card is asked for again.
+    pub fn reopen(&mut self, id: &str) {
+        self.closed.retain(|c| c != id);
+    }
+
+    /// `state` is a card the person closed: every call on it is one of those. A call not recorded has no recording to
+    /// keep a card for; its Not now takes it away.
+    pub fn closed(&self, state: &AfterCallState) -> bool {
+        let group = state.group.iter().flat_map(|g| &g.calls);
+        let mut calls = state.ask.iter().map(|a| &a.id).chain(state.held.iter().chain(&state.done).chain(group).map(|c| &c.id)).peekable();
+        state.refused.is_none() && calls.peek().is_some() && calls.all(|id| self.closed.contains(id))
+    }
+
     /// The small card is what shows, or what is about to show (decided now when nothing showed, and kept).
     pub fn compact_now(&mut self, decide: impl FnOnce() -> Surface) -> bool {
         self.surface.get_or_insert_with(decide).compact()
@@ -586,7 +639,17 @@ impl Showing {
     }
 }
 
-static SHOWING: Mutex<Showing> = Mutex::new(Showing { surface: None, asked: None });
+static SHOWING: Mutex<Showing> = Mutex::new(Showing { surface: None, asked: None, closed: Vec::new() });
+
+/// The person closed the card with these calls on it (`actions::card_hide`).
+pub fn close(ids: &[String]) {
+    lock(&SHOWING).close(ids);
+}
+
+/// The card of `id` may show again (`actions::call_undo`).
+pub fn reopen(id: &str) {
+    lock(&SHOWING).reopen(id);
+}
 
 /// EchoLedger's windows are off the screen now: the person hid them, or a screen share was detected.
 fn concealed_now(app: &AppHandle) -> bool {
@@ -628,6 +691,11 @@ pub fn compact_now(app: &AppHandle) -> bool {
     lock(&SHOWING).compact_now(|| decide_now(app))
 }
 
+/// What is left on the screen of a card the person closed (pure): nothing, in the look it had.
+fn off_screen(surface: Surface) -> AfterCallState {
+    AfterCallState { compact: surface.compact(), ..Default::default() }
+}
+
 /// What the after-call window draws of `state` on `surface`, and the notifications that go instead (pure).
 pub fn drawn(surface: Surface, mut state: AfterCallState, asked: Option<&str>) -> (AfterCallState, Vec<Notice>) {
     state.compact = surface.compact();
@@ -644,10 +712,14 @@ pub fn drawn(surface: Surface, mut state: AfterCallState, asked: Option<&str>) -
 pub fn show(app: &AppHandle, state: AfterCallState) {
     let (kept, asked) = latch(app, &state);
     let surface = kept_private(kept, private_now(app, kept));
-    let (window, notices) = drawn(surface, state.clone(), asked.as_deref());
+    let closed = lock(&SHOWING).closed(&state);
+    let (window, notices) = if closed { (off_screen(surface), Vec::new()) } else { drawn(surface, state.clone(), asked.as_deref()) };
     // The card asking, and the Undo confirmation or grouped card after it, hold their time while the mouse is over them.
     if !window.is_empty() {
         follow_pointer(app);
+    } else {
+        // Its window goes, and an open menu with it: the next card starts without one.
+        menu(false);
     }
     crate::overlay::show_after_call(app, &window);
     for notice in &notices {
@@ -663,7 +735,11 @@ pub fn window_state(app: &AppHandle, state: AfterCallState) -> AfterCallState {
         return AfterCallState { compact, ..state };
     }
     let (kept, asked) = latch(app, &state);
-    drawn(kept_private(kept, private_now(app, kept)), state, asked.as_deref()).0
+    let surface = kept_private(kept, private_now(app, kept));
+    if lock(&SHOWING).closed(&state) {
+        return off_screen(surface);
+    }
+    drawn(surface, state, asked.as_deref()).0
 }
 
 /// The notifications' actions.
@@ -1793,6 +1869,69 @@ mod tests {
     }
 
     #[test]
+    fn the_cards_time_waits_while_its_menu_is_open_and_counts_on_once_it_closes() {
+        // Onto the menu is off the card for the page: the time waits all the same, and the close says the mouse is off.
+        assert!(waits(true), "the mouse over the card");
+        assert!(menu(true), "opened: still over it");
+        assert!(waits(false), "off the card, its menu open");
+        assert!(!menu(false), "closed with the mouse off the card: it counts on");
+        assert!(!waits(false));
+        // Closed with the mouse still over the card: held as before the menu.
+        assert!(waits(true) && menu(true) && menu(false) && waits(true));
+        // Opened by the keyboard, the mouse elsewhere: held by the menu alone.
+        assert!(!waits(false));
+        assert!(!menu(true) && waits(false) && !menu(false) && !waits(false));
+        let body = |code: &str, at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        let actions = include_str!("actions.rs");
+        // Every word about the mouse (the page's, the poll's, the check's) goes through it, before anything is held or let go.
+        for (at, then) in [("pub fn card_hover(", "hover_deadline(id, over, keep_at, now)"), ("pub fn undo_hover(", "undo_hover_wait(&key, over, left)")] {
+            let hover = body(actions, at);
+            let asked = hover.find("let over = crate::after_call_card::waits(over);").unwrap_or_else(|| panic!("{hover}"));
+            assert!(asked < hover.find(then).unwrap(), "{hover}");
+        }
+        let menu = body(actions, "pub fn card_menu(");
+        assert!(menu.contains("let over = crate::after_call_card::menu(open);") && menu.contains("card_hover(app, &id, over)") && menu.contains("undo_hover(app, over)"), "{menu}");
+        // A closed card and an empty window keep no menu, so it can never hold the next card.
+        let hide = body(actions, "pub fn card_hide(");
+        assert!(hide.find("crate::after_call_card::menu(false);").unwrap() < hide.find("card_hover(app, &id, false)").unwrap(), "{hide}");
+        let code = include_str!("after_call_card.rs");
+        let show = body(code, "pub fn show(app: &AppHandle");
+        assert!(show.contains("} else {") && show.contains("        menu(false);\n    }"), "{show}");
+        for at in ["pub fn watch_hover(", "pub fn watch_undo_hover("] {
+            assert!(body(code, at).contains("_ if menu_open() => away = 0,"), "{at}");
+        }
+    }
+
+    #[test]
+    fn the_rows_under_a_held_card_are_held_and_let_go_with_it() {
+        let actions = include_str!("actions.rs");
+        let hover = &actions[actions.find("pub fn card_hover(").unwrap()..];
+        let hover = &hover[..hover.find("\n}\n").unwrap()];
+        // One way for the hold and the release: the rows are read before the queue lock (never both locks at once), moved
+        // in the card's own step, then shown with their new time, and their timers set.
+        let steps = [
+            "surfaces(&state).held().iter()",
+            "state.queue_lock.lock()",
+            "files.hold_card_and_rows(id, at, &rows, over)",
+            "crate::after_call_card::hover_leave(id);\n            return other.map(|_| ());",
+            "surfaces(&state).move_held(id, &held);",
+            "schedule_keep(app, at);",
+            "schedule_keep(app, rows_at);",
+            "schedule_discard(app, rows_at + discard_slack());",
+            "refresh_after_call(app);",
+        ];
+        let mut from = 0;
+        for step in steps {
+            from += hover[from..].find(step).unwrap_or_else(|| panic!("{step} in its place: {hover}"));
+        }
+        assert!(!hover.contains("files.hold_card(id"), "never the card alone");
+        assert!(actions.contains("let paused = at + crate::after_call::rows_after();"), "the same time as after Undo");
+    }
+
+    #[test]
     fn the_undo_card_holds_its_time_under_the_mouse_as_the_card_asking_does() {
         // Over it: held for HOVER_HOLD, what it had left kept; off it: that time again, at least RESUME_FLOOR.
         let left = Duration::from_secs(5);
@@ -1862,6 +2001,65 @@ mod tests {
         assert_eq!(showing.latch(&AfterCallState::default(), || unreachable!()), (Surface::Classic, None));
         assert!(showing.compact_now(decide(Surface::Notification)));
         assert_eq!(asked.get(), 3, "decided three times, each when nothing showed");
+    }
+
+    #[test]
+    fn a_closed_card_stays_away_with_its_calls_and_another_call_brings_one_back() {
+        let mut showing = Showing::default();
+        let card = || Surface::Card;
+        let answered = |id: &str| AfterCallState { done: Some(done(id, CallChoice::Transcribe)), ..Default::default() };
+        let grouped = |ids: &[&str]| AfterCallState {
+            group: Some(crate::after_call::CallGroup { count: ids.len(), until: "2026-12-11T10:00:08+00:00".into(), calls: ids.iter().map(|id| done(id, CallChoice::Audio)).collect() }),
+            ..Default::default()
+        };
+        showing.latch(&asking("a"), card);
+        assert!(!showing.closed(&asking("a")), "nobody closed it");
+        showing.close(&["a".into()]);
+        // Whatever becomes of that call (asked, Transcribing…, Saved as audio): off the screen.
+        for state in [asking("a"), answered("a"), grouped(&["a"])] {
+            showing.latch(&state, card);
+            assert!(showing.closed(&state), "{state:?}");
+        }
+        // Another call ends: a card nobody closed, the closed call in it with its Undo.
+        assert!(!showing.closed(&asking("b")));
+        assert!(!showing.closed(&grouped(&["a", "b"])));
+        // Under a card asking, a call never closed keeps the card.
+        assert!(!showing.closed(&AfterCallState { held: vec![done("b", CallChoice::Delete)], ..asking("a") }));
+        showing.close(&["a".into(), "b".into()]);
+        assert!(showing.closed(&grouped(&["a", "b"])));
+        assert!(showing.closed(&AfterCallState { held: vec![done("b", CallChoice::Delete)], ..asking("a") }));
+        // Undo from the Library asks about that call again: its card is back.
+        showing.reopen("a");
+        assert!(!showing.closed(&asking("a")) && showing.closed(&answered("b")));
+        // Nothing left to show: the next time starts anew; an empty state was never closed.
+        showing.latch(&AfterCallState::default(), || unreachable!());
+        assert_eq!(showing, Showing::default());
+        assert!(!showing.closed(&asking("b")) && !showing.closed(&AfterCallState::default()));
+        assert_eq!(off_screen(Surface::Card), AfterCallState { compact: true, ..Default::default() });
+        assert!(off_screen(Surface::Classic).is_empty() && !off_screen(Surface::Classic).compact);
+    }
+
+    #[test]
+    fn closing_the_card_never_touches_the_recording() {
+        let actions = include_str!("actions.rs");
+        let hide = &actions[actions.find("pub fn card_hide(").unwrap()..];
+        let hide = &hide[..hide.find("\n}\n").unwrap()];
+        for step in ["crate::after_call_card::close(ids);", "card_hover(app, &id, false)", "undo_hover(app, false)", "refresh_after_call(app);"] {
+            assert!(hide.contains(step), "{step}: {hide}");
+        }
+        for never in ["card_answer(", "call_undo(", "group_close(", "take_group(", "apply_now(", "discard", "keep_", "choose(", "delete", "stop", "DecisionFiles"] {
+            assert!(!hide.contains(never), "{never}: {hide}");
+        }
+        let undo = &actions[actions.find("pub fn call_undo(").unwrap()..];
+        assert!(undo[..undo.find("\n}\n").unwrap()].contains("crate::after_call_card::reopen(id);"), "Undo brings its card back, closed or not");
+        // Neither the window nor a notification takes a closed card's place, and its page reads nothing at its start.
+        let code = include_str!("after_call_card.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap()..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        assert!(body("pub fn show(app: &AppHandle").contains("if closed { (off_screen(surface), Vec::new()) }"));
+        assert!(body("pub fn window_state(").contains("if lock(&SHOWING).closed(&state) {\n        return off_screen(surface);"));
     }
 
     /// A notification centre whose notifications wait until they are taken back, like a Mac's (a click never comes).

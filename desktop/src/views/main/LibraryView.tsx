@@ -137,12 +137,15 @@ function SpeakerAvatar({ name }: { name: string }) {
  * recording beside it. Recordings waiting for a decision and uploads that need the user sit at the top of the list;
  * `focus` brings one of them into view.
  */
-export function LibraryView({ notify, focus = null, onFocusHandled, openRequest = null, initialSelected = null, onSelectedChange, onImport, onOpenClient, smartFolder = null, onSmartFolder, sharedFocus = null, projects = null, smartView = null, crumb = null, aside = null }: {
+export function LibraryView({ notify, focus = null, onFocusHandled, openRequest = null, openTrash = false, onTrashOpened, initialSelected = null, onSelectedChange, onImport, onOpenClient, smartFolder = null, onSmartFolder, sharedFocus = null, projects = null, smartView = null, crumb = null, aside = null }: {
   notify: Notify;
   focus?: PendingFocus | null;
   onFocusHandled?: () => void;
   /** Open a recording at a moment (from the command palette, a client's notes or an Ask source). */
   openRequest?: { id: string; ms: number; seq: number } | null;
+  /** Open with the Trash shown (Settings › Storage's Trash row); `onTrashOpened` says it is done. */
+  openTrash?: boolean;
+  onTrashOpened?: () => void;
   /** The recording that was open when the last main window was closed (C9). */
   initialSelected?: string | null;
   onSelectedChange?: (id: string | null) => void;
@@ -182,6 +185,11 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const [clientsLoaded, setClientsLoaded] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [binOpen, setBinOpen] = useState(false);
+  useEffect(() => {
+    if (!openTrash) return;
+    setBinOpen(true);
+    onTrashOpened?.();
+  }, [openTrash, onTrashOpened]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [query, setQuery] = useState("");

@@ -331,9 +331,9 @@ const ITEM: PendingItem = {
 };
 
 describe("the after-call card (the call choice)", () => {
-  const cardActions = () => ({ onTranscribe: vi.fn(), onSaveAudio: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() });
+  const cardActions = () => ({ onTranscribe: vi.fn(), onClose: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() });
 
-  it("the logo, the name and 0:44 · just now; Delete quiet, Transcribe the one filled button; the × saves the audio only", () => {
+  it("the logo, the name and 0:44 · just now; Delete quiet, Transcribe the one filled button; the × closes", () => {
     const a = cardActions();
     render(<AfterCallCard item={ITEM} screens={3} actions={a} now={Date.parse("2026-11-17T10:04:20Z")} />);
     const card = screen.getByRole("region", { name: "Omar Farooq" });
@@ -342,7 +342,7 @@ describe("the after-call card (the call choice)", () => {
     expect(card).toHaveAccessibleDescription("Close to keep audio only");
     expect(card.querySelector(".el-aftercall__logo .source-logo"), "WhatsApp's own logo, as in the Library").not.toBeNull();
     const buttons = within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
-    expect(buttons).toEqual(["Omar Farooq, 0:44 · just now, 3 screens. Rename or choose a project", "Save audio only", "Delete", "Transcribe"]);
+    expect(buttons).toEqual(["Omar Farooq, 0:44 · just now, 3 screens. Rename or choose a project", "Close", "Delete", "Transcribe"]);
     // The name button's words on screen are a run of its name (WCAG 2.5.3): the name and the line under it apart.
     expect(card.querySelector(".el-aftercall__name")!.textContent).toBe("Omar Farooq 0:44 · just now · 3 screens");
     expect(within(card).getByRole("button", { name: "Transcribe" })).toHaveClass("el-button--primary");
@@ -351,26 +351,27 @@ describe("the after-call card (the call choice)", () => {
     fireEvent.click(within(card).getByRole("button", { name: /Rename or choose a project$/ }));
     fireEvent.click(within(card).getByRole("button", { name: "Transcribe" }));
     fireEvent.click(within(card).getByRole("button", { name: "Delete" }));
-    fireEvent.click(within(card).getByRole("button", { name: "Save audio only" }));
-    expect([a.onOpen, a.onTranscribe, a.onDelete, a.onSaveAudio].map((f) => f.mock.calls.length)).toEqual([1, 1, 1, 1]);
+    fireEvent.click(within(card).getByRole("button", { name: "Close" }));
+    expect([a.onOpen, a.onTranscribe, a.onDelete, a.onClose].map((f) => f.mock.calls.length)).toEqual([1, 1, 1, 1]);
     expect(card.textContent).not.toMatch(/\b(Keep|Skip|Discard)\b/);
   });
 
-  it("Esc and a swipe away save the audio only; a short drag goes back", () => {
+  it("Esc closes; a mouse press that moves never slides or closes the card (it drags the window)", () => {
+    respond("pill_drag", null);
     const a = cardActions();
     render(<AfterCallCard item={ITEM} actions={a} />);
     fireEvent.keyDown(window, { key: "Escape" });
+    expect(a.onClose).toHaveBeenCalledTimes(1);
     const card = screen.getByTestId("after-call-card");
-    fireEvent.pointerDown(card, { button: 0, clientX: 100, pointerId: 1 });
-    fireEvent.pointerMove(card, { clientX: 140, pointerId: 1 });
-    expect(card.style.transform).toBe("translateX(40px)");
-    fireEvent.pointerUp(card, { clientX: 140, pointerId: 1 });
-    expect(a.onSaveAudio).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(card, { button: 0, clientX: 300, pointerId: 1, pointerType: "mouse" });
+    fireEvent.mouseDown(card, { button: 0, screenX: 300, screenY: 40 });
+    fireEvent.pointerMove(card, { clientX: 100, pointerId: 1, pointerType: "mouse" });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 100, screenY: 40 });
     expect(card.style.transform).toBe("");
-    fireEvent.pointerDown(card, { button: 0, clientX: 300, pointerId: 1 });
-    fireEvent.pointerMove(card, { clientX: 200, pointerId: 1 });
-    fireEvent.pointerUp(card, { clientX: 200, pointerId: 1 });
-    expect(a.onSaveAudio).toHaveBeenCalledTimes(2);
+    fireEvent.pointerUp(card, { clientX: 100, pointerId: 1, pointerType: "mouse" });
+    fireEvent.mouseUp(window);
+    expect(a.onClose).toHaveBeenCalledTimes(1);
+    expect(callsOf("pill_drag")).toHaveLength(1);
   });
 
   it("the 8 s line starts from the time left; the first card says where to change it; the name or Call", () => {
@@ -383,6 +384,24 @@ describe("the after-call card (the call choice)", () => {
     expect(screen.getByRole("region", { name: "Call" })).toBeInTheDocument();
     expect(screen.queryByTestId("call-hint")).toBeNull();
   });
+
+  it("held by the core (its menu open), the line stands still where it was, then runs on from there", () => {
+    const now = Date.parse("2026-11-17T10:04:24Z");
+    const card = (left: number, at: number) => <AfterCallCard item={{ ...ITEM, deadlineAt: new Date(at + left).toISOString() }} actions={cardActions()} now={at} />;
+    const { container, rerender } = render(card(4_000, now));
+    const line = () => container.querySelector<HTMLElement>(".el-aftercall__line > span")!;
+    const before = line();
+    rerender(card(60_000, now));
+    expect(line(), "the same line, not a new one from full").toBe(before);
+    expect(line().style.animationDuration).toBe("4s");
+    expect(line().style.getPropertyValue("--from")).toBe("0.5");
+    expect(line().style.animationPlayState).toBe("paused");
+    rerender(card(4_000, now + 20_000));
+    expect(line()).not.toBe(before);
+    expect(line().style.animationDuration).toBe("4s");
+    expect(line().style.getPropertyValue("--from")).toBe("0.5");
+    expect(line().style.animationPlayState).toBe("");
+  });
 });
 
 describe("the after-call stack", () => {
@@ -391,14 +410,16 @@ describe("the after-call stack", () => {
     kind, id: "p1", title: null, callerName: "Omar Farooq", sourceApp: "whatsapp", mode: "call" as const, durationMs: 44_000, until: "2026-11-17T10:05:00Z", offerAlways,
   });
 
-  it("each answer goes to the core as the card's choice: Transcribe, Save audio only (×) and Delete", async () => {
+  it("each answer goes to the core as the card's choice: Transcribe and Delete; the × answers nothing", async () => {
     respond("call_card_answer", null);
+    respond("call_card_hide", null);
     render(<AfterCallStack state={STATE} onGone={() => undefined} />);
-    for (const name of ["Transcribe", "Save audio only", "Delete"]) {
+    for (const name of ["Transcribe", "Close", "Delete"]) {
       fireEvent.click(screen.getByRole("button", { name }));
       await act(flushAsync);
     }
-    expect(callsOf("call_card_answer")).toEqual([{ id: "p1", choice: "transcribe" }, { id: "p1", choice: "audio" }, { id: "p1", choice: "delete" }]);
+    expect(callsOf("call_card_answer")).toEqual([{ id: "p1", choice: "transcribe" }, { id: "p1", choice: "delete" }]);
+    expect(callsOf("call_card_hide")).toEqual([{ ids: ["p1"] }]);
     expect(callsOf("pending_keep")).toEqual([]);
   });
 

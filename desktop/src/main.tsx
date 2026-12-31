@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./styles.css";
 import { applyTheme, getThemeChoice, watchSystemTheme } from "./lib/theme";
-import { applyPreferences, loadPreferences } from "./lib/shell";
+import { applyPreferences, loadPreferences, watchPreferences } from "./lib/shell";
 import { api, listenTo } from "./lib/ipc";
 import { watchTitlebar, watchWinTitlebar } from "./lib/titlebar";
 import { loadZoom, setZoom, ZOOM_DEFAULT } from "./lib/zoom";
@@ -74,6 +74,7 @@ applyTheme(getThemeChoice());
 watchSystemTheme();
 // Account → Preferences (v1.6): the sidebar's style, density and the clock, before anything is drawn.
 applyPreferences(loadPreferences());
+watchPreferences();
 // UX-07: the main window's kept zoom, before it first shows (it is hidden until its page is ready), so it doesn't jump;
 // only when the core's cached flags say v21_zoom is on, so with it off the window never opens zoomed. A recording's own
 // window shows the same page at the same zoom, and the call window is read as much; its small bar has one size.

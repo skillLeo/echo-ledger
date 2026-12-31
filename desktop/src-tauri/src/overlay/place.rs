@@ -6,7 +6,7 @@
 //! moves it back afterwards: not the pill's stack (which keeps clear of it instead), not a corner, not a timer. Only a
 //! display that went away brings it back onto one, a corner chosen in Settings puts the captions there, and "Reset
 //! position" gives the window back its own place and size. The dictation capsule is dragged and kept the same way, at
-//! its own size (it is never resized).
+//! its own size (it is never resized), and so is the card after a call ([`card_spot`]), beside the pill until then.
 
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use super::geometry::{WorkArea, clamp_into, contains};
 use super::stack::Frame;
-use super::{ASSIST, DICTATION, OVERLAY};
+use super::{ASSIST, DICTATION, OVERLAY, REVIEW};
 
 /// Where the person left a window, and its size: its top-left in the units windows are placed in (points on a Mac,
 /// physical pixels on Windows, as the pill's position), its inner size in logical px.
@@ -162,6 +162,7 @@ pub fn saved(settings: &crate::settings::Settings, label: &str) -> Option<Window
         OVERLAY => settings.caption_place,
         ASSIST => settings.assist_card_place,
         DICTATION => settings.dictation_place,
+        REVIEW => settings.after_call_place,
         _ => None,
     }
 }
@@ -215,6 +216,15 @@ pub fn restored(place: WindowPlace, areas: &[(WorkArea, f64)], points: bool, min
     Some((clamp_into(area, (place.x, place.y), on_screen), size, scale))
 }
 
+/// Where the card after a call goes once the person moved it (pure): where it was left, at the `size` it has now (on a
+/// display of scale `from`), wholly on the display it was left on; none when it was never moved or that display is not
+/// there now (unplugged, or smaller than where it was): it goes beside the pill, as before.
+pub fn card_spot(place: Option<WindowPlace>, areas: &[(WorkArea, f64)], size: (u32, u32), from: f64) -> Option<(i32, i32)> {
+    let place = place?;
+    let (area, scale) = *areas.iter().find(|(a, _)| contains(*a, (place.x, place.y)))?;
+    Some(clamp_into(area, (place.x, place.y), super::geometry::size_at(size, from, scale)))
+}
+
 /// Where a window the person let go of stays (pure): where it was dropped, moved only as far as it takes to be wholly
 /// on the display its middle is on.
 pub fn dropped_at(areas: &[WorkArea], at: (i32, i32), size: (u32, u32)) -> (i32, i32) {
@@ -266,6 +276,7 @@ pub fn keep<R: Runtime>(app: &AppHandle<R>, label: &str, edge: Option<Edge>) {
         OVERLAY => s.caption_place = Some(place),
         ASSIST => s.assist_card_place = Some(place),
         DICTATION => s.dictation_place = Some(place),
+        REVIEW => s.after_call_place = Some(place),
         _ => {}
     });
     if let Ok(settings) = saved {
@@ -350,14 +361,16 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
     });
 }
 
-/// Whether "Reset position" applies to `label` (pure): the captions, the card and the dictation capsule.
+/// Whether "Reset position" applies to `label` (pure): the captions, the Live Assist card, the dictation capsule and the
+/// card after a call.
 pub fn resets(label: &str) -> bool {
-    is_free(label) || label == DICTATION
+    is_free(label) || label == DICTATION || label == REVIEW
 }
 
 /// "Reset position": `label` forgets where the person left it and its size, and goes back to its own place and size
 /// (in the pill's stack while the pill is on the screen; else the captions to their corner, the card top-centre). The
-/// dictation capsule only forgets its place (it has one size). Any other window is left as it is.
+/// dictation capsule and the card after a call only forget their place (their size is their own) and go back beside the
+/// pill. Any other window is left as it is.
 pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if !resets(label) {
         return;
@@ -376,10 +389,15 @@ pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
             s.floating_places.assist.clear();
         }
         DICTATION => s.dictation_place = None,
+        REVIEW => s.after_call_place = None,
         _ => {}
     });
     let Ok(settings) = saved else { return };
     let _ = app.emit("settings:changed", &settings);
+    if label == REVIEW {
+        super::place_review_later(app);
+        return;
+    }
     let Some(window) = app.get_webview_window(label) else { return };
     // Small by default (RD-1): its default place at S on this display.
     if super::floating::reopen(&window) {
@@ -682,10 +700,45 @@ mod tests {
     }
 
     #[test]
-    fn reset_position_touches_only_the_captions_the_card_and_the_dictation_capsule() {
-        use super::super::{DICTATION, PILL, REVIEW};
-        assert!(resets(OVERLAY) && resets(ASSIST) && resets(DICTATION));
-        assert!(!resets(PILL) && !resets(REVIEW), "any other window is left as it is (it was sized as the card)");
+    fn the_card_after_a_call_stays_where_it_was_left_and_always_inside_a_display_that_is_there() {
+        let kept = WindowPlace { x: 1_000, y: 700, w: 344.0, h: 96.0 };
+        let settings = crate::settings::Settings { after_call_place: Some(kept), ..Default::default() };
+        assert_eq!(saved(&settings, REVIEW), Some(kept));
+        assert_eq!(saved(&crate::settings::Settings::default(), REVIEW), None, "never moved: beside the pill");
+        let mac = [(WorkArea { x: 0, y: 25, w: 1440, h: 875 }, 1.0)];
+        assert_eq!(card_spot(None, &mac, (344, 96), 1.0), None);
+        assert_eq!(card_spot(Some(kept), &mac, (344, 96), 1.0), Some((1_000, 700)), "the next card and the next start: the same place");
+        // A taller card (several calls) or one near the edge: moved only as far as it takes to be whole.
+        assert_eq!(card_spot(Some(kept), &mac, (404, 320), 1.0), Some((1_000, 25 + 875 - 320)));
+        assert_eq!(card_spot(Some(WindowPlace { x: 1_300, ..kept }), &mac, (344, 96), 1.0), Some((1440 - 344, 700)));
+        // Left on a second display: there while it is connected, beside the pill once it is unplugged.
+        let second = WindowPlace { x: 1_900, y: 60, ..kept };
+        let both = [mac[0], (WorkArea { x: 1440, y: 0, w: 1920, h: 1080 }, 1.0)];
+        assert_eq!(card_spot(Some(second), &both, (344, 96), 1.0), Some((1_900, 60)));
+        assert_eq!(card_spot(Some(second), &mac, (344, 96), 1.0), None);
+        // The same display at a smaller resolution: whole on it, or beside the pill when the place is past its edge.
+        let small = [(WorkArea { x: 0, y: 25, w: 1280, h: 695 }, 1.0)];
+        assert_eq!(card_spot(Some(kept), &small, (344, 96), 1.0), Some((1280 - 344, 25 + 695 - 96)));
+        assert_eq!(card_spot(Some(WindowPlace { x: 1_300, ..kept }), &small, (344, 96), 1.0), None);
+        // Windows at 150 %, the window still at 100 %: whole at the size it will have there.
+        let windows = [(WorkArea { x: 0, y: 0, w: 2880, h: 1752 }, 1.5)];
+        assert_eq!(card_spot(Some(WindowPlace { x: 2_700, y: 1_700, ..kept }), &windows, (344, 96), 1.0), Some((2880 - 516, 1752 - 144)));
+        // Kept once it is dropped, used each time it shows, and never placed under a held drag.
+        let body = |code: &str, name: &str| {
+            let at = &code[code.find(name).unwrap()..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        assert!(body(include_str!("place.rs"), "pub fn keep<").contains("REVIEW => s.after_call_place = Some(place),"));
+        let beside = body(include_str!("mod.rs"), "pub fn place_beside_pill<");
+        assert!(beside.contains("if window.label() == REVIEW && drag::holds(REVIEW) {\n        return;"), "{beside}");
+        assert!(beside.contains("place::card_spot(") && beside.find("place::card_spot(").unwrap() < beside.find("pill_beside(").unwrap(), "{beside}");
+    }
+
+    #[test]
+    fn reset_position_touches_only_the_captions_the_cards_and_the_dictation_capsule() {
+        use super::super::{DICTATION, MIC_PROMPT, PILL, REVIEW};
+        assert!(resets(OVERLAY) && resets(ASSIST) && resets(DICTATION) && resets(REVIEW));
+        assert!(!resets(PILL) && !resets(MIC_PROMPT), "any other window is left as it is (it was sized as the card)");
         let code = include_str!("place.rs");
         let reset = &code[code.find("pub fn reset<").unwrap()..];
         let reset = &reset[..reset.find("\n}\n").unwrap()];
@@ -696,5 +749,11 @@ mod tests {
         let capsule = &capsule[..capsule.find("return;").unwrap()];
         assert!(!capsule.contains("resize(") && capsule.contains("super::restack_later(app);") && capsule.contains("super::place_dictation_at(&window, None, settings.overlay_corner);"), "{capsule}");
         assert!(reset.find("if label == DICTATION {").unwrap() < reset.find("super::resize(&window, size);").unwrap(), "{reset}");
+        // The card after a call forgets where it was dragged and goes beside the pill, before anything sizes a window.
+        assert!(reset.contains("REVIEW => s.after_call_place = None,"), "{reset}");
+        let card = reset.find("if label == REVIEW {\n        super::place_review_later(app);\n        return;\n    }").unwrap_or_else(|| panic!("{reset}"));
+        assert!(reset.find("update_settings(").unwrap() < card && card < reset.find("floating::reopen(").unwrap() && card < reset.find("super::resize(").unwrap(), "{reset}");
+        let forgotten = crate::settings::Settings { after_call_place: None, ..Default::default() };
+        assert_eq!(card_spot(saved(&forgotten, REVIEW), &[(AREA, 1.0)], (344, 96), 1.0), None, "no place of its own: beside the pill");
     }
 }

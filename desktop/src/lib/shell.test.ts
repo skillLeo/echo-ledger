@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clampSidebar, initials, listKey, loadOpenGroups, loadSidebarWidth, paletteKeys, parsePreferences, saveOpenGroups, saveSidebarWidth, savedLine,
   SIDEBAR_DEFAULT, stepIndex } from "./shell";
 import { libraryPlaces } from "./folders";
-import { applyPreferences, changePreferences, DEFAULT_PREFERENCES, loadPreferences, PREFERENCES_EVENT, savePreferences } from "./shell";
+import { applyPreferences, changePreferences, DEFAULT_PREFERENCES, loadPreferences, PREFERENCES_EVENT, savePreferences, watchPreferences } from "./shell";
 import { formatWhen } from "./format";
 import { rowTime } from "../views/main/LibraryView";
 import { workspacesOf } from "../views/main/TopBar";
@@ -64,6 +64,40 @@ describe("Preferences kept on this computer (v1.6, P4.5)", () => {
       localStorage.clear();
       applyPreferences(DEFAULT_PREFERENCES);
     }
+  });
+});
+
+describe("Preferences changed in another window of the app", () => {
+  it("this window applies them and tells its parts at once; any other key changes nothing", () => {
+    const told = vi.fn();
+    const listen = (e: Event) => told((e as CustomEvent).detail);
+    window.addEventListener(PREFERENCES_EVENT, listen);
+    try {
+      applyPreferences(DEFAULT_PREFERENCES);
+      watchPreferences();
+      // The other window saved it: this one still has the look it was opened with.
+      const compact = { ...DEFAULT_PREFERENCES, density: "compact" as const };
+      window.localStorage.setItem("echoledger-preferences", JSON.stringify(compact));
+      window.dispatchEvent(new StorageEvent("storage", { key: "unrelated", newValue: "x" }));
+      expect(document.documentElement.dataset.density).toBe("comfortable");
+      expect(told).not.toHaveBeenCalled();
+      window.dispatchEvent(new StorageEvent("storage", { key: "echoledger-preferences", newValue: JSON.stringify(compact) }));
+      expect(document.documentElement.dataset.density).toBe("compact");
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(told).toHaveBeenCalledWith(compact);
+      // Everything kept was cleared (key null): the defaults again.
+      window.localStorage.clear();
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+      expect(document.documentElement.dataset.density).toBe("comfortable");
+    } finally {
+      window.removeEventListener(PREFERENCES_EVENT, listen);
+      applyPreferences(DEFAULT_PREFERENCES);
+    }
+  });
+
+  it("every window watches them from its start, right after it applied its own", () => {
+    const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../main.tsx"), "utf8");
+    expect(main).toMatch(/\napplyPreferences\(loadPreferences\(\)\);\nwatchPreferences\(\);\n/);
   });
 });
 

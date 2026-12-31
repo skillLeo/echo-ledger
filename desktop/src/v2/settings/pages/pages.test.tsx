@@ -740,6 +740,48 @@ describe("Storage v2", () => {
     }
   });
 
+  it.each([
+    ["the account's storage", true, false],
+    ["the account's storage, with Keep recordings for", true, true],
+    ["an older server's page", false, false],
+    ["an older server's page, with Keep recordings for", false, true],
+  ])("the Trash row is a button with an arrow that opens the Trash: %s", async (_name, space, keeping) => {
+    resetTrashKeepHoursForTests();
+    respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
+    respond("trash_keep_hours", 72);
+    respond("app_status", makeStatus());
+    respond("storage_addons", null);
+    if (space) respond("storage_space", STORAGE_SPACE);
+    if (keeping) {
+      respond("account_get", { ...ACCOUNT, retention: {
+        days: null, scope: "audio", effective_days: 30, default_days: 30, max_days: 30, never_allowed: false,
+        options: [7, 14, 30].map((days) => ({ days, available: true, lowest_plan: null })), custom: { min: 1, max: 30 }, trash_days: 3, trash_hours: 72,
+      } });
+    }
+    const onTrash = vi.fn();
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "storage", seq: 1 }} onHome={vi.fn()} onTrash={onTrash} run={run} status={makeStatus()} onUnpaired={vi.fn()} /></div>);
+    await act(flushAsync);
+    await act(flushAsync);
+    expect(document.querySelector('[data-part="kept"]') !== null).toBe(space);
+    expect(screen.queryByRole("combobox", { name: /^Keep recordings for/ }) !== null).toBe(keeping);
+    const row = document.querySelector<HTMLElement>('[data-setting="storage.bin"]')!;
+    const button = within(row).getByRole("button", { name: "Trash" });
+    expect(button).toHaveAccessibleDescription("3 days");
+    expect(row.querySelector(".el-row__chevron")).not.toBeNull();
+    button.focus();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(onTrash).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a Trash to open the row only says the time: no button, no arrow", async () => {
+    respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
+    await show("storage");
+    const row = document.querySelector<HTMLElement>('[data-setting="storage.bin"]')!;
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(row.querySelector(".el-row__chevron")).toBeNull();
+  });
+
   it("one page in this order: the usage, the plan (Change plan), extra storage (running, upcoming, Get more), Free up space, what is kept, the safety net", async () => {
     resetTrashKeepHoursForTests();
     respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });

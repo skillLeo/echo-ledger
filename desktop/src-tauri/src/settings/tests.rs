@@ -74,6 +74,7 @@ fn customised() -> Settings {
         private_calls_notice: true,
         assist_card_place: Some(crate::overlay::place::WindowPlace { x: 900, y: 120, w: 610.0, h: 420.0 }),
         dictation_place: Some(crate::overlay::place::WindowPlace { x: 600, y: 32, w: 320.0, h: 52.0 }),
+        after_call_place: Some(crate::overlay::place::WindowPlace { x: 1_060, y: 780, w: 344.0, h: 96.0 }),
         floating_places: crate::overlay::compact::FloatPlaces {
             captions: vec![crate::overlay::compact::FloatSpot {
                 display: [0, 25, 1440, 875],
@@ -236,6 +237,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "activityNotifications",
             "afterCall",
             "afterCallNotice",
+            "afterCallPlace",
             "alwaysOffered",
             "appLock",
             "askUnknownApps",
@@ -1087,4 +1089,9 @@ fn where_the_person_left_the_captions_and_the_card_loads_and_a_broken_place_is_f
     let broken = Settings::from_value(json!({"captionPlace": {"x": "left"}, "assistCardPlace": 7, "deviceId": "d1"}));
     assert_eq!((broken.caption_place, broken.assist_card_place), (None, None));
     assert_eq!(broken.device_id.as_deref(), Some("d1"));
+    // The card after a call the same way: kept over a restart, and a place that is not one is beside the pill again.
+    let kept = Settings::from_value(json!({"afterCallPlace": {"x": 1060, "y": 780, "w": 344.0, "h": 96.0}}));
+    assert_eq!(kept.after_call_place, Some(crate::overlay::place::WindowPlace { x: 1_060, y: 780, w: 344.0, h: 96.0 }));
+    let broken = Settings::from_value(json!({"afterCallPlace": "left", "deviceId": "d1"}));
+    assert_eq!((broken.after_call_place, broken.device_id.as_deref()), (None, Some("d1")));
 }

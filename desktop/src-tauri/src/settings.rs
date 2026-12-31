@@ -448,6 +448,8 @@ pub struct Settings {
     /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
     /// the corner's side with no pill.
     pub dictation_place: Option<crate::overlay::place::WindowPlace>,
+    /// Where the person dragged the card after a call to (its size is its own); none: beside the pill.
+    pub after_call_place: Option<crate::overlay::place::WindowPlace>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
     /// macOS: the Automation permission was asked once, as the "Record?" prompt first named a browser (CA-A6); never
@@ -569,6 +571,7 @@ impl Default for Settings {
             assist_card_place: None,
             floating_places: crate::overlay::compact::FloatPlaces::default(),
             dictation_place: None,
+            after_call_place: None,
             browser_automation: false,
             browser_automation_asked: false,
             caption_style: CaptionStyle::default(),

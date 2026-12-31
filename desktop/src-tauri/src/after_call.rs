@@ -3,8 +3,9 @@
 //! "When to ask" is after the call (default: the card) or at the start (a 5 s banner by the pill, `start_banner`).
 //!
 //! - A choice made from the pill during the call (Transcribe this call, Save audio only, Stop and delete) means no card.
-//! - The card (Ask me, after the call, no choice made during it) waits 8 s ([`CARD_SECONDS`]); with no choice, its ×,
-//!   Esc or a swipe the call is saved as audio only.
+//! - The card (Ask me, after the call, no choice made during it) waits 8 s ([`CARD_SECONDS`]); with no choice the
+//!   call is saved as audio only. Closing the card (its ×, Esc, two fingers sideways) is no choice: it only leaves the
+//!   screen, in every state, and the time below runs on without it (`after_call_card::Showing::close`).
 //! - After any choice, one confirmation with Undo for 8 s ([`CONFIRM_SECONDS`]): "Transcribing…", "Saved as audio ·
 //!   Transcribe" or "Deleted". The choice itself is applied only once that time is over (`pending::DecisionFiles::choose`,
 //!   `discard_later`), so Undo really undoes all three: the card comes back and nothing was uploaded or deleted.
@@ -13,8 +14,9 @@
 //!   Undo, and every choice in it is applied only when the grouped card goes.
 //! - A pending choice is never applied while its Undo can't be reached: a Delete row always shows (only Transcribe and
 //!   Save audio only rows fold into "+N more"); Undo on one row reopens that call's card with the rest of the group under
-//!   it, their time paused until the card is answered; Review applies the rest and keeps the Deletes on screen; only the
-//!   grouped card's × is a deliberate "apply everything now".
+//!   it, their time paused until the card is answered (it moves with the card's whenever that one is held or let go,
+//!   [`rows_after`]); Review applies the rest and keeps the Deletes on screen; a card the
+//!   person closed is theirs to leave: its choices are applied when their time is over, as with nobody there.
 //! - Quiet hours (Settings › Notifications): no card; the call is saved as audio only and waits in the Library.
 //!
 //! [`outcome`] and [`Surfaces`] are plain data (unit-tested below); `actions` adds the files, timers and events.
@@ -34,6 +36,12 @@ pub const CARD_SECONDS: i64 = 8;
 pub const CONFIRM_SECONDS: u64 = 8;
 /// How long the grouped card stays.
 pub const GROUP_SECONDS: u64 = 8;
+
+/// How much later than the card's own time the rows held under it are applied: past the grouped card they come back as.
+pub fn rows_after() -> chrono::Duration {
+    chrono::Duration::seconds(GROUP_SECONDS as i64 + 1)
+}
+
 /// How long the "Recording this call · Don't record" banner stays beside the pill ("At the start of the call").
 pub const START_BANNER_SECONDS: u64 = 5;
 /// A deleted recording's files stay this much longer than its confirmation, so an Undo pressed at the last moment still
@@ -488,6 +496,22 @@ impl Surfaces {
         false
     }
 
+    /// The card of `card` was held or let go, and the rows under it with it (`pending::DecisionFiles::hold_card_and_rows`):
+    /// each says its new time, and one whose choice was applied already goes, for its Undo could do nothing any more.
+    /// Nothing when another card, or none, is on screen by now.
+    pub fn move_held(&mut self, card: &str, rows: &crate::pending::HeldRows) {
+        let Some(Shown::Card { id, held, .. }) = &mut self.shown else { return };
+        if id.as_str() != card {
+            return;
+        }
+        held.retain(|row| !rows.gone.contains(&row.id));
+        for (id, at) in &rows.moved {
+            if let Some(row) = held.iter_mut().find(|row| row.id == *id) {
+                row.until = at.to_rfc3339();
+            }
+        }
+    }
+
     /// The card of `id` goes (answered, timed out or opened): the rows held under it, which go back to a grouped card;
     /// none when the card shows another call or none.
     pub fn clear_card(&mut self, id: &str) -> Option<Vec<CallDone>> {
@@ -554,7 +578,7 @@ impl Surfaces {
         true
     }
 
-    /// The grouped card goes (its ×, or Review with nothing left to keep on screen): its rows, for the caller to apply.
+    /// The grouped card goes (Review, or every choice in it applied now): its rows, for the caller to apply.
     pub fn take_group(&mut self, now: Instant) -> Vec<CallDone> {
         match self.shown.take() {
             Some(Shown::Group { calls, until }) if until > now => calls,
@@ -839,6 +863,28 @@ mod tests {
         u.ask_again("aud", |_| None, t0);
         let held = u.ask_again("del", |id| Some(done(id, CallChoice::Audio)), t0);
         assert_eq!((u.card(), held.iter().map(|c| (c.id.as_str(), c.kind)).collect::<Vec<_>>()), (Some("del"), vec![("aud", CallChoice::Audio)]));
+    }
+
+    #[test]
+    fn a_held_cards_rows_say_their_new_time_and_an_applied_one_goes() {
+        let mut s = Surfaces::default();
+        let t0 = Instant::now();
+        s.group_with(vec![done("del", CallChoice::Delete), done("old", CallChoice::Audio), done("tr", CallChoice::Transcribe), done("aud", CallChoice::Audio)], t0);
+        s.ask_again("aud", |_| None, t0);
+        let at = chrono::DateTime::parse_from_rfc3339("2026-12-31T10:01:09Z").unwrap().with_timezone(&chrono::Utc);
+        let rows = crate::pending::HeldRows { moved: vec![("del".into(), at), ("elsewhere".into(), at)], gone: vec!["old".into()] };
+        let before = s.held().to_vec();
+        s.move_held("another", &rows);
+        assert_eq!(s.held(), before, "another card is on screen by now");
+        s.move_held("aud", &rows);
+        assert_eq!(s.held().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["del", "tr"], "no Undo that could do nothing, and no row of another card");
+        assert_eq!(s.held()[0], CallDone { until: at.to_rfc3339(), ..before[0].clone() }, "only its time changed");
+        assert_eq!(s.held()[1], before[2], "not moved: as it was");
+        assert_eq!(s.card(), Some("aud"));
+        // The grouped card and a confirmation have their own hold.
+        s.group_with(vec![done("del", CallChoice::Delete)], t0);
+        s.move_held("del", &crate::pending::HeldRows { moved: vec![("del".into(), at)], gone: vec!["del".into()] });
+        assert_eq!(s.group_calls(t0).unwrap().0, [done("del", CallChoice::Delete)]);
     }
 
     #[test]

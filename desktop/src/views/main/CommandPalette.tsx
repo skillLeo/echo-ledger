@@ -432,8 +432,9 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
       }));
     // Only with something to show: "all" of nothing would lead to an empty Library.
     const showAll: PaletteGroup[1] = onShowAll && recordings.length > 0 ? [{ row: { id: "show-all", label: t("Show all in the list"), run: () => onShowAll(q) }, score: 0 }] : [];
+    // A plan without Ask: the row wears its tag, and still opens Ask, where the words wait under the lock.
     const ask: PaletteGroup[1] = onAsk && q.length >= 2
-      ? [{ row: { id: "ask", label: t("Ask about “:q”", { q }), view: <>{withParts(t("Ask about “:q”"), { q: <bdi>{q}</bdi> })}</>, run: () => onAsk(q) }, score: 0 }] : [];
+      ? [{ row: { id: "ask", label: t("Ask about “:q”", { q }), view: <>{withParts(t("Ask about “:q”"), { q: <bdi>{q}</bdi> })}<BadgeMark feature="ai_notes" /></>, run: () => onAsk(q) }, score: 0 }] : [];
     return [
       ["Recordings", [...recordings, ...showAll]],
       ...bestFirst([

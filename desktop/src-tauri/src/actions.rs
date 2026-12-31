@@ -1885,7 +1885,7 @@ fn keep_decision_as(app: &AppHandle, id: &str, transcribe: bool) -> AppResult<()
     Ok(())
 }
 
-/// The card's answer: Transcribe, its × / Esc / swipe (Save audio only) or Delete. Chosen now and applied once the
+/// The card's answer: Transcribe, Save audio only or Delete (closing the card is no answer: [`card_hide`]). Chosen now and applied once the
 /// confirmation's 8 s are over, so Undo brings the card back with nothing uploaded or deleted. The same choice three
 /// times in a row offers "Always do this?" once.
 pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<()> {
@@ -2000,9 +2000,10 @@ pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
         files.ask_again(id, at).map_err(|_| AppError::msg(UNDO_TOO_LATE))?;
         files.load()
     };
+    crate::after_call_card::reopen(id);
     let held = surfaces(&state).ask_again(id, |other| store.find(other).map(|d| CallDone::of(d, CallChoice::Audio, now)), Instant::now());
     // Paused: the rows under the card wait past its 8 s and the grouped card it comes back as.
-    let paused = at + chrono::Duration::seconds(crate::after_call::GROUP_SECONDS as i64 + 1);
+    let paused = at + crate::after_call::rows_after();
     let held = set_apply_time(&state, held, paused);
     {
         let mut surfaces = surfaces(&state);
@@ -2017,26 +2018,39 @@ pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
 }
 
 /// The mouse over the small card (`after_call_card`) or off it: over it, the card's time stops where it is (held for
-/// at most `after_call_card::HOVER_HOLD`); off it, it counts on from there. Nothing for a card no longer on screen.
+/// at most `after_call_card::HOVER_HOLD`); off it, it counts on from there. The rows under the card wait with it both
+/// ways: a recording is never deleted while its Undo is on screen. Nothing for a card no longer on screen.
 pub fn card_hover(app: &AppHandle, id: &str, over: bool) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     if surfaces(&state).card() != Some(id) {
         crate::after_call_card::hover_leave(id);
         return Ok(());
     }
+    let over = crate::after_call_card::waits(over);
     let now = Utc::now();
     let files = DecisionFiles::in_dir(&state.data_dir);
     let keep_at = if over { files.load().find(id).filter(|d| d.chosen().is_none()).and_then(PendingDecision::keep_at) } else { None };
     let Some(at) = crate::after_call_card::hover_deadline(id, over, keep_at, now) else { return Ok(()) };
+    // Read and let go of before the queue lock: the two are never held together.
+    let rows: Vec<String> = surfaces(&state).held().iter().map(|row| row.id.clone()).collect();
     let held = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        files.hold_card(id, at)?
+        files.hold_card_and_rows(id, at, &rows, over)
     };
-    if !held {
-        crate::after_call_card::hover_leave(id);
-        return Ok(());
-    }
+    let held = match held {
+        Ok(Some(held)) => held,
+        // Not asking any more, or not saved: nothing moved, and nothing counts as held.
+        other => {
+            crate::after_call_card::hover_leave(id);
+            return other.map(|_| ());
+        }
+    };
+    surfaces(&state).move_held(id, &held);
     schedule_keep(app, at);
+    if let Some(rows_at) = held.moved.iter().map(|(_, at)| *at).min() {
+        schedule_keep(app, rows_at);
+        schedule_discard(app, rows_at + discard_slack());
+    }
     if over {
         crate::after_call_card::watch_hover(app, id);
     }
@@ -2055,6 +2069,7 @@ pub fn undo_hover(app: &AppHandle, over: bool) -> AppResult<()> {
         crate::after_call_card::undo_hover_forget();
         return Ok(());
     };
+    let over = crate::after_call_card::waits(over);
     let Some(wait) = crate::after_call_card::undo_hover_wait(&key, over, left) else { return Ok(()) };
     let at = Utc::now() + chrono::Duration::from_std(wait).unwrap_or_default();
     {
@@ -2077,6 +2092,17 @@ pub fn undo_hover(app: &AppHandle, over: bool) -> AppResult<()> {
     }
     refresh_after_call(app);
     Ok(())
+}
+
+/// The card's own menu (Reset position) opened or closed: open, the time of the card on screen waits wherever the mouse
+/// goes (`after_call_card::waits`); closed, it counts on unless the mouse is over the card.
+pub fn card_menu(app: &AppHandle, open: bool) -> AppResult<()> {
+    let over = crate::after_call_card::menu(open);
+    let card = surfaces(&app.state::<crate::AppState>()).card().map(str::to_string);
+    match card {
+        Some(id) => card_hover(app, &id, over),
+        None => undo_hover(app, over),
+    }
 }
 
 /// The offer of a rule a card's answer makes now, counted for this sign-in (2.0.0-x), with that sign-in's id: only while
@@ -2221,7 +2247,7 @@ pub fn group_review(app: &AppHandle) {
     navigate(app, "library", None, false);
 }
 
-/// The grouped card's ×: a deliberate dismiss, so every choice in it is applied now.
+/// Every choice in the grouped card applied now (`call_group_close`). The card's own × only hides it: [`card_hide`].
 pub fn group_close(app: &AppHandle) {
     let rows = surfaces(&app.state::<crate::AppState>()).take_group(Instant::now());
     for call in &rows {
@@ -2406,6 +2432,24 @@ pub fn answer_refused(app: &AppHandle, free_up: bool) {
     if free_up {
         open_free_up(app);
     }
+}
+
+/// The person closed the card after a call (its ×, Esc, two fingers sideways): it leaves the screen, and that is all.
+/// Its calls go on as if nobody had touched it: a card asking saves its audio only once its time is over, and a choice
+/// already made is applied when its Undo time is over. The time the mouse over the card held runs on from there.
+pub fn card_hide(app: &AppHandle, ids: &[String]) {
+    crate::after_call_card::close(ids);
+    crate::after_call_card::menu(false);
+    let card = surfaces(&app.state::<crate::AppState>()).card().map(str::to_string);
+    if let Some(id) = card
+        && let Err(e) = card_hover(app, &id, false)
+    {
+        eprintln!("[echoledger] the closed card's time: {e}");
+    }
+    if let Err(e) = undo_hover(app, false) {
+        eprintln!("[echoledger] the closed card's time: {e}");
+    }
+    refresh_after_call(app);
 }
 
 /// Puts the after-call window in line with `after_call_state` (built when something is to be shown, let go when not).

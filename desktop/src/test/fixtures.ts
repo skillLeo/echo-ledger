@@ -161,6 +161,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistCardPlace: null,
     floatingPlaces: { captions: [], assist: [] },
     dictationPlace: null,
+    afterCallPlace: null,
     browserAutomation: false,
     browserAutomationAsked: false,
     autoRecordApps: {},
@@ -413,6 +414,11 @@ export function makeEntitlements(overrides: Partial<Entitlements> = {}): Entitle
     ],
     ...overrides,
   };
+}
+
+/** The same answer with `feature` in the plan. */
+export function withFeature(e: Entitlements, feature: string): Entitlements {
+  return { ...e, features: { ...e.features, [feature]: { ...e.features[feature], enabled: true } } };
 }
 
 /** Any notice target, none included (v1.6.1: every notify call says where it goes; a test that is not about that). */

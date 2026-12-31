@@ -26,6 +26,10 @@ const APP_TEST = 'madad_whole_call';
 const CARGO = process.env.CARGO ?? 'cargo';
 /** The engine of each real company that hears a line again. No other one hears in its run. */
 const REAL_EAR2 = { assemblyai: 'assemblyai-sync', groq: 'groq-whisper' };
+/** OpenAI's ear, behind them, only in a machine that stands (`#openaiHears`). */
+const THIRD_EAR = 'gpt-transcribe';
+/** What `word_marks` of the relay may be in a machine that stands; without a word of the start it is as in the relay's own file. */
+const WORD_MARKS = ['off', 'as_today', 'every_line'];
 
 /** What Groq's free plan hears in a day; the pretend one of a practice counts down from it. */
 const GROQ_A_DAY = 100;
@@ -183,7 +187,7 @@ const TRIAL_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '600' };
 /** A machine that stays: in each call the look for problems has 6 dollars of its own, and everything else has 10 (web/config/madad.php). */
 const STANDS_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '1000', MADAD_LOOK_CENTS: '600' };
 /** What whoever starts such a machine may say otherwise, in the settings of the start. */
-const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', 'MADAD_TRANSLATES_CENTS_AR_UR', ...Object.keys(STANDS_MONEY)];
+const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', 'MADAD_TRANSLATES_CENTS_AR_UR', 'MADAD_LIBRARY', ...Object.keys(STANDS_MONEY)];
 
 export class Machine {
   #programs = new Map();
@@ -302,7 +306,7 @@ export class Machine {
     });
     // The day of the real account is no business of a practice.
     const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
-    return WayOut.start({ keys, most_usd, ...(this.real.translates && { models_part: WITH_TRANSLATORS }), ...(this.stands && { look_part: OF_A_STAND.look_part, models_part: OF_A_STAND.models_part }), heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
+    return WayOut.start({ keys, most_usd, ...(this.real.translates && { models_part: WITH_TRANSLATORS }), ...(this.stands && { look_part: OF_A_STAND.look_part, models_part: OF_A_STAND.models_part }), heard: keepsHeard(this.folder, this.stands), openai_hears: this.#openaiHears(), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
   }
 
   async #startServer() {
@@ -318,10 +322,13 @@ export class Machine {
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${ports.companies}`, ...NOBODY_ELSE,
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
       QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.every_line && { MADAD_TRANSLATES: call.by, ...(call.within_ms && { MADAD_TRANSLATES_MS: String(call.within_ms) }), ...(call.translator_cents && { MADAD_TRANSLATES_CENTS: String(call.translator_cents), MADAD_TRANSLATES_CENTS_AR_UR: String(call.translator_cents) }) }), ...(this.real?.translates && TRIAL_MONEY), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
-      // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
-      ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
+      // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does, and
+      // keeps sessions as the live one does: else nobody stays signed in on its website. And it can keep a finished recording, with a
+      // key of its own: without one no upload of an app ever comes to its end.
+      ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array', SESSION_DRIVER: 'database', ECHOLEDGER_RECORDINGS_KEY: randomBytes(32).toString('base64') }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
       ...(this.stands?.speaks && this.real?.keys.assemblyai && { MADAD_ASSEMBLYAI_MAY_HEAR: '1' }),
+      ...(this.#openaiHears() && { MADAD_OPENAI_MAY_HEAR: '1' }),
       // Only for a trial on this machine: how much of Groq's day its calls may take, or no second ear at all (server/start.php).
       // And who translates every line, and what a call may cost there.
       ...(this.stands && { ...STANDS_MONEY, ...Object.fromEntries(FROM_THE_START.filter((name) => process.env[name]).map((name) => [name, process.env[name]])) }),
@@ -339,7 +346,13 @@ export class Machine {
 
   /** The engines that hear a line again in a run with real companies, the first one first. */
   #ears() {
-    return SECOND_EARS.filter((company) => this.real.keys[company]).map((company) => REAL_EAR2[company]);
+    const ears = SECOND_EARS.filter((company) => this.real.keys[company]).map((company) => REAL_EAR2[company]);
+    return this.#openaiHears() ? [...ears, THIRD_EAR] : ears;
+  }
+
+  /** OpenAI gets the sound of a machine that stands only when it is known who speaks there, and the start says that it may. */
+  #openaiHears() {
+    return Boolean(this.stands?.speaks && this.real?.keys.openai && process.env.MADAD_OPENAI_MAY_HEAR === '1');
   }
 
   /** Runs one of server/*.php by itself, with `asked` on its input, and reads its answer. */
@@ -359,11 +372,21 @@ export class Machine {
     return this.#php('look.php');
   }
 
+  /** The quiet marks on words where the ears do not agree, as the start of a machine that stands wants them (MADAD_WORD_MARKS). */
+  #marks(settings) {
+    const marks = this.stands && process.env.MADAD_WORD_MARKS;
+    if (!marks) return settings;
+    if (!WORD_MARKS.includes(marks)) throw new Error(`MADAD_WORD_MARKS is ${WORD_MARKS.join(' or ')}`);
+    const changed = settings.replace(/^word_marks = ".*"$/m, `word_marks = "${marks}"`);
+    if (!changed.includes(`\nword_marks = "${marks}"\n`)) throw new Error('the relay has no word_marks');
+    return changed;
+  }
+
   async #startRelay() {
     const { folder, ports } = this;
     const config = join(folder, 'relay.toml');
     const [before, calls] = readFileSync(join(ROOT, 'services/assist-relay/config/relay.toml'), 'utf8').split(/(?=^\[calls\]$)/m);
-    const settings = before + calls.replace(/^enabled = false$/m, 'enabled = true');
+    const settings = this.#marks(before + calls.replace(/^enabled = false$/m, 'enabled = true'));
     writeFileSync(config, this.real ? onlyBy(settings, this.#ears()) : settings);
     // Everything it could write to is one folder, so what it leaves on a disk is all in there.
     const disk = join(folder, 'relay');

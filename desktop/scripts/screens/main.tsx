@@ -846,6 +846,10 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (review) review.style.height = `${Math.min(Math.max(Number(needed), review.offsetHeight), 480)}px`;
     return null;
   },
+  // The card's ×, Esc or slide: the core has nothing on screen for it any more.
+  call_card_hide: () => null,
+  overlay_reset_place: () => null,
+  call_card_menu: () => null,
   // Card v2 says how tall its card needs to be (overlay/follow.rs), ⋯ open a need of its own: kept for
   // scripts/followCard.mjs, which sizes the window to the taller as the core does.
   assist_card_fit: ({ needed, menu }) => {

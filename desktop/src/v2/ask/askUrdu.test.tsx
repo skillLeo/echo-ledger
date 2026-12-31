@@ -9,6 +9,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fail, flushAsync, respond, respondWith, resetTauriMock } from "../../test/tauri";
+import { makeEntitlements } from "../../test/fixtures";
+import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { FSI, PDI, resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { textsIn } from "../../i18n/rawText";
 import ur from "../../i18n/ur.json";
@@ -53,6 +55,7 @@ const props = () => ({ onOpenAt: vi.fn(), onOpenProject: vi.fn(), onLibrary: vi.
 beforeEach(() => {
   resetTauriMock();
   resetLanguageForTests();
+  resetEntitlementsForTests();
   respond("client_workspace", WORKSPACE(true));
 });
 afterEach(async () => {
@@ -155,6 +158,23 @@ describe("Ask in Urdu", () => {
     expect(screen.getByTestId("ask-no-ai")).toHaveTextContent("پوچھیں کے لیے سرور پر اے آئی سیٹ اپ ہونا ضروری ہے۔ کنسول چلانے والے سے اسے سیٹ اپ کرنے کو کہیں۔");
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(latinWords()).toEqual([]);
+  });
+
+  it("a plan without Ask: what Ask is, Not in your plan and the plan's name as written, on the page and in a project", async () => {
+    resetEntitlementsForTests(makeEntitlements());
+    await urdu();
+    const { unmount } = render(<AskV2 projects={PROJECTS} initialQuestion="ادائیگی کب ہو گی؟" {...props()} />);
+    await act(flushAsync);
+    const lock = screen.getByTestId("locked-ai_notes");
+    expect(lock).toHaveTextContent("پوچھیں: آپ کے پروجیکٹس کے بارے میں جواب، ان کی ریکارڈنگز اور فائلوں سے");
+    expect(within(lock).getByRole("button")).toHaveTextContent("Business");
+    expect(screen.getByText("آپ کے پلان میں نہیں")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "آپ کا سوال" })).toHaveValue("ادائیگی کب ہو گی؟");
+    expect(latinWords().filter((words) => latinIn(words.split("Business").join("")))).toEqual([]);
+    unmount();
+    render(<AskV2 projects={PROJECTS} embedded {...props()} />);
+    await act(flushAsync);
+    expect(screen.getByTestId("locked-ai_notes")).toHaveTextContent("پوچھیں: اس پروجیکٹ کے بارے میں جواب، اس کی ریکارڈنگز اور فائلوں سے");
   });
 
   it("follows a change of language while it is on screen, back to the same English", async () => {

@@ -341,3 +341,12 @@
   .el-people-fact__why { flex-basis: 100%; }
   .el-people-fact .el-button { margin-inline-start: auto; }
 }
+
+/* Compact (v2.css has the switch's other rules): the cards and the lines of a person's page closer together. */
+:root[data-design="v2"][data-density="compact"] .el-people-grid { gap: var(--el-space-12); }
+:root[data-design="v2"][data-density="compact"] .el-people-card { padding: var(--el-space-12) var(--el-space-16); }
+:root[data-design="v2"][data-density="compact"] .el-people-card:not(:lang(ur)) { gap: var(--el-space-8); }
+:root[data-design="v2"][data-density="compact"] .el-people-card__foot:not(:lang(ur)) { padding-block-start: var(--el-space-8); }
+:root[data-design="v2"][data-density="compact"] .el-people-rows { gap: var(--el-space-4); }
+:root[data-design="v2"][data-density="compact"] :is(.el-people-fact, .el-people-row):not(:lang(ur)) { padding-block: var(--el-space-8); }
+:root[data-design="v2"][data-density="compact"] .el-people-fact:not(:lang(ur)) { min-block-size: calc(var(--el-space-48) + var(--el-space-8)); }

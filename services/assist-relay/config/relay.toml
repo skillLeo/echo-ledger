@@ -136,6 +136,12 @@ early = true
 # Whose voices this relay hears: "customers", or "test" for invented ones, which more engines may hear. A relay says "test" only
 # when it takes no ticket of the server: it does not start without keys of its own in [calls].
 sound = "customers"
+# Where the three ears do not agree on a word, the word gets a quiet mark (rule M1). No word of a line is ever changed by it.
+# "off": nothing of it runs. "as_today": the ears vote on the lines that they hear today. "every_line": the third engine also
+# hears every line of the other side in which the first two differ, which costs more. Off until the owner says yes.
+# Turn it on only when every app in use is built with the keeper of this version. An older app shows the mark on the word, but the
+# translation of that line as sure, and it takes a deal off its screen whose line has such a mark, while the server keeps the deal.
+word_marks = "off"
 [ears.row]
 # The third place is OpenAI's: AssemblyAI stands before it, and both are asked only once they may be (their own rows, and the server).
 # Groq is in no row. Whisper there was measured with Arabic, Urdu and English (25 December 2026), but its account hears 100 clips a day

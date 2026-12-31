@@ -1,10 +1,10 @@
-//! The pill, the captions and the Live Assist card move like native windows. A press on the pill's body that moves 4 px
-//! (the page decides: buttons stay buttons), or on the captions' header or the card's bar, asks for the system's own drag; the core starts it only while that press is still held, because a drag started after
+//! The pill, the captions, the Live Assist card and the card after a call move like native windows. A press on the
+//! pill's or the after-call card's body that moves 4 px (the page decides: buttons stay buttons), or on the captions' header or the card's bar, asks for the system's own drag; the core starts it only while that press is still held, because a drag started after
 //! the release leaves Windows' move loop waiting for a release that already came (the window sticks to the pointer),
 //! and macOS' drag needs the press's own event, which a request that went through the page no longer has (it silently
 //! did nothing). On Windows the drag is Tauri's `start_dragging`; on a Mac the panel starts it itself at the press's next
 //! move (`macos::arm_drag`). While it is held the click-through poll leaves the window clickable. Once the button is up,
-//! the captions, the card and the dictation capsule stay where they were dropped (`place::dropped`), and a pill dropped near an edge or corner
+//! the captions, the cards and the dictation capsule stay where they were dropped (`place::dropped`), and a pill dropped near an edge or corner
 //! glides onto it, anything off its display comes back, it is drawn against the
 //! side it is near (so it opens towards the middle) with its window wholly on the display, and that place is kept, for
 //! that display too. The window's position is never set while the pointer moves.
@@ -14,11 +14,11 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-use super::{ASSIST, DICTATION, OVERLAY, PILL};
+use super::{ASSIST, DICTATION, OVERLAY, PILL, REVIEW};
 
-/// The windows the person moves with the system's drag (the captions and the card are resized too, `place`; the
-/// dictation capsule is only moved).
-pub const MOVED: [&str; 4] = [PILL, OVERLAY, ASSIST, DICTATION];
+/// The windows the person moves with the system's drag (the captions and the Live Assist card are resized too, `place`;
+/// the dictation capsule and the card after a call are only moved).
+pub const MOVED: [&str; 5] = [PILL, OVERLAY, ASSIST, DICTATION, REVIEW];
 
 /// The window being dragged or resized (its place in [`MOVED`] plus one; 0: none), asked for with its button still held.
 static DRAGGING: AtomicUsize = AtomicUsize::new(0);
@@ -71,7 +71,7 @@ pub fn holds(label: &str) -> bool {
     slot(label).is_some_and(|slot| DRAGGING.load(Ordering::SeqCst) == slot)
 }
 
-/// The page asks for the system's drag of its window (a press on the pill's body moved 4 px, a press on the captions'
+/// The page asks for the system's drag of its window (a press on the pill's or the after-call card's body moved 4 px, a press on the captions'
 /// header or the card's bar). Call from an async command: the drop is watched on a task of its own.
 pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let Some(label) = MOVED.iter().copied().find(|l| *l == window.label()) else { return };
@@ -211,11 +211,14 @@ mod tests {
         end();
         assert!(begin(OVERLAY, true) && holds(OVERLAY));
         end();
-        assert!(!begin(super::super::REVIEW, true) && !holds(super::super::REVIEW));
+        assert!(!begin(super::super::MIC_PROMPT, true) && !holds(super::super::MIC_PROMPT));
+        // The card after a call too (MX-146): dragged, never resized.
+        assert!(begin(REVIEW, true) && holds(REVIEW) && !holds(PILL));
+        end();
         // The dictation capsule is dragged the same way (moved only: `place::start_resize` takes only the free windows).
         assert!(begin(DICTATION, true) && holds(DICTATION) && !holds(PILL));
         end();
-        assert_eq!(MOVED, [PILL, OVERLAY, ASSIST, DICTATION]);
+        assert_eq!(MOVED, [PILL, OVERLAY, ASSIST, DICTATION, REVIEW]);
     }
 
     #[test]

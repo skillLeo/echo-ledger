@@ -41,6 +41,13 @@ const sound = (ms) => {
   for (let i = 0; i < clip.length / 2; i++) clip.writeInt16LE(i % 40 < 20 ? 3000 : -3000, i * 2);
   return clip;
 };
+/** The same sound as a file, with the 44 bytes that say what it is. */
+const wavOf = (ms) => {
+  const [data, head] = [sound(ms), Buffer.alloc(44)];
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(16_000, 24); head.writeUInt32LE(32_000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+};
 const send = async (method, path, { body, headers = {}, key = MADE_UP } = {}) => {
   const answer = await fetch(`http://127.0.0.1:${way.port}${path}`, { method, body, headers: { authorization: key, ...headers }, redirect: 'manual' });
   const text = await answer.text();
@@ -280,6 +287,27 @@ test('OpenAI is let through for the one model that translates every line, and fo
   assert.equal(asked.length, 2);
 });
 
+test('OpenAI gets a clip only when the start says that it may hear, and the clip counts by its length', async () => {
+  const keys = { ...KEYS, openai: 'test-openai-behind-the-way-out' };
+  const heard = () => {
+    const form = new FormData();
+    for (const [name, value] of [['model', 'gpt-transcribe'], ['languages[]', 'en'], ['include[]', 'logprobs']]) form.append(name, value);
+    form.append('file', new Blob([wavOf(36_000)], { type: 'audio/wav' }), 'clip.wav');
+    return send('POST', '/v1/audio/transcriptions', { body: form, key: `Bearer ${MADE_UP}` });
+  };
+  await open({ keys });
+  await heard();
+  assert.deepEqual([asked.length, way.asked.length, near.requests().length], [0, 0, 1]);
+  await way.close();
+  near.clear();
+  await open({ keys, openai_hears: true });
+  assert.equal((await heard()).status, 200);
+  assert.deepEqual(asked.map(({ host, path, headers }) => [host, path, headers.authorization]), [['api.openai.com', '/v1/audio/transcriptions', `Bearer ${keys.openai}`]]);
+  assert.deepEqual([near.requests().length, holds(far, MADE_UP)], [0, 0]);
+  // 36 seconds are a hundredth of an hour, at 0.30 dollars.
+  assert.ok(way.usd() >= 0.003 && way.usd() < 0.00302, `${way.usd()}`);
+});
+
 test('one or two models may translate every line, of the companies that are let through, and their questions are told from the others', async () => {
   const all = companiesOf('soniox,assemblyai,groq,anthropic,openai');
   for (const right of ['claude-sonnet-5-6', 'gpt-6-luna', 'claude-sonnet-5-6,gpt-6-luna']) assert.equal(translatesOf(right, all), right);
@@ -476,7 +504,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.anthropic.com', 'api.groq.com', 'api.openai.com', 'api.openai.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.anthropic.com', 'api.groq.com', 'api.openai.com', 'api.openai.com', 'api.openai.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {

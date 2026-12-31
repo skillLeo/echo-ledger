@@ -48,9 +48,13 @@ export const COMPANIES = {
     usd_an_hour: 0,
     models: { 'claude-haiku-5-5': { in: 0.1, out: 0.5, long: 5 }, 'claude-sonnet-5-5': { in: 2, out: 10 }, 'claude-sonnet-5-6': { in: 2, out: 10 }, 'claude-opus-5-5': { in: 4, out: 20 } },
   },
-  // Only for the model that translates every line. A question about a model itself is free: it opens the connection.
+  // The model that translates every line, and an ear, only where a start says that OpenAI may hear the voices (`openai_hears`).
+  // A question about a model itself is free: it opens the connection. A clip costs 0.27 an hour, 10% more in the EU.
   openai: {
-    routes: { 'POST /v1/responses': { host: 'api.openai.com', by_token: true }, 'GET /v1/models/gpt-6-luna': { host: 'api.openai.com' } },
+    routes: {
+      'POST /v1/responses': { host: 'api.openai.com', by_token: true }, 'GET /v1/models/gpt-6-luna': { host: 'api.openai.com' },
+      'POST /v1/audio/transcriptions': { host: 'api.openai.com', hears: true, usd_an_hour: 0.3 },
+    },
     key: (key) => `Bearer ${key}`,
     usd_an_hour: 0,
     models: { 'gpt-6-luna': { in: 0.1, out: 0.5 } },
@@ -154,14 +158,14 @@ export class WayOut {
    * `look_part` the look for problems ends when so much of all is out, and both parts are counted from everything that went out.
    * `ask` opens a request; tests give their own. `day` is
    * what Groq said last about its day (groq-day.mjs), and `told` hears each new word. `heard` gets each answer of an ear that
-   * heard a line again, only when a run of an invented call wants to keep it.
+   * heard a line again, only when a run of an invented call wants to keep it. OpenAI gets a clip only with `openai_hears`.
    */
-  static async start({ keys, pretend, most_usd, models_part = FOR_MODELS, look_part, ask = askSafely, day, told = () => {}, heard = () => {} }) {
+  static async start({ keys, pretend, most_usd, models_part = FOR_MODELS, look_part, ask = askSafely, day, told = () => {}, heard = () => {}, openai_hears = false }) {
     const unknown = Object.keys(keys).filter((name) => !Object.hasOwn(COMPANIES, name));
     if (unknown.length) throw new Error(`no way out to ${unknown.join(', ')}; there is one to ${Object.keys(COMPANIES).join(', ')}`);
     if (!(most_usd > 0)) throw new Error('say how much the run may cost');
     const way = new WayOut();
-    Object.assign(way, { keys, pretend, most_usd, models_part, look_part, ask, told, heard });
+    Object.assign(way, { keys, pretend, most_usd, models_part, look_part, ask, told, heard, openai_hears });
     way.#day = day;
     for (const key of Object.values(keys)) way.#seen.add(key);
     way.#server.on('upgrade', (request, socket, head) => way.#stream(request, socket, head)).on('connection', (socket) => {
@@ -178,7 +182,7 @@ export class WayOut {
   }
 
   #usdOf(rows) {
-    return rows.reduce((sum, { company, audio_ms, usd }) => sum + (usd ?? (audio_ms / HOUR_MS) * COMPANIES[company].usd_an_hour), 0);
+    return rows.reduce((sum, { company, route, audio_ms, usd }) => sum + (usd ?? (audio_ms / HOUR_MS) * (COMPANIES[company].routes[route]?.usd_an_hour ?? COMPANIES[company].usd_an_hour)), 0);
   }
 
   /** How often Groq was asked since the start, and what is left of its day; undefined when it is none of the companies. */
@@ -230,7 +234,8 @@ export class WayOut {
   #placeOf({ method, url }) {
     const route = `${method} ${url.split('?')[0]}`;
     const company = Object.keys(this.keys).find((name) => Object.hasOwn(COMPANIES[name].routes, route));
-    return company && { company, route, ...COMPANIES[company].routes[route] };
+    const place = company && { company, route, ...COMPANIES[company].routes[route] };
+    return place?.hears && !this.openai_hears ? undefined : place;
   }
 
   #refuse(answer, status, why, headers) {

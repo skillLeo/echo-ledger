@@ -126,6 +126,9 @@ export const LAST_OPENED_MS = 60_000;
 const SEARCH_STEP_MS = 700;
 /** How many steps Back keeps. */
 const HISTORY_MAX = 50;
+/** Requests that said where the Library starts, already followed: one still held when the Library opens again is a place
+ * like any other. */
+const started = new WeakSet<object>();
 /** A Library place as the window keeps it while another place is shown: its filters, search and tab. */
 export type LibraryPlaceState = { scope: LibraryScope; spec: FilterSpec; query: string; tab: LibraryTab };
 /** A place Back and Forward go to: what the sidebar chose, the filters and the search. */
@@ -231,8 +234,11 @@ export type LibraryV2Props = {
   /** A view from before the redesign (Home's "isn't transcribed", a notice): opened where it lives now. */
   viewRequest?: { view: SavedView; seq: number } | null;
   /** What the sidebar chose: a library view, one of My views, a label or Trash; `seq` makes the same one open again. */
-  /** Open a place; `restore` (the rail's per-place memory) brings back its filters, search and tab as left. */
-  scopeRequest?: { scope: LibraryScope; seq: number; restore?: LibraryPlaceState } | null;
+  /**
+   * Open a place; `restore` (the rail's per-place memory) brings back its filters, search and tab as left. `start`: the
+   * Library starts there (Storage's Trash row), so Back leaves for the page it was opened from.
+   */
+  scopeRequest?: { scope: LibraryScope; seq: number; restore?: LibraryPlaceState; start?: true } | null;
   /** Where the Library is now, as it would be restored (MainApp keeps it while another place is shown). */
   onPlace?: (place: LibraryPlaceState) => void;
   /** The Library moved somewhere itself (Save as view opens the new view; Needs you from Activity's Review). */
@@ -549,6 +555,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
 
   // The scope asked for last (set at once, before the state follows): what the checks below look at.
   const scopeNow = useRef<LibraryScope>(ALL_SCOPE);
+  /** Opened by a request with `start`: All recordings, never seen, is no step (the steps below). */
+  const startsHere = useRef(false);
   /**
    * Shows a scope (from the sidebar, a request, or here): its filters, search and sort (a saved view's own), or none.
    * `report`: say so to the sidebar (when it came from here).
@@ -583,6 +591,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [onScope, setSpec]);
   useEffect(() => {
     if (!scopeRequest) return;
+    if (scopeRequest.start && !started.has(scopeRequest)) {
+      started.add(scopeRequest);
+      startsHere.current = true;
+    }
     const r = scopeRequest.restore;
     show(scopeRequest.scope, r?.spec ?? {}, false, r ? { query: r.query } : undefined);
     setTab(r?.tab ?? "all");
@@ -655,6 +667,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   useEffect(() => {
     const here: Place = { scope, spec: applied, query: searchStep };
     const h = steps.current;
+    // Storage's Trash row: the first place is the one asked for, not All recordings on the way to it. Every other way in
+    // keeps All recordings as the step before.
+    if (!h.now && startsHere.current && scopeNow.current !== scope) return;
     const key = placeKey(here);
     // Never two steps alike in a row, nor a step that is where the Library is now: every Back changes the place.
     const tidy = () => {
