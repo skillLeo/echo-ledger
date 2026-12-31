@@ -3686,6 +3686,8 @@ An item that points at no real line is dropped. Decisions, changes and points to
 `memory` lists pinned lines first, then the newest; `notes` the last 10; `files` newest first. A file's
 `request_submission_id` (since 2.0.0-cc) is the request message it came with (its message, a screenshot or a document). `kind` is scope |
 decision | question | change; `source.type` is call (with `at_ms`) | file | user. `404 client_not_found`.
+A line that comes from a Call Assistant report is what the model proposed, not what was agreed: it is not in `memory`, the
+overview, Ask, the bundle or `get_project_brief` (the account's export has it, with the kind `proposal`).
 
 ### `PUT /api/clients/{id}/brief` — `sessions:write` (since v1.4)
 `{"sections": {"goal": "…", "scope": ["…"], …}}`: a person's edit (goal ≤ 300 characters, lists of at most 20 lines of

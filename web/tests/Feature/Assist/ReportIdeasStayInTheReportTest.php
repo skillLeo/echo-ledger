@@ -187,6 +187,26 @@ describe('a line that comes from a report', function () {
         expect($html)->toContain('The launch is on 5 March')->not->toContain('Ask about the start date');
     })->with(['Overview' => [false, 'overview'], 'Overview, new look' => [true, 'overview'], 'Memory, new look' => [true, 'memory']]);
 
+    it('is in the person\'s own copy of their data, as a proposal', function () {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, pinned: true);
+        $api = $this->api(Fx::token($this->device));
+        $id = $api->postJson('/api/account/export')->assertStatus(202)->json('id');
+        $url = (string) $this->api(Fx::token($this->device))->getJson("/api/account/export/{$id}")->assertJsonPath('status', 'ready')->json('url');
+        app('auth')->forgetGuards();
+        $path = tempnam(sys_get_temp_dir(), 'zip');
+        file_put_contents($path, $this->get($url)->assertOk()->streamedContent());
+        $zip = new ZipArchive;
+        expect($zip->open($path))->toBeTrue();
+        $memory = json_decode((string) $zip->getFromName('projects/Acme/memory.json'), true);
+        $zip->close();
+        @unlink($path);
+
+        expect($memory)->toBe([
+            ['kind' => 'decision', 'text' => 'The launch is on 5 March', 'happened_on' => '2026-11-03', 'pinned' => false],
+            ['kind' => 'proposal', 'text' => 'My action: Ask about the start date', 'happened_on' => '2026-11-04', 'pinned' => true],
+        ]);
+    });
+
     it('is still there, and an app that shows it can change and remove it', function () {
         $idea = memoryWithAReportsLine($this->device, $this->project, $this->session);
         $api = $this->api(Fx::token($this->device));
@@ -229,7 +249,7 @@ it('knows every place that uses a project\'s memory', function () {
         'Filament/Resources/Clients/Pages/ViewClient.php' => ['one line by its id: pin, remove'],
         'Http/Controllers/Api/ClientWorkspaceController.php' => ['one line by its id: change, remove'],
         'Services/Accounts/AccountEraser.php' => ['deletes with the account'],
-        'Services/Accounts/AccountExporter.php' => ['the person\'s own copy: all that is stored'],
+        'Services/Accounts/AccountExporter.php' => ['the person\'s own copy: a report\'s line says that it is a proposal'],
         'Services/Assist/AssistRecords.php' => ['deletes with the session'],
         'Services/ClientAi/ClientWorkspace.php' => ['deletes: the lines of call notes that are made again'],
     ]), 'A new place that reads the memory uses handedOn(). If it needs the lines of reports too, name it here with the reason.')
