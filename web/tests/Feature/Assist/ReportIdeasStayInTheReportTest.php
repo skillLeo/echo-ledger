@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\SessionStatus;
 use App\Filament\Pages\LiveAssist\AssistReportPage;
+use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
@@ -12,8 +13,13 @@ use App\Models\ClientMemoryItem;
 use App\Models\Device;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\AssistReport;
+use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Connector\ConnectorLibrary;
 use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\Projects\ProjectOverview;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
@@ -27,7 +33,8 @@ uses(ApiClient::class);
 
 /*
  * What a report proposes ("Action items": what the person should do next) stays in the report. A project's memory holds
- * what was agreed, so a report writes nothing into it.
+ * what was agreed, so a report writes nothing into it, and a line there that comes from a report is handed on nowhere: not to
+ * the apps, the live help, Get ready, Ask, a connected app, Copy for AI, nor the project's page. It is not deleted.
  */
 
 beforeEach(function () {
@@ -102,4 +109,129 @@ describe('a new report', function () {
         expect($html)->toContain('Ask about the start date')->not->toContain('Added to the project')->not->toContain('یادداشت میں شامل');
         expect(AssistRecords::markdown($session->fresh()->report, 'UTC'))->toContain('Ask about the start date')->not->toContain('memory');
     })->with([[0, 'en'], [2, 'en'], [2, 'ur']]);
+});
+
+describe('a line that comes from a report', function () {
+    beforeEach(function () {
+        $this->session = ideaCall($this->device, $this->project);
+    });
+
+    it('is not in what the apps and their live help read', function (bool $pinned) {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, $pinned);
+        $memory = $this->api(Fx::token($this->device))->getJson("/api/clients/{$this->project->id}/workspace")->assertOk()->json('data.memory');
+
+        expect(array_column($memory, 'text'))->toBe(['The launch is on 5 March'])
+            // Each line keeps its shape.
+            ->and(array_keys($memory[0]))->toBe(['id', 'kind', 'text', 'happened_on', 'pinned', 'source']);
+    })->with(['as it was' => [false], 'pinned' => [true]]);
+
+    it('takes no place of a decision in the project\'s overview', function () {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, pinned: true);
+        Queue::fake();
+        $decisions = $this->api(Fx::token($this->device))->getJson("/api/clients/{$this->project->id}/overview")->assertOk()->json('data.summary.decisions');
+
+        expect(array_column($decisions, 'text'))->toBe(['The launch is on 5 March'])
+            ->and(array_keys($decisions[0]))->toBe(['id', 'text', 'happened_on', 'source'])
+            ->and(array_column(app(ProjectOverview::class)->payload($this->project->fresh(), false)['summary']['decisions'], 'text'))->toBe(['The launch is on 5 March']);
+    });
+
+    it('is not in what Ask reads', function () {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, pinned: true);
+        $ai = fakeClientAi();
+        app(ClientWorkspace::class)->ask($this->project->fresh(), 'When do we start?', 'en');
+
+        expect(collect($ai->calls)->firstWhere(0, 'ask')[1]['memory'])->toBe(['- Decision (2026-11-03): The launch is on 5 March']);
+    });
+
+    it('is not in Copy for AI', function () {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, pinned: true);
+        $text = $this->api(Fx::token($this->device))->getJson("/api/clients/{$this->project->id}/bundle")->assertOk()->json('data.text');
+
+        expect($text)->toContain("## Memory\n- Decision (2026-11-03): The launch is on 5 March")->not->toContain('start date')
+            ->and(app(ClientWorkspace::class)->bundle($this->project->fresh()))->toBe($text);
+
+        // With nothing else in the memory there is no such part at all.
+        ClientMemoryItem::query()->withoutGlobalScopes()->whereNull('assist_session_id')->delete();
+        expect(app(ClientWorkspace::class)->bundle($this->project->fresh()))->not->toContain('## Memory');
+    });
+
+    it('is not in what Get ready reads for the next call', function () {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, pinned: true);
+        $ai = fakePrepAi();
+        $api = $this->api(Fx::token($this->device));
+        $id = $api->postJson('/api/assist/preps', ['meeting_type' => 'existing_client', 'my_name' => 'Hassam', 'project_id' => $this->project->id])->assertCreated()->json('id');
+        $api->postJson("/api/assist/preps/{$id}/items", ['section' => 'my_work', 'text' => 'Login, product list and payments done.'])->assertCreated();
+        $api->postJson("/api/assist/preps/{$id}/prepare", [])->assertStatus(202);
+
+        $read = (string) json_encode(collect($ai->calls)->firstWhere('call', 'build')['input'], JSON_UNESCAPED_UNICODE);
+        expect($read)->toContain('The launch is on 5 March')->not->toContain('start date');
+    });
+
+    it('is not in what a connected app reads', function () {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, pinned: true);
+        $this->actingAs($this->device->user->fresh(), 'web');
+        $text = app(ConnectorLibrary::class)->brief($this->device->user->fresh(), $this->device->workspace_id, $this->project->id);
+
+        expect($text)->toContain("Memory\n- Decision (2026-11-03): The launch is on 5 March")->not->toContain('start date');
+    });
+
+    it('is not on the project\'s page', function (bool $newLook, string $tab) {
+        memoryWithAReportsLine($this->device, $this->project, $this->session, pinned: true);
+        Filament::setCurrentPanel('app');
+        foreach ($newLook ? [...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] : [] as $flag) {
+            app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+        }
+        $this->actingAs($this->device->user->fresh(), 'web');
+        $html = Livewire::test(ViewClient::class, ['record' => $this->project->id])->set('tab', $tab)->html();
+
+        expect($html)->toContain('The launch is on 5 March')->not->toContain('Ask about the start date');
+    })->with(['Overview' => [false, 'overview'], 'Overview, new look' => [true, 'overview'], 'Memory, new look' => [true, 'memory']]);
+
+    it('is still there, and an app that shows it can change and remove it', function () {
+        $idea = memoryWithAReportsLine($this->device, $this->project, $this->session);
+        $api = $this->api(Fx::token($this->device));
+        $api->getJson("/api/clients/{$this->project->id}/workspace")->assertOk();
+        expect($idea->fresh())->not->toBeNull();
+
+        $api->patchJson("/api/clients/{$this->project->id}/memory/{$idea->id}", ['pinned' => true])->assertOk()->assertJsonPath('data.pinned', true);
+        $api->deleteJson("/api/clients/{$this->project->id}/memory/{$idea->id}")->assertNoContent();
+        expect($idea->fresh())->toBeNull();
+    });
+});
+
+it('knows every place that uses a project\'s memory', function () {
+    $handedOn = $others = $tables = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path(), RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+        $name = substr((string) $file, strlen(app_path()) + 1);
+        $code = (string) file_get_contents((string) $file);
+        preg_match_all('/ClientMemoryItem::(?!class\b)\w+\(\)(?:->withoutGlobalScopes\(\))?->(\w+)\(/', $code, $found);
+        foreach ($found[1] as $first) {
+            if ($first === 'handedOn') {
+                $handedOn[$name] = ($handedOn[$name] ?? 0) + 1;
+            } elseif ($first !== 'create') {
+                $others[$name] = ($others[$name] ?? 0) + 1;
+            }
+        }
+        if (str_contains($code, 'client_memory_items')) {
+            $tables[] = $name;
+        }
+    }
+    ksort($handedOn);
+    ksort($others);
+
+    expect($handedOn)->toBe([
+        'Filament/Resources/Clients/Pages/ViewClient.php' => 1,
+        'Http/Controllers/Api/ClientWorkspaceController.php' => 1,
+        'Services/ClientAi/ClientWorkspace.php' => 2, // Ask, and Copy for AI, which Get ready reads too
+        'Services/Connector/ConnectorLibrary.php' => 1,
+        'Services/Projects/ProjectOverview.php' => 1,
+    ])->and($others)->toBe(array_map(count(...), [
+        'Filament/Resources/Clients/Pages/ViewClient.php' => ['one line by its id: pin, remove'],
+        'Http/Controllers/Api/ClientWorkspaceController.php' => ['one line by its id: change, remove'],
+        'Services/Accounts/AccountEraser.php' => ['deletes with the account'],
+        'Services/Accounts/AccountExporter.php' => ['the person\'s own copy: all that is stored'],
+        'Services/Assist/AssistRecords.php' => ['deletes with the session'],
+        'Services/ClientAi/ClientWorkspace.php' => ['deletes: the lines of call notes that are made again'],
+    ]), 'A new place that reads the memory uses handedOn(). If it needs the lines of reports too, name it here with the reason.')
+        ->and($tables)->toBe(['Models/ClientMemoryItem.php']);
 });

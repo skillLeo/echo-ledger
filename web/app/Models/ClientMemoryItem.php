@@ -23,7 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string $source_type call | file | user
  * @property string|null $source_id
  * @property int|null $at_ms
- * @property string|null $assist_session_id the Live Assist session whose report added it (v1.9 L7)
+ * @property string|null $assist_session_id the Live Assist session whose report it comes from: a proposal, handed on nowhere (scopeHandedOn)
  * @property Carbon $created_at
  */
 class ClientMemoryItem extends Model
@@ -52,6 +52,19 @@ class ClientMemoryItem extends Model
         return $query->where('client_id', $project->id)->whereNot(fn (Builder $line) => $line->where('source_type', 'call')
             ->whereExists(fn ($session) => $session->from('capture_sessions')->whereColumn('capture_sessions.id', 'client_memory_items.source_id')
                 ->where('capture_sessions.user_id', '!=', $project->user_id)));
+    }
+
+    /**
+     * What the memory of [$project] tells anyone: the apps and their live help, the AI, a connected app, its own page.
+     * Without the lines that come from a report (`assist_session_id`): those are what the model proposed to do next, and
+     * nobody agreed to them. They stay stored until their person or their session is deleted.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeHandedOn(Builder $query, Client $project): Builder
+    {
+        return $this->scopeOfProjectMaker($query, $project)->whereNull('assist_session_id');
     }
 
     /** @return array<string, mixed> */

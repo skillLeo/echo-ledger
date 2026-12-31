@@ -940,7 +940,7 @@ class ViewClient extends ViewRecord
                 'budget' => $service->budget($client->workspace_id),
                 'clientSpend' => $service->clientSpend($client),
                 'brief' => $this->brief(),
-                'memory' => ClientMemoryItem::query()->ofProjectMaker($client)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')
+                'memory' => ClientMemoryItem::query()->handedOn($client)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')
                     ->limit(300)->get()->groupBy('kind'),
                 'notes' => CallNote::query()->ofProjectMaker($client)->with('captureSession')->latest()->limit(5)->get(),
             ],
