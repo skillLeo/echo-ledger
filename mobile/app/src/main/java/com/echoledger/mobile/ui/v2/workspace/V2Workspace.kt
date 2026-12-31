@@ -89,6 +89,8 @@ import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.library.LibraryModel
+import com.echoledger.mobile.ui.v2.library.NoteHeading
+import com.echoledger.mobile.ui.v2.library.NoteWords
 import com.echoledger.mobile.ui.v2.library.RecordingRowMenu
 import com.echoledger.mobile.ui.v2.library.RowMenuAt
 import com.echoledger.mobile.ui.v2.library.ScreenMoment
@@ -1221,8 +1223,7 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
                     }
                 }
                 note.sections.forEach { section ->
-                    // The note's own heading (the server's words): its own direction and face.
-                    Text(section.heading, style = EchoV2.type.content(section.heading, EchoV2.type.captionStrong), color = c.textSecondary)
+                    NoteHeading(section.heading)
                     section.items.forEach { item ->
                         // A line opens its call at that moment: a 48 dp target, however short its words.
                         Row(
@@ -1234,12 +1235,7 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
                             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                         ) {
                             Text(formatClock(item.atMs), style = EchoV2.type.mono, color = c.accentText)
-                            Text(
-                                item.text,
-                                style = EchoV2.type.content(item.text, EchoV2.type.body),
-                                color = c.textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
+                            NoteWords(item, Modifier.weight(1f))
                             if (item.verify) Text(stringResource(R.string.v2_ws_verify), style = EchoV2.type.caption, color = c.warning)
                         }
                     }

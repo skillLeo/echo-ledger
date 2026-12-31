@@ -129,6 +129,15 @@
     <string name="v2_ws_notes_nothing">Nothing to note in this one.</string>
     <string name="v2_ws_open_rec">Open %1$s</string>
     <string name="v2_ws_verify">Check this</string>
+    <!-- The call notes: what a call did to something agreed before, and (note_h) the headings the server sends in English. -->
+    <string name="v2_ws_note_added">Added</string>
+    <string name="v2_ws_note_removed">Removed</string>
+    <string name="v2_ws_note_changed">Changed</string>
+    <string name="v2_ws_note_h_asked_for">Asked for</string>
+    <string name="v2_ws_note_h_new_items">New, not in the brief</string>
+    <string name="v2_ws_note_h_to_confirm">To confirm with the client</string>
+    <string name="v2_ws_note_h_numbers">Deadlines, prices, numbers</string>
+    <string name="v2_ws_note_h_my_actions">My action items</string>
     <string name="v2_ws_call">Call</string>
     <string name="v2_ws_screens_none_title">No screens here</string>
     <string name="v2_ws_screens_none_body">Screens kept during this project\'s meetings appear here.</string>

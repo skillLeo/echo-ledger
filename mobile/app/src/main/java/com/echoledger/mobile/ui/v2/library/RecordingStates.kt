@@ -674,19 +674,14 @@ fun SummaryPane(vm: MainViewModel, item: LibraryItem, ready: Boolean, notesOnPla
                 }
             }
             note.sections.forEach { section ->
-                Text(section.heading, style = EchoV2.type.content(section.heading, EchoV2.type.captionStrong), color = c.textSecondary)
+                NoteHeading(section.heading)
                 section.items.forEach { line ->
                     Row(
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { onPlay(line.atMs) },
                         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                     ) {
                         Text(formatClock(line.atMs), style = EchoV2.type.mono, color = c.accentText)
-                        Text(
-                            line.text,
-                            style = EchoV2.type.content(line.text, EchoV2.type.body),
-                            color = c.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
+                        NoteWords(line, Modifier.weight(1f))
                         if (line.verify) Text(stringResource(R.string.v2_ws_verify), style = EchoV2.type.caption, color = c.warning)
                     }
                 }

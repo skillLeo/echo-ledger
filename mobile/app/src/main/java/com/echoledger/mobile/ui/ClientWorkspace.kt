@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -613,7 +614,7 @@ fun NotesCard(note: CallNotesDto, onOpenAt: (String, Long) -> Unit, showTitle: B
             section.items.forEach { item ->
                 Row(Modifier.fillMaxWidth().clickable { onOpenAt(note.sessionId, item.atMs) }.padding(vertical = 2.dp)) {
                     Text(
-                        "• " + listOfNotNull(item.kind?.replaceFirstChar { it.uppercase() }?.let { "$it:" }, item.text).joinToString(" "),
+                        "• " + listOfNotNull(NoteChange.of(item.kind)?.let { stringResource(it.word) + ":" }, item.text).joinToString(" "),
                         style = type.bodyM,
                         color = c.text,
                         modifier = Modifier.weight(1f)
