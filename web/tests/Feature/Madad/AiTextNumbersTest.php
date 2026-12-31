@@ -318,7 +318,7 @@ describe('after a Live Assist call', function (): void {
             'follow_up_email' => ['subject' => 'The shop for $4,500', 'body' => "Hi Ali,\n\nThe shop costs $4,500. You pay 60% first. I send the plan on 5 March.\n\nBest,\nSara"]], ...$more];
     });
 
-    it('marks what nobody said in the report, and keeps the mark in the project\'s memory', function (): void {
+    it('marks what nobody said in the report, and puts none of it into the project\'s memory', function (): void {
         fakeAssistReportAi(($this->words)());
         $report = app(AssistReport::class)->make(($this->ended)(), null);
 
@@ -326,7 +326,7 @@ describe('after a Live Assist call', function (): void {
             ->and($report['promises'])->toBe(['Send the plan on 5 March', 'Send the plan on 15 March (verify)'])
             ->and($report['action_items'])->toBe(['Send the plan on 5 March', 'Send an invoice for 2,700 dollars (verify)'])
             ->and($report['mistakes'])->toBe([['said' => 'It is 5,400 dollars (verify)', 'fact' => 'It is 4,500 dollars']])
-            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->orderBy('id')->pluck('text')->all())->toEqualCanonicalizing(['My action: Send the plan on 5 March', 'My action: Send an invoice for 2,700 dollars (verify)']);
+            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->pluck('text')->all())->toBe([]);
     });
 
     it('leaves the sentence out of the email, and says which', function (): void {

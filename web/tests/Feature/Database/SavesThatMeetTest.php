@@ -285,7 +285,8 @@ describe('the report of a call', function () {
         (new MakeAssistReportJob($this->id))->handle();
         (new MakeAssistReportJob($this->id))->handle();
 
-        expect($this->ai->inputs)->toHaveCount(1)->and(($this->call)()->report['ai']['runs'])->toBe(1)->and(($this->kept)())->toBe(2);
+        expect($this->ai->inputs)->toHaveCount(1)->and(($this->call)()->report['ai']['runs'])->toBe(1)
+            ->and(($this->call)()->report['action_items'])->toHaveCount(2)->and(($this->kept)())->toBe(0);
     });
 
     it('leaves nothing of a call in the project\'s memory that was deleted while the report was being written', function () {

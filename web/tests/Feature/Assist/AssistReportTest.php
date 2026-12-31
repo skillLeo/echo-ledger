@@ -45,7 +45,7 @@ uses(ApiClient::class);
 
 /*
  * The post-call report (v1.9 L7, docs/PLAN_V1_9.md L7): the Q&A table, coaching, the model's words billed to the right
- * allowance, action items into the project's memory, and what is left without the model.
+ * allowance, a project's memory that no report changes, and what is left without the model.
  */
 
 beforeEach(fn () => assistRelaySetUp());
@@ -174,7 +174,17 @@ describe('a live report', function () {
         return $id;
     }
 
-    it('pairs a hint with its question by the relay\'s turn id, translates the summary, and adds the action items to the project memory', function () {
+    /** Two lines of the project's memory that come from the report of [$id], the first one pinned. */
+    function linesOfAReport(Device $device, string $projectId, string $id): void
+    {
+        $session = AssistSession::query()->withoutGlobalScopes()->findOrFail($id);
+        foreach (['My action: Ask about the start date' => true, 'My action: Send the portfolio by Friday' => false] as $text => $pinned) {
+            ClientMemoryItem::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'client_id' => $projectId, 'kind' => 'decision', 'text' => $text, 'pinned' => $pinned,
+                'happened_on' => now()->toDateString(), 'source_type' => 'call', 'source_id' => $session->capture_session_id, 'assist_session_id' => $id]);
+        }
+    }
+
+    it('pairs a hint with its question by the relay\'s turn id, translates the summary, and keeps the action items out of the project memory', function () {
         $ai = fakeAssistReportAi();
         $device = assistPerson('pro');
         $project = Fx::client($device->user, 'Acme');
@@ -189,21 +199,20 @@ describe('a live report', function () {
             ->and($report['qa'][0]['hint']['text'])->toBe('Say **yes**, by Friday.')
             ->and($report['summary_translation'])->toBe(['language' => 'roman_urdu', 'text' => 'Unhon ne notice period aur salary ka poocha.'])
             ->and($report['follow_up_email'])->toBe(['subject' => 'Thank you', 'body' => 'Thank you for your time today.'])
-            ->and($report['memory_added'])->toBe(2)
+            ->and($report['action_items'])->toBe(['Send the portfolio by Friday', 'Ask about the start date'])
+            ->and($report['memory_added'])->toBe(0)
             ->and($ai->inputs[0]['translate_to'])->toBe('roman_urdu');
-        $session = AssistSession::query()->withoutGlobalScopes()->find($id);
-        $lines = ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('text')->get();
-        expect($lines->pluck('text')->all())->toBe(['My action: Ask about the start date', 'My action: Send the portfolio by Friday'])
-            ->and($lines->first()->toApi()['source'])->toBe(['type' => 'call', 'id' => $session->capture_session_id, 'at_ms' => null]);
+        $lines = fn (): array => ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('text')->pluck('text')->all();
+        expect($lines())->toBe([]);
 
-        // Made again (a late post): its lines are replaced, not added twice; a pinned one stays.
-        $lines->first()->forceFill(['pinned' => true])->save();
+        // Made again (a late post) with a new answer: the lines that are there are neither replaced nor added to.
+        linesOfAReport($device, $project->id, $id);
         reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'Later.', 'at' => now()->addMinute()->toAtomString()])->assertOk();
-        expect(ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->count())->toBe(3);
+        expect($ai->inputs)->toHaveCount(2)->and($lines())->toBe(['My action: Ask about the start date', 'My action: Send the portfolio by Friday']);
 
         // Deleting the session takes its lines (not the pinned one).
         $api->deleteJson("/api/assist/sessions/{$id}")->assertNoContent();
-        expect(ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->pluck('text')->all())->toBe(['My action: Ask about the start date']);
+        expect($lines())->toBe(['My action: Ask about the start date']);
     });
 
     it('leaves the project memory as the person has it now when the report is made again without a new answer', function () {
@@ -214,7 +223,8 @@ describe('a live report', function () {
         $api = $this->api(Fx::token($device));
         $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
         $lines = fn () => ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('text');
-        expect($lines()->pluck('text')->all())->toBe(['My action: Ask about the start date', 'My action: Send the portfolio by Friday']);
+        expect($lines()->count())->toBe(0);
+        linesOfAReport($device, $project->id, $id);
 
         // One line was deleted, the other one put right.
         $lines()->first()->delete();
@@ -224,7 +234,7 @@ describe('a live report', function () {
 
         $report = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
         expect($report['running_summary'])->toBe('It came late.')
-            ->and($report['memory_added'])->toBe(2)
+            ->and($report['memory_added'])->toBe(0)
             ->and($lines()->pluck('text')->all())->toBe(['My action: Send the portfolio by Sunday']);
     });
 

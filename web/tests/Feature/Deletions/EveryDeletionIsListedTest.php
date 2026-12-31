@@ -234,7 +234,6 @@ it('writes a line where rows are deleted by a query, which tells no model event'
         'Services/Accounts/AccountEraser.php: LabelList' => [$withTheAccount],
         'Services/Accounts/AccountEraser.php: WorkspaceInvitation' => [$withTheAccount],
         'Services/Assist/AssistRecords.php: ClientMemoryItem' => ['goes with the session, which is erased again'],
-        'Services/Assist/AssistReport.php: ClientMemoryItem' => ['made anew from the same call'],
         'Services/CallRules.php: CallRule' => ['a rule that got this one\'s name takes its place'],
         'Services/ClientAi/ClientWorkspace.php: ClientMemoryItem' => ['made anew from the same call'],
         'Services/Madad/ProjectFacts.php: ClientFact' => ['what an earlier reading of these words found and nobody answered: the next reading takes its place, nobody deleted it'],

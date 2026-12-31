@@ -692,6 +692,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there (since 1.10.12
   `ai.reason` `resting`: the AI's part comes later by itself) ·
   `DELETE /api/assist/sessions/{id}`.
+  `action_items` are what the model proposes to do next. Nobody agreed to them, so they stay in the report: nothing of a
+  report goes into a project's memory, and `memory_added` is `0`.
   **What nobody said (additive):** a sentence with a number, a price, a date, a day or a code that nobody said in the call ends
   with "(verify)" (in Urdu letters "(تصدیق کریں)") in `summary`, `summary_translation`, `better_answer`, `mistakes`, `promises`,
   `action_items`, `facts` and `running_summary`. The email goes to somebody else, so there it is left out:

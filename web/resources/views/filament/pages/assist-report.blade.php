@@ -25,7 +25,6 @@
         'nothing_said' => __('Nothing you said was heard, so there is nothing to coach.'),
         default => null,
     };
-    $memoryNote = __('Added to the project’s memory.');
 @endphp
 <x-filament-panels::page>
     <div @if ($making || ! $session->ended()) wire:poll.5s @endif style="display:flex;flex-direction:column;gap:1.5rem" class="el-assist-report">
@@ -219,7 +218,7 @@
             @php($lists = ['mistakes' => (array) ($r['mistakes'] ?? []), 'promises' => AssistRecords::newPromises((array) ($r['promises'] ?? []), (array) ($r['action_items'] ?? [])), 'action_items' => (array) ($r['action_items'] ?? [])])
             @foreach ([['mistakes', __('Against the facts')], ['promises', __('Promises you made')], ['action_items', __('Action items')]] as [$key, $heading])
                 @if ($lists[$key] !== [])
-                    <x-filament::section :heading="$heading" :description="$key === 'action_items' && ($r['memory_added'] ?? 0) > 0 ? $memoryNote : null">
+                    <x-filament::section :heading="$heading">
                         <ul style="margin:0;padding-inline-start:1.25rem;list-style:disc">
                             @foreach ($lists[$key] as $item)
                                 @if (is_array($item))
