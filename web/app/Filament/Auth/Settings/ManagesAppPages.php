@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\RecentlyDeleted;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\ConsoleV2Nav;
 use App\Filament\Support\NavFrame;
@@ -44,6 +45,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -507,13 +509,22 @@ trait ManagesAppPages
         $this->freeUpPreview = app(FreeUp::class)->preview($this->account(), $this->freeUpOptions());
     }
 
-    /** Free up space › Free: does what the preview counted (the same choices), then says what it freed. */
+    /**
+     * Free up space › Free: does what the preview counted (the same choices), then says what it freed. SW-24: Empty Trash
+     * erases for good, so without a recent "Confirm it's you" its window (freeUpAction) asks for it first.
+     */
     public function applyFreeUp(): void
     {
         if ($this->freeUpPreview === null || ! $this->mayFreeUp()) {
             return;
         }
-        $done = app(FreeUp::class)->apply($this->account(), $this->freeUpOptions());
+        $options = $this->freeUpOptions();
+        if ($options['empty_trash'] && ! ConfirmItsYou::done()) {
+            $this->mountAction('freeUp');
+
+            return;
+        }
+        $done = app(FreeUp::class)->apply($this->account(), $options);
         $now = 0;
         $later = 0;
         foreach ($done['items'] as $item) {
@@ -527,6 +538,29 @@ trait ManagesAppPages
             default => __('Nothing was freed'),
         };
         SettingsContext::forget();
+    }
+
+    /** Free up space › Free with Empty Trash chosen: asks first, and for "Confirm it's you" (SW-24), as Empty trash does. */
+    public function freeUpAction(): Action
+    {
+        return Action::make('freeUp')->label(__('Empty trash'))->color('danger')->requiresConfirmation()
+            ->modalHeading(__('Empty trash?'))
+            ->modalDescription(fn (): string => ConfirmItsYou::withLine(__("Everything in the Trash is deleted for good. This can't be undone.")))
+            ->modalSubmitActionLabel(__('Empty trash'))
+            // Only after a preview with Empty Trash chosen.
+            ->visible(fn (): bool => $this->freeUpPreview !== null && $this->freeUpTrash)
+            // Asked before anything else (no code is emailed to someone who may not free up space).
+            ->beforeFormFilled(function (Action $action): void {
+                if (! $this->mayFreeUp()) {
+                    $action->cancel();
+                }
+                ConfirmItsYou::sendCode();
+            })
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $this->applyFreeUp();
+            });
     }
 
     /**

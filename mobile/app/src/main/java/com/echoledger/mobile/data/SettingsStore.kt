@@ -2,6 +2,7 @@ package com.echoledger.mobile.data
 
 import android.content.Context
 import android.util.Base64
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -404,12 +405,16 @@ class SettingsStore(
 
     suspend fun current(): AppSettings = settings.first()
 
-    suspend fun update(transform: (AppSettings) -> AppSettings) {
+    suspend fun update(transform: (AppSettings) -> AppSettings) = save({}, transform)
+
+    /** The saved token ([token]) and the settings ([transform]) change in one write. */
+    private suspend fun save(token: (MutablePreferences) -> Unit, transform: (AppSettings) -> AppSettings) {
         var saved: AppSettings? = null
         var write = 0L
         context.dataStore.edit { prefs ->
             val next = transform(prefs.toSettings())
             prefs[Keys.SETTINGS] = ApiJson.encodeToString(AppSettings.serializer(), next)
+            token(prefs)
             saved = next
             write = nextWrite()
         }
@@ -419,16 +424,26 @@ class SettingsStore(
         }
     }
 
-    suspend fun saveToken(token: String) {
+    /** A sign-in's token, with what [transform] saves beside it (its server, its account). */
+    suspend fun saveToken(token: String, transform: (AppSettings) -> AppSettings = { it }) {
         // A new sign-in may be another account or another server: no picture of the last one is kept.
         com.echoledger.mobile.account.AvatarCache.clearAll(context)
         val enc = cipher.encrypt(token.toByteArray(), TOKEN_CONTEXT)
-        context.dataStore.edit { it[Keys.TOKEN] = Base64.encodeToString(enc, Base64.NO_WRAP) }
+        save({ it[Keys.TOKEN] = Base64.encodeToString(enc, Base64.NO_WRAP) }, transform)
     }
 
-    suspend fun token(): String? {
-        val stored = context.dataStore.data.first()[Keys.TOKEN] ?: return null
-        return runCatching { String(cipher.decrypt(Base64.decode(stored, Base64.NO_WRAP), TOKEN_CONTEXT)) }.getOrNull()
+    /** The token goes, and the device it was for, with what [transform] changes: nothing is sent until the next one is saved. */
+    suspend fun dropToken(transform: (AppSettings) -> AppSettings) = save({ it.remove(Keys.TOKEN) }) { transform(it).copy(deviceId = null) }
+
+    suspend fun token(): String? = withToken().second
+
+    /** The settings with the token beside them, read at once: a token never goes to the server of another sign-in. */
+    suspend fun withToken(): Pair<AppSettings, String?> {
+        val saved = context.dataStore.data.first()
+        val token = saved[Keys.TOKEN]?.let { enc ->
+            runCatching { String(cipher.decrypt(Base64.decode(enc, Base64.NO_WRAP), TOKEN_CONTEXT)) }.getOrNull()
+        }
+        return saved.toSettings().also { publishRead(it) } to token
     }
 
     suspend fun clearPairing() {

@@ -1528,6 +1528,9 @@ fn resolve(app: &AppHandle, picked: &Picked, (windows, listed): &(Vec<SysWindow>
                     let title = listed.iter().find(|p| p.id == id).map_or_else(|| picked.title.clone(), |p| p.title.clone());
                     Ok((Target::Window(id), Picked { id, title, ..picked.clone() }))
                 }
+                // Beside a never-record site no meeting is known while its call goes on, and the window noted may show that
+                // site by now: nothing goes out as the meeting's, the person picks a window.
+                _ if meeting.is_none() && state.detect.meeting_for_share().is_some() => Err(WINDOW_GONE),
                 _ => {
                     // No meeting known any more: the window picked, if it is still there.
                     let now = listed.iter().find(|p| p.id == picked.id).ok_or(WINDOW_GONE)?;
@@ -3322,6 +3325,25 @@ mod tests {
         assert_eq!(default_window(&listed, true).map(|p| (p.kind, p.id)), Some((Kind::Window, 1)));
         assert_eq!(default_window(&listed, false).map(|p| (p.kind, p.id)), Some((Kind::Meeting, 3)));
         assert_eq!(default_window(&listed[1..], false), None, "no meeting and no share: the person picks");
+    }
+
+    #[test]
+    fn beside_a_never_record_site_the_window_noted_as_the_meeting_s_is_never_sent_as_it() {
+        // The meeting's window is looked for first. A window noted before stands in for it, but not while only a call page
+        // beside such a site is there: that window may show the site by now, so the person picks one.
+        let source = include_str!("screen_help.rs");
+        let resolve = &source[source.find("fn resolve(").unwrap()..];
+        let resolve = &resolve[..resolve.find("\n}\n").unwrap()];
+        let mut at = 0;
+        for next in [
+            "Kind::Meeting => {",
+            "let meeting = state.detect.meeting();",
+            "Ok(Target::Window(id)) => {",
+            "_ if meeting.is_none() && state.detect.meeting_for_share().is_some() => Err(WINDOW_GONE),\n                _ => {",
+            "listed.iter().find(|p| p.id == picked.id)",
+        ] {
+            at += resolve[at..].find(next).unwrap_or_else(|| panic!("{next}")) + next.len();
+        }
     }
 
     #[test]

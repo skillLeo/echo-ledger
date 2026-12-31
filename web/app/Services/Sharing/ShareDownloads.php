@@ -19,7 +19,8 @@ use ZipArchive;
 
 /**
  * "Download" on a share page whose link allows it (since v1.5): one ZIP with the recording's audio (decrypted for
- * this download only) and its transcript as text, in the link's Show as view when that is ready.
+ * this download only, and only when the file is SoundOnly) and its transcript as text, in the link's Show as view when
+ * that is ready.
  */
 final class ShareDownloads
 {
@@ -33,8 +34,8 @@ final class ShareDownloads
     public function __construct(private readonly ChunkedUploadService $uploads, private readonly TranscriptExporter $exporter) {}
 
     /**
-     * The ZIP's path and its download name, or null when the recording has neither audio nor a finished transcript.
-     * The caller sends the file and deletes it afterwards.
+     * The ZIP's path and its download name, or null when the recording has neither audio to give out nor a finished
+     * transcript. The caller sends the file and deletes it afterwards.
      *
      * @return array{path: string, name: string}|null
      */
@@ -50,8 +51,8 @@ final class ShareDownloads
                 throw new RuntimeException('Could not create the zip file.');
             }
             $primary = $session->recordings()->where('role', RecordingRole::Primary->value)->first();
-            // Audio in the Trash (since STO-B) is left out; the transcript still goes.
-            if ($primary instanceof Recording && $primary->isReady() && $session->audio_deleted_at === null) {
+            // Audio in the Trash (since STO-B) and a file that is not sound only are left out; the transcript still goes.
+            if ($primary instanceof Recording && $primary->isReady() && $session->audio_deleted_at === null && SoundOnly::of($primary)) {
                 $audio = $this->uploads->decryptToTemp($primary);
                 $entry = $base.'.'.(self::EXTENSIONS[strtolower($primary->mime)] ?? 'audio');
                 $zip->addFile($audio, $entry);

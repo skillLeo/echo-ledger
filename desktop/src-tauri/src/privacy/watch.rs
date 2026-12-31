@@ -8,7 +8,9 @@
 //! hidden and Zoom can hide its controls while the share goes on, so a missing bar alone proves nothing. They come back
 //! once that meeting has ended (or none was seen with the share) and no bar has shown for a moment over several reads
 //! in a row; a read of the window list that failed changes nothing. The person can ask for them sooner ("Show
-//! EchoLedger windows"; a bar still on screen takes them off again at the next look).
+//! EchoLedger windows"; a bar still on screen takes them off again at the next look). A meeting in a browser goes on
+//! while that browser holds the microphone and plays sound, whichever of its pages is in front. A call page beside a
+//! never-record site is one here too (`DetectState::meeting_for_share`).
 //!
 //! It looks every 140 ms only while a meeting is detected, once a second otherwise, and every few seconds without the
 //! Screen Recording permission (the privacy page says it can't work then). A look in a meeting reads the on-screen
@@ -154,6 +156,9 @@ pub struct Latch {
     clear_reads: u32,
     /// Since when the meeting seen with the share is gone.
     gone_since: Option<Instant>,
+    /// The browser that holds the microphone and plays sound while no meeting is known, said before each look: it keeps
+    /// the meeting seen with the share going, and never becomes it.
+    browser: Option<u32>,
 }
 
 impl Latch {
@@ -182,7 +187,8 @@ impl Latch {
         self.clear_reads += 1;
         let clear_since = *self.clear_since.get_or_insert(now);
         let meeting_over = match self.meeting {
-            Some(m) if meeting == Some(m) => {
+            // Behind another page no meeting is detected: its browser on the microphone says that it goes on.
+            Some(m) if meeting == Some(m) || self.browser == Some(m) => {
                 self.gone_since = None;
                 false
             }
@@ -538,8 +544,9 @@ pub fn spawn_windows(app: tauri::AppHandle) {
                 let one_window = state.settings_with(|s| s.share_one_window);
                 let guided = app.get_webview_window(super::GUIDED_CARD).is_some();
                 let allowed = allowed(&super::choice_now(&app), one_window, guided);
-                let meeting = state.detect.meeting().map(|m| (m.root_pid, m.app));
+                let meeting = state.detect.meeting_for_share();
                 let read = allowed.then(windows_now);
+                share.latch.browser = state.detect.browser_on_mic();
                 let seen = share.look(allowed, read.as_deref(), &patterns.0, meeting, started);
                 let changed = {
                     let mut kept = privacy.share_seen.lock().unwrap_or_else(|p| p.into_inner());
@@ -686,13 +693,14 @@ pub fn spawn(app: tauri::AppHandle) {
                 let situation = Situation {
                     allowed: allowed(&super::choice_now(&app), one_window, guided),
                     permission,
-                    meeting: state.detect.meeting().map(|m| (m.root_pid, m.app)),
+                    meeting: state.detect.meeting_for_share(),
                     guided: confirmed.reads(),
                     patterns: patterns.2,
                 };
                 if privacy.take_share_release() {
                     net.release();
                 }
+                net.watcher.latch.browser = state.detect.browser_on_mic();
                 let step = net.look(&situation, &mut windows, &patterns.0, |a| confirmed.get(a), started);
                 let seen_changed = {
                     let mut seen = privacy.share_seen.lock().unwrap_or_else(|p| p.into_inner());
@@ -941,6 +949,104 @@ mod tests {
         assert!(w.look(&watching(None), Some(&desk(false)), &patterns(), |_| false, at(840)).hide);
         assert!(w.look(&watching(None), Some(&desk(false)), &patterns(), |_| false, at(2400)).hide, "two reads in 1.6 s");
         assert!(!w.look(&watching(None), Some(&desk(false)), &patterns(), |_| false, at(2680)).hide, "three reads over 1.8 s");
+    }
+
+    const MEET: Option<(u32, SourceApp)> = Some((900, SourceApp::GoogleMeet));
+
+    /// A browser that shares the whole screen, as each system's loop follows it.
+    #[derive(Default)]
+    struct BrowserShare {
+        mac: Watcher,
+        windows: WinShare,
+    }
+
+    impl BrowserShare {
+        /// One look on both: the browser's own bar shows or not, the meeting detected, the browser on the microphone.
+        /// Whether the share goes on (a Mac's windows are off, Windows names it), the same on both.
+        fn look(&mut self, bar: bool, meeting: Option<(u32, SourceApp)>, browser: Option<u32>, now: Instant) -> bool {
+            let screen = |owner: &str, layer: i64| {
+                let mut windows = vec![win(owner, "Claude - Google Chrome")];
+                if bar {
+                    windows.push(Listed { layer, ..win(owner, "meet.google.com is sharing your screen.") });
+                }
+                windows
+            };
+            (self.mac.latch.browser, self.windows.latch.browser) = (browser, browser);
+            let off = self.mac.look(&watching(meeting), Some(&screen("Google Chrome", 3)), &patterns(), |_| false, now).hide;
+            let named = self.windows.look(true, Some(&screen("chrome.exe", 0)), &patterns(), meeting, now).is_some();
+            assert_eq!(off, named, "the same on a Mac and on Windows");
+            off
+        }
+    }
+
+    #[test]
+    fn a_meeting_behind_another_page_goes_on_while_its_browser_uses_the_microphone() {
+        let mut share = BrowserShare::default();
+        let t0 = Instant::now();
+        assert!(share.look(true, MEET, None, t0));
+        // The bar hidden, then an AI page in front for a minute: no meeting is detected, its browser keeps the microphone.
+        assert!(share.look(false, MEET, None, t0 + Duration::from_secs(1)));
+        for s in 2..=60 {
+            assert!(share.look(false, None, Some(900), t0 + Duration::from_secs(s)), "still off at {s} s");
+        }
+        // Both loops say the browser before their look.
+        let code = include_str!("watch.rs");
+        for (start, said, look) in [
+            ("pub fn spawn_windows(", "share.latch.browser = state.detect.browser_on_mic();", "share.look("),
+            ("pub fn spawn(", "net.watcher.latch.browser = state.detect.browser_on_mic();", "net.look("),
+            // And the meeting, also a call page beside a never-record site.
+            ("pub fn spawn_windows(", "let meeting = state.detect.meeting_for_share();", "share.look("),
+            ("pub fn spawn(", "meeting: state.detect.meeting_for_share(),", "net.look("),
+        ] {
+            let body = &code[code.find(start).unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(body.find(said).expect(start) < body.find(look).unwrap(), "{start}");
+        }
+    }
+
+    #[test]
+    fn a_share_that_begins_with_another_page_beside_the_meeting_lasts_as_long_as_that_meeting() {
+        // The meeting is said by its browser then (`DetectState::meeting_for_share`), which is also the one on the microphone.
+        let mut share = BrowserShare::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        assert!(share.look(true, MEET, Some(900), t0));
+        // "Hide" on the browser's bar, for a minute, also where the page of the call can't be named for a look.
+        for (s, meeting) in (1..=60).zip([MEET, None].into_iter().cycle()) {
+            assert!(share.look(false, meeting, Some(900), at(s * 1_000)), "still off at {s} s");
+        }
+        // It let the microphone go.
+        assert!(share.look(false, None, None, at(61_000)) && share.look(false, None, None, at(63_900)), "gone only 2.9 s");
+        assert!(!share.look(false, None, None, at(64_000)), "gone 3 s");
+    }
+
+    #[test]
+    fn they_come_back_once_the_meeting_s_browser_let_the_microphone_go() {
+        // Nothing on the microphone afterwards, or another browser: that one is not the meeting's.
+        for after in [None, Some(500)] {
+            let mut share = BrowserShare::default();
+            let t0 = Instant::now();
+            let at = |ms: u64| t0 + Duration::from_millis(ms);
+            assert!(share.look(true, MEET, None, t0));
+            assert!(share.look(false, None, Some(900), at(1000)));
+            // Away for a moment only: its 3 s start again.
+            assert!(share.look(false, None, after, at(2000)) && share.look(false, None, after, at(4000)));
+            assert!(share.look(false, None, Some(900), at(5000)));
+            assert!(share.look(false, None, after, at(6000)));
+            assert!(share.look(false, None, after, at(8900)), "gone only 2.9 s");
+            assert!(!share.look(false, None, after, at(9000)), "gone 3 s");
+        }
+    }
+
+    #[test]
+    fn a_share_seen_with_no_meeting_does_not_wait_for_a_browser_on_the_microphone() {
+        // A page nobody knows, its browser on the microphone all along: over 1.5 s after its bar went.
+        let mut share = BrowserShare::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        assert!(share.look(true, None, Some(900), t0));
+        assert!(share.look(false, None, Some(900), at(1000)) && share.look(false, None, Some(900), at(2000)));
+        assert!(!share.look(false, None, Some(900), at(2500)), "three reads over 1.5 s");
     }
 
     #[test]

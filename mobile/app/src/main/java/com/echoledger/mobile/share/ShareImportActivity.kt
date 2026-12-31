@@ -22,6 +22,8 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.notify.AppWords
+import com.echoledger.mobile.recording.RecordingOwner
+import com.echoledger.mobile.recording.UnfinishedRecordings
 import com.echoledger.mobile.ui.DroppedTapNotice
 import com.echoledger.mobile.ui.applySecureScreen
 import com.echoledger.mobile.ui.refuseObscuredTouches
@@ -33,6 +35,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /**
@@ -213,7 +216,7 @@ class ShareImportActivity : ComponentActivity() {
                 val id = UUID.randomUUID().toString()
                 val now = Instant.now().toString()
                 val input = app.contentResolver.openInputStream(audio.uri) ?: return@runCatching null
-                graph.recordings.importStream(
+                val stored = graph.recordings.importStream(
                     LocalRecording(
                         id = id,
                         sourceApp = SourceApp.VOICE_NOTE.wire,
@@ -233,6 +236,10 @@ class ShareImportActivity : ComponentActivity() {
                     ),
                     input
                 )
+                // Whose it is: the account its project comes from. Someone else may have signed in since the sheet opened, and
+                // that sign-in could not stamp it, so it is looked at again before anything is asked for it.
+                val owner = RecordingOwner(settings, settings.clientId)
+                runCatching { runBlocking { UnfinishedRecordings.lookAgain(graph, stored, owner::heldFor) } }
                 // Remembered before the upload starts, so the upload can link it to its server recording (its transcript
                 // is followed); Audio only has none to follow.
                 if (transcribe) SharedNotes.remember(app, listOf(id))

@@ -27,6 +27,7 @@ import com.echoledger.mobile.readonly.ReadOnlyTraces
 import com.echoledger.mobile.recording.CallJournal
 import com.echoledger.mobile.recording.CaptureLog
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.recording.UnfinishedRecordings
 import java.io.File
 import java.io.InputStream
 import java.time.Instant
@@ -1202,6 +1203,14 @@ object PhoneAppRecordings {
         val name = call.name?.takeIf { it.isNotBlank() } ?: call.number?.let { PhoneCallLog.contactNameOf(context, it) }
         val span = spanOf(file)
         val outcome = PostCallPrompt.outcome(context, settings)
+        // Whose it is: the account of our own recording whose place it takes (ours has one only since a sign-in after it), else
+        // the one signed in when the call began: the one here as this run began, or one that a sign-in since the call replaced.
+        val here = UnfinishedRecordings.account(settings)
+        val owner = { now: AppSettings ->
+            val ours = replaces?.owner
+            val made = ours ?: MissedRecordingStore.accountAt(MissedRecordingStore.switches(context), call.dateMs, here)
+            UnfinishedRecordings.madeUnder(context, made, call.dateMs, settings.clientId, settings.signIns.takeIf { ours == null }, now)
+        }
         val meta = LocalRecording(
             id = UUID.randomUUID().toString(),
             sourceApp = SourceApp.PHONE_CALL.wire,
@@ -1224,7 +1233,8 @@ object PhoneAppRecordings {
             callerNumber = call.number?.trim()?.takeIf { it.any(Char::isDigit) }?.take(40),
             captureWarning = "$IMPORTED (the Phone app recorded this call; its copy stays in its folder).",
             // The same file sent twice (an interrupted run) is skipped by the server rather than kept twice.
-            skipDuplicate = true
+            skipDuplicate = true,
+            owner = owner(settings)
         )
         val stored = runCatching { graph.recordings.importPlainFile(meta, copy) }.getOrNull()
         if (stored != null && !second && outcome == CallChoice.Outcome.AUDIO_QUIET) QuietSaved.mark(context, stored.id)
@@ -1234,8 +1244,10 @@ object PhoneAppRecordings {
         markHandled(context, listOf(file.id))
         afterStoreForTest?.invoke()
         // The rest happens even when the run is being cancelled now.
-        val quiet = withContext(NonCancellable) { afterStore(context, stored, file, call, span, settings, nowMs, prompt, replaces, second) }
-        return Copy.Done(stored, quiet)
+        return withContext(NonCancellable) {
+            val owned = UnfinishedRecordings.lookAgain(graph, stored, owner)
+            Copy.Done(owned, afterStore(context, owned, file, call, span, settings, nowMs, prompt, replaces, second))
+        }
     }
 
     /**

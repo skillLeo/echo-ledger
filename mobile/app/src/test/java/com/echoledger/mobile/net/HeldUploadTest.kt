@@ -47,4 +47,18 @@ class HeldUploadTest : AppTest() {
         assertEquals(UploadWorker.held(ana), rec.lastError)
         assertTrue(app.graph.recordings.encryptedFile(id).exists())
     }
+
+    /** A pairing learns the account from the server a moment after its key is saved. */
+    @Test
+    fun `while the phone does not know who has signed in it waits as well and asks again by itself`() {
+        val ana = Owner.of(server.baseUrl, "ana@example.com")
+        runBlocking { app.graph.settings.update { it.copy(account = Owner.of(server.baseUrl, null)) } }
+        app.storeRecording(id = id)
+        app.graph.recordings.update(id) { it.copy(owner = ana) }
+
+        assertEquals("it may be Ana herself", ListenableWorker.Result.retry(), run())
+
+        assertTrue("nothing reached the server", server.requests.isEmpty())
+        assertEquals(UploadWorker.held(ana), app.graph.recordings.get(id)!!.lastError)
+    }
 }

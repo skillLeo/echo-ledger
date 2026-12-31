@@ -4,21 +4,28 @@ declare(strict_types=1);
 
 use App\Enums\SessionStatus;
 use App\Filament\Admin\Pages\ApiCredentials;
+use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\Device;
 use App\Models\Workspace;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistTransport;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -383,6 +390,183 @@ describe('starting a session', function () {
         expect($start->getContent())->not->toContain('temp:');
         Http::assertNothingSent();
         $api->getJson('/api/assist/sessions/'.$start->json('session.id'))->assertJsonPath('status', 'active');
+    });
+});
+
+/*
+ * The computer sleeps, the app is closed or its network is gone at the end of a call: the server hears nothing more, not even
+ * End. Such a session ends where its last token ran out (AssistRecords::goneAt()), whoever finds it: the job of every 5
+ * minutes, its app when it wakes up, a delete, or the person's next start.
+ */
+describe('a session whose app went away', function () {
+    beforeEach(function () {
+        // In the middle of a month, so the hours after it count in the same month.
+        $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
+        Queue::fake();
+        $this->begin = fn (Device $device, array $with = []): string => (string) $this->api(Fx::token($device))
+            ->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', ...$with])->assertCreated()->json('session.id');
+        $this->left = fn (Device $device, bool $practice = false): int => app(AssistPlans::class)->left($device->workspace_id, $device->user_id, $practice)['seconds_left'];
+        // How often its report was asked for.
+        $this->reports = fn (string $id): int => Queue::pushed(MakeAssistReportJob::class, fn (MakeAssistReportJob $job): bool => $job->sessionId === $id)->count();
+    });
+
+    it('is ended by the job where its last token ran out, and its report is asked for', function (array $with) {
+        $device = assistPerson('pro');
+        $id = ($this->begin)($device, $with);
+        $this->travel(13)->minutes();
+        $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$id}/token")->assertOk();
+        $this->travel(9)->hours();
+
+        Artisan::call('assist:sweep');
+
+        // The 13 minutes up to its last token and the 15 that one was good for, of the month's 5 hours.
+        $session = assistSessionOf($id);
+        expect($session->status)->toBe('ended')->and($session->ended_at->toDateTimeString())->toBe('2026-12-15 08:28:00')
+            ->and($session->seconds_used)->toBe(28 * 60)->and($session->report_status)->toBe('queued')->and(($this->reports)($id))->toBe(1)
+            ->and(($this->left)($device, $session->practice))->toBe((300 - 28) * 60);
+        ($this->begin)($device, $with);
+    })->with(['a call' => [[]], 'Practice' => [['practice' => true]]]);
+
+    it('is never a call that is on, for hours and with a gap in its network', function () {
+        [$steady, $gaps, $silent] = [assistPerson('pro'), assistPerson('pro'), assistPerson('pro')];
+        [$first, $second, $third] = [($this->begin)($steady), ($this->begin)($gaps), ($this->begin)($silent)];
+        $token = fn (Device $device, string $id) => $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$id}/token")->assertOk();
+
+        // Three hours. The apps ask for a new token every 13 minutes; one without a network at that moment asks later, here
+        // after 19. The job comes every 5 minutes, and also right before each of the late ones.
+        foreach (range(1, 180) as $minute) {
+            $this->travel(1)->minutes();
+            if ($minute % 5 === 0 || $minute % 19 === 0) {
+                Artisan::call('assist:sweep');
+            }
+            if ($minute % 13 === 0) {
+                $token($steady, $first);
+            }
+            if ($minute % 19 === 0) {
+                $token($gaps, $second);
+            }
+        }
+
+        // Both are ended by their apps, now, with all three hours. The third one's app never came back after the start.
+        foreach ([[$steady, $first], [$gaps, $second]] as [$device, $id]) {
+            $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$id}/end")->assertOk()->assertExactJson(['report' => 'queued']);
+            expect(assistSessionOf($id)->ended_at->toDateTimeString())->toBe('2026-12-15 11:00:00')->and(assistSessionOf($id)->seconds_used)->toBe(3 * 3600)
+                ->and(($this->reports)($id))->toBe(1)->and(($this->left)($device))->toBe(2 * 3600);
+        }
+        expect(assistSessionOf($third)->status)->toBe('ended')->and(assistSessionOf($third)->seconds_used)->toBe(900);
+    });
+
+    it('is no call in HTTP mode whose lines still come, though it gets no new token', function () {
+        [$talks, $stops, $silent, $relayed] = array_map(fn (): Device => assistPerson('pro'), range(1, 4));
+        $fourth = ($this->begin)($relayed);
+        app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
+        [$first, $second, $third] = array_map(fn (Device $device): string => ($this->begin)($device, ['transports' => ['http']]), [$talks, $stops, $silent]);
+        $line = fn (int $minute): array => ['channel' => 'me', 'text' => "This is minute {$minute}.", 'start_ms' => $minute * 60000, 'end_ms' => $minute * 60000 + 900];
+        $says = fn (Device $device, string $id, int $minute): string => $this->api(Fx::token($device))
+            ->postJson("/api/assist/sessions/{$id}/live", ['type' => 'turn_final', 'turn_id' => "m-{$minute}", ...$line($minute)])->assertOk()->streamedContent();
+
+        // Nobody gets a new token. The first one says something every 19 minutes, the second one twice, the third one nothing. The
+        // job comes every 5 minutes, and also right before each line.
+        foreach (range(1, 76) as $minute) {
+            $this->travel(1)->minutes();
+            if ($minute % 5 === 0 || $minute % 19 === 0) {
+                Artisan::call('assist:sweep');
+            }
+            if ($minute % 19 === 0) {
+                $says($talks, $first, $minute);
+            }
+            if ($minute === 19 || $minute === 38) {
+                $says($stops, $second, $minute);
+            }
+            if ($minute === 19) {
+                // The relay has cut this one off by now: a line that comes late does not keep it on.
+                $this->api(Fx::token($relayed))->postJson("/api/assist/sessions/{$fourth}/turns", ['turns' => [['client_ref' => 'm-19', ...$line(19)]]])->assertOk();
+            }
+        }
+        $now = fn (string $id): array => [assistSessionOf($id)->status, assistSessionOf($id)->seconds_used];
+        expect(array_map($now, [$first, $second, $third, $fourth]))->toBe([['active', null], ['ended', 38 * 60], ['ended', 900], ['ended', 900]]);
+
+        // The first one is on, so the next start asks about it, and its end counts all of it.
+        $api = $this->api(Fx::token($talks));
+        $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'transports' => ['http']])->assertStatus(409)->assertJsonPath('code', 'session_active')->assertJsonPath('session_id', $first);
+        $api->postJson("/api/assist/sessions/{$first}/end")->assertOk();
+        expect($now($first))->toBe(['ended', 76 * 60]);
+    });
+
+    it('is one without a token for more than 20 minutes, to the second', function (bool $known, int $lasts, int $seconds) {
+        $id = ($this->begin)(assistPerson('pro'));
+        if (! $known) {
+            AssistSession::query()->withoutGlobalScopes()->whereKey($id)->update(['last_token_at' => null]);
+        }
+        config(['assist.token_ttl_seconds' => $lasts]);
+
+        $this->travel(1200)->seconds();
+        Artisan::call('assist:sweep');
+        expect(assistSessionOf($id)->status)->toBe('active')->and(($this->reports)($id))->toBe(0);
+
+        $this->travel(1)->seconds();
+        Artisan::call('assist:sweep');
+        expect(assistSessionOf($id)->status)->toBe('ended')->and(assistSessionOf($id)->seconds_used)->toBe($seconds)->and(($this->reports)($id))->toBe(1);
+    })->with([
+        'it ends where the token ran out' => [true, 900, 900],
+        'from its start when no token is known' => [false, 900, 900],
+        'never later than now' => [true, 3600, 1201],
+    ]);
+
+    it('counts minutes, not the hours of a sleep, when it is ended or deleted after it', function (string $method, string $path, int $reports) {
+        [$asleep, $awake] = [assistPerson('pro'), assistPerson('pro')];
+        $old = ($this->begin)($asleep);
+        $this->travel(9)->hours();
+        $on = ($this->begin)($awake);
+        $this->travel(754)->seconds();
+
+        // A call that is on ends now, as before.
+        foreach ([[$asleep, $old, 900], [$awake, $on, 754]] as [$device, $id, $seconds]) {
+            $this->api(Fx::token($device))->json($method, "/api/assist/sessions/{$id}{$path}")->assertSuccessful();
+            expect(assistSessionOf($id)->seconds_used)->toBe($seconds)->and(($this->reports)($id))->toBe($reports)
+                ->and(($this->left)($device))->toBe(5 * 3600 - $seconds);
+            // Nine hours are more than the month has: the next start would be refused until the 1st.
+            ($this->begin)($device);
+        }
+    })->with(['ended by its app' => ['POST', '/end', 1], 'deleted by its person' => ['DELETE', '', 0]]);
+
+    it('answers an app that comes back after the job as after every end, and stays as it is', function (string $transport, string $connection) {
+        app(SettingsRepository::class)->set('assist.connection', $connection);
+        $device = assistPerson('pro');
+        $id = ($this->begin)($device, ['transports' => [$transport]]);
+        $this->travel(9)->hours();
+        Artisan::call('assist:sweep');
+
+        $api = $this->api(Fx::token($device));
+        $turns = [['client_ref' => 't1', 'channel' => 'me', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'Good morning.']];
+        foreach (['token' => [], 'live' => ['type' => 'context_update'], 'turns' => ['turns' => $turns], 'end' => []] as $route => $body) {
+            $api->postJson("/api/assist/sessions/{$id}/{$route}", $body)->assertStatus(409)->assertJsonPath('code', 'session_ended');
+        }
+        $api->getJson("/api/assist/sessions/{$id}")->assertOk()->assertJsonPath('status', 'ended')->assertJsonPath('ended_at', '2026-12-15T08:15:00+00:00')->assertJsonPath('seconds', 900);
+        expect(($this->reports)($id))->toBe(1);
+        ($this->begin)($device, ['transports' => [$transport]]);
+    })->with(['over the relay' => ['relay', AssistTransport::RELAY], 'over HTTP' => ['http', AssistTransport::SHARED]]);
+
+    it('does not wait for another one that cannot be ended', function () {
+        $ids = array_map(fn (): string => ($this->begin)(assistPerson('pro')), range(1, 3));
+        $statuses = fn (): array => array_map(fn (string $id): string => assistSessionOf($id)->status, $ids);
+        $this->travel(9)->hours();
+        $fails = true;
+        AssistSession::updating(function (AssistSession $session) use (&$fails, $ids): void {
+            if ($fails && $session->id === $ids[1]) {
+                throw new RuntimeException('This one cannot be saved.');
+            }
+        });
+        Exceptions::fake();
+
+        expect(Artisan::call('assist:sweep'))->toBe(0)->and($statuses())->toBe(['ended', 'active', 'ended'])->and(array_map($this->reports, $ids))->toBe([1, 0, 1]);
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'This one cannot be saved.');
+
+        // The next run tries it again. It ends where it would have ended the first time.
+        $fails = false;
+        $this->travel(5)->minutes();
+        Artisan::call('assist:sweep');
+        expect($statuses())->toBe(['ended', 'ended', 'ended'])->and(assistSessionOf($ids[1])->seconds_used)->toBe(900)->and(array_map($this->reports, $ids))->toBe([1, 1, 1]);
     });
 });
 

@@ -77,8 +77,9 @@
             @if ($freeUp === null)
                 <button type="button" class="el-btn el-btn-outline" wire:click="previewFreeUp" wire:loading.attr="disabled" @disabled(! $chosen)>{{ __('Check what can be freed') }}</button>
             @elseif ($freeUp['button'] !== null)
-                <button type="button" class="el-btn el-btn-primary" wire:click="applyFreeUp" wire:loading.attr="disabled"
-                    @if ($choices['trash']) wire:confirm="{!! htmlspecialchars(__("Everything in the Trash is deleted for good. This can't be undone."), ENT_NOQUOTES) !!}" @endif>{{ $freeUp['button'] }}</button>
+                {{-- Emptying the Trash asks first, in its own window (freeUpAction); audio that only moves to the Trash goes at once. --}}
+                <button type="button" class="el-btn el-btn-primary" @if ($choices['trash']) wire:click="mountAction('freeUp')" @else wire:click="applyFreeUp" @endif
+                    wire:loading.attr="disabled">{{ $freeUp['button'] }}</button>
             @else
                 <p class="el-set-foot" style="margin:0">{{ __('Nothing to free') }}</p>
             @endif

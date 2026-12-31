@@ -138,7 +138,8 @@ final class AssistSessionController extends Controller
     /**
      * POST /api/assist/sessions/{id}/token — `stt:token`: new relay and captions blocks; the budget as it is now, and
      * (since 1.9.0-r) the card's `plan` block again, so the minutes left it shows follow the month's use. `stt` is null
-     * (since 1.10.11 no captions key is made for the session).
+     * (since 1.10.11 no captions key is made for the session). It keeps the session on: one nobody asks a token for is
+     * over after a while (AssistRecords::gone()).
      */
     public function token(Request $request, string $id): JsonResponse
     {
@@ -148,7 +149,10 @@ final class AssistSessionController extends Controller
         }
         $prep = $session->prep instanceof AssistPrep ? $session->prep : null;
         $scan = $prep !== null ? $this->keyTerms->scan($prep) : null;
-        $session->forceFill(['last_token_at' => now()])->save();
+        // Ended since it was read above: no token for it.
+        if (! AssistRecords::signOfLife($session)) {
+            throw self::over();
+        }
 
         return response()->json([...$this->transportBlocks($session), 'stt' => null, 'captions' => $this->keyTerms->captions($session, $scan), 'plan' => $this->planBlock($session)])
             ->header('Cache-Control', 'no-store');
@@ -218,12 +222,16 @@ final class AssistSessionController extends Controller
     /**
      * POST /api/assist/sessions/{id}/end — `sessions:write`. Since 1.9.0-l the person's own session still on in any of
      * their workspaces (what a 409 session_active named, so the app can end it and start again); otherwise as every
-     * other route: this workspace's own session, 409 session_ended once it ended, anyone else's a 404.
+     * other route: this workspace's own session, 409 session_ended once it ended, anyone else's a 404. It ends now, or
+     * where its last token ran out when its app had gone away for long (AssistRecords::goneAt()).
      */
     public function end(Request $request, string $id): JsonResponse
     {
         $session = $this->activeOf($this->device($request)->user_id)->find($id) ?? $this->active($request, $id);
-        self::close($session, now());
+        // Ended since it was read above: whoever did asked for its report.
+        if (! AssistRecords::endSession($session)) {
+            throw self::over();
+        }
         MakeAssistReportJob::enqueue($session);
 
         return response()->json(['report' => 'queued']);
@@ -334,7 +342,10 @@ final class AssistSessionController extends Controller
         ];
     }
 
-    /** Ends [$session] at [$at]: its assist time is counted from then on. */
+    /**
+     * Ends [$session] at [$at]: its assist time is counted from then on. Everybody who ends one comes here through
+     * AssistRecords (endSession(), endIfGone()), which says when and lets it happen once.
+     */
     public static function close(AssistSession $session, \DateTimeInterface $at): void
     {
         $session->forceFill([
@@ -343,10 +354,13 @@ final class AssistSessionController extends Controller
             'seconds_used' => max(0, (int) $session->started_at->diffInSeconds($at, true)),
             'report_status' => 'queued',
         ])->save();
-        // HTTP mode keeps the call's context and the card in the cache while it runs: gone with it.
-        app(LiveContext::class)->forget($session);
-        app(LiveState::class)->forget($session);
-        app(Card::class)->forget($session);
+        // HTTP mode keeps the call's context and the card in the cache while it runs: gone with it. Only once the end is
+        // saved for everybody, so a message that comes just now finds the session over and writes nothing there again.
+        DB::afterCommit(function () use ($session): void {
+            app(LiveContext::class)->forget($session);
+            app(LiveState::class)->forget($session);
+            app(Card::class)->forget($session);
+        });
     }
 
     /**
@@ -376,19 +390,15 @@ final class AssistSessionController extends Controller
     }
 
     /**
-     * A session whose app stopped refreshing its token (the last token long expired) is over, in any workspace: it ends
-     * where its last token did, so its time is not counted on.
+     * The person's sessions whose app stopped refreshing its token are over, in any workspace (AssistRecords::gone()):
+     * each ends where its last token did, so its time is not counted on. The job of every 5 minutes does the same for
+     * everybody (assist:sweep); a start doesn't wait for it.
      */
     private function endAbandoned(Device $device): void
     {
-        $cutoff = now()->subSeconds((int) config('assist.abandoned_after_seconds', 1200));
-        $this->activeOf($device->user_id)->where(fn (Builder $q) => $q->where('last_token_at', '<', $cutoff)->orWhere(
-            fn (Builder $q) => $q->whereNull('last_token_at')->where('started_at', '<', $cutoff)))
-            ->each(function (AssistSession $stale): void {
-                $at = ($stale->last_token_at ?? $stale->started_at)->copy()->addSeconds((int) config('assist.token_ttl_seconds', 900));
-                self::close($stale, $at->isFuture() ? now() : $at);
-                MakeAssistReportJob::enqueue($stale);
-            });
+        foreach (AssistRecords::gone(AssistSession::query()->withoutGlobalScopes()->where('user_id', $device->user_id))->get() as $stale) {
+            AssistRecords::endIfGone($stale);
+        }
     }
 
     /** @return Builder<AssistSession> */
@@ -413,10 +423,16 @@ final class AssistSessionController extends Controller
     {
         $session = $this->find($request, $id);
         if ($session->ended()) {
-            throw new ApiError(409, 'session_ended', 'This Live Assist session has ended.');
+            throw self::over();
         }
 
         return $session;
+    }
+
+    /** What a session that is over answers its app: every version of the apps knows this code. */
+    private static function over(): ApiError
+    {
+        return new ApiError(409, 'session_ended', 'This Live Assist session has ended.');
     }
 
     private function prep(Device $device, string $id): AssistPrep

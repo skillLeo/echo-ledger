@@ -263,6 +263,8 @@ Route::post('/admin-workspaces/{workspace}/switch', WorkspaceSwitchController::c
 Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(function (): void {
     Route::get('/account/delete', [AccountPageController::class, 'deletePage'])->middleware([VisitorLanguage::class, AccountLanguage::class])->name('account.delete');
     Route::post('/account/delete', [AccountPageController::class, 'delete'])->middleware(['auth:web', AccountGate::class, AccountLanguage::class])->name('account.delete.store');
+    // "Email me a code", for an account with no password and no two-step: only its button sends one, never the page.
+    Route::post('/account/delete/code', [AccountPageController::class, 'sendCode'])->middleware(['auth:web', AccountGate::class, AccountLanguage::class])->name('account.delete.code');
 });
 // Since the security review of 2.0.0-l: the old address's "Put my address back" after an email change; signed, 7 days,
 // no sign-in (whoever changed the address may hold the account). The link shows a page; its button does it.

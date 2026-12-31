@@ -17,6 +17,7 @@ import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.OggFile
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.whileSaving
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
@@ -430,6 +431,110 @@ class UnfinishedRecordingsTest : AppTest() {
         assertTrue(keepAll())
         assertEquals(before, store.get("theirs")!!.owner)
         assertEquals(before, store.get("stopped")!!.owner)
+    }
+
+    /** The app was closed right after the sound was stored: the note still says whose it is. */
+    @Test
+    fun `a recording that was stored just before the app closed gets its account from its note`() {
+        val before = Owner("https://ledger.test", "a@example.test")
+        settings { it.copy(account = Owner("https://ledger.test", "b@example.test")) }
+        cutOff(note().copy(owner = before))
+        val sound = File(now, "r1.ogg")
+        val copy = sound.readBytes()
+        store.importPlainFile(meta("r1"), sound)
+        sound.writeBytes(copy)
+        assertNull("stored without one", store.get("r1")!!.owner)
+
+        assertTrue(keepAll())
+
+        assertEquals(before, store.all().single().owner)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `someone else who signs in while a leftover is being saved does not get it`() {
+        val before = Owner("https://ledger.test", "a@example.test")
+        settings { it.copy(account = before) }
+        app.whileSaving { settings { it.copy(account = Owner("https://ledger.test", "b@example.test")) } }
+        cutOff(note().copy(owner = before))
+
+        assertTrue(keepAll())
+
+        assertEquals(before, store.all().single().owner)
+        assertNothingLeft()
+    }
+
+    /** An account nobody has read: the phone named its server alone. */
+    private val unread = Owner("https://ledger.test", null)
+
+    /** Begun in a project under [unread], at the phone's second sign-in. */
+    private fun inProject(id: String = "r1") = note(id).copy(clientId = "client-7", owner = unread, signIns = 2)
+
+    /** Whether it is the same person again only the server can tell, by the project; an older version did not note the sign-in. */
+    @Test
+    fun `in a project, what is left from an account nobody ever read stays with it once someone has signed in since`() {
+        settings { it.copy(account = Owner("https://ledger.test", "b@example.test"), signIns = 4) }
+        cutOff(inProject("cut"))
+        cutOff(inProject("older").copy(signIns = null))
+        cutOff(note("stopped"))
+        UnfinishedRecordings.saveLater(app, inProject("stopped"), meta("stopped"))
+        cutOff(inProject("in-none").copy(clientId = null))
+
+        assertTrue(keepAll())
+
+        for (id in listOf("cut", "older", "stopped")) {
+            assertEquals(id, unread, store.get(id)!!.owner)
+            assertEquals(id, "client-7", store.get(id)!!.clientId)
+        }
+        assertNull("in no project it goes on as before", store.get("in-none")!!.owner)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `it stays with that account as well when it was stored just before the app closed`() {
+        settings { it.copy(account = Owner("https://ledger.test", "b@example.test"), signIns = 4) }
+        cutOff(inProject())
+        val sound = File(now, "r1.ogg")
+        val copy = sound.readBytes()
+        store.importPlainFile(meta("r1"), sound)
+        sound.writeBytes(copy)
+
+        assertTrue(keepAll())
+
+        assertEquals(unread, store.all().single().owner)
+        assertEquals("client-7", store.all().single().clientId)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `it stays with that account as well when someone signs in while it is being saved`() {
+        settings { it.copy(account = unread, signIns = 2) }
+        app.whileSaving { settings { it.copy(account = Owner("https://ledger.test", "b@example.test"), signIns = 4) } }
+        cutOff(inProject())
+
+        assertTrue(keepAll())
+
+        assertEquals(unread, store.all().single().owner)
+        assertEquals("client-7", store.all().single().clientId)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `while the sign-in it began under holds a leftover belongs to it, whether its account was read by then or not`() {
+        for ((n, account) in listOf(unread, Owner("https://ledger.test", "a@example.test")).withIndex()) {
+            settings { it.copy(account = account, signIns = 2) }
+            cutOff(inProject("cut-$n"))
+            cutOff(note("stopped-$n"))
+            UnfinishedRecordings.saveLater(app, inProject("stopped-$n"), meta("stopped-$n"))
+
+            assertTrue(keepAll())
+
+            for (id in listOf("cut-$n", "stopped-$n")) {
+                assertNull("$id, $account", store.get(id)!!.owner)
+                assertEquals("client-7", store.get(id)!!.clientId)
+            }
+        }
+        assertNothingLeft()
     }
 
     /** An older version noted no account: the one signed in when the recording began is found by the sign-ins since. */

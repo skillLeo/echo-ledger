@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 use App\Http\Controllers\Api\Assist\AssistSessionController;
+use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\ClientMemoryItem;
 use App\Models\User;
 use App\Support\AssistName;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What the device API and the console do alike with a person's Call Assistant preps and sessions (v1.9 L1, L8): erase one
- * with every word of it, and write a report as Markdown.
+ * What the device API and the console do alike with a person's Call Assistant preps and sessions (v1.9 L1, L8): end a
+ * session, also one whose app went away, erase one with every word of it, and write a report as Markdown.
  */
 final class AssistRecords
 {
@@ -49,19 +53,136 @@ final class AssistRecords
         $prep->delete();
     }
 
-    /** Deletes [$session] and every word of it (ending it first); its usage stays counted. */
+    /**
+     * Those of [$sessions] still on whose app went away. When that is, and where such a session ends (goneAt()), is said
+     * here for everybody: the next start, the job of every 5 minutes (assist:sweep), the end and a delete. An app shows
+     * that it is there at the start and with each new token (signOfLife()), which it asks for minutes before the last one
+     * runs out; `assist.abandoned_after_seconds` without one, and it is gone. The relay cuts a call off where its token
+     * runs out. HTTP mode does not: a call goes on there while its app cannot get a new one, so each of its lines that
+     * arrives counts as well.
+     *
+     * @param  Builder<AssistSession>  $sessions
+     * @return Builder<AssistSession>
+     */
+    public static function gone(Builder $sessions): Builder
+    {
+        $since = self::silentSince();
+
+        return $sessions->where('status', 'active')
+            ->where(fn (Builder $q) => $q->where('last_token_at', '<', $since)->orWhere(
+                fn (Builder $q) => $q->whereNull('last_token_at')->where('started_at', '<', $since)))
+            ->whereNot(fn (Builder $q) => $q->where('transport', AssistTransport::TRANSPORT_HTTP)
+                ->whereHas('turns', fn (Builder $q) => $q->where('assist_turns.created_at', '>=', $since)));
+    }
+
+    /**
+     * Where [$session] ends when its app went away: where its last token ran out, so the time after is not counted (in
+     * HTTP mode at its last line, if that came later), and never later than now. Null while its app is there.
+     */
+    public static function goneAt(AssistSession $session): ?Carbon
+    {
+        $since = self::silentSince();
+        $token = $session->last_token_at ?? $session->started_at;
+        if (! $token->lt($since)) {
+            return null;
+        }
+        $at = $token->copy()->addSeconds((int) config('assist.token_ttl_seconds', 900));
+        $line = $session->transport === AssistTransport::TRANSPORT_HTTP ? $session->turns()->max('created_at') : null;
+        if ($line !== null) {
+            $line = Carbon::parse($line);
+            if (! $line->lt($since)) {
+                return null;
+            }
+            $at = $at->max($line);
+        }
+
+        return $at->isFuture() ? now() : $at;
+    }
+
+    /** A last sign of life before this is too old. In whole seconds, as the database keeps them: gone() and goneAt() agree. */
+    private static function silentSince(): Carbon
+    {
+        return now()->startOfSecond()->subSeconds((int) config('assist.abandoned_after_seconds', 1200));
+    }
+
+    /**
+     * [$session]'s app asks for a new token: it is there. False when the session was ended since it was read; it stays
+     * ended then, and its app gets no token.
+     */
+    public static function signOfLife(AssistSession $session): bool
+    {
+        return DB::transaction(function () use ($session): bool {
+            if (! self::readLocked($session) || $session->ended()) {
+                return false;
+            }
+            $session->forceFill(['last_token_at' => now()])->save();
+
+            return true;
+        });
+    }
+
+    /**
+     * Ends [$session]: now, or where its last token ran out when its app had gone away (goneAt()). True for the one who
+     * ended it, who then asks for its report; false when somebody else did since it was read.
+     */
+    public static function endSession(AssistSession $session): bool
+    {
+        return self::endOnce($session, fn (AssistSession $now): Carbon => self::goneAt($now) ?? now());
+    }
+
+    /** Ends [$session] only if its app went away, and asks for its report. False when it is still on, or was ended already. */
+    public static function endIfGone(AssistSession $session): bool
+    {
+        if (! self::endOnce($session, self::goneAt(...))) {
+            return false;
+        }
+        MakeAssistReportJob::enqueue($session);
+
+        return true;
+    }
+
+    /**
+     * Its app, a delete, the next start and the job can end a session at the same moment. So its row is locked and read
+     * again first, and only one still on is ended, where [$at] says for it as it is now (null: it stays on, its app came
+     * back meanwhile). It has one end, and one of them gets true: one report.
+     *
+     * @param  Closure(AssistSession): ?Carbon  $at
+     */
+    private static function endOnce(AssistSession $session, Closure $at): bool
+    {
+        return DB::transaction(function () use ($session, $at): bool {
+            $end = self::readLocked($session) && ! $session->ended() ? $at($session) : null;
+            if ($end === null) {
+                return false;
+            }
+            AssistSessionController::close($session, $end);
+
+            return true;
+        });
+    }
+
+    /** Reads [$session] again as it is now and locks its row until the transaction around it ends. False when it has no row left. */
+    private static function readLocked(AssistSession $session): bool
+    {
+        $now = AssistSession::query()->withoutGlobalScopes()->whereKey($session->id)->lockForUpdate()->first();
+        if (! $now instanceof AssistSession) {
+            return false;
+        }
+        $session->setRawAttributes($now->getAttributes(), true);
+
+        return true;
+    }
+
+    /** Deletes [$session] and every word of it (ending it first, as endSession() does); its usage stays counted. */
     public static function eraseSession(AssistSession $session): void
     {
         if (! $session->ended()) {
-            AssistSessionController::close($session, now());
+            self::endSession($session);
         }
         DB::transaction(function () use ($session): void {
             // As it is now, under its lock: a report stored since it was read goes too, and one being stored waits and then
             // finds the session gone.
-            $now = AssistSession::query()->withoutGlobalScopes()->whereKey($session->id)->lockForUpdate()->first();
-            if ($now instanceof AssistSession) {
-                $session->setRawAttributes($now->getAttributes(), true);
-            }
+            self::readLocked($session);
             $session->turns()->delete();
             $session->suggestions()->delete();
             // The action items its report added to a project's memory go with it; lines a person pinned stay.

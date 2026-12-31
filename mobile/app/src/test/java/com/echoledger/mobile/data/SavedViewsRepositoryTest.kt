@@ -342,8 +342,8 @@ class SavedViewsRepositoryTest : AppTest() {
 
     /**
      * The first sign-in's account read (its token) answers just after the second sign-in has saved its token, before
-     * it counts itself the second time: the sign-in was counted before its token was saved, so that answer confirms
-     * nothing either.
+     * its own account read: the sign-in was counted before its token was saved, and again with it, so that answer
+     * confirms nothing either.
      */
     @Test
     fun anOldTokensAnswerLandingAsTheTokenChangesConfirmsNothing() {
@@ -393,8 +393,8 @@ class SavedViewsRepositoryTest : AppTest() {
 
     /**
      * The review's case: A signs out, B signs in on the same phone and B's account can't be read, then A signs in again
-     * to the same workspace. The settings still hold A's email and the server during B's sign-in: B's views never go
-     * under A's account, nothing is read or sent with B's token before B's account read, and A sees only A's views.
+     * to the same workspace. B's views never go under A's account, nothing is read or sent with B's token before B's
+     * account read, and A sees only A's views.
      */
     @Test
     fun aNewSignInNeverMixesTwoPeoplesViews() {

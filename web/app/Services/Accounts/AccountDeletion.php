@@ -20,10 +20,10 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * Deleting one's account (since v1.5, docs/API.md "Your account"): confirmed with the password or a two-step code,
- * refused for the only owner of a workspace with other members (`409 owner_of_team`), then a 7-day grace in which the
- * account is signed out everywhere and signing in only offers "Keep my account". `echoledger:erase-accounts` erases
- * it afterwards (AccountEraser).
+ * Deleting one's account (since v1.5, docs/API.md "Your account"): confirmed with the password or a two-step code, or
+ * with a code sent to its address by an account that has neither, refused for the only owner of a workspace with other
+ * members (`409 owner_of_team`), then a 7-day grace in which the account is signed out everywhere and signing in only
+ * offers "Keep my account". `echoledger:erase-accounts` erases it afterwards (AccountEraser).
  */
 final class AccountDeletion
 {
@@ -32,17 +32,25 @@ final class AccountDeletion
     public function __construct(
         private readonly SignInGuard $guard,
         private readonly TwoFactorCodes $codes,
+        private readonly AccountProof $proof,
         private readonly AccountSessions $sessions,
         private readonly AuditLog $audit,
         private readonly SettingsRepository $settings,
     ) {}
 
     /**
-     * "Confirm it is you": the password, or a two-step code (only an account with two-step sign-in has one). Failures
-     * count against the email like sign-ins (`429 too_many_attempts` after five).
+     * "Confirm it is you": the password, or a two-step code (only an account with two-step sign-in has one). An account
+     * with neither, and only such a one, gives the code sent to its address (AccountProof). Failures count against the
+     * email like sign-ins (`429 too_many_attempts` after five).
      */
-    public function confirm(User $user, #[\SensitiveParameter] ?string $password, #[\SensitiveParameter] ?string $otp): void
+    public function confirm(User $user, #[\SensitiveParameter] ?string $password, #[\SensitiveParameter] ?string $otp, #[\SensitiveParameter] ?string $emailCode = null): void
     {
+        if (blank($password) && blank($otp) && filled($emailCode)) {
+            // Counts its own tries, in the same count.
+            $this->proof->check($user, ['email_code' => $emailCode]);
+
+            return;
+        }
         // Counted before it is checked (SignInGuard::claim), so tries sent at once cannot all pass.
         $this->guard->claim($user->email);
         if (filled($password)) {

@@ -47,6 +47,7 @@ const ACCOUNT_ROUTES = [
     'auth.google.adult.store' => ['throttle:google', null],
     'account.delete' => ['throttle:account', null],
     'account.delete.store' => ['throttle:account', 'auth:web'],
+    'account.delete.code' => ['throttle:account', 'auth:web'],
     'account.export.download' => ['throttle:account', 'signed'],
     'device.sign-in' => ['throttle:device-sign-in', null],
     'device.sign-in.approve' => ['throttle:device-sign-in', 'auth:web'],
@@ -94,6 +95,7 @@ it('answers 429 with Retry-After from every account route\'s limiter', function 
     'GET /api/account/export/{id}' => ['device', 'GET', fn ($test) => ['/api/account/export/'.Str::ulid(), $test->enroll(Fx::user(), ['config:read'])[1]]],
     // Signed in: the console's sign-in check runs before any limiter (a guest is sent to sign in, nothing else).
     'POST /account/delete' => ['account', 'POST', fn ($test) => [signedInFor($test, '/account/delete'), null]],
+    'POST /account/delete/code' => ['account', 'POST', fn ($test) => [signedInFor($test, '/account/delete/code'), null]],
     'GET /account/export/{id}/download' => ['account', 'GET', fn () => [URL::temporarySignedRoute('account.export.download', now()->addHour(), ['export' => (string) Str::ulid()]), null]],
     'POST /device/sign-in' => ['device-sign-in', 'POST', fn ($test) => [signedInFor($test, '/device/sign-in'), null]],
     'GET /api/auth/options' => ['site', 'GET', fn () => ['/api/auth/options', null]],
@@ -116,8 +118,10 @@ it('keeps the account API to a token: 401 without one', function (string $method
 
 it('asks for a signed-in person before deleting an account or approving a device', function () {
     $this->post('/account/delete', ['password' => 'password', 'confirm' => '1'])->assertRedirect();
+    $this->post('/account/delete/code')->assertRedirect(route('filament.app.auth.login'));
     $this->post('/device/sign-in')->assertRedirect();
     expect(User::query()->whereNotNull('deletes_at')->exists())->toBeFalse();
+    Mail::assertNothingQueued();
 });
 
 it('refuses an export link that is not signed or has expired', function () {

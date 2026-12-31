@@ -6,6 +6,7 @@ use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Filament\Pages\AccountBeingDeleted;
 use App\Mail\DeletionScheduledMail;
+use App\Mail\EmailCodeMail;
 use App\Models\AccountExport;
 use App\Models\AuditEvent;
 use App\Models\CaptureSession;
@@ -20,6 +21,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\AccountDeletion;
+use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\InviteLinks;
@@ -28,6 +30,7 @@ use App\Services\Retention\RetentionChoice;
 use App\Services\Screens\ScreenStore;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Workspaces\Workspaces;
+use App\Support\Limits;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Console\Scheduling\Schedule;
@@ -71,6 +74,28 @@ function whileErasing(User $owner, Closure $meanwhile): ?Throwable
     expect(Artisan::call('echoledger:erase-accounts'))->toBe(0)->and($ran)->toBeTrue();
 
     return $threw;
+}
+
+/** The code in the last email that carries one. */
+function deletionCode(): string
+{
+    return (string) Mail::queued(EmailCodeMail::class)->last()?->code;
+}
+
+/** A code that is not [$code]. */
+function deletionOtherCode(string $code): string
+{
+    return $code === '000000' ? '111111' : '000000';
+}
+
+/** A person with no password and no two-step whose app asked for the code by email. @return array{0: User, 1: string, 2: string} them, the app's token, the code */
+function askedToLeaveByCode(object $test, array $with = []): array
+{
+    $user = Fx::user([...$with, 'has_password' => false]);
+    [, $token] = $test->enroll($user);
+    $test->asToken($token)->postJson('/api/account/proof-code')->assertStatus(202);
+
+    return [$user, $token, deletionCode()];
 }
 
 describe('GET /api/account', function () {
@@ -152,6 +177,82 @@ describe('DELETE /api/account', function () {
 
         app(Workspaces::class)->setRole($team, $member, WorkspaceRole::Owner);
         $this->asToken($token)->deleteJson('/api/account', ['password' => 'password'])->assertStatus(202);
+    });
+
+    it('takes the code sent to its address from an account with no password and no two-step', function () {
+        [$user, $token, $code] = askedToLeaveByCode($this, ['email' => 'no.password@example.test']);
+
+        // Nothing given is answered as before, an empty code included: the apps know these two fields.
+        foreach ([[], ['email_code' => ''], ['email_code' => null]] as $nothing) {
+            $empty = $this->asToken($token)->deleteJson('/api/account', $nothing)->assertStatus(422)->assertJsonPath('code', 'validation_failed');
+            expect(array_keys($empty->json('errors')))->toBe(['password', 'otp']);
+        }
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => deletionOtherCode($code)])->assertStatus(422)->assertJsonPath('code', 'invalid_code');
+        expect($user->fresh()->deletes_at)->toBeNull();
+
+        $response = $this->asToken($token)->deleteJson('/api/account', ['email_code' => $code])->assertStatus(202);
+        $deletesAt = $user->fresh()->deletes_at;
+        expect($response->json())->toBe(['deletes_at' => $deletesAt->toAtomString()])
+            ->and(abs($deletesAt->diffInHours(now()->addDays(7))))->toBeLessThan(1)
+            ->and(PersonalAccessToken::findToken($token))->toBeNull();
+        Mail::assertQueued(DeletionScheduledMail::class, fn (DeletionScheduledMail $mail): bool => $mail->hasTo('no.password@example.test'));
+    });
+
+    it('never takes an email code in place of a password or a two-step code, also one sent before they were there', function () {
+        [$chose, $token, $code] = askedToLeaveByCode($this);
+        $chose->forceFill(['password' => 'chosen-since-then-1'])->save();
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => $code])->assertStatus(422)->assertJsonPath('code', 'invalid_code');
+        expect($chose->fresh()->deletes_at)->toBeNull();
+        $this->asToken($token)->deleteJson('/api/account', ['password' => 'chosen-since-then-1'])->assertStatus(202);
+
+        [$guarded, $token, $code] = askedToLeaveByCode($this);
+        [$secret] = accountsEnrolTotp($guarded);
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => $code])->assertStatus(422)->assertJsonPath('code', 'invalid_otp')->assertJsonPath('accepts', ['otp']);
+        $this->asToken($token)->deleteJson('/api/account', ['otp' => $code])->assertStatus(422)->assertJsonPath('code', 'invalid_otp');
+        expect($guarded->fresh()->deletes_at)->toBeNull();
+        $this->asToken($token)->deleteJson('/api/account', ['otp' => accountsTotp($guarded, $secret), 'email_code' => $code])->assertStatus(202);
+    });
+
+    it('takes only this account\'s own code for this: not somebody else\'s, not one to sign in with, not an old one', function () {
+        $user = Fx::user(['email' => 'no.password@example.test', 'has_password' => false]);
+        [, $token] = $this->enroll($user);
+        [, , $theirs] = askedToLeaveByCode($this);
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => $theirs])->assertStatus(422)->assertJsonPath('code', 'invalid_code');
+
+        $this->flushHeaders()->postJson('/api/auth/code', ['email' => 'no.password@example.test'])->assertStatus(202);
+        $signIn = Mail::queued(EmailCodeMail::class)->last();
+        expect($signIn->hasTo('no.password@example.test'))->toBeTrue()->and($signIn->purpose)->toBe('sign_in');
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => $signIn->code])->assertStatus(422)->assertJsonPath('code', 'invalid_code');
+
+        $this->asToken($token)->postJson('/api/account/proof-code')->assertStatus(202);
+        $this->travel(AccountProof::CODE_MINUTES + 1)->minutes();
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => deletionCode()])->assertStatus(422)->assertJsonPath('code', 'invalid_code');
+        expect($user->fresh()->deletes_at)->toBeNull();
+    });
+
+    it('counts wrong email codes together with wrong passwords: after five the right one waits as well (429)', function () {
+        [$user, $token, $code] = askedToLeaveByCode($this);
+        foreach (range(1, 4) as $_) {
+            $this->asToken($token)->deleteJson('/api/account', ['email_code' => deletionOtherCode($code)])->assertStatus(422)->assertJsonPath('code', 'invalid_code');
+        }
+        // A password that comes with a code is judged as before, and the code is left alone.
+        $this->asToken($token)->deleteJson('/api/account', ['password' => 'wrong-password-1', 'email_code' => $code])->assertStatus(422)->assertJsonPath('code', 'invalid_credentials');
+
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => $code])->assertStatus(429)->assertJsonPath('code', 'too_many_attempts')->assertHeader('Retry-After');
+        expect($user->fresh()->deletes_at)->toBeNull();
+
+        $this->travel(16)->minutes();
+        $this->asToken($token)->postJson('/api/account/proof-code')->assertStatus(202);
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => deletionCode()])->assertStatus(202);
+    });
+
+    it('refuses the only owner of a team after the right email code too (409), and a code works once', function () {
+        [$owner, $token, $code] = askedToLeaveByCode($this);
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($owner->current_workspace_id), Fx::user());
+
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => $code])->assertStatus(409)->assertJsonPath('code', 'owner_of_team');
+        $this->asToken($token)->deleteJson('/api/account', ['email_code' => $code])->assertStatus(422)->assertJsonPath('code', 'invalid_code');
+        expect($owner->fresh()->deletes_at)->toBeNull();
     });
 });
 
@@ -277,6 +378,112 @@ describe('/account/delete', function () {
         $this->actingAs($owner, 'web');
 
         $this->post('/account/delete', ['password' => 'password', 'understood' => '1'])->assertStatus(422)->assertSee('Open the Workspace page');
+        expect($owner->fresh()->deletes_at)->toBeNull();
+    });
+
+    it('emails an account with no password and no two-step a code when its button asks for one, never before, and takes it', function () {
+        $user = Fx::user(['email' => 'no.password@example.test', 'has_password' => false]);
+        $this->actingAs($user, 'web');
+        $page = $this->get('/account/delete')->assertOk()->assertSee('Code from your email')->assertSee('We email the code to no.password@example.test when you ask for it.')
+            ->assertSee('Email me a code')->assertDontSee('name="password"', false)->assertDontSee('Confirm with Google');
+        expect((string) $page->getContent())->toMatch('~<form id="el-delete-code" method="post" action="[^"]*/account/delete/code">\s*<input type="hidden" name="_token"~')
+            ->toContain('form="el-delete-code"');
+        Mail::assertNotQueued(EmailCodeMail::class);
+
+        $this->post('/account/delete/code')->assertRedirect(route('account.delete'));
+        $this->get('/account/delete')->assertOk()->assertSee('Sent to no.password@example.test. It works for 10 minutes.')->assertSee('Send another code');
+        Mail::assertQueued(EmailCodeMail::class, 1);
+        Mail::assertQueued(EmailCodeMail::class, fn (EmailCodeMail $mail): bool => $mail->hasTo('no.password@example.test'));
+
+        $code = deletionCode();
+        $this->post('/account/delete', ['understood' => '1'])->assertStatus(422);
+        $this->post('/account/delete', ['code' => $code])->assertSessionHasErrors('understood');
+        $this->post('/account/delete', ['code' => deletionOtherCode($code), 'understood' => '1'])->assertStatus(422)
+            ->assertSee('That code is wrong or has expired. Ask for a new one.')->assertSee('Email me a code');
+        expect($user->fresh()->deletes_at)->toBeNull();
+
+        $this->post('/account/delete', ['code' => $code, 'understood' => '1'])->assertOk()->assertSee('Your account will be deleted');
+        expect(abs($user->fresh()->deletes_at->diffInHours(now()->addDays(7))))->toBeLessThan(1);
+        $this->assertGuest('web');
+    });
+
+    it('sends five of these codes an hour at most, counted together with the console\'s, and says so', function () {
+        $user = Fx::user(['has_password' => false]);
+        $this->actingAs($user, 'web');
+        foreach (range(1, 3) as $_) {
+            expect(Limits::take('web-proof-code:'.$user->id, 5, 3600))->toBeTrue(); // asked for in the console
+        }
+        foreach (range(1, 3) as $_) {
+            $this->post('/account/delete/code')->assertRedirect(route('account.delete'));
+        }
+        $this->get('/account/delete')->assertOk()->assertSee('Use the last code we sent, or try again in an hour.')->assertDontSee('Sent to');
+        Mail::assertQueued(EmailCodeMail::class, 2);
+
+        $this->travel(61)->minutes();
+        $this->post('/account/delete/code')->assertRedirect(route('account.delete'));
+        Mail::assertQueued(EmailCodeMail::class, 3);
+    });
+
+    it('emails no code to an account that has something else to confirm with, or is waiting for its deletion', function (Closure $make, int $status) {
+        $user = Fx::user(['has_password' => false]);
+        $make($user);
+        $this->actingAs($user, 'web')->post('/account/delete/code')->assertStatus($status);
+        Mail::assertNotQueued(EmailCodeMail::class);
+    })->with([
+        'a password' => [fn (User $user) => $user->forceFill(['has_password' => true])->save(), 302],
+        'two-step sign-in' => [fn (User $user) => accountsEnrolTotp($user), 302],
+        'waiting for its deletion' => [fn (User $user) => $user->forceFill(['deletion_requested_at' => now(), 'deletes_at' => now()->addDays(7)])->save(), 403],
+    ]);
+
+    it('takes no emailed code from an account that has a password or two-step by now', function (string $since) {
+        $user = Fx::user(['has_password' => false]);
+        $this->actingAs($user, 'web')->post('/account/delete/code')->assertRedirect(route('account.delete'));
+        if ($since === 'two-step') {
+            accountsEnrolTotp($user);
+        } else {
+            $user->forceFill(['has_password' => true])->save();
+        }
+
+        $this->get('/account/delete')->assertOk()->assertDontSee('Code from your email')->assertDontSee('Email me a code');
+        $this->post('/account/delete', ['code' => deletionCode(), 'understood' => '1'])->assertStatus(422)->assertDontSee('Email me a code');
+        expect($user->fresh()->deletes_at)->toBeNull();
+    })->with(['two-step', 'a password']);
+
+    it('locks the page after five wrong codes, for the right one too (429)', function () {
+        $user = Fx::user(['has_password' => false]);
+        $this->actingAs($user, 'web')->post('/account/delete/code')->assertRedirect(route('account.delete'));
+        $code = deletionCode();
+        foreach (range(1, 5) as $_) {
+            $this->post('/account/delete', ['code' => deletionOtherCode($code), 'understood' => '1'])->assertStatus(422);
+        }
+        $this->post('/account/delete', ['code' => $code, 'understood' => '1'])->assertStatus(429)->assertSee('Too many failed sign-ins. Try again later.');
+        expect($user->fresh()->deletes_at)->toBeNull();
+    });
+
+    it('puts Google first and the code beside it for an account made with Google, and needs no code once Google confirmed', function () {
+        $user = Fx::user(['email' => 'made.with.google@example.test', 'has_password' => false]);
+        $user->forceFill(['google_id' => 'google-sub-9'])->save();
+        $this->actingAs($user, 'web');
+        // Google sign-in is not set up on this server: the code alone.
+        $this->get('/account/delete')->assertOk()->assertSee('Email me a code')->assertDontSee('Confirm with Google')->assertDontSee('name="password"', false);
+
+        fakeGoogle(id: 'google-sub-9', email: 'made.with.google@example.test');
+        $this->get('/account/delete')->assertOk()->assertSeeInOrder(['Confirm with Google', 'Code from your email', 'Email me a code'])->assertDontSee('name="password"', false);
+        $this->get('/auth/google/redirect?intent=confirm')->assertRedirect();
+        $this->get('/auth/google/callback')->assertRedirect(route('account.delete'));
+        $this->get('/account/delete')->assertOk()->assertSee('Confirmed with your Google account')->assertDontSee('name="code"', false)->assertDontSee('Email me a code');
+
+        $this->post('/account/delete', ['understood' => '1'])->assertOk()->assertSee('Your account will be deleted');
+        expect($user->fresh()->deletes_at)->not->toBeNull();
+        Mail::assertNotQueued(EmailCodeMail::class);
+    });
+
+    it('sends the owner of a team who has no password to the Workspace page after the code', function () {
+        $owner = Fx::user(['has_password' => false]);
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($owner->current_workspace_id), Fx::user());
+        $this->actingAs($owner, 'web')->post('/account/delete/code')->assertRedirect(route('account.delete'));
+
+        $this->post('/account/delete', ['code' => deletionCode(), 'understood' => '1'])->assertStatus(422)->assertSee('Open the Workspace page');
         expect($owner->fresh()->deletes_at)->toBeNull();
     });
 

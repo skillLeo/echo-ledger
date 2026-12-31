@@ -8,6 +8,16 @@ use super::classify::SourceApp;
 /// `app` of a rule that blocks recording instead of naming a call app.
 pub const NEVER: &str = "never";
 
+/// What is kept of a page without a host in front of a window, never more of its address (`prompt::front_pages`): a file
+/// of this computer.
+pub const FILE: &str = "file://";
+/// An extension's page.
+pub const EXTENSION: &str = "extension://";
+/// Any other page without a host.
+pub const PAGE: &str = "page://";
+/// A page whose address isn't known: where titles are read, its window's title speaks for it.
+pub const UNREAD: &str = "unread://";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteRule {
@@ -36,6 +46,10 @@ pub struct SiteRule {
 pub enum SiteVerdict {
     App { app: String, rule_id: String },
     Never { rule_id: String },
+    /// A never-record site in front of one window and another page in front of another: which of them uses the microphone
+    /// can't be told, so nothing starts by itself and the person is asked. `page` is the call page the question names, as
+    /// `urls` keeps it; none for any other page, and where only a title speaks of a call.
+    Beside { page: Option<String> },
     Unknown,
 }
 
@@ -194,20 +208,144 @@ fn never_matches_titles(rule: &SiteRule, titles: &[String]) -> bool {
     sites.domains_in_titles(titles).any(|domain| super::web_calls::under(domain, &want))
 }
 
-/// Judges every title and URL of one browser tree: any never-record match wins, then the call rule with the
-/// highest priority (ties: user rules first, then table order), else unknown.
-pub fn match_site(titles: &[String], urls: &[String], user: &[SiteRule]) -> SiteVerdict {
-    let rules: Vec<SiteRule> = effective_rules(user).into_iter().filter(usable).collect();
-    if let Some(never) = rules.iter().find(|r| r.app == NEVER && (rule_matches(r, titles, urls) || never_matches_titles(r, titles))) {
-        return SiteVerdict::Never { rule_id: never.id.clone() };
+/// The host a kept page is named by: none for one without a host ([`FILE`], [`UNREAD`] and the like).
+pub fn named_host(page: &str) -> Option<&str> {
+    match page.split_once("://") {
+        Some(("file" | "extension" | "page" | "unread", _)) => None,
+        _ => Some(page),
     }
+}
+
+/// A window title's page: without the browser's name, a private window's marker and direction marks (pure).
+fn page_title(title: &str) -> String {
+    let plain: String = title.chars().filter(|c| !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')).collect();
+    strip_browser_suffix(&super::names::without_private_marker(&plain)).trim().to_string()
+}
+
+/// What browsers call a new tab, lower case: English, Arabic (Chrome and Edge, then Firefox) and Urdu.
+const NEW_TAB: [&str; 4] = ["new tab", "علامة تبويب جديدة", "لسان جديد", "نیا ٹیب"];
+
+/// Whether a window title is a page's: a new tab is none ("New Tab", Edge's "New tab - Personal"), nor is a window with
+/// nothing but the browser's own name (Firefox's new tab) or an empty page's address.
+fn titles_a_page(title: &str) -> bool {
+    let page = page_title(title).to_lowercase();
+    let name = page.trim_end_matches(" private browsing");
+    let browser = BROWSER_SUFFIXES.iter().any(|s| s.trim_start_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case(name));
+    let new_tab = NEW_TAB.iter().any(|words| page.strip_prefix(*words).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric)));
+    !page.is_empty() && page != "about:blank" && !browser && !new_tab
+}
+
+/// Whether a window title is a never-record site's: as its rule says, or by the site's own name ("New chat - Claude" for
+/// claude.ai) where no call rule knows the title (a meeting may be called "Gemini"). The person's own call site goes by its
+/// name although a call rule knows it, where an address isn't known (`unread`).
+fn never_titled(rule: &SiteRule, title: &str, rules: &[SiteRule], sites: &super::web_calls::CallSites, unread: bool) -> bool {
+    if rule_matches_title(rule, title) {
+        return true;
+    }
+    let Some(want) = pattern(&rule.host).map(|h| ascii_host(&h)) else { return false };
+    let named = sites.by_title(&page_title(title)).filter(|s| s.domains.iter().any(|d| super::web_calls::under(d, &want)));
+    named.is_some_and(|s| (unread && s.kind == super::web_calls::SiteKind::Call) || !rules.iter().any(|r| r.app != NEVER && rule_matches_title(r, title)))
+}
+
+/// Whether a page's address isn't known, so titles count: none was read, or one is [`UNREAD`].
+fn unknown_address(urls: &[String]) -> bool {
+    urls.is_empty() || urls.iter().any(|u| u == UNREAD)
+}
+
+fn usable_rules(user: &[SiteRule]) -> Vec<SiteRule> {
+    effective_rules(user).into_iter().filter(usable).collect()
+}
+
+/// The titles and the addresses among these that are a never-record site's (pure), a title without a private window's
+/// marker.
+pub fn never_pages(titles: &[String], urls: &[String], user: &[SiteRule]) -> (Vec<String>, Vec<String>) {
+    let (rules, sites, unread) = (usable_rules(user), super::web_calls::now(), unknown_address(urls));
+    let never = || rules.iter().filter(|r| r.app == NEVER);
+    let titled = titles.iter().filter(|t| never().any(|r| never_titled(r, t, &rules, &sites, unread)));
+    let addressed = urls.iter().filter(|u| never().any(|r| rule_matches_url(r, u)));
+    (titled.map(|t| super::names::without_private_marker(t)).collect(), addressed.cloned().collect())
+}
+
+/// The call rule with the highest priority that matches (ties: user rules first, then table order).
+fn call_rule<'a>(rules: &'a [SiteRule], titles: &[String], urls: &[String]) -> Option<&'a SiteRule> {
     let mut best: Option<&SiteRule> = None;
     for rule in rules.iter().filter(|r| r.app != NEVER && rule_matches(r, titles, urls)) {
         if best.is_none_or(|b| rule.priority > b.priority) {
             best = Some(rule);
         }
     }
-    best.map_or(SiteVerdict::Unknown, |r| SiteVerdict::App { app: r.app.clone(), rule_id: r.id.clone() })
+    best
+}
+
+/// Judges one browser tree by the pages in front of its windows ([`match_site_but`] with every call app on).
+pub fn match_site(titles: &[String], urls: &[String], user: &[SiteRule]) -> SiteVerdict {
+    match_site_but(titles, urls, user, &|_| false)
+}
+
+/// Judges one browser tree by the pages in front of its windows (pure). Without a never-record site among them: the best
+/// call rule, else unknown. Such a site alone is never recorded. Beside one nothing starts by itself, as which page uses the
+/// microphone can't be told: every other page is asked about, a call page by name ([`SiteVerdict::Beside`]). A call app that
+/// isn't recorded by itself (`off`) is never asked about: alone beside the site it stays that app, and so unrecorded. What
+/// another page is, a title says only where an address isn't known ([`UNREAD`], or none read).
+pub fn match_site_but(titles: &[String], urls: &[String], user: &[SiteRule], off: &dyn Fn(&str) -> bool) -> SiteVerdict {
+    let (rules, sites, unread) = (usable_rules(user), super::web_calls::now(), unknown_address(urls));
+    let app = |r: &SiteRule| SiteVerdict::App { app: r.app.clone(), rule_id: r.id.clone() };
+    let never = || rules.iter().filter(|r| r.app == NEVER);
+    let titled = |r: &SiteRule, t: &str| never_titled(r, t, &rules, &sites, unread);
+    let call = call_rule(&rules, titles, urls);
+    // By the site's own name alone a title only keeps a call from starting by itself (a caller may be called Claude).
+    let first = never().find(|r| rule_matches(r, titles, urls) || never_matches_titles(r, titles) || (call.is_some() && titles.iter().any(|t| titled(r, t))));
+    let Some(first) = first else { return call.map_or(SiteVerdict::Unknown, app) };
+    // A never-record rule by a page's title says nothing of which address is its page's.
+    let worded = never().any(|r| pattern(&r.host).is_none() && titles.iter().any(|t| rule_matches_title(r, t)));
+    let (never_urls, other_urls): (Vec<&String>, Vec<&String>) =
+        urls.iter().filter(|&u| u != UNREAD || titles.is_empty()).partition(|&u| never().any(|r| rule_matches_url(r, u)));
+    let other_titles: Vec<&String> = titles.iter().filter(|&t| titles_a_page(t) && !never().any(|r| titled(r, t))).collect();
+    let (mut named, mut silent): (Option<&String>, Option<&SiteRule>) = (None, None);
+    let mut other = false;
+    for &url in &other_urls {
+        let rule = call_rule(&rules, &[], std::slice::from_ref(url));
+        let known = url_host(url).and_then(|h| sites.by_host(&h).map(|(s, _)| s)).filter(|s| s.kind == super::web_calls::SiteKind::Call);
+        let is_off = rule.map(|r| r.app.as_str()).or(known.and_then(|s| s.source_app.as_deref())).is_some_and(off);
+        match rule {
+            Some(r) if is_off => silent = silent.or(Some(r)),
+            _ if !is_off && (rule.is_some() || known.is_some()) => named = named.or(Some(url)),
+            _ => other = true,
+        }
+    }
+    if unread {
+        for &title in &other_titles {
+            match call_rule(&rules, std::slice::from_ref(title), &[]).filter(|r| off(&r.app)) {
+                Some(r) => silent = silent.or(Some(r)),
+                None => other = true,
+            }
+        }
+    }
+    let others = !other_titles.is_empty();
+    let call_page = named.is_some() || silent.is_some();
+    let beside = if other_urls.is_empty() { unread && others } else { others || (!worded && (call_page || !never_urls.is_empty())) };
+    if !beside {
+        return SiteVerdict::Never { rule_id: first.id.clone() };
+    }
+    match (named, silent) {
+        (Some(page), _) => SiteVerdict::Beside { page: Some(page.clone()) },
+        (None, Some(r)) if !other => app(r),
+        _ => SiteVerdict::Beside { page: None },
+    }
+}
+
+/// The call app of a page beside a never-record site, whatever else is open (pure): by its address, by a title only where an
+/// address isn't known, as [`match_site_but`] reads them; of several such pages the one [`call_rule`] takes.
+pub fn call_page_beside(titles: &[String], urls: &[String], user: &[SiteRule]) -> Option<SourceApp> {
+    if !matches!(match_site(titles, urls, user), SiteVerdict::Beside { .. }) {
+        return None;
+    }
+    let (rules, sites, unread) = (usable_rules(user), super::web_calls::now(), unknown_address(urls));
+    let never = || rules.iter().filter(|r| r.app == NEVER);
+    let another = |title: &str| titles_a_page(title) && !never().any(|r| never_titled(r, title, &rules, &sites, unread));
+    let titles: Vec<String> = titles.iter().filter(|&t| unread && another(t)).cloned().collect();
+    let urls: Vec<String> = urls.iter().filter(|&u| !never().any(|r| rule_matches_url(r, u))).cloned().collect();
+    call_rule(&rules, &titles, &urls).and_then(|r| SourceApp::from_wire(&r.app))
 }
 
 /// What the explainer shows for a matched rule: its host, else its id.
@@ -286,6 +424,180 @@ mod tests {
         // The built-in Zoom rule still names Zoom only as it did ("Zoom Meeting", "Zoom"), never "Pricing - Zoom".
         assert_eq!(match_site(&titles(&["Plans & Pricing - Zoom"]), &[], &[]), SiteVerdict::Unknown);
         assert_eq!(match_site(&titles(&["Zoom Meeting"]), &[], &[]), SiteVerdict::App { app: "zoom".into(), rule_id: "builtin.zoom".into() });
+    }
+
+    /// What is decided in a word: "app google_meet" (starts by itself), "ask web.whatsapp.com", "ask" (no name), "never" or
+    /// "unknown". `off` is a call app that isn't recorded by itself.
+    fn judged(t: &[&str], u: &[&str], user: &[SiteRule], off: &str) -> String {
+        match match_site_but(&titles(t), &titles(u), user, &|app| app == off) {
+            SiteVerdict::App { app, .. } => format!("app {app}"),
+            SiteVerdict::Beside { page: Some(page) } => format!("ask {page}"),
+            SiteVerdict::Beside { page: None } => "ask".into(),
+            SiteVerdict::Never { .. } => "never".into(),
+            SiteVerdict::Unknown => "unknown".into(),
+        }
+    }
+
+    #[test]
+    fn beside_an_ai_site_nothing_starts_by_itself_and_every_other_page_is_asked_about() {
+        for ai in ["claude.ai", "chatgpt.com", "gemini.google.com"] {
+            for (page, wanted) in [
+                ("meet.google.com", "ask meet.google.com"),
+                ("app.zoom.us", "ask app.zoom.us"),
+                ("us02web.zoom.us", "ask us02web.zoom.us"),
+                ("teams.microsoft.com", "ask teams.microsoft.com"),
+                ("web.whatsapp.com", "ask web.whatsapp.com"),
+                ("app.slack.com", "ask app.slack.com"),
+                ("calls.example.test", "ask"),
+                (FILE, "ask"),
+                (EXTENSION, "ask"),
+                (PAGE, "ask"),
+                (UNREAD, "ask"),
+                ("chatgpt.com", "never"),
+            ] {
+                assert_eq!(judged(&[], &[ai, page], &[], ""), wanted, "{ai}, {page}");
+                assert_eq!(judged(&[], &[page, ai], &[], ""), wanted, "{page}, {ai}");
+            }
+            assert_eq!(judged(&[], &[ai], &[], ""), "never", "{ai}");
+        }
+        // More than two: a call page before any other page.
+        assert_eq!(judged(&[], &["web.whatsapp.com", "claude.ai", "meet.google.com", FILE], &[], ""), "ask web.whatsapp.com");
+        assert_eq!(judged(&[], &[FILE, "claude.ai", "web.whatsapp.com"], &[], ""), "ask web.whatsapp.com");
+        // Without such a site nothing changed: a call page is its app, a page nobody knows is unknown.
+        assert_eq!(judged(&[], &["web.whatsapp.com", FILE], &[], ""), "app whatsapp_web");
+        assert_eq!(judged(&[], &["calls.example.test", "meet.google.com"], &[], ""), "app google_meet");
+        assert_eq!(judged(&[], &[FILE], &[], ""), "unknown");
+        assert_eq!(judged(&["WhatsApp tips - YouTube - Google Chrome"], &[], &[], ""), "app whatsapp_web");
+    }
+
+    #[test]
+    fn a_title_counts_only_where_an_address_is_not_known_and_starts_nothing() {
+        let cases: [(&[&str], &[&str], &str); 18] = [
+            // No address known.
+            (&["ChatGPT - Google Chrome", "Meet - abc-defg-hij - Google Chrome"], &[], "ask"),
+            (&["ChatGPT - Google Chrome", "Meet - abc-defg-hij - Google Chrome (Incognito)"], &[], "ask"),
+            (&["New chat - Claude - Google Chrome", "Meet - abc-defg-hij - Google Chrome"], &[], "ask"),
+            (&["ChatGPT - Google Chrome", "Meet - Weekly planning - Google Chrome"], &[], "ask"),
+            (&["ChatGPT - Google Chrome", "Zoom Meeting - Google Chrome"], &[], "ask"),
+            (&["ChatGPT - Google Chrome", "WhatsApp tips - YouTube - Google Chrome"], &[], "ask"),
+            (&["New chat - Claude - Google Chrome", "WhatsApp - Google Chrome"], &[], "ask"),
+            // One not known: its window may be any of them.
+            (&["New chat - Claude - Google Chrome", "Zoom Meeting - Google Chrome"], &["claude.ai", UNREAD], "ask"),
+            // Every address known: the titles say nothing more.
+            (&["New chat - Claude - Google Chrome", "Zoom Meeting - Google Chrome"], &["claude.ai"], "never"),
+            (&["ChatGPT - Google Chrome", "WhatsApp message help - Google Chrome"], &["chatgpt.com"], "never"),
+            (&["ChatGPT - Google Chrome", "WhatsApp tips - YouTube - Google Chrome"], &["chatgpt.com", "youtube.com"], "ask"),
+            (&["Trip to Lisbon - Google Chrome", "Zoom Meeting - Google Chrome"], &["chatgpt.com", "chatgpt.com"], "never"),
+            // A new tab, a browser's own name and an empty page are no page.
+            (&["ChatGPT - Google Chrome", "New Tab - Google Chrome"], &[], "never"),
+            (&["ChatGPT - Google Chrome", "علامة تبويب جديدة - Google Chrome"], &[], "never"),
+            (&["ChatGPT - Google Chrome", "نیا ٹیب - Google Chrome"], &[], "never"),
+            (&["ChatGPT \u{2014} Mozilla Firefox", "لسان جديد \u{2014} Mozilla Firefox"], &[], "never"),
+            (&["ChatGPT \u{2014} Mozilla Firefox", "Mozilla Firefox"], &[], "never"),
+            (&["ChatGPT - Google Chrome", "about:blank - Google Chrome"], &[], "never"),
+        ];
+        for (t, u, wanted) in cases {
+            assert_eq!(judged(t, u, &[], ""), wanted, "{t:?} {u:?}");
+        }
+    }
+
+    #[test]
+    fn a_never_record_site_opened_after_the_addresses_were_read_is_told_by_its_title() {
+        let slack = [never_host("slack.com")];
+        let notes = [SiteRule { title_contains: Some("Private notes".into()), host: None, ..never_host("") }];
+        let cases: [(&str, &[SiteRule]); 5] = [("ChatGPT", &[]), ("New chat - Claude", &[]), ("Google Gemini", &[]), ("Daily - Acme - Slack", &slack), ("Private notes", &notes)];
+        for (title, user) in cases {
+            let beside = [format!("{title} - Google Chrome"), "Meet - abc-defg-hij - Google Chrome".to_string()];
+            assert_eq!(judged(&[&beside[0], &beside[1]], &["meet.google.com"], user, ""), "ask meet.google.com", "{title}");
+        }
+        // In the same window, in front of the call.
+        for title in ["ChatGPT - Google Chrome", "New chat - Claude - Google Chrome"] {
+            assert_eq!(judged(&[title], &["meet.google.com"], &[], ""), "ask meet.google.com", "{title}");
+        }
+    }
+
+    #[test]
+    fn beside_the_person_s_own_never_record_site_nothing_starts_by_itself() {
+        // Typed in Settings, for a site that is built in too and for any other.
+        for host in ["claude.ai", "calls.example.test"] {
+            let user = [never_host(host)];
+            assert_eq!(judged(&[], &[host, "meet.google.com"], &user, ""), "ask meet.google.com", "{host}");
+            assert_eq!(judged(&[], &[host, "chatgpt.com", FILE], &user, ""), "ask", "{host}");
+            assert_eq!(judged(&[], &[host, "chatgpt.com"], &user, ""), "never", "{host}");
+            assert_eq!(judged(&[], &[host], &user, ""), "never", "{host}");
+        }
+    }
+
+    #[test]
+    fn a_call_site_of_the_person_s_own_never_goes_by_its_title_where_no_address_is_known() {
+        for (host, title) in [("teams.microsoft.com", "Calendar | Microsoft Teams - Google Chrome"), ("zoom.us", "Zoom Meeting - Google Chrome")] {
+            // Typed in Settings, and kept by the prompt.
+            for label in [None, Some("Theirs".to_string())] {
+                let user = [SiteRule { label, ..never_host(host) }];
+                assert_eq!(judged(&[title], &[], &user, ""), "never", "{host}");
+                assert_eq!(judged(&[title, "Meet - abc-defg-hij - Google Chrome"], &[], &user, ""), "ask", "{host}");
+            }
+        }
+        // Where the address is known it decides: this one isn't the site they named.
+        assert_eq!(judged(&["Standup | Microsoft Teams - Google Chrome"], &["teams.live.com"], &[never_host("teams.microsoft.com")], ""), "app microsoft_teams");
+    }
+
+    #[test]
+    fn a_call_app_that_is_switched_off_is_not_named_beside_an_ai_site() {
+        assert_eq!(judged(&[], &["claude.ai", "web.whatsapp.com"], &[], "whatsapp_web"), "app whatsapp_web", "it stays that app, and so unrecorded");
+        assert_eq!(judged(&[], &["claude.ai", "meet.google.com"], &[], "google_meet"), "app google_meet");
+        assert_eq!(judged(&["ChatGPT - Google Chrome", "Meet - abc-defg-hij - Google Chrome"], &[], &[], "google_meet"), "app google_meet", "by its title");
+        assert_eq!(judged(&[], &["claude.ai", "web.whatsapp.com", FILE], &[], "whatsapp_web"), "ask");
+        assert_eq!(judged(&[], &["claude.ai", "web.whatsapp.com", "meet.google.com"], &[], "whatsapp_web"), "ask meet.google.com");
+    }
+
+    #[test]
+    fn the_call_page_beside_a_never_record_site_is_told_whatever_else_is_open() {
+        type Pages = &'static [&'static str];
+        const MEET: &str = "Meet - abc-defg-hij - Google Chrome";
+        const CLAUDE: &str = "New chat - Claude - Google Chrome";
+        const REPORT: &str = "Report - Google Docs - Google Chrome";
+        let (meet, whatsapp) = (Some(SourceApp::GoogleMeet), Some(SourceApp::WhatsappWeb));
+        let cases: [(Pages, Pages, Option<SourceApp>); 18] = [
+            // By its address, with an ordinary page there or without.
+            (&[], &["meet.google.com", "claude.ai"], meet),
+            (&[], &["docs.google.com", "meet.google.com", "claude.ai"], meet),
+            (&[], &[FILE, "claude.ai", "web.whatsapp.com"], whatsapp),
+            // By its title where no address is known, or one isn't; not where each is.
+            (&[MEET, CLAUDE], &[], meet),
+            (&[MEET, REPORT, CLAUDE], &[], meet),
+            (&[REPORT, MEET, CLAUDE], &["claude.ai", UNREAD], meet),
+            (&[MEET, CLAUDE], &["claude.ai"], None),
+            // Of several the one a browser without such a site goes by.
+            (&[], &["web.whatsapp.com", "meet.google.com", "claude.ai"], meet),
+            (&["WhatsApp - Google Chrome", MEET, CLAUDE], &[], meet),
+            // No call page: an ordinary one, none, one nobody knows, and a call site that has no name here.
+            (&[], &["claude.ai", "docs.google.com"], None),
+            (&[CLAUDE, REPORT], &[], None),
+            (&[], &["claude.ai"], None),
+            (&[CLAUDE], &[], None),
+            (&[], &["claude.ai", "calls.example.test"], None),
+            (&[], &["claude.ai", "app.slack.com"], None),
+            // No never-record site: a call page is a meeting then.
+            (&[], &["meet.google.com", "docs.google.com"], None),
+            (&[MEET, REPORT], &[], None),
+            (&[], &[], None),
+        ];
+        for (t, u, wanted) in cases {
+            assert_eq!(call_page_beside(&titles(t), &titles(u), &[]), wanted, "{t:?} {u:?}");
+        }
+        // A site of the person's own, also when it is a call site: that one is never the call.
+        const TEAMS: &str = "Calendar | Microsoft Teams - Google Chrome";
+        let own: [(&str, Pages, Pages, Option<SourceApp>); 5] = [
+            ("calls.example.test", &[], &["calls.example.test", "meet.google.com", "docs.google.com"], meet),
+            ("meet.google.com", &[], &["meet.google.com", "docs.google.com"], None),
+            ("meet.google.com", &[], &["meet.google.com", "docs.google.com", "web.whatsapp.com"], whatsapp),
+            ("teams.microsoft.com", &[TEAMS, REPORT], &[], None),
+            ("teams.microsoft.com", &[TEAMS, REPORT, MEET], &[], meet),
+        ];
+        for (host, t, u, wanted) in own {
+            assert_eq!(call_page_beside(&titles(t), &titles(u), &[never_host(host)]), wanted, "{host}: {t:?} {u:?}");
+        }
     }
 
     #[test]

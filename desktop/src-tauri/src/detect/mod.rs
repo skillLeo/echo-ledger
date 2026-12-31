@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-pub use prompt::{ASK_HOLD_MS, ASK_RESUME_MS, ASK_SECONDS, AskClock, ChipSubject, Hold, PROMPT_SECONDS, always_rule_for, chip_subject, first_look, first_look_rule, hosts_only, never_rule_for, with_site_rule};
+pub use prompt::{ASK_HOLD_MS, ASK_RESUME_MS, ASK_SECONDS, AskClock, ChipSubject, Hold, PROMPT_SECONDS, always_rule_for, asked_page, chip_subject, first_look, first_look_rule, front_pages, hosts_only, never_rule_for, with_site_rule};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -27,7 +27,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, AppResult};
 use classify::SourceApp;
-use decide::{AskTracker, CallTracker, IgnoreReason, Look, Recording, TreeAudio, Verdict, Wishes, decide, identify, is_browser_tree, look, pick_candidate};
+use decide::{AskTracker, CallTracker, IgnoreReason, Look, Recording, TreeAudio, Verdict, Wishes, beside_call, decide, identify, is_browser_tree, look, pick_candidate};
 use outcome::Sees;
 use sites::{SiteRule, strip_browser_suffix};
 use state::MicUseEvent;
@@ -58,7 +58,14 @@ pub struct MicUser {
 /// The explainer line for one tree. `recording` is the tree auto mode is recording and the label it decided at
 /// start (kept even when the tree now shows another site).
 pub fn explain(t: &TreeAudio, verdict: &Verdict, user_rules: &[SiteRule], recording: Option<(u32, SourceApp)>) -> MicUser {
-    let (identified, site, _) = identify(t, user_rules);
+    let (mut identified, mut site, _) = identify(t, user_rules);
+    // Beside a never-record site, a call page whose app isn't recorded by itself is what its switch or call rule leaves out.
+    if identified.is_none()
+        && matches!(verdict, Verdict::Ignore(IgnoreReason::AppOff | IgnoreReason::CallRule))
+        && let Some((app, at)) = beside_call(t, user_rules)
+    {
+        (identified, site) = (Some(app), Some(at));
+    }
     let recorded = recording.filter(|(pid, _)| *pid == t.root_pid).map(|(_, app)| app);
     let (decision, reason) = match (recorded, verdict) {
         (Some(_), _) => ("recording", None),
@@ -153,7 +160,7 @@ pub fn observe(browser_automation: bool, v2: bool) -> Vec<TreeAudio> {
         let mut trees = crate::audio::platform::macos::observe_trees(browser_automation, v2);
         // Only the site of each tab is kept, whatever the flag: a page's full address never leaves this look.
         for t in trees.iter_mut() {
-            t.urls = hosts_only(&t.urls);
+            t.urls = front_pages(&t.urls);
         }
         trees
     }
@@ -165,8 +172,9 @@ pub fn observe(browser_automation: bool, v2: bool) -> Vec<TreeAudio> {
 }
 
 /// Windows, the prompt's second look: the hosts a browser tree's address bars show, read once per tree while it holds
-/// the microphone (`read`, UI Automation) and kept until it lets go, put in its `urls` before anything is decided, so
-/// a rule kept by host holds where titles alone would not say the site (pure but for `read`).
+/// the microphone (`read`, UI Automation; again beside a never-record site, [`read_again`]) and kept until it lets go, put
+/// in its `urls` before anything is decided, so a rule kept by host holds where titles alone would not say the site (pure
+/// but for `read`).
 pub fn fill_address_hosts(trees: &mut [TreeAudio], kept: &mut HashMap<u32, AddressRead>, mut read: impl FnMut(u32) -> Option<Vec<String>>) {
     kept.retain(|pid, _| trees.iter().any(|t| t.root_pid == *pid && t.capture_active));
     // Never while a private window is open: which tab uses the microphone can't be told.
@@ -175,7 +183,7 @@ pub fn fill_address_hosts(trees: &mut [TreeAudio], kept: &mut HashMap<u32, Addre
         // A read that ran out of time is never kept: it is tried once more, on a later look.
         if entry.hosts.is_none() && entry.tries < ADDRESS_TRIES {
             entry.tries += 1;
-            entry.hosts = read(t.root_pid).map(|urls| hosts_only(&urls));
+            entry.hosts = read(t.root_pid).map(|urls| front_pages(&urls));
         }
         t.urls = entry.hosts.clone().unwrap_or_default();
     }
@@ -183,6 +191,83 @@ pub fn fill_address_hosts(trees: &mut [TreeAudio], kept: &mut HashMap<u32, Addre
 
 /// How many times a browser's address bars are read while it holds the microphone (one more after a timed-out read).
 pub const ADDRESS_TRIES: u8 = 2;
+
+/// Adds the pages that aren't there yet.
+fn add_missing(pages: &mut Vec<String>, more: Vec<String>) {
+    for page in more {
+        if !pages.contains(&page) {
+            pages.push(page);
+        }
+    }
+}
+
+/// Windows, beside a never-record site: the address bars are read again once the browser's windows changed their titles, at
+/// most every [`prompt::TAB_READ_EVERY_MS`], as a call opened since isn't known by its title there (`sites::match_site_but`).
+/// The never-record pages known stay beside what is read. `seen` keeps when each browser was last read and its titles then; a
+/// read that fails or finds nothing keeps what was known and is tried again in as long (pure but for `read`).
+pub fn read_again(
+    trees: &mut [TreeAudio],
+    kept: &mut HashMap<u32, AddressRead>,
+    seen: &mut HashMap<u32, (u64, Vec<String>)>,
+    now_ms: u64,
+    rules: &[SiteRule],
+    mut read: impl FnMut(u32) -> Option<Vec<String>>,
+) {
+    seen.retain(|pid, _| kept.contains_key(pid));
+    for t in trees.iter_mut().filter(|t| t.capture_active) {
+        let (_, never) = sites::never_pages(&[], &t.urls, rules);
+        if never.is_empty() {
+            continue;
+        }
+        let mut titles = t.titles.clone();
+        titles.sort();
+        let (at, known) = seen.entry(t.root_pid).or_insert_with(|| (now_ms, titles.clone()));
+        if *known == titles || now_ms.saturating_sub(*at) < prompt::TAB_READ_EVERY_MS {
+            continue;
+        }
+        *at = now_ms;
+        let Some(mut pages) = read(t.root_pid).map(|urls| front_pages(&urls)).filter(|pages| !pages.is_empty()) else { continue };
+        *known = titles;
+        add_missing(&mut pages, never);
+        if let Some(entry) = kept.get_mut(&t.root_pid) {
+            entry.hosts = Some(pages.clone());
+        }
+        t.urls = pages;
+    }
+}
+
+/// The never-record pages seen in front of a browser's windows while it holds the microphone ([`keep_never_pages`]).
+#[derive(Debug)]
+pub struct NeverPages {
+    /// Since when it has let go of the microphone.
+    free_since: Option<u64>,
+    titles: Vec<String>,
+    urls: Vec<String>,
+}
+
+/// A never-record page seen in front while its browser holds the microphone counts until it lets go, as its voice chat may go
+/// on in a tab behind another one: `seen` keeps those pages and each look has them again (pure). A gap too short for a new
+/// call ([`decide::NEW_CALL_AFTER_MS`]) is no letting go.
+pub fn keep_never_pages(trees: &mut [TreeAudio], seen: &mut HashMap<u32, NeverPages>, now_ms: u64, rules: &[SiteRule]) {
+    seen.retain(|pid, kept| {
+        let free_ms = kept.free_since.map_or(0, |since| now_ms.saturating_sub(since));
+        let held = trees.iter().any(|t| t.root_pid == *pid && t.capture_active);
+        kept.free_since = if held { None } else { kept.free_since.or(Some(now_ms)) };
+        free_ms < decide::NEW_CALL_AFTER_MS
+    });
+    for t in trees.iter_mut().filter(|t| t.capture_active && is_browser_tree(t)) {
+        if let Some(kept) = seen.remove(&t.root_pid) {
+            // No address known now (a private window, a read that failed): what stands in front stays unknown.
+            if t.urls.is_empty() && !kept.urls.is_empty() {
+                t.urls.push(sites::UNREAD.to_string());
+            }
+            add_missing(&mut t.titles, kept.titles);
+            add_missing(&mut t.urls, kept.urls);
+        }
+        let (titles, urls) = sites::never_pages(&t.titles, &t.urls, rules);
+        seen.insert(t.root_pid, NeverPages { free_since: None, titles, urls });
+    }
+}
 
 /// What was read of one browser tree's address bars: its hosts once a read answered in time, and how many reads ran.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -275,6 +360,14 @@ pub struct DetectState {
     /// Whether another app plays sound, read at most every 5 s (the far-side warning on a Mac).
     playing: Mutex<crate::audio::health::PlayingCache>,
     meeting: Mutex<Option<crate::screens::platform::MeetingTree>>,
+    /// The browser that may be in a call nobody can name ([`browser_on_mic`]), and whether no other app may be in one
+    /// ([`alone_on_mic`]), refreshed each look.
+    browser: Mutex<Option<(u32, bool)>>,
+    /// The browser with a call page beside a never-record site while no call is known ([`call_beside`]), refreshed each look.
+    beside: Mutex<Option<(u32, SourceApp)>>,
+    /// The recording a start by hand began for a browser ([`DetectState::browser_to_follow`]): its client_ref and that
+    /// browser, whose sound it follows.
+    for_browser: Mutex<Option<(String, u32)>>,
     /// When the loop last looked (the Ready check's heartbeat, Phase 1C).
     looked: Mutex<Option<Instant>>,
     /// Starts a detected meeting that did not start recording after 5 s (Phase 1C).
@@ -291,6 +384,10 @@ pub struct DetectState {
     no_assistant: Mutex<HashSet<String>>,
     /// Windows: the hosts each browser tree holding the microphone shows ([`fill_address_hosts`]).
     address_hosts: Mutex<HashMap<u32, AddressRead>>,
+    /// Windows: when those of a browser beside a never-record site were last read, and its titles then ([`read_again`]).
+    address_titles: Mutex<HashMap<u32, (u64, Vec<String>)>>,
+    /// The never-record pages each browser showed since it holds the microphone ([`keep_never_pages`]).
+    never_pages: Mutex<HashMap<u32, NeverPages>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -342,6 +439,51 @@ impl DetectState {
     pub fn meeting(&self) -> Option<crate::screens::platform::MeetingTree> {
         lock(&self.meeting).clone()
     }
+
+    /// What Record now records with both sides: the meeting, else a browser that may be in a call ([`browser_on_mic`]).
+    pub fn call_to_record(&self) -> Option<SourceApp> {
+        self.meeting().map(|m| m.app).or_else(|| lock(&self.browser).map(|_| SourceApp::Other))
+    }
+
+    /// The browser that may be in a call nobody can name ([`browser_on_mic`]), also beside another app: a share's
+    /// meeting that was in it goes on (`privacy::watch`).
+    pub fn browser_on_mic(&self) -> Option<u32> {
+        lock(&self.browser).map(|(pid, _)| pid)
+    }
+
+    /// The meeting a screen share belongs to (`privacy::watch`), its process tree and app: the known call, else a call page
+    /// beside a never-record site. The app's own windows go by it too: in a share (`privacy::in_call_now`), and the main
+    /// window's hide until the call ends. Nowhere else does that page count as the call: the pictures, screen help and a start
+    /// by hand ask [`DetectState::meeting`]. While only that page is there the first two hold back (`screens::mode_now`,
+    /// `screen_help::resolve`).
+    pub fn meeting_for_share(&self) -> Option<(u32, SourceApp)> {
+        self.meeting().map(|m| (m.root_pid, m.app)).or_else(|| *lock(&self.beside))
+    }
+
+    /// The browser a start by hand would record, whose sound is then the one followed: the known call's, when that is in one;
+    /// with none known, also beside a never-record site, the browser that may be in a call, when no other app may be. While the
+    /// call goes on whose question was answered with Record, that call's browser or none.
+    pub(crate) fn browser_to_follow(&self) -> Option<u32> {
+        let chosen = lock(&self.call).chosen();
+        let browser = match self.meeting() {
+            Some(meeting) => meeting.browser.then_some(meeting.root_pid),
+            None => lock(&self.browser).filter(|(_, alone)| *alone).map(|(pid, _)| pid),
+        };
+        browser.filter(|pid| chosen.is_none_or(|chosen| chosen == *pid))
+    }
+
+    /// A start by hand began this recording for that browser.
+    pub(crate) fn began_for_browser(&self, client_ref: String, root_pid: u32) {
+        *lock(&self.for_browser) = Some((client_ref, root_pid));
+    }
+
+    /// The browser the running recording (its client_ref) was begun for, while it holds the microphone at this look: once it
+    /// has let go its call may be over, and what plays next must not be lost for it.
+    /// Known limit: a page that lets go of the microphone at every mute isn't followed while it is muted.
+    fn browser_followed(&self, running: Option<&str>, trees: &[TreeAudio]) -> Option<u32> {
+        let begun_for = lock(&self.for_browser).as_ref().filter(|(of, _)| running == Some(of.as_str())).map(|(_, pid)| *pid);
+        begun_for.filter(|pid| trees.iter().any(|t| t.root_pid == *pid && t.capture_active))
+    }
 }
 
 /// Whether the window titles of the call followed say who a recording is with (pure): never those of another app than the
@@ -359,6 +501,28 @@ pub fn meeting_tree(trees: &[TreeAudio], rules: &[SiteRule], recorded: Option<(u
     })?;
     let tree = trees.iter().find(|t| t.root_pid == pick.0)?;
     Some(crate::screens::platform::MeetingTree { root_pid: tree.root_pid, app: pick.1, name: tree.name.clone(), browser: is_browser_tree(tree) })
+}
+
+/// The browser that holds the microphone and plays sound while no known call does (pure): a call may be in any of its
+/// pages, also behind a never-record site, so Record now takes the computer's sound too. Never for one that only plays: music
+/// beside a voice note holds no microphone. Not a meeting ([`meeting_tree`]): nothing else may take it for a call.
+pub fn browser_on_mic(trees: &[TreeAudio], meeting: bool) -> Option<u32> {
+    trees.iter().filter(|t| !meeting && t.capture_active && t.render_active && is_browser_tree(t)).map(|t| t.root_pid).min()
+}
+
+/// The browser that holds the microphone and plays sound with a call page beside a never-record site, while no call is known
+/// (pure), and that page's app: whatever else stands in its windows, and until it lets go of the microphone once that site was
+/// seen ([`keep_never_pages`]). A screen share may belong to it ([`DetectState::meeting_for_share`]). Not a meeting
+/// ([`meeting_tree`]): it is recorded, asked about and named as before.
+fn call_beside(trees: &[TreeAudio], rules: &[SiteRule], meeting: bool) -> Option<(u32, SourceApp)> {
+    let two_way = trees.iter().filter(|t| !meeting && t.capture_active && t.render_active && is_browser_tree(t));
+    two_way.filter_map(|t| sites::call_page_beside(&t.titles, &t.urls, rules).map(|app| (t.root_pid, app))).min_by_key(|(pid, _)| *pid)
+}
+
+/// Whether no other app than `root_pid` holds the microphone and plays sound (pure): one that does, a softphone, may be the
+/// call as well, and its sound must not be lost for the browser's.
+fn alone_on_mic(trees: &[TreeAudio], root_pid: u32) -> bool {
+    !trees.iter().any(|t| t.root_pid != root_pid && t.capture_active && t.render_active)
 }
 
 /// The interface flag of the prompt's second look (CA-A6): its words and choices, its place at the top right, its 12 s,
@@ -566,11 +730,14 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
             }
             eprintln!("[echoledger] tab addresses: allowed ({} site(s))", read.hosts_to_use().len());
             let assist = crate::assist::enabled(&crate::ui_flags::cached(&state));
+            let settings = state.settings();
+            let policy = crate::call_rules::Policy::of(&state);
+            let wishes = Wishes::of(&settings, &policy, true, true);
             let payload = {
                 let mut asks = lock(&state.detect.asks);
                 let Some(target) = asks.get_mut(&id) else { return };
                 read.apply(&mut target.tree);
-                target.chip = chip_subject(&target.tree, target.system.as_deref(), &web_calls::now());
+                (target.tree, target.chip) = asked_page(&target.tree, wishes.rules, &|app: &str| wishes.off(app), target.system.as_deref(), &web_calls::now());
                 target_payload(&id, target, assist)
             };
             crate::overlay::put_prompt(&app, payload);
@@ -593,7 +760,10 @@ pub fn spawn_auto_mode(app: AppHandle) {
                 // Windows: a browser's address bar says its site, for its rules too (the second look).
                 if v2 && cfg!(windows) {
                     fill_address_hosts(&mut trees, &mut lock(&state.detect.address_hosts), address_bars);
+                    let (mut kept, mut seen) = (lock(&state.detect.address_hosts), lock(&state.detect.address_titles));
+                    read_again(&mut trees, &mut kept, &mut seen, clock.elapsed().as_millis() as u64, &settings.site_rules, address_bars);
                 }
+                keep_never_pages(&mut trees, &mut lock(&state.detect.never_pages), clock.elapsed().as_millis() as u64, &settings.site_rules);
                 tick(&app, &settings, clock.elapsed().as_millis() as u64, &trees);
             }
         })
@@ -674,19 +844,23 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     // Windows 10 records their voice from one device, the call app's (audio::sound_route): while auto mode records a call,
     // the app it records, until the recording stops (also once that app has let the microphone go).
     let follows = crate::audio::sound_route::call_app_root(recording, recorded.map(|(pid, _)| pid), meeting.as_ref().map(|m| m.root_pid));
+    // Once no call is known (a never-record site beside it), a recording begun by hand for a browser follows that browser
+    // while it holds the microphone, and no other recording does.
+    let follows = follows.or_else(|| detect.browser_followed(state.capture.info().map(|i| i.client_ref).as_deref(), trees));
     crate::audio::sound_route::set_call_app(follows);
+    let browser = browser_on_mic(trees, meeting.is_some());
+    *lock(&detect.beside) = call_beside(trees, rules, meeting.is_some());
     *lock(&detect.meeting) = meeting;
+    *lock(&detect.browser) = browser.map(|pid| (pid, alone_on_mic(trees, pid)));
 
     // Caller names (since v1.2): who the recorded call is with, from its app's window titles.
     if recording
         && let Some((pid, source)) = recorded
         && state.capture.info().is_some_and(|i| names_its_caller(&i.source_app, source))
         && let Some(t) = trees.iter().find(|t| t.root_pid == pid)
+        && let Some(name) = callers::caller_name(source, t)
     {
-        let titles: Vec<String> = t.titles.iter().map(|s| strip_browser_suffix(s).to_string()).collect();
-        if let Some(name) = callers::meeting_name(source, &titles) {
-            crate::actions::set_recording_caller(app, name);
-        }
+        crate::actions::set_recording_caller(app, name);
     }
 
     match event {
@@ -750,9 +924,8 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         let flags = crate::ui_flags::cached(&state);
         let v2 = flags.is_on(PROMPT_FLAG);
         let assist = crate::assist::enabled(&flags);
-        let tree = t.clone();
-        let system = system_name(&tree);
-        let chip = chip_subject(&tree, system.as_deref(), &web_calls::now());
+        let system = system_name(t);
+        let (tree, chip) = asked_page(t, rules, &|app: &str| wishes.off(app), system.as_deref(), &web_calls::now());
         let id = uuid::Uuid::new_v4().to_string();
         let prep = if v2 && assist { prep_due(&state) } else { None };
         let seconds = if v2 { PROMPT_SECONDS } else { ASK_SECONDS };
@@ -1431,6 +1604,74 @@ mod tests {
     }
 
     #[test]
+    fn a_call_opened_beside_claude_has_its_address_read_within_15_s() {
+        let mut kept = HashMap::new();
+        let mut seen = HashMap::new();
+        // One look of the loop: what the browser is judged by, and how many reads ran. No answer: a read that failed.
+        let mut look = |pid: u32, second: u64, titles: &[&str], answer: &[&str]| {
+            let mut reads = 0;
+            let mut read = |_: u32| {
+                reads += 1;
+                (!answer.is_empty()).then(|| answer.iter().map(|u| u.to_string()).collect::<Vec<_>>())
+            };
+            let mut trees = vec![TreeAudio { root_pid: pid, ..browser("chrome.exe", &[], titles) }];
+            fill_address_hosts(&mut trees, &mut kept, &mut read);
+            read_again(&mut trees, &mut kept, &mut seen, second * 1_000, &[], &mut read);
+            (trees.remove(0), reads)
+        };
+        let claude = ["New chat - Claude - Google Chrome"];
+        let both = ["New chat - Claude - Google Chrome", "Meet - abc-defg-hij - Google Chrome"];
+        let (t, reads) = look(20, 0, &claude, &["claude.ai/new"]);
+        assert_eq!((t.urls, reads), (vec!["claude.ai".to_string()], 1));
+        // Nothing changed: not read again.
+        assert_eq!(look(20, 60, &claude, &["claude.ai/new"]).1, 0);
+        // A second window: read again; a read that fails leaves what was known, and the next one waits 15 s.
+        let (t, reads) = look(20, 61, &both, &[]);
+        assert_eq!((t.urls, reads), (vec!["claude.ai".to_string()], 1));
+        assert_eq!(look(20, 70, &both, &["claude.ai/new"]).1, 0);
+        let (t, reads) = look(20, 76, &both, &["claude.ai/new", "meet.google.com/abc-defg-hij"]);
+        assert_eq!((decide(&t, &[], true, true), reads), (Verdict::Ask, 1), "asked about, it never starts by itself there");
+        assert_eq!(t.urls, ["claude.ai", "meet.google.com"]);
+        let (after, reads) = look(20, 100, &both, &[]);
+        assert_eq!((after.urls, reads), (t.urls, 0), "kept while the windows stay the same");
+        // Its tab goes behind another one: a new read adds to what is known of Claude and never forgets it.
+        let behind = ["News - Google Chrome", "Meet - abc-defg-hij - Google Chrome"];
+        let (t, reads) = look(20, 116, &behind, &["news.example.com", "meet.google.com/abc-defg-hij"]);
+        assert_eq!((decide(&t, &[], true, true), reads), (Verdict::Ask, 1));
+        assert_eq!(t.urls, ["news.example.com", "meet.google.com", "claude.ai"]);
+        assert_eq!(look(20, 140, &["News - Google Chrome"], &["news.example.com"]).0.urls, ["news.example.com", "claude.ai"], "and the next one keeps it too");
+        // Without a never-record site: once, as before.
+        assert_eq!(look(21, 200, &["Weekly sync - Google Chrome"], &["docs.example.com/d/1"]).1, 1);
+        assert_eq!(look(21, 300, &["Weekly sync - Google Chrome", "Meet - abc-defg-hij - Google Chrome"], &[]).1, 0);
+    }
+
+    #[test]
+    fn a_never_record_page_behind_another_tab_counts_also_where_no_address_is_known() {
+        let mut seen = HashMap::new();
+        let mut look = |pid: u32, titles: &[&str], urls: &[&str]| {
+            let mut trees = [TreeAudio { root_pid: pid, ..browser("chrome.exe", urls, titles) }];
+            keep_never_pages(&mut trees, &mut seen, 0, &[]);
+            decide(&trees[0], &[], true, true)
+        };
+        // Titles alone: the news comes in front of ChatGPT, WhatsApp Web stands in a second window.
+        assert_eq!(look(20, &["ChatGPT - Google Chrome", "WhatsApp - Google Chrome"], &[]), Verdict::Ask);
+        assert_eq!(look(20, &["News - Google Chrome", "WhatsApp - Google Chrome"], &[]), Verdict::Ask);
+        // No address any more (a private window opened, a read failed): a call may stand there now, so it isn't silent.
+        assert_eq!(look(21, &[], &["claude.ai"]), Verdict::Ignore(IgnoreReason::NeverRecord));
+        assert_eq!(look(21, &[], &[]), Verdict::Ask);
+    }
+
+    #[test]
+    fn a_never_record_page_seen_is_kept_before_every_look_decides() {
+        let code = include_str!("mod.rs");
+        let turn = &code[code.find("pub fn spawn_auto_mode(app: AppHandle)").unwrap()..code.find("fn tick(app: &AppHandle").unwrap()];
+        let at = |words: &str| turn.find(words).unwrap_or_else(|| panic!("{words}: {turn}"));
+        assert!(at("read_again(&mut trees,") < at("keep_never_pages(&mut trees,") && at("keep_never_pages(&mut trees,") < at("tick(&app, &settings,"), "{turn}");
+        // On a Mac as well, and with the prompt's first look: outside what only Windows' second look does.
+        assert!(turn.contains("                }\n                keep_never_pages(&mut trees, &mut lock(&state.detect.never_pages),"), "{turn}");
+    }
+
+    #[test]
     fn a_chromium_window_whose_name_read_timed_out_has_no_address_bar_read() {
         // Windows, as observe_trees does it: the windows' accessible names are read; the read ran out of time.
         let open = vec![(101_isize, 20_u32, "Meet - abc - Google Chrome".to_string()), (102, 20, "Docs - Google Chrome".to_string())];
@@ -1767,6 +2008,464 @@ mod tests {
         assert!(start.contains("filter(|t| lock(&detect.call).adopted() == Some(t.root_pid))"), "{start}");
         assert!(start.contains("crate::start_log::by(crate::start_log::StartedBy::Chip, record_tree(&app, Some((*pid, name)))).await"), "{start}");
         assert!(start.contains("None => crate::actions::start_call_recording(&app, source.as_str(), true).await,"), "{start}");
+    }
+
+    #[test]
+    fn record_now_takes_both_sides_of_a_call_in_a_browser_nobody_can_name() {
+        use crate::call_guard::{RecordNow, record_now};
+        // As the loop keeps it, and as Record now asks for it.
+        let pressed = |trees: &[TreeAudio]| {
+            let detect = DetectState::default();
+            let meeting = meeting_tree(trees, &[], None);
+            *lock(&detect.browser) = browser_on_mic(trees, meeting.is_some()).map(|pid| (pid, alone_on_mic(trees, pid)));
+            *lock(&detect.meeting) = meeting;
+            record_now(false, detect.call_to_record())
+        };
+        let other = RecordNow::Call(SourceApp::Other);
+        // A page nobody knows, alone or beside Claude, or a call page that merely stands open there; Claude alone, as the
+        // call may be in a tab behind it.
+        for urls in [&["calls.example.test"][..], &["claude.ai", "calls.example.test"], &["claude.ai", "meet.google.com"], &["claude.ai"], &[]] {
+            assert_eq!(pressed(&[browser("com.google.Chrome", urls, &[])]), other, "{urls:?}");
+        }
+        assert_eq!(pressed(&[browser("chrome.exe", &[], &["ChatGPT - Google Chrome", "Counter 4 - Google Chrome"])]), other);
+        // A call page goes by its name where no never-record site is beside it, also beside another browser.
+        let meet = browser("com.google.Chrome", &["meet.google.com"], &[]);
+        assert_eq!(pressed(&[TreeAudio { root_pid: 7, ..browser("com.google.Chrome", &[], &[]) }, meet]), RecordNow::Call(SourceApp::GoogleMeet));
+        // Music in a browser holds no microphone, and dictation plays nothing: the room, by the microphone alone.
+        let music = TreeAudio { capture_active: false, ..browser("com.google.Chrome", &["music.example.test"], &[]) };
+        let dictation = TreeAudio { render_active: false, ..browser("com.google.Chrome", &["claude.ai"], &[]) };
+        for trees in [&[music][..], &[dictation], &[native("Softphone.exe")], &[]] {
+            assert_eq!(pressed(trees), RecordNow::InPerson, "{trees:?}");
+        }
+        // Nothing else takes such a browser for a meeting.
+        assert_eq!(meeting_tree(&[browser("com.google.Chrome", &["claude.ai", "calls.example.test"], &[])], &[], None), None);
+        let actions = include_str!("../actions.rs");
+        let body = |name: &str| actions.split_once(name).and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(body, _)| body).expect("the function");
+        assert!(body("pub async fn record_now(").contains("state.detect.call_to_record()"));
+        // New voice note never asks what is on the screen: it stays a voice note.
+        assert!(body("async fn toggle_note(").contains("start_microphone_or_sound(app, mode, \"voice_note\")") && !body("async fn toggle_note(").contains("call_to_record"));
+    }
+
+    #[test]
+    fn the_sound_follows_a_browser_only_for_the_recording_a_start_by_hand_began_for_it() {
+        // As the loop keeps them.
+        let looked = |trees: &[TreeAudio]| {
+            let detect = DetectState::default();
+            let meeting = meeting_tree(trees, &[], None);
+            *lock(&detect.browser) = browser_on_mic(trees, meeting.is_some()).map(|pid| (pid, alone_on_mic(trees, pid)));
+            *lock(&detect.meeting) = meeting;
+            detect
+        };
+        let page = browser("com.google.Chrome", &["calls.example.test"], &[]);
+        let softphone = TreeAudio { root_pid: 5_300, ..native("Softphone.exe") };
+        let (with_softphone, page_alone) = ([page.clone(), softphone], [page]);
+        // A softphone recorded by hand while a page holds the microphone too: both sides, by its own sound route.
+        let both = looked(&with_softphone);
+        assert_eq!((both.call_to_record(), both.browser_to_follow()), (Some(SourceApp::Other), None));
+        assert_eq!(both.browser_followed(Some("by-hand"), &with_softphone), None);
+        // The page alone: its browser's sound, for that recording and no other.
+        let alone = looked(&page_alone);
+        assert_eq!((alone.browser_to_follow(), alone.browser_followed(Some("by-hand"), &page_alone)), (Some(4_200), None));
+        alone.began_for_browser("now".into(), 4_200);
+        assert_eq!(alone.browser_followed(Some("now"), &page_alone), Some(4_200));
+        assert_eq!((alone.browser_followed(Some("by-hand"), &page_alone), alone.browser_followed(None, &page_alone)), (None, None));
+        // Only the one place where a call's recording has begun says so, and the loop asks for the recording that runs.
+        let actions = include_str!("../actions.rs");
+        let begins = actions.split_once("pub async fn start_call_recording_with(").and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(body, _)| body).expect("the function");
+        let said = "\n    };\n    if let Some(root_pid) = browser {\n        state.detect.began_for_browser(info.client_ref.clone(), root_pid);\n    }\n";
+        assert!(actions.matches("began_for_browser(").count() == 1 && begins.contains(said));
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let tick = &tick[..tick.find("\n}\n").unwrap()];
+        assert!(tick.contains("follows.or_else(|| detect.browser_followed(state.capture.info().map(|i| i.client_ref).as_deref(), trees))"));
+    }
+
+    #[test]
+    fn a_browser_is_followed_only_while_it_holds_the_microphone() {
+        let titles = ["Meet - abc-defg-hij - Google Chrome", "New chat - Claude - Google Chrome"];
+        let softphone = TreeAudio { root_pid: 5_300, ..native("Softphone.exe") };
+        // A Meet recorded by hand, alone and with Claude open beside it.
+        for meet in [browser("chrome.exe", &[], &titles[..1]), browser("chrome.exe", &[], &titles)] {
+            let detect = after_a_look(std::slice::from_ref(&meet));
+            assert_eq!(detect.browser_to_follow(), Some(4_200), "{meet:?}");
+            detect.began_for_browser("now".into(), 4_200);
+            let quiet = TreeAudio { render_active: false, ..meet.clone() };
+            let left = TreeAudio { capture_active: false, ..quiet.clone() };
+            let music = TreeAudio { capture_active: false, ..meet.clone() };
+            for (trees, followed) in [
+                (vec![meet], Some(4_200)),
+                // Nobody speaks there for a moment.
+                (vec![quiet.clone()], Some(4_200)),
+                // The Meet is over and the next call runs in an app nobody knows, with the browser still open, playing music or
+                // closed: nothing is followed.
+                (vec![left, softphone.clone()], None),
+                (vec![music, softphone.clone()], None),
+                (vec![softphone.clone()], None),
+                // The browser takes the microphone again.
+                (vec![quiet, softphone.clone()], Some(4_200)),
+            ] {
+                // As the loop asks (Windows 10), with auto mode off.
+                let known = meeting_tree(&trees, &[], None).map(|m| m.root_pid);
+                let follows = crate::audio::sound_route::call_app_root(true, None, known).or_else(|| detect.browser_followed(Some("now"), &trees));
+                assert_eq!(follows, followed, "{trees:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_known_call_recorded_by_hand_keeps_its_browsers_sound_with_a_never_page_in_front() {
+        // Auto mode off, one look of the loop: what is known, kept as the loop keeps it.
+        let looks = |detect: &DetectState, trees: &[TreeAudio]| {
+            let meeting = meeting_tree(trees, &[], None);
+            *lock(&detect.browser) = browser_on_mic(trees, meeting.is_some()).map(|pid| (pid, alone_on_mic(trees, pid)));
+            *lock(&detect.meeting) = meeting.clone();
+            meeting.map(|m| m.root_pid)
+        };
+        // Whose sound a recording follows then (Windows 10), by its client_ref.
+        let follows = |detect: &DetectState, trees: &[TreeAudio], meeting: Option<u32>, running: &str| {
+            crate::audio::sound_route::call_app_root(true, None, meeting).or_else(|| detect.browser_followed(Some(running), trees))
+        };
+        let titles = ["Meet - abc-defg-hij - Google Chrome", "New chat - Claude - Google Chrome"];
+        let looked = [
+            (browser("com.google.Chrome", &["meet.google.com"], &[]), browser("com.google.Chrome", &["meet.google.com", "claude.ai"], &[])),
+            (browser("chrome.exe", &[], &titles[..1]), browser("chrome.exe", &[], &titles)),
+        ];
+        for (meet, beside_claude) in looked {
+            let (meet, beside_claude) = ([meet], [beside_claude]);
+            let detect = DetectState::default();
+            // A Meet call, recorded with Record now: marked for that recording.
+            assert_eq!(looks(&detect, &meet), Some(4_200), "{meet:?}");
+            assert_eq!((detect.call_to_record(), detect.browser_to_follow()), (Some(SourceApp::GoogleMeet), Some(4_200)));
+            detect.began_for_browser("now".into(), 4_200);
+            assert_eq!(follows(&detect, &meet, Some(4_200), "now"), Some(4_200));
+            // Claude opens in another window: no call is known any more, and the same browser is still the one followed.
+            let meeting = looks(&detect, &beside_claude);
+            assert_eq!(meeting, None, "{beside_claude:?}");
+            assert_eq!(follows(&detect, &beside_claude, meeting, "now"), Some(4_200));
+            // The mark is that recording's own: another one by hand follows no browser.
+            assert_eq!(follows(&detect, &beside_claude, meeting, "by-hand"), None);
+        }
+        // A call in an app of its own marks nothing, also with a browser on the microphone beside it.
+        let whatsapp = TreeAudio { root_pid: 900, ..native("WhatsApp.exe") };
+        for trees in [vec![whatsapp.clone()], vec![whatsapp, browser("chrome.exe", &["calls.example.test"], &[])]] {
+            let detect = DetectState::default();
+            assert_eq!(looks(&detect, &trees), Some(900), "{trees:?}");
+            assert_eq!((detect.call_to_record(), detect.browser_to_follow()), (Some(SourceApp::Whatsapp), None));
+        }
+    }
+
+    /// What one look of the loop keeps, with auto mode off.
+    fn after_a_look(trees: &[TreeAudio]) -> DetectState {
+        let detect = DetectState::default();
+        let meeting = meeting_tree(trees, &[], None);
+        *lock(&detect.beside) = call_beside(trees, &[], meeting.is_some());
+        *lock(&detect.browser) = browser_on_mic(trees, meeting.is_some()).map(|pid| (pid, alone_on_mic(trees, pid)));
+        *lock(&detect.meeting) = meeting;
+        detect
+    }
+
+    /// What the loop keeps at each of these looks, a second apart, the never-record pages seen before among them.
+    fn second_by_second(looks: impl IntoIterator<Item = TreeAudio>) -> Vec<DetectState> {
+        let mut never = HashMap::new();
+        let look = |(second, tree): (u64, TreeAudio)| {
+            let mut trees = [tree];
+            keep_never_pages(&mut trees, &mut never, second * 1_000, &[]);
+            after_a_look(&trees)
+        };
+        (0u64..).zip(looks).map(look).collect()
+    }
+
+    /// A page in front of a browser's window: its host and its title.
+    type Page = (&'static str, &'static str);
+    const MEET: Page = ("meet.google.com", "Meet - abc-defg-hij - Google Chrome");
+    const CLAUDE: Page = ("claude.ai", "New chat - Claude - Google Chrome");
+    const REPORT: Page = ("docs.google.com", "Report - Google Docs - Google Chrome");
+
+    /// How such pages are read: by their addresses on a Mac, on Windows by their titles, with the hosts where the address bars
+    /// were read.
+    const READS: [&str; 3] = ["addresses", "titles", "titles and hosts"];
+
+    /// A browser that holds the microphone and plays sound with these pages in front of its windows, as they are read.
+    fn in_front(how: &str, pages: &[Page]) -> TreeAudio {
+        let hosts: Vec<&str> = pages.iter().map(|(host, _)| *host).collect();
+        let titles: Vec<&str> = pages.iter().map(|(_, title)| *title).collect();
+        match how {
+            "addresses" => browser("com.google.Chrome", &hosts, &[]),
+            "titles" => browser("chrome.exe", &[], &titles),
+            _ => browser("chrome.exe", &hosts, &titles),
+        }
+    }
+
+    /// Where the product code says `what`, and how often: "privacy/mod.rs: 2" (tests aren't counted).
+    fn said_in(what: &str) -> Vec<String> {
+        let src = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        let (mut folders, mut said) = (vec![src.to_path_buf()], Vec::new());
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                if entry.is_dir() {
+                    folders.push(entry);
+                } else if entry.extension().is_some_and(|end| end == "rs") {
+                    let text = std::fs::read_to_string(&entry).unwrap();
+                    let times = text.split("\nmod tests {").next().unwrap().matches(what).count();
+                    if times > 0 {
+                        let file = entry.strip_prefix(src).unwrap().display().to_string().replace('\\', "/");
+                        said.push(format!("{file}: {times}"));
+                    }
+                }
+            }
+        }
+        said.sort();
+        said
+    }
+
+    #[test]
+    fn a_page_recorded_from_its_question_is_the_browser_followed_or_none_is() {
+        let page = browser("com.google.Chrome", &["calls.example.test"], &[]);
+        let meet = TreeAudio { root_pid: 5_300, ..browser("com.microsoft.edgemac", &["meet.google.com"], &[]) };
+        // Meet is known in another browser: followed for a start by hand, but not once Record was pressed on the page's question,
+        // nor while the page may only have let go of the microphone for a moment.
+        let detect = after_a_look(&[page.clone(), meet.clone()]);
+        assert_eq!(detect.browser_to_follow(), Some(5_300));
+        lock(&detect.call).adopt(4_200);
+        assert_eq!(detect.browser_to_follow(), None);
+        lock(&detect.call).waits(4_200);
+        assert_eq!(detect.browser_to_follow(), None);
+        let after = [1_000, 4_000, 6_000].map(|now| {
+            lock(&detect.call).tick(now, std::slice::from_ref(&meet), &[Verdict::Ignore(IgnoreReason::AutoOff)]);
+            detect.browser_to_follow()
+        });
+        assert_eq!(after, [None, None, Some(5_300)], "the page's call is over after 5 s");
+        // The page's own browser is followed, and none for an app that is no browser.
+        let alone = after_a_look(&[page]);
+        lock(&alone.call).waits(4_200);
+        assert_eq!(alone.browser_to_follow(), Some(4_200));
+        let beside = after_a_look(&[TreeAudio { root_pid: 900, ..native("Softphone.exe") }, meet.clone()]);
+        lock(&beside.call).waits(900);
+        assert_eq!(beside.browser_to_follow(), None);
+        // A call that the app found by itself takes nothing from the next one.
+        let next = after_a_look(std::slice::from_ref(&meet));
+        let found = browser("com.google.Chrome", &["meet.google.com"], &[]);
+        for now in [0, 1_000, 2_000, 3_000] {
+            lock(&next.call).tick(now, std::slice::from_ref(&found), &[Verdict::Record(SourceApp::GoogleMeet)]);
+        }
+        assert_eq!(lock(&next.call).recorded(), Some((4_200, SourceApp::GoogleMeet)));
+        assert_eq!(next.browser_to_follow(), Some(5_300));
+    }
+
+    #[test]
+    fn every_start_by_hand_says_its_browser_once_its_recording_has_begun() {
+        let actions = include_str!("../actions.rs");
+        let body = |code: &'static str, head: &str| code.split_once(head).and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(body, _)| body).unwrap_or_else(|| panic!("{head}"));
+        // Asked after the call window's yes and as the capture starts, said once it runs: one that waits or is refused says nothing.
+        let begins = body(actions, "pub async fn start_call_recording_with(");
+        let places = [
+            "crate::said_yes::gate::before_start(app, source_app, auto, captions)?;",
+            "let browser = if crate::said_yes::gate::pressed_by_hand(auto) { state.detect.browser_to_follow() } else { None };",
+            "state.capture.start(",
+            "state.detect.began_for_browser(",
+        ]
+        .map(|part| begins.find(part).unwrap_or_else(|| panic!("{part}")));
+        assert!(places.is_sorted(), "{places:?}");
+        assert_eq!(actions.matches("browser_to_follow()").count(), 1);
+        // Each start of a call goes through that place, and says whether it is one by hand (`false`).
+        let (detect, live) = (include_str!("mod.rs"), include_str!("../assist/live.rs"));
+        for (code, start, says) in [
+            // By hand: Start in a window, Record now, the shortcut that saves, captions and Live Assist while nothing records.
+            (include_str!("../commands.rs"), "pub async fn start_recording(", "start_call_recording(&app, source_app.as_deref().or(meeting).unwrap_or(\"other\"), false)"),
+            (actions, "pub async fn record_now(", "start_call_recording(app, source.as_str(), false)"),
+            (actions, "pub async fn toggle_recording(", "start_call_recording(app, \"other\", false)"),
+            (actions, "pub async fn toggle_captions(", "start_call_recording_with(app, \"other\", false, true)"),
+            (live, "async fn recording_session(", "start_call_recording_with(app, source, false, true)"),
+            // The app's own, and Record on a question.
+            (actions, "pub async fn start_backup(", "start_call_recording(app, source.as_str(), true)"),
+            (detect, "\nfn tick(", "start_call_recording(&app, source.as_str(), true)"),
+            (detect, "\nasync fn record_tree(", "start_call_recording(app, SourceApp::Other.as_str(), true)"),
+            // As they were asked for: after the yes, the next part of a call, and what passes it on.
+            (include_str!("../said_yes/gate.rs"), "async fn begin(", "start_call_recording_with(app, &source, by_itself, wants.captions)"),
+            (include_str!("../app_life/goes_on.rs"), "\nasync fn start(", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)"),
+            (actions, "pub async fn start_call_recording(", "start_call_recording_with(app, source_app, auto, captions)"),
+        ] {
+            assert!(body(code, start).contains(says), "{start}");
+        }
+    }
+
+    #[test]
+    fn a_call_page_beside_a_never_record_site_is_a_meeting_for_a_share_and_the_apps_own_windows() {
+        let titles = ["Meet - abc-defg-hij - Google Chrome", "New chat - Claude - Google Chrome"];
+        let meet = [browser("com.google.Chrome", &["claude.ai", "meet.google.com"], &[]), browser("chrome.exe", &[], &titles)];
+        for beside in &meet {
+            let detect = after_a_look(std::slice::from_ref(beside));
+            assert_eq!(detect.meeting_for_share(), Some((4_200, SourceApp::GoogleMeet)), "{beside:?}");
+            assert_eq!((detect.meeting(), detect.call_to_record(), detect.browser_on_mic()), (None, Some(SourceApp::Other), Some(4_200)), "{beside:?}");
+            // Music holds no microphone, and dictation plays nothing.
+            for one_way in [TreeAudio { capture_active: false, ..beside.clone() }, TreeAudio { render_active: false, ..beside.clone() }] {
+                assert_eq!(after_a_look(&[one_way]).meeting_for_share(), None, "{beside:?}");
+            }
+        }
+        // As before: a page nobody can name, a never-record site alone, and an app nobody knows.
+        for urls in [&["calls.example.test"][..], &["claude.ai", "calls.example.test"], &["claude.ai"], &[]] {
+            assert_eq!(after_a_look(&[browser("com.google.Chrome", urls, &[])]).meeting_for_share(), None, "{urls:?}");
+        }
+        assert_eq!(after_a_look(&[native("Softphone.exe")]).meeting_for_share(), None);
+        // A call that is known goes first.
+        let whatsapp = TreeAudio { root_pid: 900, ..native("WhatsApp.exe") };
+        let in_edge = TreeAudio { root_pid: 5_300, ..browser("msedge.exe", &["meet.google.com"], &[]) };
+        for (known, is) in [(whatsapp, (900, SourceApp::Whatsapp)), (in_edge, (5_300, SourceApp::GoogleMeet))] {
+            assert_eq!(after_a_look(&[meet[0].clone(), known]).meeting_for_share(), Some(is));
+        }
+        // The loop keeps it at each look. Only the share watch asks for it, once on each system, for the app's own windows the
+        // question whether a call is on and the main window's hide until the call ends, and the pictures and screen help, once
+        // each, to hold back.
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let tick = &tick[..tick.find("\n}\n").unwrap()];
+        assert!(tick.contains("*lock(&detect.beside) = call_beside(trees, rules, meeting.is_some());\n    *lock(&detect.meeting) = meeting;"));
+        assert_eq!(said_in(".meeting_for_share()"), ["assist/screen_help.rs: 1", "privacy/mod.rs: 2", "privacy/watch.rs: 2", "screens/mod.rs: 1"]);
+        let privacy = include_str!("../privacy/mod.rs");
+        let in_call = privacy.split_once("pub fn in_call_now<").and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(body, _)| body).expect("the function");
+        assert!(in_call.contains("s.capture.is_recording() || s.detect.meeting_for_share().is_some() || s.assist.session_id().is_some()"), "{in_call}");
+    }
+
+    #[test]
+    fn a_never_record_page_that_opens_or_closes_beside_a_call_changes_nothing_for_the_apps_own_windows() {
+        let titles = ["Meet - abc-defg-hij - Google Chrome", "New chat - Claude - Google Chrome"];
+        let looked = [
+            (browser("com.google.Chrome", &["meet.google.com"], &[]), browser("com.google.Chrome", &["meet.google.com", "claude.ai"], &[])),
+            (browser("chrome.exe", &[], &titles[..1]), browser("chrome.exe", &[], &titles)),
+        ];
+        for (meet, beside_claude) in looked {
+            let (privacy, mut never, start) = (crate::privacy::Privacy::new(), HashMap::new(), Instant::now());
+            // A Meet, Claude opened in another window and closed again, and the Meet over, with nothing recorded: a call from its
+            // start to its end, and one change at each of the two.
+            let over = TreeAudio { capture_active: false, render_active: false, ..meet.clone() };
+            let mut told = Vec::new();
+            for (second, tree) in (0u64..).zip([&over, &meet, &beside_claude, &beside_claude, &meet, &meet, &over]) {
+                let mut trees = [tree.clone()];
+                keep_never_pages(&mut trees, &mut never, second * 1_000, &[]);
+                let in_call = after_a_look(&trees).meeting_for_share().is_some();
+                told.push((in_call, privacy.note_in_call(in_call, start + Duration::from_secs(second))));
+            }
+            let goes_on = (true, false);
+            assert_eq!(told, [(false, false), (true, true), goes_on, goes_on, goes_on, goes_on, (false, true)], "{meet:?}");
+        }
+    }
+
+    #[test]
+    fn a_call_beside_a_never_record_site_goes_on_until_it_is_over_whatever_else_is_opened() {
+        // A Meet; Claude in a second window; a document in a third; the document in the place of Claude, which is only remembered
+        // from then on; that window closed.
+        let shown: [&[Page]; 9] =
+            [&[MEET], &[MEET, CLAUDE], &[MEET, CLAUDE], &[MEET, CLAUDE, REPORT], &[MEET, CLAUDE, REPORT], &[MEET, REPORT], &[MEET, REPORT], &[MEET], &[MEET]];
+        for how in READS {
+            let over = TreeAudio { capture_active: false, render_active: false, ..in_front(how, &[MEET]) };
+            let looks = [over.clone()].into_iter().chain(shown.iter().map(|pages| in_front(how, pages))).chain([over]);
+            let calls: Vec<_> = second_by_second(looks).iter().map(DetectState::meeting_for_share).collect();
+            let on = Some((4_200, SourceApp::GoogleMeet));
+            assert_eq!(calls, [None, on, on, on, on, on, on, on, on, on, None], "{how}");
+            // The app's own windows hear of its start and of its end.
+            let privacy = crate::privacy::Privacy::new();
+            let changes = calls.iter().filter(|call| privacy.note_in_call(call.is_some(), Instant::now())).count();
+            assert_eq!(changes, 2, "{how}");
+        }
+    }
+
+    #[test]
+    fn a_voice_chat_on_a_never_record_site_beside_an_ordinary_page_is_no_call() {
+        // Also once that site is only remembered.
+        let shown: [&[Page]; 5] = [&[CLAUDE], &[CLAUDE, REPORT], &[CLAUDE, REPORT], &[REPORT], &[REPORT]];
+        for how in READS {
+            for detect in second_by_second(shown.map(|pages| in_front(how, pages))) {
+                assert_eq!((detect.meeting_for_share(), detect.meeting()), (None, None), "{how}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_hide_until_this_call_ends_lives_through_a_never_record_page_and_ends_after_the_call() {
+        use crate::privacy::share::{HideFor, MainHideTimer, hide_until};
+        // Each for eight seconds, longer than the timer waits once a call is gone.
+        let shown: [&[Page]; 5] = [&[MEET], &[MEET, CLAUDE], &[MEET, CLAUDE, REPORT], &[MEET, REPORT], &[MEET]];
+        for how in READS {
+            let over = TreeAudio { capture_active: false, render_active: false, ..in_front(how, &[MEET]) };
+            let looks = shown.iter().flat_map(|pages| std::iter::repeat_n(in_front(how, pages), 8)).chain(std::iter::repeat_n(over, 8));
+            let goes_on: Vec<bool> = second_by_second(looks).iter().map(|detect| detect.meeting_for_share().is_some()).collect();
+            // It can be chosen at any moment of the call, and not after it.
+            let chosen = |second: usize| hide_until(HideFor::CallEnds, chrono::Local::now(), goes_on[second]);
+            assert!((0..40).all(|second| chosen(second).is_ok()) && (40..48).all(|second| chosen(second).is_err()), "{how}");
+            // The timer looks every other second: the call is over from the 40th on, the hide six seconds later.
+            let (hide, mut timer) = (chosen(0).expect("a call is on"), MainHideTimer::default());
+            let ends: Vec<usize> = (0..48usize).step_by(2).filter(|&second| timer.tick(Some(&hide), second as i64 * 1_000, goes_on[second])).collect();
+            assert_eq!(ends, [46], "{how}");
+        }
+    }
+
+    #[test]
+    fn a_start_by_hand_follows_the_browser_of_a_call_page_beside_a_never_record_site_only_with_no_other_app_on_the_microphone() {
+        let softphone = TreeAudio { root_pid: 5_300, ..native("Softphone.exe") };
+        for how in READS {
+            for (trees, followed) in [
+                // A known call, whatever else is on the microphone.
+                (vec![in_front(how, &[MEET]), softphone.clone()], Some(4_200)),
+                // Beside that site no call is known: the browser alone on the microphone keeps its sound.
+                (vec![in_front(how, &[MEET, CLAUDE])], Some(4_200)),
+                (vec![in_front(how, &[MEET, CLAUDE, REPORT])], Some(4_200)),
+                // With the softphone there either of the two may be in a call, and the softphone's other side must not be lost.
+                (vec![in_front(how, &[MEET, CLAUDE]), softphone.clone()], None),
+                (vec![in_front(how, &[MEET, CLAUDE, REPORT]), softphone.clone()], None),
+                (vec![in_front(how, &[CLAUDE, REPORT]), softphone.clone()], None),
+            ] {
+                let detect = after_a_look(&trees);
+                assert_eq!(detect.browser_to_follow(), followed, "{trees:?}");
+                // Record was pressed on the other app's question: its call isn't in a browser.
+                lock(&detect.call).waits(5_300);
+                assert_eq!(detect.browser_to_follow(), None, "{trees:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn beside_a_never_record_site_the_pictures_and_screen_help_are_given_no_meeting() {
+        let given = |how: &str, pages: &[Page]| after_a_look(&[in_front(how, pages)]).meeting().map(|m| (m.root_pid, m.app, m.browser));
+        for how in READS {
+            // A call page, also with an ordinary page there: its browser, whose window they look for.
+            for pages in [&[MEET][..], &[MEET, REPORT]] {
+                assert_eq!(given(how, pages), Some((4_200, SourceApp::GoogleMeet, true)), "{how}: {pages:?}");
+            }
+            // With that site in front of a window they are given none: its window must not be taken for the call's.
+            for pages in [&[MEET, CLAUDE][..], &[MEET, CLAUDE, REPORT], &[CLAUDE, REPORT], &[CLAUDE]] {
+                assert_eq!(given(how, pages), None, "{how}: {pages:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_place_that_counts_a_call_page_beside_a_never_record_site_is_known() {
+        // Only a share's meeting reads what the loop keeps of it.
+        assert_eq!(said_in("lock(&self.beside)"), ["detect/mod.rs: 1"]);
+        // The pictures and screen help ask for the meeting, which that page isn't; nor does it make a recording a call.
+        let (screens, help) = (include_str!("../screens/mod.rs"), include_str!("../assist/screen_help.rs"));
+        for (code, head, says) in [
+            (screens, "fn capture_loop(", "let meeting = state.detect.meeting();\n        live.follow(settings.screens_during, meeting.is_some());"),
+            (help, "fn listed(", "let meeting = state.detect.meeting();"),
+            (help, "fn resolve(", "let meeting = state.detect.meeting();"),
+        ] {
+            let body = code.split_once(head).and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(body, _)| body).unwrap_or_else(|| panic!("{head}"));
+            assert!(body.contains(says), "{head}");
+        }
+        // The hide until the call ends asks at its start and at each look of its timer, by one name. What a page offers and what
+        // waits in a call go by the call detected.
+        assert_eq!(said_in("this_call_goes_on("), ["privacy/mod.rs: 2"]);
+        assert_eq!(said_in("call_detected("), ["overlay/in_call.rs: 1", "privacy/check.rs: 1"]);
+        let privacy = include_str!("../privacy/mod.rs");
+        for (head, says) in [
+            ("pub fn hide_main(", "share::hide_until(choice, chrono::Local::now(), this_call_goes_on(app))"),
+            ("pub fn spawn_main_hide_timer(", ".tick(hide.as_ref(), now_ms(), this_call_goes_on(&app))"),
+            ("fn this_call_goes_on<", "s.detect.meeting_for_share().is_some()"),
+            ("pub fn call_detected<", "s.detect.meeting().is_some()"),
+        ] {
+            let body = privacy.split_once(head).and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(body, _)| body).unwrap_or_else(|| panic!("{head}"));
+            assert!(body.contains(says), "{head}");
+        }
     }
 
     #[test]

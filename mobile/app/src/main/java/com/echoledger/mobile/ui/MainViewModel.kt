@@ -319,18 +319,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         language: String? = null
     ) {
         val previous = graph.settings.current().let { it.account ?: it.serverUrl?.let { url -> Owner.of(url, null) } }
+        // Since v1.5: whose account this is (the typed email, else the server's answer: keepAccount; an older server has none).
+        val whose = Owner.of(serverUrl, email)
+        // Surely somebody else: another server, or two known emails. Unclear while one of the two is not known yet.
+        val another = previous != null && !previous.mayUploadAs(whose) && !whose.mayUploadAs(previous)
         // A new sign-in shows no one's views until its own account read says whose they are (confirmViews), and is
         // counted before its token is saved: an account read of the sign-in before it, landing from now on, confirms
-        // nothing. Counted again once the new token is in use (below).
+        // nothing. The last sign-in's token goes in the same write, and none is here again until the phone names this
+        // account and what was made under another one is marked as that one's.
         graph.views.use(null)
-        graph.settings.update { it.copy(signIns = it.signIns + 1) }
+        graph.settings.dropToken { it.copy(signIns = it.signIns + 1) }
+        graph.invalidateApi()
         // No project or list of the last person stays, nor comes back from a read still on its way.
         withContext(Dispatchers.Main.immediate) { newAccount() }
-        graph.settings.saveToken(response.token)
+        val epoch = graph.accountEpoch.get()
+        // Recordings made under another account wait for it instead of uploading into this one; while nobody can say whether
+        // it is another one, those in a project go only with their project. Looked at again once the phone names this
+        // account, for one that was just being saved.
+        withContext(Dispatchers.IO) {
+            fun mark() {
+                val here = graph.recordings.all()
+                val marked = Owner.stamp(here, previous, whose) + Owner.stampUnsure(here, previous, whose)
+                marked.forEach { made -> graph.recordings.update(made.id) { it.copy(owner = it.owner ?: made.owner) } }
+            }
+            mark()
+            // Missed recordings found under the other account stay with it too (since v1.8).
+            com.echoledger.mobile.calls.MissedRecordingStore.stamp(getApplication(), previous, whose)
+            graph.settings.dropToken { it.copy(account = whose) }
+            mark()
+        }
         // The server's list wins over the QR's: the QR may be older than the server's last change (an emptied list).
         val finalPins = com.echoledger.mobile.net.Pins.fromServer(pins, response.config.pins)
-        graph.settings.update {
+        // The token, its server and whose it is are one write, and the sign-in is counted again with it: a read begun
+        // between the two counts confirms nothing either (confirmViews).
+        graph.settings.saveToken(response.token) {
             it.copy(
+                signIns = it.signIns + 1,
+                account = whose,
+                // Another account's project is not one of this one's. The same person keeps theirs; one that stays while it is
+                // unclear goes with the server's first no to a new recording (UploadWorker, the captions).
+                clientId = if (another) null else it.clientId,
                 serverUrl = serverUrl,
                 pins = finalPins,
                 deviceId = response.device.id,
@@ -356,28 +384,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         graph.invalidateApi()
-        // Counted again once its token is the one in use: a read begun between the two counts (with the token before
-        // it, the client not renewed yet) confirms nothing either (confirmViews).
-        graph.settings.update { it.copy(signIns = it.signIns + 1) }
-        // The server starts every account in English. Told beside the read below, never before it: until that read is over
-        // the phone does not know whose account this is, and recordings of another one must not wait longer for it.
+        // The server starts every account in English. Told beside the read below, never before it: this account's waiting
+        // recordings go after that read, and must not wait longer for it.
         if (language != null) setAccountLanguage(language)
-        // Since v1.5: whose account this is (the typed email, else the server's answer; an older server has none), and
-        // recordings made under another account wait for it instead of uploading into this one.
         val turn = languageTurn.get()
-        val epoch = graph.accountEpoch.get()
         val read = withContext(Dispatchers.IO) { runCatching { graph.api()?.account() }.getOrNull() }
         // Its language and colour at once (BE-06): the first screens speak the account's language. Beside a language just
         // told (above) the answer may still say English: no turn is that old, so it keeps no language.
         read?.let { keepAccount(it, if (language == null) turn else NO_TURN, epoch) }
-        val known = email ?: read?.email
-        val next = Owner.of(serverUrl, known)
-        withContext(Dispatchers.IO) {
-            Owner.stamp(graph.recordings.all(), previous, next).forEach { graph.recordings.save(it) }
-            // Missed recordings found under the other account stay with it too (since v1.8).
-            com.echoledger.mobile.calls.MissedRecordingStore.stamp(getApplication(), previous, next)
-        }
-        graph.settings.update { it.copy(account = next) }
         // Usage reports kept for this account (a sign-out came while they waited) go now.
         withContext(Dispatchers.IO) {
             if (com.echoledger.mobile.net.UsageQueue.of(getApplication()).all().isNotEmpty()) {
@@ -638,22 +652,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * What the phone keeps of the account it read (BE-06): its avatar colour, and its language, spoken while signed in.
      * A read made while a language change is on its way, or begun before the last one ended ([turn] is not the latest),
      * keeps no language: the server may have answered before the change. A read begun for another account ([epoch])
-     * keeps nothing. A language the app doesn't speak keeps the last one known.
+     * keeps nothing. A language the app doesn't speak keeps the last one known. A sign-in without a typed email, or from
+     * before the phone kept whose it is, learns here whose account it is, and the recordings that wait for it go on.
      */
     suspend fun keepAccount(account: com.echoledger.mobile.data.AccountDto, turn: Long, epoch: Int) {
         if (!stillAccount(epoch)) return
         var kept: String? = null
+        var learned = false
         graph.settings.update {
             if (!stillAccount(epoch)) return@update it
+            val whose = com.echoledger.mobile.recording.UnfinishedRecordings.account(it)
+                ?.let { known -> if (known.email == null) Owner.of(known.server, account.email) else known }
+            learned = whose != it.account
             // Checked with the write: a choice tapped just before it is never overwritten by this older read.
             val settled = languagePatches.get() == 0 && turn == languageTurn.get()
             kept = account.language?.takeIf { l -> l in SPOKEN && settled }
             it.copy(
+                account = whose,
                 accountLanguage = kept ?: it.accountLanguage,
                 avatarColor = account.avatarColor?.takeIf { c -> c in 0..7 } ?: it.avatarColor
             )
         }
         kept?.let { confirmedLanguage = it }
+        if (learned) retryPending()
     }
 
     /**
@@ -1645,6 +1666,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Deletes a project: its recordings go to No project and its subfolders up a level (said in the message). */
     suspend fun deleteProject(id: String): Boolean {
         val answer = workspaceCall("The project could not be deleted.") { it.deleteProject(id) } ?: return false
+        // Chosen for new recordings: the next one goes into no project.
+        graph.settings.update { if (it.clientId == id) it.copy(clientId = null) else it }
         _message.value = buildString {
             append("Project deleted")
             if (answer.movedSessions > 0) append(" · ${countLabel(answer.movedSessions)} moved to No project")

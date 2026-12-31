@@ -12,11 +12,14 @@ import com.echoledger.mobile.AppGraph
 import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.net.UploadWorker
+import com.echoledger.mobile.recording.RecordingOwner
+import com.echoledger.mobile.recording.UnfinishedRecordings
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 
 /**
  * Files picked in Voice notes & files (since 1.4): WhatsApp voice notes (.opus/.ogg), mp3, m4a, aac, wav, and the
@@ -84,6 +87,8 @@ object FileImport {
         val imported = mutableListOf<String>()
         var duplicates = 0
         var unreadable = 0
+        // Whose they are: the account signed in as the reading begins, whoever signs in before it is done.
+        val owner = RecordingOwner(runBlocking { graph.settings.current() }, clientId)
         val known = graph.recordings.all().map { it.sha256 }.filter { it.isNotEmpty() }.toMutableSet()
         files.forEach { file ->
             val id = UUID.randomUUID().toString()
@@ -98,6 +103,8 @@ object FileImport {
 
                 else -> {
                     known += stored.sha256
+                    // Such a sign-in could not stamp it, so it is looked at again before anything is asked for it.
+                    runCatching { runBlocking { UnfinishedRecordings.lookAgain(graph, stored, owner::heldFor) } }
                     UploadWorker.enqueue(context, id)
                     imported += id
                 }

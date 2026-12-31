@@ -123,15 +123,21 @@ final class AccountController extends Controller
         return response()->noContent();
     }
 
-    /** DELETE /api/account — `{"password"}` or `{"otp"}`; erased after 7 days unless "Keep my account" is chosen. */
+    /**
+     * DELETE /api/account — `{"password"}` or `{"otp"}`, or `{"email_code"}` from an account with neither (POST
+     * /api/account/proof-code sends it); erased after 7 days unless "Keep my account" is chosen.
+     */
     public function destroy(Request $request, AccountDeletion $deletion): JsonResponse
     {
+        // An email code stands in for the other two. Without it an empty request gets the answer the apps know.
+        $byEmail = $request->filled('email_code');
         $data = $request->validate([
-            'password' => ['required_without:otp', 'nullable', 'string', 'max:4096'],
-            'otp' => ['required_without:password', 'nullable', 'string', 'max:64'],
+            'password' => [Rule::when(! $byEmail, 'required_without:otp'), 'nullable', 'string', 'max:4096'],
+            'otp' => [Rule::when(! $byEmail, 'required_without:password'), 'nullable', 'string', 'max:64'],
+            'email_code' => ['nullable', 'string', 'max:64'],
         ]);
         $user = $this->owner($request);
-        $deletion->confirm($user, $data['password'] ?? null, $data['otp'] ?? null);
+        $deletion->confirm($user, $data['password'] ?? null, $data['otp'] ?? null, $data['email_code'] ?? null);
         $deletesAt = $deletion->schedule($user);
 
         return response()->json(['deletes_at' => $deletesAt->toAtomString()], 202);

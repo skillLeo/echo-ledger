@@ -28,6 +28,7 @@ import com.echoledger.mobile.data.FinishSessionRequest
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.RecordingUpload
 import com.echoledger.mobile.madad.call.Whose
+import com.echoledger.mobile.recording.RecordingOwner
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.io.IOException
 import java.security.MessageDigest
@@ -58,6 +59,10 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private suspend fun send(id: String): Result {
         val graph = (applicationContext as EchoLedgerApp).graph
+        // The key of the sign-in these settings name, and only then whose the recording is: a sign-in marks what was made
+        // under another account before it saves its own key.
+        val settings = graph.settings.current()
+        val api = RecordingOwner(settings).key({ graph.api() }, { graph.settings.current() })
         val rec = graph.recordings.get(id) ?: return Result.success()
         // Discarded after a call (since v1.8.1): nothing of it is sent, and its delete is the Discard's to make.
         if (rec.state == Decisions.DISCARDING) return Result.success()
@@ -66,12 +71,12 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             keep(id) { it.copy(state = "failed", lastError = MISSING_FILE) }
             return Result.failure()
         }
-        val api = graph.api() ?: return Result.retry()
+        if (api == null) return Result.retry()
         // Since v1.5: a recording made under another account waits for it (core/Owner); it is sent again at its sign-in.
-        val settings = graph.settings.current()
         Owner.heldFor(rec.owner, settings.account)?.let { owner ->
             keep(id) { it.copy(state = "queued", lastError = held(owner)) }
-            return Result.success()
+            // A sign-in that is still to be told whose it is may be that very account: asked again.
+            return if (settings.account?.email == null) Result.retry() else Result.success()
         }
 
         return try {
@@ -273,7 +278,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun upload(api: ApiClient, rec: LocalRecording): Outcome {
         val graph = (applicationContext as EchoLedgerApp).graph
         if (rec.serverSessionId == null) asked = api to rec
-        val created = createOrFinish(api, rec)
+        val created = sessionFor(api, rec)
         session = created.session.id
         // A voice note shared from another app: its page follows the server recording once the local copy is gone.
         SharedNotes.linkSession(applicationContext, rec.id, created.session.id)
@@ -318,6 +323,35 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
+    /**
+     * The recording's session on the server. A project that is gone (`404 client_not_found`: deleted, or not this
+     * account's) never keeps a recording out of the account: the phone first keeps it without that project, then asks the
+     * same once more without one, as docs/API.md says and the computer does. When the recording has another project by then
+     * (its own, after the file picked for its call; one chosen meanwhile), it asks with that one first ([again]). So it
+     * asks three times at most, and never twice with the same project.
+     */
+    private suspend fun sessionFor(api: ApiClient, rec: LocalRecording, again: Boolean = true): CreateSessionResponse = try {
+        createOrFinish(api, rec)
+    } catch (e: ApiException) {
+        val other = leaveProject(rec, e)
+        sessionFor(api, rec.copy(clientId = other.takeIf { again }), again = false)
+    }
+
+    /**
+     * Takes the project that is gone off [rec] on the phone, and off new recordings if it is the one chosen for them. The
+     * other project [rec] has by then, or null. Every other refusal goes on as [e], and so does this one when nobody can say
+     * whose the recording is ([Owner.sure], also after a sign-in during this run): it stays on the phone, in its project.
+     * One that has left the phone by then (a Discard) is not asked for again either.
+     */
+    private suspend fun leaveProject(rec: LocalRecording, e: ApiException): String? {
+        val gone = rec.clientId?.takeIf { e.code == PROJECT_GONE } ?: throw e
+        val kept = keep(rec.id) { if (it.clientId == gone && Owner.sure(it.owner)) it.copy(clientId = null) else it }
+        if (kept == null || !Owner.sure(kept.owner)) throw e
+        val settings = (applicationContext as EchoLedgerApp).graph.settings
+        settings.update { if (it.clientId == gone) it.copy(clientId = null) else it }
+        return kept.clientId?.takeIf { it != gone }
+    }
+
     /** A recording that opened a server session for captions finishes it; otherwise one call creates the session. */
     private suspend fun createOrFinish(api: ApiClient, rec: LocalRecording): CreateSessionResponse {
         val artifacts = listOf(artifactOf(rec))
@@ -341,8 +375,9 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     )
                 )
             } catch (e: ApiException) {
-                // The open session was swept or deleted meanwhile: create a fresh one with a new reference.
-                if (e.status != 404) throw e
+                // The open session was swept or deleted meanwhile: create a fresh one with a new reference. A project that is
+                // gone says nothing about the session: that one is still finished ([sessionFor]).
+                if (e.status != 404 || (e.code == PROJECT_GONE && rec.clientId != null)) throw e
                 return api.createSession(oneShot(rec, UUID.randomUUID().toString(), artifacts))
             }
         }
@@ -502,6 +537,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val MAX_ATTEMPTS = 12
         const val MISSING_FILE = "The recording file is missing on this phone, so it cannot be uploaded."
         const val DUPLICATE = "duplicate_recording"
+        private const val PROJECT_GONE = "client_not_found"
         const val UPDATE_REQUIRED = "update_required"
         const val MAINTENANCE = "maintenance"
         const val WAITS_FOR_UPDATE = "Waits for an update of EchoLedger: the server no longer takes this version."

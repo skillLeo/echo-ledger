@@ -565,6 +565,13 @@ pub fn automatic_for(off: &[String], app: &str) -> bool {
     !off.iter().any(|a| a == app)
 }
 
+/// The mode the capture looks with now (pure): the one chosen in Settings, but the meeting window while only a call page beside
+/// a never-record site is there (`beside`). No meeting is known then, so which screen that call is on can't be told, and the
+/// main one may show anything: the capture holds, but for a press.
+fn mode_now(chosen: &str, beside: bool) -> &str {
+    if beside { privacy::MEETING_WINDOW } else { chosen }
+}
+
 /// The most characters of a window title the server keeps (`window_title`, docs/API.md).
 pub const WINDOW_TITLE_CHARS: usize = 255;
 
@@ -784,7 +791,8 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
             user_paused: live.user_paused.load(Ordering::SeqCst),
             recording_paused: state.capture.is_paused(),
         };
-        let wanted = platform::Wanted { mode: &settings.screen_target, meeting: meeting.as_ref(), excluded: &settings.screen_excluded_apps, site_rules: &settings.site_rules };
+        let beside = meeting.is_none() && state.detect.meeting_for_share().is_some();
+        let wanted = platform::Wanted { mode: mode_now(&settings.screen_target, beside), meeting: meeting.as_ref(), excluded: &settings.screen_excluded_apps, site_rules: &settings.site_rules };
         let asked = live.manual.load(Ordering::SeqCst);
         let sample = sampler.tick_asked(facts, &wanted, clock.elapsed().as_millis() as u64, &live.words, &live.manual);
         // It hung there, and the end of its recording did not wait for it.
@@ -1210,6 +1218,35 @@ mod tests {
         assert!(automatic_for(&off, "google_meet"), "remembered per app");
         assert_eq!(with_automatic(&off, "zoom", false), ["zoom"], "never twice");
         assert!(with_automatic(&off, "zoom", true).is_empty());
+    }
+
+    #[test]
+    fn beside_a_never_record_site_no_picture_is_taken_of_the_whole_screen() {
+        use crate::detect::classify::SourceApp;
+        use platform::{MeetingTree, Snapshot, SysWindow, choose};
+        use privacy::{MEETING_WINDOW, WHOLE_SCREEN, WindowFacts};
+        // The call's window is on the second screen; the main one shows whatever the person turned to.
+        let facts = WindowFacts { title: "Meet - abc-defg-hij - Google Chrome".into(), process: "chrome.exe".into(), visible: true, area: 1_000_000, ..Default::default() };
+        let takes = |mode: &str, meeting: Option<&MeetingTree>| {
+            let window = SysWindow { id: 7, meeting: meeting.is_some(), displays: vec![2], facts: facts.clone(), ..Default::default() };
+            choose(&Wanted { mode, meeting, excluded: &[], site_rules: &[] }, &Snapshot { windows: vec![window], main: Some(1) })
+        };
+        // Only a call page beside such a site: no picture, whichever is chosen.
+        for chosen in [WHOLE_SCREEN, MEETING_WINDOW] {
+            assert_eq!(takes(mode_now(chosen, true), None), Err(HoldReason::NoWindow), "{chosen}");
+        }
+        // Else as chosen: a known call's own screen or window, and the main screen for a recording with no call page there.
+        let meet = MeetingTree { root_pid: 4_200, app: SourceApp::GoogleMeet, name: "chrome.exe".into(), browser: true };
+        assert_eq!(takes(mode_now(WHOLE_SCREEN, false), Some(&meet)), Ok(Target::Display(2)));
+        assert_eq!(takes(mode_now(MEETING_WINDOW, false), Some(&meet)), Ok(Target::Window(7)));
+        assert_eq!(takes(mode_now(WHOLE_SCREEN, false), None), Ok(Target::Display(1)));
+        // The capture asks it each second, and never while a meeting is known.
+        let source = include_str!("mod.rs");
+        let body = &source[source.find("fn capture_loop(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let says = "let beside = meeting.is_none() && state.detect.meeting_for_share().is_some();\n        let wanted = platform::Wanted { mode: mode_now(&settings.screen_target, beside), meeting: meeting.as_ref(),";
+        assert!(body.contains(says) && body.contains("sampler.tick_asked(facts, &wanted, "));
+        assert_eq!(body.matches("settings.screen_target").count(), 1);
     }
 
     /// Whether the running recording's screens are on (not turned off by the default or the person).

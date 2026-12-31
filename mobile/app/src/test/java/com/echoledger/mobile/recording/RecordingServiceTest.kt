@@ -1,16 +1,29 @@
 package com.echoledger.mobile.recording
 
 import android.content.Intent
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.workDataOf
 import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.calls.DiscardLaterWorker
 import com.echoledger.mobile.capture.ICallListener
 import com.echoledger.mobile.capture.ICaptureHelper
+import com.echoledger.mobile.core.Owner
+import com.echoledger.mobile.data.ApiJson
+import com.echoledger.mobile.data.LocalRecording
+import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.awaitJobOver
+import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.signInLocally
+import com.echoledger.mobile.testsupport.signInUntilRead
+import com.echoledger.mobile.testsupport.signOutLocally
+import com.echoledger.mobile.testsupport.whileSaving
 import com.echoledger.mobile.tile.TileTrampolineActivity
+import com.echoledger.mobile.ui.MainViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -388,14 +401,18 @@ class RecordingServiceTest : AppTest() {
     private fun stereo(near: ShortArray, far: ShortArray): ShortArray =
         ShortArray(minOf(near.size, far.size) * 2) { i -> if (i % 2 == 0) near[i / 2] else far[i / 2] }
 
-    /** A call ([pkg]: WhatsApp) through [helper] that lasts a little over 3 s; its journal entry once it is finished. */
-    private fun callThrough(helper: ScriptedHelper, pkg: String = "com.whatsapp"): CallJournal.Call {
+    /**
+     * A call ([pkg]: WhatsApp) through [helper] that lasts a little over 3 s; its journal entry once it is finished.
+     * [meanwhile] happens before it ends.
+     */
+    private fun callThrough(helper: ScriptedHelper, pkg: String = "com.whatsapp", meanwhile: () -> Unit = {}): CallJournal.Call {
         app.graph.helper.attach(helper, source = "adb")
         start(RecordingService.ACTION_ARM)
         pumpUntil("armed") { settings().autoRecordArmed && helper.listener != null }
         helper.listener!!.onCallStarted(pkg)
         pumpUntil("the call to start recording") { CallJournal.book(app).calls.any { it.reached(CallJournal.Stage.STARTED) } }
         Thread.sleep(3_200) // a call shorter than 3 s is a missed or rejected one
+        meanwhile()
         helper.listener!!.onCallEnded()
         pumpUntil("the call to be finished") { CallJournal.book(app).calls.singleOrNull()?.finished == true }
         return CallJournal.book(app).calls.single()
@@ -2751,6 +2768,293 @@ class RecordingServiceTest : AppTest() {
             assertEquals(5, tokenAsks().size)
             assertEquals(unavailable, look().last())
             stopRecording(service)
+        }
+    }
+
+    // ---- whose a recording is, when the account changes while it runs ------------------------------------------------
+
+    private fun signIn(email: String, token: String) = runBlocking { app.signInLocally(server, email, token) }
+
+    /** Whoever is signed in signs out, and [email] signs in. */
+    private fun changeTo(email: String, token: String) = runBlocking {
+        app.signOutLocally()
+        app.signInLocally(server, email, token)
+    }
+
+    /** The [nth] voice note, during which [meanwhile] happens, as it is stored. Its upload is asked for as ever. */
+    private fun voiceNoteWhile(service: RecordingService, nth: Int = 1, meanwhile: () -> Unit): LocalRecording {
+        val before = app.graph.recordings.all().map { it.id }.toSet()
+        startVoiceNote(service, startId = 2 * nth)
+        recordFor(1_100)
+        meanwhile()
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP, from = "test"), 0, 2 * nth + 1)
+        pumpUntil("the voice note to be saved") { saved() }
+        val rec = app.graph.recordings.all().single { it.id !in before }
+        pumpUntil("its upload to be asked for") {
+            androidx.work.WorkManager.getInstance(app).getWorkInfosForUniqueWork("upload-${rec.id}").get().isNotEmpty()
+        }
+        return rec
+    }
+
+    /** The key [id] is sent with when its upload runs now; none: nothing of it leaves the phone. */
+    private fun sentWith(id: String): List<String?> {
+        val before = server.requestsTo("POST", "/api/sessions").size
+        val upload = TestListenableWorkerBuilder<UploadWorker>(app).setInputData(workDataOf("recording_id" to id)).build().startWork()
+        pumpUntil("the upload to end") { upload.isDone }
+        return server.requestsTo("POST", "/api/sessions").drop(before).map { it.headers["Authorization"] }.distinct()
+    }
+
+    private val nothing = emptyList<String?>()
+
+    @Test
+    fun `a recording during which someone else signs in waits for the account it began under, and goes there`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val ana = signIn("ana@example.com", "1|ana")
+
+        val rec = voiceNoteWhile(created()) { changeTo("ben@example.com", "2|ben") }
+
+        assertEquals(ana, rec.owner)
+        assertEquals("nothing of it goes as Ben", nothing, sentWith(rec.id))
+        assertTrue("its sound waits here", app.graph.recordings.encryptedFile(rec.id).exists())
+        changeTo("ana@example.com", "3|ana")
+        assertEquals("Ana is back", listOf("Bearer 3|ana"), sentWith(rec.id))
+    }
+
+    /** The sign-in comes once its owner is worked out and before it is listed: it could not mark it as Ana's. */
+    @Test
+    fun `someone else who signs in while it is being saved gets none of it either`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        app.whileSaving { changeTo("ben@example.com", "2|ben") }
+        val ana = signIn("ana@example.com", "1|ana")
+
+        val rec = voiceNoteWhile(created()) {}
+
+        assertEquals("Ben is signed in", "ben@example.com", settings().account?.email)
+        assertEquals(ana, rec.owner)
+        assertEquals("nothing of it goes as Ben", nothing, sentWith(rec.id))
+    }
+
+    /** Ben's key is in use by then, and the server has not said yet whose account it is. */
+    @Test
+    fun `one that ends while the next sign-in is still being read waits for the account it began under`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val ana = signIn("ana@example.com", "1|ana")
+        val vm = MainViewModel(app).clearedAfterTest()
+        val answer = server.hold()
+
+        val rec = voiceNoteWhile(created()) {
+            runBlocking { app.signOutLocally() }
+            vm.signInUntilRead(server, answer, "ben@example.com", "2|ben")
+        }
+
+        assertEquals(ana, rec.owner)
+        assertEquals("nothing of it goes as Ben", nothing, sentWith(rec.id))
+        answer.open()
+        pumpUntil("the sign-in to be over") { !vm.busy.value }
+        assertEquals("nor afterwards", nothing, sentWith(rec.id))
+    }
+
+    @Test
+    fun `signed out, or signed in again as the same person, a recording goes up as ever`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        signIn("ana@example.com", "1|ana")
+        val service = created()
+
+        val alone = voiceNoteWhile(service, nth = 1) { runBlocking { app.signOutLocally() } }
+        assertNull("nobody is signed in", alone.owner)
+        signIn("ana@example.com", "2|ana")
+        assertEquals(listOf("Bearer 2|ana"), sentWith(alone.id))
+
+        val again = voiceNoteWhile(service, nth = 2) { changeTo("ana@example.com", "3|ana") }
+        assertNull("the same person", again.owner)
+        assertEquals(listOf("Bearer 3|ana"), sentWith(again.id))
+    }
+
+    @Test
+    fun `a phone that never had an account gives its recordings to the first one that signs in`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val service = created()
+
+        val before = voiceNoteWhile(service, nth = 1) {}
+        assertNull(before.owner)
+        val during = voiceNoteWhile(service, nth = 2) { signIn("ben@example.com", "1|ben") }
+        assertNull(during.owner)
+
+        for (rec in listOf(before, during)) assertEquals(listOf("Bearer 1|ben"), sentWith(rec.id))
+    }
+
+    private val chosen = "01JPROJECT0000000000000000"
+
+    /** Paired before accounts were known: nobody has read whose account it is. A project is chosen for what is recorded. */
+    private fun pairedInProject() = runBlocking {
+        app.pairLocally(server)
+        app.graph.settings.update { it.copy(clientId = chosen) }
+    }
+
+    /** The server has no such project for the one who asks, and takes everything else. */
+    private fun refuseProject() = server.on("POST", "/api/sessions") { request ->
+        if (chosen in request.bodyText()) {
+            com.echoledger.mobile.testsupport.FakeServer.json(404, """{"message":"no","code":"client_not_found"}""")
+        } else {
+            com.echoledger.mobile.testsupport.FakeServer.json(200, ServerFixtures.sessionCreated(uploadStatus = "ready"))
+        }
+    }
+
+    /** Whether each session the server was asked for was one in that project, in order. */
+    private fun askedInProject(): List<Boolean> = server.requestsTo("POST", "/api/sessions").map { chosen in it.bodyText() }
+
+    /** [rec] was made in the project before Ben signed in, and nobody can say whether that was someone else. */
+    private fun assertStaysInProject(rec: LocalRecording) {
+        assertEquals("made under an account nobody has read", Owner.of(server.baseUrl, null), rec.owner)
+        assertEquals("asked for as Ben", listOf("Bearer 2|ben"), sentWith(rec.id))
+        assertEquals("once, in its project", listOf(true), askedInProject())
+        val here = app.graph.recordings.get(rec.id)!!
+        assertEquals("which it keeps", chosen, here.clientId)
+        assertEquals("with Try again", "failed", here.state)
+        assertTrue("its sound waits here", app.graph.recordings.encryptedFile(rec.id).exists())
+    }
+
+    @Test
+    fun `a recording in a project stays in it when someone signs in while it runs under an account nobody ever read`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        pairedInProject()
+        refuseProject()
+
+        assertStaysInProject(voiceNoteWhile(created()) { changeTo("ben@example.com", "2|ben") })
+    }
+
+    @Test
+    fun `it stays in it as well when that sign-in comes while it is being saved`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        app.whileSaving { changeTo("ben@example.com", "2|ben") }
+        pairedInProject()
+        refuseProject()
+
+        assertStaysInProject(voiceNoteWhile(created()) {})
+    }
+
+    @Test
+    fun `while the same one stays signed in a recording leaves a project that is gone, its account read or not`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        pairedInProject()
+        refuseProject()
+        val service = created()
+
+        val unread = voiceNoteWhile(service, nth = 1) {}
+        val read = voiceNoteWhile(service, nth = 2) {
+            runBlocking { app.graph.settings.update { it.copy(account = Owner.of(server.baseUrl, "ana@example.com")) } }
+        }
+
+        for (rec in listOf(unread, read)) {
+            assertNull(rec.owner)
+            assertEquals("made in it", chosen, rec.clientId)
+            sentWith(rec.id)
+            assertNull("sent, so no longer on the phone", app.graph.recordings.get(rec.id))
+        }
+        assertEquals("each once more, in none", listOf(true, false, true, false), askedInProject())
+    }
+
+    /** The question after the call stays as it is; whose the call is stands there before an answer sends anything. */
+    @Test
+    fun `a call during which someone else signs in asks as ever, and Keep sends nothing as that person`() {
+        val ana = signIn("ana@example.com", "1|ana")
+        runBlocking { app.graph.settings.update { it.copy(skipCallsShorterThanS = 0) } } // this one has 4 s of talk
+
+        callThrough(ScriptedHelper(answeredCall())) { changeTo("ben@example.com", "2|ben") }
+        pumpUntil("the call to be saved") { saved() }
+
+        val call = app.graph.recordings.all().single()
+        assertEquals("pending_decision", call.state)
+        assertEquals(ana, call.owner)
+        runBlocking { Decisions.apply(app, call.id, keep = true) }
+        assertEquals("nothing of it goes as Ben", nothing, sentWith(call.id))
+        assertEquals("it waits", "queued", app.graph.recordings.get(call.id)?.state)
+    }
+
+    /** What is left of a recording when the app is closed in it. */
+    @Test
+    fun `the note beside a running recording keeps the account it began under`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        val ana = signIn("ana@example.com", "1|ana")
+        val service = created()
+        startVoiceNote(service, startId = 1)
+        recordFor(1_100)
+        changeTo("ben@example.com", "2|ben")
+        // The service hears of the new sign-in; a choice on the pill has the note written again after that.
+        recordFor(1_600)
+        service.onPillEvent(PillEvent.Tap)
+        service.onPillEvent(PillEvent.More)
+        service.onPillEvent(PillEvent.Choose(CallChoice.Pick.AUDIO))
+        val file = recordingNow.listFiles()!!.single { it.extension == "json" }
+        fun note() = runCatching { ApiJson.decodeFromString(RunningNote.serializer(), file.readText()) }.getOrNull()
+        pumpUntil("the note to be written again") { note()?.pick == CallChoice.Pick.AUDIO.wire }
+
+        assertEquals(ana, note()?.owner)
+        stopRecording(service)
+    }
+
+    @Test
+    fun `saved later because the phone was full, a recording still waits for the account it began under`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS)
+        toneMicrophone()
+        val ana = signIn("ana@example.com", "1|ana")
+        val service = created()
+        startVoiceNote(service, startId = 1)
+        recordFor(1_100)
+        changeTo("ben@example.com", "2|ben")
+        recordFor(1_600)
+        // The library's folder takes no file any more.
+        val library = java.io.File(app.noBackupFilesDir, "recordings")
+        library.deleteRecursively()
+        library.writeText("")
+        stopRecording(service)
+        pumpUntil("the person to be told") { "Recording not saved yet" in notices() && saved() }
+
+        library.delete()
+        library.mkdirs()
+        assertTrue(runBlocking { UnfinishedRecordings.keepAll(app) })
+
+        assertEquals(ana, app.graph.recordings.all().single().owner)
+    }
+
+    /** The key the phone holds then is not for this recording: what is shown is what a phone that is signed out shows. */
+    @Test
+    fun `captions turned on after someone else signed in open nothing there, and the recording goes on`() {
+        val heard = java.util.concurrent.atomic.AtomicInteger()
+        captionsOn(listOf(hearingStream(heard)), ::shortWaits) { service, _, look ->
+            fun asked() = server.requestsTo("POST", "/api/sessions|/api/stt/token").map { it.headers["Authorization"] }
+            pumpUntil("captions while the sign-in stays the same") {
+                look()
+                heard.get() > 0
+            }
+            stopRecording(service)
+            pumpUntil("the first voice note to be saved") { saved() }
+            val before = asked()
+            signIn("ana@example.com", "1|ana")
+            startVoiceNote(service, startId = 3)
+            changeTo("ben@example.com", "2|ben")
+
+            service.onPillEvent(PillEvent.ToggleCaptions)
+            // The hub hears that they could not open the recording's session.
+            pumpUntil("the start to end") {
+                look()
+                com.echoledger.mobile.assist.AssistHub.openAgain() || asked().size > before.size
+            }
+
+            assertEquals("no session and no token as Ben", before, asked())
+            recordFor(1_100)
+            stopRecording(service)
+            pumpUntil("its sound to be saved") { saved() }
+            assertEquals(2, app.graph.recordings.all().size)
         }
     }
 }

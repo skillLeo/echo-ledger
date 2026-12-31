@@ -2,11 +2,16 @@
 //! any switch, each call gets its own question, and a question that went by leaves a way back while the call goes on.
 //! Everything here is pure: trees are built by hand and looked at once a second, as the loop does.
 
+use std::collections::HashMap;
+
 use desktop_lib::call_rules::Policy;
 use desktop_lib::detect::classify::SourceApp;
 use desktop_lib::detect::decide::{AskTracker, CallTracker, IgnoreReason, Look, Recording, TreeAudio, Verdict, WayBack, Wishes, look};
+use desktop_lib::detect::prompt::{TabReads, tab_read_from};
 use desktop_lib::detect::sites::SiteRule;
 use desktop_lib::detect::state::MicUseEvent;
+use desktop_lib::detect::web_calls::CallSites;
+use desktop_lib::detect::{AddressRead, NeverPages, asked_page, fill_address_hosts, front_pages, keep_never_pages, read_again};
 use desktop_lib::net::models::CallRules;
 use desktop_lib::settings::Settings;
 
@@ -628,6 +633,349 @@ fn a_page_that_turns_out_to_be_one_never_recorded_takes_its_question_off_the_scr
     mac.see(5, &[]);
     assert_eq!(mac.see(1_200, &[chatgpt]).way_back, None);
     assert_eq!(mac.asked.len(), 1);
+}
+
+// ---- A never-record site in another window ---------------------------------------------------------------------------
+
+/// Chrome with these addresses in front of its windows, as the loop keeps them.
+fn windows(urls: &[&str]) -> [TreeAudio; 1] {
+    [TreeAudio { urls: front_pages(&urls.iter().map(|u| u.to_string()).collect::<Vec<_>>()), ..page(CHROME, true) }]
+}
+
+fn never_here(host: &str) -> SiteRule {
+    SiteRule { id: "n".into(), app: "never".into(), host: Some(host.into()), title_prefix: None, title_contains: None, title_equals: None, priority: 100, enabled: true, label: None }
+}
+
+/// What the loop keeps of a browser from one look to the next.
+#[derive(Default)]
+struct Kept {
+    bars: HashMap<u32, AddressRead>,
+    again: HashMap<u32, (u64, Vec<String>)>,
+    tabs: TabReads,
+    never: HashMap<u32, NeverPages>,
+}
+
+impl Kept {
+    /// `seconds` looks at Chrome as the loop does them, with these pages (title, address) in front of its windows: Windows
+    /// finds the titles and reads the address bars, a Mac reads the tabs. No page: the microphone is free.
+    fn see(&mut self, computer: &mut Computer, windows: bool, seconds: u64, pages: &[(&str, &str)]) {
+        for _ in 0..seconds {
+            let now_ms = computer.now * 1_000;
+            let rules = computer.settings.site_rules.clone();
+            let mut trees: Vec<TreeAudio> = Vec::new();
+            if !pages.is_empty() {
+                trees.push(TreeAudio { urls: Vec::new(), ..page(CHROME, true) });
+            }
+            if windows {
+                for t in &mut trees {
+                    t.name = "chrome.exe".into();
+                    t.titles = pages.iter().map(|(title, _)| format!("{title} - Google Chrome")).collect();
+                }
+                let read = |_: u32| Some(pages.iter().map(|(_, url)| url.trim_start_matches("https://").to_string()).collect::<Vec<String>>());
+                fill_address_hosts(&mut trees, &mut self.bars, read);
+                read_again(&mut trees, &mut self.bars, &mut self.again, now_ms, &rules, read);
+            } else if let Some(t) = trees.first_mut() {
+                let tabs = pages.iter().map(|(_, url)| *url).collect::<Vec<_>>().join(", ");
+                self.tabs.get("com.google.Chrome", now_ms, || tab_read_from(&format!("0, 0, {tabs}"), true)).apply(t);
+            } else {
+                self.tabs.clear();
+            }
+            keep_never_pages(&mut trees, &mut self.never, now_ms, &rules);
+            computer.look(&trees);
+        }
+    }
+}
+
+#[test]
+fn beside_claude_chatgpt_or_gemini_every_call_page_is_asked_about_by_name_and_nothing_starts_by_itself() {
+    for ai in ["https://claude.ai/new", "https://chatgpt.com/", "https://gemini.google.com/app"] {
+        for (open, name) in [
+            // A running meeting; Meet's "You left the meeting" page keeps this address.
+            ("https://meet.google.com/abc-defg-hij", "Google Meet"),
+            ("https://app.zoom.us/wc/join/84512345678", "Zoom"),
+            ("https://meet.google.com/", "Google Meet"),
+            ("https://zoom.us/", "Zoom"),
+            ("https://teams.microsoft.com/v2/", "Microsoft Teams"),
+            ("https://web.whatsapp.com/", "WhatsApp Web"),
+        ] {
+            let both = windows(&[ai, open]);
+            let mut mac = Computer::new();
+            mac.see(60, &both);
+            assert_eq!((mac.asked.as_slice(), mac.events.len()), ([(3, CHROME)].as_slice(), 0), "{ai} {open}");
+            let (_, question) = asked_page(&both[0], &[], &|_| false, None, &CallSites::fallback());
+            assert_eq!(question.site.and_then(|s| s.product).as_deref(), Some(name), "{ai} {open}");
+        }
+    }
+    // WhatsApp Web switched off: nothing is asked about it, only about another page beside the two.
+    let mut mac = Computer::new();
+    mac.settings.auto_record_apps.insert("whatsapp_web".into(), false);
+    let seen = mac.see(60, &windows(&["https://claude.ai/new", "https://web.whatsapp.com/"]));
+    assert_eq!((mac.asked.len(), mac.events.len(), seen.verdicts), (0, 0, vec![Verdict::Ignore(IgnoreReason::AppOff)]));
+    mac.see(60, &windows(&["https://claude.ai/new", "https://web.whatsapp.com/", "https://calls.example.test/room/1"]));
+    assert_eq!((mac.asked.len(), mac.events.len()), (1, 0));
+}
+
+#[test]
+fn an_ai_site_behind_another_tab_counts_until_the_browser_lets_go_of_the_microphone() {
+    let claude = ("Claude", "https://claude.ai/new");
+    let whatsapp = ("WhatsApp", "https://web.whatsapp.com/");
+    let behind = [("News", "https://news.example.test/a"), whatsapp];
+    for windows in [true, false] {
+        // Its voice chat goes on behind the news, WhatsApp Web stands in a second window, and the pages are read again.
+        let (mut computer, mut kept) = (Computer::new(), Kept::default());
+        kept.see(&mut computer, windows, 20, &[claude, whatsapp]);
+        kept.see(&mut computer, windows, 60, &behind);
+        assert_eq!((computer.asked.as_slice(), computer.events.len()), ([(3, CHROME)].as_slice(), 0), "windows: {windows}");
+        // Claude alone at first: asked about once the pages are read again, 15 s after the first time.
+        let (mut computer, mut kept) = (Computer::new(), Kept::default());
+        kept.see(&mut computer, windows, 5, &[claude]);
+        kept.see(&mut computer, windows, 60, &behind);
+        assert_eq!((computer.asked.as_slice(), computer.events.len()), ([(18, CHROME)].as_slice(), 0), "windows: {windows}");
+        // A moment without the microphone is still the same call.
+        kept.see(&mut computer, windows, 2, &[]);
+        kept.see(&mut computer, windows, 20, &behind);
+        assert_eq!((computer.asked.len(), computer.events.len()), (1, 0), "windows: {windows}");
+        // Let go and taken again: a new call, and it starts by itself as always.
+        kept.see(&mut computer, windows, 4, &[]);
+        kept.see(&mut computer, windows, 5, &behind);
+        assert_eq!((computer.asked.len(), computer.events), (1, vec![(94, MicUseEvent::Start(SourceApp::WhatsappWeb))]), "windows: {windows}");
+    }
+}
+
+#[test]
+fn an_ai_site_opened_right_after_meet_s_address_was_read_keeps_it_from_starting_by_itself() {
+    // Windows reads the address bars once: here before the AI site opens, and before the 3 s are over.
+    let meet = ("Meet - abc-defg-hij", "https://meet.google.com/abc-defg-hij");
+    for ai in [("ChatGPT", "https://chatgpt.com/"), ("New chat - Claude", "https://claude.ai/new"), ("Google Gemini", "https://gemini.google.com/app")] {
+        let (mut computer, mut kept) = (Computer::new(), Kept::default());
+        kept.see(&mut computer, true, 2, &[meet]);
+        kept.see(&mut computer, true, 60, &[meet, ai]);
+        assert_eq!((computer.asked.as_slice(), computer.events.len()), ([(5, CHROME)].as_slice(), 0), "{ai:?}");
+        // Then the news in front of it: it counts by the title seen, as its address was never read.
+        kept.see(&mut computer, true, 60, &[meet, ("News", "https://news.example.test/a")]);
+        assert_eq!((computer.asked.len(), computer.events.len()), (1, 0), "{ai:?}");
+    }
+}
+
+#[test]
+fn a_call_app_of_the_computer_and_a_call_in_another_browser_start_beside_claude_as_always() {
+    let claude = || TreeAudio { urls: vec!["claude.ai".into()], ..page(CHROME, true) };
+    for (call, source) in [
+        (app("us.zoom.xos"), SourceApp::Zoom),
+        (app("com.microsoft.teams2"), SourceApp::MicrosoftTeams),
+        (app("net.whatsapp.WhatsApp"), SourceApp::Whatsapp),
+        (app("Zoom.exe"), SourceApp::Zoom),
+        (app("ms-teams.exe"), SourceApp::MicrosoftTeams),
+        (app("WhatsApp.exe"), SourceApp::Whatsapp),
+        (meet(), SourceApp::GoogleMeet),
+    ] {
+        let name = call.name.clone();
+        let mut computer = Computer::new();
+        computer.see(60, &[claude(), call]);
+        assert_eq!((computer.events, computer.asked), (vec![(3, MicUseEvent::Start(source))], vec![]), "{name}");
+    }
+}
+
+#[test]
+fn a_file_of_this_computer_beside_claude_is_asked_about_and_its_question_stays() {
+    // As a Mac reads its tabs: no private window, no test page, then the address in front of each window.
+    let mut tree = TreeAudio { urls: Vec::new(), ..page(CHROME, true) };
+    tab_read_from("0, 0, https://claude.ai/new, file:///Users/x/Desktop/James.html", true).expect("the answer reads").apply(&mut tree);
+    let both = [tree];
+    let mut mac = Computer::new();
+    mac.see(4, &both);
+    assert_eq!(mac.asked, [(3, CHROME)]);
+    for _ in 0..30 {
+        let seen = mac.look(&both);
+        assert_eq!((seen.over.len(), seen.verdicts), (0, vec![Verdict::Ask]));
+    }
+    assert_eq!((mac.asked.len(), mac.events.len()), (1, 0));
+}
+
+#[test]
+fn a_page_nobody_knows_is_asked_about_beside_claude_and_its_question_stays() {
+    let mut mac = Computer::new();
+    let seen = mac.see(10, &windows(&["claude.ai", "calls.example.test"]));
+    assert_eq!((mac.asked.as_slice(), seen.over.len(), mac.events.len()), ([(3, CHROME)].as_slice(), 0, 0));
+    mac.goes_unanswered(CHROME);
+    assert_eq!(mac.see(5, &windows(&["claude.ai", "calls.example.test"])).way_back, way(CHROME, true));
+    // Asked already when Claude comes to the front of another window.
+    let mut mac = Computer::new();
+    mac.see(5, &windows(&["calls.example.test"]));
+    for _ in 0..20 {
+        let seen = mac.look(&windows(&["claude.ai", "calls.example.test"]));
+        assert_eq!((seen.over.len(), seen.verdicts), (0, vec![Verdict::Ask]));
+    }
+    assert_eq!((mac.asked.len(), mac.events.len()), (1, 0));
+    // Claude alone: nothing at all.
+    let mut mac = Computer::new();
+    let seen = mac.see(60, &windows(&["claude.ai", "chatgpt.com"]));
+    assert_eq!((mac.asked.len(), mac.events.len(), seen.way_back), (0, 0, None));
+}
+
+/// The address of a running Meet.
+const MEETING: &str = "https://meet.google.com/abc-defg-hij";
+
+/// The call page a question about Chrome names, if any.
+fn names(windows: &[TreeAudio; 1]) -> Option<String> {
+    asked_page(&windows[0], &[], &|_| false, None, &CallSites::fallback()).1.site.and_then(|s| s.product)
+}
+
+/// Its question is over: Not now, or nobody answered.
+fn turned_down(computer: &mut Computer, missed: bool) {
+    if missed { computer.goes_unanswered(CHROME) } else { computer.ask.declined(CHROME) }
+}
+
+#[test]
+fn a_question_without_a_name_is_asked_once_more_by_name_for_the_first_call_page_after_it() {
+    let (unknown, meet) = (windows(&["claude.ai", "calls.example.test"]), windows(&["claude.ai", MEETING]));
+    let (alone, zoom) = (windows(&["calls.example.test"]), windows(&["claude.ai", "https://app.zoom.us/wc/join/84512345678"]));
+    assert_eq!((names(&unknown), names(&alone), names(&meet).as_deref()), (None, None, Some("Google Meet")));
+    for (missed, first) in [(false, &unknown), (true, &unknown), (false, &alone)] {
+        let mut mac = Computer::new();
+        mac.see(5, first);
+        turned_down(&mut mac, missed);
+        assert_eq!(mac.see(10, first).way_back, way(CHROME, missed));
+        assert_eq!(mac.asked, [(3, CHROME)]);
+        // Meet comes to the front in the same call: asked about by name, after the 3 s every call waits.
+        let seen = mac.see(10, &meet);
+        assert_eq!((mac.asked.as_slice(), mac.events.len()), ([(3, CHROME), (18, CHROME)].as_slice(), 0), "missed {missed}");
+        assert_eq!((seen.verdicts, seen.over.len(), seen.way_back), (vec![Verdict::Ask], 0, None), "it stays on the screen");
+        // Turned down too: nothing more in this call, whatever comes to the front, and it can still be recorded.
+        turned_down(&mut mac, missed);
+        for pages in [&meet, first, &meet, &zoom, &meet] {
+            assert_eq!(mac.see(300, pages).way_back, way(CHROME, missed));
+        }
+        assert_eq!((mac.asked.len(), mac.events.len()), (2, 0), "missed {missed}");
+        // The next call has its own question.
+        mac.see(4, &[]);
+        mac.see(5, &meet);
+        assert_eq!(mac.asked.len(), 3);
+    }
+    // As the loop reads the pages, on Windows and on a Mac: again 15 s after the first time.
+    let claude = ("New chat - Claude", "https://claude.ai/new");
+    for windows in [true, false] {
+        let (mut computer, mut kept) = (Computer::new(), Kept::default());
+        kept.see(&mut computer, windows, 5, &[claude, ("Counter 4", "https://calls.example.test/room/1")]);
+        turned_down(&mut computer, false);
+        kept.see(&mut computer, windows, 60, &[claude, ("Meet - abc-defg-hij", MEETING)]);
+        assert_eq!((computer.asked.as_slice(), computer.events.len()), ([(3, CHROME), (18, CHROME)].as_slice(), 0), "windows: {windows}");
+    }
+}
+
+#[test]
+fn a_question_that_named_its_call_page_is_never_asked_twice() {
+    let (meet, other_tab) = (windows(&["claude.ai", MEETING]), windows(&["claude.ai", "news.example.test"]));
+    // Webex has no rule of its own: it is asked about by name with nothing beside it too.
+    let webex = "https://acme.webex.com/meet/sara";
+    let (alone, beside) = (windows(&[webex]), windows(&["claude.ai", webex]));
+    assert_eq!((names(&alone).as_deref(), names(&beside).as_deref()), (Some("Webex"), Some("Webex")));
+    for missed in [false, true] {
+        for (asked, then) in [(&meet, [&other_tab, &meet, &beside, &meet]), (&alone, [&beside, &alone, &beside, &meet])] {
+            let mut mac = Computer::new();
+            mac.see(5, asked);
+            turned_down(&mut mac, missed);
+            for pages in then {
+                mac.see(300, pages);
+            }
+            assert_eq!((mac.asked.as_slice(), mac.events.len()), ([(3, CHROME)].as_slice(), 0), "missed {missed}: {asked:?}");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_asked_by_name_after_never_for_over_another_question_or_once_the_call_was_recorded() {
+    let (unknown, meet) = (windows(&["claude.ai", "calls.example.test"]), windows(&["claude.ai", MEETING]));
+    // Never for …: nothing more in this call, and no way back.
+    let mut mac = Computer::new();
+    mac.see(5, &unknown);
+    mac.ask.suppress(CHROME);
+    assert_eq!(mac.see(1_200, &meet).way_back, None);
+    assert_eq!(mac.asked.len(), 1);
+    // Its question is still on the screen as Meet comes: none over it, only after it.
+    let mut mac = Computer::new();
+    mac.see(5, &unknown);
+    mac.see(8, &meet);
+    assert_eq!(mac.asked, [(3, CHROME)]);
+    turned_down(&mut mac, false);
+    mac.see(5, &meet);
+    assert_eq!(mac.asked, [(3, CHROME), (13, CHROME)]);
+    // In front for less than 3 s at a time.
+    let mut mac = Computer::new();
+    mac.see(5, &unknown);
+    turned_down(&mut mac, false);
+    for _ in 0..5 {
+        mac.see(3, &meet);
+        mac.see(3, &unknown);
+    }
+    assert_eq!(mac.asked.len(), 1);
+    // Recorded from its question, and stopped by hand.
+    let mut mac = Computer::new();
+    mac.see(5, &unknown);
+    mac.record(CHROME);
+    mac.see(60, &unknown);
+    mac.stop();
+    assert_eq!(mac.see(1_200, &meet).way_back, way(CHROME, false));
+    assert_eq!(mac.asked.len(), 1);
+    // Recorded with Record now while Meet was in front, and stopped. While only the other page was, Meet is still asked about.
+    for records in [Recording::Note, Recording::Call { by_itself: false }] {
+        for (during, asked) in [(&meet, 1), (&unknown, 2)] {
+            let mut mac = Computer::new();
+            mac.see(5, &unknown);
+            turned_down(&mut mac, false);
+            mac.records = records;
+            mac.see(60, during);
+            mac.stop();
+            mac.see(300, &meet);
+            assert_eq!(mac.asked.len(), asked, "{records:?}");
+        }
+    }
+}
+
+#[test]
+fn a_call_beside_the_person_s_own_never_record_site_is_asked_about_unless_its_app_is_off() {
+    let mut mac = Computer::new();
+    mac.settings.site_rules = vec![never_here("private.example.test")];
+    let both = windows(&["private.example.test", "https://meet.google.com/abc-defg-hij"]);
+    mac.see(60, &both);
+    assert_eq!((mac.asked.as_slice(), mac.events.len()), ([(3, CHROME)].as_slice(), 0));
+    // Also when the site they chose Never for is one of the built-in ones.
+    let mut claude = Computer::new();
+    claude.settings.site_rules = vec![never_here("claude.ai")];
+    claude.see(60, &windows(&["https://claude.ai/new", "https://meet.google.com/abc-defg-hij"]));
+    assert_eq!((claude.asked.as_slice(), claude.events.len()), ([(3, CHROME)].as_slice(), 0));
+    // Its own page alone is never asked about.
+    let mut alone = Computer::new();
+    alone.settings.site_rules = vec![never_here("private.example.test")];
+    alone.see(60, &windows(&["private.example.test"]));
+    assert_eq!((alone.asked.len(), alone.events.len()), (0, 0));
+    // Google Meet switched off: no question about it either.
+    let mut off = Computer::new();
+    off.settings.site_rules = vec![never_here("private.example.test")];
+    off.settings.auto_record_apps.insert("google_meet".into(), false);
+    let seen = off.see(60, &both);
+    assert_eq!((off.asked.len(), off.events.len(), seen.verdicts), (0, 0, vec![Verdict::Ignore(IgnoreReason::AppOff)]));
+}
+
+#[test]
+fn a_call_that_records_is_never_ended_by_a_never_record_site() {
+    // Started by itself; then Claude comes in front of another window, of the call's own, and the person's own site too.
+    let mut mac = Computer::new();
+    mac.settings.site_rules = vec![never_here("private.example.test")];
+    let meeting = "https://meet.google.com/abc-defg-hij";
+    mac.see(10, &windows(&[meeting]));
+    for urls in [&["claude.ai", meeting][..], &["claude.ai"], &["private.example.test"], &["private.example.test", meeting], &["claude.ai", "web.whatsapp.com"], &["claude.ai", "calls.example.test"]] {
+        let seen = mac.see(30, &windows(urls));
+        assert_eq!(seen.recorded, Some((CHROME, SourceApp::GoogleMeet)), "{urls:?}");
+        assert!(mac.recording(), "{urls:?}");
+    }
+    assert_eq!((mac.events.as_slice(), mac.asked.len()), ([(3, MicUseEvent::Start(SourceApp::GoogleMeet))].as_slice(), 0));
+    // Recorded from the question.
+    let mut mac = Computer::new();
+    mac.see(5, &windows(&["claude.ai", "calls.example.test"]));
+    mac.record(CHROME);
+    mac.see(60, &windows(&["claude.ai"]));
+    assert!(mac.recording() && mac.events.is_empty());
 }
 
 // ---- The evening of 26 December -------------------------------------------------------------------------------------

@@ -206,7 +206,7 @@ describe('downloads and expiry', function () {
     });
 
     it('puts the audio in the ZIP as it is, without packing it again on every download', function () {
-        $silence = 'OggS'.str_repeat("\0", 200_000);
+        $silence = Fixtures::audio(68).str_repeat("\0", 200_000);
         $this->session = sharedRecording($this, 'Quiet call', $silence);
         $response = browser($this)->get(pathOf(shareOf($this, ['allow_download' => true])).'/download')->assertOk();
 

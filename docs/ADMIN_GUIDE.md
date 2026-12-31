@@ -618,10 +618,15 @@ then:
   request stays open, the person gets an email and a notice with the note, and can send up to 3 more files. Sent
   files stay with the request; at most 10 on one request.
 
-A customer may also cancel a request that is still open ("Cancelled by you"; a promo code comes back). Receipts are
-seen only by the person and staff with the upgrade-requests permission, never by a workspace's owners or support
-staff, and erased 90 days after the request is decided or cancelled (the request itself stays; the list then says
-"Receipts deleted on …"). The daily `echoledger:prune-payment-proofs` does that.
+A customer may also cancel a request that is still open ("Cancelled by you"; a promo code comes back). If they had said
+they paid, or had added a receipt, the staff who answer upgrade requests get **Refund may be due: Pro** (the plan or
+the storage) in the bell and by email, with the amount, the reference and the transaction ID. Nobody has confirmed that
+payment yet: look whether the money came and, if it did, send it back by hand. The request is in the list under
+**Declined**.
+
+Receipts are seen only by the person and staff with the upgrade-requests permission, never by a workspace's owners or
+support staff, and erased 90 days after the request is decided or cancelled (the request itself stays; the list then
+says "Receipts deleted on …"). The daily `echoledger:prune-payment-proofs` does that.
 
 **Plan changes that wait (since 2.2.0).** A workspace owner or admin may move to a lower plan while a paid plan
 still runs. The lower plan then starts only when the paid one ends:

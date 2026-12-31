@@ -42,6 +42,7 @@ use App\Services\Workspaces\Workspaces;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
+use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/../../Facts/Support/fact_world.php';
@@ -140,6 +141,7 @@ const ISO_WEB_BYPASS = [
     'invitations.accept' => 'signed link of one invitation: the token and the invited address are the only keys',
     'account.delete' => 'deleting one\'s own account: the signed-in person only, no workspace data',
     'account.delete.store' => 'deleting one\'s own account: the signed-in person only, no workspace data',
+    'account.delete.code' => 'deleting one\'s own account: an email code sent to the signed-in person\'s own address, for their own account only',
     'account.email.restore' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.email.restore.store' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.export.download' => 'signed, expiring link of one person\'s own data export',
@@ -193,7 +195,7 @@ function isoWorld(bool $sameWorkspace = false): array
     $client = Fx::client($bob, 'BOB-SECRET-CLIENT');
     $client->keyterms()->create(['term' => 'BOBSECRETTERM']);
     $session = Fx::session($bob, $device, ['title' => 'BOB-SECRET-TITLE', 'client_id' => $client->id]);
-    $recording = Fx::readyRecording($session, 'BOB-AUDIO-'.random_bytes(64));
+    $recording = Fx::readyRecording($session, Fixtures::audio(128, 'BOB-AUDIO-'));
     $transcript = Fx::transcript($session, 'BOBSECRETTRANSCRIPT spoken here');
     $marker = SessionMarker::query()->create(['capture_session_id' => $session->id, 'at_ms' => 1000, 'note' => 'BOBSECRETNOTE', 'source' => 'device']);
     SessionLabel::query()->create(['capture_session_id' => $session->id, 'label' => 'bobsecretlabel']);

@@ -25,9 +25,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
 | SW-24: a few minutes with someone's open console must not be enough to hand over or erase a workspace, erase
-| recordings for good (Empty trash, Delete now) or move the account to a new email while two-step is on. Each window
-| asks "Confirm it's you" first (ConfirmItsYou): without a proof nothing happens; with one, typed in the window or given
-| in this browser in the last 10 minutes (WebProof), it works as before.
+| recordings for good (Empty trash, Free up space with Empty Trash, Delete now) or move the account to a new email while
+| two-step is on. Each window asks "Confirm it's you" first (ConfirmItsYou): without a proof nothing happens; with one,
+| typed in the window or given in this browser in the last 10 minutes (WebProof), it works as before.
 */
 
 const FRESH_PROOF_PASSWORD = 'old-password-1234';
@@ -134,6 +134,13 @@ dataset('console risky actions', [
     'empty trash on its page' => [function (object $test, bool $proof, array $typed = []): bool {
         $binned = freshProofBinned(freshProofPerson($test, $proof));
         Livewire::test(RecentlyDeleted::class)->callAction('emptyTrash', $typed);
+
+        return freshProofErased($binned);
+    }],
+    'free up space with Empty Trash' => [function (object $test, bool $proof, array $typed = []): bool {
+        $binned = freshProofBinned(freshProofPerson($test, $proof));
+        Livewire::test(EditProfile::class, ['subpage' => 'storage'])->set('freeUpTrash', true)->call('previewFreeUp')
+            ->mountAction('freeUp')->assertActionMounted('freeUp')->fillForm($typed)->callMountedAction();
 
         return freshProofErased($binned);
     }],

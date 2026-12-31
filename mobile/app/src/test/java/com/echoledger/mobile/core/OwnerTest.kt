@@ -13,9 +13,10 @@ class OwnerTest {
     private val omar = Owner.of("https://ledger.example.com", "omar@example.com")
     private val serverOnly = Owner.of("https://ledger.example.com", null)
 
-    private fun rec(id: String, owner: Owner? = null) = LocalRecording(
+    private fun rec(id: String, owner: Owner? = null, project: String? = null, picked: String? = null) = LocalRecording(
         id = id, sourceApp = "voice_note", startedAt = "2026-11-06T10:00:00Z", endedAt = "2026-11-06T10:01:00Z", durationMs = 60_000,
-        mime = "audio/ogg", codec = "opus", channels = 1, sampleRate = 48_000, plainSize = 1, sha256 = "x", state = "queued", owner = owner
+        mime = "audio/ogg", codec = "opus", channels = 1, sampleRate = 48_000, plainSize = 1, sha256 = "x", state = "queued", owner = owner,
+        clientId = project, pickedFile = picked
     )
 
     @Test
@@ -49,6 +50,64 @@ class OwnerTest {
         assertTrue(Owner.stamp(recordings, previous = ana, next = Owner.of("https://ledger.example.com", "ANA@example.com")).isEmpty())
         assertTrue(Owner.stamp(recordings, previous = null, next = omar).isEmpty())
         assertTrue(Owner.stamp(recordings, previous = serverOnly, next = omar).isEmpty())
+    }
+
+    @Test
+    fun `while nobody can say whether it is someone else only the recordings in a project are stamped`() {
+        val recordings = listOf(
+            rec("in a project", project = "p"),
+            rec("in none"),
+            rec("a file picked for its call", picked = "q"),
+            rec("both", project = "p", picked = "q"),
+            rec("of someone known", owner = omar, project = "p")
+        )
+        val stamped = Owner.stampUnsure(recordings, previous = serverOnly, next = omar)
+        assertEquals(listOf("in a project", "both"), stamped.map { it.id })
+        assertTrue(stamped.all { it.owner == serverOnly })
+        // They may still go out, but the phone isn't sure whose they are; of every other recording it is.
+        assertTrue(stamped.all { Owner.mayUpload(it.owner, omar) })
+        assertFalse(Owner.sure(serverOnly))
+        assertTrue(Owner.sure(null))
+        assertTrue(Owner.sure(ana))
+        // And they don't become Omar's when a third person signs in after him.
+        assertTrue(Owner.stamp(stamped, previous = omar, next = ana).isEmpty())
+    }
+
+    @Test
+    fun `after a known account or on another server all of them are stamped as before, in a project or not`() {
+        val recordings = listOf(rec("a", project = "p"), rec("b"), rec("c", owner = omar, project = "p"))
+        assertEquals(listOf("a", "b"), Owner.stamp(recordings, previous = ana, next = omar).map { it.id })
+        assertTrue(Owner.stampUnsure(recordings, previous = ana, next = omar).isEmpty())
+        val elsewhere = Owner.of("https://other.example.com", "omar@example.com")
+        assertEquals(listOf("a", "b"), Owner.stamp(recordings, previous = serverOnly, next = elsewhere).map { it.id })
+        assertTrue(Owner.stampUnsure(recordings, previous = serverOnly, next = elsewhere).isEmpty())
+        // A first sign-in stamps none.
+        assertTrue(Owner.stampUnsure(recordings, previous = null, next = omar).isEmpty())
+    }
+
+    /** One that no sign-in could stamp, for it was not in the library yet: its owner is worked out by the same rule. */
+    @Test
+    fun `one that was still running at that sign-in stays with such an account only when it is in a project`() {
+        assertEquals(serverOnly, Owner.keptFor(serverOnly, omar, inProject = true, newSignIn = true))
+        assertEquals("nor read since", serverOnly, Owner.keptFor(serverOnly, serverOnly, inProject = true, newSignIn = true))
+        assertNull("in no project", Owner.keptFor(serverOnly, omar, inProject = false, newSignIn = true))
+        assertNull("the sign-in it was made in", Owner.keptFor(serverOnly, omar, inProject = true, newSignIn = false))
+        assertNull(Owner.keptFor(serverOnly, serverOnly, inProject = true, newSignIn = false))
+    }
+
+    @Test
+    fun `one made under a known account or on another server is held as before, in a project or not`() {
+        val elsewhere = Owner.of("https://other.example.com", null)
+        for (inProject in listOf(true, false)) {
+            for (newSignIn in listOf(true, false)) {
+                fun kept(made: Owner?, current: Owner?) = Owner.keptFor(made, current, inProject, newSignIn)
+                assertEquals(ana, kept(ana, omar))
+                assertEquals("until it is known who is here", ana, kept(ana, serverOnly))
+                assertNull("the same account again", kept(ana, ana))
+                assertEquals(elsewhere, kept(elsewhere, omar))
+                assertNull("made under none", kept(null, omar))
+            }
+        }
     }
 
     @Test

@@ -25,6 +25,7 @@ import com.echoledger.mobile.data.LanguageMarkDto
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.MarkerDto
 import com.echoledger.mobile.data.PauseDto
+import com.echoledger.mobile.madad.call.CallOwner
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.DiscardWorker
 import com.echoledger.mobile.notify.Notifications
@@ -71,6 +72,8 @@ data class RunningNote(
     val who: String? = null,
     /** The account it was made under. */
     val owner: Owner? = null,
+    /** The phone's count of sign-ins when it began ([AppSettings.signIns]): the same count later is the same sign-in. */
+    val signIns: Long? = null,
     /** Stop and delete was counting down to its delete. */
     val deleting: Boolean = false,
     /** Whose file our user picked for the call ([LocalRecording.pickedFile]). */
@@ -78,6 +81,48 @@ data class RunningNote(
     /** Stopped, but it could not be saved then: the recording as Stop would have stored it. */
     val stopped: LocalRecording? = null
 )
+
+/** Whose sign-in [settings] hold. */
+internal fun ownerOf(settings: AppSettings) = CallOwner(settings.serverUrl, settings.deviceId, settings.signIns, settings.plan.workspaceId)
+
+/**
+ * Whether someone may have signed in since the phone counted [signIns] ([AppSettings.signIns]; null: nobody noted it). Not
+ * while it names no account: each sign-in since accounts are kept names one, and marks what is in the library by then.
+ */
+internal fun newSignIn(signIns: Long?, now: AppSettings): Boolean = now.account != null && signIns != now.signIns
+
+/** Whose a recording is: the account it began under ([began]), whoever signs in while it runs. [project]: its own, if any. */
+internal class RecordingOwner(began: AppSettings, private val project: String? = null) {
+    private val signIn = ownerOf(began)
+
+    /** The phone's count of sign-ins when it began, for its note. */
+    val signIns: Long get() = signIn.signIn
+
+    /** A sign-in learns only from its first answer whose it is: the account known last while that sign-in held. */
+    @Volatile private var account = UnfinishedRecordings.account(began)
+
+    /** Whether the sign-in it began under is over [now]. */
+    fun left(now: AppSettings): Boolean = signIn.left(ownerOf(now))
+
+    fun account(now: AppSettings): Owner? {
+        if (!left(now)) account = UnfinishedRecordings.account(now)
+        return account
+    }
+
+    /**
+     * The account it waits for, or stays with while nobody can say whether that one is signed in [now] ([Owner.keptFor]);
+     * null while it is the one signed in.
+     */
+    fun heldFor(now: AppSettings): Owner? =
+        Owner.keptFor(account(now), UnfinishedRecordings.account(now), inProject = project != null, newSignIn = newSignIn(signIns, now))
+
+    /**
+     * The phone's key as [take] gives it, or none once the sign-in it began under is over: it then asks the server for
+     * nothing more, as on a phone that is signed out. [now] is read after the key: a sign-in counts itself before it
+     * saves its own.
+     */
+    suspend fun <K : Any> key(take: suspend () -> K?, now: suspend () -> AppSettings): K? = take()?.takeUnless { left(now()) }
+}
 
 /**
  * A recording is on the phone's storage from its first second, not only from Stop: its sound and a [RunningNote] lie in the
@@ -261,7 +306,11 @@ object UnfinishedRecordings {
         graph.recordings.get(left.id)?.let { saved ->
             // Being deleted as it was saved: its Undo is gone, so it waits for the person and is never sent by itself.
             if (left.note?.deleting == true && !saved.restoredDelete) Decisions.chooseAgain(context, left.id)
-            afterSaving(context, graph, graph.recordings.get(left.id) ?: saved, null)
+            val now = graph.recordings.get(left.id) ?: saved
+            val owned = left.note?.let { note ->
+                lookAgain(graph, now) { madeUnder(context, note.owner, note.startedAtMs, now.clientId, note.signIns, it) }
+            }
+            afterSaving(context, graph, owned ?: now, null)
             forget(context, left.id)
             return true
         }
@@ -270,7 +319,9 @@ object UnfinishedRecordings {
             forget(context, left.id)
             return true
         }
-        val stopped = left.note?.stopped?.copy(owner = madeUnder(context, left.note.owner, left.note.startedAtMs, account(settings)))
+        val stopped = left.note?.let { note ->
+            note.stopped?.let { it.copy(owner = madeUnder(context, note.owner, note.startedAtMs, it.clientId, note.signIns, settings)) }
+        }
         val cut = if (stopped == null) left.sound?.let { cutShort(context, settings, left, it, known) } else null
         val meta = (stopped ?: cut?.meta)?.takeIf { left.note?.sound != false }
         if (left.sound == null || meta == null) {
@@ -289,16 +340,13 @@ object UnfinishedRecordings {
             CaptureLog.add(context, "recording cut short", "still not saved: ${failure.javaClass.simpleName}")
             return false
         }
-        // Someone else signed in while it was being saved: that sign-in could not stamp it yet.
-        val account = account(graph.settings.current())
-        if (account != account(settings)) {
-            val startedAtMs = left.note?.startedAtMs ?: cut?.startMs ?: System.currentTimeMillis()
-            val owner = madeUnder(context, left.note?.owner, startedAtMs, account)
-            graph.recordings.update(stored.id) { if (it.owner == null) it.copy(owner = owner) else it }
+        val startedAtMs = left.note?.startedAtMs ?: cut?.startMs ?: System.currentTimeMillis()
+        val owned = lookAgain(graph, stored) {
+            madeUnder(context, left.note?.owner, startedAtMs, stored.clientId, left.note?.signIns, it)
         }
         val seconds = stored.durationMs / 1000
         CaptureLog.add(context, "recording cut short", "saved at the next ${if (cut != null) "start" else "try"}: $seconds s")
-        afterSaving(context, graph, stored, cut)
+        afterSaving(context, graph, owned, cut)
         // Its note goes last: an app that closes again before this goes on with it at the start after that.
         forget(context, stored.id)
         return true
@@ -318,12 +366,24 @@ object UnfinishedRecordings {
     fun account(settings: AppSettings): Owner? = settings.account ?: settings.serverUrl?.let { Owner.of(it, null) }
 
     /**
-     * The account it was made under, when it is not the one signed in now ([Owner]): it never goes into someone else's
-     * library. Not noted (an older version's file): the account signed in when it began.
+     * The account it was made under, when it is not the one signed in [now] ([Owner]): it never goes into someone else's
+     * library. Not noted (an older version's file): the account signed in when it began. One known by its server alone
+     * stays with a recording for a [project] as well ([Owner.keptFor]), unless the phone still counts the [signIns] of when
+     * it was made; null: nobody can say so.
      */
-    private fun madeUnder(context: Context, noted: Owner?, startedAtMs: Long, current: Owner?): Owner? {
-        val made = noted ?: MissedRecordingStore.accountAt(MissedRecordingStore.switches(context), startedAtMs, current)
-        return made?.takeUnless { Owner.mayUpload(it, current) }
+    internal fun madeUnder(context: Context, noted: Owner?, startedAtMs: Long, project: String?, signIns: Long?, now: AppSettings): Owner? {
+        val made = noted ?: MissedRecordingStore.accountAt(MissedRecordingStore.switches(context), startedAtMs, account(now))
+        return Owner.keptFor(made, account(now), inProject = project != null, newSignIn = newSignIn(signIns, now))
+    }
+
+    /**
+     * [stored] is in the library, and nothing is asked for it yet: someone else may have signed in while it was being saved,
+     * and that sign-in could not stamp it. [owner]: the account it waits for by the settings of now.
+     */
+    internal suspend fun lookAgain(graph: AppGraph, stored: LocalRecording, owner: (AppSettings) -> Owner?): LocalRecording {
+        if (stored.owner != null) return stored
+        val waitsFor = owner(graph.settings.current()) ?: return stored
+        return graph.recordings.update(stored.id) { if (it.owner == null) it.copy(owner = waitsFor) else it } ?: stored
     }
 
     private fun cutShort(context: Context, settings: AppSettings, left: Left, sound: File, known: CallJournal.Call?): Cut? {
@@ -400,7 +460,7 @@ object UnfinishedRecordings {
             callerSource = caller?.source,
             callerNumber = caller?.number,
             captureWarning = note?.warning,
-            owner = madeUnder(context, note?.owner, startMs, account(settings)),
+            owner = madeUnder(context, note?.owner, startMs, note?.clientId, note?.signIns, settings),
             // Its Undo went with the app, or nobody knows any more whether it was deleted: it waits for the person, as every
             // such delete does, and is never kept or sent by itself.
             restoredDelete = note == null || note.deleting

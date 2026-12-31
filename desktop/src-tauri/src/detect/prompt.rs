@@ -4,7 +4,7 @@
 
 use super::classify::{self, SourceApp};
 use super::decide::{TreeAudio, is_browser_tree};
-use super::sites::{self, NEVER, SiteRule};
+use super::sites::{self, NEVER, SiteRule, SiteVerdict};
 use super::web_calls::{CallSites, TabSite, tab_site};
 use super::{PROTECTED, names};
 
@@ -18,7 +18,7 @@ pub const ASK_HOLD_MS: u64 = 60_000;
 pub const ASK_RESUME_MS: u64 = 2_000;
 /// A rule "Always record" keeps outranks the built-in call rules (30, WhatsApp Web 10): the person's choice wins a tie.
 pub const ALWAYS_PRIORITY: u8 = 50;
-/// Never-record rules use 100 (they are checked before any call rule anyway).
+/// Never-record rules use 100 (what stands beside such a site is judged by `sites::match_site`, not by this number).
 pub const NEVER_PRIORITY: u8 = 100;
 
 /// What the prompt says of an app using the microphone.
@@ -58,6 +58,20 @@ pub fn chip_subject(t: &TreeAudio, system: Option<&str>, sites: &CallSites) -> C
     let name = t.name.trim();
     let mark = names::known_app(name).and_then(|a| a.mark).map(str::to_string);
     ChipSubject { app, browser: false, site: None, mark, can_rule: !name.is_empty() && name != PROTECTED, test_page: false }
+}
+
+/// The tree the prompt keeps and what it says of it (pure): as [`chip_subject`], but beside a never-record site only the
+/// call page the question may name counts (`sites::match_site_but`), so it never names that site as the call, nor a call
+/// app that isn't to be recorded (`off`); any other page there is "A website in Google Chrome". No rule is offered: none
+/// would start a recording by itself there. A test page in any window still holds the Assistant off.
+pub fn asked_page(t: &TreeAudio, rules: &[SiteRule], off: &dyn Fn(&str) -> bool, system: Option<&str>, known: &CallSites) -> (TreeAudio, ChipSubject) {
+    let judged = if is_browser_tree(t) { sites::match_site_but(&t.titles, &t.urls, rules, off) } else { SiteVerdict::Unknown };
+    let SiteVerdict::Beside { page } = judged else { return (t.clone(), chip_subject(t, system, known)) };
+    // A private window open: which page uses the microphone can't be told, so none is named.
+    let page = page.filter(|_| !names::private_window(&t.titles));
+    let tree = TreeAudio { titles: Vec::new(), urls: page.into_iter().collect(), test_page: is_test_page(t, known), ..t.clone() };
+    let chip = ChipSubject { can_rule: false, ..chip_subject(&tree, system, known) };
+    (tree, chip)
 }
 
 /// Whether a browser tree shows a test or exam page in any of its windows (pure, yes or no only): the browser's own
@@ -250,9 +264,10 @@ impl AskClock {
 /// second look): never every second, as `osascript` starts a process each time.
 pub const TAB_READ_EVERY_MS: u64 = 15_000;
 
-/// One read of a browser's tabs: the hosts of the tab in front of each window (never more of an address), whether a
-/// private window is open (then which tab uses the microphone can't be told, and no site is named), and whether any
-/// window, a private one's too, shows a test or exam page (the browser counts them: only the number comes back).
+/// One read of a browser's tabs: what is kept of the tab in front of each window ([`front_pages`], never more of an address
+/// than its host), whether a private window is open (then which tab uses the microphone can't be told, and no site is
+/// named), and whether any window, a private one's too, shows a test or exam page (the browser counts them: only the number
+/// comes back).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TabRead {
     pub hosts: Vec<String>,
@@ -275,19 +290,19 @@ impl TabRead {
 
 /// What the tab script answered (pure): with `counts_private` its first item is the number of private windows, its
 /// second the number of windows (private ones too) on a test or exam page, then the other windows' addresses; else the
-/// addresses alone, a test page told by their hosts. Reduced to hosts here, so nothing more is ever kept. None when the
-/// answer doesn't read.
+/// addresses alone, a test page told by their hosts. Reduced here ([`front_pages`]), so nothing more is ever kept. None
+/// when the answer doesn't read.
 pub fn tab_read_from(output: &str, counts_private: bool) -> Option<TabRead> {
     let items = sites::parse_osascript_list(output);
     if !counts_private {
-        let hosts = hosts_only(&items);
+        let hosts = front_pages(&items);
         let test_open = hosts.iter().any(|h| sites::is_assessment(h));
         return Some(TabRead { hosts, private_open: false, test_open });
     }
     let [private, tests, urls @ ..] = items.as_slice() else { return None };
     let private = private.trim().parse::<u32>().ok()?;
     let tests = tests.trim().parse::<u32>().ok()?;
-    Some(TabRead { hosts: hosts_only(urls), private_open: private > 0, test_open: tests > 0 })
+    Some(TabRead { hosts: front_pages(urls), private_open: private > 0, test_open: tests > 0 })
 }
 
 /// The test and exam pages' words a tab script looks for in each window's address (pure): `://site/` or `.site/` for a
@@ -373,6 +388,67 @@ pub fn hosts_only(urls: &[String]) -> Vec<String> {
         // A test or exam page on a site's path keeps the group's own entry ("leetcode.com/assessment"), never the rest.
         .filter_map(|u| super::web_calls::now().assessment_entry(u).or_else(|| sites::url_host(u)))
         .collect()
+}
+
+/// The browsers' own pages by their scheme (a new tab, settings, history): no call is in one.
+const BROWSER_PAGES: [&str; 17] = [
+    "about",
+    "arc",
+    "bookmarks",
+    "brave",
+    "chrome",
+    "chrome-error",
+    "chrome-native",
+    "chrome-search",
+    "chrome-untrusted",
+    "devtools",
+    "edge",
+    "favorites",
+    "history",
+    "opera",
+    "safari-resource",
+    "topsites",
+    "vivaldi",
+];
+
+/// What is kept of the pages in front of a browser's windows (pure), never more of an address: a web page's host or a test
+/// page's own entry; a page without a host by its kind alone ([`sites::FILE`], [`sites::EXTENSION`], [`sites::PAGE`]); one
+/// whose address can't be known as [`sites::UNREAD`]. A new tab and the browser's own pages are left out. What it kept reads
+/// the same again.
+pub fn front_pages(urls: &[String]) -> Vec<String> {
+    urls.iter().filter_map(|u| front_page(u.trim())).collect()
+}
+
+fn front_page(url: &str) -> Option<String> {
+    let kind = |mark: &str| Some(mark.to_string());
+    let web = |url: &str| {
+        let Some(host) = sites::url_host(url) else { return sites::PAGE.to_string() };
+        super::web_calls::now().assessment_entry(url).unwrap_or(host)
+    };
+    if url.is_empty() {
+        return None;
+    }
+    // Windows' address bar shows a file by its path ("C:/Users/…").
+    if url.starts_with(['/', '\\']) || matches!(url.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic()) {
+        return kind(sites::FILE);
+    }
+    let scheme = url.split_once(':').map(|(s, rest)| (s.to_ascii_lowercase(), rest)).filter(|(s, rest)| {
+        let named = s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
+        (named && rest.starts_with("//")) || ["about", "blob", "data", "view-source"].contains(&s.as_str())
+    });
+    let Some((scheme, rest)) = scheme else {
+        // An address bar shows a page without its scheme ("claude.ai/new"); words being typed there hide the page's address.
+        return if url.contains('.') && !url.contains(' ') { Some(web(&format!("https://{url}"))) } else { kind(sites::UNREAD) };
+    };
+    match scheme.as_str() {
+        "http" | "https" => Some(web(url)),
+        "file" => kind(sites::FILE),
+        "unread" => kind(sites::UNREAD),
+        "about" if rest.starts_with("blank") => kind(sites::UNREAD),
+        s if s.ends_with("extension") => kind(sites::EXTENSION),
+        s if BROWSER_PAGES.contains(&s) => None,
+        _ => kind(sites::PAGE),
+    }
 }
 
 /// macOS: the trees of WebKit's shared processes (`com.apple.WebKit.GPU`) named by the app each works for (`owner`,
@@ -713,5 +789,114 @@ mod tests {
         assert_eq!(decide(&teams, &[], true, true), Verdict::Record(SourceApp::MicrosoftTeams));
         // Nobody tied to it: kept as it is.
         assert_eq!(name_web_processes(vec![gpu], |_| None)[0].name, "com.apple.WebKit.GPU");
+    }
+
+    /// A browser's windows as the loop keeps them ([`front_pages`]).
+    fn pages(name: &str, urls: &[&str], titles: &[&str]) -> TreeAudio {
+        TreeAudio { urls: front_pages(&urls.iter().map(|u| u.to_string()).collect::<Vec<_>>()), ..tree(name, &[], titles) }
+    }
+
+    #[test]
+    fn a_page_in_front_is_kept_by_its_host_or_its_kind_and_never_by_more() {
+        let kept = [
+            ("https://meet.google.com/abc-defg-hij?authuser=james", Some("meet.google.com")),
+            ("meet.google.com/abc-defg-hij", Some("meet.google.com")),
+            ("https://us02web.zoom.us/wc/81234567890/join?pwd=x", Some("us02web.zoom.us")),
+            ("https://claude.ai/chat/james", Some("claude.ai")),
+            ("claude.ai/login?returnTo=https://example.com/james", Some("claude.ai")),
+            ("https://leetcode.com/assessment/81234567890", Some("leetcode.com/assessment")),
+            ("file:///Users/x/james.html", Some(sites::FILE)),
+            ("C:/Users/x/james.html", Some(sites::FILE)),
+            (r"\\server\share\james.html", Some(sites::FILE)),
+            ("chrome-extension://abcdefghijklmnop/james.html", Some(sites::EXTENSION)),
+            ("moz-extension://0b9e/james.html", Some(sites::EXTENSION)),
+            ("blob:https://example.com/james", Some(sites::PAGE)),
+            ("about:blank", Some(sites::UNREAD)),
+            ("weather in james town", Some(sites::UNREAD)),
+            ("chrome://newtab/", None),
+            ("edge://settings/", None),
+            ("about:newtab", None),
+            ("favorites://", None),
+            ("", None),
+        ];
+        for (url, wanted) in kept {
+            let once = front_pages(&[url.to_string()]);
+            assert_eq!(once.first().map(String::as_str), wanted, "{url}");
+            assert_eq!(front_pages(&once), once, "read again: {url}");
+            assert!(!once.iter().any(|p| ["james", "Users", "abc-defg", "81234567890"].iter().any(|more| p.contains(more))), "{once:?}");
+        }
+    }
+
+    #[test]
+    fn a_running_meeting_is_kept_by_its_host_alone() {
+        let urls = ["https://meet.google.com/abc-defg-hij?authuser=1", "https://app.zoom.us/wc/join/81234567890", "https://us02web.zoom.us/wc/81234567890/join?pwd=x"];
+        let hosts = ["meet.google.com", "app.zoom.us", "us02web.zoom.us"];
+        // The tabs of a Mac's browser, and Windows' address bars.
+        assert_eq!(tab_read_from(&format!("0, 0, {}", urls.join(", ")), true).unwrap().hosts, hosts);
+        assert_eq!(front_pages(&urls.map(|u| u.trim_start_matches("https://").to_string())), hosts);
+    }
+
+    #[test]
+    fn a_file_in_front_beside_claude_is_asked_about_and_never_named() {
+        let read = tab_read_from("0, 0, https://claude.ai/new, file:///Users/x/james.html", true).unwrap();
+        assert_eq!(read.hosts, ["claude.ai", sites::FILE]);
+        let mut t = tree("com.google.Chrome", &[], &[]);
+        read.apply(&mut t);
+        assert_eq!(decide(&t, &[], true, true), Verdict::Ask);
+        let (kept, chip) = asked_page(&t, &[], &|_: &str| false, None, &CallSites::fallback());
+        assert_eq!((chip.app.as_deref(), chip.browser, chip.site, chip.mark, chip.can_rule), (Some("Google Chrome"), true, None, None, false));
+        assert!(kept.urls.is_empty() && kept.titles.is_empty(), "{kept:?}");
+    }
+
+    #[test]
+    fn the_question_never_names_the_never_record_site_beside_a_call() {
+        let known = CallSites::fallback();
+        let asked = |t: &TreeAudio, rules: &[SiteRule], off: &str| {
+            let (kept, chip) = asked_page(t, rules, &|app: &str| app == off, None, &known);
+            assert!(!kept.urls.iter().chain(&kept.titles).any(|s| s.to_lowercase().contains("claude") || s.contains("private.example.test")), "{kept:?}");
+            // No rule is offered there: none would start a recording by itself.
+            assert_eq!((chip.app.as_deref(), chip.browser, chip.can_rule), (Some("Google Chrome"), true, false));
+            (kept, chip)
+        };
+        // A calling site known by its address: named.
+        for t in [pages("com.google.Chrome", &["claude.ai", "app.slack.com"], &[]), pages("chrome.exe", &["claude.ai", "app.slack.com"], &["New chat - Claude - Google Chrome", "Standup - Slack - Google Chrome"])] {
+            let (_, chip) = asked(&t, &[], "");
+            assert_eq!((chip.site.as_ref().and_then(|s| s.product.as_deref()), chip.test_page), (Some("Slack"), false));
+        }
+        // Beside the person's own site, and a meeting that runs.
+        let (_, chip) = asked(&pages("com.google.Chrome", &["private.example.test", "https://meet.google.com/abc-defg-hij"], &[]), &[host("private.example.test", NEVER)], "");
+        assert_eq!(chip.site.and_then(|s| s.product).as_deref(), Some("Google Meet"));
+        // A page nobody knows, a title that speaks of a call, an app that isn't to be recorded: none is named, in the first
+        // look too.
+        for (t, off) in [
+            (pages("com.google.Chrome", &["claude.ai", "calls.example.test"], &[]), ""),
+            (pages("com.google.Chrome", &["claude.ai", "file:///Users/x/james.html", "web.whatsapp.com"], &[]), "whatsapp_web"),
+            (pages("chrome.exe", &[], &["ChatGPT - Google Chrome", "WhatsApp tips - YouTube - Google Chrome"]), ""),
+        ] {
+            let (kept, chip) = asked(&t, &[], off);
+            assert_eq!((chip.site, chip.mark), (None, None));
+            let (first, site) = first_look(&kept, None);
+            assert_eq!((site, first.can_rule), (None, false));
+        }
+    }
+
+    #[test]
+    fn a_test_page_and_a_private_window_keep_their_own_rules_beside_a_never_record_site() {
+        let known = CallSites::fallback();
+        let asked = |t: &TreeAudio| asked_page(t, &[], &|_: &str| false, None, &known);
+        // A test page: recording only, never the Assistant; it isn't a call's page, so it isn't named beside Claude.
+        let (kept, chip) = asked(&pages("com.google.Chrome", &["claude.ai", "app.codility.com"], &[]));
+        assert_eq!((chip.test_page, kept.test_page, chip.site, chip.can_rule), (true, true, None, false));
+        // The browser's own count, no address read.
+        let counted = TreeAudio { test_page: true, ..pages("com.google.Chrome", &["claude.ai", "calls.example.test"], &[]) };
+        assert!(asked(&counted).1.test_page);
+        // A private window: nothing is named, as without the never-record site.
+        let private = tree("chrome.exe", &[], &["ChatGPT - Google Chrome (Incognito)", "Standup - Slack - Google Chrome"]);
+        let (_, chip) = asked(&private);
+        assert_eq!((chip.site, chip.can_rule), (None, false));
+        // No never-record site in front, or nothing else: as before.
+        for t in [tree("com.google.Chrome", &["calls.example.test"], &[]), tree("com.google.Chrome", &["claude.ai"], &[]), tree("Softphone.exe", &[], &[])] {
+            assert_eq!(asked(&t), (t.clone(), chip_subject(&t, None, &known)));
+        }
     }
 }

@@ -67,11 +67,11 @@ show. Follow it from top to bottom. It takes about **1½ to 2 hours**.
 
 | ☐ | # | Do this | You should see | Ref |
 |---|---|---|---|---|
-| ☐ | 25 | Use voice input in ChatGPT, Claude and Gemini for about 30 seconds each. | Nothing is recorded. After each one stops using the microphone, Settings › Calls & meetings › Why a call wasn't recorded says "Last not recorded: <site> at <time>, because it's on your never-record list." for the websites (chatgpt.com, claude.ai, gemini.google.com); the desktop apps read "…, because it isn't a call app EchoLedger knows." (since v1.8.1) | V-D1 |
+| ☐ | 25 | Use voice input in ChatGPT, Claude and Gemini for about 30 seconds each, with no other page in front of a second window of that browser. Then talk with one of them by voice, so that it answers aloud, while a second window of the same browser shows WhatsApp Web; while it goes on talking, bring another tab in front of the AI page and wait half a minute. Then the same with meet.google.com without a meeting, with a Meet page that has a meeting's code, and with an .html file of this computer. A new voice chat each time; on a Mac with Automation allowed for the browser. | Alone: nothing is recorded and nothing is asked. After each one stops using the microphone, Settings › Calls & meetings › Why a call wasn't recorded says "Last not recorded: <site> at <time>, because it's on your never-record list." for the websites (chatgpt.com, claude.ai, gemini.google.com); the desktop apps read "…, because it isn't a call app EchoLedger knows." (since v1.8.1). With the second window: nothing is recorded by itself either, not beside the meeting's code and not with another tab in front of the AI page. After about 3 seconds the question comes and stays its whole time: "WhatsApp Web is using your microphone", "Google Meet …", and for the file "A website in Google Chrome …". It never names ChatGPT, Claude or Gemini. | V-D1 |
 | ☐ | 26 | Record a 20-second voice message in WhatsApp Desktop. | No recording starts. After it stops using the microphone, Settings › Calls & meetings › Why a call wasn't recorded says "Last not recorded: WhatsApp at <time>, because no sound is playing, so it looks like dictation." (since v1.8.1) | V-D2 |
 | ☐ | 27 | Start a Google Meet call in Chrome with your second person. Keep typing in Notepad. | Recording starts within about 3 seconds. The pill appears at the top without taking the focus, and your typing is not interrupted. | V-D3, V-D7 |
 | ☐ | 28 | Click a button on the pill straight away. | It works on the first click. Clicks next to the pill reach the window underneath. | V-D7 |
-| ☐ | 29 | In the Meet call, open a ChatGPT tab for a minute, then come back. | The recording continues, still labelled Google Meet. | V-D4 |
+| ☐ | 29 | In the Meet call, open a ChatGPT tab for a minute, then come back. Then open ChatGPT in a second window of the same browser and leave it in front there for a minute. Hang up, and start a new Meet call with ChatGPT still there. Press **Record**. | The recording continues, still labelled Google Meet, also with ChatGPT in the second window. The new call isn't recorded by itself: after about 3 seconds "Google Meet is using your microphone" comes, and **Record** keeps both sides (labelled Other). | V-D4 |
 | ☐ | 30 | Press **Ctrl+Shift+Space**. | Live captions appear: "Me" and "Client" in different colours. Notepad keeps the focus. | W-08 |
 | ☐ | 31 | Let many long sentences come in and scroll the captions up. | The header stays inside the card, long text wraps, and "Jump to live" returns to the newest line. | V-D18 |
 | ☐ | 32 | Share your screen in Meet (or Zoom). | The captions, the pill and the review card cannot be seen in the shared view. | W-09, V-D15 |
@@ -906,11 +906,19 @@ The settings are the Mac's "Show EchoLedger in the menu bar" and "Show timer in 
 
 With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
 never-record list (Settings › Calls & meetings › Websites), so voice in them is silently never recorded and the prompt
-never shows for them while those switches are on. To see the prompt for an AI site, switch its rule off there.
+never shows for them while those switches are on and no other page is in front of another window of that browser. To see
+the prompt for an AI site, switch its rule off there.
 Meet, Zoom and Teams in a browser are on that page too, under "Record calls on": EchoLedger records them by itself, on a
 new link too, and asks nothing. For a check that needs the prompt for one of them, switch its website off there first,
 and on again after. The app's own switch, under Record automatically, is not the same: with that off, the call is
 ignored.
+With an AI site in front of one window and another page in front of another, nothing is recorded by itself, not even a
+Meet or Zoom call that runs. Every other page is asked about: a known call page by its name (Google Meet, Zoom, WhatsApp
+Web, Teams), any other one, a file or an extension's page too, as "A website in Google Chrome". The prompt never names
+the AI site there and has no Always and no Never for … in ⌄. Once seen, the AI site counts until the browser lets go of
+the microphone, also behind another tab. A new tab is no page, and a call page whose app is off under Record
+automatically is not asked about. A site of your own never-record rules counts like an AI site. Windows: where no
+address bar can be read, the windows' titles count, and the question names no page.
 
 | # | Check | Expected |
 |---|---|---|

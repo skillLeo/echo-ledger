@@ -667,6 +667,34 @@ describe('what a crash leaves behind', function () {
         expect($session->fresh()->report_status)->toBe('failed');
         Queue::assertPushed(MakeAssistReportJob::class, 1);
     });
+
+    it('makes one report, paid once, of a session whose app never came back, however often the job comes', function () {
+        $this->freezeTime();
+        $ai = fakeAssistReportAi();
+        $id = practiceSession($this, $this->api(Fx::token(assistPerson('pro'))));
+
+        $this->travel(9)->hours();
+        Artisan::call('assist:sweep');
+        $this->travel(5)->minutes();
+        Artisan::call('assist:sweep');
+
+        $session = assistSessionOf($id);
+        expect($session)->toMatchArray(['status' => 'ended', 'seconds_used' => 900, 'report_status' => 'ready'])
+            ->and($session->report['ai'])->toMatchArray(['status' => 'ready', 'runs' => 1])->and($ai->inputs)->toHaveCount(1)
+            ->and(UsageLedgerEntry::query()->withoutGlobalScopes()->where('report_id', 'like', "assist/report-{$id}-%")->count())->toBe(1);
+    });
+
+    it('asks the AI nothing for such a session without a word', function () {
+        $ai = fakeAssistReportAi();
+        $id = $this->api(Fx::token(assistPerson('pro')))->postJson('/api/assist/sessions', ['platform' => 'android', 'practice' => true])->assertCreated()->json('session.id');
+
+        $this->travel(21)->minutes();
+        Artisan::call('assist:sweep');
+
+        $session = assistSessionOf($id);
+        expect($session->status)->toBe('ended')->and($session->report['ai'])->toMatchArray(['status' => 'skipped', 'reason' => 'nothing_said'])
+            ->and($ai->inputs)->toBe([])->and(AssistUsage::query()->where('assist_session_id', $id)->count())->toBe(0);
+    });
 });
 
 describe('the review\'s minors', function () {

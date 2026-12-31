@@ -55,7 +55,6 @@ import com.echoledger.mobile.madad.call.AppHost
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallChecks
 import com.echoledger.mobile.madad.call.CallNames
-import com.echoledger.mobile.madad.call.CallOwner
 import com.echoledger.mobile.madad.call.CallPeople
 import com.echoledger.mobile.madad.call.CallUnlock
 import com.echoledger.mobile.madad.call.PeopleHost
@@ -1892,7 +1891,7 @@ class RecordingService : LifecycleService() {
         keepsSound: Boolean = false,
         again: suspend () -> CaptionTokens.Outcome.Token?
     ): CaptionTokens.Outcome.Token? {
-        val api = graph.api() ?: run {
+        val api = keyFor(session) ?: run {
             AssistHub.recordingNotOpened(com.echoledger.mobile.core.Problems.SIGN_IN)
             return null
         }
@@ -2178,7 +2177,7 @@ class RecordingService : LifecycleService() {
                     sessionRuns = { AssistHub.active.value != null },
                     cardShows = { Settings.canDrawOverlays(this@RecordingService) },
                     start = {
-                        val api = graph.api()
+                        val api = keyFor(session)
                         if (api == null) {
                             AssistHub.Start.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
                         } else {
@@ -2293,8 +2292,8 @@ class RecordingService : LifecycleService() {
 
     private fun callWindow(settings: AppSettings) = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.CALL_WINDOW] == true
 
-    private fun ownerOf(settings: AppSettings) =
-        CallOwner(settings.serverUrl, settings.deviceId, settings.signIns, settings.plan.workspaceId)
+    /** The phone's key for what [session] asks the server; none once the sign-in it began under is over. */
+    private suspend fun keyFor(session: Capture): ApiClient? = session.owner.key({ graph.api() }, { graph.settings.current() })
 
     /** Asked once, as the helper is asked to record: the switch holds for the whole recording. */
     private fun expectChecks(session: Capture) {
@@ -2350,8 +2349,6 @@ class RecordingService : LifecycleService() {
 
     /** What the checks of [session] need of it, and what they give the captions of before. */
     private inner class CheckedRecording(private val session: Capture) : AppHost {
-        private val owner = ownerOf(settings)
-
         override val recording: String get() = session.id
 
         override fun recordedMs(): Long = session.recordedMs()
@@ -2384,7 +2381,7 @@ class RecordingService : LifecycleService() {
         }
 
         // Read fresh: the last results of a call can come after this service, which then hears of no change any more.
-        override suspend fun api() = if (owner.left(ownerOf(graph.settings.current()))) null else graph.api()
+        override suspend fun api() = keyFor(session)
 
         override fun relayPins(): List<String> = settings.relayPins
 
@@ -2761,12 +2758,13 @@ class RecordingService : LifecycleService() {
                     callerSource = caller?.source,
                     callerNumber = caller?.number,
                     captureWarning = session.warning,
+                    owner = session.owner.heldFor(settings),
                     // Stored only to be deleted: should the app close before that is written, it waits for the person.
                     restoredDelete = deleteAtMs != null
                 )
                 asStored = meta
                 graph.recordings.importPlainFile(meta, session.file)
-            }.onFailure { Log.e(TAG, "saving recording failed", it) }.getOrNull()
+            }.onFailure { Log.e(TAG, "saving recording failed", it) }.getOrNull()?.let { owned(session, it) }
             // Not saved (a full phone): the sound stays and is tried again, unless the call was to be deleted or skipped.
             val later = stored == null && deleteAtMs == null && skip == null &&
                 UnfinishedRecordings.saveLater(this, session.note(), asStored)
@@ -2955,6 +2953,11 @@ class RecordingService : LifecycleService() {
         return (endedMs - talkMs - session.startedAt.toEpochMilli()).coerceAtLeast(0)
     }
 
+    /** [stored] with the account it waits for, when someone else signed in while it was being saved. On the finishing thread. */
+    private fun owned(session: Capture, stored: LocalRecording): LocalRecording = runCatching {
+        kotlinx.coroutines.runBlocking { UnfinishedRecordings.lookAgain(graph, stored, session.owner::heldFor) }
+    }.onFailure { Log.e(TAG, "whose recording it is could not be looked at again", it) }.getOrDefault(stored)
+
     /** Short (missed/rejected) calls are dropped without asking, and so is a recording the person discards. */
     private fun discardCapture(recordingId: String, why: String) {
         CallJournal.finish(this, recordingId, CallJournal.Result.DISCARDED, why)
@@ -3008,6 +3011,7 @@ class RecordingService : LifecycleService() {
     private inner class Capture(val id: String, val sourceApp: String, channels: Int, val fromCall: Boolean, val clientId: String?) {
         val startedAt: Instant = Instant.now()
         private val startNanos = System.nanoTime()
+        val owner = RecordingOwner(settings, clientId)
         val file = UnfinishedRecordings.begin(this@RecordingService, id)
         private var watch: UnfinishedRecordings.Watch? = null
 
@@ -3269,7 +3273,8 @@ class RecordingService : LifecycleService() {
                 bannerShown = bannerShown,
                 warning = warning,
                 who = who,
-                owner = UnfinishedRecordings.account(settings),
+                owner = owner.account(settings),
+                signIns = owner.signIns,
                 deleting = deleting,
                 pickedFile = pickedFile()
             )

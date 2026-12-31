@@ -57,5 +57,27 @@ data class Owner(val server: String, val email: String? = null) {
             if (previous == null || previous.mayUploadAs(next)) return emptyList()
             return recordings.filter { it.owner == null }.map { it.copy(owner = previous) }
         }
+
+        /**
+         * The same sign-in when [previous] is known by its server alone, so that nobody can say whether [next] is someone
+         * else: a recording that has a project is stamped with [previous] and goes only with that project ([sure]). One
+         * without goes on as before, and so does one with only a file picked for its call: that file is looked at again
+         * with each try. Returns only the recordings that changed.
+         */
+        fun stampUnsure(recordings: List<LocalRecording>, previous: Owner?, next: Owner): List<LocalRecording> {
+            if (previous == null || sure(previous) || !previous.mayUploadAs(next)) return emptyList()
+            return recordings.filter { it.owner == null && it.clientId != null }.map { it.copy(owner = previous) }
+        }
+
+        /**
+         * The owner of a recording no sign-in could stamp (it was running, being saved, or left by a closed app): the
+         * account it was [made] under, when it waits for that one ([heldFor]). One known by its server alone stays as well
+         * when the recording is [inProject] and there may have been a [newSignIn] since, by the rule of [stampUnsure].
+         */
+        fun keptFor(made: Owner?, current: Owner?, inProject: Boolean, newSignIn: Boolean): Owner? =
+            heldFor(made, current) ?: made?.takeIf { newSignIn && inProject && !sure(it) }
+
+        /** Whether it is known whose a recording is: the current account's (no [owner]), or one known by its email. */
+        fun sure(owner: Owner?): Boolean = owner == null || owner.email != null
     }
 }

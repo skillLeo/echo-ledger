@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Entitlements;
 
 use App\Exceptions\ApiError;
+use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Mail\UpgradeReceiptRequestedMail;
+use App\Models\Plan;
 use App\Models\PromoCodeUse;
 use App\Models\UpgradeRequest;
 use App\Models\UpgradeRequestProof;
@@ -232,7 +234,10 @@ final class PaymentProofs
         return $request;
     }
 
-    /** The customer cancels a request still open: it is declined with "Cancelled by you" and a promo use comes back. */
+    /**
+     * The customer cancels a request still open: it is declined with "Cancelled by you" and a promo use comes back. With
+     * a payment said or a receipt on it, the staff who answer upgrade requests are told to look for the money.
+     */
     public function cancel(UpgradeRequest $request, User $user): UpgradeRequest
     {
         if ($request->user_id !== $user->id) {
@@ -249,8 +254,29 @@ final class PaymentProofs
             return $current;
         });
         $this->audit->record('upgrade_cancelled', $user->id, $request, 'Upgrade request '.$request->reference_code.' cancelled');
+        // A receipt added but not sent yet counts too: the money may be on its way all the same.
+        if ($request->paid_at !== null || $request->proofs()->exists()) {
+            $this->tellRefundMayBeDue($request);
+        }
 
         return $request;
+    }
+
+    /**
+     * A customer cancelled a request they may have paid for: the staff who answer upgrade requests hear it (bell and
+     * email). Unlike UpgradeRequests::tellRefundDue(), nobody has confirmed this payment, so staff look first.
+     */
+    private function tellRefundMayBeDue(UpgradeRequest $request): void
+    {
+        $customer = $request->user;
+        $subject = UpgradeRequests::subjectName($request);
+        $said = $request->paid_at !== null ? 'after saying they paid' : 'with a receipt added but not sent';
+        $amount = $request->amount_due_pkr !== null ? Plan::rupees($request->amount_due_pkr) : (string) $request->amount_due;
+        $payment = ($amount !== '' ? "{$amount} · " : '')."{$request->reference_code}."
+            .($request->payment_reference !== null ? " Transaction ID {$request->payment_reference}." : '');
+        app(UpgradeRequests::class)->alertStaffAbout("Refund may be due: {$subject}",
+            "{$customer->name} ({$customer->email}) cancelled their request for {$subject} {$said}. {$payment} The payment was not confirmed yet. Look whether the money came; if yes, send it back.",
+            $customer, ViewCustomer::getUrl(['record' => $customer], panel: 'admin'), 'Open their page');
     }
 
     /**

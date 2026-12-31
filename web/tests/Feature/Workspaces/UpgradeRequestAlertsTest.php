@@ -2,9 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
+use App\Exceptions\ApiError;
+use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Pages\Upgrade\ChoosePlan;
+use App\Filament\Pages\Upgrade\RequestStatus;
 use App\Filament\Pages\Upgrade\SendReceipt;
 use App\Filament\Support\SettingsContext;
+use App\Mail\StaffNoticeMail;
 use App\Mail\UpgradeRequestAlertMail;
 use App\Models\Plan;
 use App\Models\PromoCode;
@@ -12,7 +17,10 @@ use App\Models\StaffRole;
 use App\Models\UpgradeRequest;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Services\Workspaces\Workspaces;
+use App\Support\WebAddresses;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
@@ -23,7 +31,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 /*
 | Owner decision of 23 Dec 2026: every upgrade request reaches the owner at once, as a bell notice and an email. The
 | staff who answer upgrade requests (the super admin, and any role with upgrades.manage) hear of a new request, of its
-| receipt or transaction ID, and of a plan a promo code switched on; staff without that permission hear nothing.
+| receipt or transaction ID, of a plan a promo code switched on, and of a request cancelled after its receipt; staff
+| without that permission hear nothing.
 */
 
 uses(ApiClient::class);
@@ -58,6 +67,18 @@ function upgradeBell(User $user): array
 function upgradeAlerts(string $email): array
 {
     return Mail::queued(UpgradeRequestAlertMail::class, fn (UpgradeRequestAlertMail $m): bool => $m->hasTo($email))->values()->all();
+}
+
+/** The emails about a cancelled request that may have been paid, queued to [$email], in order. */
+function upgradeRefundNotices(string $email): array
+{
+    return Mail::queued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => $m->hasTo($email))->values()->all();
+}
+
+/** A new request of [$person] for Pro in the workspace they are in. */
+function upgradeAsked(User $person): UpgradeRequest
+{
+    return app(UpgradeRequests::class)->create($person, (int) $person->current_workspace_id, 'pro', null);
 }
 
 it('tells the staff who answer upgrade requests at once, by bell and email, when a bank transfer request is made', function () {
@@ -147,4 +168,103 @@ it('says so when a promo code switched the plan on, and says nothing of a free m
     UpgradeRequest::query()->update(['status' => UpgradeRequest::APPROVED]);
     app(UpgradeRequests::class)->create($this->person, (int) $this->person->current_workspace_id, 'free', null, confirmRetention: true);
     expect(upgradeAlerts('owner@example.test'))->toBe([]);
+});
+
+it('tells the staff to look for the money, by bell and email, when a person cancels after sending a receipt', function () {
+    $id = $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated()->json('id');
+    $this->api($this->token)->post("/api/upgrade-requests/{$id}/proofs", ['file' => receiptUpload(receiptPicture(), 'receipt.png')])->assertCreated();
+    $this->api($this->token)->postJson("/api/upgrade-requests/{$id}/paid", ['payment_reference' => 'FT26313ABC7781'])->assertOk();
+    $this->api($this->token)->postJson("/api/upgrade-requests/{$id}/cancel")->assertOk()->assertJsonPath('payment.stage', 'cancelled');
+    $reference = UpgradeRequest::query()->findOrFail($id)->reference_code;
+
+    $line = "Nida (nida@example.test) cancelled their request for Pro after saying they paid. Rs 2,999 · {$reference}. Transaction ID FT26313ABC7781. "
+        .'The payment was not confirmed yet. Look whether the money came; if yes, send it back.';
+    foreach ([$this->owner, $this->billing] as $staff) {
+        expect(upgradeBell($staff)['Refund may be due: Pro'] ?? null)->toBe($line);
+        $mails = upgradeRefundNotices($staff->email);
+        expect($mails)->toHaveCount(1)
+            ->and($mails[0]->title)->toBe('Refund may be due: Pro')
+            ->and($mails[0]->body)->toBe(WebAddresses::unlinked($line))
+            // Their page in Admin panel › Customers.
+            ->and($mails[0]->url)->toBe(ViewCustomer::getUrl(['record' => $this->person], panel: 'admin'))
+            ->and(html_entity_decode(strip_tags($mails[0]->render()), ENT_QUOTES | ENT_HTML5))->toContain("Rs 2,999 · {$reference}.")->toContain('Open their page');
+    }
+    // Staff without upgrades.manage, and the person, hear nothing of it.
+    expect(upgradeBell($this->support))->toBe([])->and(upgradeRefundNotices('support@example.test'))->toBe([])
+        ->and(upgradeRefundNotices('nida@example.test'))->toBe([]);
+});
+
+it('tells them once when one request is cancelled in two places, also after a receipt was sent again', function () {
+    $proofs = app(PaymentProofs::class);
+    $request = upgradeAsked($this->person);
+    $proofs->markPaid($request, 'FT26313ABC7781', null);
+    $proofs->requestNewReceipt($request->fresh(), $this->owner, 'The receipt is cut off.');
+    $proofs->markPaid($request->fresh(), 'FT26313ABC7782', null);
+    // Another tab has it open still.
+    $open = UpgradeRequest::query()->findOrFail($request->id);
+
+    Filament::setCurrentPanel('app');
+    $this->actingAs($this->person, 'web');
+    SettingsContext::forget();
+    Livewire::test(RequestStatus::class, ['request' => $request->id])->callAction('cancelRequest');
+    expect(fn () => $proofs->cancel($open, $this->person))->toThrow(fn (ApiError $e) => expect($e->apiCode())->toBe('request_decided'));
+
+    foreach ([$this->owner, $this->billing] as $staff) {
+        expect(upgradeRefundNotices($staff->email))->toHaveCount(1)
+            ->and($staff->fresh()->notifications()->get()->where('data.title', 'Refund may be due: Pro'))->toHaveCount(1);
+    }
+    expect(upgradeRefundNotices('owner@example.test')[0]->body)->toContain('Transaction ID FT26313ABC7782.');
+});
+
+it('stays quiet without a receipt and when staff decline, and counts a receipt added but not sent', function () {
+    $proofs = app(PaymentProofs::class);
+    $add = fn (UpgradeRequest $request): string => (string) $this->api($this->token)
+        ->post("/api/upgrade-requests/{$request->id}/proofs", ['file' => receiptUpload(receiptPicture(), 'receipt.png')])->assertCreated()->json('data.id');
+
+    $proofs->cancel(upgradeAsked($this->person), $this->person);
+    // Taken off again before it was sent.
+    $request = upgradeAsked($this->person);
+    $receipt = $add($request);
+    $this->api($this->token)->deleteJson("/api/upgrade-requests/{$request->id}/proofs/{$receipt}")->assertSuccessful();
+    $proofs->cancel($request, $this->person);
+    // Staff looked for the money themselves before they declined.
+    $request = upgradeAsked($this->person);
+    $proofs->markPaid($request, 'FT26313ABC7781', null);
+    app(UpgradeRequests::class)->decline($request->fresh(), $this->owner, 'No payment found.');
+    expect(upgradeRefundNotices('owner@example.test'))->toBe([]);
+
+    $request = upgradeAsked($this->person);
+    $add($request);
+    $proofs->cancel($request, $this->person);
+    $mails = upgradeRefundNotices('owner@example.test');
+    expect($mails)->toHaveCount(1)
+        ->and($mails[0]->body)->toContain("cancelled their request for Pro with a receipt added but not sent. Rs 2,999 · {$request->reference_code}. The payment was not confirmed yet.");
+});
+
+it('tells them also while a new receipt is asked for, and leaves out an amount that is not known', function () {
+    $proofs = app(PaymentProofs::class);
+    $request = upgradeAsked($this->person);
+    $proofs->markPaid($request, 'FT26313ABC7781', null);
+    $proofs->requestNewReceipt($request->fresh(), $this->owner, 'Please send the receipt too.');
+    $request->fresh()->forceFill(['amount_due' => null, 'amount_due_pkr' => null])->save();
+    $proofs->cancel($request->fresh(), $this->person);
+
+    $mails = upgradeRefundNotices('owner@example.test');
+    expect($mails)->toHaveCount(1)
+        ->and($mails[0]->body)->toContain("after saying they paid. {$request->reference_code}. Transaction ID FT26313ABC7781. The payment was not confirmed yet.");
+});
+
+it('names the person who asked and opens their page, also in a team they do not own', function () {
+    $team = Workspace::query()->findOrFail($this->person->current_workspace_id);
+    $admin = Fx::user(['name' => 'Bilal', 'email' => 'bilal@example.test']);
+    app(Workspaces::class)->addMember($team, $admin, WorkspaceRole::Admin);
+    app(Workspaces::class)->switchTo($admin, $team);
+    $request = upgradeAsked($admin->refresh());
+    app(PaymentProofs::class)->markPaid($request, 'FT26313ABC7781', null);
+    app(PaymentProofs::class)->cancel($request->fresh(), $admin);
+
+    $mails = upgradeRefundNotices('owner@example.test');
+    expect($request->workspace_id)->toBe($team->id)->and($mails)->toHaveCount(1)
+        ->and($mails[0]->body)->toStartWith(WebAddresses::unlinked('Bilal (bilal@example.test) cancelled their request for Pro'))
+        ->and($mails[0]->url)->toBe(ViewCustomer::getUrl(['record' => $admin], panel: 'admin'));
 });

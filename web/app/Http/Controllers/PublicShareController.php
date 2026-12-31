@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Projects\ProjectTree;
 use App\Services\ShareLinks;
 use App\Services\Sharing\ShareDownloads;
+use App\Services\Sharing\SoundOnly;
 use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -234,7 +235,8 @@ final class PublicShareController extends Controller
         $transcript = $session->transcripts()->where('status', TranscriptStatus::Completed->value)->get()
             ->sortBy(fn (Transcript $t): int => $t->kind === TranscriptKind::Final ? 0 : 1)->first();
         $primary = $session->recordings()->where('role', 'primary')->first();
-        $hasAudio = $primary !== null && $primary->isReady();
+        // Only sound goes out. The file is looked at when the link has a player or a download at all.
+        $hasAudio = $primary !== null && $primary->isReady() && ($link->include_audio || $link->allow_download) && SoundOnly::of($primary);
 
         // Since Madad: a link to the Arabic view (once made) reads in Arabic: Naskh, its lines right to left.
         $arabicView = $transcript instanceof Transcript && $link->view === 'arabic' && app(TranscriptViews::class)->textsFor($transcript, 'arabic') !== null;
@@ -264,7 +266,8 @@ final class PublicShareController extends Controller
     {
         abort_if($session === null || ! $link->include_audio, 404);
         $recording = $session->recordings()->where('role', 'primary')->first();
-        abort_if($recording === null || ! $recording->isReady(), 404);
+        // Only sound goes out. Asked before the log line: what is not given out was not played.
+        abort_if($recording === null || ! $recording->isReady() || ! SoundOnly::of($recording), 404);
         // A player asks for many ranges: one log line when it starts from the beginning.
         $range = (string) $request->header('Range', '');
         if ($range === '' || str_starts_with($range, 'bytes=0-')) {

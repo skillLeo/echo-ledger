@@ -4,7 +4,10 @@ import android.app.NotificationManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.echoledger.mobile.calls.PhoneAppRecordings.LogCall
 import com.echoledger.mobile.calls.PhoneAppRecordings.MediaFile
+import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.data.ApiJson
+import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.overlay.DecisionPopup
 import com.echoledger.mobile.recording.CallJournal
 import com.echoledger.mobile.recording.CaptureLog
@@ -357,6 +360,105 @@ class PhoneAppRecordingsRunTest : AppTest() {
         assertEquals("the next look skips it", emptyList<String>(), run(store, atMs = t + 11 * 60 * sec).imported)
         assertEquals(1, app.graph.recordings.all().size)
         assertTrue("the server is told to skip a file it has", app.graph.recordings.all().single().skipDuplicate)
+    }
+
+    private val ana = Owner.of("https://ledger.example.com", "ana@example.com")
+    private val ben = Owner.of("https://ledger.example.com", "ben@example.com")
+
+    private fun signedIn(account: Owner) = runBlocking { app.graph.settings.update { it.copy(account = account) } }
+
+    /** Ana signs out and Ben signs in at [atMs], as the phone notes it. */
+    private fun benFollowsAna(atMs: Long) {
+        MissedRecordingStore.stamp(app, ana, ben, atMs)
+        signedIn(ben)
+    }
+
+    @Test
+    fun `a call recorded before someone else signed in waits for the account it was made under`() {
+        signedIn(ana)
+        val hers = call()
+        benFollowsAna(atMs = hers.dateMs + 140 * sec)
+        val first = run(Store(mutableListOf(recording(1, hers)), listOf(hers))).imported.single()
+        assertEquals(ana, app.graph.recordings.get(first)!!.owner)
+
+        val his = call(at = t + 10 * 60 * sec)
+        val second = run(Store(mutableListOf(recording(2, his)), listOf(his)), atMs = his.dateMs + 3 * 60 * sec).imported.single()
+        assertNull("his own call: as any other", app.graph.recordings.get(second)!!.owner)
+    }
+
+    @Test
+    fun `the copy that takes the place of EchoLedger's own recording stays with that one's account`() {
+        val c = call()
+        ownRecording(c, bothSides = false, state = "pending_decision")
+        app.graph.recordings.update("mine") { it.copy(owner = ana) }
+        signedIn(ben)
+        val imported = run(Store(mutableListOf(recording(1, c)), listOf(c))).imported.single()
+        assertEquals(ana, app.graph.recordings.get(imported)!!.owner)
+    }
+
+    /** An account nobody has read: the phone names its server alone. */
+    private val unread = Owner.of("https://ledger.example.com", null)
+
+    private fun chosen(project: String?) = runBlocking { app.graph.settings.update { it.copy(clientId = project) } }
+
+    /** The copy that takes the place of our own recording, which Ben's sign-in left with [unread], while [project] is chosen. */
+    private fun copyOfOurs(project: String?): LocalRecording {
+        val c = call()
+        ownRecording(c, bothSides = false, state = "pending_decision")
+        app.graph.recordings.update("mine") { it.copy(owner = unread, clientId = "p1") }
+        signedIn(ben)
+        chosen(project)
+        return app.graph.recordings.get(run(Store(mutableListOf(recording(1, c)), listOf(c))).imported.single())!!
+    }
+
+    /** That project is still chosen after such a sign-in: nobody can say whether it was another person's. */
+    @Test
+    fun `in a project, the copy of one made under an account nobody ever read stays with that account`() {
+        val copy = copyOfOurs(project = "p1")
+        assertEquals(unread, copy.owner)
+        assertEquals("p1", copy.clientId)
+    }
+
+    @Test
+    fun `in no project the copy of such a recording goes on as before`() = assertNull(copyOfOurs(project = null).owner)
+
+    /** What a file of a call in a project is stored as when the phone's settings [change] while it is being stored. */
+    private fun storedWhile(change: (AppSettings) -> AppSettings): LocalRecording {
+        signedIn(unread)
+        chosen("p1")
+        val c = call()
+        PhoneAppRecordings.afterStoreForTest = { app.graph.settings.update(change) }
+        try {
+            run(Store(mutableListOf(recording(1, c)), listOf(c)))
+        } finally {
+            PhoneAppRecordings.afterStoreForTest = null
+        }
+        return app.graph.recordings.all().single()
+    }
+
+    @Test
+    fun `in a project, a file stays with an account nobody ever read when someone signs in while it is being stored`() {
+        val file = storedWhile { it.copy(account = ben, signIns = it.signIns + 2) }
+        assertEquals(unread, file.owner)
+        assertEquals("p1", file.clientId)
+    }
+
+    @Test
+    fun `a file being stored while the account signed in is read is that account's`() =
+        assertNull(storedWhile { it.copy(account = ana) }.owner)
+
+    /** The sign-in marks what is in the library as Ana's; this one came in a moment after it had looked. */
+    @Test
+    fun `someone else who signs in while a file is being stored does not get it`() {
+        signedIn(ana)
+        val c = call()
+        PhoneAppRecordings.afterStoreForTest = { benFollowsAna(atMs = c.dateMs + 170 * sec) }
+        try {
+            run(Store(mutableListOf(recording(1, c)), listOf(c)))
+        } finally {
+            PhoneAppRecordings.afterStoreForTest = null
+        }
+        assertEquals(ana, app.graph.recordings.all().single().owner)
     }
 
     @Test

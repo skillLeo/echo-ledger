@@ -148,6 +148,41 @@ it('has "Delete your account" in Urdu: a visitor, the form, what is wrong with i
     expect($user->fresh()->deletes_at)->not->toBeNull();
 });
 
+it('has the way with a code by email in Urdu: before it is sent, after it, a wrong one, and too many of them', function () {
+    $user = accountPagesReader('ur', ['email' => 'leaving@example.test', 'has_password' => false]);
+    $this->actingAs($user, 'web');
+    expect(expectAllUrdu($this->get('/account/delete')->assertOk()))->toContain('آپ کی ای میل میں آیا کوڈ')
+        ->toContain('آپ کے کہنے پر ہم کوڈ leaving@example.test پر ای میل کرتے ہیں۔')->toContain('مجھے کوڈ ای میل کریں');
+
+    $this->post('/account/delete/code')->assertRedirect(route('account.delete'));
+    expect(expectAllUrdu($this->get('/account/delete')->assertOk()))->toContain('leaving@example.test پر بھیجا گیا۔ یہ 10 منٹ تک چلے گا۔')->toContain('ایک اور کوڈ بھیجیں');
+    expect(expectAllUrdu($this->post('/account/delete', ['code' => 'wrong', 'understood' => '1'])->assertStatus(422)))
+        ->toContain('یہ کوڈ غلط ہے یا اس کا وقت ختم ہو گیا ہے۔ نیا کوڈ منگوائیں۔');
+
+    foreach (range(1, 5) as $_) {
+        $this->post('/account/delete/code')->assertRedirect(route('account.delete'));
+    }
+    expect(expectAllUrdu($this->get('/account/delete')->assertOk()))->toContain('ہمارا بھیجا ہوا آخری کوڈ استعمال کریں، یا ایک گھنٹے بعد دوبارہ کوشش کریں۔');
+
+    // Made with Google: that way comes first.
+    fakeGoogle();
+    $user->forceFill(['google_id' => 'google-sub-1'])->save();
+    expect(expectAllUrdu($this->get('/account/delete')->assertOk()))->toMatch('/Google سے تصدیق کریں یا آپ کی ای میل میں آیا کوڈ/u');
+});
+
+it('says in English how an account with no password is deleted', function () {
+    fakeGoogle();
+    $user = accountPagesReader('en', ['email' => 'leaving@example.test', 'has_password' => false]);
+    $this->actingAs($user, 'web');
+    $start = 'Delete your account You are signed in as leaving@example.test. In 7 days this account is erased with its recordings, transcripts, screens, files, projects and devices. You are signed out everywhere now. ';
+    $code = 'Code from your email We email the code to leaving@example.test when you ask for it. Email me a code ';
+    $end = 'I understand that after 7 days this cannot be undone. Delete my account Cancel';
+    expect(accountPageWords($this->get('/account/delete')->assertOk()))->toBe($start.$code.$end);
+
+    $user->forceFill(['google_id' => 'google-sub-1'])->save();
+    expect(accountPageWords($this->get('/account/delete')->assertOk()))->toBe($start.'Confirm with Google or '.$code.$end);
+});
+
 it('answers a Google sign-in in Urdu: cancelled, and the step that links it', function () {
     fakeGoogle(id: 'google-sub-9', email: 'person@example.test');
     expect(expectAllUrdu($this->get('/auth/google/callback?error=access_denied', ['Accept-Language' => 'ur'])->assertStatus(422)))

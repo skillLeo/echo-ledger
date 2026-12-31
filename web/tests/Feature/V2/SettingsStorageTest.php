@@ -6,6 +6,7 @@ use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\SettingsContext;
+use App\Mail\EmailCodeMail;
 use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\User;
@@ -13,11 +14,14 @@ use App\Models\UserAddon;
 use App\Models\Workspace;
 use App\Services\Accounts\SettingsIndex;
 use App\Services\Accounts\SettingsRegistry;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use App\Services\Storage\FreeUp;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Formats;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 use Tests\Feature\Storage\Support\StorageFixtures as St;
@@ -71,6 +75,35 @@ function storageTeammate(object $test, WorkspaceRole $role): User
     app(Workspaces::class)->addMember(Workspace::query()->findOrFail($test->person->current_workspace_id), $mate, $role);
 
     return $mate->fresh();
+}
+
+/** What Free up space can take from the person: 40 MB of old audio, and a deleted recording of 30 MB in the Trash. @return array{0: CaptureSession, 1: CaptureSession} */
+function storageOldAndDeleted(object $test): array
+{
+    storageWorld($test, 10 * STO_GB, STO_GB);
+    $old = St::transcribed($test->person, 40 * St::MB, ['started_at' => now()->subDays(60)]);
+    $deleted = St::recording($test->person, 30 * St::MB);
+    $deleted->delete();
+
+    return [$old, $deleted];
+}
+
+/** Whether [$old]'s audio went to the Trash, and whether [$deleted] is erased for good. @return array{0: bool, 1: bool} */
+function storageFreed(CaptureSession $old, CaptureSession $deleted): array
+{
+    $set = fn (CaptureSession $session, string $column): bool => CaptureSession::withoutGlobalScopes()->whereKey($session->id)->value($column) !== null;
+
+    return [$set($old, 'audio_deleted_at'), $set($deleted, 'media_erased_at')];
+}
+
+/** The person's Storage page with old audio and Empty Trash chosen under Free up space. */
+function storageEmptyTrashChosen(object $test): Testable
+{
+    $test->actingAs($test->person->fresh(), 'web');
+    SettingsContext::forget();
+
+    return Livewire::test(EditProfile::class, ['subpage' => 'storage'])
+        ->set('freeUpOld', true)->set('freeUpDays', 30)->set('freeUpTrash', true);
 }
 
 /** The panel's Storage row as drawn. */
@@ -315,6 +348,107 @@ it('still frees up space for a member who records in the workspace', function ()
         ->call('previewFreeUp')->assertSee('1 item · 40 MB')
         ->call('applyFreeUp')->assertSee('Audio moved to the Trash. 40 MB comes back when the Trash is emptied.');
     expect(CaptureSession::query()->find($old->id)->audio_deleted_at)->not->toBeNull();
+});
+
+/*
+ * SW-24: Empty Trash erases for good, so Free up space asks "Confirm it's you" for it, as Empty trash does
+ * (ConsoleFreshProofTest). Audio that only moves to the Trash asks for nothing.
+ */
+it('asks for the password before it empties the Trash for good, and does nothing at all until it has it', function () {
+    [$old, $deleted] = storageOldAndDeleted($this);
+    $page = storageEmptyTrashChosen($this)->call('previewFreeUp')->assertSee('Free 70 MB');
+
+    // Free itself asks, not only the page's button: the window opens and nothing is freed yet.
+    $page->call('applyFreeUp')->assertActionMounted('freeUp')
+        ->assertMountedActionModalSee(['Empty trash?', "Everything in the Trash is deleted for good. This can't be undone. To go on, enter your password."]);
+    expect(storageFreed($old, $deleted))->toBe([false, false]);
+
+    $page->fillForm(['proof' => 'not-the-password'])->callMountedAction()->assertHasFormErrors(['proof'])->assertActionMounted('freeUp');
+    expect(storageFreed($old, $deleted))->toBe([false, false])->and(WebProof::fresh())->toBeFalse();
+
+    $page->fillForm(['proof' => 'password'])->callMountedAction()->assertHasNoErrors()->assertActionNotMounted('freeUp')
+        ->assertSee('30 MB freed. 40 MB comes back when the Trash is emptied.');
+    expect(storageFreed($old, $deleted))->toBe([true, true])->and(WebProof::fresh())->toBeTrue();
+});
+
+it('goes by what is chosen, not by what the page says the preview counted', function () {
+    [$old, $deleted] = storageOldAndDeleted($this);
+
+    storageEmptyTrashChosen($this)
+        ->set('freeUpPreview', ['items' => ['empty_trash' => ['count' => 1, 'bytes' => 30 * St::MB, 'frees_now' => false, 'permanent' => false]], 'total' => ['count' => 1, 'bytes' => 30 * St::MB]])
+        ->call('applyFreeUp')->assertActionMounted('freeUp');
+    expect(storageFreed($old, $deleted))->toBe([false, false]);
+});
+
+it('opens the window from the Free button only with Empty Trash chosen, also with a recent proof', function () {
+    [$old, $deleted] = storageOldAndDeleted($this);
+
+    // One question, the page's own window; no second one from the browser.
+    $page = storageEmptyTrashChosen($this)->call('previewFreeUp')
+        ->assertSeeHtml("wire:click=\"mountAction('freeUp')\"")->assertDontSeeHtml('wire:click="applyFreeUp"')->assertDontSeeHtml('wire:confirm');
+    WebProof::remember();
+    $page->mountAction('freeUp')->assertActionMounted('freeUp')
+        ->assertMountedActionModalSee("Everything in the Trash is deleted for good. This can't be undone.")->assertMountedActionModalDontSee('To go on, enter your password.')
+        ->unmountAction();
+    session()->forget(WebProof::SESSION);
+
+    // Nothing is erased for good without it: no window and no proof, as before.
+    $page->set('freeUpTrash', false)->call('previewFreeUp')
+        ->assertSeeHtml('wire:click="applyFreeUp"')->assertDontSeeHtml("mountAction('freeUp')")
+        ->call('applyFreeUp')->assertActionNotMounted('freeUp')
+        ->assertSee('Audio moved to the Trash. 40 MB comes back when the Trash is emptied.');
+    expect(storageFreed($old, $deleted))->toBe([true, false]);
+});
+
+it('emails a code to an account without a password as the window opens, never before, and frees with it', function () {
+    Mail::fake();
+    [$old, $deleted] = storageOldAndDeleted($this);
+    $this->person->forceFill(['has_password' => false, 'google_id' => 'google-sub-41'])->save();
+
+    // Nothing counted yet: no window, so no code.
+    $page = storageEmptyTrashChosen($this)->mountAction('freeUp')->assertActionNotMounted('freeUp');
+    $page->call('previewFreeUp');
+    Mail::assertNotQueued(EmailCodeMail::class);
+
+    $page->mountAction('freeUp')->assertActionMounted('freeUp')->assertMountedActionModalSee('To go on, enter the code we just emailed you.');
+    Mail::assertQueued(EmailCodeMail::class, 1);
+    expect(storageFreed($old, $deleted))->toBe([false, false]);
+
+    $page->fillForm(['proof' => (string) Mail::queued(EmailCodeMail::class)->last()?->code])->callMountedAction()->assertHasNoErrors()
+        ->assertSee('30 MB freed. 40 MB comes back when the Trash is emptied.');
+    expect(storageFreed($old, $deleted))->toBe([true, true]);
+});
+
+it('refuses a viewer before the window opens and before a code is emailed, and also with a recent proof', function () {
+    Mail::fake();
+    storageWorld($this, 10 * STO_GB, STO_GB);
+    $workspace = Workspace::query()->findOrFail($this->person->current_workspace_id);
+    $viewer = storageTeammate($this, WorkspaceRole::Viewer);
+    $viewer->forceFill(['has_password' => false])->save();
+    $this->person = $viewer;
+    app()->bind(FreeUp::class, fn () => throw new RuntimeException('the free-up service was called'));
+    $refused = "You are a viewer in {$workspace->name}: you can open what is shared with you, not make or change recordings and projects.";
+    $counted = ['items' => ['empty_trash' => ['count' => 1, 'bytes' => 30 * St::MB, 'frees_now' => true, 'permanent' => true]], 'total' => ['count' => 1, 'bytes' => 30 * St::MB]];
+
+    storageEmptyTrashChosen($this)->set('freeUpPreview', $counted)
+        ->call('applyFreeUp')->assertNotified($refused)->assertActionNotMounted('freeUp')->assertSet('freeUpPreview', null);
+    storageEmptyTrashChosen($this)->set('freeUpPreview', $counted)
+        ->mountAction('freeUp')->assertNotified($refused)->assertActionNotMounted('freeUp')->assertSet('freeUpPreview', null);
+    Mail::assertNotQueued(EmailCodeMail::class);
+
+    $page = storageEmptyTrashChosen($this)->set('freeUpPreview', $counted);
+    WebProof::remember();
+    $page->mountAction('freeUp')->callMountedAction()->assertNotified($refused)->assertActionNotMounted('freeUp')->assertSet('freeUpDone', null);
+});
+
+it('asks in Urdu too', function () {
+    storageOldAndDeleted($this);
+    app()->setLocale('ur');
+
+    storageEmptyTrashChosen($this)->call('previewFreeUp')->mountAction('freeUp')
+        ->assertMountedActionModalSee(['ردی خالی کریں؟', 'آپ کا پاس ورڈ',
+            'ردی میں موجود سب کچھ ہمیشہ کے لیے مٹ جائے گا۔ اسے واپس نہیں لایا جا سکتا۔ آگے بڑھنے کے لیے اپنا پاس ورڈ لکھیں۔'])
+        ->assertMountedActionModalDontSee(['Empty trash', 'Your password']);
 });
 
 it('names Trash with the server\'s own time, in days or hours with the right singular, never a fixed 48 hours', function (int $hours, string $words, string $urdu) {

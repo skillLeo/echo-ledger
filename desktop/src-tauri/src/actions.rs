@@ -437,6 +437,9 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // The call can end, too, and the person can press Stop: then its start ends as well.
     let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
     let goes_on = || !is_taken_back() && !is_stopped() && opening.as_ref().is_none_or(OpensByItself::goes_on);
+    // The browser a start by hand is for, if any: its sound is then the one followed until this recording ends (Windows 10).
+    // Asked as the recording begins, so one that waited in the call window follows the call of this moment.
+    let browser = if crate::said_yes::gate::pressed_by_hand(auto) { state.detect.browser_to_follow() } else { None };
     let mut note = None;
     let info = loop {
         // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
@@ -478,6 +481,9 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
             }
         }
     };
+    if let Some(root_pid) = browser {
+        state.detect.began_for_browser(info.client_ref.clone(), root_pid);
+    }
     // A practice hears on the microphone alone (V23-08): a recording's start ends it. After the capture has started,
     // so a practice starting meanwhile either finds the recording (and refuses) or is ended here.
     crate::assist::live::end_practice(app);
@@ -783,9 +789,10 @@ pub(crate) fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, so
 }
 
 /// Record now (Phase 1C, A4), from the tray, the shortcut and the Record page: stops a running recording; else a meeting
-/// or call on screen is recorded with call capture (both sides), anything else is the people in the room through the
-/// microphone, several speakers (REC-02: a recording, not a voice note). It counts as started by hand: it is never
-/// skipped as a short automatic call, and pressing again stops it.
+/// or call on screen, or a browser that holds the microphone and plays sound (a call it can't name), is recorded with call
+/// capture (both sides), anything else is the people in the room through the microphone, several speakers (REC-02: a
+/// recording, not a voice note). It counts as started by hand: it is never skipped as a short automatic call, and pressing
+/// again stops it.
 /// The project a recording that starts now goes into: Record here's, once, else the default one (Settings).
 pub(crate) fn recording_project(state: &crate::AppState) -> Option<String> {
     take_once_or(&state.record_into, || state.settings().client_id.clone())
@@ -814,7 +821,7 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     use crate::call_guard::RecordNow;
     let state = app.state::<crate::AppState>();
     let stops = in_sight(&state).is_some();
-    let meeting = if stops { None } else { state.detect.meeting().map(|m| m.app) };
+    let meeting = if stops { None } else { state.detect.call_to_record() };
     let plan = crate::call_guard::record_now(stops, meeting);
     match &plan {
         RecordNow::Stop => return stop_recording(app, false).await,

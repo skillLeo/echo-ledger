@@ -3,6 +3,7 @@ package com.echoledger.mobile.data
 import android.util.Base64
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.cash.turbine.test
+import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.testsupport.AesGcmSecretCipher
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.rawSettingsValue
@@ -181,6 +182,26 @@ class SettingsStoreTest : AppTest() {
         store.saveToken("first")
         store.saveToken("second")
         assertEquals("second", store.token())
+    }
+
+    @Test
+    fun `a token comes with the server and the account it is for, and goes with its device`() = runBlocking {
+        val ana = Owner.of("https://a.example.com", "ana@example.com")
+        store.saveToken("1|ana") { it.copy(serverUrl = "https://a.example.com", deviceId = "d", account = ana) }
+
+        val (signedIn, token) = store.withToken()
+        assertEquals("1|ana", token)
+        assertTrue(signedIn.paired)
+        assertEquals(ana, signedIn.account)
+
+        store.dropToken { it.copy(signIns = it.signIns + 1) }
+
+        val (after, none) = store.withToken()
+        assertNull(none)
+        assertFalse("no token, no device", after.paired)
+        assertEquals(1L, after.signIns)
+        assertEquals("whose the recordings here are stays known", ana, after.account)
+        assertNull("the token entry itself is removed", app.rawSettingsValue("device_token_enc"))
     }
 
     @Test

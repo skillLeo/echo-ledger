@@ -59,6 +59,8 @@ struct Computer {
     asked: Vec<u64>,
     /// When a recording was stopped because its call was over.
     ended: Vec<u64>,
+    /// Of each recording, whether it counts as started by hand (`gate::pressed_by_hand`): only then a browser is followed for it.
+    by_hand: Vec<bool>,
     now: u64,
 }
 
@@ -77,6 +79,7 @@ impl Computer {
             opened: Vec::new(),
             asked: Vec::new(),
             ended: Vec::new(),
+            by_hand: Vec::new(),
             now: 0,
         }
     }
@@ -134,11 +137,13 @@ impl Computer {
     fn everybody_said_yes(&mut self) -> bool {
         let Some(Start { by_itself, yes, .. }) = self.held.yes(Q, self.now) else { return false };
         let by_itself = by_itself && self.call.knows_which();
+        let by_hand = !by_itself && yes.by_hand;
         self.recordings += 1;
         let began = self.held.began(&format!("rec-{}", self.recordings), &yes);
         self.held.start_ended(Some(yes), None);
         if began {
             self.records = Recording::Call { by_itself };
+            self.by_hand.push(by_hand);
         }
         began
     }
@@ -338,6 +343,23 @@ fn record_on_the_prompt_opens_the_call_window_once_and_a_no_stays_a_no() {
 }
 
 #[test]
+fn record_on_a_prompt_without_a_name_stands_as_a_call_page_comes_in_front() {
+    let windows = |urls: [&str; 2]| [TreeAudio { urls: urls.map(str::to_owned).to_vec(), ..page() }];
+    for no in [false, true] {
+        let mut mac = Computer::new();
+        mac.see(5, &windows(["claude.ai", "calls.example.test"]));
+        mac.record_on_the_prompt(CHROME);
+        if no {
+            mac.someone_said_no();
+        }
+        // Record was pressed for this call, so nothing asks about it by name (`decide::AskTracker`).
+        let seen = mac.see(1_200, &windows(["claude.ai", "meet.google.com"]));
+        assert_eq!((mac.asked.as_slice(), mac.opened.as_slice()), ([3].as_slice(), [5].as_slice()), "no: {no}");
+        assert!(seen.way_back.is_some_and(|way| !way.missed), "it can still be recorded, quietly");
+    }
+}
+
+#[test]
 fn a_page_recorded_from_its_prompt_has_its_own_answers_beside_a_call_that_goes_on() {
     // Meet was stopped, or it is found and nobody answered yet; Record is pressed for a page in another browser.
     for stopped in [true, false] {
@@ -395,6 +417,58 @@ fn a_call_that_ended_beside_a_recorded_page_leaves_no_answers_to_the_next_one() 
 }
 
 #[test]
+fn a_start_by_hand_that_waited_is_one_by_hand_after_the_yes_too() {
+    let mut mac = Computer::new();
+    mac.see(5, &[page()]);
+    mac.waits("other", true, false);
+    assert!(mac.everybody_said_yes());
+    assert_eq!(mac.by_hand, [true]);
+    // Meet was found, stopped, and is recorded once more by hand: the app follows it as before, but not while a softphone may be
+    // the call as well.
+    for (trees, by_hand) in [(vec![meet(EDGE)], false), (vec![meet(EDGE), softphone()], true)] {
+        let mut mac = a_recorded_meet();
+        mac.stop();
+        mac.see(10, &trees);
+        mac.waits("google_meet", true, false);
+        assert!(mac.everybody_said_yes());
+        assert_eq!(mac.by_hand, [false, by_hand]);
+    }
+}
+
+#[test]
+fn record_on_a_page_s_question_is_never_one_by_hand() {
+    // Beside a Meet that nobody answered yet, also when the page lets go of the microphone before the yes.
+    for seconds in [0, 3] {
+        let mut mac = Computer::new();
+        mac.see(5, &[meet(EDGE)]);
+        mac.see(5, &[meet(EDGE), page()]);
+        mac.record_on_the_prompt(CHROME);
+        if seconds > 0 {
+            mac.see(seconds, &[meet(EDGE)]);
+        }
+        assert!(mac.everybody_said_yes());
+        assert_eq!(mac.by_hand, [false], "{seconds} s");
+    }
+    // A softphone was recorded, stopped and goes on. Meet joins and is started by hand, then Record is pressed on the page's
+    // question, and the page is gone before the yes: the app follows none of them, and this is still no start by hand.
+    let mut mac = Computer::new();
+    mac.see(5, &[softphone()]);
+    mac.record_on_the_prompt(900);
+    assert!(mac.everybody_said_yes());
+    mac.see(20, &[softphone()]);
+    mac.stop();
+    mac.see(5, &[softphone()]);
+    mac.see(5, &[softphone(), page()]);
+    mac.see(1, &[softphone(), page(), meet(EDGE)]);
+    mac.waits("google_meet", true, false);
+    mac.record_on_the_prompt(CHROME);
+    mac.see(7, &[softphone(), meet(EDGE)]);
+    assert!(mac.everybody_said_yes());
+    assert_eq!(mac.records, Recording::Call { by_itself: false });
+    assert_eq!(mac.by_hand, [false, false]);
+}
+
+#[test]
 fn the_app_does_between_the_two_what_these_tests_do() {
     let detect = include_str!("../detect/mod.rs");
     let body = |head: &str| {
@@ -421,6 +495,7 @@ fn the_app_does_between_the_two_what_these_tests_do() {
     assert_eq!(detect.split("#[cfg(test)]").next().unwrap().matches("record_tree(").count(), 4, "its own line and the three");
     assert!(include_str!("gate.rs").contains("let by_itself = by_itself && crate::detect::knows_which(app);\n    let state = "));
     assert!(body("\npub fn knows_which(").contains("lock(&app.state::<crate::AppState>().detect.call).knows_which()"));
+    assert!(include_str!("gate.rs").contains("!auto && agreed().is_none_or(|yes| yes.by_hand)"));
     // "Record this call?" of the window goes through the gate's answer, as every start a window asks for.
     assert!(include_str!("../commands.rs").contains("crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::detect::record_offered(&app)).await)?;"));
 }

@@ -8,10 +8,14 @@ use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Services\Assist\AssistBudget;
+use App\Services\Assist\AssistRecords;
 use Illuminate\Console\Command;
+use Throwable;
 
 /**
- * Live Assist's leftovers (v1.9, every 5 minutes): a reservation whose call never settled (its process died, or an HTTP-mode
+ * Live Assist's leftovers (v1.9, every 5 minutes): a session whose app went away (the computer sleeps, the app was closed
+ * or lost its network) ends where its last token ran out and its report is asked for, whether or not the person ever
+ * starts another (AssistRecords::gone()); a reservation whose call never settled (its process died, or an HTTP-mode
  * stream was cut) is settled at its worst case, marked lost, so it reaches the month's ledger; a report stuck in the queue past its wait and its
  * time is queued once more, then marked failed.
  */
@@ -19,7 +23,7 @@ final class SweepAssist extends Command
 {
     protected $signature = 'assist:sweep';
 
-    protected $description = 'Settle Live Assist reservations left behind and queue reports again that never came';
+    protected $description = 'End Live Assist sessions whose app went away, settle reservations left behind and queue reports again that never came';
 
     /**
      * A call's limit and a margin, in seconds: Ask 60 s, a report 420 s (its job's timeout), and a suggestion of HTTP mode
@@ -33,6 +37,19 @@ final class SweepAssist extends Command
 
     public function handle(AssistBudget $budget): int
     {
+        // Only their ids are read first: each is read again under its own lock, just before it ends.
+        $ended = 0;
+        foreach (AssistRecords::gone(AssistSession::query()->withoutGlobalScopes())->pluck('id') as $id) {
+            try {
+                $session = AssistSession::query()->withoutGlobalScopes()->find($id);
+                if ($session instanceof AssistSession && AssistRecords::endIfGone($session)) {
+                    $ended++;
+                }
+            } catch (Throwable $e) {
+                report($e); // the others end all the same, and the next run tries this one again
+            }
+        }
+
         $settled = 0;
         foreach (self::PENDING_AFTER as $kind => $seconds) {
             AssistUsage::query()->where('kind', $kind)->where('outcome', AssistBudget::PENDING)->where('occurred_at', '<', now()->subSeconds($seconds))
@@ -51,7 +68,7 @@ final class SweepAssist extends Command
                 MakeAssistReportJob::retryOrFail($session);
                 $requeued++;
             });
-        $this->info("Settled {$settled} reservations; {$requeued} reports queued again or marked failed.");
+        $this->info("Ended {$ended} sessions whose app went away; settled {$settled} reservations; {$requeued} reports queued again or marked failed.");
 
         return self::SUCCESS;
     }

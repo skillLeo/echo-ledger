@@ -388,13 +388,19 @@ EchoLedger can start recording when a call starts.
 - **Windows:** open **Account → Calls & meetings → Recording**. Turn on **Record calls automatically**. Under **Auto-record
   apps**, switch each app on or off (WhatsApp, WhatsApp Business, WhatsApp Web, Zoom, Microsoft Teams, Google Meet).
 - In a browser, only known call sites are recorded. See **Call sites** to add a site or to block one. ChatGPT,
-  Claude and Gemini are never recorded.
+  Claude and Gemini on their own never start a recording.
+- **When Claude, ChatGPT or Gemini is open in another window of the same browser, EchoLedger asks before it records.**
+  It can't tell which page uses the microphone, so nothing starts by itself there, not even a Google Meet or Zoom call.
+  EchoLedger looks at the page in front of each window. Once it has seen one of these three there, this holds until the
+  browser stops using the microphone, even with another tab in front. The same goes for a site you never record. A call
+  app you switched off is left alone. A recording that already runs goes on. Calls in another browser, or in an app on
+  your computer, start as always.
 - **Ask me when an unknown app uses the microphone** shows a small question instead of recording. It closes
   after 8 seconds.
 - A page in your browser that EchoLedger doesn't know, with the microphone and sound both on, is asked about also with
-  that switch off. Not when **Don't record calls** is chosen, for viewers, or for a site you never record. On a Mac,
-  EchoLedger knows the site only once you let it read the address of the tab. Until then it may ask about ChatGPT,
-  Claude or Gemini too, and it records nothing unless you say so.
+  that switch off. Not when **Don't record calls** is chosen, for viewers, or for a site you never record on its own.
+  On a Mac, EchoLedger knows the site only once you let it read the address of the tab. Until then it may ask about
+  ChatGPT, Claude or Gemini too, and it records nothing unless you say so.
 - Missed the question? While the call goes on, choose **Record this call?** in the EchoLedger icon's menu or in the
   window. It records both sides from then on.
 - **Phone:** open the **Record** tab and turn on **Auto-record WhatsApp calls**.

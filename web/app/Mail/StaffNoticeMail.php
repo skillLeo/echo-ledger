@@ -9,9 +9,9 @@ use App\Support\WebAddresses;
 
 /**
  * To each member of staff who answers upgrade requests, with the bell notice that says the same (card payments: a
- * refund, a dispute, or a card payment that could not be applied by itself). The title and the line are ours, but may
- * hold a customer's name or an address a payment came with: those never become a link, emphasis, a heading or a list
- * item, and read as typed.
+ * refund, a dispute, or a card payment that could not be applied by itself; a request cancelled after its receipt). The
+ * title and the line are ours, but may hold a customer's name or an address a payment came with: those never become a
+ * link, emphasis, a heading or a list item, and read as typed.
  */
 final class StaffNoticeMail extends AccountMail
 {

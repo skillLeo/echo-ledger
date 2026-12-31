@@ -37,6 +37,8 @@ pub struct Held {
     now: Now,
     /// A start waits for the answers of `now`.
     waits: bool,
+    /// The last start that asked was one by hand, not the app's nor Record on a call's question.
+    by_hand: bool,
     /// The start after the yes is under way: a second press starts nothing more.
     starting: bool,
     wants: Wants,
@@ -89,7 +91,7 @@ impl Held {
         if opens {
             (self.why, self.over) = (None, None);
         }
-        self.waits = true;
+        (self.waits, self.by_hand) = (true, !follows);
         opens
     }
 
@@ -108,7 +110,8 @@ impl Held {
         if !step.everybody_said_yes(question, at_ms) {
             return None;
         }
-        let yes = step.take_yes()?;
+        let mut yes = step.take_yes()?;
+        yes.by_hand = self.by_hand;
         (self.starting, self.why) = (true, None);
         Some(Start { source, by_itself, wants: self.wants.clone(), yes })
     }

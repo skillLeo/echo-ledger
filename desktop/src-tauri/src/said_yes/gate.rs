@@ -84,6 +84,13 @@ pub fn still_agreed() -> bool {
     agreed().is_none_or(|yes| held().still(&yes))
 }
 
+/// Whether the call that begins here was started by hand, as is also the next part of one that was (`app_life::goes_on`). Not
+/// with Record on its question, nor by the app itself, also where `auto` no longer says it: after the yes the app follows a
+/// start only while it is known which call it is of.
+pub fn pressed_by_hand(auto: bool) -> bool {
+    !auto && agreed().is_none_or(|yes| yes.by_hand)
+}
+
 /// The capture of `recording` runs. False when its yes no longer counts (somebody said no while it started, or the call is
 /// over): the caller stops and deletes it.
 pub fn began(app: &AppHandle, recording: &str) -> bool {
@@ -381,6 +388,38 @@ mod tests {
             assert_eq!(held.ask("zoom", Kind::Recording, by_person(by, auto), auto, NO_WANTS), !auto, "{by:?}");
         }
         assert!(!by_person(StartedBy::Unnamed, true), "nothing named it, and it started by itself");
+    }
+
+    #[test]
+    fn only_a_start_by_hand_counts_as_one_and_its_yes_keeps_that() {
+        assert!(pressed_by_hand(false) && !pressed_by_hand(true), "with the window off `auto` says it");
+        // After the yes the start that waited says it, also where the app doesn't follow its call any more (`begin`).
+        let after_the_yes = |held: &mut Held, auto: bool| {
+            let yes = held.yes(Question::RecordAndTranslate, 1).unwrap().yes;
+            AGREED.sync_scope(Arc::new(yes), || pressed_by_hand(auto))
+        };
+        for by in EVERY_START {
+            let auto = matches!(by, StartedBy::Auto | StartedBy::Backup | StartedBy::Chip);
+            for follows in [false, true] {
+                let mut held = Held::default();
+                held.ask("other", Kind::Recording, by_person(by, auto), auto, NO_WANTS);
+                assert_eq!(after_the_yes(&mut held, follows), !auto && !follows, "{by:?}, followed: {follows}");
+            }
+        }
+        // Asked for twice, by hand and with Record on its question: the last one says it.
+        for by_hand_last in [false, true] {
+            let mut held = Held::default();
+            for auto in [by_hand_last, !by_hand_last] {
+                held.ask("other", Kind::Recording, true, auto, NO_WANTS);
+            }
+            assert_eq!(after_the_yes(&mut held, false), by_hand_last);
+        }
+        // One that did not begin keeps it for the next press.
+        let mut held = Held::default();
+        held.ask("other", Kind::Recording, true, false, NO_WANTS);
+        let start = held.yes(Question::RecordAndTranslate, 1).unwrap();
+        held.start_ended(Some(start.yes), Some("no microphone".into()));
+        assert!(after_the_yes(&mut held, false));
     }
 
     #[tokio::test]

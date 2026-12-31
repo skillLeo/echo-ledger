@@ -62,7 +62,7 @@ function suspendedInvitation(string $email): array
 
 describe('the invitation, invite link and delete routes', function () {
     it('pass through the account gate', function () {
-        foreach (['invitations.accept', 'join.accept', 'account.delete.store'] as $name) {
+        foreach (['invitations.accept', 'join.accept', 'account.delete.store', 'account.delete.code'] as $name) {
             expect(Route::getRoutes()->getByName($name)?->gatherMiddleware())->toContain('auth:web')->toContain(AccountGate::class);
         }
     });

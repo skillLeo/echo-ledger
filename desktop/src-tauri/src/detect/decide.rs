@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::classify::{SourceApp, classify_any, is_browser};
-use super::sites::{SiteRule, SiteVerdict, app_by_name, match_site, never_by_name, site_of};
+use super::sites::{SiteRule, SiteVerdict, app_by_name, match_site_but, never_by_name, site_of};
 use super::state::{MicUseEvent, MicUseState, MicUseStateMachine};
 
 /// Start window: both signals must hold this long before a recording starts.
@@ -118,11 +118,16 @@ pub fn is_browser_tree(t: &TreeAudio) -> bool {
 
 /// What the tree is: (identified app, matched site host or rule id, blocked by a never-record rule).
 pub fn identify(t: &TreeAudio, user_rules: &[SiteRule]) -> (Option<SourceApp>, Option<String>, bool) {
+    identify_but(t, user_rules, &|_| false)
+}
+
+/// [`identify`] with the call apps that aren't recorded by themselves (`off`, `sites::match_site_but`).
+fn identify_but(t: &TreeAudio, user_rules: &[SiteRule], off: &dyn Fn(&str) -> bool) -> (Option<SourceApp>, Option<String>, bool) {
     if is_browser_tree(t) {
-        return match match_site(&t.titles, &t.urls, user_rules) {
+        return match match_site_but(&t.titles, &t.urls, user_rules, off) {
             SiteVerdict::App { app, rule_id } => (SourceApp::from_wire(&app).filter(|a| a.desktop_knows()), Some(site_of(&rule_id, user_rules)), false),
             SiteVerdict::Never { rule_id } => (None, Some(site_of(&rule_id, user_rules)), true),
-            SiteVerdict::Unknown => (None, None, false),
+            SiteVerdict::Beside { .. } | SiteVerdict::Unknown => (None, None, false),
         };
     }
     if never_by_name(&t.name, user_rules) {
@@ -131,14 +136,25 @@ pub fn identify(t: &TreeAudio, user_rules: &[SiteRule]) -> (Option<SourceApp>, O
     (native_app(t).or_else(|| app_by_name(&t.name, user_rules)), None, false)
 }
 
+/// The call page beside a never-record site whose app isn't recorded by itself (pure): its app and its site.
+pub fn beside_call(t: &TreeAudio, user_rules: &[SiteRule]) -> Option<(SourceApp, String)> {
+    let (app, site, _) = identify_but(t, user_rules, &|_| true);
+    app.zip(site)
+}
+
 /// The decision for one tree. Native call apps and recognised sites record only with two-way audio; unknown
 /// trees are ignored, or offered as a chip when `ask_unknown` is on and the tree plays audio.
 pub fn decide(t: &TreeAudio, user_rules: &[SiteRule], ask_unknown: bool, auto_mode: bool) -> Verdict {
+    decide_but(t, user_rules, ask_unknown, auto_mode, &|_| false)
+}
+
+/// [`decide`] with the call apps that aren't recorded by themselves (`off`), which are never asked about by name either.
+fn decide_but(t: &TreeAudio, user_rules: &[SiteRule], ask_unknown: bool, auto_mode: bool, off: &dyn Fn(&str) -> bool) -> Verdict {
     if !auto_mode {
         return Verdict::Ignore(IgnoreReason::AutoOff);
     }
     let two_way = t.capture_active && t.render_active;
-    let (app, _, never) = identify(t, user_rules);
+    let (app, _, never) = identify_but(t, user_rules, off);
     if never {
         return Verdict::Ignore(IgnoreReason::NeverRecord);
     }
@@ -156,6 +172,18 @@ pub fn decide(t: &TreeAudio, user_rules: &[SiteRule], ask_unknown: bool, auto_mo
 /// nobody is signed in to can't record, so the switch alone decides there.
 pub fn asks_about(t: &TreeAudio, switch_on: bool, signed_in: bool) -> bool {
     switch_on || (signed_in && is_browser_tree(t))
+}
+
+/// Whether the question about this tree names its call page (pure, as `prompt::asked_page` does: never with a private window
+/// open), and if so whether that page is beside a never-record site.
+fn names_a_call(t: &TreeAudio, user_rules: &[SiteRule], off: &dyn Fn(&str) -> bool) -> Option<bool> {
+    if !is_browser_tree(t) || super::names::private_window(&t.titles) {
+        return None;
+    }
+    match match_site_but(&t.titles, &t.urls, user_rules, off) {
+        SiteVerdict::Beside { page } => page.map(|_| true),
+        _ => super::web_calls::tab_site(&super::web_calls::now(), &t.urls, &t.titles)?.product.map(|_| false),
+    }
 }
 
 /// The tree auto mode would record: the first `Record` with native apps before browsers, then ascending root pid.
@@ -379,6 +407,11 @@ impl CallTracker {
         self.adopted
     }
 
+    /// The tree whose question Record was pressed on, until its call is over (a moment longer than it holds the microphone).
+    pub fn chosen(&self) -> Option<u32> {
+        self.adopted.or_else(|| self.recorded().filter(|(_, app)| *app == SourceApp::Other).map(|(pid, _)| pid))
+    }
+
     /// The person no longer wants the tree they chose recorded (Not now on a prompt that says it couldn't be): it is not
     /// tried again by itself. Only while nothing records.
     pub fn let_go(&mut self, root_pid: u32) {
@@ -477,7 +510,7 @@ enum After {
 #[derive(Clone, Copy, Debug)]
 struct Asked {
     at: u64,
-    /// Not asked again during this call, however long it lasts.
+    /// Not asked again during this call, however long it lasts, but once by name ([`AskTracker::asks_by_name`]).
     settled: bool,
     /// None while the question is on the screen, and after Never for ….
     after: Option<After>,
@@ -485,11 +518,13 @@ struct Asked {
     free_since: Option<u64>,
     /// "Record now" records while this call goes on.
     by_hand: bool,
+    /// It named its call page, or the call was recorded: nothing more is asked by name.
+    named: bool,
 }
 
 impl Asked {
     fn new(at: u64) -> Self {
-        Self { at, settled: false, after: None, free_since: None, by_hand: false }
+        Self { at, settled: false, after: None, free_since: None, by_hand: false, named: false }
     }
 }
 
@@ -504,11 +539,15 @@ pub struct WayBack {
 /// When to offer the unknown-app chip: a tree whose verdict stayed `Ask` for the whole start window while nothing
 /// records, at most once per tree per 10 minutes, never for a tree the user chose to ignore until it releases
 /// the microphone. A call that is over ([`NEW_CALL_AFTER_MS`]) takes its question with it: the next one is asked about.
+/// A question without a name doesn't count for the first call page beside a never-record site that has one: that page is
+/// asked about once more.
 #[derive(Clone, Debug, Default)]
 pub struct AskTracker {
     since: HashMap<u32, u64>,
     shown: HashMap<u32, Asked>,
     suppressed: HashSet<u32>,
+    /// The trees whose question would name their call page, and since when that is beside a never-record site.
+    named: HashMap<u32, Option<u64>>,
 }
 
 impl AskTracker {
@@ -540,7 +579,8 @@ impl AskTracker {
         true
     }
 
-    /// Not now: the call isn't asked about again, and can still be recorded ([`WayBack`]).
+    /// Not now: the call isn't asked about again, but once by name ([`Self::asks_by_name`]), and can still be recorded
+    /// ([`WayBack`]).
     pub fn declined(&mut self, root_pid: u32) {
         self.suppress(root_pid);
         if let Some(asked) = self.shown.get_mut(&root_pid) {
@@ -553,6 +593,7 @@ impl AskTracker {
         let asked = self.shown.entry(root_pid).or_insert(Asked::new(now_ms));
         asked.settled = true;
         asked.after = Some(After::Answered);
+        asked.named = true;
     }
 
     /// "Record now" records while the tree's call goes on: once stopped, the call isn't asked about ([`Self::hand_let_go`]).
@@ -562,6 +603,7 @@ impl AskTracker {
         }
         if let Some(asked) = self.shown.get_mut(&root_pid) {
             asked.by_hand = true;
+            asked.named |= self.named.contains_key(&root_pid);
         }
     }
 
@@ -578,12 +620,25 @@ impl AskTracker {
     }
 
     /// The tree shows a site that is never recorded while its question is on the screen, whether the question goes. Another
-    /// page there later isn't asked about in this call, and can still be recorded.
+    /// page there later isn't asked about in this call, but once by name, and can still be recorded.
     fn never_after_all(&mut self, root_pid: u32) -> bool {
         let Some(asked) = self.shown.get_mut(&root_pid).filter(|a| a.after.is_none() && !a.settled) else { return false };
         asked.after = Some(After::Missed);
         asked.settled = true;
         true
+    }
+
+    /// The trees whose question would name their call page at `now_ms`, each with [`names_a_call`]'s answer.
+    fn could_name(&mut self, now_ms: u64, trees: &[(u32, bool)]) {
+        let before = std::mem::take(&mut self.named);
+        self.named = trees.iter().map(|&(pid, beside)| (pid, beside.then(|| before.get(&pid).copied().flatten().unwrap_or(now_ms)))).collect();
+    }
+
+    /// Whether the tree is asked about once more, by name: its question had none and is over (Not now, or nobody answered),
+    /// and a call page with one has been beside a never-record site for the start window. Never after Never for ….
+    fn asks_by_name(&self, now_ms: u64, root_pid: u32) -> bool {
+        self.named.get(&root_pid).copied().flatten().is_some_and(|since| now_ms.saturating_sub(since) >= START_AFTER_MS)
+            && self.shown.get(&root_pid).is_some_and(|a| a.after.is_some() && !a.named)
     }
 
     /// Follows who holds the microphone, before anything is decided at `now_ms`: the trees whose call is over, their
@@ -641,10 +696,12 @@ impl AskTracker {
             .into_iter()
             .filter(|pid| self.since.get(pid).is_some_and(|s| now_ms.saturating_sub(*s) >= START_AFTER_MS))
             .filter(|pid| self.shown.get(pid).is_none_or(|a| !a.settled && now_ms.saturating_sub(a.at) >= ASK_AGAIN_AFTER_MS))
+            .chain(self.named.keys().copied().filter(|pid| self.asks_by_name(now_ms, *pid)))
             .collect();
         ready.sort_unstable();
         let pid = ready.first().copied()?;
-        self.shown.insert(pid, Asked::new(now_ms));
+        self.suppressed.remove(&pid);
+        self.shown.insert(pid, Asked { named: self.named.contains_key(&pid), ..Asked::new(now_ms) });
         Some(pid)
     }
 }
@@ -675,6 +732,16 @@ impl<'a> Wishes<'a> {
             signed_in,
         }
     }
+
+    /// A verdict as the call apps' switches and the call rules leave it.
+    fn allowed(&self, verdict: Verdict) -> Verdict {
+        apply_call_rules(apply_app_switches(verdict, self.apps), self.policy)
+    }
+
+    /// Whether calls in this app (its wire value) aren't recorded by themselves: its switch is off, or a call rule says so.
+    pub fn off(&self, app: &str) -> bool {
+        SourceApp::from_wire(app).filter(|a| a.desktop_knows()).is_some_and(|a| self.allowed(Verdict::Record(a)) != Verdict::Record(a))
+    }
 }
 
 /// What one look decides.
@@ -702,12 +769,22 @@ pub fn look(call: &mut CallTracker, ask: &mut AskTracker, now_ms: u64, trees: &[
     if !recording {
         ask.hand_let_go();
     }
+    // A call app that isn't recorded by itself is not asked about either, also beside a never-record site.
+    let off = |app: &str| wishes.off(app);
     let mut verdicts: Vec<Verdict> = trees
         .iter()
-        .map(|t| decide(t, wishes.rules, asks_about(t, wishes.ask_unknown, wishes.signed_in), wishes.auto_mode))
-        .map(|v| apply_call_rules(apply_app_switches(v, wishes.apps), wishes.policy))
+        .map(|t| wishes.allowed(decide_but(t, wishes.rules, asks_about(t, wishes.ask_unknown, wishes.signed_in), wishes.auto_mode, &off)))
         .collect();
     over.extend(trees.iter().zip(&verdicts).filter(|(t, v)| **v == Verdict::Ignore(IgnoreReason::NeverRecord) && ask.never_after_all(t.root_pid)).map(|(t, _)| t.root_pid));
+    // Record was pressed for a call that waits or was refused: its question was answered, whatever page comes in front.
+    let pressed = [call.recorded().map(|(pid, _)| pid), call.adopted()];
+    let named: Vec<(u32, bool)> = trees
+        .iter()
+        .zip(&verdicts)
+        .filter(|(_, v)| **v == Verdict::Ask)
+        .filter_map(|(t, _)| names_a_call(t, wishes.rules, &off).map(|beside| (t.root_pid, beside && !pressed.contains(&Some(t.root_pid)))))
+        .collect();
+    ask.could_name(now_ms, &named);
     // "Ignore" on the chip: the tree counts as unknown until it releases the microphone.
     for (t, v) in trees.iter().zip(verdicts.iter_mut()) {
         if *v == Verdict::Ask && ask.is_suppressed(t.root_pid) {

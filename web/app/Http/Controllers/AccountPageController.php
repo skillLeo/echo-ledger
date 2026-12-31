@@ -10,10 +10,12 @@ use App\Filament\Pages\WorkspaceSettings;
 use App\Models\AccountExport;
 use App\Models\User;
 use App\Services\Accounts\AccountDeletion;
+use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Support\Brand;
+use App\Support\Limits;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -24,11 +26,14 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The public account pages (since v1.5, docs/API.md "Your account"): /account/delete, which Google Play links to
- * (sign in on the console's own page, confirm with the password, a two-step code or the linked Google account, done;
- * made for a phone), and the signed download link of "Export my data".
+ * (sign in on the console's own page, confirm with the password, a two-step code or the linked Google account, or with
+ * a code by email when the account has no password and no two-step, done; made for a phone), and the signed download
+ * link of "Export my data".
  */
 final class AccountPageController extends Controller
 {
+    private const CODE_SENT = 'account.delete.code_sent';
+
     public function deletePage(Request $request): View|Response
     {
         $user = Auth::guard('web')->user();
@@ -41,7 +46,24 @@ final class AccountPageController extends Controller
             return view('account.delete', ['user' => null]);
         }
 
-        return view('account.delete', ['user' => $user, 'date' => $this->date($user), 'error' => $request->session()->get('account.delete.error'), ...$this->google($request, $user)]);
+        return view('account.delete', ['user' => $user, 'date' => $this->date($user), 'error' => $request->session()->get('account.delete.error'),
+            'byEmail' => AccountProof::needsEmailCode($user), 'codeSent' => $request->session()->get(self::CODE_SENT) === true, ...$this->google($request, $user)]);
+    }
+
+    /** "Email me a code" for an account with no password and no two-step (5 an hour), then back to the page. */
+    public function sendCode(Request $request, AccountProof $proof): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user('web');
+        $back = redirect()->route('account.delete');
+        if (! AccountProof::needsEmailCode($user)) {
+            return $back;
+        }
+        $sent = Limits::attempt('web-proof-code:'.$user->id, 5, fn () => $proof->sendCode($user), 3600);
+
+        return $sent === false
+            ? $back->with('account.delete.error', __('Use the last code we sent, or try again in an hour.'))
+            : $back->with(self::CODE_SENT, true);
     }
 
     public function delete(Request $request, AccountDeletion $deletion): View|Response
@@ -59,15 +81,17 @@ final class AccountPageController extends Controller
         // An account linked to Google that just chose that Google account again needs no password (one made with
         // Google has none it knows); two-step sign-in still asks for its code, as Google never stands in for it.
         $google = $this->google($request, $user);
+        $byEmail = AccountProof::needsEmailCode($user);
         try {
             if (! $google['googleConfirmed']) {
-                $deletion->confirm($user, $user->hasTwoFactor() ? null : ($data['password'] ?? null), $user->hasTwoFactor() ? ($data['code'] ?? null) : null);
+                $deletion->confirm($user, $user->hasTwoFactor() ? null : ($data['password'] ?? null), $user->hasTwoFactor() ? ($data['code'] ?? null) : null,
+                    $byEmail ? ($data['code'] ?? null) : null);
             }
             $deletion->schedule($user);
         } catch (ApiError $e) {
             $team = $e->apiCode() === 'owner_of_team';
 
-            return response()->view('account.delete', ['user' => $user, 'date' => null, 'error' => $e->said(), 'workspaceUrl' => $team ? WorkspaceSettings::getUrl(panel: 'app') : null, ...$google], $e->getStatusCode() === 429 ? 429 : 422);
+            return response()->view('account.delete', ['user' => $user, 'date' => null, 'error' => $e->said(), 'workspaceUrl' => $team ? WorkspaceSettings::getUrl(panel: 'app') : null, 'byEmail' => $byEmail, ...$google], $e->getStatusCode() === 429 ? 429 : 422);
         }
         GoogleSignIn::forgetConfirmed($request->session());
         $date = $this->date($user->fresh() ?? $user);

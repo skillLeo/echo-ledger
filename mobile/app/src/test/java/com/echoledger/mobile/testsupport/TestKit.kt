@@ -22,6 +22,7 @@ import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -136,6 +137,19 @@ fun EchoLedgerApp.useTestCiphers(
     graph.replaceLazy("secretCipher", secret)
     graph.replaceLazy("recordingCipher", recording)
     graph.replaceLazy("recordings", replacingRecordingStore(RecordingStore(this, recording)))
+}
+
+/** [meanwhile] happens once: as the next recording's sound is being written into the library, before it is listed there. */
+fun EchoLedgerApp.whileSaving(meanwhile: () -> Unit) {
+    val waiting = AtomicReference<(() -> Unit)?>(meanwhile)
+    useTestCiphers(
+        recording = object : RecordingCipher by PassthroughRecordingCipher() {
+            override fun encrypting(out: OutputStream, recordingId: String): OutputStream {
+                waiting.getAndSet(null)?.invoke()
+                return out
+            }
+        }
+    )
 }
 
 /**

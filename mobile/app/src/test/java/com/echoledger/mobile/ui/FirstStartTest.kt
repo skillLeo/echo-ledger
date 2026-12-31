@@ -118,7 +118,7 @@ class FirstStartTest : ScreenTest() {
             // What the account said when it was asked, in English perhaps, reaches the phone after the change.
             val then = saved.get()
             slow.await()
-            FakeServer.json(200, account(then))
+            FakeServer.json(200, account(then, colour = 3))
         }
         server.on("PATCH", "/api/account") {
             saved.set("ur")
@@ -132,7 +132,7 @@ class FirstStartTest : ScreenTest() {
         pumpUntil("the account is told") { server.requestsTo("PATCH", "/api/account").isNotEmpty() }
         assertEquals("""{"language":"ur"}""", server.requestsTo("PATCH", "/api/account").single().bodyText())
         slow.open()
-        pumpUntil("whose account it is") { vm.settings.value.account != null }
+        pumpUntil("the account is read") { vm.settings.value.avatarColor == 3 }
         assertEquals("after the account is read", "ur", AppLook.choice(vm.settings.value))
     }
 
@@ -143,10 +143,10 @@ class FirstStartTest : ScreenTest() {
     @Test
     @Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
     fun aRefusedLanguageDoesNotStopTheSignUpAndTheAccountsOwnComesBack() {
-        server.on("GET", "/api/account", FakeServer.json(200, account("en")))
+        server.on("GET", "/api/account", FakeServer.json(200, account("en", colour = 3)))
         server.on("PATCH", "/api/account", FakeServer.json(500, """{"message":"x"}"""))
         createAccount(email = "ای میل", next = "جاری رکھیں", code = "6 ہندسوں کا کوڈ", name = "آپ کا نام", create = "اکاؤنٹ بنائیں")
-        pumpUntil("whose account it is") { vm.settings.value.account != null }
+        pumpUntil("the account is read") { vm.settings.value.avatarColor == 3 }
         pumpUntil("the account refused it") {
             server.requestsTo("PATCH", "/api/account").isNotEmpty() && vm.languageChangesInFlight() == 0
         }
@@ -155,7 +155,9 @@ class FirstStartTest : ScreenTest() {
         assertTrue(vm.settings.value.paired)
     }
 
-    private fun account(language: String) = """{"email":"new@example.com","language":"$language"}"""
+    /** The account's answer. [colour]: its avatar's, only where a test waits until the phone has kept that answer. */
+    private fun account(language: String, colour: Int? = null) =
+        """{"email":"new@example.com","language":"$language","avatar_color":$colour}"""
 
     @Test
     fun anAccountMadeInEnglishAsksForNoLanguage() {

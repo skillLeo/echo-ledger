@@ -201,6 +201,7 @@ jobs:
           # Two connections meet in these: only they show what two saves at the same moment do. Not every branch has them.
           MEETING: >-
             Database/LocksReadTheNewestRowTest.php Database/SavesThatMeetTest.php Database/LibrarySavesThatMeetTest.php
+            Assist/SessionEndsThatMeetTest.php
           DB_CONNECTION: mariadb
           DB_HOST: 127.0.0.1
           DB_PORT: '3306'

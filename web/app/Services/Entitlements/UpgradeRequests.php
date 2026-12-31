@@ -94,8 +94,8 @@ final class UpgradeRequests
 
     /**
      * A bell notice and an email to every member of staff who answers upgrade requests (card payments: a refund, a
-     * dispute, or a payment that could not be applied by itself). [$url] is where both open, under [$button] in the
-     * email.
+     * dispute, or a payment that could not be applied by itself; a request cancelled after its receipt). [$url] is where
+     * both open, under [$button] in the email.
      */
     public function alertStaffAbout(string $title, string $body, ?User $customer, string $url, string $button): void
     {

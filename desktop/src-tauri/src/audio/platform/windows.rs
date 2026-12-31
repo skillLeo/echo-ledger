@@ -1081,7 +1081,10 @@ fn read_window_names(handles: &[isize]) -> Vec<(isize, String)> {
     out
 }
 
-/// The visible top-level windows (with a title) of the process tree `root`, its own processes' only.
+/// How many of a browser's windows have their address bars read.
+const WINDOWS_READ: usize = 8;
+
+/// The visible top-level windows (with a title) of the process tree `root`, its own processes' only, [`WINDOWS_READ`] at most.
 fn tree_windows(root: u32) -> Vec<windows::Win32::Foundation::HWND> {
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible};
@@ -1106,7 +1109,7 @@ fn tree_windows(root: u32) -> Vec<windows::Win32::Foundation::HWND> {
     let mut ctx = Collect { own: std::process::id(), out: Vec::new() };
     let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut ctx as *mut Collect as isize)) };
     let parents = parent_map();
-    ctx.out.into_iter().filter(|(pid, _)| descends_from(*pid, root, &parents)).map(|(_, hwnd)| hwnd).take(8).collect()
+    ctx.out.into_iter().filter(|(pid, _)| descends_from(*pid, root, &parents)).map(|(_, hwnd)| hwnd).take(WINDOWS_READ).collect()
 }
 
 /// How long the address bars may take to read: past it the prompt goes on without them (the late answer is dropped).
@@ -1114,9 +1117,10 @@ pub const ADDRESS_BAR_DEADLINE: std::time::Duration = std::time::Duration::from_
 
 /// The addresses a browser's windows show in their address bars (UI Automation, CA-A6): the value of the first edit
 /// field in the toolbar of each visible window of the tree `root` (Chrome's, Edge's and Brave's address and search bar,
-/// Firefox's URL bar). Read once while the browser holds the microphone, on a worker of its own (COM's multithreaded
-/// apartment) with UI Automation's own timeouts set; what comes after [`ADDRESS_BAR_DEADLINE`] is dropped (none). The
-/// caller keeps the hosts only.
+/// Firefox's URL bar). Read once while the browser holds the microphone (again beside a never-record site,
+/// `detect::read_again`), on a worker of its own (COM's multithreaded apartment) with UI Automation's own timeouts set; what
+/// comes after [`ADDRESS_BAR_DEADLINE`] is dropped (none). An empty bar is a new tab's and left out; a window whose bar can't
+/// be read is said to be one (`sites::UNREAD`). The caller keeps the hosts only.
 pub fn address_bars(root: u32) -> Option<Vec<String>> {
     let (send, answer) = std::sync::mpsc::channel();
     let started = std::thread::Builder::new().name("el-address-bars".into()).spawn(move || {
@@ -1155,18 +1159,25 @@ fn read_address_bars(root: u32) -> Vec<String> {
         }
         let condition = |id: i32| unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id)) };
         let (Ok(toolbar), Ok(edit)) = (condition(UIA_ToolBarControlTypeId.0), condition(UIA_EditControlTypeId.0)) else { return Vec::new() };
-        let mut out = Vec::new();
-        for hwnd in handles {
-            let Ok(window) = (unsafe { automation.ElementFromHandle(hwnd) }) else { continue };
+        let address = |hwnd: windows::Win32::Foundation::HWND| -> Option<String> {
+            let window = unsafe { automation.ElementFromHandle(hwnd) }.ok()?;
             // The toolbar first (it comes before the page), then its edit field: the page's own fields are never searched.
-            let Ok(bar) = (unsafe { window.FindFirst(TreeScope_Descendants, &toolbar) }) else { continue };
-            let Ok(field) = (unsafe { bar.FindFirst(TreeScope_Descendants, &edit) }) else { continue };
-            let Ok(value) = (unsafe { field.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }) else { continue };
-            if let Ok(text) = BSTR::try_from(&value) {
-                let text = text.to_string();
-                if !text.trim().is_empty() {
-                    out.push(text);
-                }
+            let bar = unsafe { window.FindFirst(TreeScope_Descendants, &toolbar) }.ok()?;
+            let field = unsafe { bar.FindFirst(TreeScope_Descendants, &edit) }.ok()?;
+            let value = unsafe { field.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }.ok()?;
+            BSTR::try_from(&value).ok().map(|text| text.to_string())
+        };
+        // A window past the last one read, or whose bar can't be read, is a page all the same: its title speaks for it.
+        let unread = || crate::detect::sites::UNREAD.to_string();
+        let mut out: Vec<String> = Vec::new();
+        if handles.len() == WINDOWS_READ {
+            out.push(unread());
+        }
+        for hwnd in handles {
+            match address(hwnd) {
+                Some(text) if text.trim().is_empty() => {} // a new tab
+                Some(text) => out.push(text),
+                None => out.push(unread()),
             }
         }
         out

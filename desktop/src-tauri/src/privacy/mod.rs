@@ -202,9 +202,10 @@ impl Choice {
     }
 }
 
-/// A call, a recording or Live Assist is on now: what the four windows' default follows.
+/// A call, a recording or Live Assist is on now: what the four windows' default follows. A call page beside a never-record
+/// site is a call here too (`DetectState::meeting_for_share`), so nothing changes as that site opens or closes beside it.
 pub fn in_call_now<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.try_state::<crate::AppState>().is_some_and(|s| s.capture.is_recording() || s.detect.meeting().is_some() || s.assist.session_id().is_some())
+    app.try_state::<crate::AppState>().is_some_and(|s| s.capture.is_recording() || s.detect.meeting_for_share().is_some() || s.assist.session_id().is_some())
 }
 
 /// Now, by the wall clock (Unix milliseconds).
@@ -1384,6 +1385,12 @@ pub fn call_detected<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.try_state::<crate::AppState>().is_some_and(|s| s.detect.meeting().is_some())
 }
 
+/// Whether the call goes on that "Until this call ends" waits for: the one detected, or a call page beside a never-record
+/// site, as for a share (`DetectState::meeting_for_share`).
+fn this_call_goes_on<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<crate::AppState>().is_some_and(|s| s.detect.meeting_for_share().is_some())
+}
+
 /// A choice changed: every flag follows it, every page and the tray hear of it.
 fn choices_changed(app: &AppHandle, settings: &Settings) {
     let _ = app.emit("settings:changed", settings);
@@ -1394,7 +1401,7 @@ fn choices_changed(app: &AppHandle, settings: &Settings) {
 /// "Hide from screen shares" for the main window (Settings, the notice, the tray), until the time chosen. Answers the
 /// one-time notice too.
 pub fn hide_main(app: &AppHandle, choice: share::HideFor) -> crate::error::AppResult<share::MainHide> {
-    let hide = share::hide_until(choice, chrono::Local::now(), call_detected(app)).map_err(|e| crate::error::AppError::msg(e.message()))?;
+    let hide = share::hide_until(choice, chrono::Local::now(), this_call_goes_on(app)).map_err(|e| crate::error::AppError::msg(e.message()))?;
     *lock(&app.state::<Privacy>().hide_timer) = share::MainHideTimer::default();
     let updated = app.state::<crate::AppState>().update_settings(|s| {
         s.main_share_hide = Some(hide);
@@ -1630,7 +1637,7 @@ pub fn spawn_main_hide_timer(app: AppHandle) {
         loop {
             tokio::time::sleep(MAIN_HIDE_TICK).await;
             let hide = app.state::<crate::AppState>().settings_with(|s| s.main_share_hide);
-            let over = lock(&app.state::<Privacy>().hide_timer).tick(hide.as_ref(), now_ms(), call_detected(&app));
+            let over = lock(&app.state::<Privacy>().hide_timer).tick(hide.as_ref(), now_ms(), this_call_goes_on(&app));
             if over && let Some(hide) = hide {
                 let _ = show_main_in_shares(&app, Some(hide));
             }

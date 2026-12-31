@@ -241,9 +241,9 @@ class AppGraph(val context: Context) {
 
     /** Pinned API client for the paired server, or null when not paired. Reused to keep one connection pool. */
     suspend fun api(): ApiClient? {
-        val s = settings.current()
+        val (s, token) = settings.withToken()
         val url = s.serverUrl ?: return null
-        val token = settings.token() ?: return null
+        if (token == null) return null
         val key = "$url|${s.pins.joinToString()}|${token.hashCode()}|${s.deviceId}"
         cached?.let { (k, client) -> if (k == key) return client }
         val account = com.echoledger.mobile.data.UsageAccount.of(url, s.deviceId)

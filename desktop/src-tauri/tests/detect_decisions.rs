@@ -8,10 +8,10 @@ use desktop_lib::detect::decide::{
 };
 use desktop_lib::net::models::{CallRule, CallRules};
 use desktop_lib::detect::sites::{
-    SiteRule, SiteVerdict, builtin_rules, match_site, parse_osascript_list, strip_browser_suffix, url_host,
+    SiteRule, SiteVerdict, UNREAD, builtin_rules, match_site, parse_osascript_list, strip_browser_suffix, url_host,
 };
 use desktop_lib::detect::state::{MicUseEvent, MicUseState};
-use desktop_lib::detect::{MicUser, chip_subject, explain, never_rule_for};
+use desktop_lib::detect::{MicUser, chip_subject, explain, front_pages, never_rule_for};
 
 // ---- Builders ----------------------------------------------------------------------------------------------------
 
@@ -37,8 +37,19 @@ fn with_urls(mut t: TreeAudio, urls: &[&str]) -> TreeAudio {
     t
 }
 
+/// The pages in front of the windows as the loop keeps them: a host, or a page's kind.
+fn with_pages(t: TreeAudio, urls: &[&str]) -> TreeAudio {
+    TreeAudio { urls: front_pages(&strings(urls)), ..t }
+}
+
 fn verdict(t: &TreeAudio) -> Verdict {
     decide(t, &[], false, true)
+}
+
+/// The person is asked, and nothing starts by itself.
+fn is_asked_about(t: &TreeAudio, rules: &[SiteRule]) {
+    assert_eq!(decide(t, rules, true, true), Verdict::Ask, "{t:?}");
+    assert_eq!(decide(t, rules, false, true), Verdict::Ignore(IgnoreReason::UnknownSite), "nothing by itself: {t:?}");
 }
 
 fn rule(id: &str, app: &str, contains: Option<&str>, priority: u8, enabled: bool) -> SiteRule {
@@ -103,11 +114,108 @@ fn a_site_without_audio_playing_is_dictation() {
 }
 
 #[test]
-fn never_record_wins_over_a_call_site_in_another_window() {
+fn beside_a_built_in_never_record_site_nothing_starts_by_itself_and_a_call_page_is_asked_about() {
+    // Two titles and no address: never recorded by itself, but asked about now.
     let t = chrome(true, &["chatgpt.com - Google Chrome", "Meet - x - Google Chrome"]);
-    assert_eq!(verdict(&t), Verdict::Ignore(IgnoreReason::NeverRecord));
-    let (app, site, never) = identify(&t, &[]);
-    assert_eq!((app, site.as_deref(), never), (None, Some("chatgpt.com"), true));
+    is_asked_about(&t, &[]);
+    assert_eq!(identify(&t, &[]), (None, None, false));
+    // A Mac: the address of the tab in front of each window, in any order. Also a page with a meeting in it may not be what
+    // uses the microphone: that can be a voice chat with the AI site.
+    let mac = |ai: &str, page: &str| [[ai, page], [page, ai]].map(|urls| with_pages(tree(77, "com.google.Chrome", true, &[]), &urls));
+    for ai in ["https://claude.ai/chat/0b9e", "https://chatgpt.com/c/1", "https://gemini.google.com/app/1"] {
+        for page in [
+            "https://meet.google.com/abc-defg-hij?authuser=1",
+            "https://meet.google.com/",
+            "https://meet.google.com/landing",
+            "https://meet.google.com/new",
+            "https://app.zoom.us/wc/84512345678/join?pwd=x",
+            "https://us02web.zoom.us/wc/join/84512345678",
+            "https://zoom.us/meeting",
+            "https://app.zoom.us/wc/home",
+            "https://teams.microsoft.com/v2/",
+            "https://web.whatsapp.com/",
+            "https://app.slack.com/client/T0/C1",
+        ] {
+            for t in mac(ai, page) {
+                is_asked_about(&t, &[]);
+            }
+        }
+    }
+    // Windows: its address bars decide, whatever the titles say (a call may be named after such a site); without them its
+    // titles do.
+    let meet = "Meet - abc-defg-hij - Google Chrome";
+    let asked: [([&str; 2], &[&str]); 14] = [
+        (["New chat - Claude - Google Chrome", meet], &["claude.ai/new", "meet.google.com/abc-defg-hij"]),
+        (["Trip to Lisbon - Google Chrome", meet], &["chatgpt.com/c/1", "meet.google.com/abc-defg-hij"]),
+        (["Claude - Google Chrome", "Meet - ChatGPT training - Google Chrome"], &["claude.ai/new", "meet.google.com/abc-defg-hij"]),
+        (["Trip to Lisbon - Google Chrome", "Zoom - Google Chrome"], &["chatgpt.com/c/1", "app.zoom.us/wc/84512345678/join"]),
+        (["ChatGPT - Google Chrome", meet], &[]),
+        (["New chat - Claude - Google Chrome", meet], &[]),
+        (["ChatGPT - Google Chrome", "WhatsApp - Google Chrome"], &[]),
+        (["ChatGPT - Google Chrome", "WhatsApp tips - YouTube - Google Chrome"], &[]),
+        (["ChatGPT - Google Chrome", "Zoom Meeting - Google Chrome"], &[]),
+        (["ChatGPT - Google Chrome", "Meet - Weekly planning - Google Chrome"], &[]),
+        (["ChatGPT - Personal - Microsoft Edge", "Meet - abc-defg-hij and 2 more pages - Personal - Microsoft Edge"], &[]),
+        (["New chat - Claude - Google Chrome", "WhatsApp - Google Chrome"], &[]),
+        (["ChatGPT - Google Chrome", "WhatsApp tips - YouTube - Google Chrome"], &["chatgpt.com", "www.youtube.com/watch?v=1"]),
+        (["New chat - Claude - Google Chrome", "WhatsApp - Google Chrome"], &["claude.ai/new", "web.whatsapp.com"]),
+    ];
+    for (titles, urls) in asked {
+        is_asked_about(&with_pages(chrome(true, &titles), urls), &[]);
+    }
+    // Without sound nobody is asked: it may be dictation.
+    let quiet = with_pages(chrome(false, &[]), &["claude.ai/new", "meet.google.com/abc-defg-hij"]);
+    assert_eq!(decide(&quiet, &[], true, true), Verdict::Ignore(IgnoreReason::UnknownSite));
+}
+
+#[test]
+fn a_page_nobody_knows_beside_a_built_in_never_record_site_is_asked_about() {
+    let asked = |titles: &[&str], urls: &[&str]| is_asked_about(&with_pages(chrome(true, titles), urls), &[]);
+    asked(&[], &["claude.ai", "calls.example.test"]);
+    asked(&[], &["calls.example.test", "chatgpt.com", "gemini.google.com"]);
+    asked(&["ChatGPT - Google Chrome", "Counter 4 - Google Chrome"], &[]);
+    asked(&["New chat - Claude - Google Chrome", "Counter 4 - Google Chrome"], &["claude.ai", "calls.example.test"]);
+    // A page without a host counts as any other: a file of this computer, an extension's, one another page filled.
+    for page in ["file:///Users/x/Desktop/James.html", "C:/Users/x/Desktop/James.html", "chrome-extension://abcdefghijklmnop/call.html", "about:blank"] {
+        asked(&[], &["https://claude.ai/new", page]);
+        asked(&[], &[page, "https://claude.ai/new"]);
+    }
+    // One window's address isn't known. Which of the two is the chat can't be told by their titles, so the name of a
+    // meeting starts nothing by itself.
+    asked(&["Claude - Google Chrome", "Counter 4 - Google Chrome"], &["claude.ai", UNREAD]);
+    asked(&["Trip to Lisbon - Google Chrome", "Zoom Meeting - Google Chrome"], &["chatgpt.com", UNREAD]);
+}
+
+#[test]
+fn never_record_sites_alone_are_neither_recorded_nor_asked_about() {
+    let alone: [(&[&str], &[&str]); 17] = [
+        (&[], &["claude.ai"]),
+        (&[], &["claude.ai", "chatgpt.com", "gemini.google.com"]),
+        (&["ChatGPT - Google Chrome"], &[]),
+        (&["New chat - Claude - Google Chrome", "ChatGPT - Google Chrome"], &["claude.ai", "chatgpt.com"]),
+        // A chat goes by its own name, also one that sounds like a meeting.
+        (&["Trip to Lisbon - Google Chrome"], &["chatgpt.com"]),
+        (&["Zoom Meeting notes - Google Chrome"], &["chatgpt.com"]),
+        (&["Trip to Lisbon - Google Chrome", "Recipe ideas - Google Chrome"], &["chatgpt.com", "chatgpt.com"]),
+        // Every address is known, so no title makes a call of one.
+        (&["ChatGPT - Google Chrome", "WhatsApp message help - Google Chrome"], &["chatgpt.com"]),
+        (&["Trip to Lisbon - Google Chrome", "Zoom Meeting - Google Chrome"], &["chatgpt.com", "chatgpt.com"]),
+        // A new tab is no page, in Arabic and in Urdu either.
+        (&["Claude - Google Chrome", "New Tab - Google Chrome"], &["claude.ai"]),
+        (&["ChatGPT - Microsoft Edge", "New tab - Personal - Microsoft Edge"], &["chatgpt.com"]),
+        (&["ChatGPT - Microsoft Edge", "New tab - Personal - Microsoft Edge"], &[]),
+        (&["ChatGPT - Google Chrome", "علامة تبويب جديدة - Google Chrome"], &[]),
+        (&["ChatGPT - Google Chrome", "نیا ٹیب - Google Chrome"], &[]),
+        (&["ChatGPT \u{2014} Mozilla Firefox", "لسان جديد \u{2014} Mozilla Firefox"], &[]),
+        (&["ChatGPT \u{2014} Mozilla Firefox", "Mozilla Firefox"], &[]),
+        (&[], &["https://claude.ai/new", "chrome://newtab/"]),
+    ];
+    for (titles, urls) in alone {
+        for sound in [true, false] {
+            let t = with_pages(chrome(sound, titles), urls);
+            assert_eq!(decide(&t, &[], true, true), Verdict::Ignore(IgnoreReason::NeverRecord), "{titles:?} {urls:?} sound {sound}");
+        }
+    }
 }
 
 #[test]
@@ -175,8 +283,40 @@ fn a_disabled_rule_is_ignored() {
 #[test]
 fn a_user_never_rule_blocks_a_site() {
     let never = rule("5b0d9a47-2f3c-4f1e-9d6a-7c8b9a0e1f2d", "never", Some("Private notes"), 100, true);
-    let t = chrome(true, &["Private notes - Google Chrome", "Meet - abc - Google Chrome"]);
-    assert_eq!(decide(&t, &[never], false, true), Verdict::Ignore(IgnoreReason::NeverRecord));
+    let never = [never];
+    // Alone: never, whatever else is switched on.
+    let alone = chrome(true, &["Private notes - Google Chrome"]);
+    assert_eq!(decide(&alone, &never, true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
+    // The site and the person's rule on one page: the rule.
+    let same = with_urls(chrome(true, &["Meet - Private notes - Google Chrome"]), &["meet.google.com"]);
+    assert_eq!(decide(&same, &never, true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
+    // Beside another page, also a known call: asked, never by itself.
+    for beside in ["Meet - abc - Google Chrome", "Counter 4 - Google Chrome"] {
+        let t = chrome(true, &["Private notes - Google Chrome", beside]);
+        assert_eq!(decide(&t, &never, true, true), Verdict::Ask, "{beside}");
+        assert_eq!(decide(&t, &never, false, true), Verdict::Ignore(IgnoreReason::UnknownSite), "{beside}");
+    }
+    let host = [SiteRule { host: Some("private.example.test".into()), title_contains: None, ..never[0].clone() }];
+    let mac = |urls: &[&str]| decide(&with_urls(tree(77, "com.google.Chrome", true, &[]), urls), &host, true, true);
+    assert_eq!(mac(&["private.example.test"]), Verdict::Ignore(IgnoreReason::NeverRecord));
+    assert_eq!(mac(&["private.example.test", "claude.ai"]), Verdict::Ignore(IgnoreReason::NeverRecord));
+    assert_eq!(mac(&["private.example.test", "meet.google.com"]), Verdict::Ask);
+    assert_eq!(mac(&["claude.ai", "private.example.test", "meet.google.com"]), Verdict::Ask, "a built-in site beside it changes nothing");
+}
+
+#[test]
+fn beside_a_built_in_site_the_person_chose_never_for_nothing_starts_by_itself() {
+    // Typed in Settings, for a site that is built in too: beside it and beside the others every page is asked about.
+    let own = [SiteRule { host: Some("claude.ai".into()), ..rule("5b0d9a47-2f3c-4f1e-9d6a-7c8b9a0e1f2d", "never", None, 100, true) }];
+    let mac = |urls: &[&str]| with_pages(tree(77, "com.google.Chrome", true, &[]), urls);
+    for never in ["https://claude.ai/new", "https://chatgpt.com/"] {
+        for page in ["https://meet.google.com/abc-defg-hij", "https://app.zoom.us/wc/84512345678/join", "https://calls.example.test/room/1"] {
+            is_asked_about(&mac(&[never, page]), &own);
+        }
+    }
+    for urls in [&["https://claude.ai/new"][..], &["https://claude.ai/new", "https://chatgpt.com/"]] {
+        assert_eq!(decide(&mac(urls), &own, true, true), Verdict::Ignore(IgnoreReason::NeverRecord), "{urls:?}");
+    }
 }
 
 #[test]
@@ -375,6 +515,12 @@ fn a_tab_switch_after_the_start_keeps_the_label_and_the_recording() {
     let end = run(&mut tracker, 35, 10, |_| Vec::new());
     assert_eq!(end, vec![(40_000, MicUseEvent::Stop(SourceApp::GoogleMeet))]);
     assert_eq!(tracker.recorded(), None);
+    // ChatGPT opened in another window, beside the call.
+    let mut tracker = CallTracker::new();
+    let mut events = run(&mut tracker, 0, 5, |_| vec![meet(true)]);
+    events.extend(run(&mut tracker, 5, 30, |_| vec![chrome(true, &["Meet - abc-defg-hij - Google Chrome", "ChatGPT - Google Chrome"])]));
+    assert_eq!(events, vec![(3_000, MicUseEvent::Start(SourceApp::GoogleMeet))]);
+    assert_eq!(tracker.recorded(), Some((4_200, SourceApp::GoogleMeet)));
 }
 
 #[test]
@@ -533,6 +679,36 @@ fn the_explainer_says_why_for_each_tree() {
 
     let asked = explain(&tree(8, "Discord.exe", true, &[]), &Verdict::Ask, &[], None);
     assert_eq!((asked.decision.as_str(), asked.reason), ("ask", None));
+}
+
+#[test]
+fn the_explainer_stays_true_beside_a_never_record_site() {
+    let line = |t: &TreeAudio, v: &Verdict, rules: &[SiteRule]| {
+        let user = explain(t, v, rules, None);
+        (user.app, user.site, user.decision, user.reason)
+    };
+    let said = |app: Option<&str>, site: Option<&str>, decision: &str, reason: Option<&str>| (app.map(String::from), site.map(String::from), decision.to_string(), reason.map(String::from));
+    let unknown = Verdict::Ignore(IgnoreReason::UnknownSite);
+    // A built-in one beside a call page or a page nobody knows: asked, and after Not now that page is the reason.
+    let meet = with_pages(chrome(true, &[]), &["claude.ai/new", "meet.google.com/abc-defg-hij"]);
+    assert_eq!(line(&meet, &Verdict::Ask, &[]), said(None, None, "ask", None));
+    let page = with_pages(chrome(true, &[]), &["claude.ai/new", "calls.example.test"]);
+    assert_eq!(line(&page, &Verdict::Ask, &[]), said(None, None, "ask", None));
+    assert_eq!(line(&page, &unknown, &[]), said(None, None, "ignored", Some("unknown_site")));
+    // The never-record list is the reason only when nothing else is in front.
+    let alone = with_pages(chrome(true, &[]), &["claude.ai/new", "chrome://newtab/"]);
+    assert_eq!(line(&alone, &verdict(&alone), &[]), said(None, Some("claude.ai"), "ignored", Some("never_record")));
+    let quiet = TreeAudio { render_active: false, ..page };
+    assert_eq!(line(&quiet, &verdict(&quiet), &[]), said(None, None, "ignored", Some("unknown_site")));
+    let own = [SiteRule { host: Some("private.example.test".into()), ..rule("5b0d9a47-2f3c-4f1e-9d6a-7c8b9a0e1f2d", "never", None, 100, true) }];
+    let both = with_pages(chrome(true, &[]), &["private.example.test", "meet.google.com/abc-defg-hij"]);
+    assert_eq!(line(&both, &unknown, &own), said(None, None, "ignored", Some("unknown_site")));
+    // A call app that is switched off is told as that.
+    let off = Verdict::Ignore(IgnoreReason::AppOff);
+    assert_eq!(line(&both, &off, &own), said(Some("google_meet"), Some("meet.google.com"), "ignored", Some("app_off")));
+    let whatsapp = with_pages(chrome(true, &[]), &["claude.ai/new", "web.whatsapp.com"]);
+    assert_eq!(line(&whatsapp, &off, &[]), said(Some("whatsapp_web"), Some("web.whatsapp.com"), "ignored", Some("app_off")));
+    assert_eq!(line(&meet, &off, &[]), said(Some("google_meet"), Some("meet.google.com"), "ignored", Some("app_off")));
 }
 
 #[test]

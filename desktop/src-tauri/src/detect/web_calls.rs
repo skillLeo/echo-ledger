@@ -276,6 +276,8 @@ impl TabSite {
 /// as the tab in a call is the one using the microphone; then a known AI site; else the one site its tabs show. None when nothing can be read, or when its windows show several
 /// other sites (which of them uses the microphone can't be told).
 pub fn tab_site(sites: &CallSites, hosts: &[String], titles: &[String]) -> Option<TabSite> {
+    // A page without a host has no name (`sites::named_host`).
+    let hosts: Vec<&str> = hosts.iter().filter_map(|h| super::sites::named_host(h)).collect();
     let known: Vec<(&KnownSite, &str)> = hosts.iter().filter_map(|h| sites.by_host(h)).collect();
     let titled: Vec<&KnownSite> = titles.iter().filter_map(|t| sites.by_title(t)).collect();
     // A test or exam page open in any of its windows first: recording only, never the Assistant.

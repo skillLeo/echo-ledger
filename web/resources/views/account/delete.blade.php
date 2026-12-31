@@ -28,6 +28,19 @@
                     </label>
                 @elseif (! empty($googleConfirmed))
                     <p class="hint">{{ __('Confirmed with your Google account.') }}</p>
+                @elseif (! empty($byEmail))
+                    {{-- No password of its own: Google first where it is linked, or a code by email, which only its button sends. --}}
+                    @if (! empty($googleUrl))
+                        <div class="actions"><a class="button secondary" href="{{ $googleUrl }}">{{ __('Confirm with Google') }}</a></div>
+                        <p class="hint" style="text-align: center;">{{ __('or') }}</p>
+                    @endif
+                    <label>{{ __('Code from your email') }}
+                        <input type="text" name="code" autocomplete="one-time-code" dir="ltr" required maxlength="64">
+                    </label>
+                    <p class="hint">
+                        {{ ! empty($codeSent) ? __('Sent to :email. It works for 10 minutes.', ['email' => $user->email]) : __('We email the code to :email when you ask for it.', ['email' => $user->email]) }}
+                        <button type="submit" form="el-delete-code" style="background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline;">{{ ! empty($codeSent) ? __('Send another code') : __('Email me a code') }}</button>
+                    </p>
                 @else
                     <label>{{ __('Your password') }}
                         <input type="password" name="password" autocomplete="current-password" required>
@@ -54,6 +67,11 @@
                     <a href="{{ url('/app') }}">{{ __('Cancel') }}</a>
                 </div>
             </form>
+            @if (! empty($byEmail))
+                <form id="el-delete-code" method="post" action="{{ route('account.delete.code') }}">
+                    @csrf
+                </form>
+            @endif
         @endif
     </div>
 @endsection

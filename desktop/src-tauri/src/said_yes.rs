@@ -139,7 +139,7 @@ impl Step {
         }
         let pressed = self.answers.iter().map(|(q, at)| at.map(|at| (*q, at))).collect::<Option<Vec<_>>>()?;
         self.forget();
-        Some(Yes { kind: self.kind, pressed, round: self.round })
+        Some(Yes { kind: self.kind, pressed, round: self.round, by_hand: false })
     }
 
     /// The start this yes was taken for did not begin: what was pressed counts again, so one press can try once more. Only
@@ -164,6 +164,8 @@ pub struct Yes {
     kind: Kind,
     pressed: Vec<(Question, u64)>,
     round: Round,
+    /// Its start was asked for by hand last, not by the app nor with Record on a call's question ([`held::Held::yes`]).
+    by_hand: bool,
 }
 
 impl Yes {
