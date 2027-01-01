@@ -2230,8 +2230,8 @@ pub async fn search_library(state: State<'_, AppState>, query: SearchQuery) -> A
 }
 
 #[tauri::command]
-pub async fn transcript_edit(state: State<'_, AppState>, id: String, index: usize, text: String) -> AppResult<serde_json::Value> {
-    state.api()?.edit_transcript(&id, index, &text).await
+pub async fn transcript_edit(state: State<'_, AppState>, id: String, index: usize, text: String, was: String) -> AppResult<serde_json::Value> {
+    state.api()?.edit_transcript(&id, index, &text, &was).await
 }
 
 #[tauri::command]

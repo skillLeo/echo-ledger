@@ -1494,10 +1494,14 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// `PATCH /api/transcripts/{id}`: new text for one line (timings stay).
-    pub async fn edit_transcript(&self, id: &str, index: usize, text: &str) -> AppResult<serde_json::Value> {
-        let body = json!({ "edits": [{ "index": index, "text": text }] });
+    /// `PATCH /api/transcripts/{id}`: new text for one line (timings stay). `was` is the text the person changed: nothing is
+    /// saved when the line has another one by now, or the recording another version ([`edit_refusal`]).
+    pub async fn edit_transcript(&self, id: &str, index: usize, text: &str, was: &str) -> AppResult<serde_json::Value> {
+        let body = json!({ "edits": [{ "index": index, "text": text, "was": was }] });
         let resp = self.authed(self.http.patch(self.url(&format!("transcripts/{id}"))))?.json(&body).send().await?;
+        if resp.status().as_u16() == 409 {
+            return Err(edit_refusal(resp.json().await.unwrap_or_default()));
+        }
         Self::parse(resp).await
     }
 
@@ -2783,6 +2787,15 @@ pub fn prep_refusal(status: u16, retry_after_secs: Option<u64>, body: &serde_jso
         detail.insert("retry_after".into(), secs.into());
     }
     AppError::Coded { code, detail: serde_json::Value::Object(detail) }
+}
+
+/// A `409` of an edit (pure): with the `transcript` as it is now when the line or the recording's version has changed.
+pub fn edit_refusal(mut body: serde_json::Value) -> AppError {
+    let plain = ApiClient::error_of(409, None, &body);
+    match plain.code() {
+        Some(code @ ("line_changed" | "transcript_replaced")) => AppError::coded(code, json!({ "text": plain.to_string(), "transcript": body["transcript"].take() })),
+        _ => plain,
+    }
 }
 
 /// Does `url` point at the server `base` (same scheme, host and port)?

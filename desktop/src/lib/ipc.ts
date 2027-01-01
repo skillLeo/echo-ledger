@@ -3532,7 +3532,8 @@ export const api = {
   macCheckSend: () => invoke<string>("mac_check_send"),
   searchLibrary: (query: SearchQuery) => invoke<SearchResult>("search_library", { query }),
   /** The edited transcript; for a client's recording `learn` lists words to offer "Always write X as Y" for (v1.4). */
-  editTranscript: (id: string, index: number, text: string) => invoke<TranscriptDetail & { learn?: LearnOffer[] }>("transcript_edit", { id, index, text }),
+  /** Saves line `index`; `was` is the text it had before the person. Refused when it has another one by now (`newerTranscript`). */
+  editTranscript: (id: string, index: number, text: string, was: string) => invoke<TranscriptDetail & { learn?: LearnOffer[] }>("transcript_edit", { id, index, text, was }),
   replaceInTranscript: (id: string, find: string, replace: string, matchCase: boolean, wholeWord: boolean) =>
     invoke<{ replaced: number; transcript: TranscriptDetail }>("transcript_replace", { id, find, replace, matchCase, wholeWord }),
   restoreTranscript: (id: string) => invoke<TranscriptDetail>("transcript_restore", { id }),
@@ -3859,6 +3860,12 @@ export interface HeadsetAnswer {
 export async function followCall(onMessage: (message: CallMessage) => void, from?: number, lines?: number): Promise<void> {
   const channel = new Channel<CallMessage>(onMessage);
   await invoke("madad_follow", { from, lines, channel });
+}
+
+/** The transcript as it is now, when a line wasn't saved because another device had changed it, or the recording has another version. */
+export function newerTranscript(e: unknown): TranscriptDetail | null {
+  const refused = e as { code?: unknown; transcript?: TranscriptDetail | null } | null;
+  return refused?.code === "line_changed" || refused?.code === "transcript_replaced" ? refused.transcript ?? null : null;
 }
 
 export function errorMessage(e: unknown): string {

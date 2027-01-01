@@ -3,7 +3,7 @@
 // another line was opened meanwhile, not when the recording was left. In memory only, gone with the window: a
 // transcript's words are never written to this computer's disk from here.
 import { useSyncExternalStore } from "react";
-import type { TranscriptDetail } from "../../lib/ipc";
+import type { Segment, TranscriptDetail } from "../../lib/ipc";
 
 export type UnsavedLine = {
   /** What was typed. */
@@ -53,6 +53,20 @@ export function keepLine(transcript: string, index: number, words: Pick<UnsavedL
 export function lineRefused(transcript: string, index: number, line: UnsavedLine, why: string): boolean {
   if (!isKept(transcript, index, line)) return false;
   put(transcript, index, line, { ...line, saving: false, why });
+  return true;
+}
+
+/**
+ * That try wasn't saved, because the recording has a newer text by now (`now`, from the server). The words wait under their
+ * line there: another version's line is the one at the same moment. False when the words aren't kept any more, or `now` has
+ * no line yet.
+ */
+export function lineOutdated(transcript: string, index: number, line: UnsavedLine, moment: Pick<Segment, "start_ms" | "end_ms">, now: TranscriptDetail): boolean {
+  if (!isKept(transcript, index, line) || !now.segments.length) return false;
+  const middle = (moment.start_ms + moment.end_ms) / 2;
+  const there = now.id === transcript ? index : Math.max(0, now.segments.filter((s) => s.start_ms <= middle).length - 1);
+  put(transcript, index, line, null);
+  put(now.id, there, undefined, { ...line, saving: false, why: "" });
   return true;
 }
 

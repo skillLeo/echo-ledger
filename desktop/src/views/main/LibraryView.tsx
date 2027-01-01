@@ -1030,7 +1030,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     const before = transcript.segments[index].text;
     const id = transcript.id;
     try {
-      const { learn: offers, ...edited } = await api.editTranscript(id, index, text);
+      const { learn: offers, ...edited } = await api.editTranscript(id, index, text, before);
       if (shownTranscript.current !== id) return;
       setTranscript(edited);
       // For a client's recording the server names the words worth a rule ("always write X as Y"); that offer takes

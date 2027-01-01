@@ -1401,7 +1401,7 @@ describe("transcript tools in the library (B6-B12)", () => {
     fireEvent.change(line, { target: { value: "Hello, this is Farah." } });
     fireEvent.blur(line);
     await flushAsync();
-    expect(callsOf("transcript_edit")[0]).toEqual({ id: "tr-a", index: 0, text: "Hello, this is Farah." });
+    expect(callsOf("transcript_edit")[0]).toEqual({ id: "tr-a", index: 0, text: "Hello, this is Farah.", was: "Hello, this is Sam." });
     fireEvent.click(within(detail()).getByRole("button", { name: "Farah" }));
     await flushAsync();
     expect(callsOf("vocabulary_add")[0]).toEqual({ term: "Farah", clientId: "c1" });
