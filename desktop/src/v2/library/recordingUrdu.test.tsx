@@ -442,8 +442,8 @@ describe("the words the page shows, from lib", () => {
     expect(stoppedLine("This file is too large for the server.").text).toBe("یہ فائل سرور کے لیے بہت بڑی ہے۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
     expect(stoppedLine("The server did not accept this.").text, "the server's own English keeps its direction").toBe(`${iso("The server did not accept this.")} یہ اب بھی اس کمپیوٹر پر ہے۔`);
     // The core says why in the window's language too, and the reason is known by it.
-    expect(uploadLine({ state: "queued", progress: 42, lastError: "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔" })).toBe("انٹرنیٹ نہیں ہے۔ دوبارہ کوشش خود بخود ہو گی۔");
-    expect(uploadLine({ state: "queued", progress: 42, lastError: "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔" })).toBe("سرور جواب نہیں دے رہا۔ دوبارہ کوشش خود بخود ہو گی۔");
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔" })).toBe(`${iso("انٹرنیٹ نہیں ہے")}۔ دوبارہ کوشش خود بخود ہو گی۔`);
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔" })).toBe(`${iso("سرور جواب نہیں دے رہا")}۔ دوبارہ کوشش خود بخود ہو گی۔`);
     expect(failureLine("interrupted")).toBe("ٹرانسکرپشن رک گئی۔");
     const tomorrow = new Date(2026, 10, 18, 9, 5).toISOString();
     expect(retryLine({ retry_at: tomorrow }, NOW)).toBe(`ٹرانسکرپشن کا انتظار — آنے والے کل ${iso(whenParts(tomorrow, NOW)!.time)} پر دوبارہ کوشش ہو گی`);

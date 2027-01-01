@@ -148,9 +148,9 @@ describe("the panel's status line (UX-05)", () => {
     expect(arc()).toHaveClass("el-ring__arc--none");
     // No answer from the server: it says that it is paused, and the ring stands where it stopped, without the accent.
     await act(() => emitEvent("uploads:changed", [file("b", { progress: 40, attempts: 1, lastError: "The server is busy." })]));
-    expect(line()).toHaveTextContent("Paused. It tries again by itself.");
+    expect(line()).toHaveTextContent(/^Paused$/);
     await act(() => emitEvent("uploads:changed", [file("b", { progress: 40, attempts: 2, lastError: "You're offline. Check your internet connection and try again." })]));
-    expect(line(), "the reason, where the app knows it").toHaveTextContent("No internet. It tries again by itself.");
+    expect(line(), "the reason, where the app knows it").toHaveTextContent(/^No internet$/);
     expect(arc()).toHaveAttribute("stroke-dashoffset", "60");
     expect(line().querySelector(".el-ring")).toHaveClass("el-ring--still");
     rerender(<PanelStatus {...props({ pending: 0 })} />);

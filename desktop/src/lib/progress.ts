@@ -125,19 +125,22 @@ export function rowViewsLine(views: ViewsSummary | null | undefined, lang?: Lang
   return null;
 }
 
+/** Why an upload waits, in a word or two: the real reason where the app knows it. */
+export function pausedWhy(why: string | null | undefined, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  const fault = connectionFault(why);
+  return fault === "offline" ? t("No internet") : fault === "server" ? t("The server doesn't answer") : t("Paused");
+}
+
 /**
- * An upload that waits and is tried again by itself, with the real reason where the app knows it. The core's own sentence
- * tells the person to check and to try again, and here nobody has to do anything; only a network that can't be trusted
- * needs another one, so that sentence stays as it is.
+ * The same as a row says it, and that it is tried again by itself. The core's own sentence tells the person to check and
+ * to try again, and here nobody has to do anything; only a network that can't be trusted needs another one, so that
+ * sentence stays as it is.
  */
 export function pausedLine(why: string | null | undefined, lang?: Lang): string {
   const { t } = wordsIn(lang);
-  switch (connectionFault(why)) {
-    case "offline": return t("No internet. It tries again by itself.");
-    case "server": return t("The server doesn't answer. It tries again by itself.");
-    case "network": return t("The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.");
-    default: return t("Paused. It tries again by itself.");
-  }
+  return connectionFault(why) === "network" ? t("The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.")
+    : t(":why. It tries again by itself.", { why: pausedWhy(why, lang) });
 }
 
 /** A sentence of the server's: in the catalogue's words where it has them, else as it came, in its own direction inside an Urdu line. */

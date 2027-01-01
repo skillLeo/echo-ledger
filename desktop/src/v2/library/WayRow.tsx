@@ -64,7 +64,7 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
   const cls = ["el-rec", "el-way", compact && "el-rec--compact", (reason || stopped) && "el-way--reason", next && "el-way--next"].filter(Boolean).join(" ");
   return (
     <li className={cls} data-way-id={item.sessionId ?? item.id}>
-      {onOpen && <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={`${id}-line`} onClick={onOpen} />}
+      {onOpen && <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={end ? `${id}-line ${id}-end` : `${id}-line`} onClick={onOpen} />}
       <span className="el-rec__mark">
         <span className="el-rec-avatar el-rec-avatar--way" aria-hidden="true"><Sign item={item} /></span>
         {ring && <Ring value={ring.value} still={ring.still} label={t("Upload of :title", { title })} />}
@@ -75,7 +75,7 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
           <span className="el-rec__title" id={`${id}-title`} dir="auto" title={item.imported ? title : undefined}>{title}</span>
           {(end || quiet) && (
             <span className="el-rec__end el-way__end">
-              {end && <span className="el-way__when"><bdi>{end}</bdi></span>}
+              {end && <span className="el-way__when" id={`${id}-end`}><bdi>{end}</bdi></span>}
               {quiet && <span className="el-way__acts" role="group" aria-label={title}>{quiet}</span>}
             </span>
           )}

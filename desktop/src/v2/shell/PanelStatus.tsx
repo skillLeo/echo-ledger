@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/Menu";
 import { Icon, Icons, Ring } from "../components";
 import { useSyncClock, useSyncSpeaker } from "../library/syncClock";
-import { pausedLine } from "../../lib/progress";
+import { pausedWhy } from "../../lib/progress";
 import { useSending } from "../../lib/uploadsNow";
 import { t, tc } from "../../i18n";
 import type { ServerNotices } from "../../lib/ipc";
@@ -41,7 +41,7 @@ export type PanelLineInput = {
   failed: number;
   /** Recordings kept on this computer because the account's storage is full. */
   held?: number;
-  /** The uploads wait and go on by themselves: why, in the row's words (lib/progress.ts pausedLine). */
+  /** The uploads wait and go on by themselves: why, in a word or two (lib/progress.ts pausedWhy). */
   paused?: string | null;
 };
 
@@ -124,7 +124,7 @@ export function PanelStatus({ status, auto, pending, waiting, failed, held = 0, 
   // "Syncing…" only for a Sync now the person asked for (the panel's, the File menu's, ⌘R or F5, the search's).
   const syncing = clock.asked && clock.syncing;
   const line = panelLine({
-    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending: pending - sending.apart, waiting, failed, held, paused: sending.paused ? pausedLine(sending.why) : null,
+    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending: pending - sending.apart, waiting, failed, held, paused: sending.paused ? pausedWhy(sending.why) : null,
   });
   // How an asked sync went is this line's to show and say while nothing above a sync is on it (syncSaid): no notice
   // says it again. Otherwise the one who asked says an error.
