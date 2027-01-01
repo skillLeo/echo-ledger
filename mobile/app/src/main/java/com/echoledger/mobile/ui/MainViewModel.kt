@@ -334,6 +334,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // No project or list of the last person stays, nor comes back from a read still on its way.
         withContext(Dispatchers.Main.immediate) { newAccount() }
         val epoch = graph.accountEpoch.get()
+        val dictated = com.echoledger.mobile.dictation.DictationHistory.of(getApplication())
         // Recordings made under another account wait for it instead of uploading into this one; while nobody can say whether
         // it is another one, those in a project go only with their project. Looked at again once the phone names this
         // account, for one that was just being saved.
@@ -346,6 +347,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             mark()
             // Missed recordings found under the other account stay with it too (since v1.8).
             com.echoledger.mobile.calls.MissedRecordingStore.stamp(getApplication(), previous, whose)
+            // Dictated texts that name nobody yet are marked as theirs too.
+            dictated.settle()
             graph.settings.dropToken { it.copy(account = whose) }
             mark()
         }
@@ -385,6 +388,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         graph.invalidateApi()
+        // When this is surely somebody else, no dictated text of the person before stays. Until that is known none is shown.
+        withContext(Dispatchers.IO) { dictated.settle() }
         // A sign-in this one took the place of ends on its server as well.
         SignOutWorker.start(getApplication())
         // The server starts every account in English. Told beside the read below, never before it: this account's waiting
@@ -678,6 +683,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         kept?.let { confirmedLanguage = it }
         if (learned) retryPending()
+        // The dictated texts of the person before go now, or are the same person's again.
+        withContext(Dispatchers.IO) { com.echoledger.mobile.dictation.DictationHistory.of(getApplication()).settle() }
     }
 
     /**

@@ -9,6 +9,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.signInLocally
 import com.echoledger.mobile.ui.keyboardStatus
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
@@ -563,6 +564,23 @@ class DictationCapacityTest : AppTest() {
         val kept = DictationHistory.of(app).all().map { it.text }
         assertTrue("$kept", kept.single().contains("Send the invoice"))
         assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `words that began before somebody else signed in are typed, and in nobody's history`() {
+        runBlocking { app.signInLocally(server, "owner@example.test", "1|eld_first") }
+        providerGives(hearingAssemblyAi("Send the invoice."))
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        session.untilHeard()
+        runBlocking { app.signInLocally(server, "other@example.test", "2|eld_second") }
+        session.letGo()
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertEquals(emptyList<HistoryEntry>(), DictationHistory.of(app).all())
+        val kept = app.noBackupFilesDir.listFiles { file -> file.name.startsWith("dictation") }.orEmpty()
+        assertTrue("nor on the phone", kept.none { "invoice" in it.readText() })
     }
 
     private fun keyboard() = buildService(VoiceKeyboardService::class.java, Intent()).create().get()
