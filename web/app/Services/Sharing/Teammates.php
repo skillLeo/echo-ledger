@@ -107,9 +107,29 @@ final class Teammates
                 Mail::to($person->email)->locale($person->preferredLocale())->queue(new ShareReceivedMail($sender->name, $title, $kind === 'project', url('/app/shared-with-me'), $note, $sender->email));
             }
         }
-        app(AuditLog::class)->record('sent_to_teammate', $sender->id, $target, 'Sent '.($kind === 'project' ? 'project ' : '').$audited.' to '.Str::limit($people->pluck('email')->implode(', '), 160, '…'));
+        app(AuditLog::class)->record('sent_to_teammate', $sender->id, $target, 'Sent '.($kind === 'project' ? 'project ' : '').Str::limit($audited, 80, '…').' to '.self::whole($people->pluck('email')->all()));
 
         return count($wanted);
+    }
+
+    /**
+     * As many of [$emails] as the log's line has room for, each of them whole, and how many more: an address that is cut is
+     * not found when its account is erased (AccountEraser).
+     *
+     * @param  list<string>  $emails
+     */
+    private static function whole(array $emails): string
+    {
+        $named = [];
+        foreach ($emails as $email) {
+            if (mb_strlen(implode(', ', [...$named, $email])) > 140) {
+                break;
+            }
+            $named[] = $email;
+        }
+        $more = count($emails) - count($named);
+
+        return implode(' and ', array_filter([implode(', ', $named), $more === 0 ? '' : $more.($named === [] ? '' : ' more')]));
     }
 
     /**

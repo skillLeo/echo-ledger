@@ -14714,6 +14714,7 @@
         "model:prune --model='App\\Models\\DeviceReport'": "30 4 * * *",
         "passport:purge --hours=168": "0 0 * * *",
         "prune-expired-device-tokens": "0 0 * * *",
+        "queue:prune-failed --hours=720": "0 0 * * *",
         "queue:work --stop-when-empty --max-time=55 --tries=3 --timeout=900": "* * * * *",
         "queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900": "* * * * *",
         "queue:work assist-prep --queue=assist-prep --stop-when-empty --max-time=55 --tries=1 --timeout=180": "* * * * *",

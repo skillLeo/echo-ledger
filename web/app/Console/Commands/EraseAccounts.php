@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\AccountEraser;
+use App\Services\Accounts\ErasedPeople;
 use App\Services\Entitlements\PaymentProofs;
 use Illuminate\Console\Command;
 use Throwable;
@@ -22,7 +23,7 @@ final class EraseAccounts extends Command
 
     protected $description = 'Erase accounts whose deletion date has passed, with everything only they own';
 
-    public function handle(AccountEraser $eraser, PaymentProofs $proofs): int
+    public function handle(AccountEraser $eraser, PaymentProofs $proofs, ErasedPeople $people): int
     {
         $erased = 0;
         $failed = 0;
@@ -50,6 +51,8 @@ final class EraseAccounts extends Command
             }
         }
         $this->info("Erased {$erased} account(s).");
+        // An item in somebody else's bell that could not be changed with its account, or was written after it.
+        $people->leftovers();
         User::query()->where('deletes_at', '>', now())->lazyById(100)->each(function (User $user) use ($proofs): void {
             $proofs->tellOfDeletion($user);
         });
