@@ -37,10 +37,12 @@ use Illuminate\Encryption\Encrypter;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
@@ -723,6 +725,26 @@ describe('a job in the queue\'s tables', function () {
 
         $this->travel(3)->days();
         expect(Cache::get('erased-accounts:jobs-that-waited'))->toBeNull();
+    });
+
+    it('that its worker has in hand while the account goes, and gives up only later, goes with the next hourly run', function () {
+        config(['queue.default' => 'database']);
+        goneQueued(($this->notice)(), 'zainab@example.test');
+        $tries = 0;
+        Event::listen(JobProcessing::class, function () use (&$tries): void {
+            ++$tries === 1 && goneErased($this->person);
+            throw new RuntimeException('The mail server is away.');
+        });
+        $work = fn () => Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0, '--memory' => 4096]);
+
+        // The worker puts it back, though its row was gone, and tries it twice more.
+        $work();
+        expect($tries)->toBe(1)->and(goneRows('jobs'))->toHaveCount(1);
+        $work();
+        $work();
+        expect($tries)->toBe(3)->and(goneRows('jobs'))->toBe([])->and(goneRows('failed_jobs'))->toHaveCount(1);
+
+        expect(Artisan::call('echoledger:erase-accounts'))->toBe(0)->and(goneRows('failed_jobs'))->toBe([]);
     });
 
     it('that fails after an update cleared the cache goes all the same, and its id not one day later', function (string $store) {
