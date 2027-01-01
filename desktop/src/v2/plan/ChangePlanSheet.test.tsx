@@ -1,7 +1,7 @@
 // Change plan (contract 2.0.0-ap): the higher plans, then the lower ones; a lower plan says what changes before anything
 // is asked, a shorter keeping needs the box ticked, Free needs no payment, and the refusals say why. Reached from
 // Settings › Storage › Change plan and from Plan & usage.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ChangePlanSheet } from "./ChangePlanSheet";
 import { closeChangePlan, openChangePlan } from "../../lib/planChange";
@@ -426,6 +426,9 @@ describe("cancelling a change waiting to start", () => {
   });
 
   it("the request card says the move waiting, and a move cancelled", () => {
+    // A fixed day before the change starts: from that day on no move is waiting.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 18, 15, 0) });
+    onTestFinished(() => void vi.useRealTimers());
     const approved = { id: "01JG", plan: "free", status: "approved", message: null, payment_instructions: null, created_at: FEB,
       decided_at: new Date().toISOString(), reply: null, change: "lower", starts_at: FEB, approved_plan: "free" };
     const e = { ...waiting(), upgrade_request: approved };
