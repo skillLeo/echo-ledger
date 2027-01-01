@@ -14,8 +14,8 @@
 /* The invisible marks around a name (v2.css says why). */
 @font-face { font-family: "EL Nastaliq"; src: url("./assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 400 700; font-display: swap; unicode-range: U+200F, U+202A-202E, U+2060, U+2066-2069; }
 @font-face { font-family: "Noto Naskh Arabic"; src: url("./assets/fonts/noto-naskh-arabic-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-.segments[lang="ur"] .seg-text, .segments[lang="ur"] .seg-edit { font-family: "EL Nastaliq", var(--font-sans); font-size: 19px; line-height: 2; }
-.segments[lang="ar"] .seg-text, .segments[lang="ar"] .seg-edit { font-family: "Noto Naskh Arabic", var(--font-sans); font-size: 18px; line-height: 1.7; }
+.segments[lang="ur"] .seg-text, .segments[lang="ur"] .seg-edit, .segments[lang="ur"] .seg-waiting-words { font-family: "EL Nastaliq", var(--font-sans); font-size: 19px; line-height: 2; }
+.segments[lang="ar"] .seg-text, .segments[lang="ar"] .seg-edit, .segments[lang="ar"] .seg-waiting-words { font-family: "Noto Naskh Arabic", var(--font-sans); font-size: 18px; line-height: 1.7; }
 /* The window in Urdu (src/i18n, v21_urdu): Urdu words in Nastaliq, the rest in Inter (the face's range is Arabic only). */
 /* --font-display too: h1 to h3 take it (below), and without it every Urdu title was left to the computer's own face. */
 :root:lang(ur) { font-family: "EL Nastaliq", var(--font-sans); --font-display: "EL Nastaliq", var(--font-sans); }
@@ -966,6 +966,7 @@ audio.player { display: none; }
 .suggest-pop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-field); background: var(--accent-soft); font-size: var(--text-sm); }
 .suggest-pop .spacer { min-width: var(--space-2); }
 .suggest-pop b { font-weight: 600; }
+.suggest-pop .seg-waiting-words { flex-basis: 100%; overflow-wrap: anywhere; }
 .suggestions-note { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
 /* "Always write X as Y for Acme?" after an edit. */
 .learn-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-field); background: var(--accent-soft); }

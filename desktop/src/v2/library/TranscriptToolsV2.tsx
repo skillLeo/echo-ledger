@@ -86,10 +86,12 @@ function Refused({ id, text, saving, children }: { id?: string; text: string; sa
  * stand here, and the keyboard is where it was. Leaving it sends only what was typed since it was opened or refused;
  * without a word typed only Try again sends. A line that opens again by itself never takes the keyboard.
  */
-export function LineEditor({ text, unsaved, onSave, onCancel }: {
+export function LineEditor({ text, unsaved, onTyping, onSave, onCancel }: {
   /** The transcript's own words. */
   text: string;
   unsaved?: UnsavedLine;
+  /** The line has the keyboard, or has it no more. */
+  onTyping: (on: boolean) => void;
   /** The words, the line's text when typing began (it can have a newer one by now), and the unsaved ones they replace. */
   onSave: (text: string, base: string, was?: UnsavedLine) => void;
   /** The edit ends, and these unsaved words are given up with it. */
@@ -103,8 +105,8 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
   const was = unsaved && (!typed || !hasNewerText(unsaved, typed.base)) ? unsaved : undefined;
   const saving = !!was?.saving;
   const why = was && was.why !== null ? notSavedText(was.why) : null;
-  const latest = useRef({ typed, text, was, onSave, onCancel });
-  latest.current = { typed, text, was, onSave, onCancel };
+  const latest = useRef({ typed, text, was, onTyping, onSave, onCancel });
+  latest.current = { typed, text, was, onTyping, onSave, onCancel };
   /** What was typed goes out once; the old words typed back, or none at all, end the edit as Esc does. */
   const send = () => {
     const now = latest.current;
@@ -131,7 +133,7 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
   };
   // Leaving the page or the recording while a line is being edited saves it: an edit is never lost without a word. Words
   // that couldn't be saved are kept already: they wait, and aren't sent again unasked.
-  useEffect(() => () => send(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { latest.current.onTyping(false); send(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // The words it was open for are saved, or wait under a newer text: with nothing typed since, the line closes.
   const openFor = useRef(unsaved);
   useLayoutEffect(() => {
@@ -150,7 +152,8 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); putBack(); }
       }}>
       <textarea className="el-line-editor" aria-label={t("Edit line")} aria-describedby={why ? `${id}why ${id}how` : `${id}how`} value={value} dir="auto" rows={Math.min(6, Math.max(2, Math.ceil(value.length / 70)))}
-        autoFocus={!why} readOnly={saving} onChange={(e) => setTyped({ words: e.target.value, base: typed?.base ?? text })} onBlur={leave} />
+        autoFocus={!why} readOnly={saving} onChange={(e) => setTyped({ words: e.target.value, base: typed?.base ?? text })}
+        onFocus={() => onTyping(true)} onBlur={() => { onTyping(false); leave(); }} />
       {why && <Refused id={`${id}why`} text={why} saving={saving}><Button size="sm" loading={saving} onClick={again}>{t("Try again")}</Button></Refused>}
       <span id={`${id}how`} className="el-line-editor__how el-caption el-secondary" lang={lang} dir={lineDir(how)}>{how}</span>
     </span>

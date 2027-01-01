@@ -10,8 +10,10 @@ import { ChevronRightIcon, CloseIcon, SearchIcon, SkipIcon } from "../../compone
 import { ChevronLeftIcon, PauseIcon, PlayIcon } from "../../components/ControlIcons";
 import type { Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
+import { isAnswerLost } from "../../lib/connection";
 import { revokeLinkQuestion } from "../../lib/sharing";
 import { wordsIn, type Lang } from "../../i18n";
+import type { UnsavedLine } from "../../v2/library/unsavedLines";
 
 /** Speed, skip silence and follow. */
 export function PlayerControls({ rate, onRate, skipSilence, onSkipSilence, follow, onFollow }: {
@@ -158,6 +160,24 @@ export function SuggestionPop({ suggestion, busy, onDecide, onClose }: {
       <button type="button" className="btn primary compact" disabled={busy} onClick={() => onDecide(true)}>Accept</button>
       <button type="button" className="btn ghost compact" disabled={busy} onClick={() => onDecide(false)}>Dismiss</button>
       <button type="button" className="btn ghost compact icon-only" aria-label="Close" onClick={onClose}><CloseIcon size={14} /></button>
+    </div>
+  );
+}
+
+/**
+ * Words typed in a line that has a newer text by now (`newer`: another device, or a better version): the line shows that text,
+ * and these wait under it. Only Try again puts them in its place; Discard drops them.
+ */
+export function WaitingLine({ line, newer, onSend, onDrop }: { line: UnsavedLine; newer: boolean; onSend: () => void; onDrop: () => void }) {
+  const id = useId();
+  return (
+    <div className="suggest-pop" role="group" aria-labelledby={id}>
+      <span id={id}>{newer ? "This line has a newer text now. " : ""}{line.why && isAnswerLost(line.why) ? "What you typed may not be saved:" : "What you typed wasn't saved:"}</span>
+      <span className="seg-waiting-words" dir="auto">{line.text}</span>
+      {line.why && <span role="alert">{line.why}</span>}
+      <span className="spacer" />
+      <button type="button" className="btn primary compact" disabled={line.saving} onClick={onSend}>Try again</button>
+      <button type="button" className="btn ghost compact" disabled={line.saving} onClick={onDrop}>Discard</button>
     </div>
   );
 }

@@ -23,9 +23,10 @@ import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SEC
 import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
-import { giveUpLine, hasNewerText, keepLine, lineOutdated, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
+import { bringLines, giveUpLine, hasNewerText, keepLine, lineOutdated, lineRefused, lineSaved, momentOf, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
 import { isAnswerLost } from "../../lib/connection";
 import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
+import { useHeld } from "../../lib/useHeld";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettings, openSettingsSection } from "../../lib/entitlements";
@@ -250,13 +251,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [version, setVersion] = useState<"final" | "alternate">("final");
   useEffect(() => setVersion("final"), [item.id]);
   const alternateId = item.transcript?.alternate_status === "completed" ? item.transcript?.alternate_transcript_id ?? null : null;
-  const transcriptId = (version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null);
+  /** The line that has the keyboard: no other version of the text comes under the person's hands, it waits until they leave it. */
+  const [typing, setTyping] = useState<number | null>(null);
+  const typingNow = useRef(typing);
+  typingNow.current = typing;
+  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null, item.id);
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
   useEffect(() => {
     setLearn([]);
     setVocabTerms([]);
+    setEditLine(null);
   }, [transcriptId]);
 
   useEffect(() => {
@@ -291,7 +297,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
   // processing → completed), so the lines show without a floating message.
   const finalStatus = item.transcript?.final_status ?? null;
+  /** Another version that a refused line brought with it (`saveLine`): it is on screen, the Library names it a moment later. */
+  const brought = useRef<string | null>(null);
   useEffect(() => {
+    const here = transcriptId !== null && brought.current === transcriptId;
+    brought.current = null;
+    if (here) return;
     let live = true;
     setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
@@ -447,10 +458,13 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // Lines whose typed words the server doesn't have: on their way, or not saved. Those stay open until they are.
   const unsaved = useUnsavedLines(tDetail?.id ?? null);
   // Whenever the transcript is another one (read again, Find and replace, Undo, History, a line saved): what stands in it
-  // by now isn't unsaved any more.
+  // by now isn't unsaved any more. Another version that is the recording's text by now (Improve, "Use this version") gets
+  // the words that wait in the one before; one that is only looked at doesn't.
   useLayoutEffect(() => {
-    if (tDetail) settleLines(tDetail.id, tDetail.segments.map((s) => s.text));
-  }, [tDetail]);
+    if (!tDetail) return;
+    if (canEdit) bringLines(item.id, tDetail);
+    settleLines(tDetail.id, tDetail.segments.map((s) => s.text));
+  }, [tDetail]); // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onLineSaved(showTranscript), []);
   /** A reason as a whole sentence, so that another one can follow it. */
@@ -488,13 +502,14 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const id = tDetail?.id;
     if (!id) return;
     const before = (newest.current?.id === id ? newest.current : tDetail).segments[index]?.text ?? "";
-    if (!over && hasNewerText({ text, base }, before)) {
-      keepLine(id, index, { text, base }, was);
+    const typed = { text, base, recording: item.id, moment: was?.moment ?? momentOf(tDetail.segments[index]) };
+    if (!over && hasNewerText(typed, before)) {
+      keepLine(id, index, typed, was);
       closeLine(index);
       if (!stillShown(id)) sayTheyWait(null);
       return;
     }
-    const line = sendingLine(id, index, { text, base }, was);
+    const line = sendingLine(id, index, typed, was);
     try {
       const { learn: offers, ...edited } = await api.editTranscript(id, index, text, over ? before : base);
       lineSaved(id, index, line, edited);
@@ -508,10 +523,15 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     } catch (e) {
       // Another device has changed the line, or the recording has another version: the page shows it, the words wait there.
       const now = newerTranscript(e);
-      if (now && tDetail && lineOutdated(id, index, line, tDetail.segments[index], now)) {
-        if (!stillShown(id)) return sayTheyWait(null);
-        setTranscript({ state: "ready", value: now });
-        closeLine(index);
+      if (now && lineOutdated(id, index, line, now)) {
+        const another = now.id !== id;
+        if (stillShown(id) && !(another && typingNow.current !== null)) {
+          if (another) brought.current = now.id;
+          setTranscript({ state: "ready", value: now });
+          closeLine(index);
+        } else sayTheyWait(null);
+        // The Library still opens the version before, where nobody can edit and no words wait.
+        if (another) void api.refreshLibrary().catch(() => undefined);
         return;
       }
       const why = errorMessage(e);
@@ -668,7 +688,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const typed = typedIn(i).now;
     // A line that couldn't be saved is open whatever the page shows (Done editing pressed, or come back to it later).
     if ((typed && (typed.why !== null || !typed.saving)) || (editing && editLine === i)) return (
-      <LineEditor text={rawText(i)} unsaved={typed} onSave={(text, base, was) => void saveLine(i, { text, base }, was)}
+      <LineEditor text={rawText(i)} unsaved={typed} onTyping={(on) => setTyping((l) => (on ? i : l === i ? null : l))} onSave={(text, base, was) => void saveLine(i, { text, base }, was)}
         onCancel={(was) => { closeLine(i); if (tDetail) giveUpLine(tDetail.id, i, was); }} />
     );
     // On its way to the server: what was typed, never the old words again.
