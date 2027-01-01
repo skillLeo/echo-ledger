@@ -166,6 +166,12 @@ pub mod paths {
         data_dir.join("app_lock.json")
     }
 
+    /// Says that the key store has an app lock that is on, and nothing else of it. Versions before 2.4.1 don't know this file
+    /// (`AppState::lock_is_lost`).
+    pub fn app_lock_kept(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("app_lock_kept.json")
+    }
+
     pub fn uploads(data_dir: &std::path::Path) -> PathBuf {
         data_dir.join("uploads.json")
     }

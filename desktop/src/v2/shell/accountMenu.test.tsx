@@ -214,6 +214,14 @@ describe("the avatar's menu in the window (UX-18)", () => {
     expect(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).toHaveTextContent("2 recordings haven't uploaded yet.");
   });
 
+  it("Sign out's question says that the app lock goes with it, where one is on", async () => {
+    app();
+    respond("lock_status", { enabled: true, locked: false, has_pin: true, os_method: null, retry_after_seconds: 0 });
+    await settle();
+    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).toHaveTextContent("App lock turns off when you sign out.");
+  });
+
   it("with the list of uploads unread, Sign out's question still names those the window knows of", async () => {
     app();
     fail("upload_list", "The list can't be read.");

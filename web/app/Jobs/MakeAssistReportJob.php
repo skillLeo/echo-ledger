@@ -166,7 +166,8 @@ final class MakeAssistReportJob implements ShouldQueue
 
     /**
      * Whether a person may ask for [$session]'s report again (again()): it could not be made, or the AI's part is missing and
-     * does not come by itself. Not when nothing was said, and not after the last of `assist.report.max_runs`.
+     * does not come by itself. Not when nothing was said, not when there was too much for one answer (`cut`: it would be paid
+     * again and end the same), and not after the last of `assist.report.max_runs`.
      */
     public static function canAskAgain(AssistSession $session): bool
     {
@@ -174,7 +175,7 @@ final class MakeAssistReportJob implements ShouldQueue
 
         return $session->ended() && match ($session->report_status) {
             'failed' => true,
-            'ready' => AssistReport::lacksAi($session) && ($ai['reason'] ?? null) !== 'nothing_said' && ! self::waits($session)
+            'ready' => AssistReport::lacksAi($session) && ($ai['reason'] ?? null) !== 'nothing_said' && ! ($ai['cut'] ?? false) && ! self::waits($session)
                 && (int) ($ai['runs'] ?? 0) < (int) config('assist.report.max_runs', 3),
             default => false,
         };

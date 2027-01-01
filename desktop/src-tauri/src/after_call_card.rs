@@ -849,6 +849,11 @@ impl Waiting {
         self.shown.drain(..).collect()
     }
 
+    /// Whether `number` still waits.
+    fn has(&self, number: u64) -> bool {
+        self.shown.iter().any(|(n, _)| *n == number)
+    }
+
     pub fn len(&self) -> usize {
         self.shown.len()
     }
@@ -922,11 +927,14 @@ pub fn post(center: Arc<dyn Center>, waiting: &'static Mutex<Waiting>, notificat
         std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || show(center.as_ref()))?;
         Ok(())
     };
-    // CA-A5: during a whole-screen share that holds EchoLedger off, it waits for the share's end, then shows.
+    // CA-A5: during a whole-screen share that holds EchoLedger off, it waits for the share's end, then shows: not when it was
+    // taken back meanwhile (its person has signed out, say).
     if center.held() {
         let later = center.clone();
         center.after_share(Box::new(move || {
-            if let Err(e) = deliver(later) {
+            if lock(waiting).has(number)
+                && let Err(e) = deliver(later)
+            {
                 eprintln!("[echoledger] the call choice's notification after a share: {e}");
             }
         }));
@@ -951,6 +959,16 @@ pub fn withdraw_waiting(app: &AppHandle) {
     // Windows: the whole group, any left by an earlier run too.
     #[cfg(windows)]
     win::clear(&win::app_id(app));
+}
+
+/// Somebody is signed in here no more: no notice with the title of their recording or a caller's name stays in the
+/// Notification Centre (Mac) or the Action Centre (Windows) for the next person. A call that waits for its choice waits on.
+pub fn clear_everything_shown(app: &AppHandle) {
+    withdraw_all(&System { app: app.clone() }, &WAITING);
+    #[cfg(target_os = "macos")]
+    mac::clear_everything(app);
+    #[cfg(windows)]
+    win::clear_everything(&win::app_id(app));
 }
 
 /// At the start: the call choice's toasts an earlier run left in the Action Centre go (Windows). Nothing answers them
@@ -1304,6 +1322,22 @@ mod mac {
         }
     }
 
+    /// Takes every notification of this app out of the Notification Centre (on the main thread).
+    pub(super) fn clear_everything(app: &tauri::AppHandle) {
+        let _ = app.run_on_main_thread(|| {
+            use objc2::msg_send;
+            use objc2::rc::Retained;
+            use objc2::runtime::{AnyClass, AnyObject};
+            let Some(class) = AnyClass::get(c"NSUserNotificationCenter") else { return };
+            // SAFETY: NSUserNotificationCenter's shared centre, through which all of this app's notifications go; the call
+            // takes nothing and returns nothing.
+            let center: Option<Retained<AnyObject>> = unsafe { msg_send![class, defaultUserNotificationCenter] };
+            if let Some(center) = center {
+                let _: () = unsafe { msg_send![&*center, removeAllDeliveredNotifications] };
+            }
+        });
+    }
+
     /// Takes the delivered notifications with these title and text back from the Notification Centre (on the main
     /// thread), which ends mac-notification-sys's wait for each: it watches the centre for them.
     pub(super) fn withdraw(app: &tauri::AppHandle, gone: Vec<(String, String)>) {
@@ -1443,6 +1477,13 @@ mod win {
         }
     }
 
+    /// Takes every notification of this app out of the Action Centre.
+    pub(super) fn clear_everything(app_id: &str) {
+        if let Ok(history) = ToastNotificationManager::History() {
+            let _ = history.ClearWithId(&HSTRING::from(app_id));
+        }
+    }
+
     /// Takes toast `number` out of the Action Centre.
     fn remove(app_id: &str, number: u64) {
         if let Ok(history) = ToastNotificationManager::History() {
@@ -1512,6 +1553,7 @@ mod tests {
             screens: 0,
             restored_delete: false,
             recovered: false,
+            someone_elses: false,
         };
         AfterCallState { ask: Some(item), ..Default::default() }
     }
@@ -2133,6 +2175,20 @@ mod tests {
     }
 
     #[test]
+    fn a_notification_held_for_a_share_never_shows_after_a_sign_out() {
+        let center = Arc::new(Sharing { shown: Default::default(), held: AtomicBool::new(true), later: Mutex::new(Vec::new()) });
+        let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
+        let n = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
+        post(center.clone(), waiting, n, |_| {}).unwrap();
+        // The sign-out (`clear_everything_shown`) takes back all that wait; the share ends after it.
+        withdraw_all(center.as_ref(), waiting);
+        center.held.store(false, Ordering::SeqCst);
+        let then = lock(&center.later).pop().unwrap();
+        then();
+        assert_eq!(center.shown.load(Ordering::SeqCst), 0, "the last person's caller is not shown to the next one");
+    }
+
+    #[test]
     fn hidden_right_before_it_shows_nothing_shows_and_it_ends_unanswered() {
         for waits in [false, true] {
             let center = Arc::new(Hidden { shown: Default::default(), waits });
@@ -2169,6 +2225,30 @@ mod tests {
         let lib = include_str!("lib.rs");
         let start = &lib[lib.find("actions::close_orphan_pill(&handle);").unwrap()..];
         assert!(start.starts_with("actions::close_orphan_pill(&handle);\n            // Nor a call's toast in the Action Centre that nothing answers now (Windows).\n            after_call_card::clear_left_over(&handle);"));
+    }
+
+    #[test]
+    fn no_notice_of_the_last_person_is_left_for_the_next_one() {
+        let part = |code: &str, from: &str, to: &str| {
+            let at = &code[code.find(from).unwrap_or_else(|| panic!("{from}"))..];
+            at[..at.find(to).unwrap()].to_string()
+        };
+        let own = include_str!("after_call_card.rs");
+        let clear = part(own, "pub fn clear_everything_shown(", "\n}\n");
+        assert!(clear.contains("withdraw_all(") && clear.contains("mac::clear_everything(app);") && clear.contains("win::clear_everything(&win::app_id(app));"));
+        assert!(part(own, "mod mac {", "\n}\n").contains("msg_send![&*center, removeAllDeliveredNotifications]"));
+        assert!(part(own, "mod win {", "\n}\n").contains("history.ClearWithId(&HSTRING::from(app_id))"));
+        // At every sign-out, also one that a later step stops, and when another person signs in over this one.
+        // Once nobody is signed in any more: an answer that was on its way shows nothing after it. And at a start that finds
+        // nobody signed in.
+        let commands = include_str!("commands.rs");
+        let unpair = part(commands, "pub async fn unpair(", "\n}\n");
+        let gone = unpair.find("*state.token.lock().unwrap() = None;").unwrap();
+        assert!(gone < unpair.find("after_call_card::clear_everything_shown(&app);\n    crate::actions::refresh_after_call(&app);").unwrap());
+        let lib = include_str!("lib.rs");
+        assert!(lib.contains("            if !app.state::<AppState>().is_paired() {\n                after_call_card::clear_everything_shown(&handle);\n            }\n"));
+        let adopt = part(commands, "async fn adopt_registration(", "\n}\n");
+        assert!(part(&adopt, "    if !same_person {\n        crate::dictation::cancel(app);", "    } else {").contains("after_call_card::clear_everything_shown(app);"));
     }
 
     #[test]

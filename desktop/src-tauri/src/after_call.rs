@@ -124,6 +124,13 @@ impl CallDone {
             offer_always: None, offer_rule: None,
         }
     }
+
+    /// As `reader`, who is signed in here, may read it (`owner::may_read`): of somebody else's call what happens to it and its
+    /// Undo, not what it is. Whose it is is told from the list it stands in now, where a sign-out or a sign-in names its account.
+    pub fn read_by(self, waiting: &crate::pending::PendingStore, uploads: &crate::net::uploader::UploadQueue, reader: Option<&crate::owner::Owner>) -> Self {
+        let owner = waiting.find(&self.id).map(|d| d.owner.as_ref()).or_else(|| uploads.items.iter().find(|u| u.id() == self.id).map(|u| u.owner.as_ref()));
+        if owner.is_some_and(|owner| crate::owner::may_read(owner, reader)) { self } else { Self { title: None, caller_name: None, offer_rule: None, ..self } }
+    }
 }
 
 /// "3 calls saved as audio · Review" (`AfterCallState.group`): back-to-back calls, each with what happens to it and its
@@ -652,6 +659,40 @@ mod tests {
             until: "2026-11-22T10:00:05+00:00".into(),
             offer_always: None, offer_rule: None,
         }
+    }
+
+    #[test]
+    fn the_confirmation_of_somebody_else_s_call_says_nothing_of_it() {
+        use crate::net::uploader::{PendingUpload, UploadQueue};
+        use crate::owner::Owner;
+        use crate::pending::{PendingDecision, PendingStore};
+        let server = "https://ledger.example.test";
+        let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
+        let rule = crate::call_prefs::RuleOffer { kind: "contact".into(), name: Some("Muneeb".into()), source_app: None, action: "always_transcribe".into() };
+        let call = CallDone { title: Some("Rent".into()), offer_rule: Some(rule), offer_always: Some(AfterEachCall::AlwaysTranscribe), ..done("call", CallChoice::Delete) };
+        let wordless = CallDone { title: None, caller_name: None, offer_rule: None, ..call.clone() };
+        let (waits, goes_up) = (
+            |owner: Option<&Owner>| {
+                let (dir, now) = (std::path::PathBuf::from("call"), chrono::Utc::now());
+                let mut call = PendingDecision::recovered(dir.clone(), dir.join("recording.flac"), dir.join("mic.wav"), dir.join("system.wav"), 44_000, now, now, now);
+                call.owner = owner.cloned();
+                (PendingStore { items: vec![call] }, UploadQueue::default())
+            },
+            |owner: Option<&Owner>| (PendingStore::default(), UploadQueue { items: vec![PendingUpload { dir: "call".into(), owner: owner.cloned(), ..Default::default() }] }),
+        );
+        for (owner, reader, reads) in [(None, Some(&sara), true), (Some(&sara), Some(&sara), true), (Some(&ayesha), Some(&sara), false), (Some(&ayesha), None, false), (None, None, false)] {
+            for (waiting, uploads) in [waits(owner), goes_up(owner)] {
+                assert_eq!(call.clone().read_by(&waiting, &uploads, reader), if reads { call.clone() } else { wordless.clone() }, "{owner:?} {reader:?}");
+            }
+        }
+        // In no list any more: nobody can tell whose it was.
+        assert_eq!(call.clone().read_by(&PendingStore::default(), &UploadQueue::default(), Some(&sara)), wordless);
+        // The card, its rows and the grouped card read through it.
+        let state = include_str!("actions.rs");
+        let state = &state[state.find("pub fn after_call_state(").unwrap()..];
+        let state = &state[..state.find("\n}\n").unwrap()];
+        assert!(state.contains("let read = |call: CallDone| call.read_by(&waiting, &uploads, reader.as_ref());"), "{state}");
+        assert!(state.contains("(held.into_iter().map(read).collect(), done.map(read))") && state.contains("calls.into_iter().map(read)"), "{state}");
     }
 
     fn input(setting: AfterCall) -> OutcomeInput {

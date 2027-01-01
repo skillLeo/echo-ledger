@@ -1079,7 +1079,11 @@ impl UploadQueue {
     pub fn ui_items(&self, current: Option<&crate::owner::Owner>) -> Vec<UploadItem> {
         self.items
             .iter()
-            .map(|i| UploadItem { held_for: crate::owner::held_for(i.owner.as_ref(), current), claimable: crate::owner::claimable(i.owner.as_ref(), current), ..UploadItem::from(i) })
+            .map(|i| {
+                let item = UploadItem { held_for: crate::owner::held_for(i.owner.as_ref(), current), claimable: crate::owner::claimable(i.owner.as_ref(), current), ..UploadItem::from(i) };
+                // Another person's says whom it waits for, not what it is.
+                if item.held_for.is_some() { UploadItem { title: None, client_id: None, ..item } } else { item }
+            })
             .collect()
     }
 

@@ -18,6 +18,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConfirmItsYou;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\PlanLock;
@@ -189,7 +190,7 @@ class ViewCaptureSession extends ViewRecord
 
         return new HtmlString(view('filament.recording.subheading', [
             'row' => RecordingRow::for($session),
-            'when' => implode(' · ', array_filter([$at->format('M j'), $at->format(Shell::timeFormat()), CaptureSessionsTable::duration($session->duration_ms), $session->client?->name])),
+            'when' => implode(' · ', array_filter([ConsoleDates::day($at, 'en'), $at->format(Shell::timeFormat()), CaptureSessionsTable::duration($session->duration_ms), $session->client?->name])),
         ])->render());
     }
 
@@ -293,23 +294,28 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Saves one edited line from the transcript player (inline editing). Returns the player's new state, or the
-     * reason the edit was refused.
+     * Saves one edited line from the transcript player (inline editing). [$was]: the words that stood there in front of the
+     * person, in the version [$shown] on their screen. Returns the player's new state, or the reason the edit was refused; with
+     * `clash` nothing was saved, for other words or another version stand there by now, and they are the state that comes back.
      *
      * @return array<string, mixed>
      */
-    public function saveSegment(int $index, string $text): array
+    public function saveSegment(int $index, string $text, ?string $was = null, ?string $shown = null): array
     {
         $this->assertCanChange();
         $final = $this->editableTranscript();
         if ($final === null) {
             return ['error' => __('Only a finished transcript can be edited.')];
         }
+        $clash = fn (): array => TranscriptPlayerEntry::payload($this->session()->refresh()) + ['clash' => true];
+        if ($was !== null && $shown !== null && $shown !== $final->id) {
+            return $clash();
+        }
         $before = [$index => (string) (($final->segments ?? [])[$index]['text'] ?? '')];
         try {
-            app(TranscriptEditor::class)->edit($final, [$index => $text], $this->author());
+            app(TranscriptEditor::class)->edit($final, [$index => $text], $this->author(), was: $was === null ? [] : [$index => $was]);
         } catch (ApiError $e) {
-            return ['error' => $e->said()];
+            return in_array($e->apiCode(), ['line_changed', 'transcript_replaced'], true) ? $clash() : ['error' => $e->said()];
         }
         // For a client's recording, the words changed are offered as a rule for that client (as the apps do).
         $client = $this->session()->client;
@@ -417,21 +423,27 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Accept (the words change in that line, as an edit) or dismiss a suggested fix; returns the player's new state.
+     * Accept (the words change in that line, as an edit) or dismiss a suggested fix of the version [$shown] on the person's
+     * screen; returns the player's new state. Each version counts its own fixes: when the recording has another one by now,
+     * nothing is decided, and that one comes back with the reason.
      *
      * @return array<string, mixed>
      */
-    public function decideFix(int $suggestion, bool $accept): array
+    public function decideFix(int $suggestion, bool $accept, ?string $shown = null): array
     {
         $this->assertCanChange();
         $final = $this->editableTranscript();
         if ($final === null) {
             return ['error' => __('Only a finished transcript can be changed.')];
         }
+        if ($shown !== null && $shown !== $final->id) {
+            return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['error' => __('That suggestion is no longer open.')];
+        }
         try {
             app(ClientWorkspace::class)->decideFix($final, $suggestion, $accept, $this->author());
         } catch (ApiError $e) {
-            return ['error' => $e->said()];
+            // One that is no longer open goes from the page too.
+            return ($e->apiCode() === 'suggestion_not_found' ? TranscriptPlayerEntry::payload($this->session()->refresh()) : []) + ['error' => $e->said()];
         }
 
         return TranscriptPlayerEntry::payload($this->session()->refresh());
@@ -1136,11 +1148,17 @@ class ViewCaptureSession extends ViewRecord
                 if ($final === null) {
                     return;
                 }
-                [, $count] = app(TranscriptEditor::class)->replace($final, (string) $data['find'], (string) ($data['replace'] ?? ''),
-                    (bool) ($data['match_case'] ?? false), (bool) ($data['whole_word'] ?? true), $this->author());
+                try {
+                    [, $count, $left] = app(TranscriptEditor::class)->replace($final, (string) $data['find'], (string) ($data['replace'] ?? ''),
+                        (bool) ($data['match_case'] ?? false), (bool) ($data['whole_word'] ?? true), $this->author());
+                } catch (ApiError $e) {
+                    Refusal::notice($e)->warning()->send();
+
+                    return;
+                }
                 $this->pushPlayer();
                 Notification::make()->title($count === 0 ? __('Nothing matched') : trans_choice('Replaced 1 time|Replaced :count times', $count, ['count' => $count]))
-                    ->{$count === 0 ? 'warning' : 'success'}()->send();
+                    ->body($left === 0 ? null : __(TranscriptEditor::STAYS))->{$count === 0 ? 'warning' : 'success'}()->send();
             });
     }
 

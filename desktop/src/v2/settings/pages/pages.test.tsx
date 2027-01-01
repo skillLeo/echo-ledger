@@ -489,6 +489,97 @@ describe("App lock v2", () => {
     expect(screen.getByRole("button", { name: "PIN" })).toHaveAccessibleDescription(/Set/);
   });
 
+  describe("on: nobody at the open app turns it off or changes the PIN without the old one", () => {
+    const LOCKED = { enabled: true, locked: false, hasPin: true, osMethod: "touch_id", retryAfterSeconds: 0 };
+    const WRONG = "That PIN is not right.";
+    const toggle = () => screen.getByRole("switch", { name: "App lock" });
+    beforeEach(() => {
+      respond("get_settings", { ...SETTINGS, appLock: true });
+      respond("lock_status", LOCKED);
+      respond("lock_set_pin", LOCKED);
+      respondWith("lock_prove", ({ pin }) => (pin === "2468" ? true : pin === null ? false : Promise.reject(WRONG)));
+    });
+
+    it("off asks for the PIN; a wrong one says so and changes nothing", async () => {
+      await show("lock", "macos");
+      fireEvent.click(toggle());
+      await act(flushAsync);
+      expect(patches()).toEqual([]);
+      expect(toggle()).toBeChecked();
+      const dialog = screen.getByRole("dialog", { name: "Turn off App lock" });
+      const pin = within(dialog).getByLabelText("PIN");
+      expect(within(dialog).getByRole("button", { name: "Turn off" })).toBeDisabled();
+      fireEvent.change(pin, { target: { value: "99 99" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
+      await act(flushAsync);
+      expect(pin).toHaveAccessibleDescription(WRONG);
+      expect(pin).toHaveValue("");
+      expect(patches()).toEqual([]);
+      fireEvent.change(pin, { target: { value: "2468" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
+      await act(flushAsync);
+      expect(callsOf("lock_prove")).toEqual([{ pin: "9999" }, { pin: "2468" }]);
+      expect(patches()).toEqual([{ appLock: false }]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("the computer's own check does it too, by its name; one that isn't passed changes nothing; Cancel neither", async () => {
+      await show("lock", "macos");
+      fireEvent.click(toggle());
+      const dialog = screen.getByRole("dialog", { name: "Turn off App lock" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Use Touch ID" }));
+      await act(flushAsync);
+      expect(within(dialog).getByLabelText("PIN")).toHaveAccessibleDescription("Not verified. Try again or use your PIN.");
+      expect(patches()).toEqual([]);
+      respond("lock_prove", true);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Use Touch ID" }));
+      await act(flushAsync);
+      expect(patches()).toEqual([{ appLock: false }]);
+      cleanup();
+      await show("lock", "macos");
+      fireEvent.click(toggle());
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(patches()).toHaveLength(1);
+    });
+
+    it("a new PIN needs the one of now first, or the computer's own check", async () => {
+      await show("lock", "macos");
+      fireEvent.click(screen.getByRole("button", { name: "PIN" }));
+      const dialog = screen.getByRole("dialog", { name: "Change PIN" });
+      const type = (label: string, value: string) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+      const save = () => within(dialog).getByRole("button", { name: "Change PIN" });
+      type("PIN (4–12 digits)", "1357");
+      type("Repeat the PIN", "1357");
+      expect(save()).toBeDisabled();
+      type("Current PIN", "9999");
+      fireEvent.click(save());
+      await act(flushAsync);
+      expect(within(dialog).getByLabelText("Current PIN")).toHaveAccessibleDescription(WRONG);
+      expect(callsOf("lock_set_pin")).toEqual([]);
+      type("Current PIN", "2468");
+      fireEvent.click(save());
+      await act(flushAsync);
+      expect(callsOf("lock_set_pin")).toEqual([{ pin: "1357" }]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      // Touch ID in its place: the field goes, the new PIN stays to be typed.
+      respond("lock_prove", true);
+      fireEvent.click(screen.getByRole("button", { name: "PIN" }));
+      const again = screen.getByRole("dialog", { name: "Change PIN" });
+      fireEvent.click(within(again).getByRole("button", { name: "Use Touch ID" }));
+      await act(flushAsync);
+      expect(within(again).queryByLabelText("Current PIN")).toBeNull();
+      fireEvent.change(within(again).getByLabelText("PIN (4–12 digits)"), { target: { value: "8642" } });
+      fireEvent.change(within(again).getByLabelText("Repeat the PIN"), { target: { value: "8642" } });
+      // It took longer than the proof counts: the field is there again, and what was typed stays.
+      fail("lock_set_pin", "Type your PIN first.");
+      fireEvent.click(within(again).getByRole("button", { name: "Change PIN" }));
+      await act(flushAsync);
+      expect(within(again).getByLabelText("Current PIN")).toBeInTheDocument();
+      expect(within(again).getByLabelText("PIN (4–12 digits)")).toHaveValue("8642");
+    });
+  });
+
   it("on: Lock now locks", async () => {
     respond("get_settings", { ...SETTINGS, appLock: true });
     respond("lock_now", { enabled: true, locked: true, hasPin: true, osMethod: null, retryAfterSeconds: 0 });

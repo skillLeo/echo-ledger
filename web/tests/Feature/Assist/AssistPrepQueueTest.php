@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Jobs\BuildAssistPrepJob;
+use App\Models\AssistPrep;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -32,8 +33,12 @@ it('queues Get ready on the assist-prep queue and connection', function () {
 
     $api->postJson("/api/assist/preps/{$id}/prepare", [])->assertStatus(202);
 
-    Queue::assertPushedOn('assist-prep', BuildAssistPrepJob::class, fn (BuildAssistPrepJob $job): bool => $job->connection === 'assist-prep' && $job->prepId === $id);
+    Queue::assertPushedOn('assist-prep', BuildAssistPrepJob::class, fn (BuildAssistPrepJob $job): bool => $job->connection === 'assist-prep' && $job->prepId === $id && $job->accountId === $device->user_id);
     expect((new BuildAssistPrepJob($id, 'build'))->timeout)->toBe(180)->and((new BuildAssistPrepJob($id, 'build'))->tries)->toBe(2);
+    // A correction too: it carries what they typed, and goes when their account is erased (WhoseJob).
+    AssistPrep::query()->withoutGlobalScopes()->findOrFail($id)->forceFill(['prep_status' => 'ready', 'prep_result' => ['questions' => []]])->save();
+    $api->postJson("/api/assist/preps/{$id}/correct", ['text' => 'No, it is with my sister.'])->assertStatus(202);
+    Queue::assertPushed(BuildAssistPrepJob::class, fn (BuildAssistPrepJob $job): bool => $job->mode === 'correct' && $job->correction === 'No, it is with my sister.' && $job->accountId === $device->user_id);
 });
 
 it('has a worker of its own in the schedule', function () {

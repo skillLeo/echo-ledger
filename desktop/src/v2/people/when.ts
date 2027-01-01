@@ -47,13 +47,14 @@ export function clockThere(tz: string, words: Words, now: Date): string | null {
 
 /** "1 Dec 2026" */
 export const dayYear = (iso: string, lang: PeopleLang): string => dayWords(new Date(iso), lang, { year: true });
-/** "24 Nov" */
-export const dayShort = (iso: string, lang: PeopleLang): string => dayWords(new Date(iso), lang, {});
+/** "24 Nov", of another year "24 Nov 2026". */
+export const dayShort = (iso: string, lang: PeopleLang): string => dayWords(new Date(iso), lang, { year: !sameYear(new Date(iso), new Date()) });
 /** "1 December" */
 export const dayMonth = (date: Date, lang: PeopleLang): string => dayWords(date, lang, { month: "long" });
 /** "Tue 1 Dec 2026" */
 export const dayFull = (iso: string, lang: PeopleLang): string => dayWords(new Date(iso), lang, { weekday: "short", year: true });
 
+const sameYear = (one: Date, other: Date) => one.getFullYear() === other.getFullYear();
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const daysBetween = (from: Date, to: Date) => Math.round((midnight(to).getTime() - midnight(from).getTime()) / 86_400_000);
 
@@ -62,15 +63,15 @@ export function nextWhen(iso: string, words: Words, now: Date): string {
   const date = new Date(iso);
   const days = daysBetween(now, date);
   const day = days <= 0 ? words.w("today") : days === 1 ? words.w("tomorrow")
-    : days < 7 ? new Intl.DateTimeFormat(TAG[words.lang], { weekday: "long" }).format(date) : dayWords(date, words.lang, { month: "long" });
+    : days < 7 ? new Intl.DateTimeFormat(TAG[words.lang], { weekday: "long" }).format(date) : dayWords(date, words.lang, { month: "long", year: !sameYear(date, now) });
   return words.w("dayAndTime", { day, time: timeOf(date, words.lang) });
 }
 
-/** The last call: "today", "yesterday", "Sunday 3 January"; from another year than this winter's, with the year. */
+/** The last call: "today", "yesterday", "Sunday 3 January"; of another year, or long ago, with the year. */
 export function lastWhen(iso: string, words: Words, now: Date): string {
   const date = new Date(iso);
   const days = daysBetween(date, now);
   if (days <= 0) return words.w("today");
   if (days === 1) return words.w("yesterday");
-  return dayWords(date, words.lang, { weekday: "long", month: "long", year: days > 180 });
+  return dayWords(date, words.lang, { weekday: "long", month: "long", year: days > 180 || !sameYear(date, now) });
 }

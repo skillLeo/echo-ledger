@@ -21,9 +21,12 @@ use App\Services\Projects\ProjectLooks;
 use App\Services\Projects\ProjectOverview;
 use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\NotRead;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
@@ -123,15 +126,21 @@ final class ClientWorkspaceController extends Controller
     /** PATCH /api/clients/{id}/memory/{item} — edit or pin a line. */
     public function updateMemory(Request $request, string $id, string $item): JsonResponse
     {
-        $line = $this->memoryItem($request, $id, $item);
+        $this->memoryItem($request, $id, $item);
         $data = $request->validate(['text' => ['sometimes', 'string', 'max:500'], 'pinned' => ['sometimes', 'boolean']]);
-        if (isset($data['text'])) {
-            $line->text = trim($data['text']);
-        }
-        if (array_key_exists('pinned', $data)) {
-            $line->pinned = (bool) $data['pinned'];
-        }
-        $line->save();
+        $line = DB::transaction(function () use ($request, $id, $item, $data): ClientMemoryItem {
+            // As it is now: the notes of its call may be written again at this moment, and then it is gone.
+            $line = $this->memoryItem($request, $id, $item, lock: true);
+            if (isset($data['text'])) {
+                $line->reword(trim($data['text']));
+            }
+            if (array_key_exists('pinned', $data)) {
+                $line->pinned = (bool) $data['pinned'];
+            }
+            $line->save();
+
+            return $line;
+        });
 
         return response()->json(['data' => $line->toApi()]);
     }
@@ -139,7 +148,8 @@ final class ClientWorkspaceController extends Controller
     /** DELETE /api/clients/{id}/memory/{item} */
     public function destroyMemory(Request $request, string $id, string $item): Response
     {
-        $this->memoryItem($request, $id, $item)->delete();
+        // The notes of its call may take the same rows at this moment: whoever the database stops for the other begins again.
+        DB::transaction(fn () => $this->memoryItem($request, $id, $item)->delete(), attempts: 3);
 
         return response()->noContent();
     }
@@ -186,8 +196,8 @@ final class ClientWorkspaceController extends Controller
         $device = $this->device($request);
         [$question, $language] = [trim($data['question']), $data['language'] ?? 'en'];
 
-        return response()->json(['data' => AskOnce::answer(['project', $device->user_id, $device->workspace_id, $client->id, $language], $question, AskOnce::key($request),
-            fn (): array => $this->workspace->ask($client, $question, $language))]);
+        return response()->json(['data' => NotRead::said(AskOnce::answer(['project', $device->user_id, $device->workspace_id, $client->id, $language], $question, AskOnce::key($request),
+            fn (): array => $this->workspace->ask($client, $question, $language)), $language)]);
     }
 
     /** GET /api/clients/{id}/bundle?notes=5 — "Copy for AI". */
@@ -274,10 +284,10 @@ final class ClientWorkspaceController extends Controller
         return $session;
     }
 
-    private function memoryItem(Request $request, string $id, string $item): ClientMemoryItem
+    private function memoryItem(Request $request, string $id, string $item, bool $lock = false): ClientMemoryItem
     {
         $client = $this->client($request, $id);
-        $line = ClientMemoryItem::query()->ofProjectMaker($client)->find($item);
+        $line = ClientMemoryItem::query()->ofProjectMaker($client)->when($lock, fn (Builder $query) => $query->lockForUpdate())->find($item);
         if (! $line instanceof ClientMemoryItem) {
             throw new ApiError(404, 'memory_not_found', 'That line is not in this project\'s memory.');
         }

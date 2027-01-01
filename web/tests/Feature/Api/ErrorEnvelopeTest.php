@@ -287,6 +287,17 @@ function produceError(object $test, string $code): TestResponse
                 'text' => 'x', 'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'x']]]);
 
             return $test->postJson("/api/transcripts/{$transcript->id}/suggestions/0", ['accept' => true]);
+        case 'line_changed':
+        case 'transcript_replaced':
+            // Since 2.0.0-dk: an edit of a line with the words the person saw (`was`), which another device changed, or whose
+            // whole version an earlier one replaced ("Use this version").
+            $session = $test->makeReadySession($test->device, $test->bytes, ['status' => SessionStatus::Completed]);
+            [$shown, $earlier] = array_map(fn (string $kind) => $session->transcripts()->create(['kind' => $kind, 'provider' => 'groq', 'status' => 'completed', 'completed_at' => now(),
+                'text' => 'Me: '.$kind, 'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 900, 'text' => $kind]]]), ['final', 'previous']);
+            $code === 'line_changed' ? $test->patchJson("/api/transcripts/{$shown->id}", ['edits' => [['index' => 0, 'text' => 'Changed', 'was' => 'final']]])->assertOk()
+                : $test->postJson("/api/sessions/{$session->id}/versions/{$earlier->id}/use")->assertOk();
+
+            return $test->patchJson("/api/transcripts/{$shown->id}", ['edits' => [['index' => 0, 'text' => 'Mine', 'was' => 'final']]]);
         case 'duplicate_recording':
             $test->createSession($test->bytes)->assertCreated();
 
@@ -524,9 +535,10 @@ it('produces each documented code with its status, a message and nothing interna
     // names its key (`limit`) and feature_not_in_plan the plan that has it (`lowest_plan`); since 2.0.0-m list_exists names
     // the list that has the name (`name`); since 2.0.0-al storage_full the person's storage in bytes, the level, the days a
     // device keeps a recording and what the app offers (`actions`); since 2.0.0-ba streaming_busy its wait in the body
-    // (`retry_after_ms`), and since 2.0.0-bf live_sessions_open too.
+    // (`retry_after_ms`), and since 2.0.0-bf live_sessions_open too; since 2.0.0-dk line_changed and transcript_replaced the
+    // line (`index`) and the transcript as it is now.
     expect(array_diff(array_keys($response->json()), ['message', 'code', 'errors', 'missing_chunks', 'session_id', 'client_id', 'client_name', 'feature', 'lowest_plan', 'limit', 'name',
-        'used_bytes', 'total_bytes', 'incoming_bytes', 'level', 'full_device_days', 'actions', 'retry_after_ms']))->toBe([]);
+        'used_bytes', 'total_bytes', 'incoming_bytes', 'level', 'full_device_days', 'actions', 'retry_after_ms', 'index', 'transcript']))->toBe([]);
     expectNoInternals($response);
 })->with(array_diff_key(documentedErrorCodes(), array_flip(ENVELOPE_PENDING_CODES)));
 

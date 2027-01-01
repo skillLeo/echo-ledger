@@ -174,6 +174,7 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
     let Some(begun) = state.dictation_cancels.begin(|| is_active(app) || state.dictation_live.words_to_come()) else {
         return Ok(());
     };
+    state.dictation_sign_in.store(state.sign_in_number(), Ordering::SeqCst);
     // Dictating without the microphone would silently type nothing (Phase 1B). The box says so where the person is
     // typing, and stays with the button that opens the microphone's settings until it is closed (DictationApp).
     if state.permissions_now().microphone == crate::permissions::Access::Denied {
@@ -280,6 +281,7 @@ pub fn cancel(app: &AppHandle) {
 pub async fn finish(app: &AppHandle) -> AppResult<String> {
     let state = app.state::<crate::AppState>();
     let seen = state.dictation_cancels.now();
+    let sign_in = state.dictation_sign_in.load(Ordering::SeqCst);
     let mic = state.dictation.lock().unwrap().take();
     if let Some(mic) = mic {
         mic.stop();
@@ -309,7 +311,7 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
     if text.is_empty() {
         return Ok(text);
     }
-    remember(app, &text);
+    remember(&state, sign_in, &text);
 
     let copy_only = settings.dictation_output == "clipboard" || !typed_there;
     let typed = if copy_only { false } else { type_text(&text).is_ok() };
@@ -335,9 +337,19 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
     Ok(text)
 }
 
-/// Adds a finished dictation to the history on this computer (the newest 50).
-fn remember(app: &AppHandle, text: &str) {
-    let path = app.state::<crate::AppState>().data_dir.join("dictation_history.json");
+/// The history's file. It is its person's alone: another one's sign-in takes it away (`owner::forget_person_before`).
+pub fn history_file(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join("dictation_history.json")
+}
+
+/// Adds a finished dictation to the history on this computer (the newest 50), while the sign-in it began in is still the
+/// one here. Under the queue lock, as a sign-in changes the account and the list with it: never into another person's.
+fn remember(state: &crate::AppState, sign_in: u64, text: &str) {
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    if state.sign_in_number() != sign_in {
+        return;
+    }
+    let path = history_file(&state.data_dir);
     let mut history = rules::History::load(&path);
     history.push(chrono::Utc::now().to_rfc3339(), text);
     let _ = history.save(&path);
@@ -345,11 +357,11 @@ fn remember(app: &AppHandle, text: &str) {
 
 /// The dictation history, newest first.
 pub fn history(app: &AppHandle) -> Vec<rules::HistoryEntry> {
-    rules::History::load(&app.state::<crate::AppState>().data_dir.join("dictation_history.json")).entries
+    rules::History::load(&history_file(&app.state::<crate::AppState>().data_dir)).entries
 }
 
 pub fn clear_history(app: &AppHandle) -> AppResult<()> {
-    rules::History::default().save(&app.state::<crate::AppState>().data_dir.join("dictation_history.json"))?;
+    rules::History::default().save(&history_file(&app.state::<crate::AppState>().data_dir))?;
     Ok(())
 }
 
@@ -413,6 +425,28 @@ mod tests {
         let cancel = &cancel[cancel.find("pub fn cancel(").unwrap()..];
         let cancel = &cancel[..cancel.find("\n}\n").unwrap()];
         assert!(cancel.contains(".clear();") && !cancel.contains("type_text(") && !cancel.contains("paste("), "{cancel}");
+    }
+
+    #[test]
+    fn a_text_goes_into_the_list_of_the_sign_in_it_began_in_or_nowhere() {
+        let data = tempfile::tempdir().unwrap();
+        let state = crate::AppState::load(data.path().to_path_buf(), None);
+        let texts = || super::rules::History::load(&super::history_file(data.path())).entries.into_iter().map(|e| e.text).collect::<Vec<_>>();
+        let began = state.sign_in_number();
+        super::remember(&state, began, "mine");
+        assert_eq!(texts(), ["mine"]);
+        // Somebody else signs in before it is finished.
+        super::rules::History::forget(&super::history_file(data.path())).unwrap();
+        state.end_sign_in(None);
+        super::remember(&state, began, "mine as well");
+        assert!(texts().is_empty());
+        super::remember(&state, state.sign_in_number(), "theirs");
+        assert_eq!(texts(), ["theirs"]);
+        // The sign-in is the one the dictation began in, not the one it ends in.
+        let code = include_str!("mod.rs");
+        let body = |start: &str| &code[code.find(start).unwrap()..][..code[code.find(start).unwrap()..].find("\n}\n").unwrap()];
+        assert!(body("pub async fn start(app: &AppHandle)").contains("state.dictation_sign_in.store(state.sign_in_number(), Ordering::SeqCst);"));
+        assert!(body("pub async fn finish(app: &AppHandle)").contains("let sign_in = state.dictation_sign_in.load(Ordering::SeqCst);"));
     }
 
     /// A microphone in the behaviour tests: which one, so the one kept is the one handed back.

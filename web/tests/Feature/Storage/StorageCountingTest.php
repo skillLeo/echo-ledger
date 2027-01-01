@@ -12,6 +12,7 @@ use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 use Tests\Feature\Storage\Support\StorageFixtures as St;
@@ -80,7 +81,7 @@ it('counts a recording for its maker only: sending it to someone adds nothing to
     $sender = Fx::user();
     $receiver = Fx::user();
     $session = Fx::session($sender, $device = Fx::device($sender), ['title' => 'Sent']);
-    $recording = Fx::readyRecording($session, random_bytes(4000));
+    $recording = Fx::readyRecording($session, Fixtures::audio(4000));
 
     $this->api(Fx::token($device))->postJson("/api/sessions/{$session->id}/send", ['to' => [$receiver->email]])->assertCreated();
     expect(stoCounter($receiver))->toBe(0)->and(stoCounter($sender))->toBe((int) $recording->stored_size_bytes);

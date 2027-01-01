@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resetLanguageForTests, setLanguage } from "../i18n";
@@ -27,9 +27,12 @@ import {
   waitingSummary,
 } from "./pending";
 import type { UploadItem } from "./ipc";
+import { onDay } from "../test/day";
 import { makePendingItem, makeSkippedItem, makeStatus, makeUploadItem } from "../test/fixtures";
 
 describe("waitingSummary", () => {
+  onDay(new Date(2026, 10, 2, 12));
+
   const call = (id: string, startedAt: string, durationMs: number) => makePendingItem(id, { startedAt, durationMs });
 
   it("is empty when nothing waits", () => {
@@ -48,6 +51,14 @@ describe("waitingSummary", () => {
 
   it("reads one call without 'oldest'", () => {
     expect(waitingSummary([call("a", "2026-10-30T12:00:00Z", 36_000)], "UTC")).toBe("1 call waiting · Oct 30 · 0:36 total");
+  });
+
+  it("says the year of a call that waits since last year, as the year is where the day is read", () => {
+    vi.setSystemTime(Date.parse("2027-01-01T12:00:00Z"));
+    expect(waitingSummary([call("a", "2026-10-30T12:00:00Z", 36_000)], "UTC")).toBe("1 call waiting · Oct 30, 2026 · 0:36 total");
+    const night = [call("a", "2026-12-31T20:00:00Z", 36_000)];
+    expect(waitingSummary(night, "UTC")).toBe("1 call waiting · Dec 31, 2026 · 0:36 total");
+    expect(waitingSummary(night, "Asia/Karachi")).toBe("1 call waiting · Jan 1 · 0:36 total");
   });
 
   it("says recordings when any item is not a call", () => {

@@ -63,7 +63,10 @@
                     <section class="v2-card v2-stack-s" aria-labelledby="ask-answer">
                         <h2 id="ask-answer" class="v2-sr">{{ __('Answer') }}</h2>
                         <p class="v2-answer" dir="auto">{{ $answer['answer'] }}</p>
-                        @include('filament.v2.answer-tools', ['text' => $answer['answer']])
+                        @if (is_array($answer['not_read'] ?? null))
+                            <p class="v2-help" role="note" data-not-read>{{ \App\Support\NotRead::sentence($answer['not_read']) }}</p>
+                        @endif
+                        @include('filament.v2.answer-tools', ['text' => \App\Support\NotRead::said($answer)['answer']])
                         @if ($answer['citations'] !== [])
                             <h3 class="v2-group-title">{{ __('From') }}</h3>
                             <ul class="v2-list">

@@ -36,7 +36,7 @@ const respondAll = (answers: Record<string, unknown>) => { for (const [command, 
 const refusal = (code: string, status?: number) => { throw Object.assign(new Error(code), { code, status }); };
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: new Date(2026, 11, 18, 12) });
   resetTauriMock();
   respondAll({
     call_goal: "", call_goal_set: undefined, madad_picked: null, madad_pick: undefined, madad_people: PEOPLE, madad_who: { files: [], more: false },

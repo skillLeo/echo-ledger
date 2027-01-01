@@ -22,6 +22,8 @@ use crate::settings::AfterCall;
 
 /// Every `pending_*` command answers this when the id is not (or no longer) waiting.
 pub const NOT_WAITING: &str = "This recording is no longer waiting.";
+/// Of a recording that another person made here: what the window says in place of its words, and the answer to a change of it.
+pub const SOMEONE_ELSES: &str = "This recording may have been made with another account. You can keep it or delete it.";
 pub const TITLE_TOO_LONG: &str = "Use 200 characters or fewer.";
 /// "Ask me": with no answer this long after the call ended, the card saves the recording as audio only, not
 /// transcribed (contract 1.8.0-e; the call choice made it 8 s, it was 12 s).
@@ -93,6 +95,8 @@ pub struct PendingItem {
     pub restored_delete: bool,
     /// Recovered after a restart or a problem: its row says so, in the page's own words (it has no first line yet).
     pub recovered: bool,
+    /// Made with another account ([`PendingDecision::leave_words_out`]): it can be kept or deleted, nothing else.
+    pub someone_elses: bool,
 }
 
 /// The name of who the running recording is with, from the caller noted for it (none for a blank name).
@@ -187,6 +191,9 @@ pub struct PendingDecision {
     /// Its Delete was not applied before the app closed, so it was put back in the waiting list at start.
     #[serde(default)]
     restored_delete: bool,
+    /// For who reads it now, never in the file ([`PendingItem::someone_elses`]).
+    #[serde(skip)]
+    someone_elses: bool,
 }
 
 impl PendingDecision {
@@ -230,6 +237,7 @@ impl PendingDecision {
             discard_at: None,
             chosen: None,
             restored_delete: false,
+            someone_elses: false,
         }
     }
 
@@ -275,6 +283,16 @@ impl PendingDecision {
     /// The caller's name from the meeting app, when there was one.
     pub fn caller_name(&self) -> Option<&str> {
         self.caller.as_ref().and_then(|c| c.name.as_deref()).map(str::trim).filter(|n| !n.is_empty())
+    }
+
+    /// Of a recording that another person made here, `reader` sees no title, nobody's name and no line. It stays in the list
+    /// and can be kept or deleted as before: somebody whose address has changed since, or whose account could not be read,
+    /// would never reach their own recording otherwise.
+    pub(crate) fn leave_words_out(&mut self, reader: Option<&crate::owner::Owner>) {
+        if !crate::owner::may_read(self.owner.as_ref(), reader) {
+            (self.title, self.client_id, self.client_name, self.first_line, self.caller) = (None, None, None, None, None);
+            self.someone_elses = true;
+        }
     }
 
     /// Takes the open server session captions created (a skipped recording deletes it at once).
@@ -332,6 +350,7 @@ impl PendingDecision {
             discard_at: None,
             chosen: None,
             restored_delete: false,
+            someone_elses: false,
         }
     }
 
@@ -368,6 +387,7 @@ impl PendingDecision {
             screens: 0,
             restored_delete: self.restored_delete,
             recovered: self.is_recovered(),
+            someone_elses: self.someone_elses,
         }
     }
 
@@ -460,6 +480,14 @@ impl PendingStore {
 
     pub fn find(&self, id: &str) -> Option<&PendingDecision> {
         self.items.iter().find(|d| d.id == id)
+    }
+
+    /// As `reader`, who is signed in here, may read it ([`PendingDecision::leave_words_out`]). Never written back to the file.
+    pub fn read_by(mut self, reader: Option<&crate::owner::Owner>) -> Self {
+        for d in &mut self.items {
+            d.leave_words_out(reader);
+        }
+        self
     }
 
     /// The UI list, newest first (a recording on its way out is not on it).
@@ -593,6 +621,14 @@ impl DecisionFiles {
         }
         crate::recovery::delete_recording_folder(&decision.dir);
         Ok(decision)
+    }
+
+    /// Before a title, a project or a language is changed: whether the recording waits, and is one whose words `reader`, who is
+    /// signed in here, may read.
+    pub fn may_change(&self, id: &str, reader: Option<&crate::owner::Owner>) -> AppResult<()> {
+        let store = self.load();
+        let decision = store.find(id).ok_or_else(|| AppError::msg(NOT_WAITING))?;
+        if crate::owner::may_read(decision.owner.as_ref(), reader) { Ok(()) } else { Err(AppError::msg(crate::words::tr(SOMEONE_ELSES))) }
     }
 
     /// Changes one entry in place.

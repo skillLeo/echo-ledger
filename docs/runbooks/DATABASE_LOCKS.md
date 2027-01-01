@@ -44,7 +44,8 @@ out what you do not need:
 4. a token the person was given: a practice's speech grants, then a streaming grant
 5. the transcript, then its recording's session; a call (`assist_sessions`); a project's file that is only quoted
 6. the project (`clients`)
-7. everything that hangs on these: files, suggestions, a project's memory and facts
+7. everything that hangs on these: files, suggestions, a project's memory and facts; a call's notes before the memory
+   lines they wrote
 
 A row with a foreign key counts too: writing into `usage_ledger` or `assist_usage` takes a short lock on its person and
 its workspace. So whoever writes there while holding a token locks the person before the token. Moving a recording to

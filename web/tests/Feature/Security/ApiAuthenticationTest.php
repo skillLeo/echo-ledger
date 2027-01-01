@@ -21,6 +21,7 @@ function secDeviceGuardedRoutes(): array
 {
     return [
         'POST devices/rotate-token' => ['POST', '/api/devices/rotate-token', null],
+        'POST devices/sign-out' => ['POST', '/api/devices/sign-out', 'config:read'],
         'POST devices/report' => ['POST', '/api/devices/report', null],
         // Since v1.8: a call the device saw but did not record.
         'POST devices/missed-recordings' => ['POST', '/api/devices/missed-recordings', 'config:read'],
@@ -341,8 +342,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.2: words
     // spoken into a field; 1.10.5: Show on my phone's token; 2.0.0-bp: who can open a project; 2.0.0-cc: a request
     // link's settings, and its submissions (list, one, delete, a part out and back, move, ZIP); 2.0.0-cd: a project's
-    // Overview; 2.0.0-cg: the sidebar (read, change); 2.0.0-ce: the default labels and Undo of a list's delete.
-    expect($guarded)->toBe(239);
+    // Overview; 2.0.0-cg: the sidebar (read, change); 2.0.0-ce: the default labels and Undo of a list's delete;
+    // 2027-01-01: a device that signs itself out.
+    expect($guarded)->toBe(240);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

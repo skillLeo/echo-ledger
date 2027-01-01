@@ -152,7 +152,7 @@ final class ProjectsPanelV2
 
     /**
      * A short time for a row (the desktop's shortWhen): the time today ("5:00 PM"), the day in the last week ("Tue"),
-     * else the date ("20 Dec"), in the console's language.
+     * else the date ("20 Dec", of another year "20 Dec 2026"), in the console's language.
      */
     public static function shortWhen(Carbon $at, Carbon $now): string
     {
@@ -161,7 +161,11 @@ final class ProjectsPanelV2
         }
         $days = (int) $at->copy()->startOfDay()->diffInDays($now->copy()->startOfDay());
 
-        return $at->copy()->locale(app()->getLocale())->translatedFormat($days > 0 && $days < 7 ? 'D' : 'j M');
+        return $at->copy()->locale(app()->getLocale())->translatedFormat(match (true) {
+            $days > 0 && $days < 7 => 'D',
+            ConsoleDates::isOtherYear($at, $now) => 'j M Y',
+            default => 'j M',
+        });
     }
 
     /**

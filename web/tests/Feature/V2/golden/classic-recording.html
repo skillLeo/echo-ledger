@@ -1879,9 +1879,10 @@
         x-on:el-seek.window="seekTo($event.detail.ms)"
         x-on:el-copy-for-ai.window="copy(false, true)"
         x-data="{
-            d: JSON.parse('{\u0022audio_url\u0022:null,\u0022segments\u0022:[{\u0022speaker\u0022:\u0022Me\u0022,\u0022channel\u0022:1,\u0022start_ms\u0022:0,\u0022end_ms\u0022:900,\u0022text\u0022:\u0022Assalam o alaikum Bilal sahib, the proforma is ready. Forty percent advance this time.\u0022,\u0022words\u0022:[],\u0022uncertain\u0022:false,\u0022check\u0022:null,\u0022mended\u0022:null}],\u0022speaker_names\u0022:[],\u0022kind\u0022:\u0022final\u0022,\u0022status\u0022:\u0022completed\u0022,\u0022status_label\u0022:null,\u0022editable\u0022:true,\u0022edited\u0022:false,\u0022language\u0022:\u0022English\u0022,\u0022language_code\u0022:\u0022en\u0022,\u0022unsure\u0022:{\u0022style\u0022:\u0022brackets\u0022,\u0022threshold\u0022:0.5,\u0022note\u0022:true,\u0022note_text\u0022:\u0022Note: [?word] = the transcription is unsure about this word; [unclear] = inaudible audio.\u0022},\u0022markers\u0022:[],\u0022pauses\u0022:[],\u0022views\u0022:{\u0022status\u0022:\u0022none\u0022,\u0022available\u0022:[\u0022urdu\u0022],\u0022roman\u0022:null,\u0022english\u0022:null,\u0022urdu\u0022:null,\u0022default\u0022:\u0022original\u0022,\u0022made_at\u0022:null,\u0022error\u0022:null,\u0022progress\u0022:{},\u0022kept\u0022:{}},\u0022views_locked\u0022:false,\u0022duration_ms\u0022:1104000,\u0022audio_bytes\u0022:null,\u0022suggestions\u0022:[],\u0022client\u0022:\u0022Qureshi Textiles\u0022,\u0022screens\u0022:[],\u0022tells_view\u0022:true}'), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, slowEnd: null, skipSilence: false, follow: true,
+            d: JSON.parse('{\u0022id\u0022:\u0022ULID\u0022,\u0022audio_url\u0022:null,\u0022segments\u0022:[{\u0022speaker\u0022:\u0022Me\u0022,\u0022channel\u0022:1,\u0022start_ms\u0022:0,\u0022end_ms\u0022:900,\u0022text\u0022:\u0022Assalam o alaikum Bilal sahib, the proforma is ready. Forty percent advance this time.\u0022,\u0022words\u0022:[],\u0022uncertain\u0022:false,\u0022check\u0022:null,\u0022mended\u0022:null}],\u0022speaker_names\u0022:[],\u0022kind\u0022:\u0022final\u0022,\u0022status\u0022:\u0022completed\u0022,\u0022status_label\u0022:null,\u0022editable\u0022:true,\u0022edited\u0022:false,\u0022language\u0022:\u0022English\u0022,\u0022language_code\u0022:\u0022en\u0022,\u0022unsure\u0022:{\u0022style\u0022:\u0022brackets\u0022,\u0022threshold\u0022:0.5,\u0022note\u0022:true,\u0022note_text\u0022:\u0022Note: [?word] = the transcription is unsure about this word; [unclear] = inaudible audio.\u0022},\u0022markers\u0022:[],\u0022pauses\u0022:[],\u0022views\u0022:{\u0022status\u0022:\u0022none\u0022,\u0022available\u0022:[\u0022urdu\u0022],\u0022roman\u0022:null,\u0022english\u0022:null,\u0022urdu\u0022:null,\u0022default\u0022:\u0022original\u0022,\u0022made_at\u0022:null,\u0022error\u0022:null,\u0022progress\u0022:{},\u0022kept\u0022:{}},\u0022views_locked\u0022:false,\u0022duration_ms\u0022:1104000,\u0022audio_bytes\u0022:null,\u0022suggestions\u0022:[],\u0022client\u0022:\u0022Qureshi Textiles\u0022,\u0022screens\u0022:[],\u0022tells_view\u0022:true}'), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, slowEnd: null, skipSilence: false, follow: true,
             editing: false, saving: null, error: null, copied: null, view: 'original', find: '', hitAt: 0, peaks: null,
             learn: [], deciding: null, panel: 'transcript', shot: null, picked: false,
+            typed: [], typedCount: 0, field: null, held: null,
             init() {
                 // Show as: open in the default view (Settings) when it is made for this recording.
                 if (this.d.views && this.d.views.status === 'ready' && this.d.views.default && this.d.views[this.d.views.default]) this.view = this.d.views.default;
@@ -1901,16 +1902,26 @@
             // Since v1.5 (Phase 1C) the default view swaps in once it is made, unless the person chose one, and the line at
             // the top of the window stays where it was (Roman Urdu is longer than Urdu letters: no jump).
             load(next) {
+                // Another version has other lines. While one of them has the keyboard (field) it waits until the person leaves that
+                // line: no field gets another line's words under their hands.
+                if (next.id !== this.d.id && this.editing && this.field !== null) { this.held = next; return; }
+                this.held = null;
                 const root = this.$el && this.$el.querySelectorAll ? this.$el : null;
                 const anchor = root ? [...root.querySelectorAll('[data-seg]')].find(el => el.getBoundingClientRect().bottom > 0) : null;
                 const seg = anchor ? anchor.dataset.seg : null, top = anchor ? anchor.getBoundingClientRect().top : 0;
+                const isOther = next.id !== this.d.id, typing = isOther ? this.typed.find(t => !t.waits) : null;
                 this.d = next; this.active = -1; this.word = -1;
+                // Another version of the text has other lines: what was typed waits under the one at the same moment. Nothing waits
+                // without words, nor once they stand in their line.
+                if (isOther) this.typed.forEach(t => { t.waits = true; t.i = Math.max(0, next.segments.filter(s => s.start_ms <= t.middle).length - 1); });
+                this.typed = this.typed.filter(t => !t.waits || (t.text.trim() && !this.same(t.text, (next.segments[t.i] || { text: '' }).text)));
                 if (!this.picked && !this.editing && next.views && next.views.status === 'ready' && next.views.default && next.views[next.views.default]) this.view = next.views.default;
                 this.$nextTick(() => {
                     const again = root && seg !== null ? root.querySelector('[data-seg=\'' + seg + '\']') : null;
                     if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
                     this.sync();
                 });
+                if (typing) this.showTyped(typing);
             },
             name(s) { return this.d.speaker_names[s.speaker] || s.speaker; },
             initial(s) { return (this.name(s) || '?').trim().charAt(0).toUpperCase(); },
@@ -2019,14 +2030,51 @@
                 else if (e.key === 'ArrowLeft' && !onControl) { e.preventDefault(); this.jump(-5); }
                 else if (e.key === 'ArrowRight' && !onControl) { e.preventDefault(); this.jump(5); }
             },
+            // What is typed in a line is kept with the words it was typed over, until the server has it. When others stand there by
+            // now, on another device or in a better version, those are shown and the typed ones wait under them (waits).
+            typing(i) { return this.typed.find(t => t.i === i && !t.waits); },
+            waiting(i) { return this.typed.filter(t => t.i === i && t.waits); },
+            draft(i) { return (this.typing(i) || this.d.segments[i] || { text: '' }).text; },
+            type(i, text) {
+                const t = this.typing(i), s = this.d.segments[i];
+                if (t) { t.text = text; return; }
+                this.typed.push({ key: ++this.typedCount, i, text, was: s.text, middle: (s.start_ms + s.end_ms) / 2, waits: false, sent: false, lost: false, why: null });
+            },
+            drop(t) { this.typed = this.typed.filter(w => w.key !== t.key); },
+            same(a, b) { const words = t => t.replace(/\s+/g, ' ').trim(); return words(a) === words(b); },
+            showTyped(t) {
+                const list = this.$refs.list; // Taken now: once other lines are drawn, the field it began in is gone, and $refs with it.
+                this.$nextTick(() => {
+                    const box = list && list.querySelector('[data-typed=\'' + t.key + '\']');
+                    if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                });
+            },
+            async leave(i, text) {
+                this.field = null;
+                await this.save(i, text);
+                if (this.held) this.load(this.held);
+            },
             async save(i, text) {
-                if (text.trim() === this.d.segments[i].text) return;
-                this.saving = i; this.error = null;
+                const now = this.d.segments[i].text;
+                if (!this.typing(i) && this.same(text, now)) return;
+                this.type(i, text);
+                const t = this.typing(i);
+                // The old words typed back, or the ones that stand there by now: nothing to save. After a try whose answer got lost
+                // the server may have that one by now, so they are sent.
+                if (!t.lost && [t.was, now].some(w => w.trim() === text.trim())) { this.drop(t); return; }
+                await this.send(t, t.was);
+            },
+            // Try again: over the words that stand there now. When they have changed once more, the typed ones wait on.
+            async again(t) { await this.send(t, this.d.segments[t.i].text); },
+            async send(t, was) {
+                this.saving = t.i; t.sent = true; this.error = null;
                 try {
-                    const next = await $wire.saveSegment(i, text);
-                    if (next && next.error) { this.error = next.error; } else if (next) { this.load(next); this.learn = next.learn || []; }
-                } catch (e) { this.error = 'The change could not be saved. Try again.'; }
-                this.saving = null;
+                    const next = await $wire.saveSegment(t.i, t.text, was, this.d.id);
+                    if (next && next.error) { this.error = next.error; }
+                    else if (next && next.clash) { t.waits = true; this.load(next); this.showTyped(t); }
+                    else if (next) { this.drop(t); this.load(next); this.learn = next.learn || []; }
+                } catch (e) { t.lost = true; this.error = 'The change could not be saved. Try again.'; }
+                this.saving = null; t.sent = false; t.why = this.error;
             },
             // Always write X as Y for this project? (after an edit of a recording in a project)
             async teach(index, yes) {
@@ -2041,8 +2089,9 @@
             async decide(id, accept) {
                 this.deciding = id; this.error = null;
                 try {
-                    const next = await $wire.decideFix(id, accept);
-                    if (next && next.error) { this.error = next.error; } else if (next) { this.load(next); }
+                    const next = await $wire.decideFix(id, accept, this.d.id);
+                    if (next && next.segments) this.load(next);
+                    if (next && next.error) this.error = next.error;
                 } catch (e) { this.error = 'That suggestion could not be saved. Try again.'; }
                 this.deciding = null;
             },
@@ -2094,36 +2143,59 @@
                 return forAi || (u.note && style !== 'off' && marked) ? note + '\n\n' + body : body;
             },
             // A line on screen as text parts (rendered with x-text, never as HTML): its [?word] marks become underlined
-            // parts, open suggested fixes marked parts, and words that match Find highlighted parts.
+            // parts, open suggested fixes marked parts, and words that match Find highlighted parts. A part can have several marks.
             // No double quotes in here: it sits inside x-data.
             lineParts(i) {
                 let parts = this.lineText(i).split(/(\[\?[^\]]+\])/).filter(p => p !== '').map(p => {
                     const m = /^\[\?([^\]]+)\]$/.exec(p);
                     return m ? { t: m[1], u: true } : { t: p, u: false };
                 });
-                for (const s of this.suggFor(i)) { parts = this.splitParts(parts, s.from, { s: s.id }); }
+                // The words as transcribed have no [?word] marks: those the engine was not sure of are found in the line, in order.
+                const own = this.d.segments[i], doubts = [];
+                if (this.lineText(i) === own.text) {
+                    const text = parts.map(p => p.t).join('');
+                    let end = 0;
+                    for (const w of own.words) {
+                        const from = w.t ? text.indexOf(w.t, end) : -1;
+                        if (from < 0) continue;
+                        end = from + w.t.length;
+                        if (w.u) doubts.push([from, end, { u: true, at: w.s }]);
+                    }
+                }
+                parts = this.cutParts(parts, doubts);
+                for (const s of this.suggFor(i)) { parts = this.markParts(parts, s.from, { s: s.id }); }
                 const q = this.find.trim();
-                if (q.length > 1) parts = this.splitParts(parts, q, { f: true }, true);
+                if (q.length > 1) parts = this.markParts(parts, q, { f: true }, true);
                 return parts;
             },
-            splitParts(parts, needle, mark, anyCase = false) {
+            // Marks the parts where [needle] stands in the whole line, also across the marks that are there.
+            markParts(parts, needle, mark, anyCase = false) {
+                const fold = t => anyCase ? t.toLowerCase() : t;
+                const text = fold(parts.map(p => p.t).join('')), key = fold(needle), places = [];
+                for (let k = key ? text.indexOf(key) : -1; k >= 0; k = text.indexOf(key, k + key.length)) places.push([k, k + key.length, mark]);
+                return this.cutParts(parts, places);
+            },
+            // Cuts the parts at [places] ([from, to, mark], in order): a piece gets the mark beside those it has, and no letter changes.
+            cutParts(parts, places) {
                 const out = [];
+                let from = 0;
                 for (const p of parts) {
-                    if (p.s !== undefined) { out.push(p); continue; }
-                    const hay = anyCase ? p.t.toLowerCase() : p.t, key = anyCase ? needle.toLowerCase() : needle;
-                    let at = 0, k = hay.indexOf(key);
-                    while (k >= 0 && key) {
-                        if (k > at) out.push({ ...p, t: p.t.slice(at, k) });
-                        out.push({ ...p, ...mark, t: p.t.slice(k, k + key.length) });
-                        at = k + key.length; k = hay.indexOf(key, at);
+                    let at = 0;
+                    for (const [start, end, mark] of places) {
+                        const a = Math.max(at, start - from), b = Math.min(p.t.length, end - from);
+                        if (b <= a) continue;
+                        if (a > at) out.push({ ...p, t: p.t.slice(at, a) });
+                        out.push({ ...p, ...mark, t: p.t.slice(a, b) });
+                        at = b;
                     }
                     if (at < p.t.length) out.push({ ...p, t: p.t.slice(at) });
+                    from += p.t.length;
                 }
                 return out;
             },
-            // Find: the lines that hold the words, the current one, and moving between them.
-            hits() { const q = this.find.trim().toLowerCase(); return q.length > 1 ? this.d.segments.map((s, i) => i).filter(i => this.lineText(i).toLowerCase().includes(q)) : []; },
-            isHit(i) { return this.find.trim().length > 1 && this.hits().includes(i); },
+            // Find: the lines that hold the words, as they are shown (without the brackets of a mark), the current one, and moving between them.
+            isHit(i) { const q = this.find.trim().toLowerCase(); return q.length > 1 && this.lineText(i).replace(/\[\?([^\]]+)\]/g, '$1').toLowerCase().includes(q); },
+            hits() { return this.d.segments.map((s, i) => i).filter(i => this.isHit(i)); },
             findMove(step) {
                 const hits = this.hits(); if (!hits.length) return;
                 this.hitAt = (this.hitAt + step + hits.length) % hits.length;
@@ -2165,8 +2237,8 @@
             /* Urdu in Nastaliq, Arabic in Naskh (Noto, OFL: public/fonts); only Arabic-script letters use them. */
             @font-face { font-family: "EL Nastaliq"; src: url("https://echoledger.test/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
             @font-face { font-family: "Noto Naskh Arabic"; src: url("https://echoledger.test/fonts/noto-naskh-arabic-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
-            .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 18px; line-height: 30px; }
+            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit, .el-player .el-list[lang="ur"] .el-line-waiting-words { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
+            .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit, .el-player .el-list[lang="ar"] .el-line-waiting-words { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 18px; line-height: 30px; }
             /* Light theme first; .dark (set by Filament on <html>) swaps the palette. The values are the phone's tokens
                (resources/css/filament/admin/theme.css), the accent the brand's teal since launch (2.3), me in it and the
                other side in the text colour as in the new console; text colours meet WCAG AA (4.5:1), also on the
@@ -2234,6 +2306,8 @@
             .el-player .el-w[data-u] { cursor: help; }
             /* A suggested fix: a quiet dashed mark on the words, with Accept and Dismiss under the line. */
             .el-player .el-w[data-sugg] { text-decoration: underline dashed var(--el-sugg); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+            /* With a doubtful word in it, this line goes up to the letters: the wave stands below it, where it always does. */
+            .el-player .el-line:has([data-sugg] > [data-u]) [data-sugg] { text-underline-offset: 1px; }
             .el-player .el-sugg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 0 4px; font-size: 13px; color: var(--el-muted); }
             .el-player .el-sugg-row strong { color: var(--el-text); font-weight: 600; }
             .el-player .el-check { margin: 0 0 4px; font-size: 13px; color: var(--el-muted); unicode-bidi: plaintext; }
@@ -2241,6 +2315,12 @@
             .el-player .el-check-who { font-weight: 600; }
             .el-player textarea.el-edit { width: 100%; font: inherit; font-size: 15px; line-height: 24px; color: var(--el-text); background: var(--el-bg);
                 border: 1px solid var(--el-btn-border); border-radius: 12px; padding: 6px 10px; resize: vertical; unicode-bidi: plaintext; }
+            /* Words that were not saved, under a line that has a newer text by now; clear of the docked player when they come into sight. */
+            .el-player .el-line-waiting { display: grid; justify-items: start; gap: 6px; margin: 4px 0 8px; padding: 10px 14px; border-radius: 12px;
+                background: var(--el-hover); color: var(--el-muted); font-size: 13px; scroll-margin: 120px 0; }
+            .el-player .el-line-waiting-words { max-width: 100%; color: var(--el-text); font-size: 15px; line-height: 24px; text-align: start; overflow-wrap: anywhere; }
+            .el-player .el-line-waiting-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+            .el-player .el-line-waiting .el-btn:not(.el-btn-text, :hover) { background: var(--el-bg); }
             .el-player .el-empty { color: var(--el-muted); font-size: 14px; padding: 12px 0; }
             .el-player .el-error { color: var(--el-danger); font-size: 14px; margin: 0; }
             .el-player .el-learn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-radius: 14px; background: var(--el-active); font-size: 14px; }
@@ -2408,8 +2488,9 @@
                                                 :data-u="w.u ? '' : null" :title="w.u ? 'Not sure of this word. Click to hear it.' : null"
                                                 x-on:click="if (w.u) { $event.stopPropagation(); seekTo(w.s); }" x-text="w.t"></span> </span></template></span>
                                         </template>
-                                        <template x-if="!useWords(i)"><span><template x-for="(p, pi) in lineParts(i)" :key="pi"><span :class="p.u || p.s !== undefined ? 'el-w' : null" :data-u="p.u ? '' : null"
-                                            :data-sugg="p.s !== undefined ? '' : null" :data-f="p.f ? '' : null" :title="p.s !== undefined ? 'A suggested fix: see below the line' : null" x-text="p.t"></span></template><span class="el-kept" x-show="keptLine(i)" title="This line could not be written in the view, so it shows the words as transcribed."> · original words</span></span></template>
+                                        <template x-if="!useWords(i)"><span><template x-for="(p, pi) in lineParts(i)" :key="pi"><span :class="p.s !== undefined ? 'el-w' : null" :data-sugg="p.s !== undefined ? '' : null" :data-f="p.f ? '' : null" :title="p.s !== undefined ? 'A suggested fix: see below the line' : null"><span
+                                            :class="p.u ? 'el-w' : null" :data-u="p.u ? '' : null" :title="p.at !== undefined ? 'Not sure of this word. Click to hear it.' : null"
+                                            x-on:click="if (p.at !== undefined) { $event.stopPropagation(); seekTo(p.at); }" x-text="p.t"></span></span></template><span class="el-kept" x-show="keptLine(i)" title="This line could not be written in the view, so it shows the words as transcribed."> · original words</span></span></template>
                                     </button>
                                 </template>
                                 <template x-for="s in suggFor(i)" :key="'sg' + s.id">
@@ -2433,9 +2514,20 @@
                                     <p class="el-check" :style="view === 'original' ? 'text-align: left; padding-inline-end: 16px' : null"><span class="el-check-who">The engine wrote:</span> <bdi lang="en" x-text="d.segments[i].mended"></bdi></p>
                                 </template>
                                 <template x-if="editing">
-                                    <textarea class="el-edit" rows="2" :aria-label="'Line at :time'.replace(':time', clock(d.segments[i].start_ms))" :disabled="saving === i"
-                                        x-init="$el.value = d.segments[i].text" x-on:blur="save(i, $el.value)"
+                                    <textarea class="el-edit" rows="2" :aria-label="'Line at :time'.replace(':time', clock(d.segments[i].start_ms))" :disabled="!!(typing(i) || {}).sent"
+                                        :value="draft(i)" x-on:focus="field = i" x-on:input="type(i, $el.value)" x-on:blur="leave(i, $el.value)"
                                         x-on:keydown.ctrl.enter.prevent="$el.blur()" x-on:keydown.meta.enter.prevent="$el.blur()"></textarea>
+                                </template>
+                                <template x-for="w in waiting(i)" :key="'w' + w.key">
+                                    <div class="el-line-waiting" role="group" :aria-labelledby="'el-line-waiting-' + w.key" :data-typed="w.key">
+                                        <span role="alert" :id="'el-line-waiting-' + w.key">This line has a newer text now. What you typed wasn&#039;t saved:</span>
+                                        <span class="el-line-waiting-words" dir="auto" x-text="w.text"></span>
+                                        <span class="el-error" x-show="w.why" x-text="w.why"></span>
+                                        <span class="el-line-waiting-tools">
+                                            <button type="button" class="el-btn" :disabled="w.sent" x-on:click="again(w)">Try again</button>
+                                            <button type="button" class="el-btn el-btn-text" :disabled="w.sent" x-on:click="drop(w)">Discard</button>
+                                        </span>
+                                    </div>
                                 </template>
                                 <template x-for="s in screensAt(i)" :key="'sc' + s.id">
                                     <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">

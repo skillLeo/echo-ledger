@@ -328,6 +328,9 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         }
         TokenBefore::now(&state)
     };
+    let ends = crate::sign_outs::of(&state);
+    let theirs = state.api();
+    let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);
     // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
     // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
     // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
@@ -376,6 +379,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
             Ok(_) => {
                 // What was asked for in the sign-in before is told from what this one asks: ended as the account it was,
                 // read before the hand-over remembered this one.
+                crate::owner::forget_person_before(&state.data_dir, outgoing.as_ref(), &incoming);
                 state.end_sign_in(outgoing.clone());
                 state.owner_checked.store(read, std::sync::atomic::Ordering::SeqCst);
                 // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for
@@ -393,12 +397,38 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
+    // Live Assist of a call that runs is the sign-in before's, whoever signed in: it ends, and the recording goes on. (Of the
+    // same person the server takes only the new key from now on.)
+    crate::assist::live::sign_in_ends(app, if same_person { state.api() } else { theirs });
+    // No PIN of before opens this sign-in, whoever set it there: also who signs in over their own sign-in sets one again. The list
+    // behind it is empty by then (nothing waits here; one that is read just now goes below).
+    if !same_person && let Ok(mut library) = state.library.try_lock() {
+        *library = LibraryCache::default();
+    }
+    let lock_ended = end_app_lock(app);
     drop(one_at_a_time);
+    crate::sign_outs::replaced(&state, ends);
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
     // So does the second hearing of a call that runs: its ticket is the last sign-in's.
     crate::madad::sign_in_ends();
+    // What is in memory of the last person goes as with a sign-out (their files went under the lock above): a dictation that
+    // still runs ends without a text, and a refresh of their list that was on its way leaves nothing behind.
+    if !same_person {
+        crate::dictation::cancel(app);
+        crate::said_yes::gate::forget();
+        {
+            let mut library = state.library.lock().await;
+            *library = LibraryCache::default();
+            let _ = std::fs::remove_file(paths::library(&state.data_dir));
+        }
+        crate::after_call_card::clear_everything_shown(app);
+        crate::taskbar::recent_now(app);
+    } else {
+        // Their own dictation goes on through it, and its text into their list.
+        state.dictation_sign_in.store(state.sign_in_number(), std::sync::atomic::Ordering::SeqCst);
+    }
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
     crate::madad::page_window::close(app);
@@ -407,11 +437,19 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
     forget_whatsapp_shares(app);
     forget_avatars(app);
+    // Its choices still count, its words are for its own person only.
+    crate::actions::refresh_after_call(app);
     state.apply_config(registered.config, &state.read_for());
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
+    if lock_ended {
+        let _ = app.emit("app:toast", crate::words::tr(LOCK_ENDED));
+    }
     Ok(status(app))
 }
+
+/// Said after a sign-in that ended an app lock (`end_app_lock`).
+const LOCK_ENDED: &str = "App lock is off after a new sign-in. You can set a PIN in Settings.";
 
 /// Why a sign-in waits: a sign-in a crash cut short could not be finished yet (its queue could not be set aside).
 const LAST_SIGN_IN_UNFINISHED: &str = "The last sign-in on this computer could not be finished yet. Restart EchoLedger, then sign in again.";
@@ -732,7 +770,9 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let one_at_a_time = state.sign_in_lock.lock().await;
     // A call that is read only ends as this account's (outside the queue's lock, which it takes).
     crate::read_only::app::end(&app);
-    state.token_store.forget().map_err(AppError::Keychain)?;
+    let theirs = state.api();
+    // The token goes; the keychain keeps it only as what the server is still to be told of (`sign_outs`).
+    state.token_store.sign_out(crate::sign_outs::of(&state)).map_err(AppError::Keychain)?;
     {
         // The sign-in ends as the account it was, under the queue lock with the token (as a sign-in does). The token
         // goes even when the stamping can't be done now: account.json still names this account until the next sign-in,
@@ -756,13 +796,19 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
         state.end_sign_in(outgoing);
         *state.token.lock().unwrap() = None;
     }
+    // Live Assist of a call that runs is theirs: it ends, and the recording goes on.
+    crate::assist::live::sign_in_ends(&app, theirs);
+    state.sign_outs_wake.notify_one();
+    // Nobody asks in this person's name any more: what was shown of theirs goes now, and nothing comes after it.
+    crate::after_call_card::clear_everything_shown(&app);
+    crate::actions::refresh_after_call(&app);
     // Live Translate asks for its keys in this sign-in: it stops with the sign-out.
     stop_live_translate(&app);
     // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
     // here (an older write is left out, and a write reads the token as it writes).
     crate::taskbar::recent_now(&app);
     state.api_cache.clear();
-    state.note_sign_out()?;
+    let noted = state.note_sign_out();
     drop(one_at_a_time);
     // Nothing of this account's storage stays (the banner, the tray, the refusals).
     crate::storage::forget(&app);
@@ -774,6 +820,15 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
     *state.library.lock().await = LibraryCache::default();
+    // The app lock was this person's, and ends with their sign-in: the next one is never behind their PIN. It opens last, once
+    // nothing is left of what it hid and the window knows that nobody is signed in.
+    crate::actions::emit_status(&app);
+    {
+        let _one_at_a_time = state.sign_in_lock.lock().await;
+        end_app_lock(&app);
+    }
+    // Settings that can't be written are said last: until then nothing of the sign-out may be left out for them.
+    noted?;
     Ok(status(&app))
 }
 
@@ -1413,7 +1468,7 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     {
         return Err(AppError::msg("Choose never, 5, 10, 20 or 30 seconds."));
     }
-    if patch.app_lock == Some(true) && !crate::lock::LockFile::load(&paths::app_lock(&app.state::<AppState>().data_dir)).pin_hash.is_some_and(|h| !h.is_empty()) {
+    if patch.app_lock == Some(true) && app.state::<AppState>().app_lock().map_err(AppError::Keychain)?.is_none() {
         return Err(AppError::msg("Set a PIN first. It unlocks the app when Windows Hello or Touch ID is not available."));
     }
     if let Some(Some(language)) = &patch.transcription_language
@@ -1447,6 +1502,9 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     let before = state.settings();
     let hiding_before = before.hide_from_sharing;
     let lock_before = state.settings().app_lock;
+    if let Some(on) = patch.app_lock.filter(|on| *on != lock_before) {
+        switch_app_lock(&state, on)?;
+    }
     let mut updated = state.update_settings(|s| patch.apply(s))?;
     // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
     if updated.app_lock != lock_before {
@@ -2142,7 +2200,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),
         missing: if info.is_some() { state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).clone() } else { Vec::new() },
         device_note: if info.is_some() { state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(std::time::Instant::now()) } else { None },
-        caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.of(&i.client_ref))),
+        caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(crate::actions::caller_here(&state, &i.client_ref))),
         call_choice: info.as_ref().and_then(|i| crate::actions::call_choice_of(&state, &i.client_ref)),
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
         consent_reminder: consent_reminder(info.as_ref().map(|i| i.mode), state.settings().recording_reminder),
@@ -2219,8 +2277,8 @@ pub async fn search_library(state: State<'_, AppState>, query: SearchQuery) -> A
 }
 
 #[tauri::command]
-pub async fn transcript_edit(state: State<'_, AppState>, id: String, index: usize, text: String) -> AppResult<serde_json::Value> {
-    state.api()?.edit_transcript(&id, index, &text).await
+pub async fn transcript_edit(state: State<'_, AppState>, id: String, index: usize, text: String, was: String) -> AppResult<serde_json::Value> {
+    state.api()?.edit_transcript(&id, index, &text, &was).await
 }
 
 #[tauri::command]
@@ -2565,13 +2623,17 @@ pub fn settings_export(app: AppHandle) -> AppResult<String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// What an exported settings file may change of the app lock (pure): on, where this computer has a PIN (it is not part of an
+/// export). A file never turns it off.
+fn lock_from_file(wanted: Option<bool>, has_pin: bool) -> Option<bool> {
+    wanted.filter(|on| *on && has_pin)
+}
+
 /// Applies an exported settings file; the pairing stays as it is.
 #[tauri::command]
 pub fn settings_import(app: AppHandle, text: String) -> AppResult<Settings> {
     let (mut patch, shortcuts) = read_portable(&text)?;
-    if patch.app_lock == Some(true) && !crate::lock::LockFile::load(&paths::app_lock(&app.state::<AppState>().data_dir)).pin_hash.is_some_and(|h| !h.is_empty()) {
-        patch.app_lock = None; // the PIN is not part of an export: set one here first
-    }
+    patch.app_lock = lock_from_file(patch.app_lock, app.state::<AppState>().app_lock().is_ok_and(|lock| lock.is_some()));
     let mut settings = update_settings(app.clone(), patch)?;
     if let Some(shortcuts) = shortcuts {
         let state = app.state::<AppState>();
@@ -2607,11 +2669,13 @@ pub struct LockStatus {
 }
 
 pub fn lock_status_of(state: &AppState) -> LockStatus {
+    // First of all: a lock that could not be read at the start is read now, and then it may be open (`AppState::app_lock`).
+    let lock = state.app_lock();
     let wait = state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).wait(std::time::Instant::now());
     LockStatus {
-        enabled: state.settings().app_lock,
+        enabled: lock.as_ref().map_or_else(|_| state.settings().app_lock, |lock| lock.as_ref().is_some_and(|lock| lock.on)),
         locked: state.lock.is_locked(),
-        has_pin: crate::lock::LockFile::load(&paths::app_lock(&state.data_dir)).pin_hash.is_some(),
+        has_pin: lock.is_ok_and(|lock| lock.is_some()),
         os_method: crate::lock::os::method().map(str::to_string),
         retry_after_seconds: wait.as_secs() + u64::from(wait.subsec_nanos() > 0),
     }
@@ -2677,14 +2741,16 @@ pub fn lock_touch(state: State<'_, AppState>) {
     }
 }
 
+/// Asks Windows Hello, Touch ID or the Mac's password; `reason` stands in the system's own window.
+async fn verified_by_the_computer(app: &AppHandle, reason: &'static str) -> AppResult<bool> {
+    let window = main_window_handle(app);
+    tauri::async_runtime::spawn_blocking(move || crate::lock::os::verify(window, reason)).await.map_err(|e| AppError::msg(e.to_string()))?.map_err(AppError::msg)
+}
+
 /// Unlocks with Windows Hello or Touch ID.
 #[tauri::command]
 pub async fn lock_unlock_os(app: AppHandle) -> AppResult<LockStatus> {
-    let window = main_window_handle(&app);
-    let verified = tauri::async_runtime::spawn_blocking(move || crate::lock::os::verify(window, "Unlock EchoLedger"))
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))?
-        .map_err(AppError::msg)?;
+    let verified = verified_by_the_computer(&app, "Unlock EchoLedger").await?;
     let state = app.state::<AppState>();
     if verified {
         state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();
@@ -2694,37 +2760,114 @@ pub async fn lock_unlock_os(app: AppHandle) -> AppResult<LockStatus> {
     Ok(lock_status_of(&state))
 }
 
-/// Unlocks with the PIN; wrong PINs make the next try wait.
-#[tauri::command]
-pub fn lock_unlock_pin(app: AppHandle, pin: String) -> AppResult<LockStatus> {
-    let state = app.state::<AppState>();
+/// The PIN is right. Wrong ones make the next try wait.
+fn check_pin(state: &AppState, pin: &str) -> AppResult<()> {
     let now = std::time::Instant::now();
     let wait = state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).wait(now);
     if !wait.is_zero() {
         return Err(AppError::msg(format!("Too many tries. Try again in {} seconds.", wait.as_secs().max(1))));
     }
-    let stored = crate::lock::LockFile::load(&paths::app_lock(&state.data_dir)).pin_hash.unwrap_or_default();
-    if crate::lock::verify_pin(&stored, &pin) {
-        state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();
-        state.lock.set_locked(false);
-        emit_lock(&app);
-        return Ok(lock_status_of(&state));
+    let lock = state.app_lock().map_err(AppError::Keychain)?;
+    let mut attempts = state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner());
+    if lock.is_some_and(|lock| crate::lock::verify_pin(&lock.pin_hash, pin)) {
+        attempts.succeed();
+        return Ok(());
     }
-    state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).fail(now);
+    attempts.fail(now);
     Err(AppError::msg("That PIN is not right."))
 }
 
-/// Sets or changes the PIN (only while unlocked).
+/// Unlocks with the PIN; wrong PINs make the next try wait.
+#[tauri::command]
+pub fn lock_unlock_pin(app: AppHandle, pin: String) -> AppResult<LockStatus> {
+    let state = app.state::<AppState>();
+    check_pin(&state, &pin)?;
+    state.lock.set_locked(false);
+    emit_lock(&app);
+    Ok(lock_status_of(&state))
+}
+
+/// Before the lock is turned off or its PIN changed: the PIN, or without one the computer's own check. True when it was
+/// right; it counts for one change, for two minutes.
+#[tauri::command]
+pub async fn lock_prove(app: AppHandle, pin: Option<String>) -> AppResult<bool> {
+    let proven = match &pin {
+        Some(pin) => check_pin(&app.state::<AppState>(), pin).map(|()| true)?,
+        None => verified_by_the_computer(&app, "Change App lock").await?,
+    };
+    if proven {
+        app.state::<AppState>().lock.prove(std::time::Instant::now());
+    }
+    Ok(proven)
+}
+
+/// The window asks before it changes the lock; this is what a change without the answer gets.
+const PROVE_FIRST: &str = "Type your PIN first.";
+
+/// The lock on or off, in the key store first, where it counts (`AppState::settle_app_lock`). Off only after `lock_prove`:
+/// an open app is not proof that its owner sits there.
+fn switch_app_lock(state: &AppState, on: bool) -> AppResult<()> {
+    if !on && !state.lock.take_proof(std::time::Instant::now()) {
+        return Err(AppError::msg(PROVE_FIRST));
+    }
+    let Some(lock) = state.app_lock().map_err(AppError::Keychain)? else { return Ok(()) };
+    state.set_app_lock(Some(crate::lock::AppLock { on, ..lock })).map_err(AppError::Keychain)
+}
+
+/// Sets or changes the PIN (only while unlocked; with the lock on only after `lock_prove`).
 #[tauri::command]
 pub fn lock_set_pin(app: AppHandle, pin: String) -> AppResult<LockStatus> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    if !crate::lock::pin_is_valid(&pin) {
-        return Err(AppError::msg("Use 4 to 12 digits."));
-    }
-    crate::lock::LockFile { pin_hash: Some(crate::lock::hash_pin(&pin)) }.save(&paths::app_lock(&state.data_dir))?;
+    set_pin(&state, &pin)?;
     emit_lock(&app);
     Ok(lock_status_of(&state))
+}
+
+fn set_pin(state: &AppState, pin: &str) -> AppResult<()> {
+    if !crate::lock::pin_is_valid(pin) {
+        return Err(AppError::msg("Use 4 to 12 digits."));
+    }
+    let on = state.settings().app_lock;
+    if on && !state.lock.take_proof(std::time::Instant::now()) {
+        return Err(AppError::msg(PROVE_FIRST));
+    }
+    state.set_app_lock(Some(crate::lock::AppLock { pin_hash: crate::lock::hash_pin(pin), on })).map_err(AppError::Keychain)?;
+    // One of a version before 2.4.1, which the key store could not take in until now.
+    let _ = std::fs::remove_file(paths::app_lock(&state.data_dir));
+    Ok(())
+}
+
+/// The PIN is forgotten: this computer is signed out, and the lock goes with the sign-in, as at every sign-out (`unpair`).
+/// What opens the app is a new sign-in; a recording that runs goes on, and what waits for its upload waits for its account.
+#[tauri::command]
+pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
+    let state = app.state::<AppState>();
+    // Without a sign-in (the key store could not be read, say) there is none to end, and nothing that could stop it.
+    if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+        return unpair(app.clone()).await;
+    }
+    let _ = std::fs::remove_file(paths::library(&state.data_dir));
+    *state.library.lock().await = LibraryCache::default();
+    crate::actions::emit_status(&app);
+    {
+        // One sign-in or sign-out at a time, as in `unpair`.
+        let _one_at_a_time = state.sign_in_lock.lock().await;
+        end_app_lock(&app);
+    }
+    Ok(status(&app))
+}
+
+/// The app lock ends with its sign-in (`AppState::forget_app_lock`), and the windows hear of it when one was there.
+fn end_app_lock(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let there = state.settings().app_lock || state.lock.is_locked();
+    state.forget_app_lock();
+    if there {
+        let _ = app.emit("settings:changed", state.settings());
+        emit_lock(app);
+    }
+    there
 }
 
 /// Locks an idle app after the chosen minutes. Checks twice a minute; costs nothing while the lock is off.

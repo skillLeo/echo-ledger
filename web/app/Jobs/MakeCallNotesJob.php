@@ -26,7 +26,7 @@ final class MakeCallNotesJob implements ShouldQueue
         $session = CaptureSession::query()->withoutGlobalScopes()->find($this->sessionId);
         $project = $session !== null ? $workspace->projectOf($session) : null;
         if ($session !== null && $project !== null) {
-            PaidCall::forProject($project, $session->id, fn () => $workspace->makeNotes($session));
+            PaidCall::forProject($project, $session->id, fn () => $workspace->makeNotes($session, client: $project));
         }
     }
 }

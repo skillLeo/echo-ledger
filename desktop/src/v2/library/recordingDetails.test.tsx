@@ -10,6 +10,7 @@ import { OPEN_SECTION_EVENT } from "../../lib/entitlements";
 import type { LibraryItem } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 import { LibraryV2 } from "./LibraryV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -72,6 +73,26 @@ describe("the recording page's details", () => {
     expect(value("Kept")).toBe("Forever");
     expect(value("Labels")).toBe("Q4, VIP");
     expect(value("Pinned")).toBe("Yes");
+  });
+
+  it("a recording of another year says that year in its head and under Details, as its row does, also in Urdu", async () => {
+    vi.setSystemTime(new Date(2027, 0, 1, 12));
+    render(<LibraryV2 openRequest={{ id: "s1", seq: 1 }} />);
+    await act(flushAsync);
+    await act(flushAsync);
+    const said = (day: string, recorded: string) => {
+      expect(document.querySelector(".el-page__meta")).toHaveTextContent(day);
+      fireEvent.click(screen.getAllByRole("tab").pop()!);
+      expect(within(document.querySelector(".el-details") as HTMLElement).getByText(recorded).nextElementSibling).toHaveTextContent(day);
+    };
+    said(new Date(2026, 9, 24).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }), "Recorded");
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      await act(flushAsync);
+      said("24 اکتوبر، 2026", "ریکارڈ کا وقت");
+    } finally {
+      resetLanguageForTests();
+    }
   });
 
   it("a wrong script's way out is a button beside the words, and the keyboard comes back to it", async () => {

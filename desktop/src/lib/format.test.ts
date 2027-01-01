@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   acceleratorFromEvent,
   formatDuration,
+  dayMonth,
   formatWhen,
+  whenParts,
   prettyShortcut,
   SOURCE_APP_LABELS,
   SOURCE_DEVICE_LABELS,
@@ -56,6 +58,18 @@ describe("formatWhen", () => {
     expect(formatWhen("2026-10-01T09:30:00", now).startsWith(`${monthDay} · `)).toBe(true);
     expect(formatWhen("not a date", now)).toBe("");
     expect(formatWhen(undefined, now)).toBe("");
+  });
+
+  it("a day of another year has its year: two calls a year apart never read the same", () => {
+    const january = new Date("2027-01-01T12:00:00");
+    const day = (y: number, m: number, d: number, year?: "numeric") => new Date(y, m, d).toLocaleDateString([], { year, month: "short", day: "numeric" });
+    expect(formatWhen("2026-10-24T14:00:00", january).startsWith(`${day(2026, 9, 24, "numeric")} · `)).toBe(true);
+    expect(formatWhen("2025-10-24T14:00:00", january)).toContain("2025");
+    expect(formatWhen("2026-12-31T14:00:00", january)).toMatch(/^Yesterday · /);
+    expect(formatWhen("2027-03-05T14:00:00", january).startsWith(`${day(2027, 2, 5)} · `)).toBe(true);
+    // A link that ends, or a meeting, next year.
+    expect(whenParts("2028-01-02T10:00:00", january)?.day).toBe(day(2028, 0, 2, "numeric"));
+    expect(dayMonth(new Date(2026, 9, 24), january)).toBe(day(2026, 9, 24, "numeric"));
   });
 });
 

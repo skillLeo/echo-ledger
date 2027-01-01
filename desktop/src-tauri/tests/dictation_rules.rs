@@ -73,3 +73,18 @@ fn the_history_keeps_the_newest_fifty_and_survives_a_restart() {
     assert_eq!(reloaded.entries[0].text, format!("note {}", HISTORY_LIMIT + 4), "newest first; blanks are not kept");
     assert!(History::load(&dir.path().join("missing.json")).entries.is_empty());
 }
+
+#[test]
+fn a_forgotten_history_leaves_no_word_on_the_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dictation_history.json");
+    History::forget(&path).unwrap();
+    let mut history = History::default();
+    history.push("2026-10-25T10:00:00Z".into(), "a private note");
+    history.save(&path).unwrap();
+    // What a save that a crash cut short left beside it goes too.
+    std::fs::write(path.with_extension("json.tmp"), "a private note").unwrap();
+    History::forget(&path).unwrap();
+    assert_eq!(History::load(&path), History::default());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

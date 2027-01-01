@@ -11,6 +11,7 @@ use App\Models\AssistSession;
 use App\Models\ClientMemoryItem;
 use App\Models\User;
 use App\Support\AssistName;
+use App\Support\NotRead;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -212,6 +213,9 @@ final class AssistRecords
         $out = ['# '.($title !== '' ? $one($title) : $kind.' report'), ''];
         $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'Other meeting', $when, self::duration((int) ($report['seconds'] ?? 0), 'en')));
         $out[] = '';
+        if (is_array($report['not_read'] ?? null)) {
+            $out = [...$out, '**'.$one(NotRead::sentence($report['not_read'], 'en')).'** What was said there can be missing from this report.', ''];
+        }
         if (is_string($report['summary'] ?? null) && trim($report['summary']) !== '') {
             $out = [...$out, '## Summary', '', self::paragraphs($report['summary']), ''];
         }

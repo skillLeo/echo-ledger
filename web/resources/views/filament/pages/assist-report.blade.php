@@ -9,6 +9,7 @@
     use App\Filament\Support\ConsoleDates;
     use App\Filament\Support\Shell;
     use App\Services\Assist\AssistRecords;
+    use App\Support\NotRead;
     $r = $report ?? [];
     $clock = fn (int $ms): string => sprintf('%d:%02d', intdiv(intdiv($ms, 1000), 60), intdiv($ms, 1000) % 60);
     // The theme's line colour (--border), light and dark alike; --gray-200 is a text colour in the dark.
@@ -24,7 +25,9 @@
     $aiNote = match ($reason) {
         'budget' => __("This month's allowance was used up, so the AI did not write the summary, the better answers or the email."),
         'not_set_up' => __('The AI is not set up on the server, so this report has no summary, better answers or email.'),
-        'unavailable' => __('The AI could not write its part of this report. The rest is below.'),
+        'unavailable' => ($r['ai']['cut'] ?? false)
+            ? __('The AI did not finish its part of this report: there was too much in this call for one answer. The rest is below.')
+            : __('The AI could not write its part of this report. The rest is below.'),
         \App\Services\Usage\AiRest::REASON => __(\App\Services\Usage\AiRest::REPORT),
         \App\Services\Assist\AssistBudget::HELD => $session->practice
             ? __('A practice is running now. When it is over, the AI adds its part of this report by itself. The rest is below.')
@@ -47,6 +50,9 @@
                         <div>
                             <p style="margin:0;font-weight:600" dir="auto">{{ $a['question'] }}</p>
                             <p style="margin:.25rem 0 0;white-space:pre-line" dir="auto">{{ $a['answer'] }}</p>
+                            @if (is_array($a['not_read'] ?? null))
+                                <p style="margin:.25rem 0 0;font-weight:600" role="note" data-not-read>{{ NotRead::sentence($a['not_read']) }}</p>
+                            @endif
                             @if ($a['citations'] !== [])
                                 <ul style="margin:.5rem 0 0;padding-inline-start:1.25rem;list-style:disc;font-size:.875rem">
                                     @foreach ($a['citations'] as $cite)
@@ -81,6 +87,10 @@
                         @if ($canAskAgain) {{ $this->againAction }} @endif
                     </div>
                 </x-filament::section>
+            @endif
+
+            @if (is_array($r['not_read'] ?? null))
+                <x-filament::section compact data-not-read><p style="margin:0" role="note"><span style="font-weight:600">{{ NotRead::sentence($r['not_read']) }}</span> {{ __('What was said there can be missing from this report.') }}</p></x-filament::section>
             @endif
 
             @if (filled($r['summary'] ?? null))

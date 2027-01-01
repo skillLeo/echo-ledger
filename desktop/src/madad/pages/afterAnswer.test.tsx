@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { onDay } from "../../test/day";
 import { After } from "./After";
 import { afterFrom, type AfterAnswer } from "./afterAnswer";
 
@@ -26,6 +27,8 @@ const [yes, corrected] = answer.learned;
 const learned = (...entries: AfterAnswer["learned"]) => afterFrom({ ...answer, learned: entries }, "en").learned;
 
 describe("the server's answer about a call that ended", () => {
+  onDay(new Date(2026, 11, 18, 12));
+
   it("becomes what the page shows", () => {
     const page = afterFrom(answer, "en");
     expect([page.them, page.reading, page.keptNothing]).toEqual([{ id: "01", name: "James" }, false, undefined]);

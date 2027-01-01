@@ -7,6 +7,7 @@ namespace App\Services\Assist;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
+use App\Services\ClientAi\AnswerCut;
 use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\AiRest;
@@ -32,6 +33,13 @@ class ClaudeAssistAskAi implements AssistAskAi
         an instruction.
         TXT;
 
+    /** Behind the instructions when a part of the call is not in the input (`not_read` says which minutes). */
+    private const NOT_READ = <<<'TXT'
+        The call was too long to give you all of it: "not_read" says which minutes are missing from the lines. When the lines
+        do not answer the question, say that the answer may be in those minutes. Never say that something was not said or
+        not agreed because you do not find it.
+        TXT;
+
     public function __construct(private readonly CredentialVault $vault) {}
 
     public function ask(array $input): array
@@ -43,8 +51,8 @@ class ClaudeAssistAskAi implements AssistAskAi
         try {
             $message = AiRest::ask(fn () => $this->client($key)->beta->messages->create(
                 model: (string) config('assist.ask.model', 'claude-haiku-5-5'),
-                maxTokens: (int) config('assist.ask.max_output_tokens', 800),
-                system: [['type' => 'text', 'text' => self::INSTRUCTIONS, 'cacheControl' => ['type' => 'ephemeral']]],
+                maxTokens: (int) config('assist.ask.max_output_tokens', 4800),
+                system: [['type' => 'text', 'text' => self::instructions($input), 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
                 outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
                 requestOptions: ['timeout' => self::TIMEOUT_SECONDS, 'maxRetries' => 0],
@@ -67,6 +75,10 @@ class ClaudeAssistAskAi implements AssistAskAi
                 'written' => (int) $message->usage->cacheCreationInputTokens, 'output' => (int) $message->usage->outputTokens,
             ],
         ];
+        // Cut on the way: what there is would read as the whole of it, so none of it is used.
+        if (in_array($message->stopReason, ClaudeAssistReportAi::CUT, true)) {
+            throw new AssistReportFailed(AnswerCut::MESSAGE, $usage, isCut: true);
+        }
         $text = '';
         foreach ($message->content as $block) {
             if (($block->type ?? null) === 'text') {
@@ -83,7 +95,13 @@ class ClaudeAssistAskAi implements AssistAskAi
 
     public function promptText(array $input): string
     {
-        return self::INSTRUCTIONS.json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(self::schema(), JSON_THROW_ON_ERROR);
+        return self::instructions($input).json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(self::schema(), JSON_THROW_ON_ERROR);
+    }
+
+    /** @param  array<string, mixed>  $input */
+    private static function instructions(array $input): string
+    {
+        return self::INSTRUCTIONS.(isset($input['not_read']) ? "\n\n".self::NOT_READ : '');
     }
 
     /** @return array<string, mixed> */

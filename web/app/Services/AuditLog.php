@@ -106,6 +106,8 @@ final class AuditLog
         'payment_proof_added' => 'Payment receipt added',
         'payment_proof_viewed' => 'Payment receipt opened by staff',
         'payment_details_changed' => 'Payment details changed',
+        // An account is deleted with a payment nobody has looked at.
+        'payment_check_asked' => 'Staff asked to check a payment',
         // Since v1.6.2: promo codes.
         'promo_code_used' => 'Promo code used',
         // Since the launch check: a request sent with a code that is not valid.

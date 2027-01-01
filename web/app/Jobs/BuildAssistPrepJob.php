@@ -31,8 +31,9 @@ final class BuildAssistPrepJob implements ShouldQueue
      * @param  string  $mode  `build` or `correct`
      * @param  string|null  $build  the build it runs (`assist_preps.prep_build_id`): another id means a later Get ready
      *                              took over, and this job does nothing
+     * @param  int|null  $accountId  whose prep it is: the job, with what they typed, goes when their account is erased (WhoseJob)
      */
-    public function __construct(public readonly string $prepId, public readonly string $mode, public readonly ?string $correction = null, public readonly ?string $build = null)
+    public function __construct(public readonly string $prepId, public readonly string $mode, public readonly ?string $correction = null, public readonly ?string $build = null, public readonly ?int $accountId = null)
     {
         $this->onConnection(self::QUEUE)->onQueue(self::QUEUE);
     }

@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Models\WebhookEvent;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
+use App\Services\Accounts\ErasedPeople;
 use App\Services\Accounts\KnownBrowsers;
 use App\Services\Accounts\LeakedPasswordCheck;
 use App\Services\ActionBadge;
@@ -44,6 +45,7 @@ use App\Services\AuditLog;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\ClientAi\LineFinder;
 use App\Services\CredentialVault;
 use App\Services\Deletions\ClosedAfterRestore;
 use App\Services\Deletions\DeletedKinds;
@@ -78,6 +80,7 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
+use App\Support\FailedJobs;
 use App\Support\IpNetwork;
 use App\Support\ReservedAddress;
 use App\Support\ServerNames;
@@ -113,6 +116,8 @@ use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
+use Illuminate\Queue\Failed\DatabaseUuidFailedJobProvider;
+use Illuminate\Queue\Failed\FailedJobProviderInterface;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Blade;
@@ -140,6 +145,10 @@ class AppServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        // No error remembers what its functions were given (a title, a transcript): its trace goes into the log and `failed_jobs`.
+        ini_set('zend.exception_ignore_args', '1');
+        $this->app->extend('queue.failer', static fn (FailedJobProviderInterface $failer): FailedJobProviderInterface => $failer instanceof DatabaseUuidFailedJobProvider
+            ? new FailedJobs(app('db'), (string) config('queue.failed.database'), (string) config('queue.failed.table')) : $failer);
         // Every route's `throttle` counts a request before it compares, so a burst gets 429 from the request past the limit on.
         $this->app->bind(ThrottleRequests::class, ThrottleCountFirst::class);
         // Since v1.9 (L0) the product's name has one place (config/echoledger.php `brand`): what reads `app.name` (Laravel
@@ -185,6 +194,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(TranscriptConverter::class, ClaudeTranscriptConverter::class);
         // Client workspaces (v1.4) ask Claude through one interface; tests swap in a fake.
         $this->app->bind(ClientAi::class, ClaudeClientAi::class);
+        $this->app->bind(LineFinder::class, ClaudeClientAi::class);
         $this->app->bind(AssistReportAi::class, ClaudeAssistReportAi::class);
         // Get ready (V23-14): its model calls, and the shared document reader reads PDFs and photos through them.
         $this->app->bind(AssistPrepAi::class, ClaudeAssistPrepAi::class);
@@ -326,6 +336,9 @@ class AppServiceProvider extends ServiceProvider
         // the preflight do not say the scheduler or a worker stopped until its next beat (Uptime::holdBeats).
         Event::listen('cache:clearing', static fn () => Uptime::holdBeats());
         Event::listen('cache:cleared', static fn () => Uptime::putBackBeats());
+        // The ids of an erased account's last jobs too, for the days they still have (ErasedPeople::holdWaited).
+        Event::listen('cache:clearing', static fn () => ErasedPeople::holdWaited());
+        Event::listen('cache:cleared', static fn () => ErasedPeople::putBackWaited());
         // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts), one time: the error of each
         // of its tries is the job's own, so it is no second problem.
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));

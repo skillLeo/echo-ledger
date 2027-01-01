@@ -101,6 +101,9 @@ const isCall = (item: PendingItem) => item.mode === "call" && item.sourceApp !==
 /** Recordings that wait for the person: one whose after-call chip still counts down keeps itself and is not listed. */
 export const waitingItems = (items: readonly PendingItem[]): PendingItem[] => items.filter((i) => !i.deadlineAt);
 
+/** In place of a waiting recording's words when it is not surely this account's (`someoneElses`): what can be done with it. */
+export const someoneElsesLine = (lang?: Lang): string => wordsIn(lang).t("This recording may have been made with another account. You can keep it or delete it.");
+
 /** "3 calls waiting" ("recordings" once a voice note is among them). */
 function waitingCount(items: readonly PendingItem[], lang?: Lang): string {
   const { tc } = wordsIn(lang);
@@ -127,8 +130,10 @@ export function waitingSummary(items: readonly PendingItem[], timeZone?: string,
     const at = Date.parse(i.startedAt);
     return Number.isNaN(at) ? min : Math.min(min, at);
   }, Number.POSITIVE_INFINITY);
+  // Of another year with that year, as every date line says it (dayMonth).
+  const yearOf = (at: number) => new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone }).format(at);
   const day = !Number.isFinite(oldest) ? ""
-    : new Intl.DateTimeFormat(english(lang) ? "en-US" : "ur-PK", { month: "short", day: "numeric", timeZone }).format(oldest);
+    : new Intl.DateTimeFormat(english(lang) ? "en-US" : "ur-PK", { year: yearOf(oldest) === yearOf(Date.now()) ? undefined : "numeric", month: "short", day: "numeric", timeZone }).format(oldest);
   const when = day && (items.length === 1 ? (english(lang) ? day : whenPart(day)) : t("oldest :day", { day }));
   const totalMs = items.reduce((sum, i) => sum + (i.durationMs > 0 ? i.durationMs : 0), 0);
   const total = t(":time total", { time: formatDuration(totalMs) || "0:00" });

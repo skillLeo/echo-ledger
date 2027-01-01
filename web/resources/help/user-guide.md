@@ -635,6 +635,9 @@ account). It is the same prep the computer and phone apps use.
   each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
+The report is made from the whole call. Of a very long one, or when little of your month's allowance is left, the middle
+can be left out: then the report says which minutes were not read.
+
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:
 
 - a client or boss call: a short **Follow-up message** written from what was said in the call (what you showed, what
@@ -863,7 +866,8 @@ copied too, because a long transcript only fits in part. **Copy text** is there 
 **Send to a teammate** puts a recording or a project in the **Shared with me** folder of someone with an EchoLedger
 account. Type their email and, if you like, a note. People without an EchoLedger account will not receive it, and nothing
 tells you so: check with them if it matters. They can play and read it but not change it, and **Save to my library**
-gives them their own copy, which stays even if you delete yours.
+gives them their own copy, which stays even if you delete yours. Of a video you imported, or a sound file that cannot be
+checked, they get the transcript only, not the audio.
 
 A sent project holds the recordings that were in it when you sent it, while they stay there. A recording you file in it
 later is not sent until you send the project again; its brief, notes and files stay current.
@@ -944,6 +948,8 @@ folders are listed above the tabs.
   note is a recording: import it and pick the project. On the computer you can drop it on the project's Files.
 - **Ask.** Ask anything about the project ("When did we agree to launch?"). The answer is short and lists its sources:
   a call and the moment, or a file and the page. Answers can be in English or Roman Urdu.
+  You can ask in one language about a call in another, once its translations are made. When only a part of your
+  recordings was read for an answer, a line under it says so: which minutes were not read, or how many of how many.
 - **Rate or report an answer.** Under each answer, tap the thumbs up or thumbs down to say whether it helped (tap it
   again to take it back). If an answer is wrong, harmful or offensive, tap **Report this answer**, pick what is wrong
   and add a note if you like. Our staff review reports; the answer's text goes with a thumbs down or a report, is kept
@@ -1055,8 +1061,9 @@ which task and on what terms is in the Privacy Policy.
 
 ## 13. App lock
 
-- **Windows:** **Account → This computer → App lock**. Set a PIN. Windows Hello can unlock it too. The
-  window locks after the time you choose. Recording carries on while it is locked.
+- **Windows and Mac:** **Account → This computer → App lock**. Set a PIN. Windows Hello, Touch ID or your Mac's password
+  can unlock it too. The window locks after the time you choose. Recording carries on while it is locked. Turning the
+  lock off or changing the PIN asks for your PIN first. Signing out turns the lock off: set a PIN again after you sign in.
 - **Phone:** **Settings → Privacy & security → App lock**. It uses your fingerprint, face or phone PIN, so your
   phone needs a screen lock first. **Hide content in Recents and screenshots** keeps your recordings private.
 - **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a
@@ -1377,8 +1384,8 @@ nothing is recorded or kept unless you switch saving on.
   Sign in again (section 3). Recordings waiting to upload stay on the device.
 
 **I forgot my app lock PIN**
-- On Windows, use **Windows Hello** if it is set up. Otherwise close EchoLedger, delete the file `app_lock.json` in
-  `%APPDATA%\com.echoledger.desktop`, and start it again. The lock is then off and you can set a new PIN.
-  Your recordings are not touched. On the phone, use your phone's own screen lock.
+- On a computer, use **Windows Hello**, or **Touch ID** or your Mac's password. Otherwise press **Forgot your PIN?** on
+  the lock screen: EchoLedger signs you out. Sign in again, then set a new PIN. Recordings that wait for their upload
+  stay on the computer and go up after you sign in. On the phone, use your phone's own screen lock.
 
 Still stuck? Open **Help → Contact support** in the console, or write to us from the **Contact** page on our website.

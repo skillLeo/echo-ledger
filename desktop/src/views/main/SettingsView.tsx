@@ -28,7 +28,7 @@ import { AccountHeader, StateRow, stateRow } from "./ProfileCard";
 import { MacCheckCard, deviceCheckSection } from "./MacCheck";
 import { ShareCheckPage, SharePrivacyPage, sharePrivacyValue } from "./PrivacySettings";
 import { afterEachCallOf } from "../../lib/callChoice";
-import { tc } from "../../i18n";
+import { t, tc } from "../../i18n";
 import { usePrivacyV2 } from "../../components/ShareVisibility";
 
 /** Root rows that are a single setting but open a page of their own on the desktop (a select needs room). */
@@ -155,12 +155,14 @@ export function settingsPages(available: (entry: SettingEntry) => boolean): { id
 }
 
 /**
- * "Sign out of this computer?" and, when recordings wait, what happens to them, in the window's language (English in
- * classic; Urdu in the new look's Urdu, FIX-09).
+ * "Sign out of this computer?" and, when recordings wait, what happens to them, and to an app lock that is on, in the
+ * window's language (English in classic; Urdu in the new look's Urdu, FIX-09).
  */
-export function signOutBody(pending: number): string | null {
-  if (pending <= 0) return null;
-  return tc(":count recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again.|:count recordings haven't uploaded yet. They'll stay on this computer, but nobody else can see them until you sign in again.", pending);
+export function signOutBody(pending: number, appLock = false): string | null {
+  return [
+    pending > 0 && tc(":count recording hasn't uploaded yet. It'll stay on this computer, but nobody else can open it until you sign in again.|:count recordings haven't uploaded yet. They'll stay on this computer, but nobody else can open them until you sign in again.", pending),
+    appLock && t("App lock turns off when you sign out. You can set a PIN again after you sign in."),
+  ].filter(Boolean).join(" ") || null;
 }
 
 /** The width of an element, followed as it changes (wide when it can't be measured). */
@@ -598,7 +600,7 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
   );
   const content = results_ || pageView || (wide ? overview : null);
   const dialogs = signingOut && (
-    <ConfirmDialog title="Sign out of this computer?" body={signOutBody(notUploaded(status)) ?? undefined} confirm="Sign out"
+    <ConfirmDialog title="Sign out of this computer?" body={signOutBody(notUploaded(status), settings?.appLock) ?? undefined} confirm="Sign out"
       onConfirm={() => void signOut()} onClose={() => setSigningOut(false)} />
   );
   if (pageOnly) {

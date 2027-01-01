@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { onDay } from "../../test/day";
 import type { WindowLang } from "../words";
 import type { BeforeAnswer } from "./beforeAnswer";
 import { factsFrom } from "./fileFacts";
@@ -25,6 +26,8 @@ const rows = (more: Partial<BeforeAnswer> = {}, lang: WindowLang = "en") => fact
 const [promise] = answer.open;
 
 describe("what the window shows of the picked file beside the page", () => {
+  onDay(new Date(2026, 11, 18, 12));
+
   it("says who it is, how much there is of it, the last deal and what is still open", () => {
     const { name, about, counts, pack } = factsFrom(answer, "en");
     expect([name, about, counts, pack]).toEqual(["James", "Client · 6 calls · 1 voice note · 3 documents", { calls: 7, documents: 3 }, undefined]);
@@ -40,6 +43,8 @@ describe("what the window shows of the picked file beside the page", () => {
     expect(one({ due: "2026-12-27" })).toBe("Logo payment · James promised it, by 27 Dec · Still open");
     expect(one({ by: "me", due: "2026-12-20", late: true })).toBe("Logo payment · You promised it, it was due 20 Dec · Still open");
     expect(one({ by: undefined })).toBe("Logo payment · Promised · Still open");
+    vi.setSystemTime(new Date(2027, 0, 2, 12));
+    expect(one({ by: "me", due: "2026-12-20", late: true })).toBe("Logo payment · You promised it, it was due 20 Dec 2026 · Still open");
   });
 
   it("keeps the tax beside the price, and leaves out what it cannot read", () => {

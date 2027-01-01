@@ -39,6 +39,7 @@ use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
 use App\Services\WebSessions;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
@@ -49,7 +50,8 @@ use Illuminate\Support\Facades\DB;
  * its projects with their files (ProjectTree::delete(), which moves anyone else's recordings in them to the Inbox),
  * the files it added to teammates' projects, its request links, exports, devices and tokens, its console sessions,
  * its profile picture (since 2.0.0-l), its Live Assist (since v1.9: settings, preps, sessions with every word, reports and usage, in every workspace);
- * every workspace only it belongs to with everything still in it; then the account. Workspace rows are deleted only once they are empty, never to let foreign
+ * every workspace only it belongs to with everything still in it; what other people still have of it (ErasedPeople); then the account.
+ * Workspace rows are deleted only once they are empty, never to let foreign
  * keys cascade over encrypted files. Provider copies were erased when the recordings were transcribed or deleted; a
  * live recording is deleted first so ProviderCopyEraser runs for it too. Safe to run again after a failure.
  */
@@ -124,6 +126,8 @@ final class AccountEraser
 
         // Payment receipts (v1.7): their rows go with the account by its foreign key; the encrypted files go first.
         $proofs = app(PaymentProofs::class);
+        // The requests go too: what staff did not hear yet of one that may have been paid for, they hear now.
+        $proofs->tellOfDeletion($user, goesNow: true);
         $proofs->eraseFilesOf(userId: $user->id);
         // Since 2.0.0-l: the profile picture's stored copies.
         app(Avatars::class)->eraseFilesOf($user);
@@ -175,6 +179,8 @@ final class AccountEraser
             DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
         }
         $user->notifications()->delete();
+        // What others have of them: items in their bells, and the rows that name the address.
+        app(ErasedPeople::class)->forget($user);
         // The connector's tables have no foreign key to the account: every token and code of the person ends here.
         app(ConnectedApps::class)->disconnectAll($user);
         $this->anonymiseAuditTrail($user);
@@ -194,16 +200,16 @@ final class AccountEraser
     private function anonymiseAuditTrail(User $user): void
     {
         $own = AuditEvent::query()->where('user_id', $user->id)->pluck('id');
+        $addresses = ErasedPeople::addressesOf($user);
         // LIKE finds candidates on every database ("_" in an address matches any character); namesAddress() keeps
         // those that name the whole address, so erasing n@example.test leaves john@example.test's entries alone.
         $named = AuditEvent::query()
             ->where(fn ($q) => $q->where('subject_type', 'user')->where('subject_id', (string) $user->id))
-            ->orWhere('summary', 'like', '%'.$user->email.'%')
-            ->orWhere('meta', 'like', '%'.$user->email.'%')
+            ->orWhere(fn ($q) => collect($addresses)->each(fn (string $email) => $q->orWhere('summary', 'like', '%'.$email.'%')->orWhere('meta', 'like', '%'.$email.'%')))
             ->get(['id', 'subject_type', 'subject_id', 'summary', 'meta'])
             ->filter(fn (AuditEvent $e): bool => $e->subject_type === 'user' && $e->subject_id === (string) $user->id
-                || self::namesAddress($e->summary, $user->email)
-                || self::namesAddress((string) json_encode($e->meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $user->email))
+                || collect($addresses)->contains(fn (string $email): bool => self::namesAddress($e->summary, $email)
+                    || self::namesAddress((string) json_encode($e->meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $email)))
             ->pluck('id');
 
         $this->showEventNames($own->merge($named)->unique());
@@ -219,7 +225,8 @@ final class AccountEraser
     }
 
     /**
-     * Entries made from the person's devices lose the device, address and browser, whoever's entries they are.
+     * Entries made from the person's devices lose the device, address and browser, whoever's entries they are. That an admin
+     * signed one of them out shows the event's name: a device's name often holds its person's.
      *
      * @param  array<int, mixed>  $devices
      */
@@ -227,6 +234,9 @@ final class AccountEraser
     {
         foreach (array_chunk(array_map('strval', $devices), 500) as $chunk) {
             AuditEvent::query()->whereIn('device_id', $chunk)->update(['device_id' => null, 'ip' => null, 'user_agent' => null]);
+            $signedOut = AuditEvent::query()->where('event', 'device_signed_out')->where('subject_type', 'device')->whereIn('subject_id', $chunk)->pluck('id');
+            $this->showEventNames($signedOut);
+            $signedOut->chunk(500)->each(fn (SupportCollection $ids) => AuditEvent::query()->whereIn('id', $ids)->update(['subject_id' => null]));
         }
     }
 
@@ -253,7 +263,7 @@ final class AccountEraser
     /** Whether [$text] names [$email] as a whole address: "n@example.test" is not in "john@example.test" or "n@example.testing". */
     private static function namesAddress(string $text, string $email): bool
     {
-        return preg_match('/(?<![A-Za-z0-9.!#$%&\'*+\/=?^_`{|}~-])'.preg_quote($email, '/').'(?![A-Za-z0-9-]|\.[A-Za-z0-9])/iu', $text) === 1;
+        return preg_match(EmailAddress::whole($email), $text) === 1;
     }
 
     /**

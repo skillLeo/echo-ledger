@@ -169,7 +169,8 @@ describe('suggested fixes', function () {
         expect($dismissed['segments'][0]['text'])->toBe('Send it to acme limited today')->and($dismissed['suggestions'])->toBe([])
             ->and(array_column($session->finalTranscript()->first()->meta['suggestions'], 'status'))->toBe(['accepted', 'dismissed']);
 
-        expect(recordingPage($this, $session)->instance()->decideFix(1, true))->toBe(['error' => 'That suggestion is no longer open.']);
+        // A page that still shows it gets the reason, and the fixes that are open now.
+        expect(recordingPage($this, $session)->instance()->decideFix(1, true))->toMatchArray(['error' => 'That suggestion is no longer open.', 'suggestions' => []]);
     });
 });
 

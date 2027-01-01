@@ -25,12 +25,11 @@ use App\Services\Madad\Sending\CannotSend;
 use App\Services\Madad\Sending\SendPage;
 use App\Services\Madad\Sending\SendWords;
 use App\Services\SettingsRepository;
+use App\Support\OwnersClock;
 use Closure;
-use DateTimeZone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use IntlDateFormatter;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -233,11 +232,7 @@ final class PhonePageController extends Controller
     /** A moment as the owner reads it, in their own zone: "Tue 5 Jan, 2:55 PM". */
     private function clock(Request $request): Closure
     {
-        $language = $this->language($request);
-        $format = new IntlDateFormatter($language.'@numbers=latn', IntlDateFormatter::NONE, IntlDateFormatter::NONE, new DateTimeZone($this->settings->timezoneFor($this->device($request)->user)), IntlDateFormatter::GREGORIAN,
-            $language === 'en' ? "EEE d MMM, h:mm\u{A0}a" : "EEE d MMM، h:mm\u{A0}a");
-
-        return static fn (?int $at): string => $at === null ? '' : (string) $format->format($at);
+        return OwnersClock::moment($this->language($request), $this->settings->timezoneFor($this->device($request)->user));
     }
 
     /** @return array<string, Typed> what was typed for an offer, by the id of the change */
