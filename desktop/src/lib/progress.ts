@@ -35,23 +35,20 @@ export const VIEW_NAMES: Readonly<Record<TranscriptView, string>> = {
   },
 };
 
-/** The units of the time left: Latin in every language. */
-const UNIT = { seconds: "s", minutes: "min" } as const;
-
-/** The time left as a count and its amount ("20 s", "3 min"), the amount one value in a line; null without one. */
-function timeLeft(seconds: number | null | undefined): { n: number; amount: string } | null {
+/**
+ * The time left as a count and its amount ("20 s", "3 min"; in Urdu "20 سیکنڈ", "3 منٹ", as the website says it and as the
+ * length beside it in a row does), the amount one value in a line; null without one.
+ */
+function timeLeft(seconds: number | null | undefined, lang?: Lang): { n: number; amount: string } | null {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return null;
-  if (seconds < 60) {
-    const s = Math.max(5, Math.round(seconds / 5) * 5);
-    return { n: s, amount: `${s} ${UNIT.seconds}` };
-  }
-  const min = Math.round(seconds / 60);
-  return { n: min, amount: `${min} ${UNIT.minutes}` };
+  const { tc } = wordsIn(lang);
+  const n = seconds < 60 ? Math.max(5, Math.round(seconds / 5) * 5) : Math.round(seconds / 60);
+  return { n, amount: seconds < 60 ? tc(":count s", n) : tc(":count min", n) };
 }
 
 /** "about 20 s left", "about 3 min left"; null without a measure. */
 export function etaText(seconds: number | null | undefined, lang?: Lang): string | null {
-  const left = timeLeft(seconds);
+  const left = timeLeft(seconds, lang);
   return left ? wordsIn(lang).tc("about :amount left", left.n, { amount: left.amount }) : null;
 }
 
@@ -66,7 +63,7 @@ export function transcribingLine(progress: TranscriptProgress | null | undefined
     const eta = etaText(progress.eta_seconds, lang);
     return eta ? `${doing} · ${eta}` : doing;
   }
-  const left = timeLeft(progress?.eta_seconds);
+  const left = timeLeft(progress?.eta_seconds, lang);
   return left ? tc("Transcribing… about :amount left", left.n, { amount: left.amount }) : t("Transcribing…");
 }
 

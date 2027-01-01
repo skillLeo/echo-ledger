@@ -205,7 +205,7 @@ describe("the recording page in Urdu", () => {
     // The steps say it; no chip beside the facts says it again.
     expect(within(document.querySelector(".el-page__meta") as HTMLElement).queryByText("ٹرانسکرپٹ بن رہا ہے…")).toBeNull();
     const empty = screen.getByRole("heading", { name: "ٹرانسکرپٹ بن رہا ہے" }).parentElement as HTMLElement;
-    expect(empty).toHaveTextContent(`ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso("40 s")} باقی`);
+    expect(empty).toHaveTextContent(`ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso(`${iso(40)} سیکنڈ`)} باقی`);
     fireEvent.click(screen.getByRole("button", { name: "تیار ہونے پر مجھے بتائیں" }));
     await act(flushAsync);
     expect(callsOf("notify_when_ready")).toEqual([{ sessionId: "bilal" }]);
@@ -433,8 +433,8 @@ describe("the words the page shows, from lib", () => {
     expect(languageChip("ur")).toBe("UR");
     expect(transcribedIn({ final_status: "completed", final_language: "en" })).toBe("انگریزی");
     expect(partsText({ done: 0, total: 4 })).toBe(`${iso(4)} میں سے حصہ ${iso(1)}`);
-    expect(transcribingLine({ done: 0, total: 1, eta_seconds: 200 })).toBe(`ٹرانسکرپٹ بن رہا ہے… تقریباً ${iso("3 min")} باقی`);
-    expect(etaText(12)).toBe(`تقریباً ${iso("10 s")} باقی`);
+    expect(transcribingLine({ done: 0, total: 1, eta_seconds: 200 })).toBe(`ٹرانسکرپٹ بن رہا ہے… تقریباً ${iso(`${iso(3)} منٹ`)} باقی`);
+    expect(etaText(12)).toBe(`تقریباً ${iso(`${iso(10)} سیکنڈ`)} باقی`);
     expect(convertingText("roman", 60)).toBe(`${iso("رومن اردو")} میں تبدیل ہو رہا ہے… ${iso(60)}%`);
     expect(uploadLine({ state: "uploading", progress: 42 })).toBe(`اپ لوڈ ہو رہی ہے… ${iso(42)}%`);
     expect(failureLine("interrupted")).toBe("ٹرانسکرپشن رک گئی۔");
