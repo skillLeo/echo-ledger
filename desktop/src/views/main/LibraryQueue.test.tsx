@@ -584,7 +584,7 @@ describe("Uploads that need you", () => {
     expect(heading.closest(".queue-head")).toHaveTextContent("1");
     expect(within(uploadRow("u1")).getByText("Zoom call")).toBeInTheDocument();
     expect(within(uploadRow("u1")).getByText("Zoom · Today · 10:00 AM · 12:30")).toBeInTheDocument();
-    expect(within(uploadRow("u1")).getByText("The server could not verify this upload.")).toHaveClass("error-text");
+    expect(within(uploadRow("u1")).getByText("It didn't arrive complete. It is still on this computer.")).toHaveClass("error-text");
     expect(screen.queryByTestId("upload-u2")).not.toBeInTheDocument();
     expect(screen.queryByTestId("upload-u3")).not.toBeInTheDocument();
   });
@@ -630,7 +630,7 @@ describe("Uploads that need you", () => {
   it("follows uploads:changed from the core", async () => {
     await renderLibrary([], []);
     await emitEvent("uploads:changed", [failed("u7", { lastError: "Server returned 413: too large" })]);
-    expect(within(uploadRow("u7")).getByText("Server returned 413: too large")).toBeInTheDocument();
+    expect(within(uploadRow("u7")).getByText("This file is too large for the server. It is still on this computer.")).toBeInTheDocument();
     await emitEvent("uploads:changed", [failed("u7", { state: "verifying" })]);
     expect(within(uploadRow("u7")).getByText("Checking upload…")).toBeInTheDocument();
   });

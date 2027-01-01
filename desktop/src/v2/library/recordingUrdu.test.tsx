@@ -440,7 +440,8 @@ describe("the words the page shows, from lib", () => {
     expect(stoppedLine("The server could not verify this upload.").text).toBe("یہ پوری نہیں پہنچی۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
     expect(stoppedLine("سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔").text, "as the core says it in Urdu").toBe("یہ پوری نہیں پہنچی۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
     expect(stoppedLine("This file is too large for the server.").text).toBe("یہ فائل سرور کے لیے بہت بڑی ہے۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
-    expect(stoppedLine("The server did not accept this.").text, "the server's own English keeps its direction").toBe(`${iso("The server did not accept this.")} یہ اب بھی اس کمپیوٹر پر ہے۔`);
+    expect(stoppedLine("The server did not accept this.").text).toBe("سرور نے اسے قبول نہیں کیا۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
+    expect(stoppedLine("The start time is not a date.").text, "the server's own English keeps its direction").toBe(`${iso("The start time is not a date.")} یہ اب بھی اس کمپیوٹر پر ہے۔`);
     // The core says why in the window's language too, and the reason is known by it.
     expect(uploadLine({ state: "queued", progress: 42, lastError: "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔" })).toBe(`${iso("انٹرنیٹ نہیں ہے")}۔ دوبارہ کوشش خود بخود ہو گی۔`);
     expect(uploadLine({ state: "queued", progress: 42, lastError: "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔" })).toBe(`${iso("سرور جواب نہیں دے رہا")}۔ دوبارہ کوشش خود بخود ہو گی۔`);

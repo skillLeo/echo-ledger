@@ -156,7 +156,9 @@ export function stoppedLine(why: string | null | undefined, lang?: Lang): { text
   const fault = uploadFault(why);
   if (fault === "gone") return { text: t("This recording isn't on this computer any more"), again: false };
   const what = fault === "incomplete" ? t("It didn't arrive complete.")
-    : fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.") : why && serversOwn(t(why), lang);
+    : fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.")
+      : fault === "too large" ? t("This file is too large for the server.")
+        : fault === "refused" ? t("The server did not accept this.") : why && serversOwn(t(why), lang);
   return { text: [what, t("It is still on this computer.")].filter(Boolean).join(" "), again: true };
 }
 

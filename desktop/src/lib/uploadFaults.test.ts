@@ -16,6 +16,12 @@ describe("why an upload stopped", () => {
     expect(uploadFault(constant("DELETED_THERE"))).toBe("deleted");
   });
 
+  it("an answer with nothing but a number: too large, or not accepted", () => {
+    expect(uploadFault("Server returned 413: Request Entity Too Large")).toBe("too large");
+    expect(uploadFault("Server returned 403: <html>Forbidden</html>")).toBe("refused");
+    expect(uploadFault("Server returned 400.")).toBe("refused");
+  });
+
   it("a file that is gone from here, in the system's words; anything else is the server's own, written for people", () => {
     expect(uploadFault("I/O error: No such file or directory (os error 2)")).toBe("gone");
     for (const other of ["This file is too large for the server.", "The server did not accept this.", "", null, undefined]) expect(uploadFault(other)).toBeNull();

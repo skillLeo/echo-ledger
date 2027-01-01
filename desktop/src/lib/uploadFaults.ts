@@ -13,8 +13,13 @@ const DELETED: readonly string[] = ["This recording was deleted. Press Try again
 /** The system's own words follow it, in the system's language: the file can't be found here. */
 const GONE = /^I\/O error\b/;
 
+/** An answer without a word for people (a proxy's page): its number says what it was. */
+const NUMBER = /^Server returned (\d{3})\b/;
+
 /** What stopped an upload, by the core's text for it; null for any other reason (the server's own, written for people). */
-export function uploadFault(why: string | null | undefined): "incomplete" | "deleted" | "gone" | null {
+export function uploadFault(why: string | null | undefined): "incomplete" | "deleted" | "gone" | "too large" | "refused" | null {
   if (!why) return null;
+  const status = NUMBER.exec(why)?.[1];
+  if (status) return status === "413" ? "too large" : "refused";
   return says(INCOMPLETE, why) ? "incomplete" : says(DELETED, why) ? "deleted" : GONE.test(why) ? "gone" : null;
 }

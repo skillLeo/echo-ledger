@@ -90,6 +90,8 @@ describe("clear progress", () => {
     expect(stoppedLine("This recording was deleted. Press Try again to upload it.", "en"))
       .toEqual({ text: `This recording was deleted on the server, so its upload was stopped. ${here}`, again: true });
     expect(stoppedLine("This file is too large for the server.", "en")).toEqual({ text: `This file is too large for the server. ${here}`, again: true });
+    expect(stoppedLine("Server returned 413: Request Entity Too Large", "en").text).toBe(`This file is too large for the server. ${here}`);
+    expect(stoppedLine("Server returned 403: <html>Forbidden</html>", "en").text).toBe(`The server did not accept this. ${here}`);
     expect(stoppedLine(null, "en"), "no reason came").toEqual({ text: here, again: true });
     // Its file is gone from here: trying again can't help, and nobody is told that it is still here.
     expect(stoppedLine("I/O error: No such file or directory (os error 2)", "en")).toEqual({ text: "This recording isn't on this computer any more", again: false });

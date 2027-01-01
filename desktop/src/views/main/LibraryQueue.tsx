@@ -32,6 +32,7 @@ import { confirmAction } from "../../lib/confirm";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { fieldDir, wordsIn, type Lang } from "../../i18n";
 import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
+import { stoppedLine } from "../../lib/progress";
 import { dropUpload, noteUploads, sameButPercent, useLanding, watchUploads } from "../../lib/uploadsNow";
 
 /** The closed language chip's words (D-038): the language's short name, "Auto" when none is chosen. */
@@ -667,7 +668,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                     <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
                   </div>
                 </div>
-                {item.lastError && <div className="small error-text queue-error">{item.lastError}</div>}
+                {item.lastError && <div className="small error-text queue-error">{stoppedLine(item.lastError, "en").text}</div>}
                 <div className="queue-actions">
                   <button type="button" className="btn primary compact" disabled={isBusy} onClick={() => void retry(item)}>Try again</button>
                   <button type="button" className="btn compact" disabled={isBusy} onClick={() => void discardUpload(item)}>Discard</button>
