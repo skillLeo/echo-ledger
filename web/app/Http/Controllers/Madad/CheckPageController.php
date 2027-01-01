@@ -25,13 +25,12 @@ use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
+use App\Support\OwnersClock;
 use Closure;
-use DateTimeZone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use IntlDateFormatter;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -270,8 +269,6 @@ final class CheckPageController extends Controller
     /** A day of an earlier call as its owner reads it: "Tue 8 Dec". */
     private function day(Request $request, string $language): Closure
     {
-        $format = new IntlDateFormatter($language.'@numbers=latn', IntlDateFormatter::NONE, IntlDateFormatter::NONE, new DateTimeZone($this->settings->timezoneFor($this->user($request))), IntlDateFormatter::GREGORIAN, 'EEE d MMM');
-
-        return static fn (?\DateTimeInterface $at): string => $at === null ? '' : (string) $format->format($at);
+        return OwnersClock::day($language, $this->settings->timezoneFor($this->user($request)));
     }
 }

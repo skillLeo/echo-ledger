@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, listenTo, type CheckOutcome, type LastCheck, type MeetingAppRow, type PrivacyBadge, type PrivacyStatus, type ShareCheckView } from "./ipc";
 import { isRtl, isolate, language, t, tc } from "../i18n";
-import { whenParts } from "./format";
+import { rowDate, whenParts } from "./format";
 
 export const BADGE_LABEL: Record<PrivacyBadge, string> = {
   get private() { return t("Private"); },
@@ -33,7 +33,7 @@ export function nameList(names: string[]): string {
   return t(":names and :last", { names: first, last: names[names.length - 1] });
 }
 
-/** "today", "yesterday", or "on 12 Nov" (pure; `now` for tests). */
+/** "today", "yesterday", or "on 12 Nov", of another year "on 12 Nov 2026" (pure; `now` for tests). */
 export function checkedWhen(at: string, now: Date = new Date()): string {
   const then = new Date(at);
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -41,7 +41,7 @@ export function checkedWhen(at: string, now: Date = new Date()): string {
   if (days <= 0) return t("today");
   if (days === 1) return t("yesterday");
   // English as it always was; in another language the day as every date line says it (whenParts: "12 نومبر").
-  const date = language() === "en" ? `${then.getDate()} ${then.toLocaleString("en-GB", { month: "short" })}` : whenParts(at, now)?.day ?? "";
+  const date = language() === "en" ? rowDate(at, now) : whenParts(at, now)?.day ?? "";
   return t("on :date", { date });
 }
 

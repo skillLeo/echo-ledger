@@ -47,7 +47,7 @@
             <div class="el-detail-head">
                 <h2 class="el-detail-title" id="el-drawer-title">{{ $row['title'] }}</h2>
                 <p class="el-meta">
-                    {{ $detail->started_at->copy()->setTimezone($zone)->format('M j · '.$time) }}@if ($detail->duration_ms) · {{ \App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable::duration($detail->duration_ms) }}@endif
+                    {{ \App\Filament\Support\ConsoleDates::day($detail->started_at->copy()->setTimezone($zone), 'en').' · '.$detail->started_at->copy()->setTimezone($zone)->format($time) }}@if ($detail->duration_ms) · {{ \App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable::duration($detail->duration_ms) }}@endif
                     @if ($detail->client) · <a class="el-link" href="{{ \App\Filament\Resources\Clients\ClientResource::getUrl('view', ['record' => $detail->client]) }}">{{ $detail->client->name }}</a>@endif
                 </p>
                 <div class="el-chips">

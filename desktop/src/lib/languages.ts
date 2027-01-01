@@ -214,7 +214,7 @@ export function retryLine(transcript: { provider?: string | null; retry_at?: str
   const time = parts ? parts.time : at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, " ");
   if (today) return t("Waiting to transcribe — retrying at :time", { time });
   if (next) return t("Waiting to transcribe — retrying tomorrow at :time", { time });
-  const day = parts ? parts.day : at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const day = parts ? parts.day : at.toLocaleDateString("en-US", { year: at.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
   return t("Waiting to transcribe — retrying :day at :time", { day, time });
 }
 

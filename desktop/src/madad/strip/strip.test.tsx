@@ -178,17 +178,21 @@ describe("while no card is open", () => {
       { id: "4", version: 1, topic: topic("Go live") },
       { id: "5", version: 1, topic: topic("Logo") },
     ];
+    // The day of an older deal, in another year with that year.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 2, 12) });
     draw({ call: { state, agreed: { state: "draft", items } } });
     expect(screen.getAllByRole("listitem").map((tile) => [...tile.children].map((part) => part.textContent))).toEqual([
-      ["Website", "5,000 SAR", "Agreed 1 Dec"], ["App", "3,000 SAR", "James: 2,000 SAR"], ["First payment", "50%", "You said"], ["Go live", "…", "Not said yet"],
+      // Its day is one piece, which goes to the next line whole.
+      ["Website", "5,000 SAR", "Agreed 1 Dec 2026"], ["App", "3,000 SAR", "James: 2,000 SAR"], ["First payment", "50%", "You said"], ["Go live", "…", "Not said yet"],
     ]);
     expect(screen.getByText("4/5")).toBeTruthy();
+    expect(screen.getByText("1 Dec 2026")).toHaveClass("mds-tile-day");
     cleanup();
     // They say the very price that is agreed: that is no other wish. While it is read back it waits; a day of another year is another day.
     const day = (year: number) => ({ kind: "date", value: { day: 14, month: 1, year } }) as const;
     const again = (state: "proposed" | "read_back" | "yes_me") => ({ ...items[0], offer: { value: sar(5000), by: "them", state, proof: [] } }) as AgreedItem;
     draw({ call: { state, agreed: { state: "reading_back", items: [again("proposed"), again("read_back"), again("yes_me"), { ...items[0], deal: { ...items[0].deal!, value: day(2027) }, offer: { value: day(2028), by: "them", state: "proposed", proof: [] } } as AgreedItem] } } });
-    expect(screen.getAllByRole("listitem").map((tile) => tile.children[2].textContent)).toEqual(["Agreed 1 Dec", "Waiting", "Waiting", expect.stringMatching(/^James: /)]);
+    expect(screen.getAllByRole("listitem").map((tile) => tile.children[2].textContent)).toEqual(["Agreed 1 Dec 2026", "Waiting", "Waiting", expect.stringMatching(/^James: /)]);
     cleanup();
     draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
     expect(screen.getByRole("listitem").textContent).toContain("٥٬٠٠٠");

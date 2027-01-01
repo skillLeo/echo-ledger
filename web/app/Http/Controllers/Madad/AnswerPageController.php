@@ -29,13 +29,12 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
+use App\Support\OwnersClock;
 use Closure;
-use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
-use IntlDateFormatter;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -352,10 +351,7 @@ final class AnswerPageController extends Controller
     /** A moment as the owner reads it, in their own zone: "Tue 5 Jan, 2:55 PM". */
     private function clock(Request $request, string $language): Closure
     {
-        $format = new IntlDateFormatter($language.'@numbers=latn', IntlDateFormatter::NONE, IntlDateFormatter::NONE, new DateTimeZone($this->settings->timezoneFor($this->user($request))), IntlDateFormatter::GREGORIAN,
-            $language === 'en' ? 'EEE d MMM, h:mm a' : 'EEE d MMM، h:mm a');
-
-        return static fn (?int $at): string => $at === null ? '' : (string) $format->format($at);
+        return OwnersClock::moment($language, $this->settings->timezoneFor($this->user($request)));
     }
 
     private static function text(Request $request, string $name): string

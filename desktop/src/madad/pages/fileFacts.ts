@@ -3,7 +3,7 @@
 import { rowLine } from "../../v2/people/rowLine";
 import { wordsOf } from "../../v2/people/words";
 import { LABELS } from "../../v2/people/data";
-import { dayText } from "../cards";
+import { dayText, isOtherYear } from "../cards";
 import type { FileCounts } from "../side/FilePanel";
 import type { AgreedItem, CallState } from "../store/events";
 import { tileOf, type Tile } from "../strip/DealTiles";
@@ -38,7 +38,7 @@ export function factsFrom({ file, read, counts, last_agreed: last, open }: Befor
   const waits = (entry: OpenEntry): Fact[] => {
     if (entry.what === "promise") {
       const { by, times = 0 } = entry;
-      const day = entry.due && dayText(entry.due, lang, { short: true, weekday: false });
+      const day = entry.due && dayText(entry.due, lang, { short: true, weekday: false, year: isOtherYear(entry.due) });
       const who = times > 1 ? word("card.times", lang, { count: times }) : !by ? word("before.promised", lang) : by === "me" ? word("before.mePromised", lang) : word("before.theyPromised", lang, { name });
       const value = [who, day && word(entry.late && !isUnchecked(entry) ? "before.late" : "before.due", lang, { day })].filter(Boolean).join(COMMA[lang]);
       return fact(entry, { value: value[0].toUpperCase() + value.slice(1), state: word("W.open", lang), icon: "clock", tone: "care" });

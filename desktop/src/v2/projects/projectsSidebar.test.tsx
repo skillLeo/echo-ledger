@@ -188,6 +188,7 @@ describe("the Projects sidebar", () => {
     expect(shortWhen(at(0, 9), NOW)).toMatch(/^9:00\sAM$/);
     expect(shortWhen(at(2), NOW)).toBe(new Date(2026, 11, 22).toLocaleDateString([], { weekday: "short" }));
     expect(shortWhen(at(20), NOW)).toBe("4 Dec");
+    expect(shortWhen(at(20), new Date(2027, 0, 20))).toBe("4 Dec 2026");
     expect(shortWhen(null, NOW)).toBe("");
   });
 });

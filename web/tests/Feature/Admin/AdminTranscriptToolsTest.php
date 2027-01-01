@@ -8,6 +8,7 @@ use App\Enums\TranscriptStatus;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Pages\Search;
+use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Resources\CaptureSessions\RelationManagers\ShareLinksRelationManager;
 use App\Filament\Resources\Clients\Pages\EditClient;
@@ -179,6 +180,23 @@ describe('share links', function () {
             ->callTableAction('revoke', $link);
 
         expect($link->fresh()->revoked_at)->not->toBeNull();
+    });
+
+    it('says the year of a recording and of a link of another year, on the old pages', function () {
+        $this->travelTo('2026-10-24 09:00:00');
+        toolsPage($this)->callAction('share', data: ['expires_in' => 3_600]);
+        $link = ShareLink::query()->sole();
+        $this->session->forceFill(['started_at' => '2026-10-24 09:00:00'])->save();
+        $head = fn (): string => (string) toolsPage($this)->instance()->getSubheading();
+        $drawer = fn (): string => $this->panelComponent(ListCaptureSessions::class)->set('selected', $this->session->id)->html();
+        $named = fn (): string => (string) $this->panelComponent(ShareLinksRelationManager::class, ['ownerRecord' => $this->session, 'pageClass' => ViewCaptureSession::class])
+            ->instance()->getTable()->getRecordTitle($link);
+        foreach (['2026-12-30 09:00:00' => 'Oct 24', '2027-01-02 09:00:00' => 'Oct 24, 2026'] as $now => $day) {
+            $this->travelTo($now);
+            expect($head())->toContain($day.' · ')
+                ->and($drawer())->toMatch('~el-meta">\s*'.$day.' · ~')
+                ->and($named())->toStartWith('share link '.$day.', ');
+        }
     });
 
     it('lists several links of a recording with the recording loaded once, not again for each link', function () {

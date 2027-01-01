@@ -130,8 +130,10 @@ export function waitingSummary(items: readonly PendingItem[], timeZone?: string,
     const at = Date.parse(i.startedAt);
     return Number.isNaN(at) ? min : Math.min(min, at);
   }, Number.POSITIVE_INFINITY);
+  // Of another year with that year, as every date line says it (dayMonth).
+  const yearOf = (at: number) => new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone }).format(at);
   const day = !Number.isFinite(oldest) ? ""
-    : new Intl.DateTimeFormat(english(lang) ? "en-US" : "ur-PK", { month: "short", day: "numeric", timeZone }).format(oldest);
+    : new Intl.DateTimeFormat(english(lang) ? "en-US" : "ur-PK", { year: yearOf(oldest) === yearOf(Date.now()) ? undefined : "numeric", month: "short", day: "numeric", timeZone }).format(oldest);
   const when = day && (items.length === 1 ? (english(lang) ? day : whenPart(day)) : t("oldest :day", { day }));
   const totalMs = items.reduce((sum, i) => sum + (i.durationMs > 0 ? i.durationMs : 0), 0);
   const total = t(":time total", { time: formatDuration(totalMs) || "0:00" });

@@ -8,7 +8,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "r
 import type { LibraryItem } from "../../lib/ipc";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 import { dateLocale } from "../../i18n/locale.ts";
-import { whenParts } from "../../lib/format";
+import { rowDate, whenParts } from "../../lib/format";
 import { recordingName } from "../../lib/library";
 import { placeText } from "../../lib/placeNames";
 import { t, tc } from "../../i18n";
@@ -42,7 +42,7 @@ export function newestIn(items: readonly LibraryItem[], projectId: string, n = N
   return { shown: own.slice(0, n), total: own.length };
 }
 
-/** A short time for a row: the time today ("5:00 PM"), the day this week ("Tue"), else the date ("20 Dec"). */
+/** A short time for a row: the time today ("5:00 PM"), the day this week ("Tue"), else the date ("20 Dec", of another year "20 Dec 2026"). */
 export function shortWhen(iso: string | null | undefined, now: Date = new Date()): string {
   const parts = whenParts(iso, now);
   if (!parts || !iso) return "";
@@ -50,7 +50,7 @@ export function shortWhen(iso: string | null | undefined, now: Date = new Date()
   const at = new Date(iso);
   const days = (new Date(now.toDateString()).getTime() - new Date(at.toDateString()).getTime()) / 86_400_000;
   if (days > 0 && days < 7) return at.toLocaleDateString(dateLocale(), { weekday: "short" });
-  return at.toLocaleDateString(dateLocale(), { day: "numeric", month: "short" }).replace("Sept", "Sep");
+  return rowDate(iso, now);
 }
 
 const FOCUSABLE = ".el-pv2-all, .el-pv2-row__main, .el-pv2-rec__hit";

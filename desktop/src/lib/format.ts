@@ -111,12 +111,16 @@ export function whenParts(iso?: string | null, now: Date = new Date()): WhenPart
   const time = wholeTime(date);
   if (today) return { day: urdu ? t("Today") : "Today", time, today, yesterday };
   if (yesterday) return { day: urdu ? t("Yesterday") : "Yesterday", time, today, yesterday };
-  return { day: dayMonth(date), time, today, yesterday };
+  return { day: dayMonth(date, now), time, today, yesterday };
 }
 
-/** A day with its short month, as whenParts says one that is neither today nor yesterday: "23 Nov", in Urdu "23 نومبر". */
-export function dayMonth(date: Date): string {
-  return date.toLocaleDateString(language() === "ur" ? "ur-PK" : [], { month: "short", day: "numeric" });
+/**
+ * A day with its short month, as whenParts says one that is neither today nor yesterday: "23 Nov", in Urdu "23 نومبر". Of
+ * another year with that year, as the list's rows say it (rowDate): two calls a year apart never read the same.
+ */
+export function dayMonth(date: Date, now: Date = new Date()): string {
+  const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return date.toLocaleDateString(language() === "ur" ? "ur-PK" : [], { year, month: "short", day: "numeric" });
 }
 
 /** dayMonth of a calendar day written YYYY-MM-DD (the Library filters' own days), taken at that day's local start. */
