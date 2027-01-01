@@ -834,10 +834,13 @@ and older recordings got theirs from the first words of their transcript. The pl
 
 ### Who said it
 
-When several people speak into one microphone, EchoLedger tells the voices apart and calls them Speaker 1, Speaker 2. Choose
-**Speakers** at the transcript (on the website **Rename speakers**) and type who they are. The names stand in the
-transcript, and in what you copy, send or export. In a call your own side is **Me**, and the other side has the caller's name
-when the call says who it is, else **Client**.
+When **Record now** records everyone in the room, EchoLedger tells the voices apart and calls them Speaker 1, Speaker 2. Where
+all voices are on one track and were not told apart, as in an imported file, every line says **Speaker**; **⋮ → Re-transcribe…**
+can tell them apart when you choose there how many speak. In a call your own side is **Me**, and the other side has the
+caller's name when the call says who it is, else **Client**.
+
+Choose **Speakers** at the transcript (on the website **Rename speakers**) and type who they are. The names stand in the
+transcript, and in what you copy, send or export.
 
 For a recording in a project you can choose **Remember these names for this project**. Your own name then stands in its next
 recordings by itself. The other names wait as answers, because the next recording can count the voices in another order and
