@@ -141,11 +141,13 @@ class SharedWithMe extends Page implements HasTable
             ->visible(fn (): bool => app(Workspaces::class)->roleOf($this->person(), (int) CurrentWorkspace::id())?->records() === true)
             ->requiresConfirmation()
             ->modalHeading(__('Save a copy?'))
-            ->modalDescription(fn (SentItem $item): string => $item->kind === 'project'
-                ? __('The project and its recordings are copied into this workspace. Your copy stays when the sender deletes theirs.')
-                : (ConsoleV2::library()
-                    ? __('The recording, its audio and transcript are copied into this workspace\'s recordings, with no project. Your copy stays when the sender deletes theirs.')
-                    : __('The recording, its audio and transcript are copied into this workspace\'s Inbox. Your copy stays when the sender deletes theirs.')))
+            ->modalDescription(fn (SentItem $item): string => match (true) {
+                $item->kind === 'project' => __('The project and its recordings are copied into this workspace. Your copy stays when the sender deletes theirs.'),
+                // A film somebody imported: its file stays with them.
+                Teammates::savesWithoutAudio($item, $this->person()) => __('The recording is copied with its transcript, without its audio. Your copy stays when the sender deletes theirs.'),
+                ConsoleV2::library() => __('The recording, its audio and transcript are copied into this workspace\'s recordings, with no project. Your copy stays when the sender deletes theirs.'),
+                default => __('The recording, its audio and transcript are copied into this workspace\'s Inbox. Your copy stays when the sender deletes theirs.'),
+            })
             ->modalSubmitActionLabel(__('Save'))
             ->action(fn (SentItem $item) => $this->save($item));
     }
@@ -202,7 +204,8 @@ class SharedWithMe extends Page implements HasTable
             'item' => $item,
             'sessions' => null,
             'lines' => $transcript instanceof Transcript ? app(TranscriptExporter::class)->lines($transcript, $session) : [],
-            'audio' => $primary !== null && $primary->isReady()
+            // No player for a film, as on a shared page (Teammates::givesFile()); its transcript is below.
+            'audio' => $primary !== null && $primary->isReady() && Teammates::givesFile($session, $primary, $this->person()->id)
                 ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(self::AUDIO_LINK_MINUTES), ['recording' => $primary->id])
                 : null,
         ];

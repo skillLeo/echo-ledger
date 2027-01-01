@@ -259,7 +259,7 @@ describe('sharing', function () {
     beforeEach(function () {
         $this->ana = Fx::user(['name' => 'Ana', 'email' => 'ana@example.test']);
         $this->call = Fx::session($this->owner, $this->device, ['status' => SessionStatus::Completed, 'title' => 'Budget call']);
-        Fx::readyRecording($this->call, random_bytes(3000));
+        Fx::readyRecording($this->call, Fixtures::audio(3000));
         // Read again each time: a model keeps the connection it was made on.
         $this->send = fn (): int => app(Teammates::class)->send($this->owner, CaptureSession::acrossPeople()->findOrFail($this->call->id), ['ana@example.test'], null);
         $this->save = fn (SentItem $item): array => app(Teammates::class)->save($this->ana, (int) $this->ana->current_workspace_id, $item);

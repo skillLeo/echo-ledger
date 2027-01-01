@@ -700,7 +700,7 @@
                 @endif
             </div>
         @else
-            <div class="el-empty">{{ __('Audio is not available (still uploading, deleted, or retention expired).') }}</div>
+            <div class="el-empty">{{ $entry->savedWithoutAudio() ? __('No audio in this recording') : __('Audio is not available (still uploading, deleted, or retention expired).') }}</div>
         @endif
     </div>
 </x-dynamic-component>

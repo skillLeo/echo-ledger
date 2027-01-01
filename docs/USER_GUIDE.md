@@ -859,7 +859,8 @@ copied too, because a long transcript only fits in part. **Copy text** is there 
 **Send to a teammate** puts a recording or a project in the **Shared with me** folder of someone with an EchoLedger
 account. Type their email and, if you like, a note. People without an EchoLedger account will not receive it, and nothing
 tells you so: check with them if it matters. They can play and read it but not change it, and **Save to my library**
-gives them their own copy, which stays even if you delete yours.
+gives them their own copy, which stays even if you delete yours. Of a video you imported on the website or the computer
+they get the transcript, not the video or its sound.
 
 A sent project holds the recordings that were in it when you sent it, while they stay there. A recording you file in it
 later is not sent until you send the project again; its brief, notes and files stay current.

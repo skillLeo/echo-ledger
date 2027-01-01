@@ -48,6 +48,14 @@ class TranscriptPlayerEntry extends Entry
         return $record->primaryRecording?->stored_path !== null && $record->audio_deleted_at->gt(now()->subHours(CaptureSession::binHours())) ? 'trash' : 'gone';
     }
 
+    /** A copy of what a teammate sent that was saved without its audio (Teammates::save()): nothing of it is on its way or was deleted. */
+    public function savedWithoutAudio(): bool
+    {
+        $record = $this->getRecord();
+
+        return $record instanceof CaptureSession && $record->origin === CaptureSession::ORIGIN_SAVED && $record->primaryRecording === null;
+    }
+
     /** Restore audio shows for someone who may bring the recording back (its owner), never in read-only access. */
     public function canRestoreAudio(): bool
     {
