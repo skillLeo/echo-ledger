@@ -1,11 +1,12 @@
 // From the file to the finished recording (DS-11): every state of the way in the Library, in the screens fixture with
-// &uploads=way: waiting, uploading (one, two, twelve and 120 files, and the long list opened), checked by the server,
-// paused, kept here for a full storage, stopped, transcribed, improved, ready, at the plan's limit, and with very long
-// names in three scripts. In English and in Urdu (right to left), light and dark, on a Mac at 1100 × 760, and the
-// narrowest window. Each picture is docs/design/screens/desktop/on-the-way/<state>-<lang>-<theme>.png. Then one file is
-// followed from the queue to its place in the list, frame by frame.
+// &uploads=way: waiting, uploading (one, two, twelve and 120 files, and the long list opened), its time left, checked by
+// the server, without internet, kept here for a full storage, stopped, transcribed, improved, ready, at the plan's limit,
+// and with very long names in three scripts. In English and in Urdu (right to left), light and dark, on a Mac at 1100 ×
+// 760, and the narrowest window. Each picture is docs/design/screens/desktop/on-the-way/<state>-<lang>-<theme>.png. Then
+// one file is followed from its upload to its place in its day, frame by frame.
 // The run fails when a row's words or its actions run off it, when a file stands twice, when Cancel doesn't come with the
-// pointer and with the keyboard, or when a file's row is gone for one frame, or jumps, on its way to the list.
+// pointer and with the keyboard, or isn't there on a touch screen, or when a file's row is gone for one frame, leaves its
+// place before it is ready, or jumps on its way to its day.
 //   node scripts/onTheWay.mjs            (ONLY=two,paused takes those states only; OUT=<folder> writes there)
 import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
@@ -28,7 +29,9 @@ const call = (id, title, state, more = {}) => file(id, title, state, null, { imp
 const recording = (id, title, more = {}) => ({
   id, deleted: false, updated_at: ago(1), client_ref: id, source_device: "desktop", source_device_label: "Desktop", source_app: "voice_note", source_app_label: "Voice note",
   device: { id: "d1", name: "Work laptop" }, client: null, title, started_at: ago(2), duration_ms: 252_000, status: "processing", marker_count: 0, tags: [], pinned: false, labels: [],
-  opened: false, language: null, language_chip: "Auto", transcript: null, ...more,
+  opened: false, language: null, language_chip: "Auto", transcript: null,
+  // The name its file had: the server keeps it for an import.
+  file_name: title, title_auto: true, ...more,
 });
 const words = (more = {}) => ({ final_status: "processing", final_transcript_id: null, live_available: false, preview: null, ...more });
 const done = (status, lines = 0) => words({
@@ -49,6 +52,8 @@ const STATES = {
   two: { uploads: many(2) },
   "two-pointer": { uploads: many(2), pointer: true },
   "two-keyboard": { uploads: many(2), keyboard: true },
+  // A time left is measured: the percents come 21 seconds apart.
+  "time-left": { uploads: many(2), pace: [12, 19, 26] },
   twelve: { uploads: many(12) },
   "hundred-twenty": { uploads: many(120) },
   "hundred-twenty-open": { uploads: many(120), open: true },
@@ -59,7 +64,7 @@ const STATES = {
   "failed-among": { uploads: [file("u0", FILM, "failed", null, { lastError: WHY }), file("u1", SECOND, "uploading", 33)] },
   transcribing: { recordings: [recording("s1", SECOND, { transcript: words({ final_progress: { done: 1, total: 3, eta_seconds: 170 } }) }), recording("s2", FILM, { started_at: ago(4), transcript: words() })] },
   improving: { recordings: [recording("s1", SECOND, { status: "completed", transcript: done("making", 6) })] },
-  ready: { recordings: [recording("s1", "Delivery dates with Kestrel Foods", { status: "completed", transcript: done("ready") })] },
+  ready: { recordings: [recording("s1", "Delivery dates with Kestrel Foods", { file_name: FILM, status: "completed", transcript: done("ready") })] },
   limit: { recordings: [recording("s1", SECOND, { status: "failed", transcript: words({ final_status: "failed", final_error_code: "budget_exceeded" }) })] },
   "long-names": { uploads: [file("u0", LONG, "uploading", 33), file("u1", LONG_UR), file("u2", LONG_AR)], recordings: [recording("s1", LONG, { started_at: ago(3), transcript: words() })] },
 };
@@ -70,8 +75,8 @@ const base = server.resolvedUrls.local[0];
 await mkdir(out, { recursive: true });
 const problems = [];
 
-async function open(browser, { lang, theme, width = 1100, height = 760, motion = "reduce" }) {
-  const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, reducedMotion: motion, deviceScaleFactor: 2 });
+async function open(browser, { lang, theme, width = 1100, height = 760, motion = "reduce", touch = false }) {
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, reducedMotion: motion, deviceScaleFactor: 2, ...(touch ? { hasTouch: true, isMobile: true } : {}) });
   page.setDefaultTimeout(120_000);
   await page.clock.install({ time: NOW });
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
@@ -91,7 +96,12 @@ async function open(browser, { lang, theme, width = 1100, height = 760, motion =
   });
   return page;
 }
-const to = (page, { uploads = [], recordings = [] }) => page.evaluate(([u, r]) => window.wayTo(u, r), [uploads, recordings]);
+/** The core's queue and the server's recordings. What was brought in here and isn't ready stands in Importing (lib/importing.ts). */
+const to = (page, { uploads = [], recordings = [] }) => page.evaluate(async ([u, r]) => {
+  const { keepImporting } = await import("/src/lib/importing.ts");
+  keepImporting(r.map((i) => ({ id: i.id, sessionId: i.id, imported: true, heldFor: null })));
+  await window.wayTo(u, r);
+}, [uploads, recordings]);
 
 /** What is wrong with the rows on screen: words or actions past their row, or a file that stands twice. */
 const faults = (page) => page.evaluate(() => {
@@ -120,6 +130,10 @@ try {
       const page = await open(browsers.webkit, { lang, theme });
       for (const [name, state] of Object.entries(STATES).filter(([n]) => !only || only.includes(n))) {
         await to(page, {});
+        for (const progress of state.pace ?? []) {
+          await to(page, { uploads: state.uploads.map((u, i) => (i ? u : { ...u, progress })) });
+          await page.clock.runFor(21_000);
+        }
         await to(page, state);
         await page.mouse.move(2, 2);
         await page.waitForTimeout(500);
@@ -147,32 +161,50 @@ try {
     await narrow.screenshot({ path: join(out, `narrow-${lang}-dark.png`) });
     await narrow.close();
   }
+  // A touch screen has no pointer that could rest on a row: Cancel stands there.
+  const touch = await open(browsers.chromium, { lang: "en", theme: "dark", touch: true });
+  await to(touch, STATES.two);
+  await touch.waitForTimeout(500);
+  if (await touch.locator(".el-way__act--quiet").first().evaluate((el) => getComputedStyle(el).opacity) !== "1") problems.push("touch: Cancel isn't there");
+  await touch.screenshot({ path: join(out, "two-touch-en-dark.png") });
+  await touch.close();
 
-  // One file from the queue to the list, in both engines: where its row stands in every frame.
+  // One file from its upload to its day, in both engines: where its row stands in every frame, and whether it is ready there
+  // (its circle has its colour).
   for (const [engine, browser] of Object.entries(browsers)) {
     const page = await open(browser, { lang: "en", theme: "dark", motion: "no-preference" });
     const session = { sessionId: "s-way" };
+    const at = { started_at: NOW.toISOString() };
     await to(page, { uploads: [file("a", FILM, "uploading", 100, session), file("b", SECOND)] });
     await page.waitForTimeout(600);
     await page.evaluate(() => {
       window.frames0 = [];
       const look = () => {
         const rows = [...document.querySelectorAll('[data-way-id="s-way"], li:has(> [data-row-id="s-way"])')];
-        window.frames0.push([rows.length, rows[0]?.getBoundingClientRect().top ?? null]);
+        window.frames0.push([rows.length, rows[0]?.getBoundingClientRect().top ?? null, /--tint-/.test(rows[0]?.querySelector(".el-rec-avatar")?.className ?? "")]);
         window.looking = requestAnimationFrame(look);
       };
       look();
     });
-    await to(page, { uploads: [file("b", SECOND, "uploading")] });
+    const second = [file("b", SECOND, "uploading")];
+    await to(page, { uploads: second });
     await page.waitForTimeout(400);
-    await to(page, { uploads: [file("b", SECOND, "uploading")], recordings: [recording("s-way", FILM, { started_at: NOW.toISOString(), transcript: words() })] });
-    await page.waitForTimeout(700);
+    await to(page, { uploads: second, recordings: [recording("s-way", FILM, { ...at, transcript: words() })] });
+    await page.waitForTimeout(500);
+    await to(page, { uploads: second, recordings: [recording("s-way", FILM, { ...at, status: "completed", transcript: done("making", 6) })] });
+    await page.waitForTimeout(500);
+    await to(page, { uploads: second, recordings: [recording("s-way", "Delivery dates with Kestrel Foods", { ...at, file_name: FILM, status: "completed", transcript: done("ready") })] });
+    await page.waitForTimeout(2_200);
     const frames = await page.evaluate(() => { cancelAnimationFrame(window.looking); return window.frames0; });
-    const way = Math.abs(frames.at(-1)[1] - frames[0][1]);
+    const start = frames[0][1];
+    const way = Math.abs(frames.at(-1)[1] - start);
     const steps = frames.slice(1).map(([, top], i) => Math.abs((top ?? 0) - (frames[i][1] ?? 0)));
-    console.log(`${engine}: ${frames.length} frames, ${Math.round(way)} px from the queue to the list, the longest step ${Math.round(Math.max(...steps))} px`);
+    const seen = frames.filter(([, top, ready]) => ready && Math.abs(top - start) < 1).length;
+    console.log(`${engine}: ${frames.length} frames, ready in its place for ${seen} of them, then ${Math.round(way)} px to its day, the longest step ${Math.round(Math.max(...steps))} px`);
     if (frames.some(([n]) => n !== 1)) problems.push(`${engine}: the file's row was gone, or there twice, in ${frames.filter(([n]) => n !== 1).length} frames`);
-    if (way < 50 || Math.max(...steps) > way * 0.7) problems.push(`${engine}: the file's row jumped to its place`);
+    if (frames.some(([, top, ready]) => !ready && Math.abs(top - start) >= 1)) problems.push(`${engine}: the file left its place before it was ready`);
+    if (seen < 30) problems.push(`${engine}: nobody can see where it became ready`);
+    if (way < 50 || Math.max(...steps) > way * 0.7) problems.push(`${engine}: the file's row jumped to its day`);
     await page.close();
   }
 } finally {
@@ -183,4 +215,4 @@ if (problems.length) {
   console.error(`\n${problems.join("\n")}`);
   process.exit(1);
 }
-console.log("every row whole, every file once, Cancel with the pointer and the keyboard");
+console.log("every row whole, every file once, Cancel with the pointer, the keyboard and a finger");
