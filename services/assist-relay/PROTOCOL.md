@@ -927,8 +927,12 @@ Answers run on the answer route: Claude Haiku 5.5, then gpt-oss-120b on Groq.
   key) costs nothing.
 - **An answer without a word is no answer:** a model that ends without one (it can think until its output limit) has
   failed before its first word, for answers, rewrites, practice and screen help alike: the fallback answers, and when
-  that has no word either, the suggestion ends with `error provider_unavailable` (`retry: true`), never `done`. Such an
-  attempt costs the person nothing: it is in no `usage`, and the relay logs what it cost (`empty_answer`).
+  that has no word either, the suggestion ends with `error provider_unavailable` (`retry: true`), never `done`. What such
+  an attempt cost always counts in the session's spend. A session's first ones (relay.toml `[budget]
+  free_empty_answers`, 5, together at most `free_empty_cents`, 10) are in no `usage`, so the person doesn't pay for them;
+  the next ones are charged as any attempt. It never counts toward an outage.
+- **Thinking that is given up** (a cancel, a new question, the other model spoke first) before the provider's final
+  counts is charged as an estimate of 200 tokens a second, at most `room`.
 - **Words that stop at the output limit** in the middle of a sentence, or in code, stay on the card and end with "…", in
   `token`, in `suggestion_end.text` and in what the server is told; a screen answer has `truncated: true` too. A better
   answer that breaks off is not offered beside a whole one, and in practice the fallback is asked.

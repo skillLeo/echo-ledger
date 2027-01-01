@@ -52,6 +52,13 @@ uncharged_per_session_secs = 1800
 # A first-word timeout counts toward an outage only with a context of at most this many tokens (a huge one may be slow
 # by itself).
 outage_timeout_max_tokens = 30000
+# An answer without a word costs the person nothing, but the provider bills us: it always counts in the session's spend, and
+# only so many in a session stay off the person's bill, together at most so many US cents. The next one is charged as any
+# answer, so a client that provokes them uses up its own budget. 5: with room to think ([answers]) a call hardly has one. 10
+# cents: five on the fast lane cost about one, one of Go deeper on Opus about 14 (so that one is charged). It is also the
+# most that a session can cost us beyond its budget.
+free_empty_answers = 5
+free_empty_cents = 10
 
 [session]
 # A session survives a dropped connection this long; a reconnect with a valid token resumes it.

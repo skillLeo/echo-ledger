@@ -120,6 +120,7 @@ impl Drop for ScreenGuard {
             let run = VisionRun {
                 result: Err(ProviderError::Unavailable),
                 abandoned: vec![(self.model.clone(), self.provider, spent)],
+                empty: Vec::new(),
                 first_token: None,
                 truncated: false,
             };
@@ -540,6 +541,17 @@ impl Engine {
             usage = super::add_usage(usage, *spent);
             estimated = true;
         }
+        // Without a word: spent too, and on the person's bill once the session's free ones are used up.
+        let mut billed = run.abandoned;
+        for (model, provider, counted) in run.empty {
+            let one = config.model(&model).map_or(0, |spec| cost_micros(spec, &counted));
+            self.add_spend(one, &model);
+            if !self.empty_answer(&model, counted, one) {
+                cost = cost.saturating_add(one);
+                usage = super::add_usage(usage, counted);
+                billed.push((model, provider, counted));
+            }
+        }
         let now = Instant::now();
         let mut latency = Latency {
             end_of_turn_to_request_ms: ms(active.requested_at.saturating_duration_since(active.t0)),
@@ -553,7 +565,7 @@ impl Engine {
             Err(error) => {
                 // No answer: the look is not counted.
                 let report = usage_report(usage, cost, true);
-                let model = run.abandoned.last().map_or(active.model.clone(), |(model, _, _)| model.clone());
+                let model = billed.last().map_or(active.model.clone(), |(model, _, _)| model.clone());
                 if error == ProviderError::Declined && active.said {
                     // The look was counted when the first words were shown.
                     // The card shows the calm line already: it stays as the answer.
@@ -581,7 +593,7 @@ impl Engine {
                         // Screen help's words come whole in `screen_answer`.
                         answer: None,
                     }));
-                    self.record_screen(&active, &model, run.abandoned.len() > 1, "partial", Some(error.code()), latency, report);
+                    self.record_screen(&active, &model, billed.len() > 1, "partial", Some(error.code()), latency, report);
                     self.evaluate_mode(Why::Spend);
                     return;
                 }
@@ -591,7 +603,7 @@ impl Engine {
                 self.emit(ServerMessage::Error(if retryable(error) { message.retry() } else { message }));
                 // Words already shown: the look stays counted, and the server counts it too.
                 let outcome = if active.said { "partial" } else { "error" };
-                self.record_screen(&active, &model, run.abandoned.len() > 1, outcome, Some(error.code()), latency, report);
+                self.record_screen(&active, &model, billed.len() > 1, outcome, Some(error.code()), latency, report);
                 self.evaluate_mode(Why::Spend);
                 return;
             }

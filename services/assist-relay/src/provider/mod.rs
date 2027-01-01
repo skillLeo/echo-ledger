@@ -21,7 +21,6 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
 use thiserror::Error;
 
-use crate::budget::{cost_micros, micros_to_usd};
 use crate::config::RelayConfig;
 use crate::context::Context;
 use crate::domain::ProviderKind;
@@ -199,7 +198,7 @@ pub enum ProviderError {
     /// The provider takes no request of our account for now (`rest`): not processed, so not billed.
     #[error("the model provider takes no request of our account for now")]
     Resting(Refusal),
-    /// The answer came to its end without one word ([`worded`]). Billed to us, never to the person.
+    /// The answer came to its end without one word ([`worded`]): processed and billed. Who pays: `Engine::empty_answer`.
     #[error("the model ended without a word")]
     Empty,
 }
@@ -214,16 +213,15 @@ impl ProviderError {
         }
     }
 
-    /// The person pays nothing for a request that failed so: the provider turned it away unprocessed, or it gave no word.
-    pub fn costs_nothing(self) -> bool {
+    /// The provider turned the request away unprocessed: nobody pays for it.
+    pub fn unprocessed(self) -> bool {
         match self {
             ProviderError::NotConfigured(_)
             | ProviderError::RateLimited
             | ProviderError::Invalid
             | ProviderError::ImageRejected
-            | ProviderError::Resting(_)
-            | ProviderError::Empty => true,
-            ProviderError::Unavailable | ProviderError::Timeout | ProviderError::Declined | ProviderError::Protocol => false,
+            | ProviderError::Resting(_) => true,
+            ProviderError::Unavailable | ProviderError::Timeout | ProviderError::Declined | ProviderError::Protocol | ProviderError::Empty => false,
         }
     }
 
@@ -251,46 +249,33 @@ pub fn has_word(text: &str) -> bool {
     text.chars().any(char::is_alphanumeric)
 }
 
-/// `stream` of `model`, whose end without one word is the failure it is for the person who waits ([`ProviderError::Empty`]),
-/// so that whoever reads it goes on as after any other failure. Claude Haiku 5.5 thinks now and then although thinking is
-/// off, and `max_tokens` counts that too; gpt-oss always reasons a little. The person doesn't pay for it, so no usage record
-/// has it: what it cost us stands in the log.
-pub fn worded(config: &RelayConfig, model: &str, stream: TokenStream) -> TokenStream {
+/// `stream`, whose end without one word is the failure it is for the person who waits ([`ProviderError::Empty`]), so that
+/// whoever reads it goes on as after any other failure. Claude Haiku 5.5 thinks now and then although thinking is off, and
+/// `max_tokens` counts that too; gpt-oss always reasons a little. Its counts come before that end: the provider bills them.
+pub fn worded(stream: TokenStream) -> TokenStream {
     struct State {
         stream: TokenStream,
         worded: bool,
         over: bool,
-        usage: Usage,
     }
-    let spec = config.model(model).cloned();
-    let model = model.to_owned();
-    let state = State { stream, worded: false, over: false, usage: Usage::default() };
-    futures_util::stream::unfold(state, move |mut state| {
-        let (spec, model) = (spec.clone(), model.clone());
-        async move {
-            if state.over {
-                return None;
+    futures_util::stream::unfold(State { stream, worded: false, over: false }, |mut state| async move {
+        if state.over {
+            return None;
+        }
+        loop {
+            let item = match state.stream.next().await {
+                Some(item) => item,
+                None if state.worded => return None,
+                None => Err(ProviderError::Empty),
+            };
+            match &item {
+                Ok(StreamEvent::Text(text)) => state.worded |= has_word(text),
+                // The limit came before the first word: the end, next, says that there is none.
+                Ok(StreamEvent::Cut) if !state.worded => continue,
+                Ok(_) => {}
+                Err(_) => state.over = true,
             }
-            loop {
-                let item = match state.stream.next().await {
-                    Some(item) => item,
-                    None if state.worded => return None,
-                    None => {
-                        let cost = spec.as_ref().map_or(0, |spec| cost_micros(spec, &state.usage));
-                        tracing::info!(event = "empty_answer", model = %model, output_tokens = state.usage.output_tokens, cost_usd = micros_to_usd(cost));
-                        Err(ProviderError::Empty)
-                    }
-                };
-                match &item {
-                    Ok(StreamEvent::Text(text)) => state.worded |= has_word(text),
-                    Ok(StreamEvent::Usage(usage)) => state.usage = *usage,
-                    // The limit came before the first word: the end, next, says that there is none.
-                    Ok(StreamEvent::Cut) if !state.worded => continue,
-                    Ok(_) => {}
-                    Err(_) => state.over = true,
-                }
-                return Some((item, state));
-            }
+            return Some((item, state));
         }
     })
     .boxed()
@@ -382,7 +367,7 @@ mod tests {
     use super::*;
 
     async fn read(items: Vec<Result<StreamEvent, ProviderError>>) -> Vec<Result<StreamEvent, ProviderError>> {
-        worded(&RelayConfig::built_in(), "claude-haiku-5-5", futures_util::stream::iter(items).boxed()).collect().await
+        worded(futures_util::stream::iter(items).boxed()).collect().await
     }
 
     #[tokio::test]

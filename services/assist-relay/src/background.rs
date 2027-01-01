@@ -393,11 +393,13 @@ pub struct TaskOutcome {
 
 /// A background call's result, and what attempts that failed cost on the way (estimated: the context as input, the
 /// words they streamed as output). A request the provider turned away unprocessed (rate limited, no key) costs
-/// nothing, nor does one without a word.
+/// nothing.
 #[derive(Debug, Clone)]
 pub struct TaskRun {
     pub result: Result<TaskOutcome, ProviderError>,
     pub abandoned: Vec<(String, ProviderKind, Usage)>,
+    /// Attempts that ended without a word: their counts, or without any the context as input and all that they may write.
+    pub empty: Vec<(String, ProviderKind, Usage)>,
 }
 
 /// One call, whole: each model in turn until one answers (the first is the Fast model, then its fallback). The
@@ -414,18 +416,20 @@ pub async fn run(
 ) -> TaskRun {
     let mut last: Option<ProviderError> = None;
     let mut abandoned = Vec::new();
+    let mut empty = Vec::new();
     for (attempt, model) in models.iter().enumerate() {
         let Some(spec) = config.model(model) else { continue };
+        let max_output_tokens = max_output_tokens.saturating_add(config.room(spec));
         let request = CompletionRequest {
             model: model.clone(),
             context: context.clone(),
-            max_output_tokens: max_output_tokens.saturating_add(config.room(spec)),
+            max_output_tokens,
             options: spec.options.clone(),
             purpose,
             question: question.clone(),
             image: None,
         };
-        let mut stream = worded(&config, model, providers.get(spec.provider).stream(request));
+        let mut stream = worded(providers.get(spec.provider).stream(request));
         let mut text = String::new();
         let mut usage = None;
         let mut cut = false;
@@ -456,10 +460,13 @@ pub async fn run(
                 let estimated = usage.is_none() || !abandoned.is_empty();
                 let usage = usage.unwrap_or(Usage { input_tokens: context.tokens(), output_tokens: estimate_tokens(&text), ..Usage::default() });
                 let outcome = TaskOutcome { model: model.clone(), provider: spec.provider, text, usage, fallback_used: attempt > 0, estimated };
-                return TaskRun { result: Ok(outcome), abandoned };
+                return TaskRun { result: Ok(outcome), abandoned, empty };
             }
             Err(error) => {
-                if !error.costs_nothing() {
+                if error == ProviderError::Empty {
+                    let most = Usage { input_tokens: context.tokens(), output_tokens: max_output_tokens, ..Usage::default() };
+                    empty.push((model.clone(), spec.provider, usage.unwrap_or(most)));
+                } else if !error.unprocessed() {
                     // The input side the provider counted at the start, with the words so far when it counted none of
                     // them; the context and the words as an estimate when it counted nothing.
                     let spent = match usage {
@@ -472,7 +479,7 @@ pub async fn run(
             }
         }
     }
-    TaskRun { result: Err(last.unwrap_or(ProviderError::Unavailable)), abandoned }
+    TaskRun { result: Err(last.unwrap_or(ProviderError::Unavailable)), abandoned, empty }
 }
 
 #[cfg(test)]

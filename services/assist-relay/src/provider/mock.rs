@@ -51,6 +51,8 @@ pub enum MockBehavior {
     Reply(String),
     /// Stream this text, and stop there at the output limit.
     CutOff(String),
+    /// Think for this long, then end without a word after so many output tokens.
+    OnlyThinks(Duration, u32),
     /// The usual answer, starting this much later than the model's latency.
     Late(Duration),
     /// The usual answer's first this-many words, then a dropped connection.
@@ -322,6 +324,26 @@ impl Provider for MockProvider {
                     Err(error)
                 })
                 .boxed();
+            }
+            Some(MockBehavior::OnlyThinks(time, output_tokens)) => {
+                let usage = self.account(&request);
+                // Counted as completed when the stream is dropped: it ends normally, only without a word.
+                let guard = Arc::new(CancelGuard { stats: self.stats.clone(), finished: true });
+                let events = [
+                    (Duration::ZERO, StreamEvent::Usage(usage)),
+                    (first, StreamEvent::Thinking),
+                    (time, StreamEvent::Cut),
+                    (Duration::ZERO, StreamEvent::Usage(Usage { output_tokens, ..usage })),
+                ];
+                return stream::iter(events)
+                    .then(move |(wait, event)| {
+                        let _held = guard.clone();
+                        async move {
+                            tokio::time::sleep(wait).await;
+                            Ok(event)
+                        }
+                    })
+                    .boxed();
             }
             Some(MockBehavior::Stall) => {
                 let guard = CancelGuard { stats: self.stats.clone(), finished: false };

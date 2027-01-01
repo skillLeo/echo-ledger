@@ -286,6 +286,20 @@ pub struct BudgetConfig {
     /// A first-word timeout counts toward an outage only when the request's context is at most this many tokens.
     #[serde(default = "default_outage_timeout_max_tokens")]
     pub outage_timeout_max_tokens: u32,
+    /// Answers without a word that the person doesn't pay for: so many in a session, and together at most so many US cents.
+    /// The next one is charged as any answer.
+    #[serde(default = "default_free_empty_answers")]
+    pub free_empty_answers: u32,
+    #[serde(default = "default_free_empty_cents")]
+    pub free_empty_cents: u32,
+}
+
+fn default_free_empty_answers() -> u32 {
+    5
+}
+
+fn default_free_empty_cents() -> u32 {
+    10
 }
 
 fn default_grace_minutes() -> u64 {

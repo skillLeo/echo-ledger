@@ -93,6 +93,9 @@ const CACHE_TTL: Duration = Duration::from_secs(300);
 /// A live answer's model that is seen thinking (it may, though thinking is off) gets this many times its wait for the first
 /// word, when the second model has none either: measured, it speaks after 2.8 to 3.6 s.
 const THINKING_PATIENCE: u32 = 2;
+/// What a model that is seen thinking writes in a second, at most (measured: 170 to 200 tokens). It counts for an answer that
+/// is given up before the provider's final counts.
+const THOUGHT_TOKENS_PER_SECOND: u64 = 200;
 /// After the first token, a stream that sends nothing for this long has failed.
 const STALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Suggestions kept for regenerate, shorter, formal and translate.
@@ -132,6 +135,8 @@ struct Lane {
     /// The thinking room within `max_output_tokens` (Go deeper's adaptive thinking): billed in full when the answer
     /// ends before the provider's final counts, since the thinking is never seen.
     thinking_tokens: u32,
+    /// The room on top of the words' cap for a model that may think first (`RelayConfig::room`).
+    room: u32,
 }
 /// The question and task lines, for estimates before the request is built.
 const QUESTION_TOKENS: u32 = 80;
@@ -354,6 +359,11 @@ struct Active {
     refusal: Option<String>,
     /// The model stopped at its output limit; from its end on: and its words break off in the middle.
     cut: bool,
+    /// The model that is asked now ended without a word, and whether any model asked for this answer did.
+    empty: bool,
+    had_empty: bool,
+    /// The model that is asked now was seen thinking.
+    thinks: bool,
 }
 
 impl Active {
@@ -361,9 +371,9 @@ impl Active {
     /// model: the first with the input side the provider counted (or the context, uncached) and its words until a
     /// handoff; each attempt the provider's server-side fallback handed over to with the context, uncached, and its
     /// own words (an unnamed model at the dearest known price). Every attempt's output also takes the lane's whole
-    /// thinking room: the thinking is never seen, so it is billed as if used.
+    /// thinking room: the thinking is never seen, so it is billed as if used. Without one, what it may have thought so far.
     fn estimate(&self, config: &RelayConfig) -> Vec<(String, Usage, u64)> {
-        let thinking = self.lane.thinking_tokens;
+        let thinking = self.lane.thinking_tokens.max(self.thought());
         let words = |from: usize, to: usize| estimate_tokens(self.text.get(from..to).unwrap_or_default()).saturating_add(thinking);
         let mut cuts: Vec<usize> = self.handoffs.iter().map(|(_, at)| *at).collect();
         cuts.push(self.text.len());
@@ -378,6 +388,16 @@ impl Active {
             attempts.push((model.clone(), usage, priced(config, model, &usage)));
         }
         attempts
+    }
+
+    /// What a model on the fast lane that was seen thinking has thought until now, about, and at most its room. Nothing once
+    /// the provider's final counts are here: they have it.
+    fn thought(&self) -> u32 {
+        if !self.thinks || self.usage_complete {
+            return 0;
+        }
+        let tokens = self.requested_at.elapsed().as_millis() as u64 * THOUGHT_TOKENS_PER_SECOND / 1000;
+        u32::try_from(tokens).unwrap_or(u32::MAX).min(self.lane.room)
     }
 
     fn latency(&self, now: Instant) -> Latency {
@@ -490,7 +510,7 @@ struct TaskGuard {
 impl Drop for TaskGuard {
     fn drop(&mut self) {
         if let Some(kind) = self.kind.take() {
-            let run = TaskRun { result: Err(ProviderError::Unavailable), abandoned: Vec::new() };
+            let run = TaskRun { result: Err(ProviderError::Unavailable), abandoned: Vec::new(), empty: Vec::new() };
             deliver(&self.feed, Feed::Task { kind, run });
         }
     }
@@ -504,12 +524,12 @@ enum Item {
     HedgeStarted { model: String },
     /// The hedge spoke first (or the first model failed meanwhile): the answer goes on with `model`; the first model's
     /// request was cancelled (its input side when it had counted it), charged unless the provider turned it away.
-    /// The hedge spoke first: the first model's request is abandoned (charged unless turned away unprocessed), and a
+    /// The hedge spoke first: the first model's request is abandoned (charged unless it `failed` unprocessed), and a
     /// refusal of the first model's is kept for the counts.
-    Hedged { model: String, abandoned: Option<Usage>, charge: bool, refusal: Option<String> },
-    /// The first model spoke first, or neither did in time: the hedge on `model` was cancelled, charged unless the
-    /// provider turned it away. `spent`: the fallback was tried this way, so it isn't asked again.
-    HedgeLost { model: String, spent: bool, charge: bool },
+    Hedged { model: String, abandoned: Option<Usage>, failed: Option<ProviderError>, refusal: Option<String> },
+    /// The first model spoke first, or neither did in time: the hedge on `model` was cancelled, charged unless it `failed`
+    /// unprocessed. `spent`: the fallback was tried this way, so it isn't asked again. `usage`: what it had counted.
+    HedgeLost { model: String, spent: bool, failed: Option<ProviderError>, usage: Option<Usage> },
 }
 
 /// How a shown suggestion ends.
@@ -1691,6 +1711,7 @@ impl Engine {
                 first_token_timeout: Duration::from_secs(5),
                 stream: false,
                 thinking_tokens: 0,
+                room: 0,
             };
         };
         let room = config.room(spec);
@@ -1702,6 +1723,7 @@ impl Engine {
             first_token_timeout: r.first_token_timeout(spec),
             stream: r.stream,
             thinking_tokens: if route == RouteKind::Deeper { r.thinking_tokens } else { 0 },
+            room,
         };
         match route {
             RouteKind::Answer => on(&routes.answer),
@@ -1716,6 +1738,7 @@ impl Engine {
                 first_token_timeout: spec.first_token_timeout(),
                 stream: false,
                 thinking_tokens: 0,
+                room: 0,
             },
         }
     }
@@ -1952,6 +1975,9 @@ impl Engine {
             refusal: None,
             draft_shown_at: None,
             cut: false,
+            empty: false,
+            had_empty: false,
+            thinks: false,
         };
         self.active.insert(id, active);
     }
@@ -1997,18 +2023,25 @@ impl Engine {
             // never left hanging; for an attempt the session gave up, the item is ignored.
             let mut guard = AttemptGuard { feed: feed.clone(), id: Some(id.clone()), attempt };
             let started = Instant::now();
-            let mut stream = worded(&config, &request.model.clone(), provider.stream(request));
+            let mut stream = worded(provider.stream(request));
             // Items read before the first word (the input counts), held until it is known who speaks first.
             let mut early: Vec<Item> = Vec::new();
             let mut waiting_for_text = true;
             let mut patience = first_token_timeout;
+            let mut thinks = false;
+            let thinking = || Feed::Stream { id: id.clone(), attempt, at: Instant::now(), item: Item::Event(StreamEvent::Thinking) };
             if let Some((hedge_provider, hedge_request, hedge_model)) = hedge {
                 let first = async {
                     loop {
                         match stream.next().await {
                             // Counts and refusal marks before the first word are held, not taken for it.
                             Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => early.push(Item::Event(event)),
-                            Some(Ok(StreamEvent::Thinking)) => patience = first_token_timeout * THINKING_PATIENCE,
+                            Some(Ok(StreamEvent::Thinking)) => {
+                                patience = first_token_timeout * THINKING_PATIENCE;
+                                if !std::mem::replace(&mut thinks, true) {
+                                    let _ = feed.send(thinking()).await;
+                                }
+                            }
                             other => return other,
                         }
                     }
@@ -2021,7 +2054,7 @@ impl Engine {
                         // of it at once, so a race cut short (a new question, a cancel) still charges the hedge.
                         let started_at = Instant::now();
                         let _ = feed.send(Feed::Stream { id: id.clone(), attempt, at: started_at, item: Item::HedgeStarted { model: hedge_model.clone() } }).await;
-                        let mut second = worded(&config, &hedge_model, hedge_provider.stream(hedge_request));
+                        let mut second = worded(hedge_provider.stream(hedge_request));
                         let left = patience.saturating_sub(started.elapsed());
                         let race = async {
                             let mut primary_items = Vec::new();
@@ -2030,7 +2063,11 @@ impl Engine {
                                 tokio::select! {
                                     item = stream.next() => match item {
                                         Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => primary_items.push(Item::Event(event)),
-                                        Some(Ok(StreamEvent::Thinking)) => {}
+                                        Some(Ok(StreamEvent::Thinking)) => {
+                                            if !std::mem::replace(&mut thinks, true) {
+                                                let _ = feed.send(thinking()).await;
+                                            }
+                                        }
                                         // The first model failed: the hedge already running answers (no new attempt).
                                         Some(Err(_)) | None => {
                                             let failed = match item {
@@ -2064,29 +2101,31 @@ impl Engine {
                                 }
                             }
                         };
-                        // A request the provider turned away unprocessed costs nothing, nor does one without a word.
-                        let free = |error: Option<ProviderError>| error.is_some_and(ProviderError::costs_nothing);
+                        let counted = |items: &[Item]| {
+                            items.iter().rev().find_map(|i| match i {
+                                Item::Event(StreamEvent::Usage(usage)) => Some(*usage),
+                                _ => None,
+                            })
+                        };
                         match tokio::time::timeout(left, race).await {
                             Err(_) => {
                                 // Neither spoke in time: the fallback was asked already, so the answer ends here.
-                                early.push(Item::HedgeLost { model: hedge_model.clone(), spent: true, charge: true });
+                                early.push(Item::HedgeLost { model: hedge_model.clone(), spent: true, failed: None, usage: None });
                                 Some(Some(Err(ProviderError::Timeout)))
                             }
-                            Ok((false, item, primary_items, _, _, hedge_failed)) => {
+                            Ok((false, item, primary_items, second_items, _, hedge_failed)) => {
                                 early.extend(primary_items);
                                 early.push(Item::HedgeLost {
                                     model: hedge_model.clone(),
                                     spent: hedge_failed.is_some(),
-                                    charge: !free(hedge_failed),
+                                    failed: hedge_failed,
+                                    usage: counted(&second_items),
                                 });
                                 drop(second);
                                 Some(item)
                             }
                             Ok((true, item, primary_items, second_items, first_failed, _)) => {
-                                let abandoned = primary_items.iter().chain(early.iter()).rev().find_map(|i| match i {
-                                    Item::Event(StreamEvent::Usage(usage)) => Some(*usage),
-                                    _ => None,
-                                });
+                                let abandoned = counted(&primary_items).or_else(|| counted(&early));
                                 early.clear();
                                 let refusal = primary_items
                                     .iter()
@@ -2096,7 +2135,7 @@ impl Engine {
                                         _ => None,
                                     })
                                     .or_else(|| (first_failed == Some(ProviderError::Declined)).then(|| crate::provider::anthropic::refusal_category(None)));
-                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !free(first_failed), refusal });
+                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, failed: first_failed, refusal });
                                 early.extend(second_items);
                                 stream = second;
                                 Some(item)
@@ -2136,6 +2175,9 @@ impl Engine {
                     // Thinking is never shown: it only keeps the wait for the first words alive, as a stall's.
                     Ok(Some(Ok(StreamEvent::Thinking))) => {
                         waiting_for_text = false;
+                        if !std::mem::replace(&mut thinks, true) {
+                            let _ = feed.send(thinking()).await;
+                        }
                         continue;
                     }
                     Ok(Some(Ok(event))) => {
@@ -2175,8 +2217,12 @@ impl Engine {
                             active.usage = Some(usage);
                         }
                     }
-                    // Never forwarded by the attempt (it keeps the wait alive there).
-                    Item::Event(StreamEvent::Thinking) => {}
+                    // Told once for an attempt (it keeps the wait alive there): never shown, but it is billed.
+                    Item::Event(StreamEvent::Thinking) => {
+                        if let Some(active) = self.active.get_mut(&id) {
+                            active.thinks = true;
+                        }
+                    }
                     Item::Event(StreamEvent::Refusal(category)) => {
                         if let Some(active) = self.active.get_mut(&id) {
                             active.refusal.get_or_insert(category);
@@ -2205,13 +2251,13 @@ impl Engine {
                             active.hedge = Some(model);
                         }
                     }
-                    Item::Hedged { model, abandoned, charge, refusal } => {
+                    Item::Hedged { model, abandoned, failed, refusal } => {
                         if let (Some(category), Some(active)) = (refusal, self.active.get_mut(&id)) {
                             active.refusal.get_or_insert(category);
                         }
-                        self.on_hedged(&id, model, abandoned, charge);
+                        self.on_hedged(&id, model, abandoned, failed);
                     }
-                    Item::HedgeLost { model, spent, charge } => self.on_hedge_lost(&id, &model, spent, charge),
+                    Item::HedgeLost { model, spent, failed, usage } => self.on_hedge_lost(&id, &model, spent, failed, usage),
                 }
             }
         }
@@ -2230,26 +2276,29 @@ impl Engine {
 
     /// The hedge spoke first: the answer goes on with its model; the first request is charged (its input side, or the
     /// whole context as input when it hadn't counted it) and kept in the usage report.
-    fn on_hedged(&mut self, id: &str, model: String, abandoned: Option<Usage>, charge: bool) {
+    fn on_hedged(&mut self, id: &str, model: String, abandoned: Option<Usage>, failed: Option<ProviderError>) {
         let config = self.config();
         let Some(active) = self.active.get_mut(id) else {
             return;
         };
         active.hedge = None;
-        let usage = if charge { abandoned.unwrap_or(Usage { input_tokens: active.context.tokens(), ..Usage::default() }) } else { Usage::default() };
+        let mut usage = hedge_usage(active, abandoned, failed);
+        if failed.is_none() {
+            // Given up while it was still thinking: the provider bills that too.
+            usage.output_tokens = usage.output_tokens.max(active.thought());
+        }
+        active.thinks = false;
         let cost = config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
         let first_model = std::mem::replace(&mut active.model, model);
         active.provider = config.model(&active.model).map_or(active.provider, |spec| spec.provider);
         active.fallback = None;
         active.fallback_used = true;
         active.usage = None;
-        let (before, before_cost) = active.abandoned.unwrap_or_default();
-        active.abandoned = Some((add_usage(before, usage), before_cost.saturating_add(cost)));
-        self.add_spend(cost, &first_model);
+        self.abandon(id, &first_model, usage, cost, failed);
     }
 
     /// The first model spoke first: the hedge's request was cancelled (charged as its context, uncached, as input).
-    fn on_hedge_lost(&mut self, id: &str, model: &str, spent: bool, charge: bool) {
+    fn on_hedge_lost(&mut self, id: &str, model: &str, spent: bool, failed: Option<ProviderError>, usage: Option<Usage>) {
         let config = self.config();
         let Some(active) = self.active.get_mut(id) else {
             return;
@@ -2259,14 +2308,29 @@ impl Engine {
             active.fallback = None;
             active.hedge_spent = true;
         }
-        if !charge {
+        if failed.is_some_and(ProviderError::unprocessed) {
             return;
         }
-        let usage = Usage { input_tokens: active.context.tokens(), ..Usage::default() };
+        // Its own counts are final only when it ended by itself.
+        let usage = hedge_usage(active, usage.filter(|_| failed == Some(ProviderError::Empty)), failed);
         let cost = config.model(model).map_or(0, |spec| cost_micros(spec, &usage));
-        let (before, before_cost) = active.abandoned.unwrap_or_default();
-        active.abandoned = Some((add_usage(before, usage), before_cost.saturating_add(cost)));
+        self.abandon(id, model, usage, cost, failed);
+    }
+
+    /// The request of `model`, given up in a race, is spent, and goes on the bill of its suggestion, unless it ended without
+    /// a word and the session has free ones left.
+    fn abandon(&mut self, id: &str, model: &str, usage: Usage, cost: u64, failed: Option<ProviderError>) {
         self.add_spend(cost, model);
+        let empty = failed == Some(ProviderError::Empty);
+        let free = empty && self.empty_answer(model, usage, cost);
+        let Some(active) = self.active.get_mut(id) else {
+            return;
+        };
+        active.had_empty |= empty;
+        if !free {
+            let (before, before_cost) = active.abandoned.unwrap_or_default();
+            active.abandoned = Some((add_usage(before, usage), before_cost.saturating_add(cost)));
+        }
     }
 
     fn holds_text(&self, model: &str) -> bool {
@@ -2439,9 +2503,10 @@ impl Engine {
         // A timeout on a very large context may be the context's doing (a client can send a big one): not ours then.
         let small = active.context.tokens() <= self.config().budget.outage_timeout_max_tokens;
         let ours = match error {
+            // A client can bring about an answer without a word, by what it asks.
+            _ if active.had_empty => false,
             // Resting: our account gets no answers, and no other company answered either.
-            // Without a word: for the person who waits that is no answer either.
-            ProviderError::Unavailable | ProviderError::Protocol | ProviderError::Resting(_) | ProviderError::Empty => true,
+            ProviderError::Unavailable | ProviderError::Protocol | ProviderError::Resting(_) => true,
             ProviderError::Timeout => small,
             _ => false,
         };
@@ -2492,9 +2557,11 @@ impl Engine {
         if error == ProviderError::Empty
             && let Some(active) = self.active.get_mut(id)
         {
-            // Nobody pays for an answer without a word (`provider::worded` logs what it cost us).
-            (active.usage, active.attempts, active.usage_complete) = (Some(Usage::default()), None, true);
-            active.handoffs.clear();
+            // It was written to its end: the counts are final, and without any it counts as all that it may write.
+            let most = Usage { input_tokens: active.context.tokens(), output_tokens: active.lane.max_output_tokens, ..Usage::default() };
+            active.usage_complete = active.usage.is_some();
+            active.usage.get_or_insert(most);
+            (active.empty, active.had_empty) = (true, true);
         }
         let error = match self.active.get_mut(id) {
             Some(active) => *active.before.insert(active.before.map_or(error, |before| before.then(error))),
@@ -2527,9 +2594,9 @@ impl Engine {
         {
             // Nothing reached the card yet: the same suggestion on the fallback model. The abandoned attempt is charged
             // first (its estimate when the provider sent no counts), unless the provider turned the request away
-            // unprocessed (rate limited, or no key) or it had no word: that bills nothing.
+            // unprocessed (rate limited, or no key): that bills nothing.
             let config = self.config();
-            let spent = if error.costs_nothing() {
+            let spent = if error.unprocessed() {
                 Vec::new()
             } else {
                 active
@@ -2538,8 +2605,13 @@ impl Engine {
                     .map(|(model, usage, micros)| (if model.is_empty() { active.model.clone() } else { model }, usage, micros))
                     .collect()
             };
-            let abandoned = (!spent.is_empty())
-                .then(|| spent.iter().fold((Usage::default(), 0u64), |(usage, cost), (_, one, micros)| (add_usage(usage, *one), cost.saturating_add(*micros))));
+            let sum = spent.iter().fold((Usage::default(), 0u64), |(usage, cost), (_, one, micros)| (add_usage(usage, *one), cost.saturating_add(*micros)));
+            let wordless = active.empty.then(|| active.model.clone());
+            let free = wordless.is_some_and(|model| self.empty_answer(&model, sum.0, sum.1));
+            let abandoned = (!spent.is_empty() && !free).then_some(sum);
+            let Some(active) = self.active.get(id) else {
+                return;
+            };
             let attempt = active.attempt + 1;
             // The fallback answers on the same route, within what was held back for it.
             let lane = self.lane(active.lane.route, &fallback, active.mode, &active.origin);
@@ -2565,6 +2637,8 @@ impl Engine {
                 active.usage_complete = false;
                 active.handoffs.clear();
                 active.cut = false;
+                active.empty = false;
+                active.thinks = false;
                 active.lane = lane;
                 if let Some((usage, cost)) = abandoned {
                     let (before, before_cost) = active.abandoned.unwrap_or_default();
@@ -3101,6 +3175,9 @@ impl Engine {
                 (usage, total, true)
             }
         };
+        // Without a word: in the spend, and on the person's bill only when the session's free ones are used up.
+        let free = active.empty && self.empty_answer(&active.model, usage, cost);
+        let (usage, cost, estimated) = if free { (Usage::default(), 0, false) } else { (usage, cost, estimated) };
         // Abandoned attempts were charged when they were given up; the report counts them too.
         let (usage, cost, estimated) = match active.abandoned {
             Some((before, before_cost)) => (add_usage(before, usage), cost.saturating_add(before_cost), true),
@@ -3125,6 +3202,28 @@ impl Engine {
             cost_usd: micros_to_usd(cost),
             estimated,
         }
+    }
+
+    /// `model` ended without a word, which cost us `micros`: the provider bills that, so the caller adds it to the session's
+    /// spend as any request. True when the person doesn't pay for it: a session has so many free ones, up to so much money
+    /// (`[budget] free_empty_answers`, `free_empty_cents`), kept across reconnects. Past that it is charged as any answer.
+    fn empty_answer(&mut self, model: &str, usage: Usage, micros: u64) -> bool {
+        let config = self.config();
+        let given = self.ledger.free_empty_micros.saturating_add(micros);
+        let free = self.ledger.free_empty < config.budget.free_empty_answers && given <= u64::from(config.budget.free_empty_cents) * 10_000;
+        if free {
+            self.ledger.free_empty += 1;
+            self.ledger.free_empty_micros = given;
+            self.save_ledger();
+        }
+        self.deps.telemetry.event(&SessionEvent::EmptyAnswer {
+            session: self.session_id.clone(),
+            model: model.to_owned(),
+            output_tokens: usage.output_tokens,
+            cost_micros: micros,
+            free,
+        });
+        free
     }
 
     fn add_spend(&mut self, micros: u64, model: &str) {
@@ -3645,10 +3744,21 @@ impl Engine {
             abandoned_cost = abandoned_cost.saturating_add(cost);
             abandoned_usage = add_usage(abandoned_usage, *usage);
         }
+        // Without a word: spent too, and on the person's bill once the session's free ones are used up.
+        let mut billed = run.abandoned;
+        for (model, provider, usage) in run.empty {
+            let cost = config.model(&model).map_or(0, |spec| cost_micros(spec, &usage));
+            self.add_spend(cost, &model);
+            if !self.empty_answer(&model, usage, cost) {
+                abandoned_cost = abandoned_cost.saturating_add(cost);
+                abandoned_usage = add_usage(abandoned_usage, usage);
+                billed.push((model, provider, usage));
+            }
+        }
         let outcome = match run.result {
             Ok(outcome) => outcome,
             Err(error) => {
-                if let Some((model, provider, _)) = run.abandoned.last() {
+                if let Some((model, provider, _)) = billed.last() {
                     self.record_task(&kind, model, *provider, true, "error", abandoned_usage, abandoned_cost, true);
                 }
                 self.deps.telemetry.event(&SessionEvent::Background {
@@ -3973,6 +4083,16 @@ fn add_usage(a: Usage, b: Usage) -> Usage {
         cache_write_hour_tokens: a.cache_write_hour_tokens.saturating_add(b.cache_write_hour_tokens),
         output_tokens: a.output_tokens.saturating_add(b.output_tokens),
     }
+}
+
+/// What a request given up in a race is charged: nothing when it was turned away unprocessed, else what it had `counted`, or
+/// the whole context as input; without a word and without counts, also all that it may write.
+fn hedge_usage(active: &Active, counted: Option<Usage>, failed: Option<ProviderError>) -> Usage {
+    if failed.is_some_and(ProviderError::unprocessed) {
+        return Usage::default();
+    }
+    let output_tokens = if failed == Some(ProviderError::Empty) { active.lane.max_output_tokens } else { 0 };
+    counted.unwrap_or(Usage { input_tokens: active.context.tokens(), output_tokens, ..Usage::default() })
 }
 
 /// The tokio instant at which the token expiring at unix time `exp` stops being valid (with the clock leeway).

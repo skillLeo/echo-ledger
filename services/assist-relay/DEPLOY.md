@@ -296,9 +296,10 @@ the same `assist_relay` secret. Then start a practice session from the console o
 - **What to watch in the journal:** `providers_fetch_failed` or `providers_refused` (the server link or the secret),
   `report_dropped` or `report_queue_full` (usage not reaching the server), many `auth_rejected` (tokens signed with
   another secret, or clocks apart: keep `systemd-timesyncd` on).
-- **`empty_answer`** (model, output tokens, cost): a model ended without a word, so the next one answered. The person
-  doesn't pay for it and no usage record has it, so the provider's bill is higher than the usage page by these costs. A
-  few in a hundred answers are normal; many mean that the model thinks longer than `[answers] room` allows.
+- **`empty_answer`** (session, model, output tokens, cost, `free`): a model ended without a word, so the next one
+  answered. With `free: true` no usage record has it, so the provider's bill is higher than the usage page by these costs:
+  at most `[budget] free_empty_cents` (10 US cents) for a session. A few in a hundred answers are normal. Many in many
+  sessions mean that the model thinks longer than `[answers] room` allows; many in one session, a client that provokes them.
 
 ## 9. Logs and rotation
 
