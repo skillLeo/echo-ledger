@@ -286,17 +286,20 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   };
 }
 
+/** Whether a person chose its name: the server says whose it is, an older one only that it wrote the name itself. */
+const namedByPerson = (item: LibraryItem): boolean => (item.title_source ? item.title_source === "own" : !item.title_auto && !!item.title?.trim());
+
 /**
  * A file this computer brought in, as the group Importing shows it: until it is ready under its file's name, though the
- * server may have named it by now, and with the time it still takes where the other rows have theirs, not in its words
- * too. Once it is ready it is a row like any other.
+ * server may have named it by now (a name the person gives it stands there at once), and with the time it still takes
+ * where the other rows have theirs, not in its words too. Once it is ready it is a row like any other.
  */
 export function comingModel(item: LibraryItem, views: ViewsSummary | null | undefined): RowModel {
   const parts = item.transcript?.final_progress;
   const r = rowModel(parts ? { ...item, transcript: { ...item.transcript!, final_progress: { ...parts, eta_seconds: null } } } : item, undefined, views);
   // Ready this moment: nobody has opened it since, whoever looked at it before.
   if (!r.way) return rowModel({ ...item, opened: false }, undefined, views);
-  return { ...r, title: item.file_name?.trim() || r.title, when: (r.way.step === "transcribe" && etaText(parts?.eta_seconds)) || "", duration: "" };
+  return { ...r, title: (!namedByPerson(item) && item.file_name?.trim()) || r.title, when: (r.way.step === "transcribe" && etaText(parts?.eta_seconds)) || "", duration: "" };
 }
 
 /** The server's default for how long a deleted recording is kept (lib/trash.ts has the fallback). */

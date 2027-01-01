@@ -509,6 +509,22 @@ describe("the whole way in one group", () => {
     expect(row().querySelector(".el-rec__meta")).toHaveTextContent(/^Haan ji, Thursday\.$/);
   });
 
+  it.each([
+    ["the server says that a person chose it", { title_source: "own" as const }],
+    ["an older server says only that it didn't write it itself", {}],
+  ])("a name the person gives it on the way stands there at once: %s", async (_, over) => {
+    const own = { title: "Board meeting", title_auto: false, ...over };
+    await sent([s1({ status: "processing", title_auto: false, title_source: "app", transcript: words() }), OLD]);
+    expect(titles(files())).toEqual(["Interview"]);
+    await library([s1({ ...own, status: "processing", transcript: words() }), OLD]);
+    expect(titles(files()), "while it is transcribed").toEqual(["Board meeting"]);
+    await library([s1({ ...own, status: "completed", transcript: making(3) }), OLD]);
+    expect(titles(files()), "while it is improved").toEqual(["Board meeting"]);
+    await library([s1({ ...own, status: "completed", transcript: ready }), OLD]);
+    await moment();
+    expect(titles(day())).toEqual(["Board meeting", "Zoom with Acme"]);
+  });
+
   it("the old name stands there too for somebody who had looked at it before it was ready, until it is opened then", async () => {
     const named = { title: "Delivery dates with Kestrel Foods" };
     respond("session_opened", undefined);
