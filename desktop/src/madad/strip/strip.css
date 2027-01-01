@@ -36,6 +36,8 @@
 /* "Separate price" takes a second line where one is too short; where it comes from stays at the bottom, in one row with the others. */
 .mdf:not([data-strip="stack"]) .mds-tile-value { white-space: normal; }
 .mdf:not([data-strip="stack"]) .mds-tile-state { margin-block-start: auto; }
+/* A very full tile never makes the row higher than the strip: what stands at the bottom of the others would go out of sight with it. */
+.mdf:not([data-strip="stack"]) :is(.mds-tiles, .mds-tile) { min-block-size: 0; }
 /* Before and after a call the strip is lower: what the tiles are stands beside "Nothing to fix", and each value has one line. */
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-good { flex-flow: row wrap; align-content: flex-start; align-items: center; gap: var(--el-space-8) var(--el-space-16); }
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tiles { flex: 1 0 100%; }
