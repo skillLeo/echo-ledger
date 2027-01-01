@@ -13,7 +13,6 @@
         const way = window.ElOnTheWay;
         const base = window.elUploader(config);
         const GOING = ['queued', 'hashing', 'starting', 'uploading', 'finishing', 'paused'];
-        const SENDING = ['hashing', 'starting', 'uploading', 'finishing'];
         /** How long a file that became ready shows it where it stood, before it goes to its day: the eye reads its name first. */
         const READY_MS = 1200;
         /** Long enough to see where a row goes, too short to wait for. */
@@ -99,8 +98,7 @@
                 way.learn(feed.took);
                 // The Upload page has no list: what becomes of a file is the Library's to say. Only what stopped stands there.
                 if (! feed.items) {
-                    const at = Date.now();
-                    this.items = feed.unfinished.map((i) => ({ ...i, at })).filter((i) => this.unfinished(i) === 'stopped' || this.files.some((f) => f.session === i.id));
+                    this.items = feed.unfinished.map((i) => ({ ...i, at: now })).filter((i) => this.unfinished(i) === 'stopped' || this.files.some((f) => f.session === i.id));
                     return;
                 }
                 way.heard();
