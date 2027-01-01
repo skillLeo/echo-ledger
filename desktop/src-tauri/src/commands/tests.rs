@@ -1003,8 +1003,9 @@ fn a_sign_in_keeps_its_mark_from_before_its_token_until_its_queue_is_handed_over
     assert!(mark < saved && saved < refused && adopt[saved..refused].contains("forget_sign_in_mark(&state.data_dir, &signing_in, false);"), "{adopt}");
     let failed = at("if let Err((e, settings_back)) = handed {");
     let restored = at("roll_back_keychain(&state, previous, settings_back, &signing_in);");
-    let done = at("    forget_sign_in_mark(&state.data_dir, &signing_in, true);\n    state.cut_short_replaced();\n    drop(one_at_a_time);\n");
-    assert!(failed < restored && restored < done && at("*state.token.lock().unwrap() = Some(registered.token);") < failed, "{adopt}");
+    let done = at("    forget_sign_in_mark(&state.data_dir, &signing_in, true);\n    state.cut_short_replaced();\n");
+    let let_go = at("    drop(one_at_a_time);\n");
+    assert!(failed < restored && restored < done && done < let_go && at("*state.token.lock().unwrap() = Some(registered.token);") < failed, "{adopt}");
     assert_eq!(adopt.matches("forget_sign_in_mark(").count(), 2, "{adopt}");
     // One sign-in at a time, from the token before until its mark is gone (the mark follows the keychain's order).
     let one = at("let one_at_a_time = state.sign_in_lock.lock().await;");
@@ -1013,7 +1014,7 @@ fn a_sign_in_keeps_its_mark_from_before_its_token_until_its_queue_is_handed_over
     // The token before and its sign-in are read under the queue lock, after a sign-in cut short is finished.
     assert!(previous < lock && finished < at("TokenBefore::now(&state)") && at("TokenBefore::now(&state)") < mark, "{adopt}");
     assert_eq!(adopt.matches("drop(one_at_a_time);").count(), 1, "{adopt}");
-    assert_eq!(adopt[one..done].matches(".await").count(), 1, "nothing else waits while it is held: {adopt}");
+    assert_eq!(adopt[one..let_go].matches(".await").count(), 1, "nothing else waits while it is held: {adopt}");
     // The rollback: the token before goes back only with settings.json, and the mark only with both.
     let roll = &code[code.find("fn roll_back_keychain(").unwrap()..];
     let roll = &roll[..roll.find("\n}\n").unwrap()];
@@ -1192,9 +1193,16 @@ fn next_start(mut before: crate::AppState) -> crate::AppState {
     state
 }
 
-/// EchoLedger with the PIN 2468 and its lock on, unlocked by its owner.
+/// Signed in with this token, in the key store and in this run.
+fn signed_in(state: &crate::AppState, token: &str) {
+    state.token_store.save(token).unwrap();
+    *state.token.lock().unwrap() = Some(token.into());
+}
+
+/// EchoLedger with the PIN 2468 and its lock on, unlocked by its owner, who is signed in.
 fn with_a_lock(dir: &std::path::Path) -> crate::AppState {
     let state = crate::AppState::load(dir.to_path_buf(), None);
+    signed_in(&state, "7|eld_A");
     set_pin(&state, "2468").unwrap();
     switch_app_lock(&state, true).unwrap();
     state.update_settings(|s| s.app_lock = true).unwrap();
@@ -1241,6 +1249,7 @@ fn a_lock_from_before_is_taken_into_the_key_store_at_the_first_start() {
         let hash = crate::lock::hash_pin("1357");
         LockFile { pin_hash: Some(hash.clone()) }.save(&paths::app_lock(dir.path())).unwrap();
         let state = crate::AppState::load(dir.path().to_path_buf(), None);
+        signed_in(&state, "7|eld_A");
         state.update_settings(|s| s.app_lock = on).unwrap();
         let state = next_start(state);
         assert_eq!((state.lock.is_locked(), state.settings().app_lock), (on, on));
@@ -1248,15 +1257,127 @@ fn a_lock_from_before_is_taken_into_the_key_store_at_the_first_start() {
         assert!(!paths::app_lock(dir.path()).exists());
         check_pin(&state, "1357").unwrap();
     }
-    // Nobody who never had a PIN is locked out, also not one whose settings say "on" (the file was deleted to get in).
-    for says_on in [true, false] {
-        let dir = tempfile::tempdir().unwrap();
-        let state = crate::AppState::load(dir.path().to_path_buf(), None);
-        state.update_settings(|s| s.app_lock = says_on).unwrap();
-        let state = next_start(state);
-        assert!(!state.lock.is_locked() && !state.settings().app_lock);
-        assert_eq!(state.app_lock(), Ok(None));
+    // Nobody who never had a PIN is locked out or signed out.
+    let dir = tempfile::tempdir().unwrap();
+    let state = crate::AppState::load(dir.path().to_path_buf(), None);
+    signed_in(&state, "7|eld_A");
+    let state = next_start(state);
+    assert!(!state.lock.is_locked() && state.token.lock().unwrap().is_some());
+    assert_eq!(state.app_lock(), Ok(None));
+}
+
+#[test]
+fn a_sign_in_that_came_without_the_lock_is_nobody_s() {
+    use crate::net::keychain::TokenStore;
+    // A Mac: 2.3.0, 2.3.4 or 2.4.0 signed somebody in while the lock was on. They write their one item anew, without what
+    // they do not know; "on" in the settings stays as it was. (Before 2.4.1 a PIN's file deleted to get in looks the same.)
+    let dir = tempfile::tempdir().unwrap();
+    let state = with_a_lock(dir.path());
+    state.token_store.set_app_lock(None).unwrap();
+    state.token_store.save("9|eld_of_somebody_else").unwrap();
+    state.note_sign_in("https://ledger.example.test", &[], "01JB", "Work laptop").unwrap();
+    std::fs::write(paths::library(dir.path()), r#"{"since":"x","items":[{"id":"s1","updated_at":"2026-10-25T10:00:00Z"}]}"#).unwrap();
+    assert!(state.settings().app_lock);
+    let state = next_start(state);
+    assert!(state.token.lock().unwrap().is_none() && state.token_store.load() == Ok(None), "the sign-in page, not their account");
+    assert!(!state.lock.is_locked() && !state.settings().app_lock && !paths::library(dir.path()).exists());
+    let told = crate::sign_outs::waiting(state.token_store.as_ref(), None, 0);
+    assert_eq!(told.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["9|eld_of_somebody_else"], "its server hears of it");
+    // The next sign-in stays.
+    signed_in(&state, "10|eld_A");
+    assert!(next_start(state).token.lock().unwrap().is_some());
+
+    // The key store does not let go of it, or answers only later: shut, and it stays shut.
+    struct Keeps(crate::net::keychain::MemoryStore, std::sync::atomic::AtomicBool);
+    impl TokenStore for Keeps {
+        fn load(&self) -> Result<Option<String>, String> {
+            self.0.load()
+        }
+        fn save(&self, token: &str) -> Result<(), String> {
+            self.0.save(token)
+        }
+        fn forget(&self) -> Result<(), String> {
+            Err("busy".into())
+        }
+        fn sign_out(&self, _: Option<crate::sign_outs::Ending>) -> Result<(), String> {
+            Err("busy".into())
+        }
+        fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<crate::sign_outs::Ending>)) -> Result<Vec<crate::sign_outs::Ending>, String> {
+            self.0.sign_outs(change)
+        }
+        fn app_lock(&self) -> Result<Option<crate::lock::AppLock>, String> {
+            if self.1.swap(false, std::sync::atomic::Ordering::SeqCst) { Err("busy".into()) } else { self.0.app_lock() }
+        }
+        fn set_app_lock(&self, lock: Option<crate::lock::AppLock>) -> Result<(), String> {
+            self.0.set_app_lock(lock)
+        }
     }
+    for answers_late in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
+        state.token_store = Box::new(Keeps(crate::net::keychain::MemoryStore::default(), answers_late.into()));
+        state.token_store.save("9|eld_of_somebody_else").unwrap();
+        state.update_settings(|s| s.app_lock = true).unwrap();
+        state.load_token();
+        state.settle_app_lock();
+        for _ in 0..2 {
+            let status = lock_status_of(&state);
+            assert_eq!((status.locked, status.has_pin), (true, false), "{answers_late}");
+        }
+    }
+}
+
+#[test]
+fn a_lock_without_its_sign_in_never_gets_into_the_next_one() {
+    use crate::lock::{AppLock, LockFile};
+    let planted = || crate::lock::hash_pin("0000");
+    // Somebody took the sign-in with its lock away, or it ended, and a PIN of their own lies there: in a file as versions
+    // before 2.4.1 had it, or in the key store.
+    type Plant = fn(&crate::AppState, String);
+    let ways: [Plant; 2] = [
+        |state, pin_hash| LockFile { pin_hash: Some(pin_hash) }.save(&paths::app_lock(&state.data_dir)).unwrap(),
+        |state, pin_hash| state.token_store.set_app_lock(Some(AppLock { pin_hash, on: true })).unwrap(),
+    ];
+    for plant in ways {
+        let dir = tempfile::tempdir().unwrap();
+        let state = with_a_lock(dir.path());
+        state.token_store.forget().unwrap();
+        state.token_store.set_app_lock(None).unwrap();
+        plant(&state, planted());
+        std::fs::write(paths::library(dir.path()), r#"{"since":"x","items":[{"id":"s1","updated_at":"2026-10-25T10:00:00Z"}]}"#).unwrap();
+        // Its owner comes back: the sign-in page, and nothing of the lock is left.
+        let state = next_start(state);
+        assert!(!state.lock.is_locked() && !state.settings().app_lock && !paths::app_lock(dir.path()).exists());
+        assert_eq!((state.app_lock(), state.token_store.app_lock()), (Ok(None), Ok(None)));
+        assert!(!paths::library(dir.path()).exists() && state.library.try_lock().unwrap().items.is_empty(), "nor the list");
+        // They sign in again: no PIN opens that but one they set.
+        signed_in(&state, "8|eld_A");
+        let state = next_start(state);
+        assert!(!state.lock.is_locked() && check_pin(&state, "0000").is_err());
+        set_pin(&state, "1357").unwrap();
+        switch_app_lock(&state, true).unwrap();
+        let state = next_start(state);
+        assert!(state.lock.is_locked() && check_pin(&state, "0000").is_err());
+        check_pin(&state, "1357").unwrap();
+    }
+    // The lock goes with a sign-out, and where another person signs in over this one or nobody was here; who signs in again
+    // over their own sign-in keeps it.
+    let code = include_str!("../commands.rs");
+    let body = |start: &str| {
+        let from = &code[code.find(start).unwrap()..];
+        from[..from.find("\n}\n").unwrap()].to_string()
+    };
+    let at = |text: &str, needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle}: {text}"));
+    let unpair = body("pub async fn unpair(");
+    let (gone, lock, last) = (at(&unpair, "*state.token.lock().unwrap() = None;"), at(&unpair, "    end_app_lock(&app);"), at(&unpair, "state.note_sign_out()?;"));
+    assert!(gone < lock && lock < last && last < at(&unpair, "drop(one_at_a_time);"), "{unpair}");
+    let adopt = body("async fn adopt_registration(");
+    let (own, new, lock) = (
+        at(&adopt, "let keeps_lock = same_person && previous.token.is_some();"),
+        at(&adopt, "*state.token.lock().unwrap() = Some(registered.token);"),
+        at(&adopt, "    if !keeps_lock {\n        end_app_lock(app);\n    }\n"),
+    );
+    assert!(own < new && new < lock && lock < at(&adopt, "    drop(one_at_a_time);"), "{adopt}");
 }
 
 #[test]
@@ -1309,7 +1430,7 @@ fn a_key_store_that_can_not_be_read_leaves_the_lock_as_it_was() {
         state.lock.prove(std::time::Instant::now());
         assert!(set_pin(&state, "2468").is_err());
         *state.token.lock().unwrap() = None;
-        forget_app_lock(&state).unwrap();
+        state.forget_app_lock();
         assert!(!state.lock.is_locked());
     }
 }
@@ -1320,30 +1441,29 @@ fn a_forgotten_pin_never_leaves_a_sign_in_without_its_lock() {
     // The key store could not be read at the start, and can be now: the sign-in there goes before the lock does.
     let dir = tempfile::tempdir().unwrap();
     let state = with_a_lock(dir.path());
-    state.token_store.save("7|eld_A").unwrap();
+    *state.token.lock().unwrap() = None;
     state.note_sign_in("https://ledger.example.test", &[], "01JB", "Work laptop").unwrap();
-    forget_app_lock(&state).unwrap();
+    state.forget_app_lock();
     assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(None), Ok(None)));
     let told = crate::sign_outs::waiting(state.token_store.as_ref(), None, 0);
     assert_eq!(told.iter().map(|e| (e.server.as_str(), e.key.as_str())).collect::<Vec<_>>(), [("https://ledger.example.test", "7|eld_A")], "its server hears of it");
     // Not when that key may be another server's (a sign-in a crash cut short): it goes, and no server gets it.
     let dir = tempfile::tempdir().unwrap();
     let state = with_a_lock(dir.path());
-    state.token_store.save("8|eld_B").unwrap();
+    *state.token.lock().unwrap() = None;
     state.note_sign_in("https://ledger.example.test", &[], "01JB", "Work laptop").unwrap();
     *state.cut_short.lock().unwrap() = crate::owner::CutShort::Forget;
-    forget_app_lock(&state).unwrap();
+    state.forget_app_lock();
     assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(None), Ok(None)));
     assert!(crate::sign_outs::waiting(state.token_store.as_ref(), None, 0).is_empty());
     // Somebody who signed in meanwhile stays signed in, without the lock of before.
     let dir = tempfile::tempdir().unwrap();
     let state = with_a_lock(dir.path());
-    state.token_store.save("9|eld_C").unwrap();
-    *state.token.lock().unwrap() = Some("9|eld_C".into());
-    forget_app_lock(&state).unwrap();
+    signed_in(&state, "9|eld_C");
+    state.forget_app_lock();
     assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(Some("9|eld_C".into())), Ok(None)));
     let forgotten = include_str!("../commands.rs").split("pub async fn lock_forgotten(").nth(1).unwrap();
-    let order = ["unpair(app.clone()).await?;", "state.sign_in_lock.lock().await;", "forget_app_lock(&state)?;"].map(|step| forgotten.find(step).expect(step));
+    let order = ["return unpair(app.clone()).await;", "state.sign_in_lock.lock().await;", "end_app_lock(&app);"].map(|step| forgotten.find(step).expect(step));
     assert!(order.is_sorted(), "{order:?}");
     // It lets go of the sign-in no more: the lock stays with it.
     struct Keeps(crate::net::keychain::MemoryStore);
@@ -1373,10 +1493,11 @@ fn a_forgotten_pin_never_leaves_a_sign_in_without_its_lock() {
     let dir = tempfile::tempdir().unwrap();
     let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
     state.token_store = Box::new(Keeps(crate::net::keychain::MemoryStore::default()));
-    state.token_store.save("7|eld_A").unwrap();
+    signed_in(&state, "7|eld_A");
     set_pin(&state, "2468").unwrap();
     switch_app_lock(&state, true).unwrap();
-    forget_app_lock(&state).unwrap();
+    *state.token.lock().unwrap() = None;
+    state.forget_app_lock();
     assert!(!state.lock.is_locked(), "this run goes to the sign-in page");
     assert!(next_start(state).lock.is_locked(), "the next one is locked beside the sign-in that stayed");
 }
@@ -1510,16 +1631,15 @@ fn a_forgotten_pin_costs_the_sign_in_never_a_recording() {
     let dir = tempfile::tempdir().unwrap();
     let state = next_start(with_a_lock(dir.path()));
     assert!(state.lock.is_locked());
-    forget_app_lock(&state).unwrap();
+    // As at every sign-out (`unpair`): the token first, then its lock.
+    state.token_store.sign_out(None).unwrap();
+    *state.token.lock().unwrap() = None;
+    state.forget_app_lock();
     assert!(!state.lock.is_locked() && !state.settings().app_lock);
     assert_eq!(state.app_lock(), Ok(None));
-    assert!(!next_start(state).lock.is_locked());
-    // Signed out first: with the sign-in still there the lock would only be off.
+    let state = next_start(state);
+    assert!(!state.lock.is_locked() && state.token.lock().unwrap().is_none());
     let code = include_str!("../commands.rs");
-    let body = &code[code.find("pub async fn lock_forgotten(").unwrap()..];
-    let body = &body[..body.find("\n}\n").unwrap()];
-    let signed_in = body.find("if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {\n        unpair(app.clone()).await?;\n    }\n").expect("only without a sign-in nothing is signed out");
-    assert!(signed_in < body.find("forget_app_lock(&state)?;").unwrap(), "{body}");
     // The settings ask the key store before they say "off", whoever changes them.
     let update = &code[code.find("pub fn update_settings(app: AppHandle, patch: SettingsPatch)").unwrap()..];
     let update = &update[..update.find("\n}\n").unwrap()];
@@ -1548,11 +1668,27 @@ fn another_person_who_signs_in_finds_nothing_of_the_last_one() {
 
 #[test]
 fn a_sign_in_cut_short_that_waits_shows_no_list_of_recordings() {
-    // The list on the disk may be the last person's: it goes when that sign-in is finished (`owner::finish_cut_short`).
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(paths::library(dir.path()), r#"{"since":"x","items":[{"id":"s1","updated_at":"2026-10-25T10:00:00Z"}]}"#).unwrap();
-    let loaded = |dir: &std::path::Path| crate::AppState::load(dir.to_path_buf(), None).library.try_lock().unwrap().items.len();
-    assert_eq!(loaded(dir.path()), 1);
-    crate::owner::begin_sign_in(dir.path(), "https://ledger.example.test", &[]).unwrap();
-    assert_eq!(loaded(dir.path()), 0);
+    use crate::owner::CutShort;
+    let server = "https://ledger.example.test";
+    let list = r#"{"since":"x","items":[{"id":"s1","updated_at":"2026-10-25T10:00:00Z"}]}"#;
+    // The list on the disk may be the last person's: it goes when that sign-in is finished (`owner::finish_cut_short`), and
+    // until then nobody sees it. Also where the start could not finish it, and where its token is only forgotten.
+    for (named, blocked, waits) in [(true, false, CutShort::Nothing), (true, true, CutShort::Finish { pins: Vec::new() }), (false, false, CutShort::Forget)] {
+        let dir = tempfile::tempdir().unwrap();
+        crate::owner::Owner::new(server, Some("ayesha@example.test")).save(dir.path()).unwrap();
+        crate::settings::Settings { server_url: named.then(|| server.into()), ..Default::default() }.save(&dir.path().join("settings.json")).unwrap();
+        std::fs::write(paths::library(dir.path()), list).unwrap();
+        let start = || crate::AppState::load(dir.path().to_path_buf(), None);
+        assert_eq!(start().library.try_lock().unwrap().items.len(), 1);
+        crate::owner::begin_sign_in(dir.path(), server, &[]).unwrap();
+        if blocked {
+            // What waits for the last person can't be set aside: its next copy is in the way.
+            let mut usage = crate::net::uploader::UsageQueue::default();
+            usage.push(crate::net::models::UsageReport { report_id: "u-a".into(), ..Default::default() });
+            usage.save(&paths::usage(dir.path())).unwrap();
+            std::fs::create_dir(paths::held(dir.path()).with_extension("json.tmp")).unwrap();
+        }
+        let state = start();
+        assert_eq!((state.cut_short.lock().unwrap().clone(), state.library.try_lock().unwrap().items.len()), (waits, 0));
+    }
 }

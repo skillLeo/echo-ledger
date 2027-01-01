@@ -330,6 +330,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     };
     let ends = crate::sign_outs::of(&state);
     let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);
+    let keeps_lock = same_person && previous.token.is_some();
     // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
     // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
     // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
@@ -396,6 +397,10 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
+    // The app lock stays with the person who set it, as long as they are signed in here: nobody else's PIN opens this sign-in.
+    if !keeps_lock {
+        end_app_lock(app);
+    }
     drop(one_at_a_time);
     crate::sign_outs::replaced(&state, ends);
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
@@ -779,6 +784,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
         *state.token.lock().unwrap() = None;
     }
     state.sign_outs_wake.notify_one();
+    // The app lock was this person's: the next one is never behind their PIN.
+    end_app_lock(&app);
     // Live Translate asks for its keys in this sign-in: it stops with the sign-out.
     stop_live_translate(&app);
     // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
@@ -2806,47 +2813,32 @@ fn set_pin(state: &AppState, pin: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// The PIN is forgotten: this computer is signed out, and the lock goes with the sign-in. What opens the app is a new
-/// sign-in; a recording that runs goes on, and what waits for its upload waits for its account (`unpair`).
+/// The PIN is forgotten: this computer is signed out, and the lock goes with the sign-in, as at every sign-out (`unpair`).
+/// What opens the app is a new sign-in; a recording that runs goes on, and what waits for its upload waits for its account.
 #[tauri::command]
 pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
     // Without a sign-in (the key store could not be read, say) there is none to end, and nothing that could stop it.
     if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
-        unpair(app.clone()).await?;
+        return unpair(app.clone()).await;
     }
     {
         // One sign-in or sign-out at a time, as in `unpair`.
         let _one_at_a_time = state.sign_in_lock.lock().await;
-        forget_app_lock(&state)?;
+        end_app_lock(&app);
     }
-    let _ = app.emit("settings:changed", state.settings());
-    emit_lock(&app);
     Ok(status(&app))
 }
 
-/// Called once the sign-in it locked has ended. The key store's lock goes only after that sign-in, which may still be there
-/// when it could not be read at the start: never a sign-in without its lock. One that refuses now keeps nobody from the
-/// sign-in page; the lock is there again at the next start, and this way out with it.
-fn forget_app_lock(state: &AppState) -> AppResult<()> {
-    let gone = if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
-        Ok(()) // Somebody has signed in since.
-    } else {
-        let still_there = state.token_store.load().ok().flatten();
-        // The token of a sign-in cut short may be another server's than the settings name: no server hears of that one.
-        let named = still_there.filter(|_| *state.lock_cut_short() != crate::owner::CutShort::Forget);
-        state.token_store.sign_out(named.and_then(|key| crate::sign_outs::with_key(state, key)))
-    };
-    if let Err(e) = gone.and_then(|()| state.token_store.set_app_lock(None)) {
-        eprintln!("[echoledger] the app lock stays in the key store: {e}");
+/// The app lock ends with its sign-in (`AppState::forget_app_lock`), and the windows hear of it when one was there.
+fn end_app_lock(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let there = state.settings().app_lock || state.lock.is_locked();
+    state.forget_app_lock();
+    if there {
+        let _ = app.emit("settings:changed", state.settings());
+        emit_lock(app);
     }
-    state.sign_outs_wake.notify_one();
-    state.lock.know(None);
-    let _ = std::fs::remove_file(paths::app_lock(&state.data_dir));
-    state.update_settings(|s| s.app_lock = false)?;
-    state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();
-    state.lock.set_locked(false);
-    Ok(())
 }
 
 /// Locks an idle app after the chosen minutes. Checks twice a minute; costs nothing while the lock is off.

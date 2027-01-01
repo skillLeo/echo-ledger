@@ -1053,7 +1053,7 @@ which task and on what terms is in the Privacy Policy.
 
 - **Windows and Mac:** **Account → This computer → App lock**. Set a PIN. Windows Hello, Touch ID or your Mac's password
   can unlock it too. The window locks after the time you choose. Recording carries on while it is locked. Turning the
-  lock off or changing the PIN asks for your PIN first.
+  lock off or changing the PIN asks for your PIN first. Signing out turns the lock off: set a PIN again after you sign in.
 - **Phone:** **Settings → Privacy & security → App lock**. It uses your fingerprint, face or phone PIN, so your
   phone needs a screen lock first. **Hide content in Recents and screenshots** keeps your recordings private.
 - **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a

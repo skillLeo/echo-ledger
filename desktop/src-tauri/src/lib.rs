@@ -396,24 +396,94 @@ impl AppState {
 
     /// Locked or not, once the key store was read for the first time (`load_token`): as it says there.
     pub fn settle_app_lock(&self) {
-        let signed_in = self.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+        if self.token.lock().unwrap_or_else(|p| p.into_inner()).is_none() {
+            return self.without_a_sign_in();
+        }
         let shut = match self.token_store.app_lock() {
+            // The sign-in there came without it: an older version's since, perhaps somebody else's. Nobody is signed in.
+            Ok(None) if self.lock_is_lost() => match self.token_store.sign_out(sign_outs::of(self)) {
+                Ok(()) => {
+                    *self.token.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                    return self.without_a_sign_in();
+                }
+                Err(e) => {
+                    eprintln!("[echoledger] the app lock is gone, and the sign-in could not be taken away with it: {e}");
+                    self.lock.know(None);
+                    true
+                }
+            },
             Ok(lock) => self.take_in(lock).is_some_and(|lock| lock.on),
-            // Nobody knows. Beside a sign-in it is shut, whatever the files say: the computer's own check or a new sign-in
-            // opens it. Without one there is nothing to lock away, and the sign-in page must be reached.
+            // Nobody knows: it is shut, whatever the files say. The computer's own check or a new sign-in opens it.
             Err(e) => {
                 eprintln!("[echoledger] the app lock could not be read: {e}");
-                signed_in
+                true
             }
         };
         self.lock.set_locked(shut);
+    }
+
+    /// Nobody is signed in at the start: there is nothing to lock away, and the sign-in page must be reached. The lock belongs
+    /// to a sign-in, so one that lies there without it, left behind or put there since with a PIN of somebody else's choice,
+    /// never gets into the next one. Nor does a list of recordings (an older version leaves one for whoever comes next).
+    fn without_a_sign_in(&self) {
+        self.lock.set_locked(false);
+        // Only where that is certain: a key store that could not be read may hold the sign-in and its lock.
+        if self.token_store.load() != Ok(None) {
+            return;
+        }
+        if self.settings().app_lock || paths::app_lock(&self.data_dir).exists() || self.token_store.app_lock().is_ok_and(|lock| lock.is_some()) {
+            self.forget_app_lock();
+        }
+        self.lock.know(None);
+        if let Ok(mut library) = self.library.try_lock() {
+            *library = LibraryCache::default();
+        }
+        let _ = std::fs::remove_file(paths::library(&self.data_dir));
+    }
+
+    /// The lock goes: its sign-in has ended, or another person's took its place. The key store's goes only after that sign-in,
+    /// which may still be there when it could not be read at the start: never a sign-in without its lock. One that refuses now
+    /// keeps nobody from the sign-in page, and goes at the next start.
+    pub fn forget_app_lock(&self) {
+        let gone = if self.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+            Ok(()) // Somebody else is signed in by now.
+        } else {
+            let still_there = self.token_store.load().ok().flatten();
+            // The token of a sign-in cut short may be another server's than the settings name: no server hears of that one.
+            let named = still_there.filter(|_| *self.lock_cut_short() != owner::CutShort::Forget);
+            self.token_store.sign_out(named.and_then(|key| sign_outs::with_key(self, key)))
+        };
+        if let Err(e) = gone.and_then(|()| self.token_store.set_app_lock(None)) {
+            eprintln!("[echoledger] the app lock stays in the key store: {e}");
+        }
+        self.sign_outs_wake.notify_one();
+        self.lock.know(None);
+        let _ = std::fs::remove_file(paths::app_lock(&self.data_dir));
+        if self.settings().app_lock
+            && let Err(e) = self.update_settings(|s| s.app_lock = false)
+        {
+            eprintln!("[echoledger] the settings still say that the app lock is on: {e}");
+        }
+        self.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();
+        self.lock.set_locked(false);
+    }
+
+    /// The PIN of a version before 2.4.1, in its file.
+    fn pin_of_before(&self) -> Option<String> {
+        lock::LockFile::load(&paths::app_lock(&self.data_dir)).pin_hash.filter(|hash| !hash.is_empty())
+    }
+
+    /// Where the key store names no lock: whether there was one all the same. The settings say so, which older versions leave
+    /// as they are, and no file has its PIN.
+    fn lock_is_lost(&self) -> bool {
+        self.settings().app_lock && self.pin_of_before().is_none()
     }
 
     /// The lock the key store named the first time it was read in this run, and it counts from here on. A file that somebody
     /// deleted or changed opens nothing. The PIN of a version before 2.4.1, in its file, is taken in now and only now.
     fn take_in(&self, lock: Option<lock::AppLock>) -> Option<lock::AppLock> {
         let file = paths::app_lock(&self.data_dir);
-        let of_before = lock.is_none().then(|| lock::LockFile::load(&file).pin_hash).flatten().filter(|hash| !hash.is_empty());
+        let of_before = lock.is_none().then(|| self.pin_of_before()).flatten();
         let lock = match of_before.map(|pin_hash| lock::AppLock { pin_hash, on: self.settings().app_lock }) {
             None => lock,
             Some(of_before) => {
@@ -438,16 +508,20 @@ impl AppState {
         lock
     }
 
-    /// The app lock of this run, none without a PIN. One that could not be read at the start is asked for again.
+    /// The app lock of this run, none without a PIN or without a sign-in. One that could not be read at the start is asked for
+    /// again.
     pub fn app_lock(&self) -> Result<Option<lock::AppLock>, String> {
         if let Some(known) = self.lock.known() {
             return Ok(known);
         }
+        let here = self.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if here.is_none() {
+            return Ok(None);
+        }
         let lock = self.token_store.app_lock()?;
         // Whoever took the lock away took the sign-in with it: unless that is the one read at the start, nothing opens, and
-        // no file counts.
-        let here = self.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        if here.is_none() || self.token_store.load() != Ok(here) {
+        // no file counts. Nor where a lock is lost (`settle_app_lock`).
+        if self.token_store.load() != Ok(here) || (lock.is_none() && self.lock_is_lost()) {
             self.lock.know(lock.clone());
             return Ok(lock);
         }
