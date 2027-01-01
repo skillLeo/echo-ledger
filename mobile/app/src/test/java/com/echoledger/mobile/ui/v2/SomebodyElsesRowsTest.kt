@@ -120,6 +120,7 @@ class SomebodyElsesRowsTest : ScreenTest() {
         assertEquals("nothing for all of them", 0, buttons("Delete all").fetchSemanticsNodes().size)
         press("Transcribe")
         pumpUntil("hers is kept") { state("hers") == "queued" }
+        pumpUntil("its question to go") { buttons("Transcribe").fetchSemanticsNodes().isEmpty() }
         pumpUntil("in progress, it says the same") { shown(sentence) == 1 }
         assertEquals(0, shown("Zainab"))
         assertEquals("Zainab", app.peekRecording("hers")!!.callerName)
@@ -148,6 +149,7 @@ class SomebodyElsesRowsTest : ScreenTest() {
         assertEquals(0, shown("Zainab"))
         assertEquals("of one's own alone", 1, shown(savedAfterClose))
         assertEquals("a title for one's own", 2, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        assertEquals("with its Rename", 2, buttons("Rename").fetchSemanticsNodes().size)
         assertEquals("and a project", 2, compose.onAllNodes(hasContentDescription("Project: none")).fetchSemanticsNodes().size)
         assertEquals("all three choices on each", 3, buttons("Save audio only").fetchSemanticsNodes().size)
 

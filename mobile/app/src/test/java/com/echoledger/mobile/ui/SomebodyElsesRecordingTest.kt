@@ -3,8 +3,16 @@ package com.echoledger.mobile.ui
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.net.Uri
+import android.widget.FrameLayout
+import android.widget.TextView
+import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.AfterCallActions
 import com.echoledger.mobile.calls.CallChoice
+import com.echoledger.mobile.calls.CallPictures
+import com.echoledger.mobile.calls.CallScreenshots
+import com.echoledger.mobile.calls.CallShot
+import com.echoledger.mobile.calls.CallShots
 import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.calls.PostCallPrompt
 import com.echoledger.mobile.core.Owner
@@ -87,6 +95,7 @@ class SomebodyElsesRecordingTest : AppTest() {
 
     @After
     fun noCard() {
+        CallPictures.ours = CallShots { emptyList() }
         AfterCallBar.hide()
         DecisionPopup.resetForTest()
         DecisionPopup.drainForTest()
@@ -146,6 +155,7 @@ class SomebodyElsesRecordingTest : AppTest() {
         signsIn(owner)
         pumpUntil("somebody else is here") { vm.settings.value.reader?.email == owner }
 
+        val stored = app.peekRecording("keep")
         val changes = listOf(
             vm.setPendingTitle("keep", "My own title"),
             vm.setPendingTitle("keep", ""),
@@ -154,7 +164,7 @@ class SomebodyElsesRecordingTest : AppTest() {
             vm.setPendingLanguage("keep", "en")
         )
         pumpUntil("the changes") { changes.all { it.isCompleted } }
-        assertEquals(words, said(app.peekRecording("keep")!!))
+        assertEquals(stored, app.peekRecording("keep"))
         assertNull("no question about a language", vm.learn.value)
 
         val decided = listOf(
@@ -164,8 +174,9 @@ class SomebodyElsesRecordingTest : AppTest() {
         )
         pumpUntil("the choices") { decided.all { it.isCompleted } }
         for (id in listOf("keep", "named")) {
-            assertEquals(id, "queued", app.peekRecording(id)!!.state)
-            assertEquals(id, words, said(app.peekRecording(id)!!))
+            val kept = app.peekRecording(id)!!
+            assertEquals(id, "queued" to "Rent of Zainab", kept.state to kept.title)
+            assertEquals(id, words, said(kept))
         }
         assertNull(app.peekRecording("gone"))
 
@@ -224,7 +235,9 @@ class SomebodyElsesRecordingTest : AppTest() {
             answer()
             DecisionPopup.drainForTest()
             shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20_000))
-            assertEquals("no habit of whoever is here", "transcribe" to 3, streak())
+            // The line is over without Undo: now a choice would be counted, in a step of its own.
+            DecisionPopup.drainForTest()
+            assertEquals("no habit of whoever is here: $id", "transcribe" to 3, streak())
             DecisionPopup.resetForTest()
         }
     }
@@ -261,6 +274,8 @@ class SomebodyElsesRecordingTest : AppTest() {
             AfterCallActions.drainForTest()
         }
         listOf("hers", "hers-2").forEach { whole(it) }
+        val start = CallScreenshots.epochMs(app.peekRecording("hers")!!.startedAt)!!
+        CallPictures.ours = CallShots { listOf(CallShot(Uri.parse("file:///shots/1.png"), start + 3_000, 3_000)) }
         signsIn(owner)
         offersAlways()
         settled { it.copy(uiFlags = it.uiFlags + (CallChoice.NOTIFY_FLAG to true), afterCallBar = true) }
@@ -276,6 +291,7 @@ class SomebodyElsesRecordingTest : AppTest() {
         assertEquals(3, notices().size)
         assertEquals(emptyList<String>(), words.filter { it in shade() })
         assertTrue(shade(), "Sample Caller · call saved" in shade())
+        assertEquals("the pictures of one's own call alone", 1, "Add screenshots".toRegex().findAll(shade()).count())
 
         runBlocking {
             AfterCallActions.transcribe(app, listOf("hers"))
@@ -286,23 +302,24 @@ class SomebodyElsesRecordingTest : AppTest() {
         assertEquals("their own counts", "transcribe" to 4, streak())
     }
 
-    /** The sentence that explains the notice once is kept for the first call of their own, and Delete in the notice is no habit. */
+    /** The sentence that explains the question once is kept for the first call of their own, and Delete in the notice is no habit. */
     @Test
-    fun `the first notice about it explains nothing and uses nothing up, and its Delete counts for nobody`() {
+    fun `the first question about it explains nothing and uses nothing up, and its Delete counts for nobody`() {
         whole("hers")
         signsIn(owner)
-        settled {
-            it.copy(
-                uiFlags = it.uiFlags + (CallChoice.NOTIFY_FLAG to true),
-                callChoiceHintShown = false,
-                callChoiceStreak = "transcribe",
-                callChoiceStreakCount = 2
-            )
-        }
+        settled { it.copy(callChoiceHintShown = false, callChoiceStreak = "transcribe", callChoiceStreakCount = 2) }
+        fun keptForTheirOwn() = assertFalse(runBlocking { app.graph.settings.current() }.callChoiceHintShown)
+        PostCallPrompt.show(app, app.peekRecording("hers")!!, "dark")
+        assertFalse("on the card", (DecisionPopup.shown as CallCardScreen.Ask).hint)
+        DecisionPopup.drainForTest()
+        keptForTheirOwn()
+        DecisionPopup.resetForTest()
+
+        settled { it.copy(uiFlags = it.uiFlags + (CallChoice.NOTIFY_FLAG to true)) }
         PostCallPrompt.show(app, app.peekRecording("hers")!!, "dark")
         AfterCallActions.drainForTest()
         assertEquals(listOf("WhatsApp · call saved | WhatsApp · 1:00 | Transcribe | Delete"), shade().lines())
-        assertFalse("kept for their own", runBlocking { app.graph.settings.current() }.callChoiceHintShown)
+        keptForTheirOwn()
 
         notices().single().actions.single { it.title.toString() == "Delete" }.actionIntent.send()
         pumpUntil("it to be on its way out") { app.peekRecording("hers")?.state == Decisions.DISCARDING && "Deleted" in shade() }
@@ -316,7 +333,9 @@ class SomebodyElsesRecordingTest : AppTest() {
     fun `a call that still runs names its caller only to the person it began under`() {
         fun said(notice: Notification) = notice.extras.getCharSequence("android.title").toString()
         fun notice() = said(notices().single { it.extras.getCharSequence("android.text") == "0:12" })
-        fun draws() = Notifications.recording(app, "Recording call with Zainab", "0:12", call = true)
+        fun draws(paused: Boolean = false) = Notifications.recording(app, "Recording call with Zainab", "0:12", paused, call = true)
+        fun big() = notices().single { it.extras.getCharSequence("android.text") == "0:12" }.bigContentView
+            .apply(app, FrameLayout(app)).findViewById<TextView>(R.id.rec_title).text.toString()
         val names = RunningCall.namesCaller
         try {
             RecordingService.pillState.value = PillState(who = "Zainab", call = true)
@@ -330,6 +349,7 @@ class SomebodyElsesRecordingTest : AppTest() {
 
             signsIn(owner)
             pumpUntil("the name to go") { !names.value && notice() == "Recording call" }
+            assertEquals("open in the shade too", "Recording call", big())
             assertEquals("and it stays away", "Recording call", said(draws()))
             assertEquals("the recording goes on", "Zainab", RecordingService.live.value.who)
 
@@ -337,9 +357,13 @@ class SomebodyElsesRecordingTest : AppTest() {
             pumpUntil("it is hers") { names.value }
             assertEquals("Recording call with Zainab", said(draws()))
 
-            // Nobody is signed in: to nobody, also of a call that begins then.
+            // Nobody is signed in: to nobody, also while it is paused, and of a call that begins then.
+            RecordingService.pillState.value = PillState(who = "Zainab", call = true, paused = true)
+            app.getSystemService(NotificationManager::class.java).notify(Notifications.ID_FOREGROUND, draws(paused = true))
+            assertEquals("Paused · Recording call with Zainab" to "Paused · Recording call with Zainab", notice() to big())
             runBlocking { app.signOutLocally() }
-            pumpUntil("nobody to be here") { !names.value }
+            pumpUntil("nobody to be here") { !names.value && notice() == "Paused · Recording call" }
+            assertEquals("Paused · Recording call", big())
             RecordingService.live.value = LiveRecording()
             pumpUntil("the call to end") { names.value }
             RecordingService.live.value = LiveRecording(active = true, who = "Zainab")
