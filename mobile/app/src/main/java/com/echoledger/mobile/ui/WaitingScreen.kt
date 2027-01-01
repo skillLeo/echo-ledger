@@ -85,8 +85,6 @@ fun WaitingSummaryCard(waiting: List<LocalRecording>, onReview: () -> Unit, modi
             WaitingSummary.line(waiting),
             style = type.labelM.tabular(),
             color = c.textMuted,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         EchoButton("Review", onReview, kind = ButtonKind.Text)

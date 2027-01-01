@@ -34,7 +34,9 @@ import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.TextCuts
+import com.echoledger.mobile.ui.WaitingSummaryCard
 import com.echoledger.mobile.ui.v2.activity.ActivityActions
 import com.echoledger.mobile.ui.v2.activity.V2ActivityContent
 import com.echoledger.mobile.ui.v2.assistant.AssistantHub
@@ -223,6 +225,15 @@ class RoomForTheYearTest : ScreenTest() {
             }
         }
     )
+
+    /** The older pages' line for the calls that wait, beside its button: the oldest day, and the length behind it. */
+    @Test
+    fun theCallsThatWait() {
+        val waiting = listOf("call-1" to "2026-10-21T14:00:00Z", "call-2" to "2026-12-30T09:30:00Z").map { (id, at) ->
+            app.storeRecording(id = id, state = "pending_decision", durationMs = 4_500_000, startedAt = at)
+        }
+        assertEquals(whole, cutOn("2 calls waiting", { true }) { WaitingSummaryCard(waiting, onReview = {}) })
+    }
 
     /** A time of this year stays where it was, with any text; one of another year makes room only when the text is larger. */
     @Test
