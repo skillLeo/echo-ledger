@@ -238,7 +238,7 @@ fn the_session_ends_with_its_sign_in_and_the_recording_goes_on() {
         "if call_over(running_now.as_deref()) {\n        let taken = state.assist.take_session(&started.session_id);\n        if signed_out() {\n            end_with_sign_in(app, taken, Ok(theirs));\n            return Err(offer_gone());",
         "undo(app, &attempt.left(",
         "show_window(app);",
-        "if signed_out() {\n        end_with_sign_in(app, state.assist.take_session(&started.session_id), Ok(theirs));\n        return Err(offer_gone());",
+        "if signed_out() {\n        let taken = state.assist.take_session(&started.session_id);\n        release_stream(app, &started.session_id);\n        end_with_sign_in(app, taken, Ok(theirs));\n        return Err(offer_gone());",
         "Ok(started)",
     ]);
 }
@@ -255,7 +255,7 @@ fn a_start_that_is_undone_never_deletes_the_recording_of_somebody_who_signed_out
     assert!(next.is_none() && !is_left(&app.state, "nobody knows"), "one that is decided about is gone anyway");
     // Asked first, whoever undoes a start and why: every way goes through it.
     let live = include_str!("live.rs").split("\n#[cfg(test)]\nmod ").next().unwrap();
-    in_order(body(live, "async fn undo("), &["let started = attempt.started_recording.as_deref();", "if started.is_some_and(|started| is_left(&state, started)) {\n        return;", "Undo::Discard => {", "crate::actions::cancel_recording(app, started).await"]);
+    in_order(body(live, "async fn undo("), &["let started = attempt.started_recording.as_deref();", "if [started, running.as_deref()].into_iter().flatten().any(|recording| is_left(&state, recording)) {\n        return;", "Undo::Discard => {", "crate::actions::cancel_recording(app, started).await"]);
     assert_eq!(live.matches("cancel_recording(").count(), 1, "nothing else of Live Assist discards a recording");
 }
 

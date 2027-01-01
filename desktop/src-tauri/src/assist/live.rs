@@ -1305,9 +1305,11 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
     super::screen_help::session_started(app, deeper_left);
-    // Signed out in this very moment: the card had closed before the words above came.
+    // Signed out in this very moment: the card had closed before the words above came, and the stream before it was asked for.
     if signed_out() {
-        end_with_sign_in(app, state.assist.take_session(&started.session_id), Ok(theirs));
+        let taken = state.assist.take_session(&started.session_id);
+        release_stream(app, &started.session_id);
+        end_with_sign_in(app, taken, Ok(theirs));
         return Err(offer_gone());
     }
     Ok(started)
@@ -1875,14 +1877,14 @@ fn cancelled_by(state: &crate::AppState) -> Why {
     if super::enabled(&crate::ui_flags::cached(state)) { Why::Declined } else { Why::Failed }
 }
 
-/// Undoes what an attempt turned on; never the recording of somebody who has signed out since ([`is_left`]).
+/// Undoes what an attempt turned on; nothing once its person has signed out ([`is_left`]): the recording goes on, with its captions.
 async fn undo(app: &AppHandle, attempt: &Attempt, why: Why) {
     let state = app.state::<crate::AppState>();
     let started = attempt.started_recording.as_deref();
-    if started.is_some_and(|started| is_left(&state, started)) {
+    let running = state.capture.info().map(|i| i.client_ref);
+    if [started, running.as_deref()].into_iter().flatten().any(|recording| is_left(&state, recording)) {
         return;
     }
-    let running = state.capture.info().map(|i| i.client_ref);
     let by_quit = started.is_some_and(|started| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).by_quit_alone(started));
     match undo_of(attempt, running.as_deref(), by_quit, why) {
         // The recording it started, by name: one that took its place since (the person stopped it and started their
@@ -3915,7 +3917,7 @@ mod tests {
             7,
             "the card's end, one as the next recording begins, one with its sign-in, an end by itself, a practice's, a practice out of Practice time or ended on the server, and one without its last turns"
         );
-        assert_eq!(live.matches("release_stream(").count(), 8);
+        assert_eq!(live.matches("release_stream(").count(), 9, "and a start whose person signed out in its last moment");
     }
 
     #[test]
