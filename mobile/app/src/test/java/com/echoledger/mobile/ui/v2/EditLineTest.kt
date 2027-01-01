@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.viewModelScope
+import com.echoledger.mobile.core.NoticeTarget
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
@@ -30,6 +32,7 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.LocalPeopleNames
+import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
@@ -37,12 +40,14 @@ import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -50,7 +55,8 @@ import org.robolectric.annotation.Config
 /**
  * Edit line on the recording page, as the computer's Edit text (bugs/PARITY.md section 3): the line's words saved to the
  * server, then "Always write X as Y" for the project when the server offers it, else the new words for the vocabulary. What
- * another device has written there meanwhile is never written over: it is shown, and the typed words wait.
+ * another device has written there meanwhile is never written over: it is shown, and the typed words wait. Words that were not
+ * saved are never lost while the app runs, whatever the person closes or opens.
  */
 @Config(shadows = [QuietMagnifier::class])
 class EditLineTest : ScreenTest() {
@@ -62,6 +68,9 @@ class EditLineTest : ScreenTest() {
 
     /** The recording as the page is given it. */
     private var recording by mutableStateOf(item())
+
+    /** False once the person has gone Back. */
+    private var open by mutableStateOf(true)
 
     private fun item() = LibraryItem(
         id = ServerFixtures.SESSION_ID,
@@ -111,7 +120,7 @@ class EditLineTest : ScreenTest() {
                 val toasts = rememberEchoToastState()
                 CompositionLocalProvider(LocalEchoToasts provides toasts, LocalPeopleNames provides people) {
                     androidx.compose.foundation.layout.Box {
-                        V2RecordingScreen(vm, recording, onBack = {})
+                        if (open) V2RecordingScreen(vm, recording, onBack = {})
                         EchoToastHost(toasts)
                     }
                 }
@@ -322,8 +331,8 @@ class EditLineTest : ScreenTest() {
         listOf(request.url.encodedPath.substringAfterLast('/'), field("index"), field("was")).joinToString(" ")
     }
 
-    /** The sheet is open with the typed words, says that they weren't saved, and [now] stands above them and on the page. */
-    private fun assertWaitsUnder(now: String) {
+    /** The sheet is open with the [typed] words, says that they weren't saved, and [now] stands above them and on the page. */
+    private fun assertWaitsUnder(now: String, typed: String = this.typed) {
         awaitText(notSaved)
         pumpUntil("\"$now\" in the sheet and on the page") {
             listOf(hasAnyAncestor(isDialog()), !hasAnyAncestor(isDialog())).all { place ->
@@ -337,6 +346,54 @@ class EditLineTest : ScreenTest() {
     }
 
     private val sheetIsClosed get() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()
+
+    private fun closeTheSheet() {
+        press("Close")
+        pumpUntil("the sheet to close") { sheetIsClosed }
+    }
+
+    /** What the phone says itself, whatever page is open (the shell shows it on every one). */
+    private val waitsInBilalTraders =
+        "Your changes to Bilal Traders weren't saved. What you typed stays in its line until you close EchoLedger."
+
+    private fun awaitSaid(words: String) {
+        pumpUntil("the phone to say something") { vm.message.value != null }
+        assertEquals(words, vm.message.value)
+    }
+
+    /** A notice opens another recording in the place of this one. */
+    private fun openAnotherRecording() {
+        val text = "01JTRANSCRIPT00000000000C"
+        val lines = """[{"channel":1,"speaker":"Me","start_ms":0,"end_ms":900,"text":"Another recording.","words":[]}]"""
+        val there = ServerFixtures.transcript(segments = lines).replace(ServerFixtures.TRANSCRIPT_ID, text)
+        server.on("GET", "/api/transcripts/$text", FakeServer.json(200, there))
+        recording = item().copy(
+            id = "01JSESSION0000000000000B",
+            title = "Sample call",
+            transcript = item().transcript!!.copy(finalTranscriptId = text)
+        )
+        awaitText("Another recording.")
+    }
+
+    /** Improve has ended, and the page has read the better transcript. */
+    private fun improveEnds() {
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, improved()))
+        recording = item().copy(transcript = item().transcript!!.copy(finalTranscriptId = better))
+        awaitText("How are you?")
+    }
+
+    /** The page of a recording with two versions: [improved], and before it the transcript of every other test. */
+    private fun pageOfTwoVersions() {
+        val first = ServerFixtures.TRANSCRIPT_ID
+        val both = item().transcript!!.copy(finalTranscriptId = better, alternateTranscriptId = first, alternateStatus = "completed")
+        recording = item().copy(transcript = both)
+        val row = ServerFixtures.libraryItem(ServerFixtures.SESSION_ID).replace(
+            """"final_transcript_id":"$first"""",
+            """"final_transcript_id":"$better","alternate_transcript_id":"$first","alternate_status":"completed""""
+        )
+        page(edited(typed), opened = improved(), first = "How are you?", row = row)
+        server.on("GET", edit, FakeServer.json(200, ServerFixtures.transcript()))
+    }
 
     @Test
     fun theNewerWordsAreShownAndTheTypedOnesWaitUntilThePersonTriesAgain() {
@@ -380,15 +437,7 @@ class EditLineTest : ScreenTest() {
 
     @Test
     fun anEditOfThePreviousVersionNeverGoesIntoIt() {
-        val first = ServerFixtures.TRANSCRIPT_ID
-        val both = item().transcript!!.copy(finalTranscriptId = better, alternateTranscriptId = first, alternateStatus = "completed")
-        recording = item().copy(transcript = both)
-        val row = ServerFixtures.libraryItem(ServerFixtures.SESSION_ID).replace(
-            """"final_transcript_id":"$first"""",
-            """"final_transcript_id":"$better","alternate_transcript_id":"$first","alternate_status":"completed""""
-        )
-        page(edited(typed), opened = improved(), first = "How are you?", row = row)
-        server.on("GET", edit, FakeServer.json(200, ServerFixtures.transcript()))
+        pageOfTwoVersions()
         press("Previous")
         awaitText("Hi, thanks for calling.")
         server.on("PATCH", edit, refusedFor(improved(), "transcript_replaced"))
@@ -406,10 +455,7 @@ class EditLineTest : ScreenTest() {
         page(edited(typed))
         openClientLine()
         compose.onNode(hasSetTextAction()).performTextReplacement(typed)
-        // Improve has ended meanwhile, and the page has read the better transcript.
-        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, improved()))
-        recording = item().copy(transcript = item().transcript!!.copy(finalTranscriptId = better))
-        awaitText("How are you?")
+        improveEnds()
         server.on("PATCH", "/api/transcripts/.+", refusedFor(improved(), "transcript_replaced"))
         press("Save")
 
@@ -418,33 +464,331 @@ class EditLineTest : ScreenTest() {
     }
 
     @Test
-    fun closingTheSheetDropsTheTypedWordsAndTheLineOpensWithTheNewerOnes() {
+    fun aMenuOpenedBeforeImproveEndedEditsTheLineItWasOpenedOn() {
+        page(edited(typed))
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[1].performClick()
+        compose.waitForIdle()
+        improveEnds()
+        press("Edit line")
+        compose.onNode(hasSetTextAction() and hasText("Hi, thanks for calling.")).performTextReplacement(typed)
+        server.on("PATCH", "/api/transcripts/.+", refusedFor(improved(), "transcript_replaced"))
+        press("Save")
+
+        assertWaitsUnder("Hi, thank you for calling.")
+        assertEquals(listOf("${ServerFixtures.TRANSCRIPT_ID} 1 Hi, thanks for calling."), tries())
+    }
+
+    // ---- words that were not saved -------------------------------------------------------------------------------------
+
+    @Test
+    fun aSheetClosedWhileItSavedComesBackWithTheTypedWords() {
+        page(edited(typed))
+        val gates = ArrayDeque(listOf(server.hold(), server.hold()))
+        val answers = ArrayDeque(listOf("Hi, thanks for ringing.", "Hi, thanks for the call."))
+        val held = gates.toList()
+        server.on("PATCH", edit) { refusedFor(edited(answers.removeFirst())).also { gates.removeFirst().await() } }
+        typeAndSave(typed)
+        closeTheSheet()
+        held[0].open()
+        assertWaitsUnder("Hi, thanks for ringing.")
+
+        // And so after the next try, also when they were closed and opened once more in between.
+        closeTheSheet()
+        press("The line could not be saved.")
+        press("Try again")
+        closeTheSheet()
+        held[1].open()
+        assertWaitsUnder("Hi, thanks for the call.")
+    }
+
+    @Test
+    fun closingTheSheetDropsNothingAndDiscardGivesTheWordsUp() {
         page(edited(typed))
         server.on("PATCH", edit, refusedFor(edited("Hi, thanks for ringing.")))
         typeAndSave(typed)
         assertWaitsUnder("Hi, thanks for ringing.")
-        press("Close")
-        pumpUntil("the sheet to close") { sheetIsClosed }
+        val further = "Hi, thanks for calling Farooq and Sana."
+        compose.onNode(hasSetTextAction()).performTextReplacement(further)
+        closeTheSheet()
 
+        // The person has seen them: the sheet stays closed, and a button under the line opens it.
+        compose.mainClock.advanceTimeBy(2_000)
+        assertTrue("it opens by itself only once", sheetIsClosed)
+        press("The line could not be saved.")
+        assertWaitsUnder("Hi, thanks for ringing.", further)
+
+        press("Discard")
+        pumpUntil("the sheet to close") { sheetIsClosed }
+        assertTrue("nothing waits under the line any more", gone("The line could not be saved."))
         openClientLine()
         compose.onNode(hasSetTextAction() and hasText("Hi, thanks for ringing.")).assertExists()
         assertTrue(gone(notSaved))
         assertTrue("Save, as for any line", compose.onAllNodes(hasText("Try again")).fetchSemanticsNodes().isEmpty())
+        assertTrue("nothing to give up", compose.onAllNodes(hasText("Discard")).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** The line's ⋮ opens the same words: no second set of them for one line. */
+    @Test
+    fun theLinesMenuOpensTheWordsThatWaitUntilNothingIsLeftToSave() {
+        page(edited(typed))
+        val cases = listOf("Hi, thanks for ringing." to "Hi, thanks  for ringing. ", "Hi, thanks for the call." to " ")
+        for ((newer, nothing) in cases) {
+            server.on("PATCH", edit, refusedFor(edited(newer)))
+            typeAndSave(typed)
+            assertWaitsUnder(newer)
+            closeTheSheet()
+            openClientLine()
+            assertWaitsUnder(newer)
+
+            compose.onNode(hasSetTextAction()).performTextReplacement(nothing)
+            closeTheSheet()
+            assertTrue("nothing is left to save in <$nothing>", gone("The line could not be saved."))
+        }
     }
 
     @Test
-    fun aSheetClosedWhileItSavedSaysThatTheWordsWereNotSaved() {
+    fun whenThePageWasLeftThePhoneNamesTheRecordingAndItsLineOpensWithTheTypedWords() {
         page(edited(typed))
         val gate = server.hold()
         server.on("PATCH", edit) { refusedFor(edited("Hi, thanks for ringing.")).also { gate.await() } }
         typeAndSave(typed)
-        press("Close")
-        pumpUntil("the sheet to close") { sheetIsClosed }
+        openAnotherRecording()
         gate.open()
 
+        awaitSaid(waitsInBilalTraders)
+        assertEquals(NoticeTarget.Recording(ServerFixtures.SESSION_ID), vm.messageTarget.value)
+        assertTrue("never on another recording's page", sheetIsClosed)
+
+        server.on("GET", edit, FakeServer.json(200, edited("Hi, thanks for ringing.")))
+        repeat(2) {
+            recording = item()
+            assertWaitsUnder("Hi, thanks for ringing.")
+            openAnotherRecording()
+        }
+    }
+
+    @Test
+    fun whenThePageWasLeftTheSaveGoesOnAndOnlyWhatFailedIsSaid() {
+        page(edited(typed))
+        val gates = listOf(server.hold(), server.hold())
+        server.on("PATCH", edit) { FakeServer.json(200, edited(typed)).also { gates[0].await() } }
+        typeAndSave(typed)
+        openAnotherRecording()
+        gates[0].open()
+        pumpUntil("the line to be saved") { vm.unsavedLines.lines.value.isEmpty() }
+        compose.waitForIdle()
+        assertTrue("nothing of it on another recording's page", gone("Line saved") && gone("so transcripts get them right"))
+        server.on("GET", edit, FakeServer.json(200, edited(typed)))
+        recording = item()
+        awaitText(typed)
+        assertTrue("nothing waits", sheetIsClosed && gone("The line could not be saved."))
+        assertNull(vm.message.value)
+
+        val more = "Hi, thanks for calling Farooq and Sana."
+        server.on("PATCH", edit) { FakeServer.json(503, """{"message":"Try again."}""").also { gates[1].await() } }
+        typeAndSave(more)
+        open = false
+        compose.waitForIdle()
+        gates[1].open()
+        awaitSaid(waitsInBilalTraders)
+        open = true
+        pumpUntil("the sheet to open") { !sheetIsClosed }
+        compose.onNode(hasSetTextAction() and hasText(more)).assertIsEnabled()
         awaitText("The line could not be saved.")
-        awaitText("Hi, thanks for ringing.")
-        assertTrue(sheetIsClosed)
+    }
+
+    /** The app's screen goes for good while a line is on its way: its words wait for the next time it opens. */
+    @Test
+    fun whenTheAppsScreenGoesTheWordsOnTheirWayWait() {
+        page(edited(typed))
+        val gate = server.hold()
+        server.on("PATCH", edit) { FakeServer.json(503, """{"message":"Try again."}""").also { gate.await() } }
+        typeAndSave(typed)
+        open = false
+        compose.waitForIdle()
+        vm.viewModelScope.cancel()
+        vm = MainViewModel(app).clearedAfterTest()
+        open = true
+
+        pumpUntil("the sheet to open") { !sheetIsClosed }
+        compose.onNode(hasSetTextAction() and hasText(typed)).assertIsEnabled()
+        awaitText("The line could not be saved.")
+    }
+
+    /** Opened again while the line was still on its way, and what the page read then is the text from before. */
+    @Test
+    fun aPageThatIsStillReadingWhenTheLineIsSavedReadsAgain() {
+        page(edited(typed))
+        val patch = server.hold()
+        server.on("PATCH", edit) { FakeServer.json(200, edited(typed)).also { patch.await() } }
+        typeAndSave(typed)
+        openAnotherRecording()
+        val get = server.hold()
+        val reads = server.requestsTo("GET", edit).size
+        server.on("GET", edit) { FakeServer.json(200, ServerFixtures.transcript()).also { get.await() } }
+        recording = item()
+        pumpUntil("the page to read") { server.requestsTo("GET", edit).size > reads }
+        server.on("GET", edit, FakeServer.json(200, edited(typed)))
+        patch.open()
+        awaitText("Line saved")
+        get.open()
+        awaitText(typed)
+    }
+
+    @Test
+    fun wordsThatFailedAfterTheRecordingWasImprovedWaitInItsNewText() {
+        page(edited(typed))
+        val gate = server.hold()
+        server.on("PATCH", edit) { FakeServer.json(503, """{"message":"Try again."}""").also { gate.await() } }
+        typeAndSave(typed)
+        closeTheSheet()
+        improveEnds()
+        gate.open()
+
+        assertWaitsUnder("Hi, thank you for calling.")
+        server.on("PATCH", "/api/transcripts/$better", FakeServer.json(200, improved(third = typed)))
+        press("Try again")
+        awaitText("Line saved")
+        assertEquals(listOf("${ServerFixtures.TRANSCRIPT_ID} 1 Hi, thanks for calling.", "$better 2 Hi, thank you for calling."), tries())
+    }
+
+    /** The words are the ones of the version before: looking at that one must not take them for saved. */
+    @Test
+    fun whileThePreviousVersionIsLookedAtTheWordsWaitInTheCurrentOne() {
+        val before = "Hi, thanks for calling."
+        pageOfTwoVersions()
+        val gate = server.hold()
+        server.on("PATCH", "/api/transcripts/$better") {
+            refusedFor(improved(third = "Hi, thank you for ringing.")).also { gate.await() }
+        }
+        typeAndSave(before)
+        closeTheSheet()
+        press("Previous")
+        awaitText(before)
+        gate.open()
+
+        awaitSaid(waitsInBilalTraders)
+        compose.waitForIdle()
+        assertTrue("the page stays where the person looks", sheetIsClosed && gone("Hi, thank you for ringing."))
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, improved(third = "Hi, thank you for ringing.")))
+        press("Current")
+        assertWaitsUnder("Hi, thank you for ringing.", before)
+    }
+
+    @Test
+    fun aLateSavedLineLeavesThePreviousVersionOnThePage() {
+        pageOfTwoVersions()
+        val gate = server.hold()
+        server.on("PATCH", "/api/transcripts/$better") { FakeServer.json(200, improved(third = typed)).also { gate.await() } }
+        typeAndSave(typed)
+        closeTheSheet()
+        press("Previous")
+        awaitText("Hi, thanks for calling.")
+        gate.open()
+        awaitText("Line saved")
+        assertTrue("the other version's line", gone("How are you?"))
+    }
+
+    /** What a saved line offers never lies over the line that is being typed in by then. */
+    @Test
+    fun theOffersOfALateSavedLineWaitUntilTheNextLineIsClosed() {
+        page(edited(typed))
+        val gate = server.hold()
+        server.on("PATCH", edit) { FakeServer.json(200, edited(typed)).also { gate.await() } }
+        typeAndSave(typed)
+        closeTheSheet()
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[0].performClick()
+        compose.waitForIdle()
+        press("Edit line")
+        gate.open()
+        awaitText("Line saved")
+        compose.onNode(hasSetTextAction() and hasText("Hello there.")).assertExists()
+        assertTrue("not over the open line", gone("so transcripts get them right"))
+        closeTheSheet()
+        awaitText("Add to Acme Holdings's words so transcripts get them right next time:")
+    }
+
+    /** Each answer brings the whole transcript: an older one that came last would show another line's old words as the saved ones. */
+    @Test
+    fun twoLinesAreSavedOneAfterTheOther() {
+        page(edited(typed))
+        val gate = server.hold()
+        server.on("PATCH", edit) { FakeServer.json(200, edited(typed)).also { gate.await() } }
+        typeAndSave(typed)
+        closeTheSheet()
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[0].performClick()
+        compose.waitForIdle()
+        press("Edit line")
+        compose.onNode(hasSetTextAction()).performTextReplacement("Hello Sana.")
+        press("Save")
+        // Long enough for a request that does not wait.
+        Thread.sleep(500)
+        compose.waitForIdle()
+        assertEquals("the first line has no answer yet", 1, server.requestsTo("PATCH", edit).size)
+
+        server.on("PATCH", edit, FakeServer.json(200, edited(typed).replace("Hello there.", "Hello Sana.")))
+        gate.open()
+        pumpUntil("both to be saved") { vm.unsavedLines.lines.value.isEmpty() }
+        assertEquals(2, server.requestsTo("PATCH", edit).size)
+        awaitText("Hello Sana.")
+        awaitText(typed)
+    }
+
+    /** No answer came: the transcript is read again, and the page shows what stands there, never the old words as the saved ones. */
+    @Test
+    fun afterAnAnswerThatWasLostThePageShowsWhatTheServerHas() {
+        page(edited(typed))
+        server.on("PATCH", edit, FakeServer.json(504, "{}"))
+        server.on("GET", edit, FakeServer.json(200, edited("Hi, thanks for ringing.")))
+        typeAndSave(typed)
+        assertWaitsUnder("Hi, thanks for ringing.")
+
+        // This time the words had arrived.
+        server.on("GET", edit, FakeServer.json(200, edited(typed)))
+        press("Try again")
+        awaitText("Line saved")
+        pumpUntil("the sheet to close") { sheetIsClosed }
+        awaitText(typed)
+        assertTrue(gone("Hi, thanks for ringing."))
+    }
+
+    /** Read again with the same words: the view on the page is still theirs, and is not asked for again. */
+    @Test
+    fun aFailedSaveLeavesTheViewOnThePage() {
+        val same = withViews(ServerFixtures.transcript(), "ready")
+        page(edited(typed), opened = same, views = roman("Paanch hazaar."), first = "Paanch hazaar.")
+        server.on("GET", "/api/transcripts/.+/views", roman(null))
+        server.on("PATCH", edit, FakeServer.json(503, """{"message":"Try again."}"""))
+        typeAndSave(typed)
+        awaitText("The line could not be saved.")
+        compose.waitForIdle()
+        assertTrue("the view is gone", !gone("Paanch hazaar."))
+    }
+
+    /** An engine's line can be longer than an edit may be: none of it is cut off, and the phone says why it can't be saved. */
+    @Test
+    fun aLineLongerThanAnEditMayBeKeepsItsEnd() {
+        val long = "word ".repeat(1_200) + "THE END"
+        val tooLong = "Use at most 5000 characters."
+        page(edited(typed), opened = edited(long), first = "Hello there.")
+        openClientLine()
+        compose.onNode(hasSetTextAction() and hasText(long)).assertExists()
+        assertTrue("nothing is wrong with the line as it is", gone(tooLong))
+
+        compose.onNode(hasSetTextAction()).performTextReplacement("A$long")
+        awaitText(tooLong)
+        assertEquals("above the words and under them", 2, compose.onAllNodes(hasText(tooLong)).fetchSemanticsNodes().size)
+        compose.onNode(hasSetTextAction() and hasText("A$long")).assertExists()
+        compose.onNode(hasText("Save") and hasClickAction()).assertIsNotEnabled()
+
+        // As the server counts them: a smiley is one character.
+        val fits = "a".repeat(4_999) + "\uD83D\uDE42"
+        compose.onNode(hasSetTextAction()).performTextReplacement(fits)
+        assertTrue(gone(tooLong))
+        press("Save")
+        pumpUntil("the save") { server.requestsTo("PATCH", edit).isNotEmpty() }
+        val sent = ApiJson.parseToJsonElement(server.requestsTo("PATCH", edit).single().bodyText()).jsonObject["edits"]!!
+        assertEquals(fits, sent.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
     }
 
     /** The server saved the words and its answer was lost: who then wants the old ones back must be able to save them. */

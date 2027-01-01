@@ -22,7 +22,6 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
-import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.v2.components.EchoBanner
@@ -176,31 +175,30 @@ private fun NamesNotHere(speakers: Int, unread: Boolean, onReadAgain: () -> Unit
 }
 
 /**
- * The line being edited: line [index] of the transcript [transcriptId], as it was when the person began, whatever the page
- * shows by now. [newer]: it said something else when the words were to be saved, and [segment] is what it says since.
- */
-internal data class LineEdit(val transcriptId: String, val index: Int, val segment: SegmentDto, val newer: Boolean = false) {
-    /**
-     * The same edit where the recording shows [now]: on its line, which in another version is the one at the same moment (the
-     * last that starts at or before the middle of this one). Null when there is none.
-     */
-    fun on(now: TranscriptDto): LineEdit? {
-        val middle = (segment.startMs + segment.endMs) / 2.0
-        val there = if (now.id == transcriptId) index else now.segments.indexOfLast { it.startMs <= middle }.coerceAtLeast(0)
-        return now.segments.getOrNull(there)?.let { LineEdit(now.id, there, it, newer = true) }
-    }
-}
-
-/**
  * Edit line: the line's own words (never a Show as view's), saved when they changed. The sheet stays, with the words as
- * typed, while they are [saving] and when the save [failed]; the caller closes it once they are saved. [newer]: [text] is
- * what another device wrote there meanwhile; it stands above the typed words, which go only when the person tries again.
+ * typed, while they are [saving]; the caller closes it once they are saved. Words that were not saved wait ([typed]): what is
+ * typed in them goes to [onType], so closing the sheet loses nothing, and only [onDiscard] gives them up. [failed]: the last
+ * try did not go through. [newer]: [text] is what another device wrote there meanwhile; it stands above the typed words, which
+ * go only when the person tries again.
  */
 @Composable
-fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit, newer: Boolean = false) {
-    var words by remember { mutableStateOf(text) }
+fun EditLineSheet(
+    text: String,
+    saving: Boolean,
+    failed: Boolean,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+    newer: Boolean = false,
+    typed: String? = null,
+    onType: (String) -> Unit = {},
+    onDiscard: (() -> Unit)? = null
+) {
+    var words by remember { mutableStateOf(typed ?: text) }
+    val changed = words.trim() != text.trim()
+    // A transcript's line can be longer than an edit may be: it is said, and nothing of it is cut off.
+    val tooLong = changed && words.trim().let { it.codePointCount(0, it.length) } > LINE_MAX
     // A save that failed may have gone through all the same: after one, the words that stood there before are saved too.
-    val toSave = words.trim().isNotEmpty() && (failed || words.trim() != text.trim())
+    val toSave = words.isNotBlank() && !tooLong && (failed || changed)
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_line_edit)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -211,11 +209,20 @@ fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (Strin
                 Text(text, style = EchoV2.type.content(text, EchoV2.type.body), color = EchoV2.colors.textPrimary)
                 EchoBanner(stringResource(R.string.v2_line_newer), EchoBannerKind.Warning)
             }
+            // Above the words as well: they fill several screens by then, and what stands under them is out of sight.
+            if (tooLong) EchoBanner(stringResource(R.string.v2_acct_err_too_long, LINE_MAX), EchoBannerKind.Error)
             EchoTextField(
                 words,
-                { words = it.take(LINE_MAX) },
+                {
+                    words = it
+                    onType(it)
+                },
                 stringResource(R.string.v2_line_edit),
-                error = if (failed) stringResource(R.string.v2_vm_ws_the_line_could_not_be_saved) else null,
+                error = when {
+                    tooLong -> stringResource(R.string.v2_acct_err_too_long, LINE_MAX)
+                    failed -> stringResource(R.string.v2_vm_ws_the_line_could_not_be_saved)
+                    else -> null
+                },
                 enabled = !saving,
                 singleLine = false
             )
@@ -226,6 +233,9 @@ fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (Strin
                 enabled = toSave,
                 loading = saving
             )
+            onDiscard?.let {
+                EchoButton(stringResource(R.string.v2_vn_discard), it, Modifier.fillMaxWidth(), kind = EchoButtonKind.Quiet)
+            }
         }
     }
 }

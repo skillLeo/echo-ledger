@@ -214,6 +214,9 @@ class AppGraph(val context: Context) {
     }
     val library: LibraryRepository by lazy { LibraryRepository(context, secretCipher) { api() } }
 
+    /** The words typed in transcripts' lines that are not saved yet: kept while the app runs. */
+    val unsavedLines = com.echoledger.mobile.core.UnsavedLines()
+
     /**
      * Moves on at each sign-out and each sign-in: what a network call brings back (projects, lists) is kept only when
      * the account is still the one it was asked for.

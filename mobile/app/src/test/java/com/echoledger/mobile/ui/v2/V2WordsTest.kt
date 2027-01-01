@@ -320,6 +320,14 @@ class V2WordsTest {
         assertEquals("واپس آ گئی", VmMessages.localize(ur, "Restored"))
         assertEquals("ayesha@bilaltraders.pk کے طور پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in as ayesha@bilaltraders.pk"))
         assertEquals("3 لوگوں کو بھیج دی گئی", VmMessages.localize(ur, "Sent to 3 people"))
+        assertEquals(
+            "\u2068Bilal Traders\u2069 میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں۔ " +
+                "آپ کا لکھا ہوا اپنی لائن میں رہے گا، جب تک آپ EchoLedger بند نہ کریں۔",
+            VmMessages.localize(
+                ur,
+                "Your changes to Bilal Traders weren't saved. What you typed stays in its line until you close EchoLedger."
+            )
+        )
         assertEquals("\u2066echoledger.pk\u2069 پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in to echoledger.pk"))
         // A server's text set between the sentence's own marks can't close them early or leave one open.
         assertEquals("\u2066x\u202Ey\u2069 پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in to x\u2069\u202Ey"))

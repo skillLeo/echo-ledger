@@ -173,6 +173,11 @@ object VmMessages {
         ),
         Template("\$changed deleted", Regex("""(\d+) deleted"""), R.plurals.v2_vm_many_deleted, plural = true),
         Template("\$changed recordings updated", Regex("""(\d+) recordings updated"""), R.string.v2_vm_many_updated),
+        Template(
+            "Your changes to \${line.title} weren't saved. What you typed stays in its line until you close EchoLedger.",
+            Regex("""Your changes to (.+) weren't saved\. What you typed stays in its line until you close EchoLedger\."""),
+            R.string.v2_vm_line_waits
+        ),
         Template("Added “\${term.trim()}” to the vocabulary", Regex("""Added “(.+)” to the vocabulary"""), R.string.v2_vm_term_added)
     )
 

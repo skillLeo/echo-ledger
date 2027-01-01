@@ -17,9 +17,11 @@ import com.echoledger.mobile.calls.CallShotsStore
 import com.echoledger.mobile.calls.MissedItem
 import com.echoledger.mobile.calls.MissedNotice
 import com.echoledger.mobile.calls.MissedReason
+import com.echoledger.mobile.core.LineEdit
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.core.ReadyProblem
 import com.echoledger.mobile.core.SharedNotes
+import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.StorageInfoDto
 import com.echoledger.mobile.help.DeviceReports
 import com.echoledger.mobile.net.StorageWatch
@@ -74,6 +76,7 @@ class LastPersonTest : AppTest() {
         if (StorageWatch.known(app) != null) add("the storage")
         if (AssistHub.armedNow() != null) add("a prep that waits for a call")
         if (!EveryCall.Budget.of(app).mayStart("2027-01")) add("the month without minutes")
+        if (app.graph.unsavedLines.lines.value.isNotEmpty()) add("words typed in a line")
     }
 
     private val everything = setOf(
@@ -94,7 +97,8 @@ class LastPersonTest : AppTest() {
         "the pictures picked for a call",
         "the storage",
         "a prep that waits for a call",
-        "the month without minutes"
+        "the month without minutes",
+        "words typed in a line"
     )
 
     /** What the phone says of itself: it stays, whoever is here. */
@@ -132,6 +136,7 @@ class LastPersonTest : AppTest() {
         StorageWatch.take(app, StorageInfoDto(usedBytes = 10, totalBytes = 10, level = "full"))
         AssistHub.arm("prep", 0, Long.MAX_VALUE)
         EveryCall.Budget.of(app).refused("budget_exhausted", "2027-01")
+        app.graph.unsavedLines.waits(typed().id, null, failed = true)
         assertEquals(everything, left())
         assertEquals(ofThePhone, notices() - everything.map { it.removePrefix("notice: ") }.toSet())
     }
@@ -162,6 +167,14 @@ class LastPersonTest : AppTest() {
         Notifications.storageHeld(app, app.storeRecording(id = "L2"))
         Notifications.sharedProgress(app, "L3", "Uploading 40%", 40)
     }
+
+    /** Words in a line of one of their recordings, about to be saved. */
+    private fun typed() = app.graph.unsavedLines.sending(
+        session,
+        "Sample call",
+        LineEdit(ServerFixtures.TRANSCRIPT_ID, 0, SegmentDto(1, "Me", 0, 900, "Hello.")),
+        "Hello there."
+    )
 
     private fun signsIn(email: String, typed: Boolean) = vm.signInUntilRead(server, answer, email, "2|eld_second", typed)
 
@@ -288,6 +301,25 @@ class LastPersonTest : AppTest() {
             "a shared note" to said<SharedNotesWorker>(shared)
         )
         assertEquals(late.mapValues { emptyList<String>() }, late)
+    }
+
+    @Test
+    fun `an edited line that is refused once somebody else is here is said to nobody`() {
+        val path = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}"
+        val late = server.hold()
+        server.on("PATCH", path) { FakeServer.json(503, """{"message":"Try again."}""").also { late.await() } }
+        val saving = listOf(vm.saveLine(typed()), vm.saveLine(typed()))
+        pumpUntil("the server to be asked") { server.requestsTo("PATCH", path).isNotEmpty() }
+        signsIn("other@example.test", typed = true)
+        val said = vm.message.value
+
+        late.open()
+        pumpUntil("the answer") { saving.all { it.isCompleted } }
+
+        assertEquals("the second one's turn never comes", 1, server.requestsTo("PATCH", path).size)
+        assertEquals(nothing, left())
+        assertEquals(said, vm.message.value)
+        answer.open()
     }
 
     @Test

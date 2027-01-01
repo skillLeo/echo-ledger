@@ -48,9 +48,12 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -59,10 +62,14 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** The stored settings, or the fact that they have not been read yet (a cold start reads DataStore after the first frame). */
@@ -191,9 +198,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Signed out, or somebody else signs in over the person who is here: the library, My views, the projects and the lists of
      * that person go, and what a network call still on its way brings back for them is dropped ([sameAccount]); so do the
-     * notices about their recordings, and what the phone kept of their storage, their minutes and a prep that waited for a
-     * call. The settings' part is [com.echoledger.mobile.data.SettingsStore.clearPairing]. On the main thread, as every write
-     * of the projects and the lists is, so a check and its write never have a sign-out between them.
+     * notices about their recordings, what the phone kept of their storage, their minutes and a prep that waited for a call,
+     * and the words they typed that were not saved. The settings' part is
+     * [com.echoledger.mobile.data.SettingsStore.clearPairing]. On the main thread, as every write of the projects and the
+     * lists is, so a check and its write never have a sign-out between them.
      */
     private suspend fun forgetAccount() = withContext(Dispatchers.Main.immediate) {
         newAccount()
@@ -207,6 +215,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.echoledger.mobile.net.StorageWatch.forget(app)
         com.echoledger.mobile.assist.AssistHub.disarm()
         com.echoledger.mobile.assist.EveryCall.Budget.of(app).forget()
+        graph.unsavedLines.forget()
     }
 
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
@@ -2019,12 +2028,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun bundle(clientId: String) = workspaceCall("The text could not be made.") { it.bundle(clientId) }
 
+    /** The words typed in transcripts' lines that are not saved yet, of every recording. */
+    val unsavedLines = graph.unsavedLines
+
     /**
-     * A transcript line's new words in the place of those it [was]: saved, or not because newer ones are there; null when it
-     * failed, the reason in the message.
+     * What became of [line], for the page of its recording: its words are [saved], or they wait. [now]: the transcript as it is
+     * by now; null when it could not be read.
      */
-    suspend fun editLine(transcriptId: String, index: Int, text: String, was: String) =
-        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text, was) }
+    class LineCame(val line: com.echoledger.mobile.core.UnsavedLine, val saved: Boolean, val now: TranscriptDto?)
+
+    private val _lineCame = MutableSharedFlow<LineCame>(extraBufferCapacity = 16)
+    val lineCame: SharedFlow<LineCame> = _lineCame.asSharedFlow()
+
+    /** One edited line after the other: each answer brings the whole transcript, and an older one would take newer words back. */
+    private val lineTurn = Mutex()
+
+    /**
+     * Sends the words of [line] in the place of those that stand in it. It goes on when the sheet or the page closes. Words that
+     * were not saved wait ([unsavedLines]), and when their line is not on the screen any more the phone names the recording.
+     */
+    fun saveLine(line: com.echoledger.mobile.core.UnsavedLine) = viewModelScope.launch {
+        try {
+            lineTurn.withLock { sendLine(line) }
+        } finally {
+            // The app's screen is gone for good: what was on its way waits like the rest.
+            if (!isActive) graph.unsavedLines.waits(line.id, null, failed = true)
+        }
+    }
+
+    private suspend fun sendLine(line: com.echoledger.mobile.core.UnsavedLine) {
+        val kept = graph.unsavedLines
+        // Signed out before its turn came: nobody sends it any more.
+        if (kept[line.id] == null) return
+        val at = line.line
+        val answer = withContext(Dispatchers.IO) {
+            attempt {
+                val api = graph.api() ?: error("Sign in on this phone first.")
+                api.editLine(at.transcriptId, at.index, line.text, was = at.segment.text)
+            }
+        }
+        val now = when (val came = answer.getOrNull()) {
+            is ApiClient.EditedLine.Saved -> came.transcript
+
+            is ApiClient.EditedLine.Newer -> came.now
+
+            // Perhaps only the answer got lost: the page must not go on showing the old words as the saved ones.
+            null -> withTimeoutOrNull(LINE_READ_MS) { transcript(at.transcriptId) }
+        }
+        val stands = now?.let(at::on)?.segment?.text
+        val saved = answer.getOrNull() is ApiClient.EditedLine.Saved ||
+            (stands != null && com.echoledger.mobile.core.UnsavedLines.same(stands, line.text))
+        val theirs = if (saved) kept.drop(line.id) else kept.waits(line.id, now, failed = answer.isFailure)
+        // Signed out meanwhile: nobody is there to hear of them.
+        if (!theirs) return
+        val onScreen = kept.shown != null && (kept.shown == at.transcriptId || kept.shown == now?.id)
+        if (!saved && !onScreen) {
+            say(
+                "Your changes to ${line.title} weren't saved. What you typed stays in its line until you close EchoLedger.",
+                com.echoledger.mobile.core.NoticeTarget.Recording(line.recording)
+            )
+        } else if (!saved) {
+            answer.exceptionOrNull()?.let { _message.value = workspaceProblem(it, "The line could not be saved.") }
+        }
+        _lineCame.emit(LineCame(line, saved, now))
+        if (now != null && now.id != at.transcriptId) refreshQuietly()
+    }
 
     /** "Always write X as Y" for the project; null, the reason in the message, when it was refused. */
     suspend fun addReplacement(from: String, to: String, clientId: String?) =
@@ -3238,6 +3306,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** How often the live status reads the waiting calls at most. */
         const val WAITING_EVERY_MS = 30_000L
+
+        /** How long a transcript may take to be read again after an edit without an answer, until the phone says it failed. */
+        private const val LINE_READ_MS = 10_000L
 
         /** Recordings remembered for Sort by Recently opened. */
         private const val OPENED_KEEP = 300
