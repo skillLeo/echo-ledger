@@ -72,7 +72,7 @@ final class VoiceNames
         if ($kept === null) {
             // One voice then and one now: it is the same one, whatever an engine calls it.
             $isOne = count($old) === 1 && count($new) === 1 && isset($read[$old[0]]);
-            $kept = $isOne ? [$new[0] => $read[$old[0]]] : array_fill_keys($new, $offered === [] ? '' : null);
+            $kept = $isOne ? [$new[0] => $read[$old[0]]] : array_fill_keys($new, null);
             self::note($now->id, [...$notes[$now->id], self::OFFERED => $offered]);
         }
         $names = self::namesOf($own, ofTracks: true) + $kept;

@@ -306,6 +306,15 @@ describe('another version of a text in such a project', function () {
         expect(($this->names)($this->next))->toBe([])->and(($this->asks)($this->next))->toBe([['Speaker 1'], ['Ahmed']]);
     });
 
+    it('is another question, also when a name was only taken away in the one before', function () {
+        ($this->name)($this->next, ['Speaker 1' => 'Ahmd']);
+        ($this->name)($this->next, ['Speaker 1' => '']);
+        expect(($this->asks)($this->next))->toBe([['Speaker 2'], ['Ahmed']]);
+
+        ($this->improve)([['Speaker 2', 'The price is 4,000.'], ['Speaker 1', 'That is too much.']]);
+        expect(($this->names)($this->next))->toBe([])->and(($this->asks)($this->next))->toBe([['Speaker 2', 'Speaker 1'], ['Ahmed']]);
+    });
+
     it('offers the names of this recording first, then those of the project', function () {
         ($this->name)($this->next, ['Speaker 1' => 'Sara', 'Speaker 2' => 'Omar']);
         ($this->improve)([['Speaker 2', 'The price is 4,000.'], ['Speaker 1', 'That is too much.']]);
