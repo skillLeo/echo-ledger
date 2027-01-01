@@ -170,6 +170,12 @@ pub fn may_upload(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
     owner.is_none_or(|o| o.is_known() && current.is_some_and(|c| o.may_upload_as(c)))
 }
 
+/// Whether the person signed in here (`reader`, none while nobody is) may read the words of a recording made here (its
+/// `owner`, as in [`may_upload`]): only of their own.
+pub fn may_read(owner: Option<&Owner>, reader: Option<&Owner>) -> bool {
+    reader.is_some() && may_upload(owner, reader)
+}
+
 /// Whether the sign-in `incoming` is surely the person who was here `before`: both accounts were read, and they are one.
 /// For what only that person may read on this computer.
 pub fn same_person(before: Option<&Owner>, incoming: &Owner) -> bool {
@@ -1767,32 +1773,31 @@ mod tests {
         let all = || ["here", "a", "b", "unread"].into_iter().zip([None, Some(&a), Some(&b), Some(&unread)]).map(|(name, owner)| decision(name, owner));
         PendingStore { items: all().collect() }.save(&paths::pending(dir)).unwrap();
         SkippedStore { items: all().map(|decision| SkippedCall { decision, reason: SkipReason::TooShort, skipped_at: now }).collect() }.save(&paths::skipped(dir)).unwrap();
-        // Of the last one nobody can tell whose it is: it can still be kept, and says nothing of itself.
-        for (by, sees) in [
-            (Some(&b), vec![("b", "Call of b"), ("here", "Call of here"), ("unread", "")]),
-            (Some(&a), vec![("a", "Call of a"), ("here", "Call of here"), ("unread", "")]),
-            (Some(&unread), vec![("here", "Call of here")]),
-            (None, vec![("here", "Call of here")]),
-        ] {
-            let sorted = |items: Vec<(String, Option<String>, Option<String>)>| {
-                let mut items: Vec<(String, String)> = items.into_iter().map(|(id, title, caller)| (id, title.or(caller).unwrap_or_default())).collect();
+        for (reader, own) in [(Some(&b), &["b", "here"][..]), (Some(&a), &["a", "here"]), (Some(&unread), &["here"]), (None, &[])] {
+            // Every one of them is there, and can be kept or deleted; only their own says what it is.
+            let said = |items: Vec<(String, [Option<String>; 3])>| {
+                let mut items: Vec<(String, bool)> = items.into_iter().map(|(id, words)| (id, words.iter().any(Option::is_some))).collect();
                 items.sort();
                 items
             };
-            let sees: Vec<(String, String)> = sees.into_iter().map(|(id, title)| (id.into(), title.into())).collect();
-            let waiting = PendingStore::load(&paths::pending(dir)).seen_by(by);
-            assert_eq!(sorted(waiting.ui_items().into_iter().map(|i| (i.id, i.title, i.caller_name.or(i.first_line).or(i.client_name))).collect()), sees);
-            assert_eq!((waiting.waiting(), waiting.waiting_here()), (sees.len(), sees.len()), "nor in a number");
-            let skipped = SkippedStore::load(&paths::skipped(dir)).seen_by(by).ui_items(now);
-            assert_eq!(sorted(skipped.into_iter().map(|i| (i.id, i.title, i.caller_name)).collect()), sees);
+            let wanted: Vec<(String, bool)> = ["a", "b", "here", "unread"].map(|id| (id.to_string(), own.contains(&id))).to_vec();
+            let waiting = PendingStore::load(&paths::pending(dir)).read_by(reader);
+            assert_eq!(said(waiting.ui_items().into_iter().map(|i| (i.id, [i.title, i.caller_name.or(i.first_line), i.client_name.or(i.client_id)])).collect()), wanted);
+            let skipped = SkippedStore::load(&paths::skipped(dir)).read_by(reader).ui_items(now);
+            assert_eq!(said(skipped.into_iter().map(|i| (i.id, [i.title, i.caller_name, None])).collect()), wanted);
+            // The same of what waits for its upload.
+            let upload_of = |name: &str, owner: Option<&Owner>| PendingUpload { title: Some(format!("Call of {name}")), ..upload(dir, name, owner.cloned()) };
+            let queue = UploadQueue { items: ["here", "a", "b", "unread"].into_iter().zip([None, Some(&a), Some(&b), Some(&unread)]).map(|(name, owner)| upload_of(name, owner)).collect() };
+            if reader.is_some() {
+                assert_eq!(said(queue.ui_items(reader).into_iter().map(|i| (i.id, [i.title, i.client_id, None])).collect()), wanted);
+            }
         }
-        assert_eq!((PendingStore::load(&paths::pending(dir)).items.len(), SkippedStore::load(&paths::skipped(dir)).items.len()), (4, 4), "and all of them wait on");
-        // Whatever shows them asks: the list and the card after a call, the skipped ones twice, the numbers, the Dock.
-        let (actions, commands, dock) = (include_str!("actions.rs"), include_str!("commands.rs"), include_str!("dock.rs"));
-        assert_eq!(actions.matches("DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref())").count(), 2);
-        assert_eq!(actions.matches("SkippedFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).ui_items(").count(), 2);
-        assert_eq!(commands.matches("let decisions = DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref());").count(), 1);
-        assert_eq!(dock.matches("load().seen_by(state.owner().as_ref()).waiting_here()").count(), 1);
+        // Whatever shows them leaves the words out: the list, the card after a call with its confirmations, the skipped ones
+        // twice; and once it is known who is signed in, they come back.
+        let actions = include_str!("actions.rs");
+        assert_eq!(actions.matches("DecisionFiles::in_dir(&state.data_dir).load().read_by(reader.as_ref())").count(), 2);
+        assert_eq!(actions.matches("SkippedFiles::in_dir(&state.data_dir).load().read_by(crate::notifications::signed_in(&state).as_ref()).ui_items(").count(), 2);
+        assert!(actions.contains("        emit_uploads(app);\n        emit_pending(app);\n        emit_skipped(app);\n    }\n"));
     }
 
     #[test]

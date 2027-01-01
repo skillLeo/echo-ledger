@@ -1809,13 +1809,13 @@ fn skip_finished(app: &AppHandle, mut decision: PendingDecision, late: Option<St
 pub fn skipped_items(app: &AppHandle) -> Vec<SkippedItem> {
     purge_skipped(app);
     let state = app.state::<crate::AppState>();
-    SkippedFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).ui_items(Utc::now())
+    SkippedFiles::in_dir(&state.data_dir).load().read_by(crate::notifications::signed_in(&state).as_ref()).ui_items(Utc::now())
 }
 
 /// `skipped:changed` with the whole list.
 pub fn emit_skipped(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    let items = SkippedFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).ui_items(Utc::now());
+    let items = SkippedFiles::in_dir(&state.data_dir).load().read_by(crate::notifications::signed_in(&state).as_ref()).ui_items(Utc::now());
     let _ = app.emit("skipped:changed", items);
 }
 
@@ -2356,8 +2356,9 @@ fn after_decision(app: &AppHandle, id: &str) {
 
 pub fn pending_items(app: &AppHandle) -> Vec<pending::PendingItem> {
     let state = app.state::<crate::AppState>();
-    let seen = DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref());
-    let mut items = seen.ui_items_with_screens(&crate::screens::store::ScreenStore::in_dir(&state.data_dir));
+    let reader = crate::notifications::signed_in(&state);
+    let waiting = DecisionFiles::in_dir(&state.data_dir).load().read_by(reader.as_ref());
+    let mut items = waiting.ui_items_with_screens(&crate::screens::store::ScreenStore::in_dir(&state.data_dir));
     items.sort_by(|a, b| b.ended_at.cmp(&a.ended_at));
     items
 }
@@ -2376,7 +2377,17 @@ pub fn after_call_state(app: &AppHandle) -> AfterCallState {
         (surfaces.card().map(str::to_string), surfaces.hint(), surfaces.held().to_vec(), surfaces.done(now).cloned(), surfaces.group_calls(now).map(|(calls, left)| (calls.to_vec(), left)), surfaces.refused(now).cloned())
     };
     let screens = crate::screens::store::ScreenStore::in_dir(&state.data_dir);
-    let ask = card.and_then(|id| DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
+    // Somebody else's call says nothing of itself here, also one that began before this sign-in and ends in it.
+    let reader = crate::notifications::signed_in(&state);
+    let waiting = DecisionFiles::in_dir(&state.data_dir).load().read_by(reader.as_ref());
+    let uploads = UploadQueue::load(&paths::uploads(&state.data_dir));
+    let read = |call: CallDone| {
+        let owner = waiting.find(&call.id).map(|d| d.owner.as_ref()).or_else(|| uploads.items.iter().find(|u| u.id() == call.id).map(|u| u.owner.as_ref()));
+        if owner.is_some_and(|owner| crate::owner::may_read(owner, reader.as_ref())) { call } else { call.without_words() }
+    };
+    let (held, done): (Vec<CallDone>, Option<CallDone>) = (held.into_iter().map(read).collect(), done.map(read));
+    let group = group.map(|(calls, left)| (calls.into_iter().map(read).collect::<Vec<_>>(), left));
+    let ask = card.and_then(|id| waiting.find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
     let group = group.map(|(calls, left)| CallGroup { count: calls.len(), until: (Utc::now() + chrono::Duration::from_std(left).unwrap_or_default()).to_rfc3339(), calls });
     let held = if ask.is_some() { held } else { Vec::new() };
     AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false, refused }
@@ -3863,7 +3874,10 @@ async fn run_upload_cycle(app: &AppHandle) {
         }
         (current, usage, discards, ends, uploads) = (now.owner, again.usage, again.discards, again.ends, again.uploads);
         pending_uploads = uploads.sendable(current.as_ref());
+        // Known now: their own recordings say what they are again.
         emit_uploads(app);
+        emit_pending(app);
+        emit_skipped(app);
     }
 
     if config.is_v1_1() && !usage.is_empty() {

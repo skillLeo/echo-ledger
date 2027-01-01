@@ -116,9 +116,11 @@ impl SkippedStore {
         Ok(())
     }
 
-    /// What is shown of it while `current` is signed in, as of the recordings that wait ([`PendingDecision::seen_by`]).
-    pub fn seen_by(mut self, current: Option<&crate::owner::Owner>) -> Self {
-        self.items.retain_mut(|c| c.decision.seen_by(current));
+    /// As `reader`, who is signed in here, may read it ([`PendingDecision::leave_words_out`]).
+    pub fn read_by(mut self, reader: Option<&crate::owner::Owner>) -> Self {
+        for c in &mut self.items {
+            c.decision.leave_words_out(reader);
+        }
         self
     }
 

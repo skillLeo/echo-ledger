@@ -124,6 +124,11 @@ impl CallDone {
             offer_always: None, offer_rule: None,
         }
     }
+
+    /// Of somebody else's call: what happens to it and its Undo, not what it is.
+    pub fn without_words(self) -> Self {
+        Self { title: None, caller_name: None, offer_rule: None, ..self }
+    }
 }
 
 /// "3 calls saved as audio · Review" (`AfterCallState.group`): back-to-back calls, each with what happens to it and its

@@ -43,7 +43,7 @@ pub fn dock_activity_set(app: AppHandle, count: u32) {
 /// The number now, drawn when it changed.
 pub fn follow(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    let waiting = crate::pending::DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).waiting_here();
+    let waiting = crate::pending::DecisionFiles::in_dir(&state.data_dir).load().waiting_here();
     follow_with(app, waiting);
 }
 

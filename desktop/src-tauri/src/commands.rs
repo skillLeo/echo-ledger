@@ -136,7 +136,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
     let paused = state.capture.is_paused();
     let pill_hidden = state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst);
     // Only recordings that wait for the person: one whose after-call chip counts down needs nothing (v1.5).
-    let decisions = DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref());
+    let decisions = DecisionFiles::in_dir(&state.data_dir).load();
     let (pending_decisions, pending_decisions_here) = (decisions.waiting(), decisions.waiting_here());
     let tray_state = crate::tray::tray_state(recording.is_some(), paused, pending_decisions, queue.failed(), budget == BudgetState::Reached, active > 0);
     let mic_note = recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app));
@@ -330,7 +330,6 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     };
     let ends = crate::sign_outs::of(&state);
     let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);
-    let keeps_lock = same_person && previous.token.is_some();
     // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
     // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
     // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
@@ -397,10 +396,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
-    // The app lock stays with the person who set it, as long as they are signed in here: nobody else's PIN opens this sign-in.
-    if !keeps_lock {
-        end_app_lock(app);
-    }
+    // No PIN of before opens this sign-in, whoever set it there: also who signs in over their own sign-in sets one again.
+    let lock_ended = end_app_lock(app);
     drop(one_at_a_time);
     crate::sign_outs::replaced(&state, ends);
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
@@ -432,11 +429,19 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
     forget_whatsapp_shares(app);
     forget_avatars(app);
+    // Its choices still count, its words are for its own person only.
+    crate::actions::refresh_after_call(app);
     state.apply_config(registered.config, &state.read_for());
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
+    if lock_ended {
+        let _ = app.emit("app:toast", crate::words::tr(LOCK_ENDED));
+    }
     Ok(status(app))
 }
+
+/// Said after a sign-in that ended an app lock (`end_app_lock`).
+const LOCK_ENDED: &str = "App lock is off after a new sign-in. You can set a PIN in Settings.";
 
 /// Why a sign-in waits: a sign-in a crash cut short could not be finished yet (its queue could not be set aside).
 const LAST_SIGN_IN_UNFINISHED: &str = "The last sign-in on this computer could not be finished yet. Restart EchoLedger, then sign in again.";
@@ -751,7 +756,6 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
-    crate::after_call_card::clear_everything_shown(&app);
     crate::secret_copy::clear_now(&app).await;
     // One sign-in or sign-out at a time (`adopt_registration`): a sign-in that fails never gives the keychain the token
     // before back after this forgot it. Held until the token in memory is gone and the settings say signed out.
@@ -784,15 +788,16 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
         *state.token.lock().unwrap() = None;
     }
     state.sign_outs_wake.notify_one();
-    // The app lock was this person's: the next one is never behind their PIN.
-    end_app_lock(&app);
+    // Nobody asks in this person's name any more: what was shown of theirs goes now, and nothing comes after it.
+    crate::after_call_card::clear_everything_shown(&app);
+    crate::actions::refresh_after_call(&app);
     // Live Translate asks for its keys in this sign-in: it stops with the sign-out.
     stop_live_translate(&app);
     // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
     // here (an older write is left out, and a write reads the token as it writes).
     crate::taskbar::recent_now(&app);
     state.api_cache.clear();
-    state.note_sign_out()?;
+    let noted = state.note_sign_out();
     drop(one_at_a_time);
     // Nothing of this account's storage stays (the banner, the tray, the refusals).
     crate::storage::forget(&app);
@@ -804,6 +809,15 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
     *state.library.lock().await = LibraryCache::default();
+    // The app lock was this person's, and ends with their sign-in: the next one is never behind their PIN. It opens last, once
+    // nothing is left of what it hid and the window knows that nobody is signed in.
+    crate::actions::emit_status(&app);
+    {
+        let _one_at_a_time = state.sign_in_lock.lock().await;
+        end_app_lock(&app);
+    }
+    // Settings that can't be written are said last: until then nothing of the sign-out may be left out for them.
+    noted?;
     Ok(status(&app))
 }
 
@@ -2822,6 +2836,9 @@ pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
     if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
         return unpair(app.clone()).await;
     }
+    let _ = std::fs::remove_file(paths::library(&state.data_dir));
+    *state.library.lock().await = LibraryCache::default();
+    crate::actions::emit_status(&app);
     {
         // One sign-in or sign-out at a time, as in `unpair`.
         let _one_at_a_time = state.sign_in_lock.lock().await;
@@ -2831,7 +2848,7 @@ pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
 }
 
 /// The app lock ends with its sign-in (`AppState::forget_app_lock`), and the windows hear of it when one was there.
-fn end_app_lock(app: &AppHandle) {
+fn end_app_lock(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
     let there = state.settings().app_lock || state.lock.is_locked();
     state.forget_app_lock();
@@ -2839,6 +2856,7 @@ fn end_app_lock(app: &AppHandle) {
         let _ = app.emit("settings:changed", state.settings());
         emit_lock(app);
     }
+    there
 }
 
 /// Locks an idle app after the chosen minutes. Checks twice a minute; costs nothing while the lock is off.

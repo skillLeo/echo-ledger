@@ -277,19 +277,13 @@ impl PendingDecision {
         self.caller.as_ref().and_then(|c| c.name.as_deref()).map(str::trim).filter(|n| !n.is_empty())
     }
 
-    /// Whether it is shown while `current` is signed in. One that waits for another account keeps its caller and its title to
-    /// itself, also that it is there. Of one made in a sign-in whose account was never read nobody can tell whose it is: it can
-    /// still be kept (the claim step adds it then), and shows no words.
-    pub(crate) fn seen_by(&mut self, current: Option<&crate::owner::Owner>) -> bool {
-        let owner = self.owner.as_ref();
-        if crate::owner::may_upload(owner, current) {
-            return true;
-        }
-        let nobody_s = crate::owner::claimable(owner, current);
-        if nobody_s {
+    /// Of a recording that another person made here, `reader` sees no title, nobody's name and no line. It stays in the list
+    /// and can be kept or deleted as before: somebody whose address has changed since, or whose account could not be read,
+    /// would never reach their own recording otherwise.
+    pub(crate) fn leave_words_out(&mut self, reader: Option<&crate::owner::Owner>) {
+        if !crate::owner::may_read(self.owner.as_ref(), reader) {
             (self.title, self.client_id, self.client_name, self.first_line, self.caller) = (None, None, None, None, None);
         }
-        nobody_s
     }
 
     /// Takes the open server session captions created (a skipped recording deletes it at once).
@@ -477,10 +471,11 @@ impl PendingStore {
         self.items.iter().find(|d| d.id == id)
     }
 
-    /// What is shown of it while `current` is signed in ([`PendingDecision::seen_by`]). All wait on in the file, which this is
-    /// never written back to.
-    pub fn seen_by(mut self, current: Option<&crate::owner::Owner>) -> Self {
-        self.items.retain_mut(|d| d.seen_by(current));
+    /// As `reader`, who is signed in here, may read it ([`PendingDecision::leave_words_out`]). Never written back to the file.
+    pub fn read_by(mut self, reader: Option<&crate::owner::Owner>) -> Self {
+        for d in &mut self.items {
+            d.leave_words_out(reader);
+        }
         self
     }
 

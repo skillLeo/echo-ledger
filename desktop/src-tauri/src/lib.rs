@@ -90,7 +90,7 @@ pub mod wintitle;
 pub mod server_notice;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -227,6 +227,8 @@ pub struct AppState {
     /// the upload worker first (nothing is sent until then) or by the next sign-in before it begins; a token to forget is
     /// forgotten as the keychain is read (`load_token`).
     pub cut_short: Mutex<owner::CutShort>,
+    /// The key store answered when it was asked for the sign-in at the start (`load_token`): there is one, or surely none.
+    sign_in_read: AtomicBool,
     /// The sign-in's number this run, moved on by every sign-in and sign-out under the queue lock (what was asked for
     /// in one sign-in is told from what a later one asks, [`owner::SignIn`]), and the account each that ended was.
     sign_ins: owner::SignIns,
@@ -355,6 +357,7 @@ impl AppState {
             sign_outs_wake: tokio::sync::Notify::new(),
             upload_round: tokio::sync::Mutex::new(()),
             cut_short: Mutex::new(cut_short),
+            sign_in_read: AtomicBool::new(false),
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
@@ -382,12 +385,17 @@ impl AppState {
         // be read: that token is forgotten, never used, and the person signs in again (`owner::CutShort::Forget`).
         if *self.lock_cut_short() == owner::CutShort::Forget {
             match self.token_store.forget().map_err(AppError::Keychain).and_then(|()| owner::forgotten(&self.data_dir)) {
-                Ok(()) => *self.lock_cut_short() = owner::CutShort::Nothing,
+                Ok(()) => {
+                    *self.lock_cut_short() = owner::CutShort::Nothing;
+                    self.sign_in_read.store(true, Ordering::SeqCst);
+                }
                 Err(e) => eprintln!("[echoledger] the token of a sign-in cut short is not used, and forgotten at the next start: {e}"),
             }
             return;
         }
-        let token = self.token_store.load().unwrap_or_else(|e| {
+        let token = self.token_store.load();
+        self.sign_in_read.store(token.is_ok(), Ordering::SeqCst);
+        let token = token.unwrap_or_else(|e| {
             eprintln!("[echoledger] keychain unavailable: {e}");
             None
         });
@@ -404,6 +412,7 @@ impl AppState {
             Ok(None) if self.lock_is_lost() => match self.token_store.sign_out(sign_outs::of(self)) {
                 Ok(()) => {
                     *self.token.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                    self.sign_outs_wake.notify_one();
                     return self.without_a_sign_in();
                 }
                 Err(e) => {
@@ -428,10 +437,11 @@ impl AppState {
     fn without_a_sign_in(&self) {
         self.lock.set_locked(false);
         // Only where that is certain: a key store that could not be read may hold the sign-in and its lock.
-        if self.token_store.load() != Ok(None) {
+        if !self.sign_in_read.load(Ordering::SeqCst) {
             return;
         }
-        if self.settings().app_lock || paths::app_lock(&self.data_dir).exists() || self.token_store.app_lock().is_ok_and(|lock| lock.is_some()) {
+        let files = [paths::app_lock(&self.data_dir), paths::app_lock_kept(&self.data_dir)];
+        if self.settings().app_lock || files.iter().any(|file| file.exists()) || self.token_store.app_lock().is_ok_and(|lock| lock.is_some()) {
             self.forget_app_lock();
         }
         self.lock.know(None);
@@ -453,6 +463,7 @@ impl AppState {
             let named = still_there.filter(|_| *self.lock_cut_short() != owner::CutShort::Forget);
             self.token_store.sign_out(named.and_then(|key| sign_outs::with_key(self, key)))
         };
+        self.note_lock(false);
         if let Err(e) = gone.and_then(|()| self.token_store.set_app_lock(None)) {
             eprintln!("[echoledger] the app lock stays in the key store: {e}");
         }
@@ -473,10 +484,20 @@ impl AppState {
         lock::LockFile::load(&paths::app_lock(&self.data_dir)).pin_hash.filter(|hash| !hash.is_empty())
     }
 
-    /// Where the key store names no lock: whether there was one all the same. The settings say so, which older versions leave
-    /// as they are, and no file has its PIN.
+    /// Where the key store names no lock: whether there was one all the same, which a file of our own says. (The settings
+    /// alone say nothing: until 2.4.0 our guide told who forgot the PIN to delete its file, and "on" stayed there.)
     fn lock_is_lost(&self) -> bool {
-        self.settings().app_lock && self.pin_of_before().is_none()
+        paths::app_lock_kept(&self.data_dir).exists()
+    }
+
+    /// Noted once the key store has the lock, and taken back before it goes there: cut short in between it is only noted
+    /// again at the next start, and a lock never looks lost that is there or that somebody turned off.
+    fn note_lock(&self, on: bool) {
+        let file = paths::app_lock_kept(&self.data_dir);
+        let noted = if on { std::fs::write(&file, "{}") } else { std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }) };
+        if let Err(e) = noted {
+            eprintln!("[echoledger] whether there is an app lock could not be noted: {e}");
+        }
     }
 
     /// The lock the key store named the first time it was read in this run, and it counts from here on. A file that somebody
@@ -500,6 +521,7 @@ impl AppState {
         let _ = std::fs::remove_file(&file);
         self.lock.know(lock.clone());
         let on = lock.as_ref().is_some_and(|lock| lock.on);
+        self.note_lock(on);
         if self.settings().app_lock != on
             && let Err(e) = self.update_settings(|s| s.app_lock = on)
         {
@@ -535,7 +557,14 @@ impl AppState {
 
     /// In the key store first: what it does not take is not changed.
     pub fn set_app_lock(&self, lock: Option<lock::AppLock>) -> Result<(), String> {
-        self.token_store.set_app_lock(lock.clone())?;
+        let on = lock.as_ref().is_some_and(|lock| lock.on);
+        if !on {
+            self.note_lock(false);
+        }
+        let kept = self.token_store.set_app_lock(lock.clone());
+        // Refused: the one before is still there.
+        self.note_lock(if kept.is_ok() { on } else { self.lock.known().flatten().is_some_and(|lock| lock.on) });
+        kept?;
         self.lock.know(lock);
         Ok(())
     }
@@ -968,6 +997,10 @@ pub fn run() {
                 words::set(kept);
             }
             let handle = app.handle().clone();
+            // Nobody is signed in (any more): nothing that was shown to the last person stays.
+            if !app.state::<AppState>().is_paired() {
+                after_call_card::clear_everything_shown(&handle);
+            }
             // Before anything can record: what the last run knew of a call that was read only.
             read_only::app::set_up(&handle);
             // The smoke test opens the windows and quits (smoke.rs): nothing below this runs in it.

@@ -849,6 +849,11 @@ impl Waiting {
         self.shown.drain(..).collect()
     }
 
+    /// Whether `number` still waits.
+    fn has(&self, number: u64) -> bool {
+        self.shown.iter().any(|(n, _)| *n == number)
+    }
+
     pub fn len(&self) -> usize {
         self.shown.len()
     }
@@ -922,11 +927,14 @@ pub fn post(center: Arc<dyn Center>, waiting: &'static Mutex<Waiting>, notificat
         std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || show(center.as_ref()))?;
         Ok(())
     };
-    // CA-A5: during a whole-screen share that holds EchoLedger off, it waits for the share's end, then shows.
+    // CA-A5: during a whole-screen share that holds EchoLedger off, it waits for the share's end, then shows: not when it was
+    // taken back meanwhile (its person has signed out, say).
     if center.held() {
         let later = center.clone();
         center.after_share(Box::new(move || {
-            if let Err(e) = deliver(later) {
+            if lock(waiting).has(number)
+                && let Err(e) = deliver(later)
+            {
                 eprintln!("[echoledger] the call choice's notification after a share: {e}");
             }
         }));
@@ -2166,6 +2174,20 @@ mod tests {
     }
 
     #[test]
+    fn a_notification_held_for_a_share_never_shows_after_a_sign_out() {
+        let center = Arc::new(Sharing { shown: Default::default(), held: AtomicBool::new(true), later: Mutex::new(Vec::new()) });
+        let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
+        let n = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
+        post(center.clone(), waiting, n, |_| {}).unwrap();
+        // The sign-out (`clear_everything_shown`) takes back all that wait; the share ends after it.
+        withdraw_all(center.as_ref(), waiting);
+        center.held.store(false, Ordering::SeqCst);
+        let then = lock(&center.later).pop().unwrap();
+        then();
+        assert_eq!(center.shown.load(Ordering::SeqCst), 0, "the last person's caller is not shown to the next one");
+    }
+
+    #[test]
     fn hidden_right_before_it_shows_nothing_shows_and_it_ends_unanswered() {
         for waits in [false, true] {
             let center = Arc::new(Hidden { shown: Default::default(), waits });
@@ -2216,9 +2238,14 @@ mod tests {
         assert!(part(own, "mod mac {", "\n}\n").contains("msg_send![&*center, removeAllDeliveredNotifications]"));
         assert!(part(own, "mod win {", "\n}\n").contains("history.ClearWithId(&HSTRING::from(app_id))"));
         // At every sign-out, also one that a later step stops, and when another person signs in over this one.
+        // Once nobody is signed in any more: an answer that was on its way shows nothing after it. And at a start that finds
+        // nobody signed in.
         let commands = include_str!("commands.rs");
         let unpair = part(commands, "pub async fn unpair(", "\n}\n");
-        assert!(unpair.find("after_call_card::clear_everything_shown(&app);").unwrap() < unpair.find("state.token_store.sign_out(").unwrap());
+        let gone = unpair.find("*state.token.lock().unwrap() = None;").unwrap();
+        assert!(gone < unpair.find("after_call_card::clear_everything_shown(&app);\n    crate::actions::refresh_after_call(&app);").unwrap());
+        let lib = include_str!("lib.rs");
+        assert!(lib.contains("            if !app.state::<AppState>().is_paired() {\n                after_call_card::clear_everything_shown(&handle);\n            }\n"));
         let adopt = part(commands, "async fn adopt_registration(", "\n}\n");
         assert!(part(&adopt, "    if !same_person {\n        crate::dictation::cancel(app);", "    } else {").contains("after_call_card::clear_everything_shown(app);"));
     }
