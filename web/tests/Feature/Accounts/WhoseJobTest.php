@@ -123,8 +123,9 @@ it('takes the jobs of every class along when they are the erased account\'s, and
         $owners = array_values(preg_grep(WHOSE_JOB_NAMES, $names));
         $of = fn (User $user, array $fields): array => array_combine($fields, array_map(fn (string $field): int|string => str_ends_with($field, 'Id') ? $user->id : $user->email, $fields));
         $bilals = $of($this->mate, $owners);
-        // Bilal's own, with her in every word of it and her number in every other number.
+        // Bilal's own, with her in every word of it and her number in every other number; also when he typed nothing but her address.
         $should[whoseJobFailed(whoseJobMade($class, $words, $this->person->id, $bilals), 'bilal@example.test')] = [class_basename($class).' of somebody else that names her', 'stays'];
+        $should[whoseJobFailed(whoseJobMade($class, 'zainab@example.test', $this->person->id, $bilals), 'bilal@example.test')] = [class_basename($class).' of somebody else with only her address in its words', 'stays'];
         foreach ($owners as $owner) {
             $should[whoseJobFailed(whoseJobMade($class, $words, $this->mate->id, [...$bilals, ...$of($this->person, [$owner])]), 'bilal@example.test')] = [class_basename($class)." with her as {$owner}", 'goes'];
         }
@@ -144,7 +145,7 @@ it('takes the jobs of every class along when they are the erased account\'s, and
         }
     }
     expect($wrong)->toBe([], 'App\Services\Accounts\WhoseJob::FIELDS names the wrong fields of these. Each with what should happen to it')
-        ->and(count($should))->toBeGreaterThan(110);
+        ->and(count($should))->toBeGreaterThan(170);
 });
 
 it('takes a notification that goes to the erased account along, whatever it says, and no other, and leaves a closure', function () {

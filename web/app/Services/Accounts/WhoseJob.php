@@ -170,12 +170,10 @@ final class WhoseJob
         SignCodeMail::class => [],
     ];
 
-    /** The mail, the notification or the job that the stored [$payload] is of; of one from outside the queue, ''. */
+    /** The mail, the notification or the job that the stored [$payload] is of; '' when it does not say. */
     public static function classOf(string $payload): string
     {
-        $class = json_decode($payload, true)['displayName'] ?? null;
-
-        return is_string($class) ? $class : '';
+        return self::named(json_decode($payload, true), 'displayName');
     }
 
     /**
@@ -187,44 +185,69 @@ final class WhoseJob
      */
     public static function is(string $payload, int $id, array $addresses, array $typed = []): bool
     {
-        $class = self::classOf($payload);
+        $job = json_decode($payload, true);
+        if (($fields = self::fields($job)) === []) {
+            return false;
+        }
+        $class = self::named($job, 'displayName');
         $of = $class === StudentEmailMail::class ? $typed : $addresses;
-        foreach (self::named($payload) as $named) {
-            if (is_int($named) ? $named === $id : array_any($of, fn (string $email): bool => User::sameAddress($named, $email))) {
+        $stored = self::stored($job);
+        foreach (self::values($stored, $fields) as $value) {
+            if (is_int($value) ? $value === $id : array_any($of, fn (string $email): bool => User::sameAddress($value, $email))) {
                 return true;
             }
         }
-        if ($class !== StaffNoticeMail::class || array_key_exists('accountId', $fields = self::stored($payload))) {
+        if ($class !== StaffNoticeMail::class || array_key_exists('accountId', $stored)) {
             return false;
         }
 
         // Queued before it had that number (2.4.0): our own words, which say whom it is about with the whole address.
-        $words = WebAddresses::asTyped(($fields['title'] ?? '').' '.($fields['body'] ?? ''));
+        $words = WebAddresses::asTyped(($stored['title'] ?? '').' '.($stored['body'] ?? ''));
 
         return array_any($of, fn (string $email): bool => preg_match(EmailAddress::whole($email), $words) === 1);
     }
 
+    /** @return list<string> the addresses that the mail stored in [$payload] goes to */
+    public static function goesTo(string $payload): array
+    {
+        return array_values(array_filter(self::values(self::stored(json_decode($payload, true)), ['to']), is_string(...)));
+    }
+
+    /** @return list<string> the FIELDS of the class of [$job], by its own name or by that of what carries it (a notification) */
+    private static function fields(mixed $job): array
+    {
+        return self::FIELDS[self::named($job, 'displayName')] ?? self::FIELDS[self::named($job['data'] ?? null, 'commandName')] ?? [];
+    }
+
+    /** The name [$key] of [$job], which may be anything that somebody put into the table. */
+    private static function named(mixed $job, string $key): string
+    {
+        $name = is_array($job) ? ($job[$key] ?? null) : null;
+
+        return is_string($name) ? $name : '';
+    }
+
     /**
-     * The addresses and account numbers that the stored [$payload] has in its FIELDS.
+     * The addresses and account numbers in [$fields] of a stored mail or job.
      *
+     * @param  array<string, mixed>  $stored
+     * @param  list<string>  $fields
      * @return list<string|int>
      */
-    public static function named(string $payload): array
+    private static function values(array $stored, array $fields): array
     {
-        $fields = self::FIELDS[self::classOf($payload)] ?? self::FIELDS[json_decode($payload, true)['data']['commandName'] ?? ''] ?? [];
-        $stored = $fields === [] ? [] : self::stored($payload);
-        $named = [];
+        $values = [];
         foreach ($fields as $field) {
             $value = $stored[$field] ?? null;
-            $named[] = match (true) {
+            $values[] = match (true) {
                 is_int($value), is_string($value) => [$value],
-                is_array($value) => array_column($value, 'address'), // a mail's `to`
+                is_array($value) => array_values(array_filter(array_column($value, 'address'), is_string(...))), // a mail's `to`
                 is_object($value) => self::account((array) $value),
                 default => [],
             };
         }
 
-        return array_merge(...$named);
+        return array_merge(...$values);
     }
 
     /**
@@ -239,22 +262,20 @@ final class WhoseJob
     }
 
     /**
-     * The fields of the mail, or else of the job, that is stored in [$payload], read as its worker reads it
-     * (CallQueuedHandler) but without making any of its objects. Empty when it cannot be opened.
+     * The fields of the mail, or else of the job, that is stored in [$job], read as its worker reads it (CallQueuedHandler) but
+     * without making any of its objects. Empty when it cannot be opened.
      *
      * @return array<string, mixed>
      */
-    private static function stored(string $payload): array
+    private static function stored(mixed $job): array
     {
-        $command = json_decode($payload, true)['data']['command'] ?? null;
-        $read = function (mixed $text): mixed {
-            return is_string($text) ? @unserialize($text, ['allowed_classes' => false]) : null;
-        };
-        if (is_string($command) && ! str_starts_with($command, 'O:')) {
+        $command = self::named(is_array($job) ? ($job['data'] ?? null) : null, 'command');
+        $read = fn (mixed $text): mixed => is_string($text) ? @unserialize($text, ['allowed_classes' => false]) : null;
+        if (! str_starts_with($command, 'O:')) {
             $command = $read(rescue(fn (): string => Crypt::decryptString($command), null, report: false));
         }
-        $job = (array) $read($command);
+        $fields = (array) $read($command);
 
-        return (array) ($job['mailable'] ?? $job);
+        return (array) ($fields['mailable'] ?? $fields);
     }
 }

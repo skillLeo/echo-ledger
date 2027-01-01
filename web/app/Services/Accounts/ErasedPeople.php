@@ -368,8 +368,8 @@ final class ErasedPeople
             if ($since->gt($job->failed_at)) {
                 break;
             }
-            $to = WhoseJob::classOf($job->payload) === DeletionScheduledMail::class ? WhoseJob::named($job->payload) : [];
-            if ($to !== [] && ! User::query()->whereIn('email', array_merge(...array_map(fn (string|int $email): array => EmailAddress::spellings((string) $email), $to)))->exists()) {
+            $to = WhoseJob::classOf($job->payload) === DeletionScheduledMail::class ? WhoseJob::goesTo($job->payload) : [];
+            if ($to !== [] && ! User::query()->whereIn('email', array_merge(...array_map(EmailAddress::spellings(...), $to)))->exists()) {
                 (clone $failed)->where('id', $job->id)->delete();
             }
         }
