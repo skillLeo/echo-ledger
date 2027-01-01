@@ -47,7 +47,7 @@ final class PretendAi
         throw new RuntimeException('The pretend AI did not start.');
     }
 
-    /** What it answers from now on: no_credit, billing, own_limit, tier_limit, bad_request or ok. */
+    /** What it answers from now on: no_credit, billing, own_limit, tier_limit, bad_request, broken or ok; or nothing (hangs), or half an answer (stops). */
     public function says(string $word): void
     {
         file_put_contents($this->dir.'/says', $word, LOCK_EX);
