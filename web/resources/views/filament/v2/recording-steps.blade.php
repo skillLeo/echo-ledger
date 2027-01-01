@@ -18,7 +18,7 @@
     @if ($upload !== null)
         <p class="v2-steps-stopped">
             <x-el.v2.icon name="warning" /><span>{{ $sentence }}</span>
-            <a class="v2-way-act is-main" href="{{ \App\Filament\Pages\Upload::getUrl() }}" data-way-again>{{ __('Try again') }}</a>
+            <a class="v2-way-act is-main" href="{{ \App\Filament\Pages\Upload::getUrl() }}" data-way-again>{{ __('Choose file') }}</a>
         </p>
     @endif
     <ol class="v2-steps-list" aria-label="{{ __('Progress') }}">

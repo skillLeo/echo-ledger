@@ -415,6 +415,8 @@ it('says on the recording\'s page that an upload stopped, and where it goes on',
 
     $html = Livewire::test(ViewCaptureSession::class, ['record' => $up->id])->html();
     expect($html)->toContain('Upload interrupted at 40%. Choose the same file again and it goes on from there.')->toMatch('/data-way-upload="[^"]+" data-quiet="1500"\s+data-stopped/')->toContain('href="'.url('/app/upload').'"');
+    // A browser can't open the file again by itself: the button says what it asks for.
+    expect($html)->toContain('data-way-again>Choose file</a>');
     // From right to left the number and its % stay together: without the translator's marks a browser draws "%40".
     app()->setLocale('ur');
     preg_match('~v2-steps-stopped.*?<span>(.*?)</span>~s', Livewire::test(ViewCaptureSession::class, ['record' => $up->id])->html(), $says);

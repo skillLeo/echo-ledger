@@ -103,7 +103,7 @@
                 if (this.held === null || ! group || ! group.$wire) return;
                 const mine = uploads.mine();
                 this.held.forEach((id) => this.told.delete(id));
-                const ended = this.asks.filter((id) => mine.includes(id) && ! this.held.includes(id) && ! this.told.has(id) && ! this.files.some((f) => f.session === id && GOING.includes(f.state)));
+                const ended = this.asks.filter((id) => mine.includes(id) && ! this.held.includes(id) && ! this.told.has(id) && ! this.files.some((f) => f.session === id && this.going(f)));
                 if (ended.length === 0) return;
                 ended.forEach((id) => this.told.add(id));
                 group.$wire.wayStopped(ended);
@@ -164,7 +164,7 @@
                         if (['failed', 'refused'].includes(f.state)) this.say(f.name, this.lineOf({ f, item: null }));
                         f.told = f.state;
                     }
-                    if (f.session && ! GOING.includes(f.state)) this.letGo(f);
+                    if (f.session && ! this.going(f)) this.letGo(f);
                 }
                 if (now - (this.asked || 0) > 5000) { this.asked = now; if (this.asks.length || this.items.some((i) => i.step === 'upload')) this.ask(); }
                 if (now - this.beat > 30000 && this.items.some((i) => i.step === 'upload')) this.beat = now;
@@ -190,6 +190,13 @@
             },
             say(name, line) { this.said = name + ': ' + line; },
 
+            /**
+             * The server didn't answer six times, with the internet there: the uploader has stopped and waits for a press. Only
+             * without internet does it go on by itself, once that is back (elUploader init).
+             */
+            halted(f) { return f.state === 'paused' && this.online && ! f.running; },
+            going(f) { return GOING.includes(f.state) && ! this.halted(f); },
+
             // ---- The rows ----------------------------------------------------------------------------------------------
 
             /** The files of this page in the order they were chosen, after the person's others. None stands twice. */
@@ -205,6 +212,7 @@
             /** Where a row is: chosen, waiting, up, stopped, server. */
             at({ f, item }) {
                 if (item && (item.ready || (item.step !== 'upload' && (! f || f.state === 'done')))) return 'server';
+                if (f && this.halted(f)) return 'stopped';
                 if (f) return { waiting: 'chosen', queued: 'waiting', failed: 'stopped', refused: 'stopped', duplicate: 'stopped', done: 'server' }[f.state] || 'up';
                 if (item.there) return 'server';
                 return { up: 'up', stopped: 'stopped', quiet: 'server' }[this.unfinished(item)];
@@ -229,9 +237,9 @@
             },
             /** A page can't send a file once its tab is closed; once all of this page's are sent, it can go. */
             get note() {
-                if (this.files.some((f) => GOING.includes(f.state))) return this.w.keepOpen;
+                if (this.files.some((f) => this.going(f))) return this.w.keepOpen;
                 const sent = this.files.filter((f) => f.state === 'done' && ! f.gone);
-                return sent.length && ! this.files.some((f) => ['waiting', 'failed'].includes(f.state)) && ! sent.every((f) => this.items.some((i) => i.id === f.session && i.ready)) ? this.w.mayClose : '';
+                return sent.length && ! this.files.some((f) => ['waiting', 'failed'].includes(f.state) || this.halted(f)) && ! sent.every((f) => this.items.some((i) => i.id === f.session && i.ready)) ? this.w.mayClose : '';
             },
             fill: way.fill,
             /** A file's name as the server makes its title of it (ConsoleUploads::titleFromFileName). */
@@ -295,6 +303,7 @@
                 if (item && item.step !== 'upload' && (! f || f.state === 'done')) return { value: item.percent };
                 if (f) {
                     const some = f.sent > 0 ? this.percent(f) : null;
+                    if (this.halted(f)) return null;
                     if (f.state === 'queued' || f.state === 'paused') return some === null ? null : { value: some, still: true };
                     if (f.state === 'hashing') return { value: null };
                     if (f.state === 'starting' || f.state === 'uploading') return { value: f.sent + f.inflight > 0 ? this.percent(f) : null };
@@ -350,9 +359,11 @@
             /** Nothing of it is at the server: it only leaves this list. */
             unsent(f) { return ['waiting', 'refused', 'duplicate'].includes(f.state) || (f.state === 'failed' && ! f.id && ! f.session); },
             canAgain(row) {
-                if (row.f) return (row.f.state === 'failed' && ! this.limited(row.f) && ! this.signedOut(row.f)) || (row.f.state === 'paused' && this.online && ! row.f.running);
+                if (row.f) return (row.f.state === 'failed' && ! this.limited(row.f) && ! this.signedOut(row.f)) || this.halted(row.f);
                 return this.at(row) === 'stopped';
             },
+            /** What its button does: a browser can't open a file again by itself, so a page that has it no more asks for it. */
+            againWord(row) { return row.f && ! row.f.unreadable ? this.w.again : this.w.choose; },
             async away(row, e) {
                 // The second click of a double click on Upload (on a phone the rows come up under the finger).
                 if (Date.now() - this.begun < 800) return;

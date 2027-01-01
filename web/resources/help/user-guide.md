@@ -796,7 +796,9 @@ WebM videos.
 - **Website, keep the tab open:** a browser can only upload while its tab is open. The Library says so while files go up,
   and tells you when you can close the tab: the transcript is made without it. Without internet a file waits and goes on
   by itself. If you close the tab too early, what is uploaded stays for at least 7 days: the file's line says how far it
-  came, and **Try again** asks for the same file and goes on from there, into the same project.
+  came, it counts under **Needs you**, and **Choose file** asks for the same file. With the same project and language
+  chosen it goes on from there by itself; with another choice, or another file, it waits for **Upload file**. If the
+  server doesn't answer, the upload stops and **Try again** goes on where it stopped.
 
 **Where a recording is (computer, since v1.5).** Each recording goes through three steps: **Upload** (the percent sent),
 **Transcribing** (which part, and the time left, for example "Transcribing… part 2 of 3 · about 20 s left") and
