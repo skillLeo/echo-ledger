@@ -72,8 +72,9 @@ final class ErasedPeople
     }
 
     /**
-     * What came after an erasure, or could not be changed then, every hour (`echoledger:erase-accounts`): items about accounts
-     * that are gone by now, and the mail about the deletion when it failed for good that late.
+     * What came after an erasure, or could not be found or changed then, every hour (`echoledger:erase-accounts`): items about
+     * accounts that are gone by now, accepted invitations to an address that no account has any more, and the mail about the
+     * deletion when it failed for good that late.
      */
     public function leftovers(): void
     {
@@ -83,6 +84,7 @@ final class ErasedPeople
                 $this->inBells($last = $gone);
             }
         });
+        self::quietly(fn () => $this->acceptedByNobody());
         self::quietly(fn () => $this->lateGoodbyes());
     }
 
@@ -108,15 +110,13 @@ final class ErasedPeople
         self::quietly(function () use (&$about): void {
             $about = self::aboutNobody()->count();
         });
-        $this->leftovers();
-
-        $noAccount = fn (string $column): Closure => fn (Builder $q) => $q->select(DB::raw('1'))->from('users')->whereColumn('users.email', $column);
-        // An invitation is read by nobody once it was accepted, and a reset helps nobody without an account.
-        self::quietly(function () use (&$about, $noAccount): void {
-            $about += DB::table('workspace_invitations')->whereNotNull('accepted_at')->whereNotExists($noAccount('workspace_invitations.email'))->delete();
+        self::quietly(function () use (&$about, $step): void {
+            $about += $this->acceptedByNobody(max(1, $step));
         });
-        self::quietly(function () use (&$about, $noAccount): void {
-            $about += DB::table('password_reset_tokens')->whereNotExists($noAccount('password_reset_tokens.email'))->delete();
+        $this->leftovers();
+        // A reset helps nobody without an account.
+        self::quietly(function () use (&$about): void {
+            $about += DB::table('password_reset_tokens')->whereNotExists(self::account('password_reset_tokens.email'))->delete();
         });
         self::quietly(function () use (&$about): void {
             foreach (DB::table('device_merges')->get(['id', 'device->user_id as person']) as $merge) {
@@ -145,6 +145,31 @@ final class ErasedPeople
     {
         return DB::table('notifications')->where('actor_id', '>', 0)
             ->whereNotExists(fn (Builder $q) => $q->select(DB::raw('1'))->from('users')->whereColumn('users.id', 'notifications.actor_id'));
+    }
+
+    /** The account with the address in [$column], if there is one. */
+    private static function account(string $column): Closure
+    {
+        return fn (Builder $q) => $q->select(DB::raw('1'))->from('users')->whereColumn('users.email', $column);
+    }
+
+    /**
+     * Invitations that were accepted, so that nobody reads them any more, to an address that no account has: an address from
+     * before two changes is in one of these only, and nothing ties it to its person. Open ones stay. [$step] at a time, from
+     * the index that has both columns.
+     *
+     * @return int how many there were
+     */
+    private function acceptedByNobody(int $step = 500): int
+    {
+        $gone = 0;
+        do {
+            $some = DB::table('workspace_invitations')->where('accepted_at', '<=', now())->whereNotExists(self::account('workspace_invitations.email'))->limit($step)->pluck('id');
+            $deleted = $some->isEmpty() ? 0 : DB::table('workspace_invitations')->whereIn('id', $some)->delete();
+            $gone += $deleted;
+        } while ($deleted === $step);
+
+        return $gone;
     }
 
     /** Every item about [$person] in the bells of others: without them, or gone. */
@@ -216,7 +241,7 @@ final class ErasedPeople
         $key = $table === 'password_reset_tokens' ? 'email' : 'id';
         $rows = DB::table($table)->whereIn('email', EmailAddress::spellings($email))->get(array_unique([$key, 'email']))
             ->filter(fn (object $row): bool => User::sameAddress($row->email, $email))->pluck($key);
-        DB::table($table)->whereIn($key, $rows)->delete();
+        $rows->isEmpty() || DB::table($table)->whereIn($key, $rows)->delete();
     }
 
     /**

@@ -447,7 +447,7 @@ describe('the erasure', function () {
         app(UpgradeRequests::class)->create($this->person, (int) $this->person->current_workspace_id, 'pro', null);
         $queries = [];
         DB::listen(function ($query) use (&$queries): void {
-            if (preg_match('/\b(notifications|share_links)\b/', $query->sql) === 1 && preg_match('/^(select|update|delete)/', $query->sql) === 1) {
+            if (preg_match('/\b(notifications|share_links|workspace_invitations)\b/', $query->sql) === 1 && preg_match('/^(select|update|delete)/', $query->sql) === 1) {
                 $queries[$query->sql] = $query->bindings;
             }
         });
@@ -456,7 +456,7 @@ describe('the erasure', function () {
         $whole = [];
         foreach ($queries as $sql => $bindings) {
             foreach (DB::select('explain query plan '.$sql, $bindings) as $step) {
-                if (preg_match('/^SCAN (notifications|share_links)\b(?! USING)/', $step->detail) === 1) {
+                if (preg_match('/^SCAN (notifications|share_links|workspace_invitations)\b/', $step->detail) === 1) {
                     $whole[] = $sql;
                 }
             }
@@ -527,6 +527,39 @@ describe('a row with the address', function () {
             ->and($entry->fresh()->summary)->toBe($taken ? 'Removed zainab@example.test from Team' : AuditLog::label('member_removed'))
             ->and(goneStandsIn('zq@example.test'))->toBe([])->and($taken || goneStandsIn('zainab@example.test') === [])->toBeTrue();
     })->with(['nobody has it' => false, 'somebody else has it' => true]);
+
+    it('from before two changes goes from an accepted invitation with the next hourly run, and an open one stays', function () {
+        $invite = fn (string $email, bool $accepted) => WorkspaceInvitation::query()->create(['workspace_id' => $this->mate->current_workspace_id, 'email' => $email, 'role' => WorkspaceRole::Member,
+            'token_hash' => hash('sha256', $email), 'invited_by' => $this->mate->id, 'expires_at' => now()->addDays(30), 'accepted_at' => $accepted ? now() : null]);
+        // She joined with the first address and changed it twice since: the account knows the last two.
+        $invite('zainab@example.test', true);
+        $this->person->forceFill(['email' => 'third@example.test', 'email_restore_address' => 'second@example.test', 'email_restore_until' => now()->subDay()])->save();
+        $invite('bilal@example.test', true);
+        $invite('nobody.yet@example.test', false);
+
+        goneErased($this->person);
+
+        expect(WorkspaceInvitation::query()->orderBy('id')->pluck('email')->all())->toBe(['bilal@example.test', 'nobody.yet@example.test'])->and(goneStandsIn(...GONE))->toBe([]);
+    });
+
+    it('goes from accepted invitations in steps, also in an hour in which no account is erased', function () {
+        $row = fn (int $i, ?string $accepted): array => ['workspace_id' => $this->mate->current_workspace_id, 'email' => "gone{$i}@example.test", 'role' => 'member', 'token_hash' => "t{$i}",
+            'expires_at' => now()->addDays(30), 'accepted_at' => $accepted, 'created_at' => now(), 'updated_at' => now()];
+        foreach (array_chunk(range(1, 1001), 200) as $some) {
+            DB::table('workspace_invitations')->insert(array_map(fn (int $i): array => $row($i, now()->toDateTimeString()), $some));
+        }
+        DB::table('workspace_invitations')->insert($row(1002, null));
+        $deletes = [];
+        DB::listen(function ($query) use (&$deletes): void {
+            if (preg_match('/^delete from .?workspace_invitations/', $query->sql) === 1) {
+                $deletes[] = substr_count($query->sql, '?') + preg_match_all('/(?<=[ (,])\d+(?=[,)])/', $query->sql);
+            }
+        });
+
+        expect(Artisan::call('echoledger:erase-accounts'))->toBe(0);
+
+        expect($deletes)->toBe([500, 500, 1])->and(WorkspaceInvitation::query()->pluck('email')->all())->toBe(['gone1002@example.test']);
+    });
 
     it('stays when it only looks the same to the database', function () {
         // MariaDB takes these letters for each other.
@@ -781,7 +814,8 @@ describe('accounts erased before', function () {
         $others = goneOthersRows($this->person);
         expect(goneStandsIn(...GONE))->toBe(['device_merges.device', 'notifications.data', 'password_reset_tokens.email', 'workspace_invitations.email'])->and($others)->not->toBe([]);
 
-        expect(Artisan::call('echoledger:forget-erased', ['--step' => $step]))->toBe(0);
+        // Four items, an invitation, a reset and an old device.
+        expect(Artisan::call('echoledger:forget-erased', ['--step' => $step]))->toBe(0)->and(Artisan::output())->toContain('7 items and rows were about an account that is gone.');
 
         expect(goneStandsIn(...GONE))->toBe([])->and(goneOthersRows($this->person))->toBe($others)
             ->and(WorkspaceInvitation::query()->orderBy('id')->pluck('email')->all())->toBe(['ali@example.test', 'new@example.test'])
@@ -791,7 +825,7 @@ describe('accounts erased before', function () {
             ->and(DB::table('notifications')->where('actor_id', User::query()->where('name', 'Ali')->value('id'))->count())->toBe(4);
         $all = array_map(goneRows(...), ['notifications', 'workspace_invitations', 'device_merges']);
         $this->travel(1)->hours();
-        expect(Artisan::call('echoledger:forget-erased', ['--step' => $step]))->toBe(0)
+        expect(Artisan::call('echoledger:forget-erased', ['--step' => $step]))->toBe(0)->and(Artisan::output())->toContain('Nothing is left of an erased account.')
             ->and(array_map(goneRows(...), ['notifications', 'workspace_invitations', 'device_merges']))->toBe($all);
     })->with(['all at once' => 500, 'one at a time' => 1]);
 
