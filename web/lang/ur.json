@@ -4027,6 +4027,8 @@
     "This recording is not waiting to be transcribed (it is transcribed already or still uploading).": "یہ ریکارڈنگ ٹرانسکرائب ہونے کی منتظر نہیں ہے (یہ پہلے ہی ٹرانسکرائب ہو چکی ہے یا ابھی اپ لوڈ ہو رہی ہے)۔",
     "There is no segment :index in this transcript.": "اس ٹرانسکرپٹ میں حصہ :index موجود نہیں ہے۔",
     "A segment cannot be empty. Delete the words you do not want instead.": "کوئی حصہ خالی نہیں ہو سکتا۔ اس کی بجائے وہ الفاظ حذف کریں جو آپ نہیں چاہتے۔",
+    "This line has a newer text now. What you typed wasn't saved.": "اس لائن میں اب نیا متن ہے۔ آپ کا لکھا ہوا محفوظ نہیں ہوا۔",
+    "This recording has a newer version of its text now. What you typed wasn't saved.": "اس ریکارڈنگ کے متن کا اب نیا ورژن ہے۔ آپ کا لکھا ہوا محفوظ نہیں ہوا۔",
     "Type the text to find.": "وہ متن لکھیں جو تلاش کرنا ہے۔",
     "Nothing is being improved for this recording.": "اس ریکارڈنگ کا ٹرانسکرپٹ اس وقت بہتر نہیں کیا جا رہا۔",
     "This transcript is the recording's only one, so it cannot be stopped.": "یہ ریکارڈنگ کا واحد ٹرانسکرپٹ ہے، اس لیے اسے روکا نہیں جا سکتا۔",
