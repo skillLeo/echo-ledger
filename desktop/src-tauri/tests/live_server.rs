@@ -178,7 +178,7 @@ async fn every_call_the_desktop_makes_passes_the_server_and_reads_back() {
         log.note("session", api.session(id).await);
         log.note("rename", api.update_session(id, &json!({"title": "Renamed"})).await);
         log.note("pin", api.update_session(id, &json!({"pinned": true})).await);
-        log.note("speakers", api.rename_speakers(id, json!({"Me": "Ali"}).as_object().unwrap(), false).await);
+        log.note("speakers", api.rename_speakers(id, transcript_id.as_deref().unwrap_or_default(), json!({"Me": "Ali"}).as_object().unwrap(), false).await);
         log.note("screens", api.session_screens(id).await);
         log.note("notes", api.session_notes(id).await);
         log.note("make notes", api.write_session_notes(id, Some("en")).await);

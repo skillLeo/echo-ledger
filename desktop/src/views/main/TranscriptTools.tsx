@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useStickyHeight } from "../../lib/stickyHeight";
 import { api, errorMessage, type ExportFormat, type LearnOffer, type MeetingPackFormat, type Segment, type ShareLink, type TranscriptRevision, type TranscriptSuggestion } from "../../lib/ipc";
 import { formatWhen, timestamp } from "../../lib/format";
-import { changedSpeakerNames, SPEEDS, timelinePercent, waveformBars, PLAYER_HINT, PLAYER_KEYS } from "../../lib/player";
+import { changedSpeakerNames, saidBy, speakerLabels, SPEEDS, timelinePercent, waveformBars, PLAYER_HINT, PLAYER_KEYS } from "../../lib/player";
 import type { Bookmark } from "../../lib/library";
 import { ChevronRightIcon, CloseIcon, SearchIcon, SkipIcon } from "../../components/Icons";
 import { ChevronLeftIcon, PauseIcon, PlayIcon } from "../../components/ControlIcons";
@@ -248,24 +248,38 @@ export function ReplaceBar({ onReplace, onClose }: {
 }
 
 /** Rename the speakers of this recording, optionally for every recording of its client. */
-export function SpeakersPanel({ labels, names, failed, onReload, hasClient, onSave, onClose }: {
-  labels: string[];
+export function SpeakersPanel({ segments, heard, names, failed, onReload, hasClient, onSave, onClose }: {
+  segments: Segment[];
+  /** The language its lines are in. */
+  heard: string | undefined;
   /** null until they are read ([failed]: they could not be): no fields and no Save before that. */
   names: Record<string, string> | null;
   failed: boolean;
   onReload: () => void;
   hasClient: boolean;
-  /** Only the names changed here; "" for one that was cleared. */
-  onSave: (names: Record<string, string>, remember: boolean) => Promise<boolean>;
+  /** Only the names changed here; "" for one that was cleared. "newer": nothing was saved, the recording shows another version, and so does the page. */
+  onSave: (names: Record<string, string>, remember: boolean) => Promise<"saved" | "newer" | "failed">;
   onClose: () => void;
 }) {
   // Only what was typed here: every other field shows the name as it is now.
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [remember, setRemember] = useState(false);
+  const labels = speakerLabels(segments);
+  // How often the names were for a version that the recording doesn't show any more. "Speaker 1" can be the other person since:
+  // what each voice says stands beside its field, and Enter in a field saves nothing before something was changed there.
+  const [refused, setRefused] = useState(0);
+  const [unread, setUnread] = useState(false);
+  const says = useId();
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (refused) first.current?.focus(); }, [refused]);
   const save = async () => {
     if (!names) return;
     const changed = changedSpeakerNames(labels, names, typed, remember);
-    if (!Object.keys(changed).length || (await onSave(changed, remember))) onClose();
+    const came = Object.keys(changed).length ? await onSave(changed, remember) : "saved";
+    if (came === "saved") onClose();
+    if (came !== "newer") return;
+    setUnread(true);
+    setRefused((n) => n + 1);
   };
   return (
     <form className="tool-panel column" aria-label="Rename speakers" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -273,11 +287,13 @@ export function SpeakersPanel({ labels, names, failed, onReload, hasClient, onSa
       {!names && (failed
         ? <div className="row small" role="alert">Couldn’t load the names. <button type="button" className="btn ghost" onClick={onReload}>Try again</button></div>
         : <p className="small muted" role="status">Loading the names…</p>)}
-      {names && labels.map((label) => (
+      {names && labels.map((label, i) => (
         <label key={label} className="row small">
           <span className="speaker-label">{label}</span>
-          <input className="input" value={typed[label] ?? names[label] ?? ""} placeholder={label} maxLength={60} aria-label={`Name for ${label}`}
-            onChange={(e) => setTyped({ ...typed, [label]: e.target.value })} />
+          <input ref={i === 0 ? first : undefined} className="input" value={typed[label] ?? names[label] ?? ""} placeholder={label} maxLength={60} aria-label={`Name for ${label}`}
+            aria-describedby={refused ? `${says}-${i}` : undefined} onKeyDown={(e) => { if (e.key === "Enter" && unread) e.preventDefault(); }}
+            onChange={(e) => { setTyped({ ...typed, [label]: e.target.value }); setUnread(false); }} />
+          {refused > 0 && <span id={`${says}-${i}`} className="muted" dir="auto" lang={heard}>{`“${saidBy(segments, label)}”`}</span>}
         </label>
       ))}
       {names && hasClient && <label className="check small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Use these names for this project’s next recordings</label>}

@@ -18,7 +18,7 @@ import { transcribingLine, viewLang } from "../../lib/progress";
 import { checksOf, checkText } from "../../lib/checkMarks";
 import { heardLine, viewLine, wordsOf } from "../../lib/lineMarks";
 import { noAudioHint } from "../../lib/pending";
-import { bookmarksOf, type Bookmark } from "../../lib/library";
+import { bookmarksOf, namedVersion, namesIn, namesOf, type Bookmark } from "../../lib/library";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { lineDir, t, useT } from "../../i18n";
 import { Badge, Banner, Button, Card, CheckMark, copyMenuItems, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Toggle, Transcript, type Segment } from "../components";
@@ -66,7 +66,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const session = item.session!;
   const title = sharedTitle(item);
   const transcriptId = session.transcript?.final_transcript_id ?? session.transcript?.live_transcript_id ?? null;
-  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; kept: ReturnType<typeof soundKept>; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
+  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; kept: ReturnType<typeof soundKept>; names: Record<string, string>; named: string | null; bookmarks: Bookmark[] }>>({ state: "loading" });
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   // Ask for the audio and the names again, with the words left as they are.
@@ -97,7 +97,6 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     refreshed.current = false;
     api.session(session.id).then((d) => {
       if (!live) return;
-      const names = d.speaker_names;
       setDetail({
         state: "ready",
         value: {
@@ -105,7 +104,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
           url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
           preparing: needsPlayableCopy(d),
           kept: soundKept(d),
-          names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
+          names: namesOf(d),
+          named: namedVersion(d),
           bookmarks: bookmarksOf(d),
         },
       });
@@ -156,7 +156,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   /** What to check in the view's line (GT-02): a number, date or time that differs from what was said. */
   const checks = (i: number) => (viewText(i) !== null ? checksOf(views, showAs, i) : []);
 
-  const names = detail.state === "ready" ? detail.value.names : {};
+  const names = useMemo(() => (detail.state === "ready" ? namesIn(tDetail, detail.value.names, detail.value.named) : {}), [tDetail, detail]);
   const rawSegments = tDetail?.segments ?? null;
   const segments: Segment[] = (rawSegments ?? []).map((s, i) => ({ speaker: speakerName(names, s.speaker), start: s.start_ms / 1000, text: viewText(i) ?? s.text }));
   const lines = useMemo(() => (rawSegments ?? []).map((s) => ({ ...s, speaker: speakerName(names, s.speaker) })), [rawSegments, names]);

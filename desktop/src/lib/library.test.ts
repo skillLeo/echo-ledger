@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryItem } from "./ipc";
-import { bookmarksOf, dayGroup, filterByTag, groupItems, itemState, libraryTags, recordingName, searchItems, sortItems } from "./library";
+import { bookmarksOf, dayGroup, filterByTag, groupItems, itemState, libraryTags, namedVersion, namesIn, recordingName, searchItems, sortItems } from "./library";
 
 function item(id: string, extra: Partial<LibraryItem> = {}): LibraryItem {
   return { id, deleted: false, updated_at: "2026-10-24T00:00:00Z", ...extra } as LibraryItem;
@@ -114,5 +114,29 @@ describe("bookmark tags (B3)", () => {
       { id: "m2", at_ms: 9_000, tag: "Budget", note: null },
     ]);
     expect(bookmarksOf({})).toEqual([]);
+  });
+});
+
+describe("the names at the voices of a version of the text", () => {
+  const names = { Me: "Sam", Client: "Jane", "Speaker 1": "Ahmed", A: "Sara" };
+  const ofTracks = { Me: "Sam", Client: "Jane" };
+
+  it("are for the version that the same answer calls the recording's final transcript", () => {
+    expect(namedVersion({ transcript: { final_transcript_id: "t2" } })).toBe("t2");
+    for (const detail of [{}, { transcript: null }, { transcript: {} }, { transcript: { final_transcript_id: null } }]) expect(namedVersion(detail)).toBeNull();
+  });
+
+  it.each([
+    ["the version they are for", { id: "t2", kind: "final" }, "t2", names],
+    ["an answer that says no version", { id: "t2", kind: "final" }, null, names],
+    ["captions, while there is no final text", { id: "l1", kind: "live" }, "t2", names],
+    ["no transcript on the page yet", null, "t2", names],
+    ["the final text of a moment ago", { id: "t1", kind: "final" }, "t2", ofTracks],
+    ["an earlier version", { id: "t1", kind: "previous" }, "t2", ofTracks],
+    ["an earlier version, and an answer that says none", { id: "t1", kind: "previous" }, null, ofTracks],
+    ["the very one, which is an earlier version by now", { id: "t2", kind: "previous" }, "t2", ofTracks],
+    ["a second version", { id: "t1", kind: "alternate" }, "t2", ofTracks],
+  ])("%s", (_, shown, of, stands) => {
+    expect(namesIn(shown, names, of)).toEqual(stands);
   });
 });

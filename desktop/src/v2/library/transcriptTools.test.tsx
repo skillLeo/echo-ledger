@@ -1240,7 +1240,7 @@ describe("transcript tools", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use these names for this project's next recordings" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(flushAsync);
-    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Client: "Bilal" }, rememberForClient: true }]);
+    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", transcriptId: "tr-1", names: { Client: "Bilal" }, rememberForClient: true }]);
     expect(within(screen.getByRole("list", { name: "Transcript" })).getAllByText("Bilal")).toHaveLength(2);
   });
 
@@ -1294,7 +1294,7 @@ describe("transcript tools", () => {
       fireEvent.change(field("Me"), { target: { value: " Sana " } });
       fireEvent.click(save());
       await act(flushAsync);
-      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Me: "Sana" }, rememberForClient: false }]);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", transcriptId: "tr-1", names: { Me: "Sana" }, rememberForClient: false }]);
     });
 
     it("a name somebody else changed meanwhile stays: only the names changed here are sent", async () => {
@@ -1305,7 +1305,7 @@ describe("transcript tools", () => {
       fireEvent.change(field("Me"), { target: { value: "Sana" } });
       fireEvent.click(save());
       await act(flushAsync);
-      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Me: "Sana" }, rememberForClient: false }]);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", transcriptId: "tr-1", names: { Me: "Sana" }, rememberForClient: false }]);
       expect(within(screen.getByRole("list", { name: "Transcript" })).getAllByText("Omar Khan")).toHaveLength(2);
     });
 
@@ -1317,7 +1317,7 @@ describe("transcript tools", () => {
       fireEvent.change(field("Client"), { target: { value: "  " } });
       fireEvent.click(save());
       await act(flushAsync);
-      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Client: "" }, rememberForClient: false }]);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", transcriptId: "tr-1", names: { Client: "" }, rememberForClient: false }]);
     });
 
     it("kept for the project's next recordings with nothing changed: the names there are", async () => {
@@ -1328,7 +1328,7 @@ describe("transcript tools", () => {
       fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use these names for this project's next recordings" }));
       fireEvent.click(save());
       await act(flushAsync);
-      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", names: { Client: "Omar" }, rememberForClient: true }]);
+      expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", transcriptId: "tr-1", names: { Client: "Omar" }, rememberForClient: true }]);
     });
   });
 

@@ -112,12 +112,19 @@ export function namesOf(detail: Record<string, unknown>): Record<string, string>
   return names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {};
 }
 
+/** The version of its text that the names in a recording's own answer are for: the one the same answer calls its final transcript. */
+export function namedVersion(detail: Record<string, unknown>): string | null {
+  const id = (detail.transcript as { final_transcript_id?: unknown } | null | undefined)?.final_transcript_id;
+  return typeof id === "string" ? id : null;
+}
+
 /**
- * Of the names in one version of a text those that are right in another one too: the recording's own two tracks. Which voice is
- * "Speaker 1" each version counts for itself, so its name is asked for again there.
+ * The names at the voices of `shown`, out of a recording's `names` for its version `of`. Which voice is "Speaker 1" each version
+ * counts for itself: in any other one only the recording's own two tracks have theirs.
  */
-export function namesInEach(names: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(names).filter(([label]) => label === "Me" || label === "Client"));
+export function namesIn(shown: { id: string; kind: string } | null, names: Record<string, string>, of: string | null): Record<string, string> {
+  const isTheirs = !shown || shown.kind === "live" || (shown.kind === "final" && (of === null || of === shown.id));
+  return isTheirs ? names : Object.fromEntries(Object.entries(names).filter(([label]) => label === "Me" || label === "Client"));
 }
 
 /** The bookmarks of a session detail answer (`markers`), in time order; anything malformed is skipped. */

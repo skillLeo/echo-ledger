@@ -70,6 +70,17 @@ export function speakerLabels(segments: Pick<Segment, "speaker">[]): string[] {
   return [...new Set(segments.map((s) => s.speaker).filter((s) => s !== ""))];
 }
 
+const SAYS_WORDS = 5;
+const SAYS_LETTERS = 140;
+
+/** Something a voice says, to know it by: its first line of a few words, else its longest one (as the website's "Who is who?"). */
+export function saidBy(segments: readonly { speaker: string; text: string }[], label: string): string {
+  const words = (text: string) => text.trim().split(/\s+/).length;
+  const own = segments.filter((s) => s.speaker === label && s.text.trim() !== "").map((s) => s.text.trim());
+  const line = own.find((text) => words(text) >= SAYS_WORDS) ?? own.reduce((a, b) => (words(b) > words(a) ? b : a), "");
+  return line.length > SAYS_LETTERS ? `${line.slice(0, SAYS_LETTERS).trimEnd()}…` : line;
+}
+
 /**
  * What Save sends for the speakers' names: only the names changed here, "" for one that was cleared (the server then
  * removes it). A speaker left out keeps the name, also one given meanwhile on another device. Nothing changed: nothing

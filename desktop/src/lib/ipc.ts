@@ -3544,9 +3544,12 @@ export const api = {
     invoke<{ replaced: number; transcript: TranscriptDetail }>("transcript_replace", { id, find, replace, matchCase, wholeWord }),
   restoreTranscript: (id: string) => invoke<TranscriptDetail>("transcript_restore", { id }),
   transcriptRevisions: (id: string) => invoke<{ data: TranscriptRevision[] }>("transcript_revisions", { id }),
-  /** `names`: only the speakers to change; "" takes a name away, a speaker left out keeps the name. Never empty. */
-  renameSpeakers: (sessionId: string, names: Record<string, string>, rememberForClient: boolean) =>
-    invoke<{ speaker_names: Record<string, string> }>("speakers_rename", { sessionId, names, rememberForClient }),
+  /**
+   * Names the voices of `transcriptId`, the version in front of the person; refused when the recording shows another one by now
+   * (`newerTranscript`). `names`: only the speakers to change; "" takes a name away, a speaker left out keeps the name. Never empty.
+   */
+  renameSpeakers: (sessionId: string, transcriptId: string, names: Record<string, string>, rememberForClient: boolean) =>
+    invoke<{ speaker_names: Record<string, string> }>("speakers_rename", { sessionId, transcriptId, names, rememberForClient }),
   /** Saved where the person chooses (null when they cancel); `html` opens the print page in the browser instead. */
   exportTranscript: (id: string, format: ExportFormat, timestamps = true, speakers = true, view: TranscriptView | null = null) =>
     invoke<string | null>("export_transcript", { id, format, timestamps, speakers, view }),
@@ -3870,7 +3873,7 @@ export async function followCall(onMessage: (message: CallMessage) => void, from
 
 /**
  * The transcript as it is now, when a line wasn't saved because another device had changed it, or when nothing was changed (a line,
- * a suggested fix, Find and replace, Restore original) because the recording has another version.
+ * a suggested fix, Find and replace, Restore original, the speakers' names) because the recording has another version.
  */
 export function newerTranscript(e: unknown): TranscriptDetail | null {
   const refused = e as { code?: unknown; transcript?: TranscriptDetail | null } | null;
