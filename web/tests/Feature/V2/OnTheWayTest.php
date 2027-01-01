@@ -158,6 +158,10 @@ it('tells where a file went that is ready: its own title, and the old name until
     expect($feed['items'])->toBe([])
         ->and($feed['ended'])->toBe([['id' => (string) $made->id, 'ready' => true, 'name' => 'Delivery dates with Kestrel Foods', 'film' => true, 'line' => 'from WhatsApp Video 2027-01-01 at 09.14.22']]);
     expect(wayRows($page->html())[(string) $made->id])->toContain('Delivery dates with Kestrel Foods')->toContain('from WhatsApp Video 2027-01-01 at 09.14.22');
+    // A file name in Latin letters never turns an Urdu line round: it reads from right to left, the name in its own order.
+    app()->setLocale('ur');
+    expect(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['ended'][0]['line'])->toBe("\u{200F}\u{2068}WhatsApp Video 2027-01-01 at 09.14.22\u{2069} سے");
+    app()->setLocale('en');
 
     SessionOpen::mark((string) $made->id, $this->owner->id);
     expect(wayRows(Livewire::test(ListCaptureSessions::class)->html())[(string) $made->id])->not->toContain('from WhatsApp Video')->toContain('Video · Web upload');
