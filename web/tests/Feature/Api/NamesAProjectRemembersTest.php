@@ -185,6 +185,12 @@ describe('a call, which has the person\'s own microphone and the other side', fu
     it('offers the person\'s own name last, and only where they can be one of the voices', function () {
         expect(($this->asks)(($this->recording)($this->room)))->toBe([['Speaker 1', 'Speaker 2'], ['Jane', 'Sam']])
             ->and(($this->asks)(($this->recording)($this->call)))->toBe([['Client'], ['Jane']]);
+
+        // Also when they were "Speaker 1" in a voice note of their own.
+        ($this->knows)(['Me' => 'Sam', 'Speaker 1' => 'Sam', 'Client' => 'Jane']);
+        expect(($this->asks)(($this->recording)($this->room))[1])->toBe(['Jane', 'Sam'])->and(($this->asks)(($this->recording)($this->call))[1])->toBe(['Jane']);
+        ($this->knows)(['Me' => 'Sam', 'Speaker 1' => 'Sam']);
+        expect(($this->asks)(($this->recording)([['Speaker 1', 'Buy milk.']])))->toBe([['Speaker 1'], ['Sam']]);
     });
 });
 
@@ -235,6 +241,22 @@ describe('the people of a project', function () {
         $names = ($this->asks)(($this->recording)($this->room))[1];
 
         expect($names)->toHaveCount(12)->and(array_slice($names, 0, 3))->toBe(['Person 15', 'Person 14', 'Person 13']);
+
+        // And the project does not grow for ever: the newest has its place, the one it takes it from is not kept any more.
+        $many = array_map(fn (int $i): string => "Somebody {$i}", range(1, 59));
+        ($this->knows)(['Speaker 1' => 'Person 15', ...array_combine($many, $many)]);
+        ($this->name)(($this->recording)($this->room), ['Speaker 1' => 'Ahmed'], true);
+        expect($this->project->fresh()->speaker_names)->toHaveCount(60)->toMatchArray(['Speaker 1' => 'Ahmed', 'Somebody 1' => 'Somebody 1']);
+    });
+
+    it('are without the person who recorded it once they take their own name away', function () {
+        ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane']);
+        $call = ($this->recording)($this->call);
+
+        expect(($this->name)($call, ['Me' => ''], true))->toBe([])->and($this->project->fresh()->speaker_names)->toBe(['Client' => 'Jane']);
+        ($this->name)($call, ['Me' => 'Samuel'], true);
+        ($this->name)($call, ['Me' => 'Sam'], true);
+        expect($this->project->fresh()->speaker_names)->toEqual(['Client' => 'Jane', 'Me' => 'Sam']);
     });
 });
 

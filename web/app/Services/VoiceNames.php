@@ -96,8 +96,9 @@ final class VoiceNames
         $open = array_values(array_filter($asked, static fn (string $label): bool => $label !== self::me() && ($own[$label] ?? null) === null));
         $before = array_values($shown->meta[self::OFFERED] ?? []);
         $people = self::people($known);
+        $me = self::names([$known[self::me()] ?? null]);
         // The person who recorded it can be a voice in a room, never the other side of their own call.
-        $names = [...$before, ...$people, ...($people !== [] && array_intersect($open, $voices) !== [] ? self::names([$known[self::me()] ?? null]) : [])];
+        $names = [...$before, ...array_diff($people, $me), ...($people !== [] && array_intersect($open, $voices) !== [] ? $me : [])];
         if ($shown === null || $names === [] || $open === []) {
             return null;
         }

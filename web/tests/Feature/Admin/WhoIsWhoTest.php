@@ -216,6 +216,13 @@ it('has the question on the page, in the console\'s language', function (string 
     'Urdu' => ['ur', ['کون سی آواز کس کی ہے؟', 'یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔', 'یہ نام اس پروجیکٹ کے لیے یاد رکھے گئے ہیں۔ ہر آواز کے لیے نام چنیں۔']],
 ]);
 
+it('says why it asks: another version, or only the names that the project remembers', function () {
+    ($this->improve)();
+    $page = (string) $this->get('/app/sessions/'.$this->session->id)->assertOk()->getContent();
+
+    expect($page)->toMatch('/<span x-show="! d\.who\.first">This is another version of the text,/')->toMatch('/<span x-show="d\.who\.first">These names are remembered for this project\./');
+});
+
 it('keeps the lines of the question apart in Urdu, whose letters reach into the line below', function () {
     expect((string) file_get_contents(resource_path('css/v2/console.css')))->toMatch('/^html\[lang=\'ur\'\] \.fi-body :is\([^{]*\.el-voices[,)][^{]*\{\s*line-height: var\(--el-text-urdu-caption-line\);/m');
 });
