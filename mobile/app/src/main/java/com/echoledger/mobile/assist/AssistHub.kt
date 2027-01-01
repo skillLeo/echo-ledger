@@ -140,16 +140,21 @@ object AssistHub {
     /** The phone's clock (tests set it). */
     internal var now: () -> Long = System::currentTimeMillis
 
-    /** [prepId] waits for a call from [fromMs] until [untilMs] (its earlier window goes). */
-    fun arm(prepId: String, fromMs: Long, untilMs: Long) {
+    /**
+     * [prepId] waits for a call from [fromMs] until [untilMs] (its earlier window goes). [whose]: the person whose prep it is,
+     * noted ([AssistHub.whose]) before it was read or armed on the server. Nothing waits for whoever came after them.
+     */
+    fun arm(prepId: String, fromMs: Long, untilMs: Long, whose: Int?) = whileHere(whose) {
         arms.value = arms.value.filter { it.prepId != prepId } + Armed(prepId, fromMs, untilMs)
     }
 
-    /** The windows the server's preps say ([rearm] on the hub's load): the ones not over yet, in place of the old. */
-    fun rearm(windows: List<Armed>) {
+    /** The windows the server's preps say ([rearm] on the hub's load): the ones not over yet, in place of the old. [whose] as in [arm]. */
+    fun rearm(windows: List<Armed>, whose: Int?) = whileHere(whose) {
         val at = now()
         arms.value = windows.filter { it.untilMs > at }
     }
+
+    private inline fun whileHere(whose: Int?, change: () -> Unit) = synchronized(arms) { if (person.get() == whose) change() }
 
     /** Lets go of an armed prep ([prepId]: only that one; null: all). */
     fun disarm(prepId: String? = null) {
@@ -176,7 +181,7 @@ object AssistHub {
         val preps = withTimeoutOrNull(ARMS_READ_WAIT_MS) {
             runCatching { Prep.listFrom(ask { api.assistPreps(null) }) }.getOrNull()
         } ?: return
-        rearm(preps.mapNotNull(PrepRules::armWindow))
+        rearm(preps.mapNotNull(PrepRules::armWindow), api.whose)
     }
 
     /** What this phone records now, from its first moment until it ends (null). */
@@ -284,9 +289,11 @@ object AssistHub {
         /** The answer language chosen under Get ready's boxes (`answer_language`); null: the relay's English. */
         answerLanguage: String? = null
     ): Start {
+        // Whose key it is, not who is here by now: they may have left since it was read.
+        val whose = api.whose
+        if (person.get() != whose) return Start.NoRecording
         current.value?.let { return Start.Started(it) }
         val mine = recorded.value ?: return Start.NoRecording
-        val whose = person.get()
         return inTime {
             var stopCaptions: (() -> Unit)? = null
             var started = false
@@ -400,9 +407,10 @@ object AssistHub {
         endOther: Boolean = false,
         from: PracticeFrom? = null
     ): Start {
+        val whose = api.whose
+        if (person.get() != whose) return Start.NoRecording
         current.value?.let { return if (it.practice) Start.Started(it) else Start.Busy }
         if (recordingNow || recording.value != null) return Start.Refused(PRACTICE_DURING_RECORDING)
-        val whose = person.get()
         val chosen = from?.questions?.takeIf { it.isNotEmpty() }
         val context = prepId?.let { readPrep(api, it, from) } ?: chosen?.let { PrepContext.chosen(it) }
         return open(whose, api, relayPins, scope, prepId, null, null, practice = true, endOther = endOther) { server, grant, id, seconds ->
@@ -444,7 +452,7 @@ object AssistHub {
 
     /** The server's session and the transport it chose; [build] makes the phone's side of it. [whose]: who asked ([person]). */
     private suspend fun open(
-        whose: Int,
+        whose: Int?,
         api: ApiClient,
         relayPins: List<String>,
         scope: CoroutineScope,
@@ -460,7 +468,7 @@ object AssistHub {
     }
 
     private suspend fun begin(
-        whose: Int,
+        whose: Int?,
         api: ApiClient,
         relayPins: List<String>,
         scope: CoroutineScope,
@@ -585,8 +593,10 @@ object AssistHub {
      * started it.
      */
     fun personLeft() {
-        person.incrementAndGet()
-        disarm()
+        synchronized(arms) {
+            person.incrementAndGet()
+            disarm()
+        }
         end()
     }
 

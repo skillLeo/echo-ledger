@@ -116,7 +116,7 @@ class AssistTermsHubTest {
         }
         api.start()
         closing += api
-        return ApiClient(api.url("/").toString(), emptyList(), "7|token")
+        return ApiClient(api.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose)
     }
 
     /** A relay that takes the session and says ready; its address. */

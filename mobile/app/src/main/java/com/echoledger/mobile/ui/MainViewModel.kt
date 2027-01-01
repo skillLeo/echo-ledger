@@ -353,6 +353,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val here = graph.recordings.all()
                 val marked = Owner.stamp(here, previous, whose) + Owner.stampUnsure(here, previous, whose)
                 marked.forEach { made -> graph.recordings.update(made.id) { it.copy(owner = it.owner ?: made.owner) } }
+                // And the pictures picked for their calls.
+                com.echoledger.mobile.calls.CallShotsStore.stamp(getApplication(), previous, whose)
             }
             mark()
             // Missed recordings found under the other account stay with it too (since v1.8).
@@ -850,7 +852,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.echoledger.mobile.calls.CallShotsStore.prune(
             getApplication(),
             sessions = items.mapTo(HashSet()) { it.id },
-            localIds = local + items.mapNotNull { it.clientRef }
+            localIds = local + items.mapNotNull { it.clientRef },
+            current = settings.value.account
         )
     }
 
@@ -2682,6 +2685,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Restarts every upload that is waiting out a retry back-off, so opening the app never leaves one stuck. */
     fun retryPending() = viewModelScope.launch(Dispatchers.IO) {
         graph.recordings.all().filter { it.state == "queued" }.forEach { UploadWorker.retryNow(getApplication(), it.id) }
+        com.echoledger.mobile.calls.AddScreenshotsWorker.again(getApplication(), graph.settings.current().account)
         reloadLocal()
     }
 

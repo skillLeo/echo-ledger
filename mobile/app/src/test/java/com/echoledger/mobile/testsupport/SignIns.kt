@@ -50,6 +50,24 @@ fun EchoLedgerApp.whileItKeeps(before: (String) -> Unit, act: () -> Unit) {
     }
 }
 
+/** While [act] runs, [before] hears that the phone's key store is asked for something it keeps, such as the key. */
+fun EchoLedgerApp.whileItReads(before: () -> Unit, act: () -> Unit) {
+    val field = SettingsStore::class.java.getDeclaredField("cipher").apply { isAccessible = true }
+    val whole = field.get(graph.settings) as SecretCipher
+    val watched = object : SecretCipher by whole {
+        override fun decrypt(cipher: ByteArray, context: ByteArray): ByteArray {
+            before()
+            return whole.decrypt(cipher, context)
+        }
+    }
+    field.set(graph.settings, watched)
+    try {
+        act()
+    } finally {
+        field.set(graph.settings, whole)
+    }
+}
+
 /** Signs out, as the account page does. The recordings on the phone stay. */
 suspend fun EchoLedgerApp.signOutLocally() {
     graph.settings.clearPairing()

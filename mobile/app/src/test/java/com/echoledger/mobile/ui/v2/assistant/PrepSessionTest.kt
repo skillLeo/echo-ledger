@@ -284,6 +284,16 @@ class PrepSessionTest {
     }
 
     @Test
+    fun `a prep armed while its person leaves waits for nobody`() = runTest {
+        val s = session(CallKind.Client)
+        s.armForCall()
+        AssistHub.personLeft()
+        runCurrent()
+        assertTrue("${data.calls}", data.calls.any { it.startsWith("arm ") })
+        assertEquals(emptyList<AssistHub.Armed>(), AssistHub.armed.value)
+    }
+
+    @Test
     fun `a later time waits on the phone from two minutes before it until ten minutes after it`() = runTest {
         val s = session(CallKind.Client)
         val at = testScheduler.currentTime + 60 * 60_000L

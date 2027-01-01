@@ -5,13 +5,17 @@ import android.app.NotificationManager
 import android.net.Uri
 import androidx.work.Data
 import androidx.work.ListenableWorker
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
 import com.echoledger.mobile.account.LastPerson
 import com.echoledger.mobile.account.SecretClip
 import com.echoledger.mobile.account.SignOuts
 import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.assist.EveryCall
+import com.echoledger.mobile.calls.AddScreenshotsWorker
 import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.CallShot
 import com.echoledger.mobile.calls.CallShotsStore
@@ -35,6 +39,7 @@ import com.echoledger.mobile.share.SharedNotesWorker
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.signInLocally
 import com.echoledger.mobile.testsupport.signInUntilRead
@@ -49,6 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * What the phone kept for the person who was here, beside the recordings that wait for them: nothing of it is left after a
@@ -77,7 +83,6 @@ class LastPersonTest : AppTest() {
         if (DeviceReports(app).lastAt() != null) add("a device report")
         if (SecretClip.waiting) add("a secret on the clipboard")
         if (SignOuts.signOuts.value == signOuts) add("the codes on an open page")
-        if (CallShotsStore.wanted(app, "S1") != null) add("the pictures picked for a call")
         if (StorageWatch.known(app) != null) add("the storage")
         if (AssistHub.armedNow() != null) add("a prep that waits for a call")
         if (!EveryCall.Budget.of(app).mayStart("2027-01")) add("the month without minutes")
@@ -99,7 +104,6 @@ class LastPersonTest : AppTest() {
         "a device report",
         "a secret on the clipboard",
         "the codes on an open page",
-        "the pictures picked for a call",
         "the storage",
         "a prep that waits for a call",
         "the month without minutes",
@@ -137,10 +141,8 @@ class LastPersonTest : AppTest() {
         DeviceReports(app).sent()
         SecretClip.copy(app, "Recovery codes", "aaaa-1111")
         signOuts = SignOuts.signOuts.value
-        // For a call that has gone up, and for one that still waits on this phone.
-        for (id in listOf("S1", "L1")) CallShotsStore.want(app, id, 1, 60_000, listOf(CallShot(Uri.parse("file:///a.png"), 1, 1)))
         StorageWatch.take(app, StorageInfoDto(usedBytes = 10, totalBytes = 10, level = "full"))
-        AssistHub.arm("prep", 0, Long.MAX_VALUE)
+        AssistHub.arm("prep", 0, Long.MAX_VALUE, AssistHub.whose)
         EveryCall.Budget.of(app).refused("budget_exhausted", "2027-01")
         app.graph.unsavedLines.waits(typed().id, null, failed = true)
         assertEquals(everything, left())
@@ -239,22 +241,125 @@ class LastPersonTest : AppTest() {
         answer.open()
     }
 
-    /** They go up with it once its person is back, and go with it when it is deleted. */
-    @Test
-    fun `the pictures picked for a recording that still waits here stay with it`() {
-        fun picked() = CallShotsStore.wanted(app, "L1")?.shots?.size
+    // ---- pictures picked for a call --------------------------------------------------------------------------------------
+
+    private val screens = "/api/sessions/01JSESSIONSHOTS00000000000/screens"
+
+    private fun picture(name: String) = CallShot(Uri.fromFile(File(app.cacheDir, name).apply { writeBytes(PNG) }), 1_000, 1_000)
+
+    private val recording = "01JSESSIONSHOTS00000000000"
+
+    /** One run of the job that adds the pictures of [call]. */
+    private fun adds(call: String): ListenableWorker.Result {
+        val input = workDataOf("local" to call, "session" to recording)
+        return runBlocking { TestListenableWorkerBuilder<AddScreenshotsWorker>(app).setInputData(input).build().doWork() }
+    }
+
+    /** The job that waits for a network to add the pictures of [call]; null when none does. */
+    private fun job(call: String) = WorkManager.getInstance(app).getWorkInfosForUniqueWork(AddScreenshotsWorker.workName(call)).get()
+        .singleOrNull { it.state == WorkInfo.State.ENQUEUED }
+
+    /** The network is back: Android runs the job of [call]. */
+    private fun runs(call: String) {
+        val job = job(call)!!
+        WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(job.id)
+        pumpUntil("the job of $call to run") {
+            val now = WorkManager.getInstance(app).getWorkInfoById(job.id).get()!!
+            now.state.isFinished || now.runAttemptCount > job.runAttemptCount
+        }
+        awaitJobOver(job.id)
+    }
+
+    private fun signsOut() {
         val out = vm.unpair()
         pumpUntil("signed out") { out.isCompleted }
-        assertEquals("after the sign-out", 1, picked())
+    }
 
-        signsIn("other@example.test", typed = true)
-        answer.open()
-        assertEquals("with somebody else here", 1, picked())
+    /** The server's Library of whoever signs in with [key] has the recording that the call [gone] went up as; nobody else's has. */
+    private fun hasGoneUp(gone: String, key: String) {
+        val theirs = ServerFixtures.libraryItem(recording).replace(Regex(""""client_ref":"[^"]*""""), """"client_ref":"$gone"""")
+        server.on("GET", "/api/library") {
+            val items = if (it.headers["Authorization"] == "Bearer $key") listOf(theirs) else emptyList()
+            FakeServer.json(200, ServerFixtures.libraryPage(items))
+        }
+    }
 
+    /** With [email] and its [key], up to the end: what waited for them is sent again. */
+    private fun isBack(email: String, key: String) {
+        answer = server.hold().also { it.open() }
+        vm.signInUntilRead(server, answer, email, key, typed = true)
+        pumpUntil("$email to be here") { vm.settings.value.account?.email == email && !vm.busy.value }
+    }
+
+    /**
+     * Add was tapped for a call that still waits here, whose captions had opened it on the server already, and for one that has
+     * gone up, while the phone had no network. Then their person leaves, somebody else signs in, and the network is back.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `picked pictures go with the key of who picked them, once, and for nobody else`() {
+        server.on("POST", screens, FakeServer.json(201, """{"data":{"id":"01JSCREEN","index":1,"at_ms":1000,"trigger":"manual"}}"""))
+        app.graph.recordings.update("L1") { it.copy(serverSessionId = recording) }
+        runBlocking { AddScreenshotsWorker.want(app, app.graph.recordings.get("L1")!!, listOf(picture("one.png"))) }
+        CallShotsStore.want(app, "gone-up", 1, 60_000, listOf(picture("two.png"), picture("three.png")))
+        AddScreenshotsWorker.uploaded(app, "gone-up", recording)
+        hasGoneUp("gone-up", key = "3|eld_third")
+        fun left() = CallShotsStore.picks(app).mapValues { it.value.shots.size }
+        val all = mapOf("L1" to 1, "gone-up" to 2)
+
+        signsOut()
+        runs("L1")
+        isBack("other@example.test", "2|eld_second")
+        runs("gone-up")
+        // Neither opening the app nor a sync of theirs sends or loses them, nor do they when they leave.
+        val syncs = server.requestsTo("GET", "/api/library").size
+        val opened = vm.retryPending()
+        vm.refresh()
+        pumpUntil("a sync") { opened.isCompleted && server.requestsTo("GET", "/api/library").size > syncs && !vm.syncing.value }
+        signsOut()
+        assertEquals("nothing went", 0, server.requestsTo("POST", screens).size)
+        assertEquals("nothing is lost", all, left())
+        assertTrue("and nothing runs again and again", all.keys.all { job(it) == null })
+
+        isBack(me, "3|eld_third")
+        pumpUntil("both to go again") { all.keys.all { job(it) != null } }
+        for (call in all.keys) runs(call)
+        assertEquals(List(3) { "Bearer 3|eld_third" }, server.requestsTo("POST", screens).map { it.headers["Authorization"] })
+        assertEquals("each once", emptyMap<String, Int>(), left())
+    }
+
+    /** One picture had gone when the connection broke and the person left: only the other one is left to send. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a picture that is on the server already never goes a second time`() {
+        var answers = 0
+        server.on("POST", screens) {
+            val body = """{"data":{"id":"01JSCREEN","index":1,"at_ms":1000,"trigger":"manual"}}"""
+            if (++answers == 2) FakeServer.json(503, "{}") else FakeServer.json(201, body)
+        }
+        CallShotsStore.want(app, "gone-up", 1, 60_000, listOf(picture("one.png"), picture("two.png")))
+        hasGoneUp("gone-up", key = "3|eld_third")
+        assertEquals(ListenableWorker.Result.retry(), adds("gone-up"))
+        signsOut()
+        adds("gone-up")
+        isBack(me, "3|eld_third")
+        assertEquals(ListenableWorker.Result.success(), adds("gone-up"))
+        assertEquals("one, the other refused, and that one again", 3, server.requestsTo("POST", screens).size)
+        assertEquals(emptyMap<String, Any>(), CallShotsStore.picks(app))
+    }
+
+    /** Somebody else may delete a call that waits here: then its pictures go with it. */
+    @Test
+    fun `a call that is deleted takes its picked pictures with it`() {
+        for (id in listOf("L1", "C1")) CallShotsStore.want(app, id, 1, 60_000, listOf(picture("one.png")))
+        signsOut()
+        isBack("other@example.test", "2|eld_second")
         runBlocking { Decisions.discardLater(app, "L1") }
-        assertEquals("its Undo is still there", 1, picked())
+        assertEquals("its Undo is still there", setOf("L1", "C1"), CallShotsStore.picks(app).keys)
         runBlocking { Decisions.finishDiscard(app, "L1") }
-        assertNull("deleted", picked())
+        assertEquals(setOf("C1"), CallShotsStore.picks(app).keys)
+        runBlocking { Decisions.apply(app, "C1", keep = false) }
+        assertEquals(emptySet<String>(), CallShotsStore.picks(app).keys)
     }
 
     /** Android closes the app right after the first of the two steps of a sign-out: its next start takes the second one. */
@@ -388,3 +493,8 @@ class LastPersonTest : AppTest() {
         assertNull(StorageWatch.known(app))
     }
 }
+
+/** One grey dot. */
+private val PNG = java.util.Base64.getDecoder().decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg=="
+)

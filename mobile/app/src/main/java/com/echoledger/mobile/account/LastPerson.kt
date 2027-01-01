@@ -21,8 +21,8 @@ object LastPerson {
      * The second step of every sign-out, and of a sign-in over somebody else's: the Library and My views, the notices about
      * their recordings, what was kept of their storage and their minutes, a prep that waited for a call, and words they typed
      * that were not saved. Call Assistant ends with its person, also in the middle of a call ([AssistHub.personLeft]), and its
-     * card goes; the recording goes on. Of the pictures picked for calls those of recordings that still wait on this phone
-     * stay: they go up together. It can run twice.
+     * card goes; the recording goes on. Pictures picked for a call stay until they are added: they wait for their person, as
+     * the recordings do. It can run twice.
      */
     suspend fun forget(app: EchoLedgerApp) {
         val graph = app.graph
@@ -37,10 +37,7 @@ object LastPerson {
             EveryCall.Budget.of(app).forget()
             graph.unsavedLines.forget()
         }
-        withContext(Dispatchers.IO) {
-            val waiting = graph.recordings.all().filter { it.state != "uploaded" }.map { it.id }
-            CallShotsStore.clearAccount(app, waiting.toSet())
-        }
+        withContext(Dispatchers.IO) { CallShotsStore.clearAccount(app) }
     }
 
     /** At the app's start: a sign-out that Android cut off between its two steps (it closed the app just then) ends now. */

@@ -23,6 +23,7 @@ import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.testsupport.whileItReads
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.util.AppClock
 import java.io.File
@@ -473,7 +474,7 @@ class SignOutWorkerTest : AppTest() {
         val start = helpStarts()
         pumpUntil("help on the call") { start.isCompleted && AssistHub.active.value != null }
         // A meeting waits for its call as well. What could be offered in the very moment in which the session is over:
-        AssistHub.arm("prep-1", fromMs = 0, untilMs = Long.MAX_VALUE)
+        AssistHub.arm("prep-1", fromMs = 0, untilMs = Long.MAX_VALUE, AssistHub.whose)
         val offered = CopyOnWriteArrayList<String>()
         help.launch(Dispatchers.Unconfined) { AssistHub.active.collect { if (it == null) offered += "${AssistHub.armedNow()}" } }
 
@@ -534,6 +535,69 @@ class SignOutWorkerTest : AppTest() {
         pumpUntil("the start to give up") { start.isCompleted }
         assertEquals(AssistHub.Start.NoRecording, runBlocking { start.await() })
         assertEquals(0, server.requestsTo("POST", sessions).size)
+    }
+
+    /** Their key was read, and before the start began with it they had left: somebody else may be here by then. */
+    @Test
+    fun `a start with the key of somebody who has left starts nothing for whoever is here`() {
+        val vm = helpFor(server.hold().also { it.open() }, server.hold().also { it.open() })
+        val theirs = runBlocking { app.graph.api()!! }
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        runBlocking { app.pairLocally(server, "2|eld_second") }
+
+        assertEquals(AssistHub.Start.NoRecording, runBlocking { AssistHub.start(theirs, emptyList(), help) })
+        AssistHub.recordingSession(null)
+        val practice = runBlocking { AssistHub.startPractice(theirs, emptyList(), help, null, "medium", "en", recordingNow = false) }
+        assertEquals(AssistHub.Start.NoRecording, practice)
+        assertEquals("nothing is asked for there", 0, server.requestsTo(FakeServer.ANY, "/api/assist/.*").size)
+        assertNull("and nothing shows", AssistHub.active.value)
+
+        // With their own key it goes as ever.
+        AssistHub.recordingSession("rec-1")
+        val start = helpStarts()
+        pumpUntil("help for whoever is here") { start.isCompleted && AssistHub.active.value != null }
+        assertEquals(listOf("Bearer 2|eld_second"), server.requestsTo("POST", sessions).map { it.headers["Authorization"] })
+    }
+
+    /** The phone takes a moment to read a key: who leaves in it has left with that key. */
+    @Test
+    fun `a key that was still being read when its person left starts nothing either`() {
+        helpFor(server.hold().also { it.open() }, server.hold().also { it.open() })
+        app.graph.invalidateApi()
+        var theirs: ApiClient? = null
+        app.whileItReads({ AssistHub.personLeft() }) { theirs = runBlocking { app.graph.api() } }
+
+        assertEquals(AssistHub.Start.NoRecording, runBlocking { AssistHub.start(theirs!!, emptyList(), help) })
+        assertEquals(0, server.requestsTo("POST", sessions).size)
+        // And the phone does not go on with a client that is nobody's.
+        val start = helpStarts()
+        pumpUntil("help with a key that was read anew") { start.isCompleted && AssistHub.active.value != null }
+    }
+
+    /** Their preps come from the server after they have left: none of them waits for the next person's call. */
+    @Test
+    fun `the preps of somebody who has left wait for nobody`() {
+        val vm = helpFor(server.hold().also { it.open() }, server.hold().also { it.open() })
+        val answer = server.hold()
+        val until = Instant.now().plusSeconds(600)
+        val armed = """{"data":[{"id":"p1","meeting_type":"existing_client","status":"armed","armed_until":"$until"}]}"""
+        server.on("GET", "/api/assist/preps") { FakeServer.json(200, armed).also { answer.await() } }
+        val whose = AssistHub.whose
+        val read = help.async { AssistHub.rearmFromServer(app.graph.api()!!) }
+        pumpUntil("the preps to be asked for") { server.requestsTo("GET", "/api/assist/preps").isNotEmpty() }
+
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        answer.open()
+        pumpUntil("the answer") { read.isCompleted }
+        AssistHub.arm("p2", fromMs = 0, untilMs = Long.MAX_VALUE, whose)
+        AssistHub.rearm(listOf(AssistHub.Armed("p3", 0, Long.MAX_VALUE)), whose)
+        assertEquals(emptyList<AssistHub.Armed>(), AssistHub.armed.value)
+
+        runBlocking { app.pairLocally(server, "2|eld_second") }
+        runBlocking { AssistHub.rearmFromServer(app.graph.api()!!) }
+        assertEquals("their own do", listOf("p1"), AssistHub.armed.value.map { it.prepId })
     }
 
     @Test

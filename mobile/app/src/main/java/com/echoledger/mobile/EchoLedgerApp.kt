@@ -248,13 +248,15 @@ class AppGraph(val context: Context) {
 
     /** Pinned API client for the paired server, or null when not paired. Reused to keep one connection pool. */
     suspend fun api(): ApiClient? {
+        // Noted before the key is read: who leaves between the two leaves with their key.
+        val whose = com.echoledger.mobile.assist.AssistHub.whose
         val (s, token) = settings.withToken()
         val url = s.serverUrl ?: return null
         if (token == null) return null
-        val key = "$url|${s.pins.joinToString()}|${token.hashCode()}|${s.deviceId}"
+        val key = "$url|${s.pins.joinToString()}|${token.hashCode()}|${s.deviceId}|$whose"
         cached?.let { (k, client) -> if (k == key) return client }
         val account = com.echoledger.mobile.data.UsageAccount.of(url, s.deviceId)
-        return ApiClient(url, s.pins, token, account = account, deleted = { recordings.lines.forgetSessions(it) }).also {
+        return ApiClient(url, s.pins, token, account = account, whose = whose, deleted = { recordings.lines.forgetSessions(it) }).also {
             cached =
                 key to it
         }

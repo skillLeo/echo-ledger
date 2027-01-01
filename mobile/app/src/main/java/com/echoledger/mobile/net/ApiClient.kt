@@ -158,6 +158,11 @@ class ApiClient(
     client: OkHttpClient? = null,
     /** The pairing this client speaks for: its speech tokens and keys carry it, and only its own usage reports go. */
     val account: com.echoledger.mobile.data.UsageAccount? = null,
+    /**
+     * Who was here before its key was read ([com.echoledger.mobile.assist.AssistHub.whose]). Once they have left, Call Assistant
+     * starts nothing with it, whoever is here by then; nor with a client of which nobody said that (null).
+     */
+    val whose: Int? = null,
     /** These sessions were deleted, to Trash or for good: what the phone still keeps for them goes too. */
     private val deleted: (List<String>) -> Unit = {}
 ) {
