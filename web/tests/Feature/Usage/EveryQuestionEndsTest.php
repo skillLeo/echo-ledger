@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Anthropic\Client as Company;
-use Anthropic\Core\BaseClient;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use Anthropic\Core\Exceptions\APITimeoutException;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
@@ -568,54 +567,134 @@ it('leaves every job more time than its question may take', function (string $jo
     ];
 });
 
-/**
- * Where [$source] makes a client of the company's package, or has one made: by any name, in any form.
- *
- * @return list<int> the lines
- */
-function clientsMadeIn(string $source): array
-{
-    $nodes = (new NodeTraverser(new NameResolver))->traverse((new ParserFactory)->createForNewestSupportedVersion()->parse($source) ?? []);
-    $isOne = static fn (mixed $name): bool => $name instanceof Node\Name && is_a($name->toString(), BaseClient::class, true);
-    $made = (new NodeFinder)->find($nodes, static fn (Node $node): bool => match (true) {
-        $node instanceof Node\Expr\New_, $node instanceof Node\Expr\ClassConstFetch, $node instanceof Node\Expr\StaticCall => $isOne($node->class),
-        $node instanceof Node\Stmt\Class_ => $isOne($node->extends),
-        default => false,
-    });
+/** What a class may take from the company's package: nobody can ask anything with it. */
+const ASKS_NOTHING = ['Anthropic\Core\Exceptions\\', 'Anthropic\ErrorType', 'Anthropic\Lib\Streaming\MessageAccumulator', 'Anthropic\Core\Contracts\BaseStream'];
 
-    return array_map(static fn (Node $node): int => $node->getStartLine(), $made);
+/** Where the company's address may stand: two only say who is meant by it, and one asks there whether a key is known, within ten seconds. */
+const KNOWS_THE_ADDRESS = ['app/Services/Health/AlarmKind.php', 'app/Services/Madad/CompanyRoom.php', 'app/Services/Madad/EngineKeyCheck.php'];
+
+/** @return list<Node> what [$source] says, each name as the whole one that is meant */
+function readCode(string $source): array
+{
+    return (new NodeTraverser(new NameResolver))->traverse((new ParserFactory)->createForNewestSupportedVersion()->parse($source) ?? []);
 }
 
-/** @return array<string, string> the source of every class of the application, by its name */
+/**
+ * Where [$source] could ask the company past AiClient: with its package, by any name and in any form, with a transport of its own, or at its
+ * address. What a function says that it gives back is none of it: somebody has to have made that.
+ *
+ * @return list<string> the line, and what stands there
+ */
+function asksPastAiClient(string $source): array
+{
+    [$nodes, $finder, $given, $found] = [readCode($source), new NodeFinder, [], []];
+    foreach ($finder->find($nodes, static fn (Node $node): bool => $node instanceof Node\UseItem || $node instanceof Node\FunctionLike) as $node) {
+        $quiet = $node instanceof Node\UseItem ? $node->name : $node->getReturnType();
+        $given += $quiet === null ? [] : array_fill_keys(array_map(spl_object_id(...), $finder->findInstanceOf($quiet, Node\Name::class)), true);
+    }
+    foreach ($finder->find($nodes, static fn (Node $node): bool => $node instanceof Node\Name || $node instanceof Node\Scalar\String_ || $node instanceof Node\InterpolatedStringPart) as $node) {
+        $says = $node instanceof Node\Name ? $node->toString() : $node->value;
+        $isOne = $node instanceof Node\Name
+            ? ! isset($given[spl_object_id($node)]) && str_starts_with($says, 'Anthropic\\') && ! array_any(ASKS_NOTHING, static fn (string $harmless): bool => str_starts_with($says, $harmless))
+            : preg_match('~Anthropic\\\\|anthropic\.com|/v1/messages|^(?:streaming)?transporter$~i', $says) === 1;
+        if ($isOne) {
+            $found[] = $node->getStartLine().': '.$says;
+        }
+    }
+
+    return $found;
+}
+
+/** Whether [$source] has its client from AiClient, whatever it calls that. */
+function asksThroughAiClient(string $source): bool
+{
+    [$nodes, $finder] = [readCode($source), new NodeFinder];
+    $isIt = static fn (mixed $name): bool => $name instanceof Node\Name && $name->toString() === AiClient::class;
+
+    return $finder->findFirst($nodes, static fn (Node $node): bool => match (true) {
+        $node instanceof Node\Expr\StaticCall => $isIt($node->class) && ! ($node->name instanceof Node\Identifier && $node->name->toString() === 'only'),
+        $node instanceof Node\Expr\ClassConstFetch, $node instanceof Node\Expr\New_ => $isIt($node->class),
+        default => false,
+    }) !== null;
+}
+
+/** @return array<string, string> every source of the application, by its path */
 function sourcesOfTheApp(): array
 {
-    return collect(File::allFiles(app_path()))->mapWithKeys(static fn (SplFileInfo $file): array => ['App\\'.strtr(substr($file->getRelativePathname(), 0, -4), '/', '\\') => $file->getContents()])->all();
+    return collect(['app', 'bootstrap', 'config', 'database', 'routes'])->flatMap(static fn (string $folder): array => File::allFiles(base_path($folder)))->filter(static fn (SplFileInfo $file): bool => $file->getExtension() === 'php')
+        ->mapWithKeys(static fn (SplFileInfo $file): array => [substr($file->getPathname(), strlen(base_path()) + 1) => $file->getContents()])->all();
 }
 
-it('lets nobody ask Claude with a client of his own', function () {
-    $own = array_filter(array_map(static fn (string $source): array => str_contains($source, 'Anthropic') ? clientsMadeIn($source) : [], Arr::except(sourcesOfTheApp(), AiClient::class)));
+it('lets nobody ask Claude past AiClient', function () {
+    $past = [];
+    foreach (Arr::except(sourcesOfTheApp(), 'app/Services/Usage/AiClient.php') as $path => $source) {
+        $found = preg_match('~anthropic|transporter|/v1/messages~i', $source) === 1 ? asksPastAiClient($source) : [];
+        $isKnown = static fn (string $one): bool => in_array($path, KNOWS_THE_ADDRESS, true) && preg_match('/^\d+: (?:api)?\.?anthropic\.com$/', $one) === 1;
+        $past += array_filter([$path => array_values(array_filter($found, static fn (string $one): bool => ! $isKnown($one)))]);
+    }
 
-    expect($own)->toBe([], 'Take the client from AiClient: what is asked with it ends at its limit.')
-        ->and(clientsMadeIn(sourcesOfTheApp()[AiClient::class]))->toHaveCount(1);
+    expect($past)->toBe([], 'Take the client from AiClient: what is asked with it ends at its limit.');
 });
 
-it('sees a client of his own, however it is written', function (string $source, bool $isOne) {
-    expect(clientsMadeIn('<?php '.$source) !== [])->toBe($isOne);
+it('sees whoever could ask past AiClient, however it is written', function (string $source, bool $isOne) {
+    expect(asksPastAiClient('<?php '.$source) !== [])->toBe($isOne);
 })->with([
     'as all of them were' => ['use Anthropic\Client; $ai = new Client(apiKey: $key, requestOptions: ["timeout" => 60.0]);', true],
     'over several lines' => ["use Anthropic\\Client;\n\$ai = new Client(\n    \$key,\n);", true],
     'by another name' => ['use Anthropic\Client as Company; $ai = new Company($key);', true],
+    'by the name of the package' => ['use Anthropic as Company; $ai = new Company\Client($key);', true],
     'by its whole name' => ['$ai = new \Anthropic\Client($key);', true],
     'from the container' => ['use Anthropic\Client; $ai = app(Client::class);', true],
+    'from the container by a string' => ['$ai = app("Anthropic\\\\Client");', true],
+    'by a name in a variable' => ['$name = \'Anthropic\Client\'; $ai = new $name($key);', true],
+    'filled into a constructor' => ['use Anthropic\Client; class Mine { public function __construct(private Client $ai) {} }', true],
+    'filled into a method' => ['use Anthropic\Client; class Mine { public function handle(?Client $ai) { $ai->beta->messages->create(); } }', true],
+    'kept in a property' => ['use Anthropic\Client; class Mine { private Client $ai; }', true],
     'a class of its own' => ['class Mine extends \Anthropic\Client {}', true],
+    'another door of the package' => ['$ai = \Anthropic\Vertex\Client::fromEnvironment("me");', true],
+    'its own transport for one question' => ['AiClient::within(60.0, $key)->beta->messages->create(requestOptions: ["transporter" => new \GuzzleHttp\Client]);', true],
+    'by hand at the address' => ['\Illuminate\Support\Facades\Http::timeout(0)->post("https://api.anthropic.com/v1/messages");', true],
+    'by hand, the address put together' => ['$http->post("https://{$host}/v1/messages");', true],
     'a project' => ['use App\Models\Client; $project = new Client(["name" => "Acme"]);', false],
     'one from AiClient' => ['use Anthropic\Client; class Mine { function client(string $key): Client { return AiClient::within(60.0, $key); } }', false],
+    'its errors' => ['use Anthropic\Core\Exceptions\APIStatusException; try { ask(); } catch (APIStatusException $e) { say($e); }', false],
+    'a word about it' => ['// As \Anthropic\Client sends it to https://api.anthropic.com/v1/messages.', false],
 ]);
 
 it('asks above with every class that has a client', function () {
     $tested = array_unique(array_column(questionsToClaude(), 0));
-    $asks = array_keys(array_filter(Arr::except(sourcesOfTheApp(), AiClient::class), static fn (string $source): bool => preg_match('/\bAiClient::\w+\(/', $source) === 1));
+    $asks = array_keys(array_filter(Arr::except(sourcesOfTheApp(), 'app/Services/Usage/AiClient.php'), static fn (string $source): bool => str_contains($source, 'AiClient') && asksThroughAiClient($source)));
+    $classes = array_map(static fn (string $path): string => 'App'.strtr(substr($path, 3, -4), '/', '\\'), $asks);
 
-    $missing = array_filter($asks, static fn (string $class): bool => ! array_any($tested, static fn (string $one): bool => is_a($one, $class, true)));
+    $missing = array_filter($classes, static fn (string $class): bool => ! array_any($tested, static fn (string $one): bool => is_a($one, $class, true)));
     expect(array_values($missing))->toBe([], 'A new class asks Claude: add a question of it to questionsToClaude().')->and($asks)->toHaveCount(count($tested));
 });
+
+it('knows who has a client from AiClient, whatever it is called there', function (string $source, bool $isOne) {
+    expect(asksThroughAiClient('<?php '.$source))->toBe($isOne);
+})->with([
+    'by its name' => ['use App\Services\Usage\AiClient; $ai = AiClient::within(60.0, $key);', true],
+    'by another name' => ['use App\Services\Usage\AiClient as Door; $ai = Door::over($transport, $key);', true],
+    'by its whole name' => ['$ai = \App\Services\Usage\AiClient::within(60.0, $key);', true],
+    'as something to call' => ['use App\Services\Usage\AiClient; $make = [AiClient::class, "within"];', true],
+    'the one who shuts the other ways' => ['use App\Services\Usage\AiClient; AiClient::only($app);', false],
+    'nobody' => ['use App\Services\Usage\AiClient; // AiClient::within(60.0, $key)', false],
+]);
+
+/** A class that wants Laravel to fill in the company's client. */
+final class WantsAClient
+{
+    public function __construct(public readonly Company $ai) {}
+}
+
+it('has Laravel fill in no client, and say where they are made', function (string $class) {
+    expect(fn () => app($class))->toThrow(LogicException::class, 'Take the client from '.AiClient::class);
+})->with(['its name' => Company::class, 'a class that wants one' => WantsAClient::class]);
+
+it('takes no bare Guzzle client for a stream: it has no limit', function () {
+    expect(fn () => AiClient::over(new Http, 'a key'))->toThrow(LogicException::class);
+});
+
+it('never takes no time at all for a limit, which would be none', function (float $seconds) {
+    expect(limitsOf(AiClient::within($seconds, 'a key')))->toBe([0.5, 0.5]);
+})->with([0.0, -3.0]);

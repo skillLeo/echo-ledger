@@ -13,6 +13,8 @@ use GuzzleHttp\Client as Http;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Exception\ResponseTimeoutException;
 use Http\Discovery\Psr18ClientDiscovery;
+use Illuminate\Contracts\Container\Container;
+use LogicException;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -34,15 +36,31 @@ final class AiClient
     public static function within(float $seconds, string $key): Client
     {
         $left = Deadline::left();
-        $seconds = $left === null ? $seconds : min($seconds, max(1.0, $left));
+        // Never 0: that is no limit at all.
+        $seconds = max(0.5, $left === null ? $seconds : min($seconds, max(1.0, $left)));
         // The transport the package finds by itself, with the limit; any other one that was put in its place stays.
         $transport = Psr18ClientDiscovery::find();
 
-        return self::over($transport instanceof Http ? new Http(['timeout' => $seconds, 'connect_timeout' => min(self::CONNECT_SECONDS, $seconds)]) : $transport, $key);
+        return self::made($transport instanceof Http ? new Http(['timeout' => $seconds, 'connect_timeout' => min(self::CONNECT_SECONDS, $seconds)]) : $transport, $key);
     }
 
     /** For an answer that is read while it is written: [$transport] ends it (TimedTransport). */
     public static function over(ClientInterface $transport, string $key): Client
+    {
+        if ($transport instanceof Http) {
+            throw new LogicException('Nobody knows whether a Guzzle client has a limit: take '.self::class.'::within(), or a TimedTransport.');
+        }
+
+        return self::made($transport, $key);
+    }
+
+    /** Laravel would fill in a client for whoever wants one, without any limit. It says instead where they are made. */
+    public static function only(Container $app): void
+    {
+        $app->bind(Client::class, static fn (): never => throw new LogicException('Take the client from '.self::class.': what is asked with it ends at its limit.'));
+    }
+
+    private static function made(ClientInterface $transport, string $key): Client
     {
         return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener(), self::late()]]);
     }

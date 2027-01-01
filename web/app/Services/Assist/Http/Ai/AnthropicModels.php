@@ -58,7 +58,7 @@ class AnthropicModels
             throw new ModelFailure(ModelFailure::RESTING);
         }
         $deadline = new Deadline($request->firstTokenSeconds, $request->stallSeconds);
-        $stream = $this->open($this->client($key, $this->transport ?? new TimedTransport($deadline)), $request);
+        $stream = $this->open($key, $this->transport ?? new TimedTransport($deadline), $request);
         // Closes the response once this generator ends or is destroyed. Not a `finally`: PHP 8.3.30+ and 8.4.17+ can
         // crash when they destroy a suspended generator that has one.
         $closer = new class($stream)
@@ -282,8 +282,9 @@ class AnthropicModels
      *
      * @return BaseStream<mixed>
      */
-    private function open(Client $client, ModelRequest $request): BaseStream
+    private function open(string $key, ClientInterface $transport, ModelRequest $request): BaseStream
     {
+        $client = $this->client($key, $transport);
         $params = self::params($request);
         for ($attempt = 0; ; $attempt++) {
             try {
