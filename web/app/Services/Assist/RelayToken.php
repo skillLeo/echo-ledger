@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -36,6 +37,15 @@ final class RelayToken
      */
     public const AUDIENCE_COMPANION = 'assist-relay-companion';
 
+    /** How long after the month changed a token from before it may last (lasts()). */
+    private const INTO_NEW_MONTH_SECONDS = 60;
+
+    /** The shortest a token lasts: the apps ask for the next one 2 minutes before its end, and their clock may be fast. */
+    private const SHORTEST_SECONDS = 180;
+
+    /** Asked for again this soon, a token lasts its whole time (block()). */
+    private const AT_ONCE_SECONDS = 5;
+
     public function __construct(private readonly RelaySecret $secret, private readonly AssistPlans $plans, private readonly SettingsRepository $settings) {}
 
     /** `503 provider_not_configured` while the relay's address or secret is missing: checked before a session starts. */
@@ -60,7 +70,10 @@ final class RelayToken
             throw new ApiError(503, 'provider_not_configured', 'Live Assist is not set up on the server yet.');
         }
         $now = now()->getTimestamp();
-        $expires = $now + min(900, (int) config('assist.token_ttl_seconds', 900));
+        // An app whose clock is a minute fast or more asks again as soon as it has a short token. This one lasts its whole
+        // time, as on any day: else that app would ask without a pause until the month is over.
+        $atOnce = $session->claimed_at !== null && $now - $session->claimed_at->getTimestamp() < self::AT_ONCE_SECONDS;
+        $expires = $now + min(900, $atOnce ? (int) config('assist.token_ttl_seconds', 900) : $this->lasts(now()));
         // The budget the token grants is kept on the session with the person's row locked, as Ask and the report
         // reserve theirs (AssistBudget): its unspent part is held back from what is left while the session is on.
         $claims = DB::transaction(function () use ($session, $now, $expires): array {
@@ -76,11 +89,23 @@ final class RelayToken
     }
 
     /**
+     * How many seconds a session's token asked for at [$at] lasts: `assist.token_ttl_seconds`, but no longer than a minute
+     * into the next month (the console's). The relay counts down the minutes the month had left when the token was made,
+     * so its app asks again at about midnight, and the new month's minutes are there.
+     */
+    public function lasts(Carbon $at): int
+    {
+        $next = $at->copy()->setTimezone($this->settings->displayTimezone())->startOfMonth()->addMonthNoOverflow();
+
+        return min((int) config('assist.token_ttl_seconds', 900), max(self::SHORTEST_SECONDS, (int) $at->diffInSeconds($next) + self::INTO_NEW_MONTH_SECONDS));
+    }
+
+    /**
      * `{"url", "token", "expires_at"}` for the person's phone following [$session] read-only (V23-33, docs/API_ASSIST.md
      * 1.10.5): the session's person, workspace and id with `role: "companion"` and the phone's own audience
      * (AUDIENCE_COMPANION), at most 15 minutes. Nothing to spend
      * (no modes, no models, a budget of 0: the relay reads none of it for the phone), and nothing written: the session's
-     * claim, its token time and the month's usage stay as they are.
+     * claim, its token time and the month's usage stay as they are. So it lasts as long when the month changes.
      *
      * @return array{url: string, token: string, expires_at: string}
      */
