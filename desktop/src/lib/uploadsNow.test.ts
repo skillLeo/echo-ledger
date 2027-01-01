@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { UploadItem } from "./ipc";
 import { makeUploadItem } from "../test/fixtures";
+import { importingDone, resetImporting } from "./importing";
 import {
-  dropUpload, landed, LANDING_MS, nextPace, noteUploads, resetUploadsNow, sameButPercent, secondsLeft, useLanding, useSending, useSessionUpload, useTakenOut, useUploadNow, watchUploads, type Pace,
+  dropUpload, landed, listCame, MISSING_MS, nextPace, noteUploads, resetUploadsNow, sameButPercent, secondsLeft, useLanding, useSending, useSessionUpload, useTakenOut, useUploadNow, watchUploads, type Pace,
 } from "./uploadsNow";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
@@ -16,6 +17,8 @@ const file = (id: string, state: UploadItem["state"], progress: number | null = 
 
 beforeEach(() => {
   vi.useFakeTimers();
+  window.localStorage.clear();
+  resetImporting();
   resetUploadsNow();
 });
 afterEach(() => {
@@ -216,13 +219,20 @@ describe("a file that is through", () => {
     expect(result.current).toEqual([]);
   });
 
-  it("goes by itself when the list never gets it", () => {
+  it("waits as long as it takes without internet, and goes only when the lists that come have been without it for an hour: it was deleted there", () => {
     const { result } = through();
-    act(() => noteUploads([file("a", "verifying", 100)]));
+    const later = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+    act(() => noteUploads([file("a", "verifying", 100), file("b", "verifying", 100)]));
     act(() => noteUploads([]));
-    expect(result.current).toEqual(["a"]);
-    act(() => void vi.advanceTimersByTime(LANDING_MS));
-    expect(result.current).toEqual([]);
+    later(24 * 3_600_000);
+    act(() => listCame([]));
+    later(MISSING_MS - 1);
+    act(() => listCame([]));
+    expect(result.current, "the core gives the list it had while the server is in maintenance").toEqual(["a", "b"]);
+    act(() => listCame([{ id: "s-b", deleted: false }]));
+    later(1);
+    act(() => listCame([{ id: "s-a", deleted: true }]));
+    expect(result.current, "b was there a moment ago").toEqual(["b"]);
   });
 
   it("is none when nobody looked meanwhile: what was noted is old", () => {
@@ -245,14 +255,30 @@ describe("a file that is through", () => {
     expect(result.current).toEqual([]);
   });
 
-  it("is forgotten with the last list that looks: the next sign-in may be another account's", () => {
+  it("waits while another page is open, and is forgotten at a sign-out: the next sign-in may be another account's", () => {
     const { result } = through();
     const unwatch = watchUploads();
     act(() => noteUploads([file("a", "verifying", 100)]));
     act(() => noteUploads([]));
-    expect(result.current).toEqual(["a"]);
     act(() => unwatch());
+    expect(result.current).toEqual(["a"]);
+    act(() => resetUploadsNow());
     expect(result.current).toEqual([]);
+  });
+
+  it("is uploaded, whatever a list saved here says of it; one that is still here, was taken out or is a call isn't by that", () => {
+    const at = (session: string) => renderHook(() => useSessionUpload(session)).result.current;
+    act(() => noteUploads([file("a", "uploading", 100), file("b", "uploading", 100), file("c", "verifying", 100, { imported: false }), file("d", "uploading", 60)]));
+    act(() => void dropUpload("b"));
+    act(() => noteUploads([file("d", "uploading", 100)]));
+    expect(at("s-a")).toMatchObject({ state: "sent", imported: true, percent: 100, left: null });
+    expect([at("s-b"), at("s-c")]).toEqual([null, null]);
+    expect(at("s-d")).toMatchObject({ state: "uploading" });
+    act(() => resetUploadsNow());
+    resetImporting();
+    expect(at("s-a"), "after a restart too").toMatchObject({ state: "sent" });
+    act(() => importingDone(["s-a"]));
+    expect(at("s-a")).toBeNull();
   });
 
   it("is one the person wanted out too late, whichever came first, the queue without it or the core's refusal", () => {

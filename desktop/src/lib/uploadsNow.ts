@@ -3,11 +3,13 @@
 // file. Here only what shows the number is drawn again. From the percents as they come it also works out the time left:
 // measured, never guessed, and none before there is a measure.
 import { useEffect, useSyncExternalStore } from "react";
-import { api, listenTo, type UploadItem } from "./ipc";
+import { api, listenTo, type LibraryItem, type UploadItem } from "./ipc";
 import { keepFilms } from "./films";
-import { keepImporting } from "./importing";
+import { importsSent, isSent, keepImporting } from "./importing";
 
-export type UploadNow = Pick<UploadItem, "id" | "state" | "lastError" | "imported"> & {
+export type UploadNow = Pick<UploadItem, "id" | "lastError" | "imported"> & {
+  /** As the core says it; `sent`: a file this computer has sent as a whole, of which the list of recordings doesn't know that yet. */
+  state: UploadItem["state"] | "sent";
   /** Percent of the file the server has; null before its first part is there, and always for a recording made here (see `percentOf`). */
   percent: number | null;
   /** Seconds left at the speed measured here; null without a measure. */
@@ -87,14 +89,26 @@ function watchQuiet(at: number) {
 }
 
 /**
- * Imported files the server has whole, which left the queue a moment ago: their rows stay until the list of recordings
- * has them (`landed`), so none is gone in between. The list asks the server at once; one it never gets goes by itself.
+ * Imported files the server has whole, which the list of recordings doesn't have. Their rows stay until it does
+ * (`landed`), however long that takes without internet, so none is gone in between.
  */
 let landing: readonly UploadItem[] = [];
-export const LANDING_MS = 12_000;
 const land = (next: readonly UploadItem[]) => {
   if (next.length !== landing.length) landing = next;
 };
+/** Since when the lists that came have been without each. */
+const missing = new Map<string, number>();
+/** So long without it, and it was deleted there. One list alone says nothing: in maintenance the core gives the one it had. */
+export const MISSING_MS = 3_600_000;
+/** The list of recordings came. */
+export function listCame(items: readonly Pick<LibraryItem, "id" | "deleted">[], at: number = Date.now()): void {
+  const there = new Set(items.filter((i) => !i.deleted).map((i) => i.id));
+  for (const u of landing) {
+    if (there.has(u.sessionId!)) missing.delete(u.id);
+    else if (!missing.has(u.id)) missing.set(u.id, at);
+  }
+  landed(new Set(landing.filter((u) => at - (missing.get(u.id) ?? at) >= MISSING_MS).map((u) => u.id)));
+}
 /**
  * Taken out by the person (Cancel, Discard, Delete), by their ids in the queue: they end there, and land nowhere. Null
  * while one still stands in the queue, then what it was when it left.
@@ -128,10 +142,12 @@ export function landed(ids: ReadonlySet<string>) {
   tell();
 }
 
-/** These are through: they land. */
+/** These are through: the server has all of each. */
 function arrive(through: readonly UploadItem[]) {
+  if (through.length === 0) return;
   land([...landing, ...through]);
-  window.setTimeout(() => landed(new Set(through.map((u) => u.id))), LANDING_MS);
+  keepImporting(through);
+  importsSent(through.map((u) => u.sessionId!));
 }
 
 /** Only this leaves the queue because the server has it: all of it was sent, nothing stopped it since, and it is this account's. */
@@ -164,7 +180,7 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
     else if (wentThrough(was)) through.push(was.item);
   }
   held = next;
-  if (through.length) arrive(through);
+  arrive(through);
   if (!changed) return;
   keepFilms(items);
   keepImporting(items);
@@ -174,8 +190,7 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
 
 /**
  * Somebody hears the core's queue and notes it here, until the call it gives back. With nobody left what was noted is
- * old, so it goes: a file that is through by the time somebody looks again is simply in the list, and whoever signs in
- * next reads no name of the account before.
+ * old, so it goes. Only the files that are through wait for the list of recordings, whoever looks.
  */
 let watchers = 0;
 export function watchUploads(): () => void {
@@ -184,7 +199,6 @@ export function watchUploads(): () => void {
     if (--watchers > 0) return;
     window.clearTimeout(quiet);
     held = new Map();
-    landing = [];
     dropped.clear();
     tell();
   };
@@ -204,9 +218,12 @@ const subscribe = (l: () => void) => {
     listeners.delete(l);
   };
 };
+/** All of it is at the server. */
+const SENT: UploadNow = { id: "", state: "sent", lastError: null, imported: true, percent: 100, left: null };
 const ofSession = (session: string | null | undefined): UploadNow | null => {
-  if (session) for (const h of held.values()) if (h.item.sessionId === session && !h.item.heldFor) return h.now;
-  return null;
+  if (!session) return null;
+  for (const h of held.values()) if (h.item.sessionId === session && !h.item.heldFor) return h.now;
+  return isSent(session) ? SENT : null;
 };
 /** The recording whose own page is open: that page says how far it is, and the window's status line doesn't say it again. */
 let openPage: string | null = null;
@@ -234,7 +251,7 @@ export type Sending = {
 const NOTHING: Sending = { percent: null, paused: false, why: null, apart: 0 };
 let sends = NOTHING;
 const sending = (): Sending => {
-  const going = [...held.values()].filter((h) => !h.item.heldFor && GOING.includes(h.now.state));
+  const going = [...held.values()].filter((h) => !h.item.heldFor && GOING.includes(h.item.state));
   const mine = going.filter((h) => !openPage || h.item.sessionId !== openPage).map((h) => h.now);
   const now = mine.find((u) => u.state === "uploading") ?? mine.find((u) => u.state === "verifying") ?? mine.find((u) => u.state === "queued" && u.lastError);
   const paused = now?.state === "queued";
@@ -249,7 +266,7 @@ export function useUploadNow(id: string): UploadNow | null {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** How far a recording's upload from this computer is, by its id on the server; null when it isn't in this queue. */
+/** How far a recording's upload from this computer is, by its id on the server; null when it has none here. */
 export function useSessionUpload(session: string | null | undefined): UploadNow | null {
   const read = () => ofSession(session);
   return useSyncExternalStore(subscribe, read, read);
@@ -287,11 +304,12 @@ export function useTakenOut(): ReadonlySet<string> {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** For tests: nothing is on its way. */
+/** At a sign-out: whoever signs in next reads no name of the account before. And for tests: nothing is on its way. */
 export function resetUploadsNow() {
   window.clearTimeout(quiet);
   held = new Map();
   landing = [];
+  missing.clear();
   dropped.clear();
   gone = new Set();
   openPage = null;

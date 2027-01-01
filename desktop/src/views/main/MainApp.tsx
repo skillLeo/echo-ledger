@@ -24,6 +24,7 @@ import { FreeUpHost } from "../../v2/storage/FreeUpSheet";
 import { StorageFullSheet } from "../../v2/storage/StorageFullSheet";
 import { openGetMore } from "../../v2/storage/getMore";
 import { forgetStorageMemory, noteStorage, openFreeUp } from "../../lib/storage";
+import { resetUploadsNow } from "../../lib/uploadsNow";
 import { roleOf } from "./AccountSettings";
 import { palettePages, paletteSettings } from "../../v2/settings/palette";
 import { OnboardingView } from "./OnboardingView";
@@ -225,12 +226,16 @@ export default function MainApp() {
   }, []);
   // The storage the status carries, for the rows that only need the plan's days (the upload queue's held line).
   useEffect(() => noteStorage(status?.storage), [status?.storage]);
-  // Signed out (or another account next): the warning closed and the full sheet's day were the account's before.
+  // Signed out (or another account next): the warning closed, the full sheet's day and the files on their way were the
+  // account's before.
   const pairedNow = status?.paired;
   const wasPaired = useRef(false);
   useEffect(() => {
     if (pairedNow === undefined) return;
-    if (wasPaired.current && !pairedNow) forgetStorageMemory();
+    if (wasPaired.current && !pairedNow) {
+      forgetStorageMemory();
+      resetUploadsNow();
+    }
     wasPaired.current = pairedNow;
   }, [pairedNow]);
   const [tab, setTabNow] = useState<Tab>("library");

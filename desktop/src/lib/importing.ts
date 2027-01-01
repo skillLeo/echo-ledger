@@ -20,10 +20,24 @@ export function keepImporting(uploads: readonly UploadItem[]): void {
   if (found.length) keep([...kept.all(), ...new Set(found)]);
 }
 
+/**
+ * Those of them the server has as a whole: this computer saw them go. The list of recordings saved here may not know it
+ * for a while, without internet, and would call them waiting to upload.
+ */
+const sent = keptIds("echoledger-imported");
+export function importsSent(ids: readonly string[]): void {
+  sent.keep([...sent.all().filter((id) => !ids.includes(id)), ...ids]);
+  listeners.forEach((l) => l());
+}
+/** Whether the server has all of it, whatever the list says. */
+export const isSent = (id: string): boolean => sent.has(id) && kept.has(id);
+
 /** These are ready, or stopped: they stand in their day from now on, whatever is done with them later. */
 export function importingDone(done: readonly string[]): void {
   const left = kept.all().filter((id) => !done.includes(id));
-  if (left.length !== kept.all().length) keep(left);
+  if (left.length === kept.all().length) return;
+  sent.keep(sent.all().filter((id) => !done.includes(id)));
+  keep(left);
 }
 
 /**
@@ -45,8 +59,12 @@ const subscribe = (l: () => void) => {
 /** The ids of the files that aren't ready yet, the one that went up first first. */
 export const useImporting = (): readonly string[] => useSyncExternalStore(subscribe, kept.all, kept.all);
 
+/** Those of them the server has as a whole. */
+export const useImportsSent = (): readonly string[] => useSyncExternalStore(subscribe, sent.all, sent.all);
+
 /** For tests: as after a restart. */
 export const resetImporting = () => {
   kept.forget();
+  sent.forget();
   unopened.clear();
 };

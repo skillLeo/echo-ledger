@@ -42,12 +42,17 @@ export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "conve
   );
 }
 
-/** The same in a line of its own (the table's Status): the ring before the words. */
-export function WayLine({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }) {
-  return <span className="el-converting">{r.way && <WayRing item={item} r={r} size="line" />}{r.way?.step === "upload" ? <UploadWords item={item} r={r} /> : <RowMetaText r={r} />}</span>;
+/** Line 2's words of a recording in any list: while it goes up from this computer, as far as its queue knows; else its state or its first words. */
+export function RowWords({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }) {
+  return r.way?.step === "upload" ? <UploadWords item={item} r={r} /> : <RowMetaText r={r} />;
 }
 
-/** Line 2 of a recording that goes up from this computer: as far as its queue knows; one from another device only waits. */
+/** The same in a line of its own (the table's Status): the ring before the words. */
+export function WayLine({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }) {
+  return <span className="el-converting">{r.way && <WayRing item={item} r={r} size="line" />}<RowWords item={item} r={r} /></span>;
+}
+
+/** A recording that goes up: one from another device only waits. */
 function UploadWords({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }) {
   const now = useSessionUpload(item.id);
   return <RowMetaText r={now ? { ...r, meta: uploadLine({ ...now, progress: now.percent }) } : r} />;
@@ -184,7 +189,7 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
           <span className="el-rec__end" id={`${id}-when`}><bdi>{r.when}</bdi></span>
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
-          <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}{r.way?.step === "upload" ? <UploadWords item={item} r={r} /> : <RowMetaText r={r} />}</span>
+          <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}<RowWords item={item} r={r} /></span>
           <span className="el-rec__end" id={`${id}-length`}><bdi>{r.duration}</bdi></span>
           {/* It stands over the length's end and takes its place under the pointer, so the row never moves as that comes and goes. */}
           {menu && (

@@ -163,7 +163,7 @@ export function stoppedLine(why: string | null | undefined, lang?: Lang): { text
 }
 
 /** What the words for an upload need to know of it. */
-export type UploadSaid = Pick<UploadItem, "state" | "progress"> & Partial<Pick<UploadItem, "lastError" | "imported">>;
+export type UploadSaid = { state: UploadItem["state"] | "sent"; progress: number | null } & Partial<Pick<UploadItem, "lastError" | "imported">>;
 
 /**
  * What an upload says, the same wherever it shows: "Waiting to upload" in the queue, "Uploading… 42%", "Checking upload…"
@@ -177,6 +177,7 @@ export function uploadLine(upload: UploadSaid | null | undefined, lang?: Lang): 
   if (!upload) return t("Uploading…");
   if (upload.state === "queued") return upload.lastError ? pausedLine(upload.lastError, lang) : t("Waiting to upload");
   if (upload.state === "failed") return t("Upload stopped");
+  if (upload.state === "sent") return t("Uploaded");
   if (upload.state === "storage_full") return t("Waiting for space");
   const percent = upload.imported === false ? null : upload.progress;
   if (upload.state === "verifying" || (percent ?? 0) >= 100) return t("Checking upload…");

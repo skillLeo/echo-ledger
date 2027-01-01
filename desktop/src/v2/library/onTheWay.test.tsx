@@ -11,9 +11,10 @@ import { makeItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { answerConfirmForTests } from "../../lib/confirm";
 import { kindOfUpload, rememberFiles, resetFilms } from "../../lib/films";
 import { resetImporting } from "../../lib/importing";
-import { resetUploadsNow } from "../../lib/uploadsNow";
+import { MISSING_MS, resetUploadsNow } from "../../lib/uploadsNow";
 import { ImportSheetV2 } from "./ImportSheetV2";
 import { LibraryV2 } from "./LibraryV2";
+import { resetSyncClock, syncLibrary } from "./syncClock";
 import { filesOf, foldedFiles, inTheirOrder, READY_MS } from "./QueueV2";
 import * as model from "./model";
 
@@ -72,6 +73,7 @@ beforeEach(() => {
   resetUploadsNow();
   resetFilms();
   resetImporting();
+  resetSyncClock();
   answerConfirmForTests(null);
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(model.rowModel).mockClear();
@@ -345,11 +347,12 @@ describe("from the queue to its place in the list", () => {
     expect(within(files()!).getAllByRole("listitem").map((li) => li.querySelector(".el-rec__title")!.textContent), "it keeps its place").toEqual(["Interview", "Site visit"]);
   });
 
-  it("through, and the list still has the old word of it: its row waits for the new one", async () => {
+  it("through, and the list still has the old word of it: it stands once, among the files, as uploaded, until the new one comes", async () => {
     await show([{ ...going, progress: 100 }], [recording("s1", "Interview"), OLD]);
     await queue([]);
-    expect(rowOf("Interview")).toHaveTextContent("Uploaded");
-    expect(document.querySelector("button[data-row-id=s1]")).toBeNull();
+    expect(screen.getAllByText("Interview")).toHaveLength(1);
+    expect(within(files()!).getByText("Interview").closest("li")).toHaveTextContent(/^InterviewUploaded$/);
+    expect(ring("Interview")).toHaveAttribute("aria-valuenow", "100");
     await library([recording("s1", "Interview", { status: "failed", transcript: words({ final_status: "failed" }) }), OLD]);
     expect(rowOf("Interview")).toHaveTextContent("Failed · Try again");
     expect(files()).toBeNull();
@@ -607,6 +610,101 @@ describe("the whole way in one group", () => {
     await act(flushAsync);
     await queue([]);
     expect(screen.queryByText("Interview"), "the server forgets it with its next answer").toBeNull();
+  });
+});
+
+describe("no internet right after the upload", () => {
+  const OFFLINE = "You're offline. Check your internet connection and try again.";
+  const gone = file("u1", "Interview", { state: "uploading", progress: 100, sessionId: "s1" });
+  const day = () => screen.getByRole("list", { name: "Recordings" });
+  const later = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+  const uploaded = () => {
+    expect(screen.getAllByText("Interview")).toHaveLength(1);
+    expect(within(files()!).getByText("Interview").closest("li")).toHaveTextContent(/^InterviewUploaded$/);
+    expect(document.body).not.toHaveTextContent("Waiting to upload");
+  };
+  /** The server says it now: it is being transcribed. */
+  const back = async () => {
+    await library([recording("s1", "Interview", { status: "processing", transcript: words() }), OLD]);
+    expect(within(files()!).getByText("Interview").closest("li")).toHaveTextContent(/^InterviewTranscribing…$/);
+  };
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: NOW }));
+
+  it("the saved list has the old word of it: it waits among the files as uploaded, however long, never in its day as waiting to upload", async () => {
+    await show([gone], [recording("s1", "Interview"), OLD]);
+    fail("library_refresh", OFFLINE);
+    await queue([]);
+    uploaded();
+    await later(3_600_000);
+    uploaded();
+    expect(within(day()).queryByText("Interview")).toBeNull();
+    await back();
+  });
+
+  it("the same after a restart without internet; only ids are kept", async () => {
+    await show([gone], [recording("s1", "Interview"), OLD]);
+    fail("library_refresh", OFFLINE);
+    await queue([]);
+    cleanup();
+    resetUploadsNow();
+    resetImporting();
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain("Interview");
+    await show([], [recording("s1", "Interview"), OLD]);
+    uploaded();
+    await back();
+  });
+
+  it("the saved list has never had it: it waits as well, also for somebody who looked at another page meanwhile", async () => {
+    await show([gone]);
+    fail("library_refresh", OFFLINE);
+    await queue([]);
+    await later(3_600_000);
+    uploaded();
+    cleanup();
+    respond("upload_list", []);
+    render(<LibraryV2 scopeRequest={{ scope: { kind: "view", view: "all" }, seq: 1 }} />);
+    await act(flushAsync);
+    uploaded();
+    await back();
+  });
+
+  it("the list that comes is without it: it stays for a while, as the server may be in maintenance; an hour later it was deleted there, and goes", async () => {
+    await show([gone]);
+    await queue([]);
+    uploaded();
+    const sync = () => act(async () => void (await syncLibrary()));
+    await later(60_000);
+    await sync();
+    uploaded();
+    await later(MISSING_MS);
+    await sync();
+    expect(files()).toBeNull();
+    expect(screen.queryByText("Interview")).toBeNull();
+  });
+
+  it("its own page says the same: all of it is uploaded, and the transcript comes by itself", async () => {
+    await show([gone], [recording("s1", "Interview"), OLD]);
+    fail("library_refresh", OFFLINE);
+    await queue([]);
+    fireEvent.click(document.querySelector("button[data-row-id=s1]")!);
+    await act(flushAsync);
+    const step = within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[0];
+    expect(step).toHaveTextContent(/^Uploaded$/);
+    expect(within(step).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+    expect(screen.getByText("The transcript appears here when it is ready. You can keep working meanwhile.")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Waiting to upload");
+  });
+
+  it("one the person took out, or that went to another account, is not uploaded by that", async () => {
+    answerConfirm();
+    await show([{ ...gone, progress: 60 }], [recording("s1", "Interview"), OLD]);
+    fail("library_refresh", OFFLINE);
+    fireEvent.click(within(rowOf("Interview")).getByRole("button", { name: "Cancel" }));
+    await act(flushAsync);
+    await queue([]);
+    await later(3_600_000);
+    expect(screen.queryByText("Interview")).toBeNull();
+    expect(files()).toBeNull();
   });
 });
 

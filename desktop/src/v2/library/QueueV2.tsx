@@ -13,7 +13,7 @@ import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
 import { claimTitle, heldLine, pendingTitle, queueSource, waitingLine, waitingSummary } from "../../lib/pending";
 import { stoppedLine } from "../../lib/progress";
-import { importingDone, importReady, useImporting } from "../../lib/importing";
+import { importingDone, importReady, useImporting, useImportsSent } from "../../lib/importing";
 import { landed, useTakenOut } from "../../lib/uploadsNow";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, TextField } from "../components";
@@ -140,6 +140,7 @@ export const READY_MS = 1_200;
  */
 export function useComing(items: readonly LibraryItem[] | null, summaryFor: (item: LibraryItem) => ViewsSummary | null | undefined): readonly LibraryItem[] {
   const ids = useImporting();
+  const sent = useImportsSent();
   /** Those this page showed on their way, by the last drawing. */
   const seen = useRef<ReadonlySet<string>>(new Set());
   const found = useMemo(() => {
@@ -152,12 +153,13 @@ export function useComing(items: readonly LibraryItem[] | null, summaryFor: (ite
       if (!item || item.deleted) continue;
       const state = rowState(item);
       const way = wayOf(item, state, summaryFor(item));
-      if (way?.step === "upload") continue;
+      // Its own row stands in the queue until all of it is at the server; then it waits here for the list's next word.
+      if (way?.step === "upload" && !sent.includes(id)) continue;
       if (way || (!state && seen.current.has(id))) coming.push(item);
       if (!way) (!state && seen.current.has(id) ? ready : done).push(id);
     }
     return { coming, ready, done };
-  }, [ids, items, summaryFor]);
+  }, [ids, sent, items, summaryFor]);
   /** Each ready one's own moment: files that are ready one after the other never keep one another there. */
   const leaving = useRef(new Map<string, number>());
   useEffect(() => {
@@ -235,8 +237,8 @@ export function useNotUploaded(q: LibraryQueueState, items: readonly LibraryItem
       const out = takenOut.has(i.id);
       if (i.deleted || !(out || waiting.has(i.id) || known.has(i.id) || done.has(i.id))) continue;
       const state = rowState(i)?.key;
-      // One that is through has failed only where its transcript has: its own row says that.
-      const there = known.has(i.id) || !(done.has(i.id) ? state !== "failed" && WITHOUT_SOUND.includes(state) : WITHOUT_SOUND.includes(state));
+      // One that is through has a row of its own, whatever the list knows of it by now.
+      const there = known.has(i.id) || done.has(i.id) || !WITHOUT_SOUND.includes(state);
       (there ? listed : queued).add(i.id);
     }
     return { queued, listed };

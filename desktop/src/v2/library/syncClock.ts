@@ -4,6 +4,7 @@
 // went; the Library's own syncs are quiet.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, errorMessage, type LibraryItem } from "../../lib/ipc";
+import { listCame } from "../../lib/uploadsNow";
 import { t, useLanguage } from "../../i18n";
 
 type Clock = {
@@ -35,6 +36,7 @@ export function syncLibrary({ asked = false, quiet = false }: { asked?: boolean;
   // Over before anyone hears it is: a sync started by a listener (the Library's own) is a new one, not this one.
   running = api.refreshLibrary(quiet && !asked).then((items) => {
     running = null;
+    if (Array.isArray(items)) listCame(items);
     set({ at: Date.now(), syncing: false, error: null, ...ended() });
     return items;
   }, (e) => {
