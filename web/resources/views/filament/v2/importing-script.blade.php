@@ -22,6 +22,15 @@
         const SENT_MS = 90000;
         const uploads = way.uploads;
         const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        /** A row by its key, the same object as long as nothing of it is another: Alpine then leaves the other 119 alone. */
+        const kept = new Map();
+        const same = (key, id, f, item) => {
+            const was = kept.get(key);
+            if (was && was.id === id && was.f === f && was.item === item) return was;
+            const row = { key, id, f, item };
+            kept.set(key, row);
+            return row;
+        };
         /** Once Alpine has drawn a change, before the browser paints it ($nextTick waits for a timer: a frame may come between). */
         const drawn = () => Promise.resolve().then(() => {}).then(() => {});
         /** Why a file was refused, by the sentence that says it: the uploader keeps the sentence alone. */
@@ -96,7 +105,10 @@
                 }
                 way.heard();
                 this.first = !! feed.first;
-                const next = new Map(feed.items.map((i) => [i.id, { ...i, at: now }]));
+                // One of which there is no news stays what it was, but for an upload: how long it has been quiet is news each time.
+                const old = new Map(this.items.map((i) => [i.id, i]));
+                const print = (i) => JSON.stringify([i.step, i.percent, i.line, i.name, i.project]);
+                const next = new Map(feed.items.map((i) => [i.id, i.step !== 'upload' && old.has(i.id) && ! old.get(i.id).ready && print(old.get(i.id)) === print(i) ? old.get(i.id) : { ...i, at: now }]));
                 const ended = new Map(feed.ended.map((i) => [i.id, i]));
                 const ready = (item) => { this.leave(item.id); this.say(item.name, this.w.isReady); return { ...item, ready: ended.get(item.id) }; };
                 const list = [];
@@ -166,8 +178,8 @@
                 const here = new Map(files.filter((f) => f.session).map((f) => [f.session, f]));
                 const items = new Map(this.items.map((i) => [i.id, i]));
                 return [
-                    ...this.items.filter((i) => ! here.has(i.id) && ! this.taken.includes(i.id)).map((item) => ({ key: 's' + item.id, id: item.id, f: null, item })),
-                    ...files.map((f) => ({ key: 'f' + f.key, id: f.session || null, f, item: (f.session && items.get(f.session)) || null })),
+                    ...this.items.filter((i) => ! here.has(i.id) && ! this.taken.includes(i.id)).map((item) => same('s' + item.id, item.id, null, item)),
+                    ...files.map((f) => same('f' + f.key, f.session || null, f, (f.session && items.get(f.session)) || null)),
                 ];
             },
             /** Where a row is: chosen, waiting, up, stopped, server. */
