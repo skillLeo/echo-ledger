@@ -504,6 +504,78 @@ describe("the recording has a newer version of its text", () => {
     });
   });
 
+  // An engine counts the voices of a recording with one track, and another one can count them the other way round: the server
+  // has no name for them in the next version until somebody says who is who. No name of the version before may stand there.
+  describe("the names of its voices", () => {
+    const voices = (first: string, second: string): TranscriptDetail["segments"] => [
+      { channel: 1, speaker: first, start_ms: 0, end_ms: 4000, text: "The price is 4,000, Ahmd." }, { channel: 1, speaker: second, start_ms: 4000, end_ms: 8000, text: "That is too much." },
+      { channel: 2, speaker: "Client", start_ms: 8000, end_ms: 9000, text: "Good." }];
+    const who = () => [...document.querySelectorAll(".el-segment__speaker")].map((p) => p.textContent);
+    const named = { "Speaker 1": "Ahmed", "Speaker 2": "Sara", Client: "Jane" };
+    const unnamed = { Client: "Jane" };
+    let names: Record<string, string> = named;
+    beforeEach(() => {
+      names = named;
+      const better = { ...BETTER, segments: voices("Speaker 2", "Speaker 1"), suggestions: [] };
+      respondWith("session_detail", () => ({ playback_url: "https://ledger.example.com/a.m4a", speaker_names: names }));
+      respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-2" ? better : { ...OLD, segments: voices("Speaker 1", "Speaker 2") }));
+      // From the moment the server has the other version, it has no names for it.
+      respondWith("transcript_suggestion", () => { names = unnamed; return Promise.reject({ ...refusal(CLOSED), transcript: better }); });
+      respondWith("transcript_edit", () => { names = unnamed; return Promise.reject({ ...refusal(NEWER), transcript: better }); });
+    });
+
+    it("go with their version when the Library brings another one", async () => {
+      await open();
+      expect(who()).toEqual(["Ahmed", "Sara", "Jane"]);
+      names = unnamed;
+      await sync();
+      expect(who()).toEqual(["Speaker 2", "Speaker 1", "Jane"]);
+    });
+
+    it("of the version of now are not put on the earlier one, which is only looked at; the two tracks keep theirs", async () => {
+      const kept = { ...ITEM, transcript: { ...ITEM.transcript!, final_transcript_id: "tr-2", alternate_status: "completed", alternate_transcript_id: "tr-1", alternate_language: null } } as LibraryItem;
+      respond("library_list", [kept]);
+      respond("library_refresh", [kept]);
+      names = { "Speaker 1": "Sara", "Speaker 2": "Ahmed", Client: "Jane" };
+      await open();
+      expect(who()).toEqual(["Ahmed", "Sara", "Jane"]);
+      await press(screen.getByRole("radio", { name: "Previous" }));
+      await act(flushAsync);
+      expect(who()).toEqual(["Speaker 1", "Speaker 2", "Jane"]);
+      // Nor is a voice of it renamed: that would name one of the version of now.
+      fireEvent.contextMenu(document.querySelector(".el-segment__speaker")!);
+      await act(flushAsync);
+      expect(screen.getByRole("menuitem", { name: "Play from here" })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: /^Rename/ })).toBeNull();
+      fireEvent.keyDown(screen.getByRole("menuitem", { name: "Play from here" }), { key: "Escape" });
+
+      await press(screen.getByRole("radio", { name: "Current" }));
+      await act(flushAsync);
+      expect(who()).toEqual(["Ahmed", "Sara", "Jane"]);
+      fireEvent.contextMenu(document.querySelector(".el-segment__speaker")!);
+      await act(flushAsync);
+      expect(screen.getByRole("menuitem", { name: /^Rename/ })).toBeInTheDocument();
+    });
+
+    it.each(["a suggested fix", "a typed line"])("are not put on the lines that a refusal brings, while the Library doesn't name that version yet: %s", async (press_) => {
+      respond("library_refresh", [ITEM]);
+      await open();
+      expect(who()).toEqual(["Ahmed", "Sara", "Jane"]);
+      if (press_ === "a typed line") {
+        await press(within(tools()).getByRole("button", { name: "Edit text" }));
+        await press(screen.getByRole("button", { name: /^Edit line 2:/ }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Edit line" }), { target: { value: "That is too much for us." } });
+        act(() => screen.getByRole("textbox", { name: "Edit line" }).blur());
+        await act(flushAsync);
+      } else {
+        await press(fix("Ahmd to Ahmad"));
+        await press(screen.getByRole("button", { name: "Accept" }));
+        await act(flushAsync);
+      }
+      expect(who()).toEqual(["Speaker 2", "Speaker 1", "Jane"]);
+    });
+  });
+
   it("says it in Urdu too", async () => {
     applyLanguage("ur", ur);
     onTestFinished(() => applyLanguage("en", {}));

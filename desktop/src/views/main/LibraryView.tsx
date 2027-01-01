@@ -21,7 +21,7 @@ import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, LineField, PlayerCont
 import { bringLines, giveUpLine, hasNewerText, inTurn, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
-import { bookmarksOf, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
+import { bookmarksOf, namesInEach, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
 import { GROUP_LABELS, groupBy, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup, type GroupKey, type LibraryViewChoice } from "../../lib/libraryGroups";
 import { GroupHeader, ViewMenu } from "./LibraryGrouping";
 import { SourceAppBadge, SourceDeviceBadge } from "../../components/SourceBadge";
@@ -480,6 +480,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // Which version is shown: the transcript (newest) or the other one (the previous transcript after Re-transcribe as).
   const [version, setVersion] = useState<"final" | "alternate">("final");
   const alternateId = current?.transcript?.alternate_status === "completed" ? current?.transcript?.alternate_transcript_id ?? null : null;
+  /** In an earlier version that is only looked at the voices of the version of now have no name: it counts its own. */
+  const namesHere = speakerNames === null ? undefined : version === "alternate" && !!transcript && transcript.id === alternateId ? namesInEach(speakerNames) : speakerNames;
   /** A line being edited has the keyboard: a better version of the text waits until the person has left it. */
   const [typing, setTyping] = useState<number | null>(null);
   const typingNow = useRef(typing);
@@ -546,8 +548,11 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     const id = (isTranscribing(finalStatus) && liveId) || finalId || liveId;
     const here = id !== null && brought.current === id;
     brought.current = null;
-    // Nothing is read again, and what is typed into Find and replace stays.
-    if (here) return;
+    // Nothing is read again but the names, and what is typed into Find and replace stays.
+    if (here) {
+      readNamesAgain();
+      return;
+    }
     const token = ++selection.current;
     const latest = () => token === selection.current;
     setTranscript(null);
@@ -858,13 +863,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // each screen ("[Screen 7 at 14:32: …]") after the line of its moment.
   /** The text Send to WhatsApp sends: what Copy text copies, in the view being read. */
   const whatsAppText = (): string => {
-    const segments = (transcript?.segments ?? []).map((seg) => ({ ...seg, speaker: speakerName(speakerNames ?? undefined, seg.speaker) }));
+    const segments = (transcript?.segments ?? []).map((seg) => ({ ...seg, speaker: speakerName(namesHere, seg.speaker) }));
     return copiedTranscript(segments, viewText, false, unsure);
   };
   const copy = async (withTimestamps: boolean, forAi = false) => {
     if (!transcript) return;
     try {
-      const segments = transcript.segments.map((s) => ({ ...s, speaker: speakerName(speakerNames ?? undefined, s.speaker) }));
+      const segments = transcript.segments.map((s) => ({ ...s, speaker: speakerName(namesHere, s.speaker) }));
       const after = (i: number) => (screensAfter.get(i) ?? []).map(screenMarker);
       await navigator.clipboard.writeText(copiedTranscript(segments, viewText, withTimestamps, unsure, forAi, after));
       notify(forAi ? "Copied for AI, with the note on unsure words" : withTimestamps ? "Copied with timestamps" : "Copied", false, NO_TARGET);
@@ -1108,7 +1113,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
         // Another sign-in meanwhile: its window has none of these words, and hears nothing of them.
         if (!lineOutdated(id, index, line, now)) return;
         // Another version waits while a line has the keyboard (`finalId`); the same one leaves what is typed there alone.
-        if (onPage && !(now.id !== id && typingNow.current !== null)) setTranscript(now);
+        if (onPage && !(now.id !== id && typingNow.current !== null)) {
+          setTranscript(now);
+          if (now.id !== id) setSpeakerNames((names) => names && namesInEach(names));
+        }
         else notify(`Your changes to ${recordingName(session.title)} weren't saved: ${STAYS}`, true, { kind: "recording", id: session.id });
         if (now.id !== id) api.refreshLibrary().then(setItems).catch(() => undefined);
         return;
@@ -1154,6 +1162,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     if (mounted.current && shownTranscript.current === id && typingNow.current === null) {
       brought.current = now.id;
       setTranscript(now);
+      // Those of the voices were the one before's: they come again with the Library.
+      setSpeakerNames((names) => names && namesInEach(names));
     }
     api.refreshLibrary().then(setItems).catch(() => undefined);
   };
@@ -1824,7 +1834,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                       <div className="segments" ref={segmentsRef} lang={showAs === "original" ? normalizeLanguage(transcript.language) ?? undefined : showAs === "urdu" ? "ur" : showAs === "arabic" ? "ar" : undefined}>
                         {transcript.segments.map((s, i) => {
                           const inView = viewText(i);
-                          const name = speakerName(speakerNames ?? undefined, s.speaker);
+                          const name = speakerName(namesHere, s.speaker);
                           // A turn shows its speaker once: following lines of the same speaker keep the label for screen
                           // readers but hide it on screen (.cont), which groups the lines into a speaker block.
                           const cells = (

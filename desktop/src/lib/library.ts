@@ -112,6 +112,14 @@ export function namesOf(detail: Record<string, unknown>): Record<string, string>
   return names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {};
 }
 
+/**
+ * Of the names in one version of a text those that are right in another one too: the recording's own two tracks. Which voice is
+ * "Speaker 1" each version counts for itself, so its name is asked for again there.
+ */
+export function namesInEach(names: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(names).filter(([label]) => label === "Me" || label === "Client"));
+}
+
 /** The bookmarks of a session detail answer (`markers`), in time order; anything malformed is skipped. */
 export function bookmarksOf(detail: Record<string, unknown>): Bookmark[] {
   const raw = Array.isArray(detail.markers) ? detail.markers : [];

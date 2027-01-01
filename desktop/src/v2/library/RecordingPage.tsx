@@ -35,7 +35,7 @@ import { playbackExpired } from "../shared/SharedReader";
 import { isFilmOf } from "../../lib/films";
 import { useOpenPage } from "../../lib/uploadsNow";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
-import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
+import { bookmarksOf, namesInEach, namesOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/PlanBadge";
@@ -430,7 +430,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   /** What to check in the view's line (GT-02): a number, date or time that differs from what was said. */
   const checks = (i: number) => (viewText(i) !== null ? checksOf(views, showAs, i) : []);
 
-  const names = detail.state === "ready" ? detail.value.names : NO_NAMES;
+  /** An earlier version that is only looked at: it counts its voices for itself, so those of the version of now have no name here. */
+  const isEarlier = version === "alternate" && !!tDetail && tDetail.id === alternateId;
+  const names = useMemo(() => (detail.state !== "ready" ? NO_NAMES : isEarlier ? namesInEach(detail.value.names) : detail.value.names), [detail, isEarlier]);
   const segments: Segment[] = useMemo(() => (transcript.state === "ready" && transcript.value
     ? transcript.value.segments.map((s, i) => ({ speaker: speakerName(names, s.speaker), start: s.start_ms / 1000, text: viewText(i) ?? s.text }))
     : []),
@@ -463,15 +465,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const showTranscript = (t: TranscriptDetail) => {
     if (stillShown(t.id)) setTranscript({ state: "ready", value: t });
   };
+  /** Another version takes the page before the Library names it: without the names of the voices in the one before, which come with that. */
+  const bring = (now: TranscriptDetail) => {
+    brought.current = now.id;
+    setTranscript({ state: "ready", value: now });
+    setDetail((d) => (d.state === "ready" ? { state: "ready", value: { ...d.value, names: namesInEach(d.value.names) } } : d));
+  };
   /**
    * Nothing was changed in version `id`, because the recording has another one by now, which came with the refusal: it takes that
    * one's place, with its own suggested fixes. Not while a line has the keyboard; it comes from the Library then, as always.
    */
   const showNewer = (id: string, now: TranscriptDetail) => {
-    if (stillShown(id) && typingNow.current === null) {
-      brought.current = now.id;
-      setTranscript({ state: "ready", value: now });
-    }
+    if (stillShown(id) && typingNow.current === null) bring(now);
     // The Library still opens the version before.
     void api.refreshLibrary().catch(() => undefined);
   };
@@ -546,8 +551,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       if (now && lineOutdated(id, index, line, now)) {
         const another = now.id !== id;
         if (stillShown(id) && !(another && typingNow.current !== null)) {
-          if (another) brought.current = now.id;
-          setTranscript({ state: "ready", value: now });
+          if (another) bring(now);
+          else setTranscript({ state: "ready", value: now });
           closeLine(index);
         } else sayTheyWait(null);
         // The Library still opens the version before, where nobody can edit and no words wait.
@@ -1114,7 +1119,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       return;
     }
     e.preventDefault();
-    if (e.onSpeaker) {
+    if (e.onSpeaker && !isEarlier) {
       const label = rawSegments?.[e.index]?.speaker;
       const others = speakerLabels(rawSegments ?? []).filter((l) => l !== label);
       showPageMenu(line.speaker, e.at, contextItems(["speaker.rename", "speaker.mergeWith"], ctx, {
