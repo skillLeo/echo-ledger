@@ -142,6 +142,13 @@ it('says how long nothing new came of an upload, and when the server puts it tog
         ->and($items[2])->toMatchArray(['there' => false, 'percent' => 0]);
 });
 
+it('knows a person\'s first file, and a search that finds nothing from a Library with nothing in it', function () {
+    wayUpload($this->owner, 'First.ogg', 4);
+    $page = Livewire::test(ListCaptureSessions::class);
+    expect(wayFeed($page->html())['first'])->toBeTrue()->and($page->html())->toContain('No recordings yet');
+    expect(wayFeed($page->set('tableSearch', 'nothing like it')->html())['first'])->toBeFalse();
+});
+
 it('tells where a file went that is ready: its own title, and the old name until it is opened', function () {
     $made = wayUpload($this->owner, 'WhatsApp Video 2027-01-01 at 09.14.22.mp4', 10, ['status' => SessionStatus::Completed, 'title' => 'Delivery dates with Kestrel Foods', 'title_auto' => true]);
     wayTranscript($made, TranscriptStatus::Completed, ['text' => 'The first pallets leave on Monday.', 'completed_at' => now()]);

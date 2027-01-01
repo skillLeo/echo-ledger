@@ -4703,6 +4703,15 @@ html[lang='ur'] .v2-library .v2-row-length {
         display: inline;
     }
 
+    /* Two things to press in one row stand well apart: the one at the first line, the other at the last. */
+    .v2-way-row > .v2-row-main {
+        gap: var(--el-space-8);
+    }
+
+    .v2-way-line.is-under {
+        align-items: flex-end;
+    }
+
     .v2-way-act::after {
         inset-block: calc(-1 * var(--el-space-8));
         inset-inline: calc(-1 * var(--el-space-16));
@@ -4993,6 +5002,11 @@ html[lang='ur'] .v2-library .v2-row-length {
     from {
         opacity: 0;
     }
+}
+
+/* A person's first file is on its way: nobody reads under it that there are no recordings. */
+.fi-ta-main:has(.v2-way[data-first]) .fi-ta-empty-state {
+    display: none;
 }
 
 /* While a ready file still stands in the group its row in the list waits; then it goes there over the rows between. */

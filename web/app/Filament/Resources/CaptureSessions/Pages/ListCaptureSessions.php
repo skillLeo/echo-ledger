@@ -1094,7 +1094,9 @@ class ListCaptureSessions extends ListRecords
                 ? view(ConsoleV2::library() ? 'filament.v2.library-pills' : 'filament.library.toolbar')->render() : '');
             // The files on their way, between the toolbar and the list, and when each will be ready.
             FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_AFTER, fn (): string => ($page = Livewire::current()) instanceof self && ConsoleV2::library()
-                ? view('filament.v2.importing', ['config' => ConsoleAccess::readOnly() ? null : self::uploaderConfig(), 'compact' => true, 'feed' => $page->importing()])->render() : '');
+                ? view('filament.v2.importing', ['config' => ConsoleAccess::readOnly() ? null : self::uploaderConfig(), 'compact' => true,
+                    // With nothing else in the Library yet, the list's "No recordings yet" goes while a file is on its way.
+                    'feed' => $page->importing() + ['first' => CaptureSessionsTable::emptyState($page, $page->getTable())['kind'] === 'empty']])->render() : '');
             // Since v2.0 (ui_v2.library): the quick filters right after the search field; since 2.0.0-p [Filters n] and
             // Sort & display, the view's name before the search, and the pills on a row of their own under it.
             FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_SEARCH_AFTER, fn (): string => Livewire::current() instanceof self && ConsoleV2::library() ? view('filament.v2.library-toolbar')->render() : '');

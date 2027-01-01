@@ -19,7 +19,7 @@
 @elseif (! $first)
 <div wire:ignore wire:key="importing" class="v2-way" data-uploader></div>
 @else
-<div wire:ignore wire:key="importing" @class(['v2-way', 'is-page' => ! $compact, 'el-uploader-compact' => $compact]) data-uploader
+<div wire:ignore wire:key="importing" @class(['v2-way', 'is-page' => ! $compact, 'el-uploader-compact' => $compact]) data-uploader x-bind:data-first="first && rows.length ? '' : null"
     x-data="elImporting(@js(\Illuminate\Support\Arr::except($config, ['clients', 'languages'])), @js(\App\Filament\Support\ImportingWords::all()))"
     x-on:el-upload-pick.window="pick()"
     x-on:el-upload-record.window="$refs.recorder.click()"

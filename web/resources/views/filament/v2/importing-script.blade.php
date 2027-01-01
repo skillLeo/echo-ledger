@@ -31,6 +31,8 @@
             w: words,
             /** The server's files not ready yet, as the newest drawing of the page has them. */
             items: [],
+            /** The list has no search, filter or view that leaves recordings out: with none in it, there is none yet. */
+            first: false,
             /** What stands at each row's end, by its key. */
             soon: {},
             /** The uploads other pages of this browser send now (null: not asked yet, or a browser without locks). */
@@ -93,6 +95,7 @@
                     return;
                 }
                 way.heard();
+                this.first = !! feed.first;
                 const next = new Map(feed.items.map((i) => [i.id, { ...i, at: now }]));
                 const ended = new Map(feed.ended.map((i) => [i.id, i]));
                 const ready = (item) => { this.leave(item.id); this.say(item.name, this.w.isReady); return { ...item, ready: ended.get(item.id) }; };
