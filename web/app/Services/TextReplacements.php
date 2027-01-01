@@ -49,7 +49,7 @@ final class TextReplacements
     }
 
     /**
-     * Applies the rules to every segment's text.
+     * Applies the rules to every segment's text. A line that a rule would make too long stays without it (TranscriptEditor::replaced).
      *
      * @param  list<array<string, mixed>>  $segments
      * @param  list<array{from: string, to: string, match_case: bool, whole_word: bool}>  $rules
@@ -58,22 +58,18 @@ final class TextReplacements
     public static function apply(array $segments, array $rules): array
     {
         $count = 0;
+        $room = TranscriptEditor::roomIn($segments);
         foreach ($segments as $i => $segment) {
             $text = (string) ($segment['text'] ?? '');
             $changed = $text;
             foreach ($rules as $rule) {
-                $changed = preg_replace_callback(
-                    TranscriptEditor::pattern($rule['from'], $rule['match_case'], $rule['whole_word']),
-                    static fn (): string => $rule['to'],
-                    $changed,
-                    -1,
-                    $n,
-                ) ?? $changed;
+                $pattern = TranscriptEditor::pattern($rule['from'], $rule['match_case'], $rule['whole_word']);
+                [$changed, $n] = TranscriptEditor::replaced($changed, $pattern, $rule['from'], $rule['to'], mb_strlen($text), $room) ?? [$changed, 0];
                 $count += $n;
             }
             if ($changed !== $text) {
                 $clean = TranscriptEditor::cleanText($changed);
-                if ($clean !== '' && TranscriptEditor::fits($clean)) {
+                if ($clean !== '') {
                     $segments[$i]['text'] = $clean;
                     unset($segments[$i]['words']);
                 }

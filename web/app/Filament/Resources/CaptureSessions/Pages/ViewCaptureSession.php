@@ -1141,11 +1141,17 @@ class ViewCaptureSession extends ViewRecord
                 if ($final === null) {
                     return;
                 }
-                [, $count] = app(TranscriptEditor::class)->replace($final, (string) $data['find'], (string) ($data['replace'] ?? ''),
-                    (bool) ($data['match_case'] ?? false), (bool) ($data['whole_word'] ?? true), $this->author());
+                try {
+                    [, $count, $left] = app(TranscriptEditor::class)->replace($final, (string) $data['find'], (string) ($data['replace'] ?? ''),
+                        (bool) ($data['match_case'] ?? false), (bool) ($data['whole_word'] ?? true), $this->author());
+                } catch (ApiError $e) {
+                    Refusal::notice($e)->warning()->send();
+
+                    return;
+                }
                 $this->pushPlayer();
                 Notification::make()->title($count === 0 ? __('Nothing matched') : trans_choice('Replaced 1 time|Replaced :count times', $count, ['count' => $count]))
-                    ->{$count === 0 ? 'warning' : 'success'}()->send();
+                    ->body($left === 0 ? null : __(TranscriptEditor::STAYS))->{$count === 0 ? 'warning' : 'success'}()->send();
             });
     }
 

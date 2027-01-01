@@ -1562,6 +1562,7 @@
     "Replace with": "اس سے بدلیں",
     "Nothing matched": "کچھ نہیں ملا",
     "Replaced 1 time|Replaced :count times": "1 بار بدلا گیا|:count بار بدلا گیا",
+    "A line stays as it is when the text would get too long.": "اگر متن بہت لمبا ہو جائے تو سطر جیسی ہے ویسی ہی رہتی ہے۔",
     "Transcript history": "ٹرانسکرپٹ کا تاریخچہ",
     "Restore original": "اصل واپس لائیں",
     "Original from the engine": "انجن کا اصل متن",
