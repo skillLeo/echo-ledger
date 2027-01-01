@@ -598,12 +598,13 @@ class EditLineTest : ScreenTest() {
     @Test
     fun aDraftThatIsTakenBackLeavesNothing() {
         page(edited(typed))
-        for (nothing in listOf(" ", " Hi,  thanks for calling. ")) {
+        for (nothing in listOf(" ", "\u200F", " Hi,  thanks for calling. ", "\u200EHi, thanks for calling.\u200F")) {
             openClientLine()
             typeInTheSheet(typed)
             compose.onNode(discard).assertIsEnabled()
             typeInTheSheet(nothing)
             compose.onNode(discard).assertIsNotEnabled()
+            compose.onNode(hasText("Save") and hasClickAction()).assertIsNotEnabled()
             closeTheSheet()
             compose.waitForIdle()
             assertTrue("<$nothing>", gone("Not saved yet."))

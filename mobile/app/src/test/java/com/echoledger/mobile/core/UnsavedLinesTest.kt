@@ -94,6 +94,23 @@ class UnsavedLinesTest {
         assertNull(lines[waits.id])
     }
 
+    /** A keyboard for Urdu or Arabic writes marks of direction at the ends of a line that nobody sees, and the server takes them off. */
+    @Test
+    fun `marks that nobody sees at the ends of a line are no difference`() {
+        for (mark in listOf("\u200E", "\u200F", "\u061C", "\u2060", "\uFEFF", "\u00A0", " \u200F\n")) {
+            assertTrue("U+%04X".format(mark[0].code), UnsavedLines.same("${mark}سلام دنیا$mark", "سلام دنیا"))
+        }
+        assertFalse("inside a line they count", UnsavedLines.same("سلام\u200F دنیا", "سلام دنیا"))
+        assertFalse("the server keeps this one", UnsavedLines.same("\u202Bسلام دنیا", "سلام دنیا"))
+
+        // The answer got lost. What the recording says by now are the words that were typed.
+        val sent = sent("\u200Fیہ پانچ ہیں۔\u200F")
+        lines.waits(sent.id, null, failed = true)
+        lines.bring("R1", transcript("first", "Hello.", "یہ پانچ ہیں۔"))
+        assertEquals(emptyList<String>(), kept())
+        assertNull("a mark alone says nothing", typed("\u200F"))
+    }
+
     @Test
     fun `what is typed in words that wait is kept, and what says nothing new goes when they are closed`() {
         val sent = sent()

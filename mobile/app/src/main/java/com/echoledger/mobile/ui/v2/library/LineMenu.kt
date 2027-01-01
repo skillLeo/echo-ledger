@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.UnsavedLine
+import com.echoledger.mobile.core.UnsavedLines
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
@@ -207,11 +208,11 @@ fun EditLineSheet(
     onDiscard: (() -> Unit)? = null
 ) {
     var words by remember { mutableStateOf(typed ?: text) }
-    val changed = words.trim() != text.trim()
+    val changed = !UnsavedLines.same(words, text)
     // A transcript's line can be longer than an edit may be: it is said, and nothing of it is cut off.
     val tooLong = changed && words.trim().let { it.codePointCount(0, it.length) } > LINE_MAX
     // A save that failed may have gone through all the same: after one, the words that stood there before are saved too.
-    val toSave = words.isNotBlank() && !tooLong && (failed != null || changed)
+    val toSave = !UnsavedLines.same(words, "") && !tooLong && (failed != null || changed)
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_line_edit)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())

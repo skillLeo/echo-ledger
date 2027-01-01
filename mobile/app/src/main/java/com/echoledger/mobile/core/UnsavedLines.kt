@@ -51,7 +51,7 @@ data class UnsavedLine(
     val newer: Boolean get() = !UnsavedLines.same(line.segment.text, began)
 
     /** Emptied, or the line's own words again: there is nothing left to save. */
-    val saysNothing: Boolean get() = text.isBlank() || UnsavedLines.same(text, line.segment.text)
+    val saysNothing: Boolean get() = UnsavedLines.same(text, "") || UnsavedLines.same(text, line.segment.text)
 }
 
 /**
@@ -152,9 +152,18 @@ class UnsavedLines {
     }
 
     companion object {
-        private val SPACES = Regex("\\s+")
+        private val SPACES = Regex("[\\s\\u0085\\u180E\\p{Z}]+")
 
-        /** The same words as the server keeps them: spaces and line breaks in a row are one space. */
-        fun same(a: String, b: String): Boolean = a.replace(SPACES, " ").trim() == b.replace(SPACES, " ").trim()
+        /**
+         * Marks that nobody sees, such as those of direction that a keyboard for Urdu or Arabic writes. The server takes them off
+         * both ends of a line (its framework's Str::trim, which knows a few signs of written music as well).
+         */
+        private const val UNSEEN = "\u0000\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u200B\u200C\u200D\u200E\u200F\u2060\u2061\u2062" +
+            "\u2063\u2064\u2065\u206A\u206B\u206C\u206D\u206E\u206F\u2800\u3164\uFEFF\uFFA0"
+
+        /** The same words as the server compares them (TranscriptEditor::words): spaces in a row are one, and both ends are bare. */
+        fun same(a: String, b: String): Boolean = words(a) == words(b)
+
+        private fun words(text: String): String = text.replace(SPACES, " ").trim { it == ' ' || it in UNSEEN }
     }
 }
