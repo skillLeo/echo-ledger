@@ -81,8 +81,11 @@ final class RelayToken
         // reserve theirs (AssistBudget): its unspent part is held back from what is left while the session is on.
         $claims = DB::transaction(function () use ($session, $now, $expires, $reports): array {
             User::query()->whereKey($session->user_id)->lockForUpdate()->first();
-            $claims = $this->claims($session, $now, $expires, $reports);
-            $session->forceFill(['claimed_cents' => (int) $claims['budget']['cents_left'], 'claimed_at' => now()->setTimestamp($now)])->save();
+            // The last speech of the practice before, while its report is on its way: this token leaves it out, and holds
+            // it, so that nobody else takes it for free.
+            $speech = $session->practice ? app(PracticeSpeech::class)->onItsWay($session) : 0;
+            $claims = $this->claims($session, $now, $expires, $reports, $speech);
+            $session->forceFill(['claimed_cents' => (int) $claims['budget']['cents_left'] + $speech, 'claimed_at' => now()->setTimestamp($now)])->save();
 
             return $claims;
         });
@@ -145,11 +148,12 @@ final class RelayToken
      * The token's claims. [$reports] is what the reports that have waited for a call before this one may cost, in US cents,
      * the oldest first: the budget leaves them as much as it keeps itself, at most. Without that somebody with one call
      * after the other would get their reports only after the last one: between two calls the worker rarely looks in time.
+     * [$speech] US cents are spent, and not in the books yet (block()).
      *
      * @param  list<int>  $reports
      * @return array<string, mixed>
      */
-    public function claims(AssistSession $session, int $issuedAt, int $expiresAt, array $reports = []): array
+    public function claims(AssistSession $session, int $issuedAt, int $expiresAt, array $reports = [], int $speech = 0): array
     {
         $plan = $this->plans->for($session->workspace_id, $session->user_id);
         $modes = $this->plans->modes($session->workspace_id, $session->practice, $session->user_id);
@@ -172,6 +176,7 @@ final class RelayToken
             'exp' => $expiresAt,
             'jti' => (string) Str::ulid(),
         ];
+        $claims['budget']['cents_left'] = max(0, $claims['budget']['cents_left'] - $speech);
         $room = intdiv($claims['budget']['cents_left'], 2);
         foreach ($reports as $cents) {
             if ($cents <= $room) {
