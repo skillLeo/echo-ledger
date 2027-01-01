@@ -37,6 +37,18 @@ final class TranscriptEditor
 
     public const MAX_SPEAKER_CHARS = 60;
 
+    /** The longest a line may get, or what it has when that is more. An app sends less as one (MAX_SEGMENT_CHARS), an engine often writes more. */
+    public const MAX_LINE_CHARS = 100_000;
+
+    /** The same for all lines of a call together when words in them are replaced: about 18 hours of talk, and still saved in one piece. */
+    public const MAX_CALL_CHARS = 1_000_000;
+
+    /** A suggested fix has less on each side. Up to 2.4.0 a longer one was cut to this, and would take letters out of its line. */
+    private const MAX_FIX_CHARS = 100;
+
+    /** What a person reads when words were not replaced in a line, or in none ([replace]). */
+    public const STAYS = 'A line stays as it is when the text would get too long.';
+
     /** What a line knows about its words: how sure the engine was of each, and what a second one heard or could not hear there. An edit takes all of it away. */
     private const MARKS = ['words' => true, 'uncertain' => true, 'check' => true, DoubleCheck::SECOND_READING => true, DoubleCheck::NOT_HEARD => true];
 
@@ -110,6 +122,11 @@ final class TranscriptEditor
             if ($clean === '') {
                 throw new ApiError(422, 'segment_empty', 'A segment cannot be empty. Delete the words you do not want instead.');
             }
+            // Never cut: the words at its end would be gone without a sign.
+            $most = max(self::MAX_LINE_CHARS, mb_strlen((string) ($segments[$index]['text'] ?? '')));
+            if (mb_strlen($clean) > $most) {
+                throw new ApiError(422, 'validation_failed', 'Use at most :max characters.', values: ['max' => number_format($most)]);
+            }
             if (($segments[$index]['text'] ?? null) === $clean) {
                 continue;
             }
@@ -127,9 +144,10 @@ final class TranscriptEditor
     }
 
     /**
-     * Find and replace across every segment. Returns the number of replacements (0 saves nothing).
+     * Find and replace across every segment. Returns the number of replacements (0 saves nothing), and of the lines that stay
+     * as they are because the text would get too long ([replaced]). When the words stand only in such lines it is refused.
      *
-     * @return array{0: Transcript, 1: int}
+     * @return array{0: Transcript, 1: int, 2: int}
      */
     public function replace(Transcript $transcript, string $find, string $replace, bool $matchCase = false, bool $wholeWord = false, ?string $author = null): array
     {
@@ -138,23 +156,65 @@ final class TranscriptEditor
             throw new ApiError(422, 'find_empty', 'Type the text to find.');
         }
         $pattern = self::pattern($find, $matchCase, $wholeWord);
-        $count = 0;
-        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments) use ($pattern, $replace, &$count): array {
+        $count = $left = 0;
+        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments) use ($pattern, $find, $replace, &$count, &$left): array {
             $edits = [];
-            $count = 0;
+            $count = $left = 0;
+            $room = self::roomIn($segments);
             foreach ($segments as $index => $segment) {
                 $text = (string) ($segment['text'] ?? '');
-                $replaced = preg_replace_callback($pattern, static fn (): string => $replace, $text, -1, $n);
-                if ($n > 0 && $replaced !== null && self::cleanText($replaced) !== '') {
-                    $edits[$index] = $replaced;
-                    $count += $n;
+                $replaced = self::replaced($text, $pattern, $find, $replace, mb_strlen($text), $room);
+                if ($replaced === null) {
+                    $left++;
+                } elseif ($replaced[1] > 0 && self::cleanText($replaced[0]) !== '') {
+                    $edits[$index] = $replaced[0];
+                    $count += $replaced[1];
                 }
+            }
+            if ($count === 0 && $left > 0) {
+                throw new ApiError(422, 'validation_failed', self::STAYS);
             }
 
             return self::withEdits($segments, $edits);
         });
 
-        return [$changed, $count];
+        return [$changed, $count, $left];
+    }
+
+    /**
+     * [$text] with every match of [$pattern], as long as [$find] is, written as [$replace]; and how many there were. Null when
+     * it would get too long, which is worked out before a word is written: one letter may stand in a line a thousand times. A
+     * line may get to MAX_LINE_CHARS, one that had more ([$had]) no longer than that; and all lines of a call together have
+     * [$room] (roomIn), of which this one takes what it needs.
+     *
+     * @return array{0: string, 1: int}|null
+     */
+    public static function replaced(string $text, string $pattern, string $find, string $replace, int $had, int &$room): ?array
+    {
+        $matches = (int) preg_match_all($pattern, $text);
+        $more = max(0, $matches * (mb_strlen($replace) - mb_strlen($find)));
+        if ($more > $room || mb_strlen($text) + $more > max(self::MAX_LINE_CHARS, $had)) {
+            return null;
+        }
+        $room -= $more;
+
+        return [$matches === 0 ? $text : preg_replace_callback($pattern, static fn (): string => $replace, $text) ?? $text, $matches];
+    }
+
+    /** Whether a suggested fix is whole: one that had to be cut is never offered, and never made. */
+    public static function isWholeFix(string $from, string $to): bool
+    {
+        return max(mb_strlen($from), mb_strlen($to)) < self::MAX_FIX_CHARS;
+    }
+
+    /**
+     * How much longer all lines of a call may get together when words in them are replaced.
+     *
+     * @param  list<array<string, mixed>>  $segments
+     */
+    public static function roomIn(array $segments): int
+    {
+        return max(0, self::MAX_CALL_CHARS - array_sum(array_map(static fn (array $s): int => mb_strlen((string) ($s['text'] ?? '')), $segments)));
     }
 
     /**
@@ -461,7 +521,6 @@ final class TranscriptEditor
         return implode("\n", array_map(static fn (array $s): string => ((string) ($s['speaker'] ?? '')).': '.((string) ($s['text'] ?? '')), $segments));
     }
 
-    /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */
     /**
      * The words an edit of a line brought in that the vocabulary may want, as the apps offer them after an edit (player.ts
      * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3. No bare number, date or
@@ -490,11 +549,10 @@ final class TranscriptEditor
         return array_slice($terms, 0, 3);
     }
 
+    /** Trimmed, line breaks and runs of spaces collapsed. */
     public static function cleanText(string $text): string
     {
-        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
-
-        return mb_substr($text, 0, self::MAX_SEGMENT_CHARS);
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
     }
 
     /**

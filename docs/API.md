@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-dl (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-dm (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-dm (proposed 2027-01-01, accepted when merged; built on 2.0.0-dl; see "`PATCH /api/clients/{id}/memory/{item}`", "`POST /api/transcripts/{id}/replace`" and "`POST /api/transcripts/{id}/suggestions/{suggestion}`"): a memory line whose words a person changed stays when the notes of its call are written again, as a pinned one always did. Its words are not added a second time, and everything else the notes say stands there too, marked "(verify)" at the moment of a changed line. A transcript's line longer than 5000 characters keeps all its words when some of them are replaced, by Find and replace, a suggested fix or a text replacement of the vocabulary; before, it ended there. `replace` answers with the additional field `left` when lines stay as they are because they would get too long. A suggested fix is never cut, and one that cannot be made any more is `404 suggestion_not_found`. No code is new and no request changes. The apps need no change.
 2.0.0-dl (proposed 2027-01-01, accepted when merged; built on 2.0.0-dk; see "Sending to a teammate (since v1.5)"): a recording that was sent gives its sound, never the file of a film somebody imported. For the person it was sent to, `playback_url` (`GET /api/sessions/{id}`) is `null` when the file is not proven to hold sound only, as a share link gives no audio then; its transcript, bookmarks and screens are as before. `POST /api/shared-with-me/{id}/save` copies such a recording without its audio and counts no storage for it; while it has no finished transcript a project's copy leaves it out, and the answer's new `left_out` is how many were; `409 nothing_to_export` when there is nothing else to copy, of a recording or of a project. Your own recordings answer as before, and so does every sound that was sent. No request changes and no code is new. **Clients**: say what `left_out` counts when it is above 0, and show no player where `playback_url` is `null`.
 2.0.0-dk (proposed 2027-01-01, accepted when merged; built on 2.0.0-dj; see "`PATCH /api/transcripts/{id}`" and the error table): an edit of a line never goes over newer words without a question. Each edit may carry `was`, the words that stood in that line in front of the person. When the line says something else by now, on another device or after Find and replace, the answer is the new `409 line_changed`; when an Improve or "Use this version" made another version the recording's transcript, it is the new `409 transcript_replaced`. Both have the line's `index` and the `transcript` of now, and nothing of the request is saved. An app that does not send `was` gets every answer as before. **Clients** (the web console, Mac, Windows and Android): send `was`, show the newer words and keep what the person typed.
 2.0.0-dj (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`POST /api/devices/sign-out`"): signing out in an app ends that sign-in on the server too. Until now the app only forgot its key, and the server kept it valid for up to 400 days. One new address, for the key that asks; no answer of another address changes, and an app that does not call it works as before. **Clients:** sign out on the device first and always, also without internet; keep the old key until the server has answered `204` or `401`, and try again later after every other answer.
@@ -201,7 +202,7 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `notes_not_found` | Since v1.4: `GET sessions/{id}/notes` for a recording without notes | Offer to write them (`POST sessions/{id}/notes`) |
 | 404 | `memory_not_found` | Since v1.4: the memory line is unknown or belongs to another client | Refresh the workspace |
 | 404 | `file_not_found` | Since v1.4: the client file is unknown or already deleted | Refresh the workspace |
-| 404 | `suggestion_not_found` | Since v1.4: the suggested fix is unknown or was already accepted or dismissed | Refresh the transcript |
+| 404 | `suggestion_not_found` | Since v1.4: the suggested fix is unknown or was already accepted or dismissed; since 2.0.0-dm also when its words are gone from the line | Refresh the transcript |
 | 404 | `rule_not_found` | Since v1.5: the filing rule is unknown or belongs to another project | Refresh the rules |
 | 409 | `rule_exists` | Since v1.5: another project already has a rule with that kind and value | Show which project has it |
 | 409 | `screen_limit_reached` | Since 2.0.0-aj: a recording keeps at most 400 screen moments (`too_many_screens` from older servers, also for 120 in an hour) | Drop that one screen; keep sending the others |
@@ -3233,11 +3234,17 @@ vocabulary (keyterms, contacts, the people and terms of its brief) and flags lik
 the open ones as `"suggestions": [{"id": 0, "index": 1, "from": "la ravel", "to": "Laravel", "reason": "framework",
 "status": "open"}]` (`index` = the segment). Nothing changes until a person decides: `{"accept": true}` replaces the
 words in that segment (an edit, with a revision); `{"accept": false}` dismisses it. `200` transcript;
-`404 suggestion_not_found` when it is unknown or already decided.
+`404 suggestion_not_found` when it is unknown or already decided, and since 2.0.0-dm when it cannot be made any more because
+its words are gone from the line: nothing changes then, and it is not listed any more.
 
 ### `POST /api/transcripts/{id}/replace` — `sessions:write` (since v1.1)
 `{"find": "acme", "replace": "Acme Ltd", "match_case": false, "whole_word": false}` → `200 {"replaced": 3,
-"transcript": {…}}`. The search is literal (no patterns) and Unicode-aware; `replaced: 0` saves nothing.
+"transcript": {…}}`. The search is literal (no patterns) and Unicode-aware; `replaced: 0` saves nothing. A line may be longer
+than the 5000 characters of an edit (an engine writes them so), and since 2.0.0-dm it keeps all its words. Replaced words make
+no line longer than 100,000 characters and all lines of a transcript together no longer than 1,000,000 (or than they are): a
+line that would get too long stays as it is and is not in `replaced`. `left` is then the number of such lines; without one the
+field is not there. When the words stand only in such lines, nothing is saved: `422 validation_failed`, with a `message` to
+show. The text replacements of the vocabulary keep the same bounds.
 
 ### `POST /api/transcripts/{id}/restore` — `sessions:write` (since v1.1)
 Puts the provider's original text back (`edited_at` becomes `null`) and records a `restore` revision. A transcript
@@ -3744,8 +3751,11 @@ queue. `202 {"data": <brief with "status": "working">}`; `403 ai_budget_reached`
 `201 {"data": <memory line>}` with `source.type` `user`.
 
 ### `PATCH /api/clients/{id}/memory/{item}` — `sessions:write` (since v1.4)
-`{"text": "…", "pinned": true}` (each optional). Pinned lines stay when a call's notes are written again.
-`200 {"data": <memory line>}`; `404 memory_not_found`.
+`{"text": "…", "pinned": true}` (each optional). A line that a person pinned, or since 2.0.0-dm gave other words, stays when
+its call's notes are written again; every other line of the call is made new and has another `id`. What a person can expect:
+the words of such a line are not added a second time under its `kind`, and everything else the notes say stands there too. A
+line that is new there, at the same moment as one a person changed, has "(verify)" behind it.
+`200 {"data": <memory line>}`; `404 memory_not_found`, also for a line that was made new meanwhile.
 
 ### `DELETE /api/clients/{id}/memory/{item}` — `sessions:write` (since v1.4)
 `204`; `404 memory_not_found`.

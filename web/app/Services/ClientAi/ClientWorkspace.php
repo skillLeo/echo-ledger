@@ -55,6 +55,7 @@ use App\Support\NotRead;
 use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -421,10 +422,13 @@ final class ClientWorkspace
             : Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->find($session->client_id);
     }
 
-    /** Writes (or rewrites) the notes of one recording, then updates the client's memory and, without files, its brief. */
-    public function makeNotes(CaptureSession $session, ?string $language = null): CallNote
+    /**
+     * Writes (or rewrites) the notes of one recording, then updates the client's memory and, without files, its brief.
+     * Who has just read its project (projectOf) gives it as [$client].
+     */
+    public function makeNotes(CaptureSession $session, ?string $language = null, ?Client $client = null): CallNote
     {
-        $client = Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->findOrFail($session->client_id);
+        $client ??= Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->findOrFail($session->client_id);
         $note = CallNote::query()->withoutGlobalScopes()->firstOrNew(['capture_session_id' => $session->id]);
         $note->fill(['workspace_id' => $session->workspace_id, 'client_id' => $client->id, 'language' => $language ?? $note->language ?? 'en']);
         $transcript = $session->finalTranscript()->first();
@@ -552,18 +556,41 @@ final class ClientWorkspace
         }
     }
 
-    /** The memory lines of one call: its decisions, changes and open points, dated and citing their moment. */
+    /**
+     * Puts what the notes of one call say into the memory, in the place of what they added before. A line a person pinned or
+     * changed stays.
+     */
     private function remember(CallNote $note, CaptureSession $session): void
     {
-        // Running the notes again replaces what they added before; lines a person pinned stay.
-        ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $note->client_id)
-            ->where('source_type', 'call')->where('source_id', $session->id)->where('pinned', false)->delete();
+        DB::transaction(function () use ($note, $session): void {
+            // Only shared: the new lines point at the workspace, and so does a recording that starts, which must not wait.
+            Workspace::query()->whereKey($note->workspace_id)->sharedLock()->value('id');
+            // The notes as they stand in their row: another run may have put its own there since these were saved.
+            [$sections, $before] = ClientMemoryItem::heldOf($note);
+            [$kept, $old] = $before->partition(fn (ClientMemoryItem $line): bool => $line->isKept());
+            if ($old->isNotEmpty()) {
+                ClientMemoryItem::query()->withoutGlobalScopes()->whereKey($old->modelKeys())->delete();
+            }
+            $lines = $this->memoryLines($note, $session, $sections);
+            ClientMemoryItem::query()->withoutGlobalScopes()->fillAndInsert($kept->isEmpty() ? $lines : self::notKept($lines, $kept, $old));
+        }, attempts: 3);
+    }
+
+    /**
+     * The memory lines of one call: its decisions, changes and open points, dated and citing their moment.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $sections
+     * @return list<array{workspace_id: int, client_id: string, kind: string, text: string, happened_on: string, source_type: string, source_id: string, at_ms: int|null}>
+     */
+    private function memoryLines(CallNote $note, CaptureSession $session, array $sections): array
+    {
         $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
         $kinds = ['decisions' => 'decision', 'changes' => 'change', 'to_confirm' => 'question'];
+        $lines = [];
         foreach ($kinds as $section => $kind) {
-            foreach ($note->sections[$section] ?? [] as $item) {
+            foreach ($sections[$section] ?? [] as $item) {
                 $prefix = $kind === 'change' ? ['add' => 'Added: ', 'remove' => 'Removed: ', 'modify' => 'Changed: '][$item['kind'] ?? 'modify'] : '';
-                ClientMemoryItem::query()->withoutGlobalScopes()->create([
+                $lines[] = [
                     'workspace_id' => $note->workspace_id,
                     'client_id' => $note->client_id,
                     'kind' => $kind,
@@ -572,9 +599,47 @@ final class ClientWorkspace
                     'source_type' => 'call',
                     'source_id' => $session->id,
                     'at_ms' => $item['at_ms'] ?? null,
-                ]);
+                ];
             }
         }
+
+        return $lines;
+    }
+
+    /**
+     * [$lines], the memory lines of a call's notes, without those that say word for word what a line of their kind says that a
+     * person pinned or changed ([$kept]). Whatever differs is added, never left out without a sign: a line too many is a small
+     * fault, a lost price is not. What now stands at the same moment as a line a person changed gets the mark "(verify)", so
+     * they see which of the two to look at; not what stood there before without one ([$old]). The mark of a line that is left
+     * out goes to the one that was only pinned.
+     *
+     * @param  list<array{workspace_id: int, client_id: string, kind: string, text: string, happened_on: string, source_type: string, source_id: string, at_ms: int|null}>  $lines
+     * @param  Collection<int, ClientMemoryItem>  $kept
+     * @param  Collection<int, ClientMemoryItem>  $old
+     * @return list<array{workspace_id: int, client_id: string, kind: string, text: string, happened_on: string, source_type: string, source_id: string, at_ms: int|null}>
+     */
+    private static function notKept(array $lines, Collection $kept, Collection $old): array
+    {
+        $out = [];
+        foreach ($lines as $new) {
+            $says = fn (ClientMemoryItem $line): bool => $line->kind === $new['kind'] && $line->says($new['text'], $new['at_ms']);
+            $isMarked = str_contains($new['text'], self::VERIFY);
+            $same = $kept->filter($says);
+            if ($same->isNotEmpty()) {
+                if ($isMarked) {
+                    $same->reject(fn (ClientMemoryItem $line): bool => $line->isReworded())->each(fn (ClientMemoryItem $line) => $line->mark());
+                }
+
+                continue;
+            }
+            $isBeside = $kept->contains(fn (ClientMemoryItem $line): bool => $line->kind === $new['kind'] && $line->isReworded() && $line->isAt($new['at_ms']));
+            if ($isBeside && ! $isMarked && ! $old->contains(fn (ClientMemoryItem $line): bool => $says($line) && ! $line->isMarked())) {
+                $new['text'] .= ' '.self::VERIFY;
+            }
+            $out[] = $new;
+        }
+
+        return $out;
     }
 
     // ---- Suggested fixes (P5) ---------------------------------------------------------------------------------------
@@ -611,10 +676,11 @@ final class ClientWorkspace
             $from = trim($fix['from']);
             $to = trim($fix['to']);
             // Only a fix whose words really are in that line, and that changes something, is kept.
-            if (! isset($segments[$line]) || $from === '' || $to === '' || $from === $to || ! str_contains((string) ($segments[$line]['text'] ?? ''), $from)) {
+            if (! isset($segments[$line]) || $from === '' || $to === '' || $from === $to || ! str_contains((string) ($segments[$line]['text'] ?? ''), $from)
+                || ! TranscriptEditor::isWholeFix($from, $to)) {
                 continue;
             }
-            $fixes[] = ['line' => $line, 'from' => mb_substr($from, 0, 100), 'to' => mb_substr($to, 0, 100), 'reason' => mb_substr(trim($fix['reason']), 0, 120), 'status' => 'open'];
+            $fixes[] = ['line' => $line, 'from' => $from, 'to' => $to, 'reason' => mb_substr(trim($fix['reason']), 0, 120), 'status' => 'open'];
         }
         // Since v1.5 (Phase 1C) the views add their own ("view_check"): those stay, with their ids; this run's earlier
         // fixes still open are put aside for the new ones.
@@ -630,32 +696,37 @@ final class ClientWorkspace
         });
     }
 
-    /** Accepts (the words are changed in that line, as an edit) or dismisses one suggestion. */
+    /**
+     * Accepts (the words are changed in that line, as an edit) or dismisses one suggestion. One that cannot be made, because
+     * its words are gone from the line or it was cut, is put aside instead: it is no longer open.
+     */
     public function decideFix(Transcript $transcript, int $id, bool $accept, ?string $author = null): Transcript
     {
-        return DB::transaction(function () use ($transcript, $id, $accept, $author): Transcript {
-            $fix = null;
-            $transcript->changeMeta(function (array $meta) use ($id, $accept, &$fix): array {
+        $gone = static fn (): ApiError => new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
+
+        return DB::transaction(function () use ($transcript, $id, $accept, $author, $gone): ?Transcript {
+            $fixed = [];
+            $transcript->changeMeta(function (array $meta, Transcript $now) use ($id, $accept, $gone, &$fixed): array {
                 $fix = $meta['suggestions'][$id] ?? null;
                 if (! is_array($fix) || ($fix['status'] ?? 'open') !== 'open') {
-                    throw new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
+                    throw $gone();
                 }
-                $meta['suggestions'][$id]['status'] = $accept ? 'accepted' : 'dismissed';
+                [$line, $from, $to] = [(int) $fix['line'], (string) $fix['from'], (string) $fix['to']];
+                $text = (string) (($now->segments ?? [])[$line]['text'] ?? '');
+                $pos = mb_strpos($text, $from);
+                if ($accept && $pos !== false && TranscriptEditor::isWholeFix($from, $to)) {
+                    $fixed = [$line => mb_substr($text, 0, $pos).$to.mb_substr($text, $pos + mb_strlen($from))];
+                }
+                $meta['suggestions'][$id]['status'] = $accept ? ($fixed === [] ? 'stale' : 'accepted') : 'dismissed';
 
                 return $meta;
             });
             if (! $accept) {
                 return $transcript;
             }
-            $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
-            $pos = mb_strpos($text, (string) $fix['from']);
-            if ($pos === false) {
-                return $transcript;
-            }
-            $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
 
-            return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
-        });
+            return $fixed === [] ? null : app(TranscriptEditor::class)->edit($transcript, $fixed, $author);
+        }) ?? throw $gone();
     }
 
     // ---- Brief -----------------------------------------------------------------------------------------------------

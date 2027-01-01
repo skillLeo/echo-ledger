@@ -314,10 +314,11 @@ it('keeps the shape of every answer the apps read', function () {
     $api()->postJson("/api/sessions/{$session->id}/opened")->assertSuccessful();
     unscoped(function () use ($session, $transcript): void {
         $session->update(['pauses' => [['at_ms' => 1000, 'resumed_at_ms' => 2000]], 'language_marks' => [['at_ms' => 0, 'language' => 'ur']]]);
-        $transcript->update(['meta' => array_merge($transcript->meta ?? [], ['suggestions' => [['line' => 0, 'from' => 'Omer', 'to' => 'Omar', 'reason' => 'name', 'status' => 'open']]])]);
         // Since 2.0.0-o: the engine named the first line's language (the demo's other lines are from before, so null).
         $segments = $transcript->segments ?? [];
         $segments[0]['language'] = 'en';
+        // A fix of a word that stands in its line: with any other one Accept answers that it is no longer open.
+        $transcript->update(['meta' => array_merge($transcript->meta ?? [], ['suggestions' => [['line' => 0, 'from' => explode(' ', (string) $segments[0]['text'])[0], 'to' => 'Omar', 'reason' => 'name', 'status' => 'open']]])]);
         $transcript->update(['segments' => $segments]);
         Screen::query()->create([
             'workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id, 'at_ms' => 5000, 'width' => 1280, 'height' => 720,

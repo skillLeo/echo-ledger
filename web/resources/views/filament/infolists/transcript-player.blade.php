@@ -263,8 +263,9 @@
             async decide(id, accept) {
                 this.deciding = id; this.error = null;
                 try {
-                    const next = await $wire.decideFix(id, accept);
-                    if (next && next.error) { this.error = next.error; } else if (next) { this.load(next); }
+                    const next = await $wire.decideFix(id, accept, this.d.id);
+                    if (next && next.segments) this.load(next);
+                    if (next && next.error) this.error = next.error;
                 } catch (e) { this.error = @js(__('That suggestion could not be saved. Try again.')); }
                 this.deciding = null;
             },

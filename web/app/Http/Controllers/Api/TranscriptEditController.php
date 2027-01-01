@@ -87,7 +87,7 @@ final class TranscriptEditController extends Controller
             'match_case' => ['sometimes', 'boolean'],
             'whole_word' => ['sometimes', 'boolean'],
         ]);
-        [$transcript, $count] = $this->editor->replace(
+        [$transcript, $count, $left] = $this->editor->replace(
             $this->transcript($request, $id),
             (string) $data['find'],
             (string) ($data['replace'] ?? ''),
@@ -96,7 +96,8 @@ final class TranscriptEditController extends Controller
             $this->author($request),
         );
 
-        return response()->json(['replaced' => $count, 'transcript' => (new TranscriptResource($transcript))->resolve($request)]);
+        // `left` only when there is something to tell: lines that stay as they are because they would get too long.
+        return response()->json(['replaced' => $count, ...($left > 0 ? ['left' => $left] : []), 'transcript' => (new TranscriptResource($transcript))->resolve($request)]);
     }
 
     /** POST /api/transcripts/{id}/restore: back to the provider's original text. */

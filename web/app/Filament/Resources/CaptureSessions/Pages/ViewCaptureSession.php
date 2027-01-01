@@ -423,21 +423,27 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Accept (the words change in that line, as an edit) or dismiss a suggested fix; returns the player's new state.
+     * Accept (the words change in that line, as an edit) or dismiss a suggested fix of the version [$shown] on the person's
+     * screen; returns the player's new state. Each version counts its own fixes: when the recording has another one by now,
+     * nothing is decided, and that one comes back with the reason.
      *
      * @return array<string, mixed>
      */
-    public function decideFix(int $suggestion, bool $accept): array
+    public function decideFix(int $suggestion, bool $accept, ?string $shown = null): array
     {
         $this->assertCanChange();
         $final = $this->editableTranscript();
         if ($final === null) {
             return ['error' => __('Only a finished transcript can be changed.')];
         }
+        if ($shown !== null && $shown !== $final->id) {
+            return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['error' => __('That suggestion is no longer open.')];
+        }
         try {
             app(ClientWorkspace::class)->decideFix($final, $suggestion, $accept, $this->author());
         } catch (ApiError $e) {
-            return ['error' => $e->said()];
+            // One that is no longer open goes from the page too.
+            return ($e->apiCode() === 'suggestion_not_found' ? TranscriptPlayerEntry::payload($this->session()->refresh()) : []) + ['error' => $e->said()];
         }
 
         return TranscriptPlayerEntry::payload($this->session()->refresh());
@@ -1142,11 +1148,17 @@ class ViewCaptureSession extends ViewRecord
                 if ($final === null) {
                     return;
                 }
-                [, $count] = app(TranscriptEditor::class)->replace($final, (string) $data['find'], (string) ($data['replace'] ?? ''),
-                    (bool) ($data['match_case'] ?? false), (bool) ($data['whole_word'] ?? true), $this->author());
+                try {
+                    [, $count, $left] = app(TranscriptEditor::class)->replace($final, (string) $data['find'], (string) ($data['replace'] ?? ''),
+                        (bool) ($data['match_case'] ?? false), (bool) ($data['whole_word'] ?? true), $this->author());
+                } catch (ApiError $e) {
+                    Refusal::notice($e)->warning()->send();
+
+                    return;
+                }
                 $this->pushPlayer();
                 Notification::make()->title($count === 0 ? __('Nothing matched') : trans_choice('Replaced 1 time|Replaced :count times', $count, ['count' => $count]))
-                    ->{$count === 0 ? 'warning' : 'success'}()->send();
+                    ->body($left === 0 ? null : __(TranscriptEditor::STAYS))->{$count === 0 ? 'warning' : 'success'}()->send();
             });
     }
 
