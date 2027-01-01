@@ -641,6 +641,34 @@ describe("a shared recording, open read-only", () => {
     expect(screen.getByRole("search", { name: "Find in this transcript" })).toBeInTheDocument();
   });
 
+  it("transcript: a word the engine was not sure of is marked and plays when pressed, also in a search and in a view, without brackets", async () => {
+    const unsure = () => [...document.querySelectorAll(".el-segment__text .el-word--unsure")].map((w) => w.textContent);
+    const find = (query: string) => {
+      fireEvent.keyDown(document.body, { key: "f", ctrlKey: true });
+      fireEvent.change(within(screen.getByRole("search", { name: "Find in this transcript" })).getByRole("searchbox"), { target: { value: query } });
+    };
+    const said = [["Send", 0.9], ["the", 0.9], ["proforma", 0.3], ["today", 0.9]] as const;
+    respond("transcript_detail", makeTranscript({ views: { available: ["roman"], status: "ready" }, segments: [
+      { ...CALL_SEGMENTS[0], text: "Send the proforma today", words: said.map(([text, confidence], i) => ({ text, start_ms: i * 300, end_ms: i * 300 + 250, confidence })) }, CALL_SEGMENTS[1],
+    ] }));
+    respond("transcript_views", { status: "ready", available: ["roman"], roman: ["[?proforma] aaj bhejo", "Theek hai"], english: null, model: null, made_at: null, error: null, kept: {} });
+    await openReader();
+    fireEvent.click(screen.getByRole("button", { name: "proforma, not sure of this word, play it" }));
+    expect(player().currentTime).toBeCloseTo(0.6);
+    expect(unsure()).toEqual(["proforma"]);
+    find("the pro");
+    expect([unsure(), [...document.querySelectorAll("mark.el-find")].map((m) => m.textContent)]).toEqual([["pro", "forma"], ["the pro"]]);
+    expect(document.querySelector(".el-segment__text")).toHaveTextContent("Send the proforma today");
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Show as" })).getByRole("radio", { name: "Roman Urdu" }));
+    await act(flushAsync);
+    find("proforma aaj");
+    expect([unsure(), [...document.querySelectorAll("mark.el-find")].map((m) => m.textContent)]).toEqual([["proforma"], ["proforma aaj"]]);
+    find("");
+    expect(unsure()).toEqual(["proforma"]);
+    expect(document.querySelector(".el-segment__text")).toHaveTextContent("proforma aaj bhejo");
+    expect(document.body).not.toHaveTextContent("[?");
+  });
+
   it("transcript: Show as shows the owner's ready views (never makes one), and only when they are ready", async () => {
     respond("transcript_detail", makeTranscript({ views: { available: ["roman"], status: "ready" } }));
     respond("transcript_views", { status: "ready", available: ["roman"], roman: ["Salam, main Sam hoon.", "Hi Sam, thanks for calling back.", null, null], english: null, model: null, made_at: null, error: null, kept: { roman: [1] } });

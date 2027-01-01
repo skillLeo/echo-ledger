@@ -20,7 +20,8 @@ import { checksOf, checkText } from "../../lib/checkMarks";
 import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
-import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
+import { fixPlaces, heardLine, viewLine, wordsMatch, wordsOf } from "../../lib/lineMarks";
+import { markedLine, unsureButton, unsureWord } from "./markedLine";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
 import { bringLines, giveUpLine, hasNewerText, keepLine, lineOutdated, lineRefused, lineSaved, momentOf, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
@@ -71,7 +72,6 @@ export function primarySize(detail: Record<string, unknown>): number | null {
 
 /** Tooltips of what the engine was not sure of (kept as heard), as classic's: in the window's language, or English with
  * `lang` "en" (UNSURE_WORD and UNSURE_LINE, as the tests read them). */
-export const unsureWord = (lang?: Lang) => wordsIn(lang).t("Not sure of this word. Click to hear it.");
 export const unsureLine = (lang?: Lang) => wordsIn(lang).t("The engine was not sure of this line. Click to hear it.");
 const withUnclear = (unclear: ReactNode, note: ReactNode): ReactNode => (unclear ? <>{note}{unclear}</> : note);
 /** A Show as view's mark of an unsure word. */
@@ -80,16 +80,6 @@ const UNSURE_MARK = /\[\?[^\]]+\]/;
 const SLOWER = 0.8;
 export const UNSURE_WORD = unsureWord("en");
 export const UNSURE_LINE = unsureLine("en");
-/**
- * The words with timings join back into the line's text, ignoring spaces, punctuation and capitals (engines send words
- * without the line's commas and full stops): only then are they drawn one by one.
- */
-export function wordsMatch(words: readonly { text: string }[], text: string): boolean {
-  // An apostrophe joins its word ("don't" is one word whether an engine sends "don't" or "dont"); other marks split.
-  const squash = (t: string) => t.toLowerCase().replace(/['’‘`ʼ]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
-  return squash(words.map((w) => w.text).join(" ")) === squash(text);
-}
-
 /** No speaker names yet: one empty object, so what is worked out from them keeps while the page reads. */
 const NO_NAMES: Record<string, string> = {};
 /** Double-check: what a second transcription heard on a line it disagreed on (never the engine's name, D-132). */
@@ -605,43 +595,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     void audio.current?.play().catch(() => undefined);
   };
   const canPlay = detail.state === "ready" && !!detail.value.url;
-  /**
-   * A line with open fixes or found words in it: these, its unsure words and what to check all show, also where they stand
-   * over each other. Inside a fix an unsure word is no button of its own (the fix is one).
-   */
-  const marked = (i: number, found: readonly Place<number>[], fixes: readonly Place<TranscriptSuggestion>[]): ReactNode => {
-    const raw = tDetail?.segments[i];
-    const view = viewText(i);
-    const line = view !== null ? viewLine(view, checks(i))
-      : heardLine(segments[i].text, raw?.words && wordsMatch(raw.words, raw.text) ? raw.words : null);
-    const words = (from: number, to: number, inFix: boolean) => piecesOf(line.text, from, to, line.unsure).map((p) => {
-      const said = doubted(p.text, p.from, line.checks);
-      if (p.mark === undefined) return <Fragment key={p.from}>{said}</Fragment>;
-      // A found word can end inside it: then it is two pieces, and a press belongs to the whole word.
-      const whole = p.mark && p.text === p.mark.text;
-      return whole && !inFix ? unsureButton(p.mark!, p.from) : <span key={p.from} className="el-word el-word--unsure" title={unsureWord()}>{said}</span>;
-    });
-    const search = (from: number, to: number, inFix: boolean) => piecesOf(line.text, from, to, found).map((p) => (p.mark === undefined
-      ? <Fragment key={p.from}>{words(p.from, p.to, inFix)}</Fragment>
-      : <mark key={p.from} className={p.mark === findCurrent ? "el-find el-find--current" : "el-find"}>{words(p.from, p.to, inFix)}</mark>));
-    return piecesOf(line.text, 0, line.text.length, fixes).map((p) => {
-      if (p.mark === undefined) return <Fragment key={p.from}>{search(p.from, p.to, false)}</Fragment>;
-      const f = p.mark;
-      return (
-        <button key={p.from} type="button" className="el-suggest" aria-expanded={openFix === f.id}
-          title={f.reason ? t("Suggested: :to (:reason)", { to: f.to, reason: f.reason }) : t("Suggested: :to", { to: f.to })}
-          aria-label={t("Suggested fix: :from to :to", { from: p.text, to: f.to })} onClick={(e) => { e.stopPropagation(); setOpenFix(openFix === f.id ? null : f.id); }}>
-          {search(p.from, p.to, true)}
-        </button>
-      );
-    });
-  };
-  /** An unsure word as heard: a press plays from it. Out of the Tab order (a long transcript would be hundreds of stops): the line's time plays it from the keys. */
-  const unsureButton = (w: { text: string; start_ms: number }, key: number, on = false) => (
-    <button key={key} type="button" tabIndex={-1} className={on ? "el-word el-word--unsure el-word--on" : "el-word el-word--unsure"} title={unsureWord()}
-      aria-label={canPlay ? t(":word, not sure of this word, play it", { word: w.text }) : t(":word, not sure of this word", { word: w.text })}
-      disabled={!canPlay} onClick={(e) => { e.stopPropagation(); playWord(w.start_ms); }}>{w.text}</button>
-  );
+  const play = canPlay ? playWord : undefined;
   /**
    * A line as heard, with no fix and no found word in it: its unsure words underlined (a press plays from the word), and on
    * the line being played the word heard now (`on`, -1 for none). Words are drawn only when they join back into the
@@ -657,7 +611,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     return words.map((w, wi) => {
       return (
         <span key={wi}>
-          {uncertainWord(w) ? unsureButton(w, wi, wi === on)
+          {uncertainWord(w) ? unsureButton(w, wi, play, wi === on)
             : <span className={wi === on ? "el-word el-word--on" : "el-word"} data-on={wi === on || undefined}>{w.text}</span>}
           {wi < words.length - 1 ? " " : ""}
         </span>
@@ -697,7 +651,13 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (typed) return words;
     const found = matches.flatMap((m, index) => (m.seg === i ? [{ from: m.start, to: m.start + m.length, mark: index }] : []));
     const fixes = fixPlaces(rawText(i), fixesShown.filter((f) => f.index === i));
-    if (found.length || fixes.length) return marked(i, found, fixes);
+    if (found.length || fixes.length) {
+      const view = viewText(i);
+      return markedLine({
+        line: view !== null ? viewLine(view, checks(i)) : heardLine(rawText(i), tDetail && wordsOf(tDetail.segments[i])),
+        found, current: findCurrent, play, fixes, openFix, onFix: (fix) => setOpenFix(openFix === fix.id ? null : fix.id),
+      });
+    }
     return viewText(i) !== null ? viewMarks(segments[i].text, checks(i)) : heardText(i, on);
   };
   // The line being played is marked once playing has started, not on a page just opened.

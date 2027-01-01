@@ -35,6 +35,19 @@ export function fixPlaces<F extends { from: string }>(text: string, fixes: reado
   return places.filter((place, n) => !places.slice(0, n).some((before) => before.to > place.from));
 }
 
+/**
+ * The words with timings join back into the line's text, ignoring spaces, punctuation and capitals (engines send words
+ * without the line's commas and full stops): only then are they drawn one by one.
+ */
+export function wordsMatch(words: readonly { text: string }[], text: string): boolean {
+  // An apostrophe joins its word ("don't" is one word whether an engine sends "don't" or "dont"); other marks split.
+  const squash = (t: string) => t.toLowerCase().replace(/['’‘`ʼ]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  return squash(words.map((w) => w.text).join(" ")) === squash(text);
+}
+
+/** A line's words with timings when they are its text's; none of an edited line, which has others by now. */
+export const wordsOf = (line: Pick<Segment, "text" | "words">): readonly Word[] | null => (line.words && wordsMatch(line.words, line.text) ? line.words : null);
+
 /** The words as heard: those the engine was not sure of, each found in the line's own text, in its order. */
 export function heardLine(text: string, words: readonly Word[] | null | undefined): ShownLine {
   const unsure: Place<Word | null>[] = [];

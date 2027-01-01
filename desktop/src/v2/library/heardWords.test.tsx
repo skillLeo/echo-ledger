@@ -8,7 +8,8 @@ import type { LibraryItem, TranscriptDetail } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
-import { SECOND_HEARD, UNSURE_LINE, UNSURE_WORD, wordsMatch } from "./RecordingPage";
+import { wordsMatch } from "../../lib/lineMarks";
+import { SECOND_HEARD, UNSURE_LINE, UNSURE_WORD } from "./RecordingPage";
 import { Transcript } from "../components";
 import { applyLanguage } from "../../i18n";
 
