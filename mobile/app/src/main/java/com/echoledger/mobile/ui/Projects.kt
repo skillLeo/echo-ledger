@@ -82,6 +82,7 @@ import com.echoledger.mobile.ui.design.SkeletonRow
 import com.echoledger.mobile.ui.design.SuccessCheck
 import com.echoledger.mobile.ui.design.TextButton
 import com.echoledger.mobile.ui.design.rowTime
+import com.echoledger.mobile.ui.design.saysItsYear
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -341,15 +342,16 @@ private fun ProjectRow(
     val mine = live.filter { it.client?.id == project.id }
     val count = if (mine.isNotEmpty()) mine.size else project.sessionCount
     val folders = ProjectTree.children(all, project.id).size.takeIf { it > 0 } ?: project.childrenCount
-    val last = mine.maxByOrNull { it.startedAt.orEmpty() }?.startedAt
+    val last = mine.maxByOrNull { it.startedAt.orEmpty() }?.startedAt?.let { rowTime(it, today) }
     RecordingRow(
         title = project.name,
         time = "",
         meta = listOfNotNull(
             countLabel(count),
             folders.takeIf { it > 0 }?.let { if (it == 1) "1 folder" else "$it folders" },
-            last?.let { "Last call ${rowTime(it, today)}" }
+            last?.let { "Last call $it" }
         ).joinToString(" · "),
+        metaWhole = saysItsYear(last),
         tile = { Avatar(project.name, size = 44.dp) },
         onClick = onClick,
         onLongClick = onClick,

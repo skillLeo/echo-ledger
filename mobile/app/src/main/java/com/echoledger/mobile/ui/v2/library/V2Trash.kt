@@ -191,6 +191,7 @@ fun V2TrashContent(
                             ).joinToString(" · ").ifEmpty { null },
                             leading = { EchoAvatar(icon = EchoIcons.Delete) },
                             tall = true,
+                            metaWhole = AppClock.ofAnotherYear(bin.eraseAt),
                             onClick = { actionsFor = bin }
                         )
                     }

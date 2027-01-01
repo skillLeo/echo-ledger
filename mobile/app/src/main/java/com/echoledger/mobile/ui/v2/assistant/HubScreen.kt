@@ -59,6 +59,7 @@ import com.echoledger.mobile.ui.v2.library.MenuRow
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 
 /** What the hub shows (the host fills it; the screenshots give their own). */
 data class HubUi(
@@ -434,8 +435,8 @@ private fun SessionRow(
     val locale = screenLocale()
     val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val res = LocalContext.current.resources
-    // The time first, so a narrow row never cuts it off; times, names and file names keep their own direction on the
-    // Urdu screens. An untitled draft says its first file's name, else when it was saved.
+    // The time first, so a narrow row never cuts it off (one with its year takes more lines); times, names and file names
+    // keep their own direction on the Urdu screens. An untitled draft says its first file's name, else when it was saved.
     val meta = PrepRules.comingUpMeta(
         p,
         kindName,
@@ -484,6 +485,7 @@ private fun SessionRow(
             }
         },
         divider = divider,
+        metaWhole = AppClock.ofAnotherYear(p.scheduledAt ?: p.updatedAt),
         modifier = Modifier.testTag("$SESSION_TAG-${p.id}").then(
             ask?.let { delete ->
                 Modifier.semantics {

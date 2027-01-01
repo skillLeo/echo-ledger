@@ -162,6 +162,11 @@ fun rowTime(iso: String?, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(
     return at.format(DateTimeFormatter.ofPattern(pattern, locale))
 }
 
+private val FOUR_DIGITS = Regex("""\d{4}""")
+
+/** Whether a row's [time] has its year ("Oct 22 2026"), and so needs more room: no other has four digits side by side. */
+fun saysItsYear(time: String?): Boolean = time != null && FOUR_DIGITS.containsMatchIn(time)
+
 /**
  * "2:02 · Acme": only the parts that exist. The language is not on the row (since 1.3.2): it is a Library filter and is
  * on the recording page.
