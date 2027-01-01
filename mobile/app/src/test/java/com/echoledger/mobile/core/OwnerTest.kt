@@ -20,6 +20,19 @@ class OwnerTest {
     )
 
     @Test
+    fun `the words of a waiting recording are for its own person alone`() {
+        fun read(owner: Owner?, reader: Owner?) = Owner.mayRead(owner, reader)
+        assertTrue("her own", read(ana, ana))
+        assertFalse("another person's", read(ana, omar))
+        assertTrue("no account of its own: the one that is here", read(null, omar))
+        assertTrue("also while that one's email is not known yet", read(null, serverOnly))
+        assertFalse("her own, but nobody knows yet who is here", read(ana, serverOnly))
+        for (reader in listOf(ana, omar, serverOnly)) assertFalse("nobody can tell whose it is", read(serverOnly, reader))
+        for (owner in listOf(ana, serverOnly, null)) assertFalse("nobody is signed in", read(owner, null))
+        assertFalse("the same email on another server", read(ana, Owner.of("https://other.example.com", "ana@example.com")))
+    }
+
+    @Test
     fun `an account is its server and its email, written one way`() {
         assertEquals(Owner("https://ledger.example.com", "ana@example.com"), ana)
         assertEquals("ana@example.com", ana.label())

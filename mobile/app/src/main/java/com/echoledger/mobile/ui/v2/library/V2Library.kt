@@ -57,6 +57,7 @@ import com.echoledger.mobile.core.ProjectNode
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.data.LocalRecording
+import com.echoledger.mobile.data.isReadableBy
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.placeText
@@ -110,7 +111,9 @@ data class UploadRow(
     /** While uploading: how much of it was sent (0-100), null before the first part went. */
     val percent: Int? = null,
     /** Kept on this phone for storage longer than the plan's days (STO-C): the row asks to free up space. */
-    val heldTooLong: Boolean = false
+    val heldTooLong: Boolean = false,
+    /** Made with another account (MX-180): the row says that, and nothing of the recording itself. */
+    val someoneElses: Boolean = false
 ) {
     /** Classic's rule: one waiting or failed can be deleted (after a question); not one being sent right now. */
     val deletable: Boolean get() = state == "queued" || state == "failed" || held
@@ -137,7 +140,9 @@ fun uploadRows(
     waiting: Boolean = false,
     /** The wall clock (a held recording's days count from it) and the plan's days the server gave last, if any. */
     nowMs: Long = System.currentTimeMillis(),
-    fullDeviceDays: Int? = null
+    fullDeviceDays: Int? = null,
+    /** Whether whoever is signed in may not read what a recording says of itself ([isReadableBy]). */
+    someoneElses: (LocalRecording) -> Boolean = { false }
 ): List<UploadRow> = pending
     .filter {
         it.state == "queued" || it.state == "uploading" || it.state == "failed" || it.state == "duplicate" ||
@@ -158,7 +163,8 @@ fun uploadRows(
                 ?.let { (done, total) -> com.echoledger.mobile.core.RowProgress.uploading(done, total).percent },
             heldTooLong = it.state == com.echoledger.mobile.core.StorageRules.HELD && it.storageHeldAt?.let { at ->
                 com.echoledger.mobile.core.StorageRules.heldTooLong(at, fullDeviceDays ?: it.storageHeldDays ?: 0, nowMs)
-            } == true
+            } == true,
+            someoneElses = someoneElses(it)
         )
     }
 
@@ -353,12 +359,25 @@ fun V2LibraryScreen(
     // failed or are stuck (each counted in Needs you), whatever the filters.
     val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
     val heldDays = storage?.fullDeviceDays
-    val uploads = remember(pending, text, sending, target, now, heldDays) {
+    val uploads = remember(pending, text, sending, target, now, heldDays, settings.reader) {
+        val someoneElses = { rec: LocalRecording -> !rec.isReadableBy(settings.reader) }
         when (target) {
-            LibraryTarget.ALL -> uploadRows(pending, text, sending, nowMs = now.toInstant().toEpochMilli(), fullDeviceDays = heldDays)
+            LibraryTarget.ALL -> uploadRows(
+                pending,
+                text,
+                sending,
+                nowMs = now.toInstant().toEpochMilli(),
+                fullDeviceDays = heldDays,
+                someoneElses = someoneElses
+            )
 
-            LibraryTarget.Place(LibraryPlace.NEEDS_YOU) ->
-                uploadRows(pending.filter { LibraryScreenState.localNeeds(it, now.toInstant()) }, text, sending, waiting = true)
+            LibraryTarget.Place(LibraryPlace.NEEDS_YOU) -> uploadRows(
+                pending.filter { LibraryScreenState.localNeeds(it, now.toInstant()) },
+                text,
+                sending,
+                waiting = true,
+                someoneElses = someoneElses
+            )
 
             else -> emptyList()
         }
@@ -1260,14 +1279,17 @@ fun V2LibraryContent(
                             }
                         }
                         items(state.uploads, key = { "local-" + it.id }) { up ->
-                            UploadingRow(
-                                up,
-                                rowMeasurer,
-                                onRetry = { onRetryUpload(up.id) },
-                                onDismiss = { onDismissUpload(up.id) },
-                                onMenu = { uploadMenu = up },
-                                onReview = onReviewWaiting
-                            )
+                            Column {
+                                UploadingRow(
+                                    up,
+                                    rowMeasurer,
+                                    onRetry = { onRetryUpload(up.id) },
+                                    onDismiss = { onDismissUpload(up.id) },
+                                    onMenu = { uploadMenu = up },
+                                    onReview = onReviewWaiting
+                                )
+                                if (up.someoneElses) SomeoneElsesLine()
+                            }
                         }
                         if (state.rows.isEmpty() && state.uploads.isEmpty()) {
                             item {

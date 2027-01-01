@@ -58,6 +58,7 @@ import com.echoledger.mobile.calls.SkippedCalls
 import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.ActivityResponse
 import com.echoledger.mobile.data.LocalRecording
+import com.echoledger.mobile.data.isReadableBy
 import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.isProblem
@@ -169,11 +170,14 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
     val text = com.echoledger.mobile.ui.v2.shell.v2Text
     val transcribingWords = stringResource(R.string.v2_lib_state_transcribing)
     val settings by vm.settings.collectAsState()
+    val someoneElses = { rec: LocalRecording -> !rec.isReadableBy(settings.reader) }
+    val someoneElsesLine = stringResource(R.string.v2_someone_elses)
     V2ActivityContent(
         load = { vm.activity() },
         markRead = { vm.markActivityRead(it) },
         waiting = pending.filter { it.state == "pending_decision" }.sortedByDescending { it.startedAt },
-        failedUploads = pending.filter { it.state == "failed" }.map { it.id },
+        // What Retry touches: a recording of somebody else is retried on its own row in the Library.
+        failedUploads = pending.filter { it.state == "failed" && !someoneElses(it) }.map { it.id },
         untranscribed = shown.count { LibraryModel.status(it) == RowStatus.Untranscribed },
         failedTranscripts = shown.count { LibraryModel.status(it) == RowStatus.Failed },
         skipped = pending.filter { it.state == SkippedCalls.STATE },
@@ -185,9 +189,9 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
         clients = clients,
         onRename = { rec, title -> vm.setPendingTitle(rec.id, title) },
         onProject = { rec, clientId -> vm.setPendingClient(rec.id, clientId) },
-        failedSessions = pending.filter { it.state == "failed" }.mapNotNull { it.serverSessionId }.toSet(),
+        failedSessions = pending.filter { it.state == "failed" && !someoneElses(it) }.mapNotNull { it.serverSessionId }.toSet(),
         // Classic's Retry: each upload that failed, sent again (retryPending only nudges the queued ones).
-        onRetryUploads = { pending.filter { it.state == "failed" }.forEach { vm.retryUpload(it.id) } },
+        onRetryUploads = { pending.filter { it.state == "failed" && !someoneElses(it) }.forEach { vm.retryUpload(it.id) } },
         loadGroups = { vm.activityGroups() },
         loadGroup = { vm.activityGroup(it) },
         onRetryAll = { vm.retryAll() },
@@ -196,8 +200,18 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
         onMissedDismiss = { vm.dismissMissed(it) },
         modifier = modifier,
         scrollToTop = scrollToTop,
-        inProgress = inProgressRows(pending, shown, text, transcribingWords, { res.getString(R.string.v2_lib_uploading_pct, it) }, sending),
-        rowMenu = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
+        inProgress = inProgressRows(
+            pending,
+            shown,
+            text,
+            transcribingWords,
+            { res.getString(R.string.v2_lib_uploading_pct, it) },
+            sending,
+            someoneElsesLine,
+            someoneElses
+        ),
+        rowMenu = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true,
+        someoneElses = someoneElses
     )
 }
 
@@ -242,7 +256,9 @@ fun V2ActivityContent(
     /** In progress: what is on its way ([inProgressRows]); a row with a recording opens it. */
     inProgress: List<InProgressRow> = emptyList(),
     /** The row menu (plans/ROW_MENU.md, flag row_menu_v2): a long press on a row opens its menu where the finger is. */
-    rowMenu: Boolean = false
+    rowMenu: Boolean = false,
+    /** A waiting call that somebody else made on this phone: decided on its own row alone, and nothing of it is changed. */
+    someoneElses: (LocalRecording) -> Boolean = { false }
 ) {
     val c = EchoV2.colors
     val res = LocalContext.current.resources
@@ -445,22 +461,25 @@ fun V2ActivityContent(
                     item(key = "h-needs") {
                         EchoSectionHeader(stringResource(R.string.v2_act_needs), Modifier.focusRequester(needsHeading).focusable())
                     }
-                    if (waiting.size > 1) {
+                    val own = waiting.filterNot(someoneElses)
+                    if (own.size > 1) {
                         item(key = "waiting-all") {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
                                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8, Alignment.End)
                             ) {
                                 EchoButton(stringResource(R.string.v2_act_discard_all), {
-                                    waiting.forEach(onDiscard)
+                                    own.forEach(onDiscard)
                                 }, kind = EchoButtonKind.Plain, icon = EchoIcons.Delete)
                                 EchoButton(stringResource(R.string.cc_save_audio_all), {
-                                    waiting.forEach(onSaveAudio)
+                                    own.forEach(onSaveAudio)
                                 }, kind = EchoButtonKind.Secondary)
                             }
                         }
                     }
-                    items(waiting, key = { "w-" + it.id }) { rec -> WaitingCall(rec, res, onKeep, onDiscard, clients, onRename, onProject) }
+                    items(waiting, key = { "w-" + it.id }) { rec ->
+                        WaitingCall(rec, res, onKeep, onDiscard, clients, onRename, onProject, someoneElses(rec))
+                    }
                     if (uploads != null) {
                         item(key = "upload-group") {
                             val title = pluralStringResource(R.plurals.v2_act_group_uploads, uploads.count, uploads.count)
@@ -969,7 +988,8 @@ private fun SkippedLine(skipped: List<LocalRecording>, onRestore: (String) -> Un
 
 /**
  * A call waiting for Keep or Discard (classic's card): who and how long; a tap on it renames it (Rename), Project ▾ files
- * it, then Discard and Keep. The title and project are kept on the phone and go with the upload.
+ * it, then Discard and Keep. The title and project are kept on the phone and go with the upload. One of [someoneElses] says
+ * only that, with its app and its length: there is nothing to name or to file, only Discard and Keep.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -980,14 +1000,15 @@ private fun WaitingCall(
     onDiscard: (LocalRecording) -> Unit,
     clients: List<com.echoledger.mobile.data.ClientDto>,
     onRename: (LocalRecording, String) -> Unit,
-    onProject: (LocalRecording, String?) -> Unit
+    onProject: (LocalRecording, String?) -> Unit,
+    someoneElses: Boolean = false
 ) {
     val c = EchoV2.colors
     var renaming by remember { mutableStateOf(false) }
     var filing by remember { mutableStateOf(false) }
     val project = clients.firstOrNull { it.id == rec.clientId }?.name
     val title = afterCallTitle(res, rec)
-    if (renaming) {
+    if (renaming && !someoneElses) {
         var words by remember { mutableStateOf(rec.title.orEmpty()) }
         com.echoledger.mobile.ui.v2.components.EchoBottomSheet(onDismiss = {
             renaming = false
@@ -1009,7 +1030,7 @@ private fun WaitingCall(
             }
         }
     }
-    if (filing) {
+    if (filing && !someoneElses) {
         com.echoledger.mobile.ui.v2.components.EchoBottomSheet(onDismiss = {
             filing = false
         }, title = stringResource(R.string.v2_lib_project)) {
@@ -1031,20 +1052,21 @@ private fun WaitingCall(
             // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again. One EchoLedger was
             // closed in says that too.
             meta = listOfNotNull(
-                stringResource(com.echoledger.mobile.ui.v2.live.waitingWords(androidx.compose.ui.platform.LocalContext.current, rec)),
+                stringResource(com.echoledger.mobile.ui.v2.live.waitingWords(LocalContext.current, rec, someoneElses)),
                 project
             ).joinToString(" · "),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },
             leading = { LocalRowAvatar(rec.sourceApp, com.echoledger.mobile.ui.v2.live.localPerson(rec)) },
             tall = true,
-            onClickLabel = stringResource(R.string.v2_lib_rename),
-            onClick = { renaming = true }
+            onClickLabel = stringResource(R.string.v2_lib_rename).takeUnless { someoneElses },
+            onClick = { renaming = true }.takeUnless { someoneElses }
         )
+        if (someoneElses) com.echoledger.mobile.ui.v2.library.SomeoneElsesLine()
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8, Alignment.End)
         ) {
-            if (clients.isNotEmpty()) {
+            if (clients.isNotEmpty() && !someoneElses) {
                 // TalkBack hears "Project: Acme Holdings" (or "Project" before one is chosen), not the name alone.
                 val projectWords =
                     project?.let { stringResource(R.string.v2_act_project_named, it) } ?: stringResource(R.string.v2_lib_project)

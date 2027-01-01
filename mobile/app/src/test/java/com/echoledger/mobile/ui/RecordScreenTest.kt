@@ -211,7 +211,9 @@ class RecordScreenTest : ScreenTest() {
 
     // ---- recordings awaiting a decision ----------------------------------------------------------------------------------------
 
+    /** The list of waiting calls of somebody who is signed in: of their own calls it shows the words and the buttons for all of them. */
     private fun showWaiting() {
+        runBlocking { app.pairLocally(server) }
         show { WaitingScreen(vm, onBack = {}) }
         awaitText("waiting ·")
         compose.mainClock.advanceTimeByFrame()

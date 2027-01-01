@@ -561,7 +561,7 @@ private fun Waveform(levels: List<Float>, running: Boolean, modifier: Modifier) 
  * A finished call waiting for its choice (since v1.3 look; the copy deck's words since 2.0.5): the call's title (typed
  * here, or "WhatsApp call · 2:05" left to the server), when it was, the client and the language, then Delete, Save
  * audio only and Transcribe (primary); an optional learning question underneath. The after-call card uses the same
- * words.
+ * words. One that somebody else made on this phone ([someoneElses]) says only that, with its app, its day and its length.
  */
 @Composable
 fun KeepDiscardCard(
@@ -580,15 +580,17 @@ fun KeepDiscardCard(
     onTitle: (String) -> Unit = {},
     clients: List<ClientDto> = emptyList(),
     clientId: String? = null,
-    onClient: (String?) -> Unit = {}
+    onClient: (String?) -> Unit = {},
+    someoneElses: Boolean = false
 ) {
     val c = LocalEchoColors.current
     val type = LocalEchoType.current
-    var text by remember { mutableStateOf(typedTitle.orEmpty()) }
+    // Somebody else signs in while a title is typed: nothing of it stays in the field.
+    var text by remember(someoneElses) { mutableStateOf(typedTitle.orEmpty()) }
     val titleFocus = remember { FocusRequester() }
     // Kept when leaving without a decision; Keep itself always carries the words typed so far.
     LaunchedEffect(text) {
-        if (text != typedTitle.orEmpty()) {
+        if (text != typedTitle.orEmpty() && !someoneElses) {
             delay(600)
             onTitle(text)
         }
@@ -606,29 +608,35 @@ fun KeepDiscardCard(
             Column(Modifier.padding(start = Space.s3).weight(1f)) {
                 Box {
                     if (text.isEmpty()) Text(title, style = type.bodyL, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it.take(200) },
-                        singleLine = true,
-                        textStyle = type.bodyL.copy(color = c.text),
-                        cursorBrush = SolidColor(c.accentText),
-                        modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).semantics { contentDescription = "Title" }
-                    )
+                    if (!someoneElses) {
+                        BasicTextField(
+                            value = text,
+                            onValueChange = { text = it.take(200) },
+                            singleLine = true,
+                            textStyle = type.bodyL.copy(color = c.text),
+                            cursorBrush = SolidColor(c.accentText),
+                            modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).semantics { contentDescription = "Title" }
+                        )
+                    }
                 }
                 whenText?.let { Text(it, style = type.labelM, color = c.textMuted) }
             }
             // The title is typed in place; the pencil says so and puts the cursor there.
-            CompactBarIcon(Icons.Rounded.Edit, "Rename", { runCatching { titleFocus.requestFocus() } })
+            if (!someoneElses) CompactBarIcon(Icons.Rounded.Edit, "Rename", { runCatching { titleFocus.requestFocus() } })
         }
-        if (clients.isNotEmpty()) ClientChip(clients, clientId, onClient)
-        LanguageChips(language, onLanguage)
+        if (someoneElses) {
+            Text(SOMEONE_ELSES, style = type.labelM, color = c.textMuted)
+        } else {
+            if (clients.isNotEmpty()) ClientChip(clients, clientId, onClient)
+            LanguageChips(language, onLanguage)
+        }
         // The three choices wrap onto a second row when they don't fit (a small phone, large text, Urdu).
         androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(Space.s2)
         ) {
-            val typed = { text.takeIf { it != typedTitle.orEmpty() } }
+            val typed = { text.takeIf { it != typedTitle.orEmpty() && !someoneElses } }
             EchoButton(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_delete), onDiscard, kind = ButtonKind.Text)
             EchoButton(
                 androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_save_audio_only),
@@ -646,6 +654,9 @@ fun KeepDiscardCard(
         }
     }
 }
+
+/** In the place of a recording's words when somebody else made it on this phone (the new design's words, v2_someone_elses). */
+internal const val SOMEONE_ELSES = "This recording may have been made with another account. You can keep it or delete it."
 
 /** "Project ▾" (or the project's name): picks the project a waiting call is filed under. */
 @Composable

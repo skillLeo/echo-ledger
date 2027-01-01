@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.core.Readiness
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -22,7 +23,10 @@ class AppLanguageNoticesTest : AppTest() {
 
     private fun language(choice: String) {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
-        runBlocking { app.graph.settings.update { it.copy(appLanguage = choice) } }
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.settings.update { it.copy(appLanguage = choice, accountLanguage = choice) }
+        }
         pumpUntil("the language") { app.graph.liveSettings.value?.appLanguage == choice }
     }
 

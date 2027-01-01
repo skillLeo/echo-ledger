@@ -58,6 +58,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.isReadableHere
 import com.echoledger.mobile.calls.AddScreenshotsWorker
 import com.echoledger.mobile.calls.CallPictures
 import com.echoledger.mobile.calls.CallScreenshots
@@ -323,9 +324,10 @@ internal fun CallShotsReviewFor(localId: String, onDone: () -> Unit) {
     LaunchedEffect(localId) {
         val graph = (context.applicationContext as EchoLedgerApp).graph
         val call = withContext(Dispatchers.IO) {
-            graph.recordings.get(localId)?.let { rec -> rec to AddScreenshotsWorker.pictures(context, rec) }
+            graph.recordings.get(localId)?.takeIf { it.isReadableHere(context) }
+                ?.let { rec -> rec to AddScreenshotsWorker.pictures(context, rec) }
         }
-        // Gone, or nothing left to add: the sheet says so rather than closing without a word.
+        // Gone, somebody else's, or nothing left to add: the sheet says so rather than closing without a word.
         if (call == null || call.second.isEmpty()) none = true else found = call
     }
     if (none) {

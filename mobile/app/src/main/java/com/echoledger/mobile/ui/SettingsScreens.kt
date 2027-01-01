@@ -317,9 +317,9 @@ fun SettingsScreen(vm: MainViewModel, onSetup: () -> Unit, home: Int = 0, openPa
                 {
                     Text(
                         if (waiting == 1) {
-                            "1 recording hasn't uploaded yet. It'll stay on this phone, but nobody else can see it until you sign in again."
+                            "1 recording hasn't uploaded yet. It'll stay on this phone, but nobody else can open it until you sign in again."
                         } else {
-                            "$waiting recordings haven't uploaded yet. They'll stay on this phone, but nobody else can see them until you sign in again."
+                            "$waiting recordings haven't uploaded yet. They'll stay on this phone, but nobody else can open them until you sign in again."
                         }
                     )
                 }

@@ -292,6 +292,10 @@ data class AppSettings(
     val serverIsV1_1: Boolean get() = serverApiVersion != null
     val paired: Boolean get() = serverUrl != null && deviceId != null
 
+    /** The person signed in on this phone, by their server alone while their email is not known; null while nobody is. */
+    val reader: com.echoledger.mobile.core.Owner?
+        get() = if (paired) account ?: serverUrl?.let { com.echoledger.mobile.core.Owner.of(it, null) } else null
+
     /** The Opus bitrate per side actually used: one of [RECORDING_KBPS], 32 for anything else. */
     val opusBitsPerSide: Int get() = (recordingKbps.takeIf { it in RECORDING_KBPS } ?: 32) * 1000
 

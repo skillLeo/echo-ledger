@@ -26,6 +26,8 @@ import com.echoledger.mobile.data.ShareLinkDto
 import com.echoledger.mobile.data.StorageDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
+import com.echoledger.mobile.data.asSeenBy
+import com.echoledger.mobile.data.isReadableBy
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
@@ -100,7 +102,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val helper: StateFlow<HelperConnection.State> = graph.helper.state
 
     private val _pending = MutableStateFlow<List<LocalRecording>>(emptyList())
-    val pending: StateFlow<List<LocalRecording>> = _pending.asStateFlow()
+
+    /** The recordings that wait on this phone, each as the person signed in here may see it ([asSeenBy]). */
+    val pending: StateFlow<List<LocalRecording>> =
+        combine(_pending, graph.settings.settings.map { it.reader }.distinctUntilChanged()) { all, reader ->
+            all.map { it.asSeenBy(reader) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
      * This phone's missed recordings (since v1.8): Activity's items with their fix button, only the signed-in account's
@@ -2696,21 +2703,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _learn = MutableStateFlow<LearnLanguage?>(null)
     val learn: StateFlow<LearnLanguage?> = _learn.asStateFlow()
 
+    /**
+     * A change of what the waiting recording [id] says of itself: only its own person makes one. The recording as it is after
+     * it; null when it is somebody else's ([isReadableBy]) or gone, and then nothing changes.
+     */
+    private suspend fun changeWords(id: String, change: (LocalRecording) -> LocalRecording): LocalRecording? {
+        val reader = graph.settings.current().reader
+        var theirs = false
+        val now = graph.recordings.update(id) { rec ->
+            theirs = rec.isReadableBy(reader)
+            if (theirs) change(rec) else rec
+        }
+        return now?.takeIf { theirs }
+    }
+
     /** The title typed on a waiting call's card (blank = let the server name it; the server allows 200 characters). */
     fun setPendingTitle(id: String, title: String) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) } ?: return@launch
+        changeWords(id) { it.copy(title = title.trim().take(200).ifBlank { null }) } ?: return@launch
         reloadLocal()
     }
 
     /** The client chosen on a waiting call's card (null = no client). */
     fun setPendingClient(id: String, clientId: String?) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
+        changeWords(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
         reloadLocal()
     }
 
     /** The language chip of a waiting recording: Keep transcribes in it. */
     fun setPendingLanguage(id: String, language: String?) = viewModelScope.launch(Dispatchers.IO) {
-        val updated = graph.recordings.update(id) { it.copy(language = Languages.canonical(language)) } ?: return@launch
+        val updated = changeWords(id) { it.copy(language = Languages.canonical(language)) } ?: return@launch
         reloadLocal()
         val client = updated.clientId?.let { cid -> _clients.value.firstOrNull { it.id == cid } }
         val question = client?.let { Languages.learnPrompt(it.name, it.language, updated.language) }
@@ -2737,7 +2758,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [transcribe] false keeps the audio only (Save all as audio only, 2.0.5); null leaves the server's default.
      */
     fun decide(id: String, keep: Boolean, title: String? = null, transcribe: Boolean? = null) = viewModelScope.launch(Dispatchers.IO) {
-        if (keep && title != null) graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
+        if (keep && title != null) changeWords(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
         Decisions.apply(getApplication(), id, keep, transcribe)
         reloadLocal()
         // A decided call the server counted (it had its session) leaves Activity's number.

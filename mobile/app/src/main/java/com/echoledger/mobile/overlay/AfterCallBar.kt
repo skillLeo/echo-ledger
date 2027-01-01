@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.asSeenHere
 import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.SaveDecisionReceiver
 import com.echoledger.mobile.core.ShareGuard
@@ -70,11 +71,17 @@ object AfterCallBar {
 
     val isShowing: Boolean get() = view != null
 
-    /** Shows the bar for [rec] (main thread). False without the overlay permission. */
-    fun show(context: Context, rec: LocalRecording, themeMode: String): Boolean {
+    /** What the bar says now (tests). */
+    internal var shown: LocalRecording? = null
+        private set
+
+    /** Shows the bar for [call] (main thread). False without the overlay permission. */
+    fun show(context: Context, call: LocalRecording, themeMode: String): Boolean {
         hide()
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) return false
+        // Of a call that ends after somebody else has signed in its app and its length.
+        val rec = call.asSeenHere(app)
         val wm = app.getSystemService(WindowManager::class.java) ?: return false
         val lifecycleOwner = OverlayOwner().also { it.start() }
         val compose = ComposeView(app).apply {
@@ -120,6 +127,7 @@ object AfterCallBar {
         view = root
         owner = lifecycleOwner
         windowManager = wm
+        shown = rec
         showingFor = rec.id
         val task = Runnable { hide() }
         timeout = task
@@ -141,6 +149,7 @@ object AfterCallBar {
         view = null
         owner = null
         windowManager = null
+        shown = null
         showingFor = null
     }
 }

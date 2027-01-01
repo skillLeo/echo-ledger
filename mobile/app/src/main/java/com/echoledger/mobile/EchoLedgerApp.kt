@@ -71,6 +71,8 @@ class EchoLedgerApp : Application() {
         )
         Notifications.createChannels(this)
         graph.helper.autoConnect()
+        // What is drawn of a call under way names its caller only to the person it began under.
+        com.echoledger.mobile.recording.RunningCall.follow(this)
         // This phone's Live Assist card comes and goes with its session.
         com.echoledger.mobile.overlay.AssistCardWindow.follow(this, graph.scope)
         // Auto-record comes back on by itself after an update or a restart, without the app being opened.

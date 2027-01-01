@@ -9,6 +9,7 @@ import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.somebodyIsHere
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.live.CallCardScreen
 import java.time.Duration
@@ -48,6 +49,7 @@ class PostCallPromptTest : AppTest() {
         // Remove animations: the card's progress line stands still, so only these tests move the clock (a running
         // animation's frames would move Robolectric's clock past the card's 8 s).
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        app.somebodyIsHere(server)
     }
 
     private val usualRefresh = Decisions.refreshWidget

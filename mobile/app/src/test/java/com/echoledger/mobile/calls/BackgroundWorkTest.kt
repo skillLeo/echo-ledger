@@ -14,6 +14,7 @@ import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.somebodyIsHere
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.widget.WidgetState
 import com.echoledger.mobile.widget.WidgetStateStore
@@ -132,6 +133,7 @@ class BackgroundWorkTest : AppTest() {
     @Test
     fun `the post-call question is a heads-up with Keep and Discard and can be withdrawn`() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        app.somebodyIsHere(server)
         val rec = app.storeRecording(
             id = "rec-1",
             state = "pending_decision",

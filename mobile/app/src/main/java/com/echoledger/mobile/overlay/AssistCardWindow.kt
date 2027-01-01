@@ -152,6 +152,7 @@ internal object AssistCardWindow {
                 val hidden = LiveWindow.ASSIST in ShareGuard.captureHidden.collectAsState().value
                 // The recording under the card, each second: read only by the header's time.
                 val recording = com.echoledger.mobile.recording.RecordingService.live.collectAsState()
+                val namesCaller = com.echoledger.mobile.recording.RunningCall.namesCaller.collectAsState()
                 val flags = (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.collectAsState()?.value
                 // The window's own room, read again when the screen turns or changes size.
                 val config = LocalConfiguration.current
@@ -177,7 +178,7 @@ internal object AssistCardWindow {
                         // From the answer on (a ringing call has no time yet).
                         call = {
                             recording.value.takeIf { it.active && !it.waitingForAnswer }?.let {
-                                com.echoledger.mobile.ui.v2.assist.CardCall(it.elapsedMs, it.who, it.source)
+                                com.echoledger.mobile.ui.v2.assist.CardCall(it.elapsedMs, it.who.takeIf { namesCaller.value }, it.source)
                             }
                         },
                         // After the call, Close on screen help's answers: the card goes (a newer session's card stays).

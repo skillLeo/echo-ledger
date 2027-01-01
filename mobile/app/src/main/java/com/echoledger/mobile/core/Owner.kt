@@ -40,6 +40,13 @@ data class Owner(val server: String, val email: String? = null) {
         /** Whether a waiting recording (its [owner], null = the current account's) may upload while [current] is signed in. */
         fun mayUpload(owner: Owner?, current: Owner?): Boolean = owner == null || (current != null && owner.mayUploadAs(current))
 
+        /**
+         * Whether [reader], the person signed in on this phone (null: nobody is), may read the words of a recording that waits on
+         * it (its [owner], as in [mayUpload]): only of their own. Of one known by its server alone nobody can tell whose it is.
+         * The computer's rule (`may_read`).
+         */
+        fun mayRead(owner: Owner?, reader: Owner?): Boolean = reader != null && sure(owner) && mayUpload(owner, reader)
+
         /** The Record tab's line for recordings that wait for another account. */
         fun waitingLine(count: Int, owner: Owner): String {
             val what = if (count == 1) "1 recording waits" else "$count recordings wait"
