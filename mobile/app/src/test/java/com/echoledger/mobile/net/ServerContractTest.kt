@@ -19,6 +19,7 @@ import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.UploadState
 import com.echoledger.mobile.ui.formatDuration
 import com.echoledger.mobile.ui.formatWhen
+import com.echoledger.mobile.util.FixedClockRule
 import java.time.ZoneOffset
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -43,6 +44,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -51,6 +53,9 @@ import org.junit.Test
  * own DTOs and Json configuration, and [ApiClient] must turn them into the values the screens read.
  */
 class ServerContractTest {
+    @get:Rule
+    val clock = FixedClockRule()
+
     private var server: ContractServer? = null
 
     @After

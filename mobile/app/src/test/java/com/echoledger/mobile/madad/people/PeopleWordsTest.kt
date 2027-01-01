@@ -6,7 +6,10 @@ import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.R
 import com.echoledger.mobile.madad.CallTexts
+import com.echoledger.mobile.util.AppClock
+import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,6 +108,24 @@ class PeopleWordsTest {
         assertEquals("yesterday", en.around("2026-12-14T23:59:00+03:00", now))
         assertTrue(en.around("2026-12-01T10:00:00+03:00", now).orEmpty().contains("1 Dec"))
         assertEquals(null, en.around("soon", now))
+    }
+
+    /** A promise's day and the day in the calendar's field: of another year with its year. */
+    @Test
+    fun `a day of the calendar has its year when that is not this one`() {
+        try {
+            AppClock.fix(Instant.parse("2026-12-15T09:00:00Z"), ZoneOffset.UTC)
+            assertEquals("Sunday 27 December", words("en").date("2026-12-27"))
+            assertEquals("Friday 15 January 2027", words("en").date("2027-01-15"))
+            AppClock.fix(Instant.parse("2027-01-02T09:00:00Z"), ZoneOffset.UTC)
+            assertEquals("Sunday 27 December 2026", words("en").date("2026-12-27"))
+            assertEquals("اتوار 27 دسمبر 2026", words("ur").date("2026-12-27"))
+            assertEquals("الأحد 27 ديسمبر 2026", words("ar").date("2026-12-27"))
+            assertEquals("Friday 15 January", words("en").date("2027-01-15"))
+            assertEquals(null, words("en").date("soon"))
+        } finally {
+            AppClock.reset()
+        }
     }
 
     @Test

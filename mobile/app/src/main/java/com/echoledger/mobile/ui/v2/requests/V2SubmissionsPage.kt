@@ -35,6 +35,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.launch
 
 /**
@@ -93,6 +94,7 @@ fun V2SubmissionsPage(vm: MainViewModel, clientId: String?, onBack: () -> Unit, 
                         ).joinToString(" · "),
                         leading = { EchoAvatar(icon = EchoIcons.RequestFiles) },
                         divider = true,
+                        metaWhole = AppClock.ofAnotherYear(sub.createdAt),
                         onClick = { onOpen(sub.id) }
                     )
                 }

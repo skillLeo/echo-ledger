@@ -60,6 +60,7 @@ import com.echoledger.mobile.data.ActivityResponse
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.design.saysItsYear
 import com.echoledger.mobile.ui.isProblem
 import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoBanner
@@ -76,6 +77,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.LocalRowAvatar
 import com.echoledger.mobile.ui.v2.components.formatClock
+import com.echoledger.mobile.ui.v2.components.timeGoesBelow
 import com.echoledger.mobile.ui.v2.home.DiscardBatch
 import com.echoledger.mobile.ui.v2.home.DiscardWords
 import com.echoledger.mobile.ui.v2.library.LibraryModel
@@ -782,6 +784,9 @@ private fun UnreadListRow(
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
+    // A time with its year is longer: beside it the title has a second line, and with larger text the time goes under it.
+    val twoLines = com.echoledger.mobile.ui.v2.theme.largeText() || saysItsYear(titleEnd)
+    val timeBelow = timeGoesBelow(titleEnd)
     Row(
         modifier
             .fillMaxWidth()
@@ -812,13 +817,14 @@ private fun UnreadListRow(
                     title,
                     style = type.content(title, if (bold) type.bodyStrong else type.body),
                     color = c.textPrimary,
-                    maxLines = if (com.echoledger.mobile.ui.v2.theme.largeText()) maxOf(2, titleLines) else titleLines,
+                    maxLines = if (twoLines) maxOf(2, titleLines) else titleLines,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = com.echoledger.mobile.ui.v2.components.startAlign(),
                     modifier = Modifier.weight(1f)
                 )
-                if (titleEnd.isNotEmpty()) Text(titleEnd, style = type.mono, color = c.textSecondary, maxLines = 1)
+                if (titleEnd.isNotEmpty() && !timeBelow) TitleEnd(titleEnd)
             }
+            if (timeBelow) TitleEnd(titleEnd)
             meta?.let {
                 Text(
                     it,
@@ -834,6 +840,9 @@ private fun UnreadListRow(
         trailing?.invoke()
     }
 }
+
+@Composable
+private fun TitleEnd(time: String) = Text(time, style = EchoV2.type.mono, color = EchoV2.colors.textSecondary, maxLines = 1)
 
 @Composable
 private fun UnreadDot() = Box(

@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad
 
 import android.content.Context
+import com.echoledger.mobile.util.AppClock
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -86,6 +87,12 @@ class ValueText(file: String) {
 
     /** A day of the calendar in a card ("2027-01-15"): Friday 15 January. */
     fun day(date: String, lang: String): String? = orNull { LocalDate.parse(date) }?.let { stamped(it, "date", "weekday_day_month", lang) }
+
+    /** The same as it is said now: a promise or a day off of another year has its year, "Friday 15 January 2027". */
+    fun dayNow(date: String, lang: String): String? {
+        val year = date.substringBefore('-')
+        return day(date, lang)?.let { if (year == "${AppClock.today().year}") it else "$it $year" }
+    }
 
     /** The line under a proof: where it was said or written, when, and the place in it. Null when there is nothing to say. */
     fun proof(proof: Proof, lang: String): String? {

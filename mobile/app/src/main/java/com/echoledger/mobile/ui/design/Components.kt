@@ -387,7 +387,9 @@ fun RecordingRow(
     /** 56 dp with a smaller tile (since v1.6, the Library's Density Compact). */
     compact: Boolean = false,
     /** At the row's end after the time (since v1.8.1: an upload's ⋮ menu). */
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    /** [meta] says a day with its year: it takes all the lines it needs and is never cut. */
+    metaWhole: Boolean = false
 ) {
     val c = LocalEchoColors.current
     val type = LocalEchoType.current
@@ -447,7 +449,9 @@ fun RecordingRow(
             Spacer(Modifier.width(Space.s3))
             // P-028: at 150 % text and more the title takes two lines and the time moves under it, into the meta line,
             // so the title has the row's width (at 200 % it was cut to "Invoice questi…" beside a wide date).
-            val large = LocalDensity.current.fontScale >= 1.5f
+            // A time with its year is longer: it moves with any text larger than normal.
+            val scale = LocalDensity.current.fontScale
+            val large = scale >= 1.5f || (scale > 1f && saysItsYear(time))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -495,7 +499,7 @@ fun RecordingRow(
                         meta,
                         style = type.labelM.copy(fontWeight = FontWeight.Normal),
                         color = metaColor,
-                        maxLines = 1,
+                        maxLines = if (metaWhole) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

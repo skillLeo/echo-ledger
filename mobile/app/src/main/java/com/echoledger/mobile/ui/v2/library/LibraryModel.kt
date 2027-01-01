@@ -80,9 +80,8 @@ object LibraryModel {
 
             days < 7L -> at.format(DateTimeFormatter.ofPattern("EEE", locale))
 
-            // Classic's row date ("Oct 20"), the same as desktop's; another year adds the year.
+            // Classic's row date ("Oct 20"; another year adds the year), the same as desktop's.
             else -> com.echoledger.mobile.ui.design.rowTime(item.startedAt, now.toLocalDate(), now.zone, locale)
-                .let { if (at.year == now.year) it else "$it ${at.year}" }
         }.let { latinDigits(it) }
     }
 

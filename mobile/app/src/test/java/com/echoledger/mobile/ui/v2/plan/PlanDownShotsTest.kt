@@ -30,9 +30,12 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.util.FixedClockRule
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import java.time.Instant
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -46,6 +49,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h1600dp-xhdpi")
 class PlanDownShotsTest : ScreenTest() {
+    /** The plans of these pictures start on 1 February 2027. */
+    @get:Rule
+    val clock = FixedClockRule(Instant.parse("2027-01-12T09:00:00Z"))
+
     private val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/plan-down")
     private val record = System.getProperty("roborazzi.test.record") == "true"
 

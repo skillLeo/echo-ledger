@@ -13,28 +13,33 @@ import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
+import com.echoledger.mobile.util.AppClock
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** The Assistant page's words that aren't one string: times, and why a start didn't happen. */
 object AssistantWords {
-    /** "20 Dec, 14:05" (or 2:05 pm) in the screen's language with 0-9 digits; null when it can't be read. */
-    fun whenOf(epochMs: Long, locale: Locale, is24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
+    /** "20 Dec, 14:05" (or 2:05 pm; "20 Dec 2026, …" in another year) in the screen's language with 0-9 digits. */
+    fun whenOf(epochMs: Long, locale: Locale, is24: Boolean, zone: ZoneId = AppClock.zone()): String {
         val at = Instant.ofEpochMilli(epochMs).atZone(zone)
-        val day = at.format(DateTimeFormatter.ofPattern("d MMM", locale))
+        val day = day(at, locale)
         val time = at.format(DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a", locale))
         return LibraryModel.latinDigits("$day, $time")
     }
 
+    private fun day(at: ZonedDateTime, locale: Locale): String =
+        at.format(DateTimeFormatter.ofPattern(AppClock.withYear("d MMM", at), locale))
+
     /** A server time (UTC) in this phone's own time zone ([zone]); null when it can't be read. */
-    fun whenOf(iso: String, locale: Locale, is24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String? =
+    fun whenOf(iso: String, locale: Locale, is24: Boolean, zone: ZoneId = AppClock.zone()): String? =
         PrepRules.epochOf(iso)?.let { whenOf(it, locale, is24, zone) }
 
-    /** "22 Dec" in the screen's language with 0-9 digits, in this phone's time zone; null when it can't be read. */
-    fun dayOf(iso: String, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? = PrepRules.epochOf(iso)?.let {
-        LibraryModel.latinDigits(Instant.ofEpochMilli(it).atZone(zone).format(DateTimeFormatter.ofPattern("d MMM", locale)))
+    /** "22 Dec" ("22 Dec 2026" in another year), as [whenOf] says it; null when it can't be read. */
+    fun dayOf(iso: String, locale: Locale, zone: ZoneId = AppClock.zone()): String? = PrepRules.epochOf(iso)?.let {
+        LibraryModel.latinDigits(day(Instant.ofEpochMilli(it).atZone(zone), locale))
     }
 
     /** A prep's time as the hub shows it. */

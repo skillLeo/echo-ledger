@@ -1,5 +1,7 @@
 package com.echoledger.mobile.ui
 
+import com.echoledger.mobile.util.AppClock
+import com.echoledger.mobile.util.FixedClockRule
 import java.time.ZoneId
 import java.util.Locale
 import java.util.TimeZone
@@ -7,10 +9,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
 
-/** Library timestamps across time zones, daylight-saving changes, midnight and locales. */
+/** Library timestamps across time zones, daylight-saving changes, midnight and locales. Read on 17 November 2026. */
 class FormatWhenZonesTest {
+    @get:Rule
+    val clock = FixedClockRule()
+
     private val us = Locale.US
 
     private fun at(iso: String, zone: String) = formatWhen(iso, ZoneId.of(zone), us)
@@ -56,8 +62,8 @@ class FormatWhenZonesTest {
 
     @Test
     fun `midnight and noon are 12 AM and 12 PM and the date rolls over with the zone`() {
-        assertEquals("Jan 1 · 12:00 AM", at("2026-12-31T19:00:00Z", "Asia/Karachi"))
-        assertEquals("Jan 1 · 4:30 AM", at("2026-12-31T23:30:00+00:00", "Asia/Karachi"))
+        assertEquals("Jan 1 2027 · 12:00 AM", at("2026-12-31T19:00:00Z", "Asia/Karachi"))
+        assertEquals("Jan 1 2027 · 4:30 AM", at("2026-12-31T23:30:00+00:00", "Asia/Karachi"))
         assertEquals("Oct 24 · 12:00 PM", at("2026-10-24T12:00:00Z", "UTC"))
         assertEquals("Oct 24 · 12:59 AM", at("2026-10-24T00:59:59Z", "UTC"))
         assertEquals("Oct 24 · 11:59 PM", at("2026-10-24T23:59:59Z", "UTC"))
@@ -65,8 +71,8 @@ class FormatWhenZonesTest {
 
     @Test
     fun `leap day and year boundaries render correctly`() {
-        assertEquals("Feb 29 · 12:00 PM", at("2028-02-29T12:00:00Z", "UTC"))
-        assertEquals("Mar 1 · 12:00 AM", at("2028-02-29T19:00:00Z", "Asia/Karachi"))
+        assertEquals("Feb 29 2028 · 12:00 PM", at("2028-02-29T12:00:00Z", "UTC"))
+        assertEquals("Mar 1 2028 · 12:00 AM", at("2028-02-29T19:00:00Z", "Asia/Karachi"))
         assertEquals("Dec 31 · 11:59 PM", at("2026-12-31T23:59:00Z", "UTC"))
     }
 
@@ -108,11 +114,13 @@ class FormatWhenZonesTest {
         val savedZone = TimeZone.getDefault()
         val savedLocale = Locale.getDefault()
         try {
+            // The phone's own clock: a day of a year that is not this one, whenever this runs.
+            AppClock.reset()
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Karachi"))
             Locale.setDefault(Locale.US)
-            assertEquals("Oct 24 · 2:00 PM", formatWhen("2026-10-24T09:00:00+00:00"))
+            assertEquals("Oct 24 2020 · 2:00 PM", formatWhen("2020-10-24T09:00:00+00:00"))
             TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-            assertEquals("Oct 24 · 2:00 AM", formatWhen("2026-10-24T09:00:00+00:00"))
+            assertEquals("Oct 24 2020 · 2:00 AM", formatWhen("2020-10-24T09:00:00+00:00"))
         } finally {
             TimeZone.setDefault(savedZone)
             Locale.setDefault(savedLocale)

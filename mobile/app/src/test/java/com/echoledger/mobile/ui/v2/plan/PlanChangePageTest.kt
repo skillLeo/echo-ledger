@@ -27,9 +27,12 @@ import com.echoledger.mobile.ui.v2.plan.PlanDownFixtures.STARTS
 import com.echoledger.mobile.ui.v2.settings.PlanPage
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.util.FixedClockRule
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -39,6 +42,10 @@ import org.junit.Test
  * Free with nothing to pay, and the server's refusals in the screen's language.
  */
 class PlanChangePageTest : ScreenTest() {
+    /** The plans of this test start on 1 February 2027. */
+    @get:Rule
+    val clock = FixedClockRule(Instant.parse("2027-01-12T09:00:00Z"))
+
     private var language by mutableStateOf(EchoLanguage.English)
     private val asked = mutableListOf<Pair<String, Boolean>>()
     private val paid = mutableListOf<UpgradeRequestDto>()

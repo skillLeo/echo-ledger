@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -63,10 +64,11 @@ class LargeTextRowsTest {
     }
 
     @Composable
-    private fun row() = RecordingRow(
+    private fun row(time: String = "Nov 23", meta: String = "WhatsApp · 12 min", metaWhole: Boolean = false) = RecordingRow(
         title = "Weekly sync with Northwind",
-        time = "Nov 23",
-        meta = "WhatsApp · 12 min",
+        time = time,
+        meta = meta,
+        metaWhole = metaWhole,
         tile = { Box(Modifier.size(44.dp)) },
         onClick = {},
         onLongClick = {}
@@ -90,6 +92,31 @@ class LargeTextRowsTest {
         val time = boundsOf("Nov 23")
         assertTrue("time at ${time.top} px, title ends at ${title.bottom} px", time.top < title.bottom)
         assertTrue("time starts at ${time.left} px, title ends at ${title.right} px", time.left >= title.right)
+    }
+
+    /** A time with its year is longer: it moves with any text larger than normal, and one of this year as before. */
+    @Test
+    fun `a time with its year goes under the title from 115 % text on`() {
+        show(1.15f) {
+            Column {
+                row("Nov 23")
+                row("Nov 23 2026")
+            }
+        }
+        val titles = compose.onAllNodesWithText("Weekly sync with Northwind", useUnmergedTree = true).fetchSemanticsNodes()
+        val (ofThisYear, ofLastYear) = titles.map { it.boundsInRoot }
+        assertTrue("beside", boundsOf("Nov 23").top < ofThisYear.bottom)
+        assertTrue("under", boundsOf("Nov 23 2026").top >= ofLastYear.bottom)
+    }
+
+    @Test
+    fun `a last call with its year is read whole at the end of its line`() {
+        val long = "12 recordings · 2 folders · Last call Oct 22 2026"
+        show(2f) { row("", long, metaWhole = true) }
+        val drawn = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(long, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
+        val lines = drawn.first()
+        assertTrue("…", (0 until lines.lineCount).none { lines.isLineEllipsized(it) })
     }
 
     @Test
