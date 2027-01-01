@@ -636,7 +636,8 @@ describe("the recording has a newer version of its text", () => {
         await save();
 
         expect(sent()).toEqual([["tr-1", { "Speaker 1": "Ahmed Khan" }]]);
-        expect(speakers()).toHaveTextContent(NEWER);
+        // Said aloud too: the keyboard goes on to a field, whose own words a screen reader reads then.
+        expect(within(speakers()).getByRole("alert")).toHaveTextContent(NEWER);
         expect(told()).not.toHaveTextContent("Speakers renamed");
         expect(who()).toEqual(["Speaker 2", "Speaker 1", "Jane"]);
         // The field of that name belongs to the other person by now: what the voice says stands under it.

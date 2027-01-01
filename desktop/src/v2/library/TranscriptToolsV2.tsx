@@ -342,7 +342,7 @@ export function SpeakersDialog({ sessionId, transcriptId, segments, heard, names
     }
   };
   return (
-    <Dialog open title={t("Speakers")} description={error ?? t("Names shown instead of the speaker labels, here and in what you copy or export.")} onClose={onClose}
+    <Dialog open title={t("Speakers")} description={error ? <span className="el-row__error" role="alert">{error}</span> : t("Names shown instead of the speaker labels, here and in what you copy or export.")} onClose={onClose}
       actions={<><Button onClick={onClose}>{t("Cancel")}</Button><Button variant="primary" disabled={!names} loading={busy} loadingLabel={t("Saving…")} onClick={() => void save()}>{t("Save")}</Button></>}>
       {!names && (failed
         ? <Banner tone="warning" icon={Icons.WarningIcon} action={<Button size="sm" onClick={onReload}>{t("Try again")}</Button>}>{t("Couldn't load the names.")}</Banner>
