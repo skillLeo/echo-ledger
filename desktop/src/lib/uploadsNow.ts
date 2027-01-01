@@ -6,7 +6,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, listenTo, type UploadItem } from "./ipc";
 
 export type UploadNow = Pick<UploadItem, "id" | "state" | "lastError" | "imported"> & {
-  /** Percent of the file the server has; null before its first part is there. */
+  /** Percent of the file the server has; null before its first part is there, and always for a recording made here (see `percentOf`). */
   percent: number | null;
   /** Seconds left at the speed measured here; null without a measure. */
   left: number | null;
@@ -107,14 +107,21 @@ export function landed(ids: ReadonlySet<string>) {
 /** Only this leaves the queue because the server has it: all of it was sent, nothing stopped it since, and it is this account's. */
 const wentThrough = ({ item, now }: Held) => item.imported && !!item.sessionId && !item.heldFor && (now.state === "verifying" || (now.state === "uploading" && now.percent === 100));
 
+/**
+ * How much of an upload the server has. An imported file is one file. A recording made here can go up in three (the sound,
+ * and each side of it alone), and the core counts the one that goes up now, without saying how many there are: no percent.
+ */
+const percentOf = (item: UploadItem): number | null => (item.imported ? item.progress : null);
+
 /** The core's queue as it is now (each list and the window's status line say it; the same one twice changes nothing). */
 export function noteUploads(items: readonly UploadItem[], at: number = Date.now()): void {
   const next = new Map<string, Held>();
   let changed = false;
   for (const item of items) {
     const before = held.get(item.id);
-    const pace = item.state === "uploading" ? nextPace(before?.pace ?? null, item.progress, at) : null;
-    const now: UploadNow = { id: item.id, state: item.state, lastError: item.lastError, imported: item.imported, percent: item.progress, left: pace ? secondsLeft(pace) : null };
+    const percent = percentOf(item);
+    const pace = item.state === "uploading" ? nextPace(before?.pace ?? null, percent, at) : null;
+    const now: UploadNow = { id: item.id, state: item.state, lastError: item.lastError, imported: item.imported, percent, left: pace ? secondsLeft(pace) : null };
     const same = before && before.now.state === now.state && before.now.lastError === now.lastError && before.now.percent === now.percent && before.now.left === now.left;
     if (!same || before.item.sessionId !== item.sessionId) changed = true;
     next.set(item.id, { item, now: same ? before.now : now, pace });

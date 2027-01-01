@@ -393,12 +393,19 @@ describe("the recording's own row, until it is ready", () => {
     expect(rowOf("Zoom with Acme"), "one that was ready all along simply is").not.toHaveClass("el-rec--ready");
   });
 
-  it("a call that goes up from this computer says how far; from a phone, that it waits", async () => {
-    await show([makeUploadItem("c1", { title: "Board call", state: "uploading", progress: 42, sessionId: "s1" })], [at({}), recording("s2", "From the phone"), OLD]);
-    expect(rowOf("Interview")).toHaveTextContent("Uploading… 42%");
-    expect(within(rowOf("Interview")).getByRole("progressbar", { name: "Upload of Interview" })).toHaveAttribute("aria-valuenow", "42");
+  it("a call that goes up from this computer says so, without a number that is true of one of its files only; from a phone, that it waits", async () => {
+    const call = (state: UploadItem["state"], progress: number) => [makeUploadItem("c1", { title: "Board call", state, progress, sessionId: "s1" })];
+    await show(call("uploading", 99), [at({}), recording("s2", "From the phone"), OLD]);
+    for (const uploads of [call("uploading", 99), call("uploading", 100), call("uploading", 1)]) {
+      await queue(uploads);
+      expect(rowOf("Interview")).toHaveTextContent("Uploading…");
+      expect(rowOf("Interview")).not.toHaveTextContent(/%|Checking/);
+      expect(ring("Interview")).toBeNull();
+    }
     expect(rowOf("From the phone")).toHaveTextContent("Waiting to upload");
     expect(ring("From the phone")).toBeNull();
+    await queue(call("verifying", 100));
+    expect(rowOf("Interview")).toHaveTextContent("Checking upload…");
   });
 
   it("the plan's limit: what it waits for, without the red of a failure and without a Try again that can't help", async () => {

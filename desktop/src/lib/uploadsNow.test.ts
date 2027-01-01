@@ -99,6 +99,18 @@ describe("how far an upload is", () => {
     expect(line.result.current).toEqual({ percent: null, paused: false });
   });
 
+  it("a call has no percent and no time left: the core's number is of one of its files, and nobody here knows how many there are", () => {
+    const recording = renderHook(() => useSessionUpload("s-c"));
+    const line = renderHook(() => useSending(false));
+    for (const [progress, at] of [[10, 0], [20, 20_000], [99, 180_000], [100, 190_000], [1, 200_000]]) {
+      act(() => noteUploads([file("c", "uploading", progress, { imported: false })], at));
+      expect(recording.result.current).toMatchObject({ percent: null, left: null });
+      expect(line.result.current).toEqual({ percent: null, paused: false });
+    }
+    act(() => noteUploads([file("c", "verifying", 100, { imported: false })], 210_000));
+    expect(line.result.current, "all of them are there").toEqual({ percent: 100, paused: false });
+  });
+
   it("the status line: the file that goes up, else one that is checked, else one that waits for an answer", () => {
     const line = renderHook(() => useSending(false));
     const stopped = { lastError: "The server is busy." };

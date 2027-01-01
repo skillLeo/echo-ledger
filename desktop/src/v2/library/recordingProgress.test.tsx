@@ -67,7 +67,7 @@ describe("the recording page's progress", () => {
   });
 
   it("DS-11: while it goes up from this computer the page says how far, and doesn't offer a Transcribe the server refuses", async () => {
-    respond("upload_list", [makeUploadItem("u1", { title: "Bilal Usmani", state: "uploading", progress: 42, sessionId: "bilal" })]);
+    respond("upload_list", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "uploading", progress: 42, sessionId: "bilal" })]);
     await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
     const step = within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[0];
     expect(step).toHaveTextContent("Uploading… 42%");
@@ -75,8 +75,11 @@ describe("the recording page's progress", () => {
     expect(screen.getByRole("heading", { name: "Uploading" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Transcribe" })).toBeNull();
     expect(document.body).not.toHaveTextContent("Waiting to upload");
-    await act(() => emitEvent("uploads:changed", [makeUploadItem("u1", { title: "Bilal Usmani", state: "uploading", progress: 58, sessionId: "bilal" })]));
+    await act(() => emitEvent("uploads:changed", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "uploading", progress: 58, sessionId: "bilal" })]));
     expect(step).toHaveTextContent("Uploading… 58%");
+    // A call goes up in up to three files: a percent of one of them is no percent of the call.
+    await act(() => emitEvent("uploads:changed", [makeUploadItem("u1", { title: "Bilal Usmani", state: "uploading", progress: 100, sessionId: "bilal" })]));
+    expect(step).toHaveTextContent(/^Uploading…$/);
   });
 
   it("DS-11: an imported film says that its transcript comes by itself; a recording from a phone that it waits for it", async () => {

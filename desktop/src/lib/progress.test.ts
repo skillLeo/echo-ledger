@@ -70,6 +70,15 @@ describe("clear progress", () => {
     expect(uploadLine({ state: "failed", progress: null })).toBe("Upload stopped");
   });
 
+  it("a recording made here may go up in up to three files, one after the other: the core's percent is of one of them, so none is said", () => {
+    const call = { imported: false, lastError: null };
+    expect(uploadLine({ ...call, state: "uploading", progress: 99 })).toBe("Uploading…");
+    expect(uploadLine({ ...call, state: "uploading", progress: 100 }), "the next file may follow").toBe("Uploading…");
+    expect(uploadLine({ ...call, state: "uploading", progress: 1 })).toBe("Uploading…");
+    expect(uploadLine({ ...call, state: "verifying", progress: 100 }), "all of them are there").toBe("Checking upload…");
+    expect(uploadLine({ imported: true, lastError: null, state: "uploading", progress: 99 }), "an imported file is one file").toBe("Uploading… 99%");
+  });
+
   it("knows a recording's step from the Library's item", () => {
     expect(stepOf(makeItem("a", { status: "uploading" })).step).toBe("upload");
     const transcribing = makeItem("b", { status: "processing", transcript: { final_status: "processing", final_transcript_id: null, live_available: false, preview: null, final_progress: { done: 0, total: 2, eta_seconds: 30 } } });

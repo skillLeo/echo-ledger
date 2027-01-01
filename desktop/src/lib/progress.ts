@@ -123,25 +123,31 @@ export function rowViewsLine(views: ViewsSummary | null | undefined, lang?: Lang
   return null;
 }
 
+/** What the words for an upload need to know of it. */
+export type UploadSaid = Pick<UploadItem, "state" | "progress"> & Partial<Pick<UploadItem, "lastError" | "imported">>;
+
 /**
  * What an upload says, the same wherever it shows: "Waiting to upload" in the queue, "Uploading… 42%", "Checking upload…"
  * once all of it is there and the server puts it together. One that got no answer waits in the queue and is tried again
- * by itself: it says so, as "Waiting to upload" hid that it had stopped. One kept here for space waits for space.
+ * by itself: it says so, as "Waiting to upload" hid that it had stopped. One kept here for space waits for space. A
+ * recording made here (`imported` false) can go up in up to three files, one after the other, and the percent is of one
+ * of them: it says none, and is being checked only when the core says so.
  */
-export function uploadLine(upload: (Pick<UploadItem, "state" | "progress"> & Partial<Pick<UploadItem, "lastError">>) | null | undefined, lang?: Lang): string {
+export function uploadLine(upload: UploadSaid | null | undefined, lang?: Lang): string {
   const { t } = wordsIn(lang);
   if (!upload) return t("Uploading…");
   if (upload.state === "queued") return upload.lastError ? t("Paused. It tries again by itself.") : t("Waiting to upload");
   if (upload.state === "failed") return t("Upload stopped");
   if (upload.state === "storage_full") return t("Waiting for space");
-  if (upload.state === "verifying" || (upload.progress ?? 0) >= 100) return t("Checking upload…");
-  return upload.progress === null ? t("Uploading…") : t("Uploading… :percent%", { percent: Math.round(upload.progress) });
+  const percent = upload.imported === false ? null : upload.progress;
+  if (upload.state === "verifying" || (percent ?? 0) >= 100) return t("Checking upload…");
+  return percent === null ? t("Uploading…") : t("Uploading… :percent%", { percent: Math.round(percent) });
 }
 
 const TRANSCRIBING = new Set(["pending", "submitted", "processing"]);
 
 /** Which step a recording is at, and what it says (the Library row, Activity and the recording page). */
-export function stepOf(item: Pick<LibraryItem, "status" | "transcript">, upload?: Pick<UploadItem, "state" | "progress"> | null, lang?: Lang): { step: Step | null; line: string | null } {
+export function stepOf(item: Pick<LibraryItem, "status" | "transcript">, upload?: UploadSaid | null, lang?: Lang): { step: Step | null; line: string | null } {
   if (upload || item.status === "uploading") return { step: "upload", line: uploadLine(upload, lang) };
   const final = item.transcript?.final_status ?? null;
   if (final === "failed" || item.status === "failed") return { step: null, line: null };
