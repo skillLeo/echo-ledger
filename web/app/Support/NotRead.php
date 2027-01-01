@@ -15,11 +15,10 @@ namespace App\Support;
  * - `parts`: the stretches of one call, in their order (the apps and the pages name its minutes); `[]` for several;
  * - `recordings`, `recordings_read`: for several recordings, how many were searched and how many the text is made from;
  * - `older_recordings`: how many were not even searched; `memory_lines`: how many of the project's oldest memory lines
- *   were left out. Each only when there are some;
- * - `more`: true when more of it has to do with the question than one answer has room for.
+ *   were left out. Each only when there are some.
  *
  * @phpstan-type Part array{from_ms: int, to_ms: int}
- * @phpstan-type Left array{ms: int, of_ms: int, parts: list<Part>, recordings?: int, recordings_read?: int, older_recordings?: int, memory_lines?: int, more?: true}
+ * @phpstan-type Left array{ms: int, of_ms: int, parts: list<Part>, recordings?: int, recordings_read?: int, older_recordings?: int, memory_lines?: int}
  */
 final class NotRead
 {
@@ -27,10 +26,16 @@ final class NotRead
     private const MOST_PARTS = 4;
 
     /**
+     * For the field `more`: a recording that was read in parts may have more lines about the question than one answer
+     * has room for, or than one reading can name.
+     */
+    public const MORE = 'There may be more about this in the recording than one answer could look at.';
+
+    /**
      * For the field `may_be_incomplete`: a question for a list, a count or for everything about a recording that was read in
      * parts. Every minute of it was read, but the lines that were named may not be all there are.
      */
-    private const LIST = 'This may not be complete, because the recording is very long. To be sure, ask about one of them, or about a part of the call.';
+    private const LIST = 'This may not be complete, because the recording is very long. To check, ask about one of them, or about a part of the call.';
 
     /** The sentences in Roman Urdu, for an answer that is written in it. */
     private const ROMAN_URDU = [
@@ -41,8 +46,8 @@ final class NotRead
         'About :minutes of the :total minutes were not read.' => ':total mein se taqreeban :minutes minute nahi parhe gaye.',
         'This answer is made from :read of :count recordings, about :minutes of :total minutes.' => 'Ye jawab :count mein se :read recordings se bana hai, :total mein se taqreeban :minutes minute.',
         'This answer is made from :read of :count recordings.' => 'Ye jawab :count mein se :read recordings se bana hai.',
-        'There is more about this in the recording than one answer could look at.' => 'Recording mein is bare mein aur bhi bahut kuch hai, ek jawab itna nahi dekh saka.',
-        self::LIST => 'Ho sakta hai ye mukammal na ho, kyunke recording bahut lambi hai. Tasalli ke liye kisi ek ke bare mein poochein, ya call ke kisi hisse ke bare mein.',
+        self::MORE => 'Ho sakta hai recording mein is bare mein aur bhi kuch ho jo ek jawab mein nahi dekha ja saka.',
+        self::LIST => 'Ho sakta hai ye mukammal na ho, kyunke recording bahut lambi hai. Check karne ke liye kisi ek ke bare mein poochein, ya call ke kisi hisse ke bare mein.',
         'Older recordings that were not searched: :count.' => 'Purani recordings jin mein nahi dhoonda gaya: :count.',
         'Oldest memory lines that were not read: :count.' => 'Memory ki sab se purani lines jo nahi parhi gayin: :count.',
     ];
@@ -120,18 +125,6 @@ final class NotRead
     }
 
     /**
-     * [$left] of one call, with the sign that more of it has to do with the question than the answer could look at.
-     *
-     * @param  Left|null  $left
-     * @param  list<array{0: int, 1: int}>  $lines  as in ofLines()
-     * @return Left
-     */
-    public static function withMore(?array $left, array $lines): array
-    {
-        return [...($left ?? ['ms' => 0, 'of_ms' => max(array_column($lines, 1)) - min(array_column($lines, 0)), 'parts' => []]), 'more' => true];
-    }
-
-    /**
      * What was left out, in words: in [$language] (`en`, `roman_urdu`), or in the reader's own when it is null.
      *
      * @param  array<string, mixed>  $left  the field `not_read`
@@ -157,9 +150,6 @@ final class NotRead
             $isRead = (int) round(((int) $left['of_ms'] - (int) $left['ms']) / 60_000);
             $out[] = $isRead < 1 ? $say('This answer is made from :read of :count recordings.', $read)
                 : $say('This answer is made from :read of :count recordings, about :minutes of :total minutes.', [...$read, 'minutes' => $isRead, 'total' => max($isRead, $total)]);
-        }
-        if ($left['more'] ?? false) {
-            $out[] = $say('There is more about this in the recording than one answer could look at.', []);
         }
         if (($left['older_recordings'] ?? 0) > 0) {
             $out[] = $say('Older recordings that were not searched: :count.', ['count' => (int) $left['older_recordings']]);
@@ -192,6 +182,7 @@ final class NotRead
     {
         $says = array_filter([
             is_array($answer['not_read'] ?? null) ? self::sentence($answer['not_read'], $language) : '',
+            ($answer['more'] ?? false) ? self::say(self::MORE, [], $language) : '',
             ($answer['may_be_incomplete'] ?? false) ? self::say(self::LIST, [], $language) : '',
         ]);
         if ($says !== []) {

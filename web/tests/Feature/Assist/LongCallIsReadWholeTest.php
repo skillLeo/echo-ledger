@@ -433,6 +433,19 @@ it('reads all lines while they fit, else the two ends in equal shares, by every 
         ->and(FittingLines::read([], [100, 10]))->toBe([]);
 });
 
+it('says the other two signs in the language of the answer, and nothing without one', function (array $signs, string $en, string $roman, string $ur) {
+    $answer = ['answer' => 'Yes.', 'citations' => [], ...$signs];
+    expect(NotRead::said($answer, 'en')['answer'])->toBe("Yes.\n\n{$en}")->and(NotRead::said($answer, 'roman_urdu')['answer'])->toBe("Yes.\n\n{$roman}")
+        ->and(longCallPlain(NotRead::said($answer, 'ur')['answer']))->toBe("Yes.\n\n{$ur}")
+        ->and(NotRead::said(['answer' => 'Yes.', 'citations' => []], 'en')['answer'])->toBe('Yes.');
+})->with([
+    'more than one answer has room for' => [['more' => true], 'There may be more about this in the recording than one answer could look at.',
+        'Ho sakta hai recording mein is bare mein aur bhi kuch ho jo ek jawab mein nahi dekha ja saka.', 'ہو سکتا ہے ریکارڈنگ میں اس بارے میں اور بھی کچھ ہو جو ایک جواب میں نہیں دیکھا جا سکا۔'],
+    'a list' => [['may_be_incomplete' => true], 'This may not be complete, because the recording is very long. To check, ask about one of them, or about a part of the call.',
+        'Ho sakta hai ye mukammal na ho, kyunke recording bahut lambi hai. Check karne ke liye kisi ek ke bare mein poochein, ya call ke kisi hisse ke bare mein.',
+        'ہو سکتا ہے یہ مکمل نہ ہو، کیونکہ ریکارڈنگ بہت لمبی ہے۔ جانچنے کے لیے ان میں سے کسی ایک کے بارے میں پوچھیں، یا کال کے کسی حصے کے بارے میں۔'],
+]);
+
 it('names the lines that were not read, also under a long line that was', function () {
     // The line of 0 to 90 seconds was read, and so was the last one; the two between them were not.
     expect(NotRead::ofLines([[0, 90_000], [10_000, 14_000], [20_000, 24_000], [95_000, 99_000]], [true, false, false, true]))
@@ -454,8 +467,6 @@ it('says in words what was left out', function (array $left, string $en, string 
         'less than a minute' => [$of([[300_000, 320_000]]), 'A part of minute 5 was not read.', 'Minute 5 ka kuch hissa nahi parha gaya.', 'منٹ 5 کا کچھ حصہ نہیں پڑھا گیا۔'],
         'three stretches' => [$of([[60_000, 300_000], [600_000, 610_000], [1_200_000, 7_200_000]]), 'Minutes 1 to 5, 10, 20 to 120 were not read.', 'Ye minute nahi parhe gaye: 1 se 5, 10, 20 se 120.', 'یہ منٹ نہیں پڑھے گئے: 1 سے 5، 10، 20 سے 120۔'],
         'five stretches' => [$of([[0, 600_000], [900_000, 1_500_000], [1_800_000, 2_400_000], [3_000_000, 3_600_000], [4_200_000, 4_800_000]]), 'About 50 of the 120 minutes were not read.', '120 mein se taqreeban 50 minute nahi parhe gaye.', '120 میں سے تقریباً 50 منٹ نہیں پڑھے گئے۔'],
-        'more than one answer has room for' => [['ms' => 0, 'of_ms' => 7_200_000, 'parts' => [], 'more' => true], 'There is more about this in the recording than one answer could look at.',
-            'Recording mein is bare mein aur bhi bahut kuch hai, ek jawab itna nahi dekh saka.', 'ریکارڈنگ میں اس بارے میں اور بھی بہت کچھ ہے، ایک جواب اتنا نہیں دیکھ سکا۔'],
         'several recordings' => [['ms' => 12_660_000, 'of_ms' => 12_900_000, 'parts' => [], 'recordings' => 14, 'recordings_read' => 3, 'older_recordings' => 23, 'memory_lines' => 35],
             'This answer is made from 3 of 14 recordings, about 4 of 215 minutes. Older recordings that were not searched: 23. Oldest memory lines that were not read: 35.',
             'Ye jawab 14 mein se 3 recordings se bana hai, 215 mein se taqreeban 4 minute. Purani recordings jin mein nahi dhoonda gaya: 23. Memory ki sab se purani lines jo nahi parhi gayin: 35.',

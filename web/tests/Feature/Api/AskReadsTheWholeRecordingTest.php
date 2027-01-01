@@ -293,12 +293,13 @@ describe('a recording that is longer than one reading', function () {
         // All of them, each once, with the last one of the last part among them.
         expect($found)->toHaveCount($hits)->and(array_values(array_diff($said, $given)))->toBe([])->and($given)->toBe(array_values(array_unique($given)))->toContain(end($said));
         if ($isMore) {
-            expect($ai->asked[0]['question'])->not->toContain('it was not said in this recording')->toContain('There is more about this in the recording than one answer could look at.')
+            expect($ai->asked[0]['question'])->not->toContain('it was not said in this recording')->toContain('There may be more about this in the recording than one answer could look at.')
                 ->toContain('Never say that something was not said')
-                ->and($data['not_read'])->toBe(['ms' => 0, 'of_ms' => count($segments) * 4800 - 200, 'parts' => [], 'more' => true])
-                ->and($data['answer'])->toEndWith("\n\nThere is more about this in the recording than one answer could look at.");
+                // Every minute was read, so nothing is said of minutes.
+                ->and(array_keys($data))->toBe(['answer', 'citations', 'more'])->and($data['more'])->toBeTrue()
+                ->and($data['answer'])->toEndWith("\n\nThere may be more about this in the recording than one answer could look at.");
         } else {
-            expect($ai->asked[0]['question'])->toContain('The whole recording was read for this question.')->and($data)->not->toHaveKey('not_read');
+            expect($ai->asked[0]['question'])->toContain('The whole recording was read for this question.')->and(array_keys($data))->toBe(['answer', 'citations']);
         }
     })->with([
         '40 lines in two parts' => [180, 20, 40, false],
@@ -307,6 +308,37 @@ describe('a recording that is longer than one reading', function () {
         '80 lines in two parts' => [180, 40, 80, true],
         '200 lines in five parts' => [600, 40, 200, true],
     ]);
+
+    it('says nothing of minutes when there may only be more, and still never says that it was not said', function () {
+        $ai = wholeCallAi('en');
+        wholeCallFinder(fn (): array => ['found' => true, 'lines' => range(1, 40)]); // as many as one reading names
+        $call = wholeCall($this, 'en', 180);
+
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Which bank?'])->assertOk()->json('data');
+        expect($data)->toBe(['answer' => "It was not said.\n\nThere may be more about this in the recording than one answer could look at.", 'citations' => [], 'more' => true])
+            ->and($ai->asked[0]['question'])->toContain('You were given parts only. There may be more about this')->toContain('Never say that something was not said or not agreed because you do not find it.')
+            ->not->toContain('The whole recording was read')->not->toContain('it was not said in this recording');
+    });
+
+    it('has set aside what the answer from long lines costs', function () {
+        $ai = wholeCallAi('ur');
+        $booked = 0;
+        $ai->while = function () use (&$booked): void {
+            $booked = (int) UsageLedgerEntry::query()->withoutGlobalScopes()->latest('id')->first()->input_tokens;
+        };
+        $call = wholeCall($this, 'ur', 180);
+        $transcript = Transcript::query()->where('capture_session_id', $call->id)->sole();
+        $segments = $transcript->segments;
+        foreach (range(100, 119) as $i) {
+            $segments[$i]['text'] = str_repeat('کھانے کی قیمت ابھی طے نہیں ہوئی ', 60);
+        }
+        $transcript->forceFill(['segments' => $segments])->save();
+        wholeCallFinder(fn (string $part, int $n): array => ['found' => $n === 0, 'lines' => $n === 0 ? range(101, 120) : []]);
+        $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'What did we agree on?'])->assertOk();
+
+        $blocks = array_merge([], ...array_column($ai->asked[0]['passages'], 'blocks'));
+        expect($booked)->toBeGreaterThan(LikelyTokens::of(implode("\n", $blocks)) + 18 * count($blocks));
+    });
 
     it('says that there is more when the lines that were found are too long for one answer', function () {
         $ai = wholeCallAi('en');
@@ -324,7 +356,7 @@ describe('a recording that is longer than one reading', function () {
         // The most important ones first, as many as there is room for: about 8 cents for the answer.
         expect(LikelyTokens::of(implode("\n", $blocks)))->toBeGreaterThan(30_000)->toBeLessThan(40_500)
             ->and(array_values(array_filter($blocks, fn (string $line): bool => str_contains($line, 'a very long line')))[0])->toStartWith('[8:00] ')
-            ->and($data['not_read']['more'])->toBeTrue()->and($ai->asked[0]['question'])->not->toContain('The whole recording was read');
+            ->and(array_keys($data))->toBe(['answer', 'citations', 'more'])->and($ai->asked[0]['question'])->not->toContain('The whole recording was read');
     });
 
     it('says that it was not said only when every part was read and has nothing', function () {
@@ -416,8 +448,8 @@ describe('a question for a list, a count or for everything', function () {
             ->and($data['answer'])->toBe("It was not said.\n\n{$says}")
             ->and($ai->asked[0]['question'])->toStartWith("Which prices came up?\n\n(The whole recording was read for this question")->toContain('never say that it is complete');
     })->with([
-        'in English' => ['en', 'This may not be complete, because the recording is very long. To be sure, ask about one of them, or about a part of the call.'],
-        'in Roman Urdu' => ['roman_urdu', 'Ho sakta hai ye mukammal na ho, kyunke recording bahut lambi hai. Tasalli ke liye kisi ek ke bare mein poochein, ya call ke kisi hisse ke bare mein.'],
+        'in English' => ['en', 'This may not be complete, because the recording is very long. To check, ask about one of them, or about a part of the call.'],
+        'in Roman Urdu' => ['roman_urdu', 'Ho sakta hai ye mukammal na ho, kyunke recording bahut lambi hai. Check karne ke liye kisi ek ke bare mein poochein, ya call ke kisi hisse ke bare mein.'],
     ])->with(['both readings say so' => [fn (int $n): bool => true], 'one of them does' => [fn (int $n): bool => $n === 1]]);
 
     it('has no such sign when one thing is asked', function () use ($prices, $finds) {
@@ -446,6 +478,17 @@ describe('a question for a list, a count or for everything', function () {
         $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Which prices came up?'])->assertOk()->json('data');
         expect(array_keys($data))->toBe(['answer', 'citations', 'not_read', 'may_be_incomplete'])->and($data['not_read'])->not->toHaveKey('more')
             ->and($data['answer'])->toMatch('/\n\nMinutes \d+ to 179 were not read\. This may not be complete, because the recording is very long\./');
+    });
+
+    it('keeps the three signs apart: minutes that were not read, more than there is room for, and a list', function () use ($prices) {
+        $ai = wholeCallAi('ur');
+        wholeCallFinder(fn (string $part, int $n): array|Throwable => $n === 1 ? new RuntimeException('down') : ['found' => true, 'lines' => range(21, 60), 'is_list' => true]);
+        $call = $prices($this);
+
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Which prices came up?'])->assertOk()->json('data');
+        expect(array_keys($data))->toBe(['answer', 'citations', 'not_read', 'more', 'may_be_incomplete'])->and(array_keys($data['not_read']))->toBe(['ms', 'of_ms', 'parts'])
+            ->and($data['answer'])->toMatch('/\n\nMinutes \d+ to 179 were not read\. There may be more about this in the recording than one answer could look at\. This may not be complete, [^\n]+$/')
+            ->and($ai->asked[0]['question'])->toContain('You were given parts only. Minutes ')->toContain(' were not read. There may be more about this')->not->toContain('The whole recording was read');
     });
 });
 

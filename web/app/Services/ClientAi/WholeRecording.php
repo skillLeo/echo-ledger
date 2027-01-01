@@ -50,10 +50,16 @@ final class WholeRecording
         return $this->tokens() <= self::READ_TOKENS;
     }
 
-    /** About how many tokens one reading of all of it has. */
-    public function tokens(): float
+    /**
+     * About how many tokens one reading of all of it has, or of some of its lines.
+     *
+     * @param  list<int>|null  $lines
+     */
+    public function tokens(?array $lines = null): float
     {
-        return array_sum($this->tokens) + count($this->segments) * self::SOURCE_TOKENS;
+        $tokens = $lines === null ? $this->tokens : array_intersect_key($this->tokens, array_flip($lines));
+
+        return array_sum($tokens) + count($tokens) * self::SOURCE_TOKENS;
     }
 
     /** @return Passage all of it */

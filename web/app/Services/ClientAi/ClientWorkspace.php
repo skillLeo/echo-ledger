@@ -1142,14 +1142,14 @@ final class ClientWorkspace
      * Since 2.0.0-di all of it is read: when the best pieces are not already all there is, the quick model reads every line.
      * Only when that fails is it answered from those pieces, and the answer says which minutes were not read.
      *
-     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>, may_be_incomplete?: true}
+     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>, more?: true, may_be_incomplete?: true}
      */
     public function askRecording(CaptureSession $session, string $question, string $language): array
     {
         return Deadline::within(self::ASK_SECONDS, fn (): array => $this->answerForRecording($session, $question, $language));
     }
 
-    /** @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>, may_be_incomplete?: true} */
+    /** @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>, more?: true, may_be_incomplete?: true} */
     private function answerForRecording(CaptureSession $session, string $question, string $language): array
     {
         $this->assertCanWriteNotes($session->workspace_id);
@@ -1190,18 +1190,19 @@ final class ClientWorkspace
                     $sameWords = array_merge([], ...array_column(array_filter($passages, static fn (array $passage): bool => $passage['score'] > 0), 'lines'));
                     [$found, $isAll] = $recording->around($lines, $sameWords);
                     $missing = NotRead::ofLines($recording->times(), $read);
+                    $hasMore = $isMore || ! $isAll;
                     // Only when all of it was read, and every line that matters goes on, is what the answer does not find a "no".
-                    if ($isMore || ! $isAll) {
-                        $missing = NotRead::withMore($missing, $recording->times());
-                    }
+                    $asked = $missing === null && ! $hasMore ? ClaudeClientAi::askedOfAll($question, $lines !== [], $sameWords !== [])
+                        : ClaudeClientAi::askedOfParts($question, implode(' ', array_filter([$missing === null ? '' : NotRead::sentence($missing, 'en'), $hasMore ? NotRead::MORE : ''])));
 
-                    $asked = $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== [], $sameWords !== []) : ClaudeClientAi::askedOfParts($question, NotRead::sentence($missing, 'en'));
-                    if (! $isList) {
-                        return $answer($found, ClientAi::ASK_RECORDING, $missing, $asked);
-                    }
-
-                    // The quick reading names the lines that matter, seldom every one of many: no list from it is surely complete.
-                    return [...$answer($found, ClientAi::ASK_RECORDING, $missing, ClaudeClientAi::askedForList($asked)), 'may_be_incomplete' => true];
+                    return [
+                        ...$answer($found, ClientAi::ASK_RECORDING, $missing, $isList ? ClaudeClientAi::askedForList($asked) : $asked, $recording->tokens(array_merge([], ...array_column($found, 'lines')))),
+                        ...array_filter([
+                            'more' => $hasMore,
+                            // The quick reading names the lines that matter, seldom every one of many: no list from it is surely complete.
+                            'may_be_incomplete' => $isList,
+                        ]),
+                    ];
                 }
             }
         }
@@ -1318,7 +1319,7 @@ final class ClientWorkspace
      * @param  array<string, mixed>|null  $left  what the AI is not given (NotRead): the answer's `not_read`, only when there is something
      * @param  string|null  $asked  the question as the AI is asked it, when it is not [$question] with what is missing
      * @param  bool  $isUnderWay  a reading for this answer was let in before (assertCanSpend)
-     * @param  float  $likely  about how many tokens the passages have, when they are a whole recording
+     * @param  float  $likely  about how many tokens the passages have, when they are a recording's own
      * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
     private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null, ?string $asked = null, bool $isUnderWay = false, float $likely = 0.0): array

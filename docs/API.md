@@ -4,7 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-di (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-di (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`not_read`: what an answer was made without"; docs/API_ASSIST.md 1.10.14): an answer says what the AI was not given. Every Ask may have the additional field `not_read`, only when something was left out (and, for a list about a very long recording, `may_be_incomplete`), and the same in words at the end of `answer`, so an app that does not know the field shows it too. Ask about one recording reads all of it; `not_read` is there only when that failed. Ask about a project gives the newest 200 lines of the memory, pinned ones first. The search of a project and across recordings reads a call's stored translations too. No field, no code and no request changes: an answer made from everything is as it was. The apps need no change.
+2.0.0-di (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`not_read`: what an answer was made without"; docs/API_ASSIST.md 1.10.14): an answer says what the AI was not given. Every Ask may have the additional field `not_read`, only when something was left out (and, about a very long recording, `more` and `may_be_incomplete`), and the same in words at the end of `answer`, so an app that does not know the field shows it too. Ask about one recording reads all of it; `not_read` is there only when that failed. Ask about a project gives the newest 200 lines of the memory, pinned ones first. The search of a project and across recordings reads a call's stored translations too. No field, no code and no request changes: an answer made from everything is as it was. The apps need no change.
 2.0.0-dh (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; `de` to `dg` belong to other branches; see "`GET /api/clients/{id}/workspace`"; docs/API_ASSIST.md 1.10.13): a line that comes from a Call Assistant report is what the model proposed, not what was agreed. It is not in the project's `memory`, the overview, Ask, the bundle ("Copy for AI") or the connector's `get_project_brief`; a report adds no such line. The account's export has the stored ones in a project's `memory.json`, with the kind `proposal`. No field, no code and no shape changes: a list can only be shorter. The apps need no change.
 2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
 2.0.0-dc (proposed 2026-12-28, accepted when merged; built on 2.0.0-db; see "v2.1: flags, Activity, upload retries, the badge, states and the profile"): `GET /api/account` has `spoken_to_as`, whether the person is a man (`"him"`), a woman (`"her"`) or has not said it (`null`), and `PATCH /api/account` takes it. Arabic and Urdu have other words for each. Only while Madad's `md_window` or `md_people` is on for the person: for everybody else no answer changes, and the field is one the server does not know. Additions only.
@@ -3751,7 +3751,7 @@ a request that failed is not kept, so asking again asks again.
 Every Ask (a project's, a recording's, across recordings and a call's) has this additional field next to `answer` and
 `citations` when something was left out that the answer could have needed. Without it, every line was read for the
 answer. A long recording is read in parts first, and only the lines that matter go on to the answer: that counts as
-read, and `more` says when there were too many of them. `answer` then ends with an empty line and the same in words, in
+read, and `more` says when there may be more of them. `answer` then ends with an empty line and the same in words, in
 the `language` that was asked for (`en`, `roman_urdu`), and in English for a question about a call, which has none:
 "Minutes 30 to 91 were not read."
 - `ms`, `of_ms`: how much of the recordings was left out, of how much they have, each from its first line to its last.
@@ -3760,8 +3760,6 @@ the `language` that was asked for (`en`, `roman_urdu`), and in English for a que
 - `recordings`, `recordings_read`: for several recordings, how many were searched and how many the answer is made from.
 - `older_recordings`: recordings that were not searched, because Ask goes back 60 recordings of a project and 100 of a
   person; `memory_lines`: the oldest lines of a project's memory that were left out. Each only when there are some.
-- `more`: `true` when a long recording has more about the question than one answer can look at. The answer is then made from
-  the lines that matter most.
 
 An Ask about a project, a recording or across recordings has 50 seconds for all of it, as the apps wait a minute. What
 was not read by then is named in `not_read`; when no answer came by then it is `502 provider_error`. When the month's AI
@@ -3771,14 +3769,20 @@ One recording: `{"answer": "They agreed on the blue one.\n\nMinutes 12 to 47 wer
 {"ms": 2100000, "of_ms": 3600000, "parts": [{"from_ms": 720000, "to_ms": 2820000}]}}`. A project: `"not_read": {"ms":
 12660000, "of_ms": 12900000, "parts": [], "recordings": 14, "recordings_read": 3, "memory_lines": 35}`.
 
+### `more`: there may be more than one answer could look at (since 2.0.0-di)
+An Ask about one recording has this additional field, always `true`, when the recording was read in parts and one
+reading named as many lines as it may (40), or the lines that were named have no room in one answer: then there may be
+more about the question. The answer is made from the lines that matter most. It is no sign of missing minutes: those
+stand in `not_read`, which can be beside it. `answer` then ends with the same in words, in its `language`: "There may be
+more about this in the recording than one answer could look at."
+
 ### `may_be_incomplete`: a list that may not hold everything (since 2.0.0-di)
 An Ask about one recording has this additional field, always `true`, when the question asks for a list, a count or for
-everything about something ("Which prices came up?", "How often ...?") and the recording was so long that it was read in
-parts (from about two hours). All of it was read, which is why this is not in `not_read`, but the lines that were named
-may not be all there are. `answer` then ends with the same in words, in its `language`: "This may not be complete,
-because the recording is very long. To be sure, ask about one of them, or about a part of the call." Without the field
-nothing of the kind is known: a question for one thing, or a recording that was read whole in one go. `not_read` can
-stand beside it.
+everything about something ("Which prices came up?", "How often ...?"), or may ask for one, and the recording was so
+long that it was read in parts (from about two hours): the lines that were named may not be all there are. `answer` then
+ends with the same in words, in its `language`: "This may not be complete, because the recording is very long. To check,
+ask about one of them, or about a part of the call." It is no sign of missing minutes either. A recording that was read
+whole in one go never has it. `not_read` and `more` can stand beside it.
 
 ### Ask about a recording and across recordings (since 2.0.0-o)
 The same Ask as a project's (`POST /api/clients/{id}/ask`): the same request (`{"question": "…", "language": "en"}`,
