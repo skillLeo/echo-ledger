@@ -53,18 +53,6 @@ data class Owner(val server: String, val email: String? = null) {
          */
         fun mayRead(owner: Owner?, reader: Owner?): Boolean = reader != null && sure(owner) && mayUpload(owner, reader)
 
-        /** The Record tab's line for recordings that wait for another account. */
-        fun waitingLine(count: Int, owner: Owner): String {
-            val what = if (count == 1) "1 recording waits" else "$count recordings wait"
-            return "$what for ${owner.label()}: sign in as that account to send them. They stay on this phone until then."
-        }
-
-        /** The question before discarding recordings that wait for another account. */
-        fun discardTitle(count: Int): String = if (count == 1) "Discard this recording?" else "Discard these $count recordings?"
-
-        fun discardLine(owner: Owner): String =
-            "They were made under ${owner.label()} and were never sent. Discarded, they are deleted from this phone for good."
-
         /** The account a waiting recording waits for, when it is not the one signed in now; null when it may upload. */
         fun heldFor(owner: Owner?, current: Owner?): Owner? = owner?.takeUnless { mayUpload(it, current) }
 
@@ -86,6 +74,12 @@ data class Owner(val server: String, val email: String? = null) {
         fun stampUnsure(recordings: List<LocalRecording>, previous: Owner?, next: Owner): List<LocalRecording> {
             if (previous == null || sure(previous) || !previous.mayUploadAs(next)) return emptyList()
             return recordings.filter { it.owner == null && it.clientId != null }.map { it.copy(owner = previous) }
+        }
+
+        /** [recordings] with the owners that a sign-in as [next] after [previous] gives them ([stamp], [stampUnsure]). */
+        fun marked(recordings: List<LocalRecording>, previous: Owner?, next: Owner): List<LocalRecording> {
+            val theirs = (stamp(recordings, previous, next) + stampUnsure(recordings, previous, next)).associateBy { it.id }
+            return recordings.map { theirs[it.id] ?: it }
         }
 
         /**

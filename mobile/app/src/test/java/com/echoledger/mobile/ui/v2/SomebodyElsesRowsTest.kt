@@ -15,11 +15,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.calls.CallPictures
 import com.echoledger.mobile.calls.CallShot
 import com.echoledger.mobile.calls.CallShots
 import com.echoledger.mobile.calls.SavedAfterClose
+import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ReadinessFixtures
 import com.echoledger.mobile.testsupport.ScreenTest
@@ -28,6 +30,7 @@ import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.signInLocally
 import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.ui.KeepDiscardCard
 import com.echoledger.mobile.ui.LibraryScreen
 import com.echoledger.mobile.ui.WaitingScreen
 import com.echoledger.mobile.ui.v2.activity.ActivityActions
@@ -174,6 +177,43 @@ class SomebodyElsesRowsTest : ScreenTest() {
         val gone = vm.decide(ids[0], keep = false)
         pumpUntil("the first card to go") { gone.isCompleted && compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
         assertEquals(0, shown("Typed for the first"))
+    }
+
+    /** The account is read while the page is open: whose a call is is known one drawing before its words are there. */
+    @Test
+    fun aTitleThatComesBackWithItsPersonIsNotTakenAway() {
+        var others by mutableStateOf(true)
+        var title by mutableStateOf<String?>(null)
+        val kept = mutableListOf<String?>()
+        show {
+            KeepDiscardCard(
+                whenText = null,
+                title = "WhatsApp",
+                app = SourceApp.from("whatsapp"),
+                language = null,
+                onLanguage = {},
+                onKeep = { kept += it },
+                onDiscard = {},
+                onSaveAudio = { kept += it },
+                typedTitle = title,
+                onTitle = { kept += "saved: $it" },
+                someoneElses = others
+            )
+        }
+        compose.waitForIdle()
+        others = false
+        compose.waitForIdle()
+        title = "Rent"
+        compose.waitForIdle()
+        assertEquals("it is in the field", 1, compose.onAllNodes(hasSetTextAction() and hasText("Rent")).fetchSemanticsNodes().size)
+        press("Transcribe")
+        press("Save audio only")
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals("nobody changed it", listOf<String?>(null, null), kept)
+
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        press("Transcribe")
+        assertEquals("emptied by hand it goes", "", kept.last())
     }
 
     @Test

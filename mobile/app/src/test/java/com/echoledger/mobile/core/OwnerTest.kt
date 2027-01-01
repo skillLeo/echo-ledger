@@ -138,15 +138,14 @@ class OwnerTest {
         }
     }
 
+    /** What a sign-in writes to the recordings on the phone, for a list that was read before it. */
     @Test
-    fun `the Record tab says who they wait for`() {
-        assertEquals(
-            "2 recordings wait for ana@example.com: sign in as that account to send them. They stay on this phone until then.",
-            Owner.waitingLine(2, ana)
-        )
-        assertTrue(Owner.waitingLine(1, ana).startsWith("1 recording waits"))
-        assertEquals("Discard these 2 recordings?", Owner.discardTitle(2))
-        assertEquals("Discard this recording?", Owner.discardTitle(1))
-        assertTrue(Owner.discardLine(ana).contains("ana@example.com"))
+    fun `a list read before a sign-in gets the owners that the sign-in gives its recordings`() {
+        val read = listOf(rec("free"), rec("filed", project = "p"), rec("his", omar))
+        fun owners(previous: Owner?, next: Owner) = Owner.marked(read, previous, next).map { it.owner }
+        assertEquals("somebody else", listOf(ana, ana, omar), owners(ana, omar))
+        assertEquals("the same person", listOf(null, null, omar), owners(ana, ana))
+        assertEquals("the first person", listOf(null, null, omar), owners(null, ana))
+        assertEquals("nobody can say: only what is in a project", listOf(null, serverOnly, omar), owners(serverOnly, ana))
     }
 }

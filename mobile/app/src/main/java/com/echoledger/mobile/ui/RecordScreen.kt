@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -300,7 +301,7 @@ fun RecordScreen(
     val waiting = pending.filter { it.state == "pending_decision" }
     // Import (since 1.4): pick one file or many, then one client and language for all of them in the sheet.
     var picked by remember { mutableStateOf<List<com.echoledger.mobile.share.FileImport.Picked>>(emptyList()) }
-    var discardingHeld by remember { mutableStateOf<Pair<Owner, List<String>>?>(null) }
+    var discardingHeld by remember { mutableStateOf<String?>(null) }
     var deletingFailed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -364,33 +365,38 @@ fun RecordScreen(
                 }
             }
         }
-        // Since v1.5: recordings made under another account wait for it (core/Owner) instead of uploading here.
-        val waiting = pending.filter { it.state in setOf("queued", "uploading", "failed") }
-        val held = waiting.mapNotNull { rec -> Owner.heldFor(rec.owner, settings.account)?.let { rec to it } }
-        held.groupBy({ it.second }, { it.first }).forEach { (owner, recordings) ->
-            InlineBanner(
-                Owner.waitingLine(recordings.size, owner),
-                Modifier.padding(horizontal = Space.screen, vertical = Space.s2),
-                kind = BannerKind.Info,
-                action = "Discard",
-                onAction = { discardingHeld = owner to recordings.map { it.id } }
-            )
+        // Since v1.5: recordings made under another account wait for it (core/Owner) instead of uploading here. Each says what it
+        // says in the Library, with its app, its day and its length, and never whose it is.
+        val held = pending.filter {
+            it.state in setOf("queued", "uploading", "failed") && Owner.heldFor(it.owner, settings.account) != null
         }
-        discardingHeld?.let { (owner, ids) ->
+        held.forEach { rec ->
+            key(rec.id) {
+                val about = listOf(SourceApp.from(rec.sourceApp).label, formatWhen(rec.startedAt), formatDuration(rec.durationMs))
+                InlineBanner(
+                    about.filter { it.isNotEmpty() }.joinToString(" · ") + "\n" + SOMEONE_ELSES,
+                    Modifier.padding(horizontal = Space.screen, vertical = Space.s2),
+                    kind = BannerKind.Info,
+                    action = "Discard",
+                    onAction = { discardingHeld = rec.id }
+                )
+            }
+        }
+        discardingHeld?.let { id ->
             AlertDialog(
                 onDismissRequest = { discardingHeld = null },
-                title = { Text(Owner.discardTitle(ids.size)) },
-                text = { Text(Owner.discardLine(owner)) },
+                title = { Text("Discard this recording?") },
+                text = { Text(SOMEONE_ELSES) },
                 confirmButton = {
                     TextButton(onClick = {
                         discardingHeld = null
-                        ids.forEach { vm.decide(it, keep = false) }
+                        vm.decide(id, keep = false)
                     }) { Text("Discard", color = Brand.Danger) }
                 },
                 dismissButton = { TextButton(onClick = { discardingHeld = null }) { Text("Keep") } }
             )
         }
-        val heldIds = held.map { it.first.id }.toSet()
+        val heldIds = held.map { it.id }.toSet()
         val queued = pending.filter { it.state in setOf("queued", "uploading") && it.id !in heldIds }
         if (queued.isNotEmpty()) {
             InlineBanner(
@@ -585,14 +591,16 @@ fun KeepDiscardCard(
 ) {
     val c = LocalEchoColors.current
     val type = LocalEchoType.current
-    // Somebody else signs in while a title is typed: nothing of it stays in the field.
-    var text by remember(someoneElses) { mutableStateOf(typedTitle.orEmpty()) }
+    // What the person has typed here; null until then, and the field shows the title as it is, also one that comes a moment after
+    // the page. Somebody else signs in while it is typed: nothing of it stays in the field.
+    var changed by remember(someoneElses) { mutableStateOf<String?>(null) }
+    val text = changed ?: typedTitle.orEmpty()
     val titleFocus = remember { FocusRequester() }
     // Kept when leaving without a decision; Keep itself always carries the words typed so far.
-    LaunchedEffect(text) {
-        if (text != typedTitle.orEmpty() && !someoneElses) {
+    LaunchedEffect(changed) {
+        changed?.takeIf { it != typedTitle.orEmpty() && !someoneElses }?.let {
             delay(600)
-            onTitle(text)
+            onTitle(it)
         }
     }
     Column(
@@ -611,7 +619,7 @@ fun KeepDiscardCard(
                     if (!someoneElses) {
                         BasicTextField(
                             value = text,
-                            onValueChange = { text = it.take(200) },
+                            onValueChange = { changed = it.take(200) },
                             singleLine = true,
                             textStyle = type.bodyL.copy(color = c.text),
                             cursorBrush = SolidColor(c.accentText),
@@ -636,7 +644,7 @@ fun KeepDiscardCard(
             horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(Space.s2)
         ) {
-            val typed = { text.takeIf { it != typedTitle.orEmpty() && !someoneElses } }
+            val typed = { changed?.takeIf { it != typedTitle.orEmpty() && !someoneElses } }
             EchoButton(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_delete), onDiscard, kind = ButtonKind.Text)
             EchoButton(
                 androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_save_audio_only),

@@ -101,11 +101,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var waitingReadAt: Long? = null
     val helper: StateFlow<HelperConnection.State> = graph.helper.state
 
-    private val _pending = MutableStateFlow<List<LocalRecording>>(emptyList())
+    /** The recordings that wait on this phone as they were read last, in which sign-in that was, and whose. */
+    private class Waiting(val recordings: List<LocalRecording>, val signIns: Long, val whose: Owner?)
 
-    /** The recordings that wait on this phone, each as the person signed in here may see it ([asSeenBy]). */
+    private val _pending = MutableStateFlow(Waiting(emptyList(), 0, null))
+
+    /**
+     * The recordings that wait on this phone, each as the person signed in here may see it ([asSeenBy]), in one step with the
+     * [settings] that say who that is. A sign-in marks those of the person before it on the storage and saves its key then: a list
+     * that was read before it has the same marks here, so that nothing of theirs shows until it is read again.
+     */
     val pending: StateFlow<List<LocalRecording>> =
-        combine(_pending, graph.settings.settings.map { it.reader }.distinctUntilChanged()) { all, reader ->
+        combine(_pending, settings.map { it.signIns to it.reader }.distinctUntilChanged()) { read, (signIns, reader) ->
+            val all = if (reader == null || read.signIns == signIns) read.recordings else Owner.marked(read.recordings, read.whose, reader)
             all.map { it.asSeenBy(reader) }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -167,7 +175,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // for every trigger: a newer trigger cancels an older load, so a slow stale read can never overwrite the list.
         viewModelScope.launch {
             combine(graph.recordings.changes, localReload) { _, _ -> Unit }.collectLatest {
-                _pending.value = withContext(Dispatchers.IO) { graph.recordings.all().filter { it.state != "uploaded" } }
+                _pending.value = withContext(Dispatchers.IO) {
+                    // Who is here first, then what waits: a sign-in marks the recordings before its key is there.
+                    val now = graph.settings.current()
+                    val whose = now.account ?: now.serverUrl?.let { Owner.of(it, null) }
+                    Waiting(graph.recordings.all().filter { it.state != "uploaded" }, now.signIns, whose)
+                }
             }
         }
         // Work that changed what the server counts (a call's end, an upload, a delete) reads Activity's number again (UX-08).

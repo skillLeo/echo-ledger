@@ -39,6 +39,10 @@ import com.echoledger.mobile.testsupport.signOutLocally
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.live.CallCardScreen
 import com.echoledger.mobile.ui.v2.live.callCardTitle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -131,6 +135,30 @@ class SomebodyElsesRecordingTest : AppTest() {
         signsIn(zainab)
         pumpUntil("her own list") { said(listed(ids[0])) == words }
         for (id in ids) assertEquals(id, words, said(listed(id)))
+    }
+
+    /** The next person's key is saved before the list has been read again with the marks that their sign-in has just written. */
+    @Test
+    fun `it says nothing from the moment the next person's key is there, before the list is read again`() {
+        whole("hers")
+        assertEquals(words, said(listed("hers")))
+        fun key(token: String, email: String) = runBlocking {
+            app.graph.settings.saveToken(token) { it.copy(signIns = it.signIns + 1, account = Owner.of(server.baseUrl, email)) }
+        }
+        // The first picture that a page can draw once it knows who is here.
+        val drawn = mutableListOf<LocalRecording>()
+        val page = CoroutineScope(Dispatchers.Main).launch {
+            vm.settings.first { it.reader?.email == owner }
+            drawn += vm.pending.value
+        }
+        key("2|eld_second", owner)
+        pumpUntil("somebody else is here") { page.isCompleted }
+        assertEquals(listOf("hers"), drawn.map { it.id })
+        assertEquals("nothing of it", emptyList<String>(), said(drawn.single()))
+        assertEquals("it is hers in this list, too", zainab, drawn.single().owner?.email)
+
+        key("3|eld_third", zainab)
+        pumpUntil("she is back") { said(listed("hers")) == words }
     }
 
     @Test
