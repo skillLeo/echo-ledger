@@ -279,6 +279,65 @@ describe('coverage, as the desktop app measures it', function () {
     });
 });
 
+describe('a long passage that is cut at its full stops', function () {
+    $said = ['ہم اگلے ہفتے نئی ویب سائٹ کا کام شروع کریں گے اور پہلے ہوم پیج بنائیں گے۔', 'اس کے بعد بلاگ اور رابطے کا صفحہ تیار ہو گا جس میں تین دن لگیں گے۔',
+        'پھر ہم سب صفحے موبائل پر دیکھ کر چھوٹی غلطیاں ٹھیک کریں گے۔', 'آخر میں آپ کو لنک بھیج دیں گے تاکہ آپ آرام سے دیکھ لیں۔'];
+    /** A side's words, one after the other from $from, as the engine gives them, cut into lines. */
+    $lines = function (int $channel, string $text, int $from = 10_000): array {
+        $words = [];
+        foreach (explode(' ', $text) as $n => $word) {
+            $words[] = new Word($word, $from + $n * 450, $from + $n * 450 + 400);
+        }
+
+        return TranscriptNormalizer::segmentWords($words, $channel, $channel === 1 ? 'Me' : 'Client');
+    };
+    $texts = fn (array $kept): array => array_map(fn (Segment $s): array => [$s->channel, $s->text], $kept);
+
+    it('is one passage heard twice, also when the echo lacks a full stop and is cut elsewhere', function (bool $known) use ($said, $lines, $texts) {
+        $theirs = $lines(2, implode(' ', $said));
+        $echo = $lines(1, implode(' ', [$said[0], rtrim($said[1], '۔'), $said[2], $said[3]]), 10_250);
+        expect($theirs)->toHaveCount(2)->and($echo)->toHaveCount(2)->and($echo[0]->endMs)->toBeGreaterThan($theirs[0]->endMs + 2_000);
+
+        $kept = TranscriptNormalizer::dedupeBleed(TranscriptNormalizer::sortByStart([...$theirs, ...$echo]), levels: $known ? fn (Segment $s): array => ECHO_LOUD_SYSTEM : null);
+
+        expect($texts($kept))->toBe([[2, $said[0].' '.$said[1]], [2, $said[2].' '.$said[3]]]);
+    })->with(['the levels not known' => [false], 'the other side was louder' => [true]]);
+
+    it('goes without your own reply behind it, a sentence of its own', function () use ($said, $lines, $texts) {
+        $reply = 'جی بالکل کل صبح سے شروع کریں۔';
+        $echo = $lines(1, implode(' ', [$said[0], $said[1], $reply]), 10_250);
+        expect($echo)->toHaveCount(2)->and($echo[1]->text)->toBe($reply);
+
+        $kept = TranscriptNormalizer::dedupeBleed([...$lines(2, $said[0].' '.$said[1]), ...$echo]);
+
+        expect($texts($kept))->toBe([[2, $said[0].' '.$said[1]], [1, $reply]]);
+    });
+
+    it('goes without your read-back of its last words, said after them', function () use ($said, $lines, $texts) {
+        $readBack = 'جس میں تین دن لگیں گے۔';
+        $echo = $lines(1, implode(' ', [$said[0], $said[1], $readBack]), 10_250);
+        expect($echo)->toHaveCount(2)->and($echo[1]->text)->toBe($readBack);
+
+        $kept = TranscriptNormalizer::dedupeBleed([...$lines(2, $said[0].' '.$said[1]), ...$echo]);
+
+        expect($texts($kept))->toBe([[2, $said[0].' '.$said[1]], [1, $readBack]]);
+    });
+
+    it('ends at a silence: two of them are two, however long both are together', function () use ($said, $lines) {
+        [$first, $second] = [implode(' ', $said), implode(' ', [$said[2], $said[0], $said[3], $said[1]])];
+        $without = fn (string $text, int $stop): string => (string) preg_replace_callback('/۔/u', function () use (&$stop): string {
+            return $stop-- === 0 ? '' : '۔';
+        }, $text);
+        $theirs = [...$lines(2, $first), ...$lines(2, $second, 42_000)];
+        $echo = [...$lines(1, $without($first, 1), 10_250), ...$lines(1, $without($second, 1), 42_250)];
+        expect(count($echo))->toBeGreaterThan(2);
+
+        $kept = TranscriptNormalizer::dedupeBleed(TranscriptNormalizer::sortByStart([...$theirs, ...$echo]));
+
+        expect($kept)->toEqual($theirs);
+    });
+});
+
 describe('long lines and long calls', function () {
     it('keeps a long microphone line that is an echo of more than 80 words followed by your reply', function () {
         $said = echoDistinctWords(85);
