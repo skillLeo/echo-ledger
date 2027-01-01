@@ -16,6 +16,7 @@ use App\Services\Assist\Http\Pricing;
 use App\Services\Assist\Http\SmallTalk;
 use App\Services\SettingsRepository;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\Support\ApiClient;
@@ -33,6 +34,8 @@ uses(ApiClient::class);
  */
 
 beforeEach(function () {
+    // In the middle of a month, so the units taken an hour before (deeperSpent()) count in the same month.
+    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
     assistRelaySetUp();
     app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
     config(['assist.http.hold_max_ms' => 300, 'assist.http.hold_poll_ms' => 10, 'assist.http.card_check_ms' => 0]);

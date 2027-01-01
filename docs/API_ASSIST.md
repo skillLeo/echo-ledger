@@ -1,4 +1,9 @@
-# Live Assist contract — revision 1.10.12 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27)
+# Live Assist contract — revision 1.10.13 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01)
+
+1.10.13 (a report's action items stay in the report; built on 1.10.12; docs/API.md 2.0.0-dh): `action_items` are what the
+model proposes to do next, so a report writes nothing into a project's memory, and `memory_added` is `0` in reports made
+since this revision. The field stays. Deleting a session takes every line of its report out of the project's memory, a
+pinned one too. No field and no code changes; the apps need no change.
 
 1.10.12 (the AI answers nothing for now; built on 1.10.11; docs/API.md 2.0.0-cz): while the AI provider takes no request
 of our account (no credit, or its spend limit), one request finds out, then nothing is sent for 5 minutes, then one
@@ -692,6 +697,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there (since 1.10.12
   `ai.reason` `resting`: the AI's part comes later by itself) ·
   `DELETE /api/assist/sessions/{id}`.
+  `action_items` are what the model proposes to do next. Nobody agreed to them, so they stay in the report: nothing of a
+  report goes into a project's memory. `memory_added` is `0` in reports made since 1.10.13; a report stored before keeps
+  the number it had.
   **What nobody said (additive):** a sentence with a number, a price, a date, a day or a code that nobody said in the call ends
   with "(verify)" (in Urdu letters "(تصدیق کریں)") in `summary`, `summary_translation`, `better_answer`, `mistakes`, `promises`,
   `action_items`, `facts` and `running_summary`. The email goes to somebody else, so there it is left out:

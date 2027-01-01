@@ -9,12 +9,8 @@ use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
 use App\Models\AssistUsage;
-use App\Models\Client;
-use App\Models\ClientMemoryItem;
-use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\Http\Pricing;
 use App\Services\NumberChecks;
-use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
@@ -23,7 +19,6 @@ use App\Stt\LanguageChoice;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * The post-call report of a Live Assist session (v1.9 L7, docs/PLAN_V1_9.md L7), made by MakeAssistReportJob:
@@ -36,7 +31,8 @@ use Illuminate\Support\Facades\DB;
  *   three grammar fixes;
  * - from the model (config `assist.report.model`, one call billed to the session's allowance, Practice's for
  *   Practice): the summary (and in the prep's language when it asked for language help), mistakes against the facts
- *   ledger, promises, action items (added to the prep's project memory after a live call) and a follow-up email;
+ *   ledger, promises, action items (proposals: they stay in the report, never in a project's memory) and a follow-up
+ *   email;
  * - after the call (V23-30, plan CA-B7): a client or boss call's follow-up message (FollowUpDraft: only what the call
  *   said), an interview's or Practice's three hardest questions to practice again, and how many of the prepared
  *   questions came up (PrepCoverage) with the prep's id for "Use again for the next round".
@@ -49,7 +45,7 @@ final class AssistReport
 {
     public const VERSION = 1;
 
-    public function __construct(private readonly AssistReportAi $ai, private readonly AssistBudget $budget, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly AssistReportAi $ai, private readonly AssistBudget $budget) {}
 
     /**
      * @param  array<string, mixed>|null  $previous  the report made before, if any
@@ -67,7 +63,7 @@ final class AssistReport
         $qa = $this->pairs($session, $turns, $suggestions);
         $coaching = self::coaching($turns);
 
-        [$ai, $words, $isNew] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $own, $qa, $previous);
+        [$ai, $words] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $own, $qa, $previous);
         foreach ($qa as $i => $item) {
             $verdict = $words['qa'][$item['index']] ?? null;
             // An unanswered question is missed whatever the model says.
@@ -76,8 +72,6 @@ final class AssistReport
                 ? (($verdict['better_answer'] ?? '') !== '' ? $verdict['better_answer'] : null) : null;
         }
         $coaching['grammar'] = $words['grammar'];
-        // Only a new answer writes the project's lines: with the words of the report before, the person may have changed or deleted them since.
-        $memory = $isNew ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
         $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
         $sign = NumberChecks::on() ? self::signer($turns) : static fn (string $text): string => $text;
 
@@ -100,7 +94,8 @@ final class AssistReport
             'promises' => $words['promises'],
             'coaching' => $coaching,
             'action_items' => $words['action_items'],
-            'memory_added' => $memory,
+            // The apps know this field. What the model proposes is no decision, so a report adds nothing to a project's memory.
+            'memory_added' => 0,
             'follow_up_email' => $words['follow_up_email'],
             // Only when nothing of the email was left: what it said.
             ...array_filter(['email_left_out' => $words['email_left_out'] ?? []]),
@@ -260,7 +255,7 @@ final class AssistReport
      *
      * @param  list<array<string, mixed>>  $qa
      * @param  array<string, mixed>|null  $previous
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
      */
     private function words(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa, ?array $previous): array
     {
@@ -328,7 +323,7 @@ final class AssistReport
 
         $words = self::clean($answer['data'], $qa, $prep, $session->practice, $input);
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], NumberChecks::on() ? self::withDoubts($words, $turns, $input) : $words, true];
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], NumberChecks::on() ? self::withDoubts($words, $turns, $input) : $words];
     }
 
     /**
@@ -417,15 +412,15 @@ final class AssistReport
      * No new answer of the model: what it wrote for the report before, or nothing and [$reason].
      *
      * @param  array<string, mixed>|null  $previous
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
      */
     private static function without(string $status, string $reason, int $runs, ?array $previous): array
     {
         if ($previous !== null && ($previous['ai']['status'] ?? null) === 'ready') {
-            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous), false];
+            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous)];
         }
 
-        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs], self::empty(), false];
+        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs], self::empty()];
     }
 
     /** The report runs of [$session] so far: its report-<id>-N usage rows (pending, settled or lost). */
@@ -641,50 +636,6 @@ final class AssistReport
             'follow_up_email' => $report['follow_up_email'] ?? null, 'email_left_out' => (array) ($report['email_left_out'] ?? []),
             'follow_up' => $report['follow_up'] ?? null,
         ];
-    }
-
-    /**
-     * The action items of a live call into its prep's project memory (L7), replacing the ones this session added
-     * before; pinned lines stay. Not for Practice, nor for a project whose AI notes are off. Returns how many.
-     *
-     * @param  list<string>  $items
-     */
-    private function remember(AssistSession $session, ?AssistPrep $prep, array $items): int
-    {
-        if ($session->practice || ! $prep instanceof AssistPrep || $prep->client_id === null) {
-            return 0;
-        }
-        // Only the person's own project in the session's workspace (projects are private, v1.5).
-        $project = Client::query()->withoutGlobalScopes()->where('workspace_id', $session->workspace_id)->where('user_id', $session->user_id)->find($prep->client_id);
-        if (! $project instanceof Client || ! $project->ai_notes) {
-            return 0;
-        }
-        $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
-
-        return DB::transaction(function () use ($session, $project, $items, $day): int {
-            // Deleted while the model wrote (minutes): nothing of the call is kept. A delete waits for this lock, and then
-            // takes these lines with it (AssistRecords::eraseSession).
-            if (AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($session->id)->lockForUpdate()->value('id') === null) {
-                return 0;
-            }
-            ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
-            foreach ($items as $item) {
-                ClientMemoryItem::query()->withoutGlobalScopes()->create([
-                    'workspace_id' => $session->workspace_id,
-                    'client_id' => $project->id,
-                    'kind' => 'decision',
-                    // The sign to check stays with it, always in the same letters: the project's memory reads it.
-                    'text' => mb_substr('My action: '.str_replace(SaidNumbers::VERIFY_URDU, SaidNumbers::VERIFY, $item), 0, 500),
-                    'happened_on' => $day,
-                    // The recording made with it, when there is one, is the call the line cites.
-                    'source_type' => $session->capture_session_id !== null ? 'call' : 'user',
-                    'source_id' => $session->capture_session_id,
-                    'assist_session_id' => $session->id,
-                ]);
-            }
-
-            return count($items);
-        });
     }
 
     private static function clock(int $ms): string

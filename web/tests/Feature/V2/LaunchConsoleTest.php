@@ -18,6 +18,7 @@ use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/../Assist/Support/assist_helpers.php';
@@ -78,6 +79,11 @@ function launchAssistUsed(User $user, int $minutes, float $usd = 0.0, bool $prac
 }
 
 describe('Live Assist time left (PR-C02)', function () {
+    beforeEach(function () {
+        // In the middle of a month, so the minutes before now (launchAssistUsed()) count in the same month.
+        $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
+    });
+
     it('shows Free\'s live minutes left and Practice\'s under Plan & usage and on the Overview, as they are used', function () {
         $user = launchConsoleAs($this, assistPerson('free')->user, 'en');
 

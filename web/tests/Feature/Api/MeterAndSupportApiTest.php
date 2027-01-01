@@ -73,6 +73,8 @@ it('sends no limit for the super admin, with the seconds really used, and keeps 
 });
 
 it('never says more was used than the allowance', function () {
+    // Mid-month, so the session that began 5 minutes ago is still in this month.
+    Carbon::setTestNow(Carbon::parse('2026-12-18 10:00:00', 'UTC'));
     $allowance = app(AssistPlans::class)->allowance($this->device->workspace_id, false)['seconds'];
     AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->person->id, 'mode' => 'fast', 'practice' => false,
         'platform' => 'android', 'status' => 'ended', 'started_at' => now()->subMinutes(5), 'ended_at' => now(), 'seconds_used' => $allowance + 500]);

@@ -19,6 +19,7 @@ use App\Services\AuditLog;
 use App\Services\InterfaceFlags;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -39,6 +40,8 @@ uses(ApiClient::class);
  */
 
 beforeEach(function () {
+    // In the middle of a month, so a session that began an hour or two before (tierSession()) counts in the same month.
+    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
     $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     assistRelaySetUp();
     Storage::fake('recordings');

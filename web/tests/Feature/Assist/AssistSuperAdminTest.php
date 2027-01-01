@@ -19,6 +19,7 @@ use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -34,7 +35,11 @@ uses(ApiClient::class);
  * customer, keep their plan's limits.
  */
 
-beforeEach(fn () => assistRelaySetUp());
+beforeEach(function () {
+    // In the middle of a month, so the hours before now (superAdminUsedUp()) count in the same month.
+    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
+    assistRelaySetUp();
+});
 
 /** Uses up all of [$device]'s person's month on Business: live and Practice time, and the live model budget. */
 function superAdminUsedUp(Device $device): void

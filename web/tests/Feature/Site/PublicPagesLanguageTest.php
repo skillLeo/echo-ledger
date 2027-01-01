@@ -31,6 +31,8 @@ uses(InteractsWithDeviceApi::class);
  */
 
 beforeEach(function () {
+    // Before the days on which the links below end (31 December 2026 and 3 January 2027).
+    $this->travelTo(Carbon::parse('2026-12-25 10:00:00'));
     [$this->device, $this->token] = $this->enroll(platform: 'android');
     $this->owner = User::query()->findOrFail($this->device->user_id);
     $this->project = Client::factory()->create(['user_id' => $this->owner->id, 'name' => 'قریشی ٹیکسٹائل']);
@@ -206,7 +208,6 @@ describe('a request link\'s files page', function () {
 describe('a share link\'s pages', function () {
     it('read a shared recording in Urdu: its day, length, expiry, download, view, back link and footer', function () {
         $path = publicLangShare($this, $this->call, ['include_audio' => true, 'allow_download' => true, 'expires_at' => Carbon::parse('2026-12-31 18:00:00'), 'view' => 'roman']);
-        $this->travelTo(Carbon::parse('2026-12-25 10:00:00'));
 
         $page = publicLangOpen($this, $path, 'ur')->assertOk();
         $text = publicLangText($page);
@@ -265,7 +266,6 @@ describe('a share link\'s pages', function () {
 
     it('read a shared project in Urdu: how many recordings, the expiry, each one\'s day, and an empty project', function () {
         $path = publicLangShare($this, $this->project, ['expires_at' => Carbon::parse('2026-12-31 18:00:00')]);
-        $this->travelTo(Carbon::parse('2026-12-25 10:00:00'));
 
         $page = publicLangOpen($this, $path, 'ur')->assertOk();
         $text = publicLangText($page);
@@ -353,7 +353,6 @@ describe('a share link\'s pages', function () {
         $project = publicLangShare($this, $this->project, ['expires_at' => $expires]);
         $locked = publicLangShare($this, $this->call, ['audience' => 'password', 'password' => 'kholo-123']);
         $people = publicLangShare($this, $this->call, ['audience' => 'people', 'people' => ['ana@example.com']]);
-        $this->travelTo(Carbon::parse('2026-12-25 10:00:00'));
         $urdu = ['ڈاؤن لوڈ کریں', 'لنک کی میعاد', 'ریکارڈنگز', 'میں کھولیں', 'شیئر کیا گیا', 'صرف دیکھنے کے لیے', 'ویو، جسے', 'پاس ورڈ', 'سائن اِن', 'اکتوبر', 'دسمبر'];
         $english = function (TestResponse $page) use ($urdu): string {
             $html = (string) $page->getContent();
