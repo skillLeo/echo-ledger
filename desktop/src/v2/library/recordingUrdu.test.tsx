@@ -202,7 +202,8 @@ describe("the recording page in Urdu", () => {
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
     const steps = within(screen.getByRole("list", { name: "پیش رفت" }));
     expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["اپ لوڈ ہو گئی (مکمل)", "ٹرانسکرپٹ بن رہا ہے", "بہتر بنائیں"]);
-    expect(screen.getByText("ٹرانسکرپٹ بن رہا ہے…")).toBeInTheDocument();
+    // The steps say it; no chip beside the facts says it again.
+    expect(within(document.querySelector(".el-page__meta") as HTMLElement).queryByText("ٹرانسکرپٹ بن رہا ہے…")).toBeNull();
     const empty = screen.getByRole("heading", { name: "ٹرانسکرپٹ بن رہا ہے" }).parentElement as HTMLElement;
     expect(empty).toHaveTextContent(`ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso("40 s")} باقی`);
     fireEvent.click(screen.getByRole("button", { name: "تیار ہونے پر مجھے بتائیں" }));

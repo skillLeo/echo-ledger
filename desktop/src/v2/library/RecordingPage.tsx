@@ -24,7 +24,7 @@ import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
 import { giveUpLine, hasNewerText, keepLine, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
 import { isAnswerLost } from "../../lib/connection";
-import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
+import { convertingText, defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettings, openSettingsSection } from "../../lib/entitlements";
@@ -34,7 +34,7 @@ import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/PlanBadge";
-import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, VocabularyOfferV2 } from "./recordingExtras";
+import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, UploadingPlace, VocabularyOfferV2 } from "./recordingExtras";
 import { ImproveAnnouncer, ImproveBanner, ImproveDialog, VersionsDialog, type ImproveSpeakers } from "./improve";
 import { IMPROVE_POLL_MS, improveActive, improveLine, improveRefusal, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
 import { screenMarker } from "../../lib/screens";
@@ -46,7 +46,7 @@ import { currentPlatform, popupNative } from "../actions/popup";
 import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
 import { SourceAvatar } from "./SourceAvatar";
-import { rowState, STATE_WORDS } from "./model";
+import { rowState, STATE_WORDS, wayOf } from "./model";
 import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./recordingMenuParts";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
@@ -375,6 +375,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views, viewsStatus]);
   const barView = viewsMaking ? improvingView(views?.progress ?? viewsInfo?.progress, showAs, viewsInfo?.default) : null;
+  const barPercent = barView ? viewPercent(views?.progress ?? viewsInfo?.progress, barView) : null;
   const failedView = viewsStatus === "failed" && tDetail?.kind === "final" ? (showAs !== "original" ? showAs : defaultViewOf(viewsInfo)) : null;
   const [retrying, setRetrying] = useState(false);
   const retryViews = async () => {
@@ -1273,10 +1274,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               ? <Button size="sm" variant="quiet" icon={Icons.FolderIcon} onClick={() => onOpenProject(item.client!.id)} aria-label={t("Open project :name", { name: item.client.name })}>{item.client.name}</Button>
               : <span dir="auto">{item.client.name}</span>)}
             {item.title_auto && item.title?.trim() && <Badge>{t("Automatic title")}</Badge>}
-            {state === "ready" ? null
+            {/* On its way the steps under this line say what goes on: no chip says it again. */}
+            {state === "ready" || wayOf(item, rowState(item), null) ? null
               : state === "failed" ? <Badge tone="danger">{t("Transcription failed")}</Badge>
                 : state === "no_audio" ? <Badge>{t("Nothing was heard")}</Badge>
-                  : item.transcript?.final_status ? <Badge tone="accent">{t("Transcribing…")}</Badge> : <Badge>{rowState(item)?.text ?? STATE_WORDS.audio_only}</Badge>}
+                  : <Badge>{rowState(item)?.text ?? STATE_WORDS.audio_only}</Badge>}
             {(item.labels?.length ?? 0) > 0 && (
               <ul className="el-recording__labels" aria-label={t("Labels")}>
                 {item.labels!.map((l) => {
@@ -1286,7 +1288,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               </ul>
             )}
           </div>
-          <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} say={onMessage} />
+          <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} making={convertingText(barView, null)} percent={barPercent} say={onMessage} />
           {/* What the plan leaves out here, each with the plan that has it (classic's locked chips; none when all are in). */}
           <p className="el-recording__locked el-caption" data-testid="locked-chips">
             {item.transcript?.final_status && <LockedChip feature="premium_engines" label={t("Premium engines")} />}
@@ -1408,7 +1410,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
                   {editing ? <span className="el-caption el-secondary">{t("Show as is off while you edit: you edit the words as heard.")}</span> : <Segmented label={t("Show as")} value={showAs} onChange={(v) => void chooseView(v)}
                     options={[...VIEW_ORDER.filter((v) => viewsInfo!.available.includes(v)).map((v) => ({ value: v as ShowAs, label: viewLabel(v), lang: viewLang(v) })),
                       { value: "original" as ShowAs, label: t("Original") }]} />}
-                  {barView && <ConvertingLine view={barView} percent={viewPercent(views?.progress ?? viewsInfo?.progress, barView)} />}
+                  {barView && <ConvertingLine view={barView} percent={barPercent} />}
                   {!barView && failedView && <ConvertingLine view={failedView} failed retrying={retrying} onRetry={() => void retryViews()} />}
                   {/* The converting line says it while the view is written or could not be (U19): no second caption then. */}
                   {showAs !== "original" && !barView && !failedView && (
@@ -1457,7 +1459,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             <EmptyState icon={Icons.TranscriptIcon} title={t("The transcript is empty")} body={t("No speech was detected in this recording.")} />
           ) : state === "processing" && item.transcript?.final_status ? (
             <EmptyState icon={Icons.TranscriptIcon} title={t("Transcribing")}
-              body={`${transcribingLine(item.transcript?.final_progress ?? tDetail?.progress)} ${t("The transcript appears here when it is ready. You can keep working meanwhile.")}`} />
+              body={<>{transcribingLine(item.transcript?.final_progress ?? tDetail?.progress)}<br />{t("The transcript appears here when it is ready. You can keep working meanwhile.")}</>} />
+          ) : rowState(item)?.key === "waiting_to_upload" ? (
+            <UploadingPlace item={item} />
           ) : state === "no_audio" ? (
             <EmptyState icon={Icons.MicIcon} title={t("Nothing was heard")} body={t("The recording has no sound to transcribe. Check the microphone and system audio before the next call.")} />
           ) : (

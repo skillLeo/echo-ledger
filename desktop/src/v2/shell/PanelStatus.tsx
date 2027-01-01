@@ -11,8 +11,9 @@
 // problem or of recording, and how a Sync now went; the Library's own syncs say nothing. The window's language.
 import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/Menu";
-import { Icon, Icons } from "../components";
+import { Icon, Icons, Ring } from "../components";
 import { useSyncClock, useSyncSpeaker } from "../library/syncClock";
+import { useSending } from "../../lib/uploadsNow";
 import { t, tc } from "../../i18n";
 import type { ServerNotices } from "../../lib/ipc";
 import { openFreeUp } from "../../lib/storage";
@@ -39,6 +40,8 @@ export type PanelLineInput = {
   failed: number;
   /** Recordings kept on this computer because the account's storage is full. */
   held?: number;
+  /** The server gave no answer: the uploads wait and go on by themselves. */
+  paused?: boolean;
 };
 
 export type PanelLine = {
@@ -72,7 +75,7 @@ export function panelLine(s: PanelLineInput): PanelLine {
   // A Sync now under way (Retry after "Couldn't sync" too) shows before the last sync's problem.
   if (s.syncing) return { tone: "busy", text: t("Syncing…") };
   if (s.syncError) return { tone: "problem", text: t("Couldn't sync"), action: "sync" };
-  if (s.pending > 0) return { tone: "busy", text: tc("Uploading :count recording…|Uploading :count recordings…", s.pending) };
+  if (s.pending > 0) return { tone: "busy", text: s.paused ? t("Paused. It tries again by itself.") : tc("Uploading :count recording…|Uploading :count recordings…", s.pending) };
   // A viewer's (UX-10): recording is off for them; when it last synced is in the details.
   if (s.status.kind === "idle") return { tone: "off", text: s.status.text };
   if (s.syncedAt === null) {
@@ -115,9 +118,12 @@ export function PanelStatus({ status, auto, pending, waiting, failed, held = 0, 
   onAutoRecord?: () => void;
 }) {
   const clock = useSyncClock();
+  // The file that goes up now, as its row has it (lib/uploadsNow.ts); read only while something does.
+  const sending = useSending(pending > 0);
   // "Syncing…" only for a Sync now the person asked for (the panel's, the File menu's, ⌘R or F5, the search's).
+  const syncing = clock.asked && clock.syncing;
   const line = panelLine({
-    status, auto, syncing: clock.asked && clock.syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed, held,
+    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed, held, paused: sending.paused,
   });
   // How an asked sync went is this line's to show and say while nothing above a sync is on it (syncSaid): no notice
   // says it again. Otherwise the one who asked says an error.
@@ -200,6 +206,7 @@ export function PanelStatus({ status, auto, pending, waiting, failed, held = 0, 
         onClick={() => (at ? setAt(null) : open())}>
         <span className="el-panel-status__mark" aria-hidden="true">
           {line.tone === "ok" ? <Icon icon={Icons.CheckIcon} /> : line.tone === "problem" ? <Icon icon={Icons.WarningIcon} />
+            : line.tone === "busy" && !syncing ? <Ring size="line" value={sending.percent} still={sending.paused} />
             : line.tone === "busy" ? <span className="el-spinner" />
               : line.tone === "recording" ? <span className="el-status el-status--recording"><span className="el-status__dot" /></span>
                 : line.tone === "offered" ? <span className="el-status el-status--offered"><span className="el-status__dot" /></span>

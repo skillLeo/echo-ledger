@@ -9,8 +9,9 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { resetSyncClock, syncLibrary, syncSaid } from "../library/syncClock";
 import { paletteCommands } from "../../views/main/CommandPalette";
 import { closeFreeUp, useFreeUpRequest } from "../../lib/storage";
-import { makeStatus } from "../../test/fixtures";
-import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import type { UploadItem } from "../../lib/ipc";
+import { makeStatus, makeUploadItem } from "../../test/fixtures";
+import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -114,6 +115,32 @@ describe("the panel's status line (UX-05)", () => {
   const line = () => screen.getByTestId("panel-status");
   const said = () => screen.getByTestId("panel-status-said");
   const items = (menu: HTMLElement) => [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent);
+
+  it("uploading: the ring of the file that goes up now, as its row has it, following the core in any place; a Sync now keeps its own sign (DS-11)", async () => {
+    const file = (id: string, over: Partial<UploadItem>) => makeUploadItem(id, { imported: true, title: id, ...over });
+    respond("upload_list", [file("a", { state: "uploading", progress: 33 }), file("b", {})]);
+    const { rerender, unmount } = render(<PanelStatus {...props({ pending: 2 })} />);
+    await act(flushAsync);
+    const arc = () => line().querySelector(".el-ring__arc")!;
+    expect(line()).toHaveTextContent("Uploading 2 recordings…");
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "67");
+    expect(line().querySelector(".el-spinner"), "nothing turns round and round").toBeNull();
+    await act(() => emitEvent("uploads:changed", [file("a", { state: "uploading", progress: 80 }), file("b", {})]));
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "20");
+    // Before the next file's first part is there nobody knows: the circle alone.
+    await act(() => emitEvent("uploads:changed", [file("b", { state: "uploading" })]));
+    expect(arc()).toHaveClass("el-ring__arc--none");
+    // No answer from the server: it says that it is paused, and the ring stands where it stopped, without the accent.
+    await act(() => emitEvent("uploads:changed", [file("b", { progress: 40, attempts: 1, lastError: "The server is busy." })]));
+    expect(line()).toHaveTextContent("Paused. It tries again by itself.");
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "60");
+    expect(line().querySelector(".el-ring")).toHaveClass("el-ring--still");
+    rerender(<PanelStatus {...props({ pending: 0 })} />);
+    expect(line().querySelector(".el-ring")).toBeNull();
+    await act(flushAsync);
+    expect(listenerCount("uploads:changed"), "it listens only while something goes up").toBe(0);
+    unmount();
+  });
 
   it("is one line; a press opens its details: what it says, Sync now and Auto-record, each doing its thing", () => {
     const p = props();

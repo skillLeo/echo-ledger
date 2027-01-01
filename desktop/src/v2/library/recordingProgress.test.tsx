@@ -5,8 +5,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, TranscriptDetail, TranscriptViewsState } from "../../lib/ipc";
-import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeItem, makeTranscript } from "../../test/fixtures";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { makeItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
 import { NOTIFY_ASKED } from "./recordingExtras";
 import { readFileSync } from "node:fs";
@@ -53,6 +53,39 @@ describe("the recording page's progress", () => {
     expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Uploaded (done)", "Transcribing", "Improve"]);
     expect(steps.getByText("Transcribing").closest("li")).toHaveAttribute("aria-current", "step");
     expect(steps.getByText("Uploaded").closest("li")).toHaveClass("el-rec-step--done");
+  });
+
+  it("DS-11: each step has the list's sign: a tick, the ring of the running one as far as its parts are done, an empty circle", async () => {
+    await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 4, eta_seconds: 40 } }),
+      makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
+    const [uploaded, transcribing, improve] = within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem");
+    expect(uploaded.querySelector(".el-icon")).not.toBeNull();
+    expect(within(transcribing).getByRole("progressbar", { name: "Transcribing" })).toHaveAttribute("aria-valuenow", "25");
+    expect(improve.querySelector(".el-ring")).toHaveAttribute("aria-hidden", "true");
+    // Said by the steps alone: no chip beside the facts says it again.
+    expect(within(document.querySelector(".el-page__meta") as HTMLElement).queryByText("Transcribing…")).toBeNull();
+  });
+
+  it("DS-11: while it goes up from this computer the page says how far, and doesn't offer a Transcribe the server refuses", async () => {
+    respond("upload_list", [makeUploadItem("u1", { title: "Bilal Usmani", state: "uploading", progress: 42, sessionId: "bilal" })]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    const step = within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[0];
+    expect(step).toHaveTextContent("Uploading… 42%");
+    expect(step).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("heading", { name: "Uploading" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transcribe" })).toBeNull();
+    expect(document.body).not.toHaveTextContent("Waiting to upload");
+    await act(() => emitEvent("uploads:changed", [makeUploadItem("u1", { title: "Bilal Usmani", state: "uploading", progress: 58, sessionId: "bilal" })]));
+    expect(step).toHaveTextContent("Uploading… 58%");
+  });
+
+  it("DS-11: an imported film says that its transcript comes by itself; a recording from a phone that it waits for it", async () => {
+    respond("upload_list", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "queued", sessionId: "bilal" })]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    expect(screen.getByRole("heading", { name: "Waiting to upload" })).toBeInTheDocument();
+    expect(screen.getByText("The transcript appears here when it is ready. You can keep working meanwhile.")).toBeInTheDocument();
+    await act(() => emitEvent("uploads:changed", []));
+    expect(screen.getByText("Waiting for the recording to finish uploading from the device that made it.")).toBeInTheDocument();
   });
 
   it("DT-REC-033: the steps have their own classes, never the Home checklist's", () => {

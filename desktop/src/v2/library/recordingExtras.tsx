@@ -5,10 +5,11 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem } from "../../lib/ipc";
 import { stepOf, stepStates, type Step } from "../../lib/progress";
+import { useSessionUpload } from "../../lib/uploadsNow";
 import { itemState } from "../../lib/library";
 import { peopleNames } from "../../lib/placeNames";
 import { filedByRuleText } from "../../lib/sharing";
-import { Button, Icons } from "../components";
+import { Button, EmptyState, Icon, Icons, Ring } from "../components";
 import { sayProblem, type Say } from "./organise";
 import { lineDir, useT, wordsIn, withParts, type Lang } from "../../i18n";
 
@@ -33,22 +34,30 @@ export const NOTIFY_ASKED = notifyAsked("en");
 
 /**
  * Upload · Transcribe · Improve while a recording is on its way (nothing once it is ready), the one running marked for
- * screen readers too, and "Notify me when ready" while it uploads or is transcribed.
+ * screen readers too, and "Notify me when ready" while it uploads or is transcribed. The signs are the list's: a circle
+ * not begun, the ring of the running one as far as the app knows, a tick.
  */
-export function RecordingStepsV2({ item, improving, say }: {
+export function RecordingStepsV2({ item, improving, making, percent = null, say }: {
   item: Pick<LibraryItem, "id" | "status" | "transcript">;
-  /** The views are being written (the converting line says how far). */
+  /** The views are being written (the converting line says it in words). */
   improving: boolean;
+  /** Which one, for a screen reader at the ring ("Converting to Roman Urdu…"), and how far it is in percent, once its first lines are written. */
+  making?: string;
+  percent?: number | null;
   say: Say;
 }) {
   const { t } = useT();
   const [asked, setAsked] = useState(false);
   const [asking, setAsking] = useState(false);
   useEffect(() => setAsked(false), [item.id]);
-  const { step, line } = stepOf(item);
+  // An upload from this computer says how far it is; one from another device that it is on its way.
+  const now = useSessionUpload(item.id);
+  const { step, line } = stepOf(item, item.status === "uploading" && now ? { ...now, progress: now.percent } : null);
   const failed = itemState(item) === "failed";
   if (!step && !improving) return null;
   const states = stepStates(step, improving, failed);
+  const parts = item.transcript?.final_progress;
+  const far = improving ? percent : step === "upload" ? now?.percent ?? null : parts && parts.total >= 2 ? (parts.done / parts.total) * 100 : null;
   const words = (s: Step) => {
     const state = states[s];
     return s === "upload" && state === "active" && line ? line : stepWords(s, state === "failed" ? "waiting" : state, t);
@@ -69,7 +78,7 @@ export function RecordingStepsV2({ item, improving, say }: {
       <ol className="el-rec-steps" aria-label={t("Progress")}>
         {STEPS.map((s) => (
           <li key={s} className={`el-rec-step el-rec-step--${states[s]}`} data-step={s} aria-current={states[s] === "active" ? "step" : undefined}>
-            <span className="el-rec-step__dot" aria-hidden="true" />
+            {states[s] === "done" ? <Icon icon={Icons.CheckIcon} /> : <Ring size="line" value={states[s] === "active" ? far : null} still={now?.state === "queued"} label={s === "improve" && making ? making : words(s)} />}
             <span className="el-caption">{words(s)}</span>
             {states[s] === "done" && <span className="el-visually-hidden"> {t("(done)")}</span>}
           </li>
@@ -79,6 +88,21 @@ export function RecordingStepsV2({ item, improving, say }: {
         ? <span className="el-caption el-secondary" role="status">{notifyAsked()}</span>
         : <Button size="sm" variant="quiet" icon={Icons.BellIcon} loading={asking} loadingLabel={t("Asking…")} onClick={() => void ask()}>{t("Notify me when ready")}</Button>)}
     </div>
+  );
+}
+
+/**
+ * The transcript's place while the recording goes up: what goes on, and that nobody has to wait here. It had offered
+ * Transcribe, which the server refuses until it has the sound. An imported file is transcribed by itself then; a call may
+ * have been saved as audio only, so nothing is promised for it.
+ */
+export function UploadingPlace({ item }: { item: Pick<LibraryItem, "id"> }) {
+  const { t } = useT();
+  const now = useSessionUpload(item.id);
+  return (
+    <EmptyState icon={Icons.TranscriptIcon} title={now && now.state !== "queued" ? t("Uploading") : t("Waiting to upload")}
+      body={now?.imported ? t("The transcript appears here when it is ready. You can keep working meanwhile.")
+        : t("Waiting for the recording to finish uploading from the device that made it.")} />
   );
 }
 
