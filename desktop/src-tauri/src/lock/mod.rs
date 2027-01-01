@@ -3,8 +3,9 @@
 //! repeated wrong PINs make the next try wait.
 //!
 //! Whether the lock is on, and the PIN's hash, stand in the system's key store beside the sign-in ([`AppLock`],
-//! `net::secrets`): a file in the app's folder can be deleted or changed by anybody at an open computer. Whoever deletes
-//! them there is signed out with it. settings.json says the same again, for what reads the settings.
+//! `net::secrets`): a file in the app's folder can be deleted or changed by anybody at an open computer. Whoever deletes or
+//! changes them there is signed out with it. They are read at the start; what is changed outside while EchoLedger runs
+//! does not count ([`Lock::known`]). settings.json says the same again, for what reads the settings.
 
 pub mod os;
 
@@ -131,11 +132,13 @@ pub struct Lock {
     last_activity: Mutex<Instant>,
     /// When the person at the open app last showed that it is theirs ([`Lock::prove`]).
     proven: Mutex<Option<Instant>>,
+    /// The app lock of this run, none without a PIN; not known before it was read, or when it could not be.
+    known: Mutex<Option<Option<AppLock>>>,
 }
 
 impl Lock {
     pub fn new(locked: bool) -> Self {
-        Self { locked: AtomicBool::new(locked), attempts: Mutex::new(Attempts::default()), last_activity: Mutex::new(Instant::now()), proven: Mutex::new(None) }
+        Self { locked: AtomicBool::new(locked), attempts: Mutex::new(Attempts::default()), last_activity: Mutex::new(Instant::now()), proven: Mutex::new(None), known: Mutex::new(None) }
     }
 
     pub fn is_locked(&self) -> bool {
@@ -153,6 +156,15 @@ impl Lock {
 
     pub fn touch(&self) {
         *self.last_activity.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
+    }
+
+    /// The app lock as it was read at the start and changed in EchoLedger since. None: it could not be read.
+    pub fn known(&self) -> Option<Option<AppLock>> {
+        self.known.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn know(&self, lock: Option<AppLock>) {
+        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = Some(lock);
     }
 
     pub fn last_activity(&self) -> Instant {

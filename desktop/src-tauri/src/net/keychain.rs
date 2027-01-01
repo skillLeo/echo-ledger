@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use super::secrets::{self, Item, SystemItems};
+use super::secrets::{self, Item, Items, SystemItems};
 use crate::lock::AppLock;
 use crate::sign_outs::Ending;
 
@@ -16,7 +16,7 @@ pub trait TokenStore: Send + Sync {
     fn sign_out(&self, ending: Option<Ending>) -> Result<(), String>;
     /// Changes the sign-ins whose server is still to be told, and says which they are then.
     fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String>;
-    /// The app lock, kept beside the token; none while there is no PIN.
+    /// The app lock, kept beside the token; none while there is no PIN. Read at the start (`AppState::settle_app_lock`).
     fn app_lock(&self) -> Result<Option<AppLock>, String>;
     fn set_app_lock(&self, lock: Option<AppLock>) -> Result<(), String>;
 }
@@ -26,6 +26,8 @@ pub(crate) const SERVICE: &str = "com.echoledger.desktop";
 pub(crate) const USER: &str = "device-token";
 /// The sign-ins whose server is still to be told that they ended (`sign_outs`).
 pub(crate) const SIGN_OUTS: &str = "sign-outs";
+/// The app lock (`secrets::read_lock`).
+pub(crate) const APP_LOCK: &str = "app-lock";
 
 /// The token's own item (Windows): `service` is the app identifier's (`secrets::Names::of`).
 pub struct KeyringStore {
@@ -34,15 +36,15 @@ pub struct KeyringStore {
 
 impl TokenStore for KeyringStore {
     fn load(&self) -> Result<Option<String>, String> {
-        Ok(secrets::token_item(&SystemItems, self.item(USER))?.token)
+        secrets::read_token(&SystemItems, self.item(USER), self.item(APP_LOCK))
     }
 
     fn save(&self, token: &str) -> Result<(), String> {
-        secrets::change_token_item(&SystemItems, self.item(USER), |kept| kept.token = Some(token.to_string()))
+        secrets::write_token(&SystemItems, self.item(USER), self.item(APP_LOCK), token)
     }
 
     fn forget(&self) -> Result<(), String> {
-        secrets::change_token_item(&SystemItems, self.item(USER), |kept| kept.token = None)
+        SystemItems.delete(self.item(USER))
     }
 
     fn sign_out(&self, ending: Option<Ending>) -> Result<(), String> {
@@ -55,11 +57,11 @@ impl TokenStore for KeyringStore {
     }
 
     fn app_lock(&self) -> Result<Option<AppLock>, String> {
-        Ok(secrets::token_item(&SystemItems, self.item(USER))?.app_lock)
+        secrets::read_lock(&SystemItems, self.item(USER), self.item(APP_LOCK))
     }
 
     fn set_app_lock(&self, lock: Option<AppLock>) -> Result<(), String> {
-        secrets::change_token_item(&SystemItems, self.item(USER), |kept| kept.app_lock = lock)
+        secrets::write_lock(&SystemItems, self.item(USER), self.item(APP_LOCK), lock.as_ref())
     }
 }
 
