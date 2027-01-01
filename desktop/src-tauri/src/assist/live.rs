@@ -1877,16 +1877,23 @@ fn cancelled_by(state: &crate::AppState) -> Why {
     if super::enabled(&crate::ui_flags::cached(state)) { Why::Declined } else { Why::Failed }
 }
 
-/// Undoes what an attempt turned on; nothing once its person has signed out ([`is_left`]): the recording goes on, with its captions.
+/// What undoing `attempt` does now ([`undo_of`]): nothing once its person has signed out ([`is_left`]), and the recording goes on,
+/// with its captions.
+pub(crate) fn undo_now(state: &crate::AppState, attempt: &Attempt, why: Why) -> Undo {
+    let started = attempt.started_recording.as_deref();
+    let running = state.capture.info().map(|i| i.client_ref);
+    if [started, running.as_deref()].into_iter().flatten().any(|recording| is_left(state, recording)) {
+        return Undo::Nothing;
+    }
+    let by_quit = started.is_some_and(|started| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).by_quit_alone(started));
+    undo_of(attempt, running.as_deref(), by_quit, why)
+}
+
+/// Undoes what an attempt turned on ([`undo_now`]).
 async fn undo(app: &AppHandle, attempt: &Attempt, why: Why) {
     let state = app.state::<crate::AppState>();
     let started = attempt.started_recording.as_deref();
-    let running = state.capture.info().map(|i| i.client_ref);
-    if [started, running.as_deref()].into_iter().flatten().any(|recording| is_left(&state, recording)) {
-        return;
-    }
-    let by_quit = started.is_some_and(|started| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).by_quit_alone(started));
-    match undo_of(attempt, running.as_deref(), by_quit, why) {
+    match undo_now(&state, attempt, why) {
         // The recording it started, by name: one that took its place since (the person stopped it and started their
         // own) is left alone.
         Undo::Discard => {
@@ -4140,7 +4147,7 @@ mod tests {
             ("{ cancelled_by(&state) } else { Why::Gone }).await;", 2), ("running_now.as_deref()), Why::Gone).await;", 1), ("undo(app, &", 8)] {
             assert_eq!(code.matches(says).count(), times, "{says}");
         }
-        assert!(code.contains("match undo_of(attempt, running.as_deref(), by_quit, why) {") && code.contains(".by_quit_alone(started));"));
+        assert!(code.contains("    undo_of(attempt, running.as_deref(), by_quit, why)\n}") && code.contains(".by_quit_alone(started));"));
         assert!(code.contains("if super::enabled(&crate::ui_flags::cached(state)) { Why::Declined } else { Why::Failed }"));
     }
 

@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use tokio::sync::{mpsc, watch};
 
-use super::live::{Armed, AtEnd, Attempt, at_end_of, due_turns, gone_meanwhile, is_left, taken_at_sign_out, taken_by_next, taken_with};
+use super::live::{Armed, AtEnd, Attempt, at_end_of, due_turns, gone_meanwhile, is_left, taken_at_sign_out, taken_by_next, taken_with, undo_now, Undo, Why};
 use super::protocol::ClientMessage;
 use super::{Running, card, client::AssistHandle};
 use crate::actions::press;
@@ -243,6 +243,33 @@ fn the_session_ends_with_its_sign_in_and_the_recording_goes_on() {
     ]);
 }
 
+/// The moment itself: Call Assistant has just begun the recording of a call, its person signs out, and then the start fails, is
+/// stopped or finds its call gone. The recording and the sign-ins are the real ones.
+#[test]
+fn signed_out_while_call_assistant_starts_the_recording_of_a_call_that_recording_goes_on() {
+    for why in [Why::Declined, Why::Failed, Why::Gone] {
+        let app = app();
+        let call = app.begins();
+        // What this start turned on: the recording with its captions, or captions beside a recording that ran already.
+        let starts = [Attempt { started_recording: Some(call.clone()), captions_turned_on: true }, Attempt { started_recording: None, captions_turned_on: true }];
+        let undone = || starts.each_ref().map(|attempt| undo_now(&app.state, attempt, why));
+        assert_eq!(undone(), [Undo::Discard, Undo::CaptionsOff], "{why:?}: its person is here, as ever");
+        let sound = crate::paths::recordings(&app.state.data_dir).join(&call);
+        for who in ["signed out", "somebody else signed in"] {
+            let _guard = app.state.queue_lock.lock().unwrap();
+            app.state.end_sign_in(None);
+            *app.state.token.lock().unwrap() = (who != "signed out").then(|| "SARA-TOKEN".into());
+            assert_eq!(undone(), [Undo::Nothing, Undo::Nothing], "{why:?}, {who}");
+            assert!(app.state.capture.is_recording() && sound.is_dir(), "{why:?}, {who}: it records on");
+        }
+        // Its files are finished and it waits for its choice, like every other.
+        let files = app.quit_lets_go();
+        assert_eq!(undone(), [Undo::Nothing, Undo::Nothing], "{why:?}: also while only a quit finishes its files");
+        assert_eq!(app.decided(files), None);
+        assert!(sound.is_dir(), "{why:?}");
+    }
+}
+
 /// Call Assistant began the recording of a call, and its start fails or is stopped after somebody signed out.
 #[test]
 fn a_start_that_is_undone_never_deletes_the_recording_of_somebody_who_signed_out_since() {
@@ -255,7 +282,7 @@ fn a_start_that_is_undone_never_deletes_the_recording_of_somebody_who_signed_out
     assert!(next.is_none() && !is_left(&app.state, "nobody knows"), "one that is decided about is gone anyway");
     // Asked first, whoever undoes a start and why: every way goes through it.
     let live = include_str!("live.rs").split("\n#[cfg(test)]\nmod ").next().unwrap();
-    in_order(body(live, "async fn undo("), &["let started = attempt.started_recording.as_deref();", "if [started, running.as_deref()].into_iter().flatten().any(|recording| is_left(&state, recording)) {\n        return;", "Undo::Discard => {", "crate::actions::cancel_recording(app, started).await"]);
+    in_order(body(live, "async fn undo("), &["match undo_now(&state, attempt, why) {", "Undo::Discard => {", "crate::actions::cancel_recording(app, started).await"]);
     assert_eq!(live.matches("cancel_recording(").count(), 1, "nothing else of Live Assist discards a recording");
 }
 
