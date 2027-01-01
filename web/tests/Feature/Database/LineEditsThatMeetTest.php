@@ -5,14 +5,17 @@ declare(strict_types=1);
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\Retranscriber;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptImprover;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -79,6 +82,17 @@ it('finds "Use this version" between the two as well', function () {
 
     ($this->sends)('The price is 6,000.', 'The price is four thousand.')->assertStatus(409)->assertJsonPath('code', 'transcript_replaced')->assertJsonPath('transcript.id', $earlier);
     expect($happened())->toBe(1)->and(($this->says)())->toBe('The price is four thousand.');
+});
+
+it('gives the website the better version when an Improve finishes after its page has read the transcript', function () {
+    Filament::setCurrentPanel('app');
+    $this->actingAs($this->owner, 'web');
+    $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->session->id]);
+    $happened = meanwhile('/^select .* from transcripts where .*kind = /', fn () => ($this->improves)());
+
+    $state = $page->call('saveSegment', 0, 'The price is 6,000.', 'The price is 4,000.', $this->id)->effects['returns'][0];
+    expect($happened())->toBe(1)->and($state['clash'])->toBeTrue()->and($state['id'])->toBe($this->better)->and($state['segments'][0]['text'])->toBe('The price is four thousand.')
+        ->and(($this->says)())->toBe('The price is 4,000.')->and(($this->says)($this->better))->toBe('The price is four thousand.');
 });
 
 it('lets the second of two saves wait for the first one, and then find it', function () {

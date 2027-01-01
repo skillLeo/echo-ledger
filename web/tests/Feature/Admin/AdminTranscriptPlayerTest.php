@@ -7,6 +7,7 @@ use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
+use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Process;
@@ -423,6 +424,44 @@ it('saves an edited line through Livewire and shows the new state, or the reason
     $refused = adminRunPlayerScript($html, ['save' => 'refuse']);
     expect($refused['save']['error'])->toBe('Only a finished transcript can be edited.');
 });
+
+/** The page's own script with what somebody else saves in between (tests/js/typed-words.test.mjs), on [$html]. */
+function adminRunTypedWords(string $html): void
+{
+    $page = storage_path('framework/testing/typed-words-'.bin2hex(random_bytes(6)).'.html');
+    @mkdir(dirname($page), 0755, true);
+    file_put_contents($page, $html);
+    $result = Process::path(base_path())->env(['PLAYER_PAGE' => $page])->timeout(60)->run(['node', '--test', 'tests/js/typed-words.test.mjs']);
+    unlink($page);
+
+    expect($result->successful())->toBeTrue($result->output().$result->errorOutput())->and($result->output())->not->toMatch('/# SKIP/');
+}
+
+it('keeps the words typed in a line whose text is newer by now, and never saves them over it unasked', function (bool $isNew) {
+    adminNeedsNode($this);
+    foreach ($isNew ? InterfaceFlags::UI_V2 : [] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $admin = $this->signInAsAdmin();
+    $html = adminPlayerPage($this, $this->sessionWithTranscript($admin, adminCallSegments()));
+    adminRunTypedWords($html);
+
+    // The field shows and sends what the script says, and the box stands under the line with its two buttons.
+    $player = adminPlayerNode($html);
+    $xpath = new DOMXPath($player->ownerDocument);
+    $field = $xpath->query('.//textarea[contains(@class, "el-edit")]', $player)->item(0);
+    expect($field->getAttribute(':value'))->toBe('draft(i)')->and($field->getAttribute('x-on:input'))->toBe('type(i, $el.value)')
+        ->and($field->getAttribute('x-on:blur'))->toBe('save(i, $el.value)')
+        // A plain false for a line nobody typed in: Alpine takes an undefined out of "a.b" for "", and "" disables a field.
+        ->and($field->getAttribute(':disabled'))->toStartWith('!!(');
+    $box = $xpath->query('.//*[@data-seg or @*[name()=":data-seg"]]//*[contains(@class, "el-line-waiting")]', $player)->item(0);
+    expect($box)->not->toBeNull()
+        ->and(preg_replace('/\s+/u', ' ', trim($box->textContent)))->toBe("This line has a newer text now. What you typed wasn't saved: Try again Discard")
+        ->and($xpath->query('.//*[@role="alert"]', $box)->length)->toBe(1)
+        ->and($xpath->query('.//*[@x-text="w.text"]', $box)->item(0)?->getAttribute('dir'))->toBe('auto')
+        ->and($xpath->query('.//*[@x-show="w.why" and @x-text="w.why"]', $box)->length)->toBe(1)
+        ->and(array_map(fn (DOMElement $b): string => $b->getAttribute('x-on:click'), iterator_to_array($xpath->query('.//button', $box))))->toBe(['again(w)', 'drop(w)']);
+})->with(['the classic page' => false, 'the new page' => true]);
 
 // --- Safety and accessibility ---------------------------------------------------------------------------------
 
