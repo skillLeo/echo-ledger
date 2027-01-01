@@ -317,13 +317,15 @@ final class CaptureSessionsTable
     {
         // Since 2.0.0-p also in Needs you, where failures are listed with the calls waiting for a decision.
         $failedView = fn (HasTable $livewire): bool => property_exists($livewire, 'activeTab') && in_array((string) $livewire->activeTab, ['failed', 'needs_you'], true);
+        // The new Library's row has its one Try again in every view (filament.v2.library-row): none beside Delete here.
+        $retryHere = fn (HasTable $livewire): bool => $failedView($livewire) && ! ConsoleV2::library();
         $retry = fn (CaptureSession $record): ?string => FailedUpload::for($record)['retry'] ?? null;
         // In the console's language (since W-213 in the classic Library too; English reads exactly as before).
         $t = fn (string $words, array $replace = []): string => __($words, $replace);
 
         return [
             Action::make('retryFailed')->label(fn (): string => $t('Retry'))->icon(Heroicon::OutlinedArrowPath)->button()->size(Size::Small)
-                ->visible(fn (CaptureSession $record, HasTable $livewire): bool => $failedView($livewire) && $retry($record) === FailedUpload::RETRY_TRANSCRIBE)
+                ->visible(fn (CaptureSession $record, HasTable $livewire): bool => $retryHere($livewire) && $retry($record) === FailedUpload::RETRY_TRANSCRIBE)
                 ->rateLimit(10)
                 ->action(function (CaptureSession $record, FinalTranscriptCoordinator $coordinator) use ($t): void {
                     if ($record->primaryRecording()->first()?->isReady() !== true) {
@@ -336,7 +338,7 @@ final class CaptureSessionsTable
                         ->url(CaptureSessionResource::getUrl('view', ['record' => $record]))->success()->send();
                 }),
             Action::make('retryUpload')->label(fn (): string => $t('Retry'))->icon(Heroicon::OutlinedArrowUpTray)->button()->size(Size::Small)
-                ->visible(fn (CaptureSession $record, HasTable $livewire): bool => $failedView($livewire) && $retry($record) === FailedUpload::RETRY_UPLOAD)
+                ->visible(fn (CaptureSession $record, HasTable $livewire): bool => $retryHere($livewire) && $retry($record) === FailedUpload::RETRY_UPLOAD)
                 ->tooltip(fn (): string => $t('Choose the same file again'))
                 ->alpineClickHandler("\$dispatch('el-upload-pick')"),
             DeleteAction::make('deleteFailed')->label(fn (): string => $t('Delete'))->button()->size(Size::Small)->color('gray')
@@ -764,12 +766,13 @@ final class CaptureSessionsTable
      * convert"). Never its lines. Since U19 `has_views` says views were stored, so a finished transcript whose view is
      * about to be made ("Converting to Roman Urdu…", TranscriptViews::expected) is told apart from one whose views are in.
      */
-    private static function rowTranscriptColumns(mixed $final): mixed
+    public static function rowTranscriptColumns(mixed $final): mixed
     {
         // error_code: a failure with nothing heard says No audio (V2RecordingRow::status), and has nothing to share (UX-22).
-        $final->select(['id', 'capture_session_id', 'kind', 'status', 'error_code', 'language', 'provider', 'completed_at', 'edited_at', 'updated_at'])
+        $final->select(['id', 'capture_session_id', 'kind', 'status', 'error_code', 'language', 'provider', 'attempt_started_at', 'submitted_at', 'completed_at', 'edited_at', 'created_at', 'updated_at'])
             ->selectRaw('SUBSTR(text, 1, '.Transcript::PREVIEW_HEAD_CHARS.') AS text')
-            ->selectRaw("CASE WHEN meta LIKE '%\"making\"%' OR meta LIKE '%\"failed\"%' THEN meta ELSE NULL END AS meta")
+            // While it is made its meta is small and has the parts done (OnTheWay::of).
+            ->selectRaw("CASE WHEN status IN ('pending', 'submitted', 'processing') OR meta LIKE '%\"making\"%' OR meta LIKE '%\"failed\"%' THEN meta ELSE NULL END AS meta")
             ->selectRaw("CASE WHEN JSON_VALID(meta) THEN (CASE WHEN JSON_EXTRACT(meta, '$.views') IS NOT NULL THEN 1 ELSE 0 END) ELSE 0 END AS has_views")
             // Since U19 the snippet is in the view the recording opens in once made: the views' state and the start of
             // each view (a few hundred characters, never every line), read by TranscriptViews::rowPreview.
