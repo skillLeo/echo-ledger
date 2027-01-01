@@ -319,6 +319,7 @@ export function SpeakersDialog({ sessionId, transcriptId, segments, heard, names
   const [refused, setRefused] = useState(0);
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { if (refused) first.current?.focus(); }, [refused]);
+  const says = (label: string) => <span dir="auto" lang={heard}>{`“${saidBy(segments, label)}”`}</span>;
   const save = async () => {
     if (!names) return;
     const changed = changedSpeakerNames(labels, names, typed, remember);
@@ -349,7 +350,7 @@ export function SpeakersDialog({ sessionId, transcriptId, segments, heard, names
         : <Loading label={t("Loading the names")}>{labels.map((l) => <Skeleton key={l} shape="block" />)}</Loading>)}
       {names && labels.map((l, i) => (
         <TextField key={l} ref={i === 0 ? first : undefined} label={l} placeholder={l} value={typed[l] ?? names[l] ?? ""} maxLength={60} onChange={(e) => setTyped((d) => ({ ...d, [l]: e.target.value }))}
-          hint={refused ? <span dir="auto" lang={heard}>{`“${saidBy(segments, l)}”`}</span> : undefined} />
+          hint={refused ? says(l) : undefined} />
       ))}
       {names && hasProject && <Checkbox label={t("Use these names for this project's next recordings")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
     </Dialog>
