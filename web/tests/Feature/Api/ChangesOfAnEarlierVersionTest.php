@@ -27,13 +27,13 @@ beforeEach(function () {
     [$this->device, $this->token] = $this->enroll(platform: 'windows');
     $this->asToken($this->token);
     $this->session = CaptureSession::factory()->create(['user_id' => $this->device->user_id, 'device_id' => $this->device->id]);
-    /** A finished version with a suggested fix of its own, and a line that somebody has corrected, so that there is something to restore. */
+    /** A finished version with a suggested fix of its own, and a line that was corrected, so that there is something to restore. */
     $this->version = function (string $heard, string $corrected, array $fix, TranscriptKind $kind, string $engine): Transcript {
         $line = fn (string $text): array => ['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1200, 'text' => $text];
         $version = $this->session->transcripts()->create(['kind' => $kind, 'provider' => $engine, 'status' => TranscriptStatus::Completed, 'language' => 'en', 'completed_at' => now(),
             'text' => 'Me: '.$heard, 'segments' => [$line($heard)], 'meta' => ['suggestions' => [['line' => 0, 'from' => $fix[0], 'to' => $fix[1], 'reason' => 'name', 'status' => 'open']]]]);
 
-        return app(TranscriptEditor::class)->edit($version, [0 => $corrected])->fresh();
+        return app(TranscriptEditor::class)->saveSegments($version, [$line($corrected)], TranscriptRevision::REPLACE, 'Vocabulary')->fresh();
     };
     $this->shown = ($this->version)('The price is 4,000, Ahmd.', 'The price is 4,000 now, Ahmd.', ['Ahmd', 'Ahmad'], TranscriptKind::Final, 'assemblyai');
     $this->better = ($this->version)('The price is four thousand, Aly.', 'The price is 4,000 in all, Aly.', ['Aly', 'Ali'], TranscriptKind::Alternate, 'soniox');

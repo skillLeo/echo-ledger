@@ -54,41 +54,40 @@ final class TranscriptEditor
 
     /**
      * Replaces the text of the given segments (index => text) and saves a revision. [$was]: the words that stood there in front
-     * of the person; when other ones do by now, nothing is saved ([assertSeen]).
+     * of the person; when other ones do by now, or the recording shows another version, nothing is saved ([assertSeen]).
      *
      * @param  array<int, string>  $edits
      * @param  array<int, string>  $was
      */
-    public function edit(Transcript $transcript, array $edits, ?string $author = null, string $source = TranscriptRevision::EDIT, array $was = []): Transcript
+    public function edit(Transcript $transcript, array $edits, ?string $author = null, string $source = TranscriptRevision::EDIT, array $was = [], bool $isAndroid = false): Transcript
     {
-        return $this->change($transcript, $source, $author, function (array $segments, Transcript $now) use ($edits, $was): array {
+        return $this->change($transcript, $source, $author, function (array $segments, Transcript $now) use ($edits, $was, $isAndroid): array {
             $edited = self::withEdits($segments, $edits);
-            self::assertSeen($now, $segments, $edited, array_intersect_key($was, $edits));
+            self::assertSeen($now, $segments, $edited, array_intersect_key($was, $edits), array_key_first($edits), $isAndroid);
 
             return $edited;
         });
     }
 
     /**
-     * Refuses an edit made over other words than those that stand there now (docs/API.md "Editing transcripts"), with the
-     * transcript the recording shows now ([replacedBy]). Empty words count as not sent, unless the line is empty; a line that
-     * says the new words already is no clash.
+     * Refuses an edit of a version that the recording does not show any more ([replacedBy]), and one made over other words than
+     * those that stand there now (docs/API.md "Editing transcripts"), with the transcript the recording shows now. Whether the
+     * words are others only [$was] tells, which apps up to 2.4.0 do not send; empty ones count as not sent, unless the line is
+     * empty. A line that says the new words already is no clash.
      *
      * @param  list<array<string, mixed>>  $lines  as they are now
      * @param  list<array<string, mixed>>  $edited
      * @param  array<int, string>  $was
      */
-    private static function assertSeen(Transcript $now, array $lines, array $edited, array $was): void
+    private static function assertSeen(Transcript $now, array $lines, array $edited, array $was, ?int $first, bool $isAndroid): void
     {
         $says = static fn (array $line): string => self::words((string) ($line['text'] ?? ''));
         $seen = array_filter(array_map(self::words(...), $was), static fn (string $words, int $i): bool => $words !== '' || $says($lines[$i]) === '', ARRAY_FILTER_USE_BOTH);
-        if ($seen === []) {
-            return;
-        }
-        $newer = self::replacedBy($now);
+        // Phones up to 2.4.0 send no words and are not refused: their sheet stays open, and its next press would hit another sentence of the newer version. From 2.4.1 on they send them.
+        $newer = $isAndroid && $seen === [] ? null : self::replacedBy($now);
         if ($newer !== null) {
             throw new ApiError(409, 'transcript_replaced', "This recording has a newer version of its text now. What you typed wasn't saved.",
-                ['index' => array_key_first($seen), 'transcript' => new TranscriptResource($newer)]);
+                ['index' => $first, 'transcript' => new TranscriptResource($newer)]);
         }
         foreach ($seen as $index => $words) {
             if ($words !== $says($lines[$index]) && $says($edited[$index]) !== $says($lines[$index])) {
@@ -99,13 +98,14 @@ final class TranscriptEditor
     }
 
     /**
-     * The version that the recording shows now instead of [$now] (an Improve or "Use this version" made it its transcript); null
-     * while it is this one. Asked under the row's lock: whoever makes another version the recording's transcript locks the row
-     * of this one too.
+     * The version that the recording shows now instead of [$now] (an Improve or "Use this version" made it its transcript, or the
+     * final words came after the captions); null while it is this one. Asked under the row's lock: whoever makes another version
+     * the recording's transcript locks the row of this one too. Only the final words do not lock the captions' row: for those
+     * the final transcript is locked here, so a change of the captions waits for words that are just being saved, and finds them.
      */
     public static function replacedBy(Transcript $now): ?Transcript
     {
-        $shown = $now->kind === TranscriptKind::Final ? $now : self::shownBy($now->captureSession);
+        $shown = $now->kind === TranscriptKind::Final ? $now : self::shownBy($now->captureSession, isLocked: $now->kind === TranscriptKind::Live);
 
         return $shown === null || $shown->is($now) ? null : $shown;
     }
@@ -120,9 +120,13 @@ final class TranscriptEditor
     }
 
     /** The transcript a recording shows now: its final one, or its captions while that one has no words yet. */
-    private static function shownBy(CaptureSession $session): ?Transcript
+    private static function shownBy(CaptureSession $session, bool $isLocked): ?Transcript
     {
-        $final = $session->finalTranscript()->first();
+        $asked = $session->finalTranscript();
+        if ($isLocked) {
+            $asked->lockForUpdate();
+        }
+        $final = $asked->first();
 
         return $final !== null && $final->segments ? $final : $session->liveTranscript()->first() ?? $final;
     }

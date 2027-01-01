@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DevicePlatform;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
@@ -14,8 +15,10 @@ use App\Services\Retranscriber;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptImprover;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -57,6 +60,7 @@ beforeEach(function () {
     /** All that is stored of the first version, without its place among the versions. */
     $this->stored = fn (): array => [array_diff_key(($this->read)()->getRawOriginal(), ['kind' => true, 'updated_at' => true]), TranscriptRevision::query()->pluck('source')->all()];
     $this->presses = [
+        'A line from an older app' => fn () => app(TranscriptEditor::class)->edit(($this->read)(), [0 => 'The price is 5,000 now.']),
         'Accept' => fn () => app(ClientWorkspace::class)->decideFix(($this->read)(), 0, true),
         'Dismiss' => fn () => app(ClientWorkspace::class)->decideFix(($this->read)(), 0, false),
         'Find and replace' => fn () => app(TranscriptEditor::class)->replace(($this->read)(), '4,000', '5,000'),
@@ -87,6 +91,36 @@ it('finds an Improve that finished after the request had read the line', functio
         ->assertJsonPath('transcript.segments.0.text', 'The price is four thousand.');
     expect($happened())->toBe(1)->and(($this->says)())->toBe('The price is 4,000.')->and(($this->says)($this->better))->toBe('The price is four thousand.');
 });
+
+it('finds it also when an older app on a computer sends the line, without the words that stood there', function () {
+    $this->device->update(['platform' => DevicePlatform::Windows]);
+    ($this->offers)();
+    $stored = ($this->stored)();
+    $happened = meanwhile('/^select .* from transcripts where exists /', fn () => ($this->improves)());
+
+    $this->asToken(Fx::token($this->device))->patchJson("/api/transcripts/{$this->id}", ['edits' => [['index' => 0, 'text' => 'The price is 6,000.']]])->assertStatus(409)
+        ->assertJsonPath('code', 'transcript_replaced')->assertJsonPath('index', 0)->assertJsonPath('transcript.id', $this->better);
+    expect($happened())->toBe(1)->and(($this->stored)())->toBe($stored)->and(($this->says)($this->better))->toBe('The price is four thousand.');
+});
+
+it('says it as a reason on a page that was open before it knew to ask: such a page shows no other one', function () {
+    Filament::setCurrentPanel('app');
+    $this->actingAs($this->owner, 'web');
+    $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->session->id]);
+    $happened = meanwhile('/^select .* from transcripts where .*kind = /', fn () => ($this->improves)());
+
+    expect($page->call('saveSegment', 0, 'The price is 6,000.')->effects['returns'][0])->toBe(['error' => "This recording has a newer version of its text now. What you typed wasn't saved."])
+        ->and($happened())->toBe(1)->and(($this->says)())->toBe('The price is 4,000.')->and(($this->says)($this->better))->toBe('The price is four thousand.');
+});
+
+it('answers Dismiss as Accept when the version is deleted after the request had read it: the fix is no longer there', function (bool $accept) {
+    ($this->read)($this->better)->forceFill(['meta' => ['suggestions' => [['line' => 0, 'from' => 'four', 'to' => 'five', 'reason' => 'price', 'status' => 'open']]]])->save();
+    $happened = meanwhile('/^select .* from transcripts where exists /', fn () => app(Retranscriber::class)->discard(($this->read)($this->better)));
+
+    $this->asToken(Fx::token($this->device))->postJson("/api/transcripts/{$this->better}/suggestions/0", ['accept' => $accept])
+        ->assertNotFound()->assertExactJson(['message' => 'That suggestion is no longer open.', 'code' => 'suggestion_not_found']);
+    expect($happened())->toBe(1)->and(($this->says)())->toBe('The price is 4,000.');
+})->with(['Accept' => true, 'Dismiss' => false]);
 
 it('finds "Use this version" between the two as well', function () {
     ($this->improves)();
@@ -205,7 +239,7 @@ it('lets every other press wait for an Improve that is changing the versions, an
     expect($happened())->toBe(1)->and($waits)->toBeTrue()
         ->and($this->presses[$press])->toThrow(fn (ApiError $e) => expect($e->apiCode())->toBe('transcript_replaced')->and($e->extra()['transcript']->id)->toBe($this->better))
         ->and(($this->stored)())->toBe($stored);
-})->with(['Accept', 'Dismiss', 'Find and replace', 'Restore'])->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+})->with(['A line from an older app', 'Accept', 'Dismiss', 'Find and replace', 'Restore'])->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
 
 it('lets an Improve wait for a press that came first: what it changed is in the version it keeps', function (string $press, string $says) {
     ($this->offers)();
@@ -220,8 +254,65 @@ it('lets an Improve wait for a press that came first: what it changed is in the 
 
     expect(($this->says)())->toBe($says)->and(($this->read)()->kind)->toBe(TranscriptKind::Alternate);
 })->with([
+    'A line from an older app' => ['A line from an older app', 'The price is 5,000 now.'],
     'Accept' => ['Accept', 'The price is 5,000 now.'],
     'Dismiss' => ['Dismiss', 'The price is 4,000 now.'],
     'Find and replace' => ['Find and replace', 'The price is 5,000 now.'],
     'Restore' => ['Restore', 'The price is 4,000.'],
 ])->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+
+it('keeps nobody waiting for the version of now while a press on the one before is refused', function (string $press) {
+    ($this->offers)();
+    ($this->improves)();
+    $waits = null;
+    $happened = meanwhile('/^select .* from transcripts where .*kind = /', function () use (&$waits): void {
+        $waits = hasToWait(fn () => app(TranscriptEditor::class)->edit(($this->read)($this->better), [0 => 'The price is 14,000.']));
+    });
+
+    expect($this->presses[$press])->toThrow(ApiError::class)->and($happened())->toBe(1)->and($waits)->toBeFalse()->and(($this->says)($this->better))->toBe('The price is 14,000.');
+})->with(['A line from an older app', 'Accept', 'Find and replace', 'Restore'])->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+
+describe('captions whose final text comes', function () {
+    beforeEach(function () {
+        ($this->offers)();
+        // The captions say what the first version says, with its fix; the final transcript of the recording has no words yet.
+        $row = (array) DB::table('transcripts')->find($this->id);
+        [$this->final, $this->id] = [$this->id, strtolower((string) Str::ulid())];
+        DB::table('transcripts')->insert(['id' => $this->id, 'kind' => 'live'] + $row);
+        DB::table('transcript_revisions')->where('transcript_id', $this->final)->update(['transcript_id' => $this->id]);
+        DB::table('transcripts')->where('id', $this->final)->update(['status' => 'processing', 'text' => null, 'segments' => null, 'edited_at' => null]);
+        /** As TranscriptStore saves a finished text: under the lock of its own row. */
+        $this->finishes = fn () => DB::transaction(fn () => Transcript::query()->whereKey($this->final)->lockForUpdate()->firstOrFail()->update(['status' => TranscriptStatus::Completed,
+            'text' => 'Me: The price is 14,000.', 'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'The price is 14,000.']]]));
+    });
+
+    it('lets a press on them wait for the words that are just being saved, and then find them', function (string $press) {
+        $stored = ($this->stored)();
+        $waits = null;
+        $happened = meanwhile('/^update transcripts set .*segments/', function () use (&$waits, $press): void {
+            $waits = hasToWait($this->presses[$press]);
+        });
+        ($this->finishes)();
+
+        expect($happened())->toBe(1)->and($waits)->toBeTrue()
+            ->and($this->presses[$press])->toThrow(fn (ApiError $e) => expect($e->apiCode())->toBe('transcript_replaced')->and($e->extra()['transcript']->id)->toBe($this->final))
+            ->and(($this->stored)())->toBe($stored);
+    })->with(['A line from an older app', 'Accept', 'Dismiss', 'Find and replace', 'Restore']);
+
+    it('lets the words wait for a press that came first: it is saved in the captions, which the recording showed', function (string $press, string $says) {
+        $waits = null;
+        $happened = meanwhile('/^select .* from transcripts where .*kind = .* for update/', function () use (&$waits): void {
+            $waits = hasToWait($this->finishes);
+        });
+        ($this->presses[$press])();
+        expect($happened())->toBe(1)->and($waits)->toBeTrue()->and(($this->says)())->toBe($says);
+
+        ($this->finishes)();
+        expect(($this->says)($this->final))->toBe('The price is 14,000.');
+    })->with([
+        'A line from an older app' => ['A line from an older app', 'The price is 5,000 now.'],
+        'Accept' => ['Accept', 'The price is 5,000 now.'],
+        'Find and replace' => ['Find and replace', 'The price is 5,000 now.'],
+        'Restore' => ['Restore', 'The price is 4,000.'],
+    ]);
+})->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');

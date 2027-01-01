@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\DevicePlatform;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TranscriptResource;
@@ -50,12 +51,12 @@ final class TranscriptEditController extends Controller
         foreach (array_keys($edits) as $index) {
             $before[$index] = (string) (($transcript->segments ?? [])[$index]['text'] ?? '');
         }
-        $saved = $this->editor->edit($transcript, $edits, $this->author($request), was: $was);
+        /** @var Device $device */
+        $device = $request->user();
+        $saved = $this->editor->edit($transcript, $edits, $this->author($request), was: $was, isAndroid: $device->platform === DevicePlatform::Android);
         // Since v1.4: for a client's recording, the words changed are offered as rules for that client.
         $client = $saved->captureSession->client;
         $learn = $client === null ? [] : TranscriptEditor::learnable($before, $edits, TextReplacements::rules($client->replacements));
-        /** @var Device $device */
-        $device = $request->user();
         if ($client !== null && $this->names->isOn($device->user, (int) $client->workspace_id)) {
             $learn = $this->names->offered($client, $learn);
         }
