@@ -41,6 +41,16 @@ it('is for people of 18 and over, in the Terms and in the Privacy Policy', funct
     'privacy' => ['/privacy', 'EchoLedger is not for children. You must be 18 or older to use it.'],
 ]);
 
+it('says what is true of a recording on a computer, on both public pages, and promises no encryption there', function (string $url, string $before) {
+    $page = html_entity_decode((string) preg_replace('/\s+/', ' ', strip_tags((string) $this->get($url)->assertOk()->getContent())), ENT_QUOTES);
+
+    expect($page)->toContain($before.'a recording waits as a normal file in your own user folder until it has been uploaded. Then it is deleted there. A copy of a recording you play can stay there until you sign out.')
+        ->not->toContain('at every step');
+})->with([
+    'privacy' => ['/privacy', 'On your computer: '],
+    'security' => ['/security', 'On your computer, '],
+]);
+
 it('lists every processor of recordings and what each receives', function () {
     $page = (string) $this->get('/privacy')->getContent();
 

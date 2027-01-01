@@ -3290,6 +3290,7 @@
     "Yours to take or delete": "لینا یا ڈیلیٹ کرنا آپ کے ہاتھ میں",
     "Export everything, or delete your account, at any time.": "کسی بھی وقت سب کچھ ایکسپورٹ کریں، یا اپنا اکاؤنٹ ڈیلیٹ کریں۔",
     "Encryption": "انکرپشن",
+    "On your computer, a recording waits as a normal file in your own user folder until it has been uploaded. Then it is deleted there. A copy of a recording you play can stay there until you sign out.": "آپ کے کمپیوٹر پر ریکارڈنگ اپ لوڈ ہونے تک آپ کے اپنے یوزر فولڈر میں ایک عام فائل کے طور پر رہتی ہے۔ اس کے بعد وہاں سے ڈیلیٹ ہو جاتی ہے۔ آپ جو ریکارڈنگ چلاتے ہیں اس کی ایک کاپی آپ کے سائن آؤٹ کرنے تک وہاں رہ سکتی ہے۔",
     "On your phone, a recording is stored encrypted until it has been uploaded.": "فون پر ریکارڈنگ اپ لوڈ ہونے تک انکرپٹ ہو کر محفوظ رہتی ہے۔",
     "On the server, the audio is encrypted with a key kept apart from the server's own login details.": "سرور پر آڈیو ایک ایسی کی سے انکرپٹ ہوتی ہے جو سرور کی اپنی لاگ اِن تفصیلات سے الگ رکھی جاتی ہے۔",
     "Who can see your recordings": "آپ کی ریکارڈنگز کون دیکھ سکتا ہے",
