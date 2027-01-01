@@ -4,15 +4,24 @@
 
 use std::sync::Mutex;
 
+use super::secrets::{self, Item, SystemItems};
+use crate::sign_outs::Ending;
+
 pub trait TokenStore: Send + Sync {
     fn load(&self) -> Result<Option<String>, String>;
     fn save(&self, token: &str) -> Result<(), String>;
     fn forget(&self) -> Result<(), String>;
+    /// Signed out: the token goes, and `ending` waits for its server to be told (`sign_outs`).
+    fn sign_out(&self, ending: Option<Ending>) -> Result<(), String>;
+    /// Changes the sign-ins whose server is still to be told, and says which they are then.
+    fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String>;
 }
 
 /// The installed app's service (its identifier): another identifier's items are named by it (`secrets::Names::of`).
 pub(crate) const SERVICE: &str = "com.echoledger.desktop";
 pub(crate) const USER: &str = "device-token";
+/// The sign-ins whose server is still to be told that they ended (`sign_outs`).
+pub(crate) const SIGN_OUTS: &str = "sign-outs";
 
 /// The token's own item (Windows): `service` is the app identifier's (`secrets::Names::of`).
 pub struct KeyringStore {
@@ -39,11 +48,26 @@ impl TokenStore for KeyringStore {
             Err(e) => Err(e.to_string()),
         }
     }
+
+    fn sign_out(&self, ending: Option<Ending>) -> Result<(), String> {
+        secrets::keep_ending(&SystemItems, self.item(SIGN_OUTS), ending);
+        self.forget()
+    }
+
+    fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String> {
+        secrets::change_endings(&SystemItems, self.item(SIGN_OUTS), change)
+    }
+}
+
+impl KeyringStore {
+    fn item(&self, user: &'static str) -> Item {
+        Item { service: self.service, user }
+    }
 }
 
 /// In-memory store for tests.
 #[derive(Default)]
-pub struct MemoryStore(pub Mutex<Option<String>>);
+pub struct MemoryStore(pub Mutex<Option<String>>, Mutex<Vec<Ending>>);
 
 impl TokenStore for MemoryStore {
     fn load(&self) -> Result<Option<String>, String> {
@@ -58,5 +82,18 @@ impl TokenStore for MemoryStore {
     fn forget(&self) -> Result<(), String> {
         *self.0.lock().unwrap() = None;
         Ok(())
+    }
+
+    fn sign_out(&self, ending: Option<Ending>) -> Result<(), String> {
+        if let Some(ending) = ending {
+            crate::sign_outs::add(&mut self.1.lock().unwrap(), ending);
+        }
+        self.forget()
+    }
+
+    fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String> {
+        let mut waiting = self.1.lock().unwrap();
+        change(&mut waiting);
+        Ok(waiting.clone())
     }
 }

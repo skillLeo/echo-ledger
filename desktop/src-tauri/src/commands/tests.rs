@@ -808,7 +808,7 @@ fn a_sign_in_or_sign_out_ends_the_sign_in_before_under_the_queue_lock_and_always
     );
     assert!(lock < stamped && stamped < ended && ended < token && token < stop, "{unpair}");
     // The second hearing of a call that runs ends with its sign-in: before the token goes, and after every sign-in.
-    assert!(at(&unpair, "crate::madad::sign_in_ends();") < at(&unpair, "state.token_store.forget()"), "{unpair}");
+    assert!(at(&unpair, "crate::madad::sign_in_ends();") < at(&unpair, "state.token_store.sign_out("), "{unpair}");
     let hearing = at(&adopt, "crate::madad::sign_in_ends();");
     assert!(hearing > token && !adopt[..hearing].trim_end().ends_with('{'), "{adopt}");
     // A sign-out still clears the token when the stamping fails: the next sign-in stamps again first (above).
@@ -1074,6 +1074,12 @@ fn a_rollback_whose_settings_could_not_be_written_back_never_gives_the_keychain_
         fn forget(&self) -> Result<(), String> {
             Err("refused".into())
         }
+        fn sign_out(&self, _: Option<crate::sign_outs::Ending>) -> Result<(), String> {
+            Err("refused".into())
+        }
+        fn sign_outs(&self, _: &mut dyn FnMut(&mut Vec<crate::sign_outs::Ending>)) -> Result<Vec<crate::sign_outs::Ending>, String> {
+            Err("refused".into())
+        }
     }
     state.token_store = Box::new(Refusing);
     let before = TokenBefore::now(&state);
@@ -1091,7 +1097,7 @@ fn a_sign_out_while_a_sign_in_fails_is_never_undone_by_its_rollback() {
     let state = crate::AppState::load(data.path().to_path_buf(), None);
     let (before, id) = sign_in_on_top_of(&state);
     // The sign-out's own steps, as `unpair` takes them.
-    state.token_store.forget().unwrap();
+    state.token_store.sign_out(crate::sign_outs::of(&state)).unwrap();
     {
         let _guard = state.queue_lock.lock().unwrap();
         state.end_sign_in(state.owner());
@@ -1116,7 +1122,7 @@ fn a_sign_out_while_a_sign_in_fails_is_never_undone_by_its_rollback() {
     let at = |needle: &str| unpair.find(needle).unwrap_or_else(|| panic!("{needle}: {unpair}"));
     let one = at("let one_at_a_time = state.sign_in_lock.lock().await;");
     let done = at("    state.note_sign_out()?;\n    drop(one_at_a_time);\n");
-    assert!(one < at("state.token_store.forget()") && at("*state.token.lock().unwrap() = None;") < done, "{unpair}");
+    assert!(one < at("state.token_store.sign_out(") && at("*state.token.lock().unwrap() = None;") < done, "{unpair}");
     assert_eq!(unpair[one..done].matches(".await").count(), 1, "nothing else waits while it is held: {unpair}");
     assert_eq!(unpair.matches("drop(one_at_a_time);").count(), 1, "{unpair}");
     // A sign-in never signs out on its way (it holds the lock).

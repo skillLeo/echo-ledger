@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::keychain::{self, TokenStore};
 use crate::screens::store::{self, KeySource};
+use crate::sign_outs::{self, Ending};
 
 /// A keychain item: its service and account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -32,6 +33,8 @@ pub const ONE: Item = Item { service: keychain::SERVICE, user: "app-secrets" };
 pub const TOKEN: Item = Item { service: keychain::SERVICE, user: keychain::USER };
 /// The installed app's screens key item (Windows, and a Mac before the move).
 pub const SCREENS_KEY: Item = Item { service: store::KEY_SERVICE, user: store::KEY_USER };
+/// The installed app's item of sign-ins whose server is still to be told that they ended (Windows; `sign_outs`).
+pub const SIGN_OUTS: Item = Item { service: keychain::SERVICE, user: keychain::SIGN_OUTS };
 
 /// The keychain items of one app identifier (tauri.conf.json `identifier`): the one item's and the token's service is
 /// the identifier, the screens key's is the identifier and `.screens`. The installed app (com.echoledger.desktop) keeps
@@ -42,10 +45,11 @@ pub struct Names {
     pub one: Item,
     pub token: Item,
     pub screens_key: Item,
+    pub sign_outs: Item,
 }
 
 impl Names {
-    pub const INSTALLED: Names = Names { one: ONE, token: TOKEN, screens_key: SCREENS_KEY };
+    pub const INSTALLED: Names = Names { one: ONE, token: TOKEN, screens_key: SCREENS_KEY, sign_outs: SIGN_OUTS };
 
     /// The items of `identifier`. Made once a run (`system`), so the names live as long as the app.
     pub fn of(identifier: &str) -> Names {
@@ -55,6 +59,7 @@ impl Names {
             one: Item { service, user: ONE.user },
             token: Item { service, user: TOKEN.user },
             screens_key: Item { service: screens, user: SCREENS_KEY.user },
+            sign_outs: Item { service, user: SIGN_OUTS.user },
         }
     }
 }
@@ -100,13 +105,20 @@ struct Content {
     /// Base64, as the screens key's own item keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     screens_key: Option<String>,
+    /// Sign-ins whose server is still to be told that they ended (`sign_outs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sign_outs: Vec<Ending>,
 }
 
 /// Says which secrets are there, never what they are.
 impl std::fmt::Debug for Content {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let shown = |secret: &Option<String>| if secret.is_some() { "<kept>" } else { "<none>" };
-        f.debug_struct("Content").field("device_token", &shown(&self.device_token)).field("screens_key", &shown(&self.screens_key)).finish()
+        f.debug_struct("Content")
+            .field("device_token", &shown(&self.device_token))
+            .field("screens_key", &shown(&self.screens_key))
+            .field("sign_outs", &self.sign_outs.len())
+            .finish()
     }
 }
 
@@ -195,7 +207,7 @@ impl Secrets {
             eprintln!("[echoledger] keychain: the screens key's item stays as it is: {e}");
             return Mode::Two { one_left: false };
         }
-        let content = Content { device_token: token, screens_key: key };
+        let content = Content { device_token: token, screens_key: key, sign_outs: Vec::new() };
         // A fresh install: the one item is written with the first secret.
         if content == Content::default() {
             return Mode::One(content);
@@ -260,13 +272,21 @@ impl Secrets {
         }
     }
 
-    /// Sign-out: the token goes, the screens key stays (screens still waiting for their upload are sealed with it).
+    /// The token goes, the screens key stays (screens still waiting for their upload are sealed with it).
     pub fn forget_token(&self) -> Result<(), String> {
+        self.sign_out(None)
+    }
+
+    /// Sign-out: as `forget_token`, and `ending` waits for its server to be told: in the same write on a Mac.
+    pub fn sign_out(&self, ending: Option<Ending>) -> Result<(), String> {
         let mut mode = self.mode()?;
         match mode.as_mut().expect("settled") {
             Mode::One(content) => {
-                if content.device_token.is_some() {
-                    let next = Content { device_token: None, ..content.clone() };
+                if content.device_token.is_some() || ending.is_some() {
+                    let mut next = Content { device_token: None, ..content.clone() };
+                    if let Some(ending) = ending {
+                        sign_outs::add(&mut next.sign_outs, ending);
+                    }
                     self.items.set(self.names.one, &next.text()?)?;
                     *content = next;
                 }
@@ -278,7 +298,30 @@ impl Secrets {
             }
             Mode::Two { one_left } => {
                 self.take_back_one(one_left)?;
+                keep_ending(self.items.as_ref(), self.names.sign_outs, ending);
                 self.items.delete(self.names.token)
+            }
+        }
+    }
+
+    /// The sign-ins whose server is still to be told, after `change`. Never the first to open the keychain: that may ask
+    /// the person for a password, and nobody has asked for anything here.
+    pub fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String> {
+        let mut mode = self.mode.lock().unwrap_or_else(|p| p.into_inner());
+        match mode.as_mut() {
+            None => Ok(Vec::new()),
+            Some(Mode::One(content)) => {
+                let mut next = content.clone();
+                change(&mut next.sign_outs);
+                if next != *content {
+                    self.items.set(self.names.one, &next.text()?)?;
+                    *content = next;
+                }
+                Ok(content.sign_outs.clone())
+            }
+            Some(Mode::Two { one_left }) => {
+                self.take_back_one(one_left)?;
+                change_endings(self.items.as_ref(), self.names.sign_outs, change)
             }
         }
     }
@@ -311,6 +354,39 @@ impl Secrets {
     }
 }
 
+/// Changes the sign-ins whose server is still to be told, in an item of their own (`item`: Windows, and a Mac that still
+/// has the separate items). Written only when changed; the oldest go when the item does not hold them all (Credential
+/// Manager takes 2,560 bytes).
+pub(crate) fn change_endings(items: &dyn Items, item: Item, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let before: Vec<Ending> = items.get(item)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let mut endings = before.clone();
+    change(&mut endings);
+    if endings == before {
+        return Ok(endings);
+    }
+    loop {
+        if endings.is_empty() {
+            return items.delete(item).map(|()| endings);
+        }
+        match serde_json::to_string(&endings).map_err(|e| e.to_string()).and_then(|text| items.set(item, &text)) {
+            Ok(()) => return Ok(endings),
+            Err(_) if endings.len() > 1 => drop(endings.remove(0)),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Notes `ending` in an item of its own, before the token goes: a crash between the two loses neither. One that can't be
+/// noted never stops the sign-out.
+pub(crate) fn keep_ending(items: &dyn Items, item: Item, ending: Option<Ending>) {
+    let Some(ending) = ending else { return };
+    if let Err(e) = change_endings(items, item, &mut |endings| sign_outs::add(endings, ending.clone())) {
+        eprintln!("[echoledger] keychain: the server is not told of this sign-out: {e}");
+    }
+}
+
 /// The device token's store, over the shared secrets.
 pub struct SecretToken(pub Arc<Secrets>);
 
@@ -325,6 +401,14 @@ impl TokenStore for SecretToken {
 
     fn forget(&self) -> Result<(), String> {
         self.0.forget_token()
+    }
+
+    fn sign_out(&self, ending: Option<Ending>) -> Result<(), String> {
+        self.0.sign_out(ending)
+    }
+
+    fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String> {
+        self.0.sign_outs(change)
     }
 }
 
@@ -370,6 +454,9 @@ mod tests {
         broken_deletes: Mutex<HashSet<Item>>,
         /// Reads that fail once the item is there (a read-back), while a read of a missing item answers.
         broken_read_backs: Mutex<HashSet<Item>>,
+        /// The most characters an item holds.
+        most: Mutex<Option<usize>>,
+        writes: Mutex<usize>,
         /// Each write waits this long before it lands, so writes at once overlap.
         slow_writes: Mutex<Option<std::time::Duration>>,
         reads: Mutex<Vec<Item>>,
@@ -435,6 +522,10 @@ mod tests {
             if self.broken_writes.lock().unwrap().contains(&item) {
                 return Err("the keychain is locked".into());
             }
+            if self.most.lock().unwrap().is_some_and(|most| value.len() > most) {
+                return Err("the item is too small".into());
+            }
+            *self.writes.lock().unwrap() += 1;
             let slow = *self.slow_writes.lock().unwrap();
             if let Some(wait) = slow {
                 std::thread::sleep(wait);
@@ -487,7 +578,7 @@ mod tests {
         token.save("tok-1").unwrap();
         let stored: Vec<Item> = fake.items.lock().unwrap().keys().copied().collect();
         assert_eq!(stored, vec![ONE], "one item");
-        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&key)) });
+        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&key)), ..Content::default() });
         // The next run (an update) finds both in the one item.
         let (token, keys) = mac(&fake);
         assert_eq!(token.load(), Ok(Some("tok-1".into())));
@@ -512,7 +603,7 @@ mod tests {
         let (token, keys) = mac(&fake);
         assert_eq!(token.load(), Ok(Some("tok-1".into())));
         assert_eq!(keys.load_or_create(), Ok(KEY), "the same key: the saved screens stay readable");
-        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&KEY)) });
+        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&KEY)), ..Content::default() });
         assert!(!fake.has(TOKEN), "the old token item is gone");
         assert_eq!(fake.value(SCREENS_KEY), Some(store::encode_key(&KEY)), "the old key item stays, for an older version put back");
         let (token, keys) = mac(&fake);
@@ -528,7 +619,7 @@ mod tests {
         let (token, keys) = mac(&fake);
         assert_eq!(token.load(), Ok(Some("tok-1".into())));
         let key = keys.load_or_create().unwrap();
-        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&key)) });
+        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&key)), ..Content::default() });
         assert!(!fake.has(TOKEN) && !fake.has(SCREENS_KEY));
     }
 
@@ -656,12 +747,12 @@ mod tests {
         assert_eq!(keys.load_or_create(), Ok(KEY));
         token.forget().unwrap();
         assert_eq!(token.load(), Ok(None));
-        assert_eq!(fake.one(), Content { device_token: None, screens_key: Some(store::encode_key(&KEY)) });
+        assert_eq!(fake.one(), Content { device_token: None, screens_key: Some(store::encode_key(&KEY)), ..Content::default() });
         let (token, keys) = mac(&fake);
         assert_eq!(token.load(), Ok(None));
         assert_eq!(keys.load_or_create(), Ok(KEY), "screens sealed before the sign-out stay readable");
         token.save("tok-3").unwrap();
-        assert_eq!(fake.one(), Content { device_token: Some("tok-3".into()), screens_key: Some(store::encode_key(&KEY)) });
+        assert_eq!(fake.one(), Content { device_token: Some("tok-3".into()), screens_key: Some(store::encode_key(&KEY)), ..Content::default() });
     }
 
     #[test]
@@ -694,7 +785,7 @@ mod tests {
         start.wait();
         let key = keys.load_or_create().unwrap();
         saver.join().unwrap().unwrap();
-        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&key)) });
+        assert_eq!(fake.one(), Content { device_token: Some("tok-1".into()), screens_key: Some(store::encode_key(&key)), ..Content::default() });
     }
 
     #[test]
@@ -744,10 +835,10 @@ mod tests {
 
     #[test]
     fn a_build_with_another_identifier_has_items_of_its_own() {
-        let installed = [ONE, TOKEN, SCREENS_KEY];
+        let installed = [ONE, TOKEN, SCREENS_KEY, SIGN_OUTS];
         for identifier in ["com.echoledger.desktop.dev", "com.echoledger.desktop-dev", "com.example.renamed", "com.echoledger.desktop.screens"] {
             let names = Names::of(identifier);
-            for item in [names.one, names.token, names.screens_key] {
+            for item in [names.one, names.token, names.screens_key, names.sign_outs] {
                 assert!(!installed.contains(&item), "{identifier}: {item:?} is the installed app's");
             }
             assert_eq!((names.one.service, names.token.service), (identifier, identifier));
@@ -799,7 +890,7 @@ mod tests {
         let (token, keys) = mac(&fake);
         assert_eq!(token.load(), Ok(None), "the sign-out holds");
         assert_eq!(keys.load_or_create(), Ok(KEY));
-        assert_eq!(fake.one(), Content { device_token: None, screens_key: Some(store::encode_key(&KEY)) });
+        assert_eq!(fake.one(), Content { device_token: None, screens_key: Some(store::encode_key(&KEY)), ..Content::default() });
     }
 
     #[test]
@@ -831,7 +922,7 @@ mod tests {
         token.save("tok-2").unwrap();
         token.forget().unwrap();
         token.save("tok-3").unwrap();
-        assert_eq!(fake.one(), Content { device_token: Some("tok-3".into()), screens_key: Some(store::encode_key(&KEY)) });
+        assert_eq!(fake.one(), Content { device_token: Some("tok-3".into()), screens_key: Some(store::encode_key(&KEY)), ..Content::default() });
         assert!(!fake.has(TOKEN), "the sign-out took the old token item too");
         assert_eq!(mac(&fake).0.load(), Ok(Some("tok-3".into())));
     }
@@ -883,10 +974,10 @@ mod tests {
 
     #[test]
     fn what_is_kept_never_shows_in_a_log() {
-        let content = Content { device_token: Some("tok-secret".into()), screens_key: Some(store::encode_key(&KEY)) };
+        let content = Content { device_token: Some("tok-secret".into()), screens_key: Some(store::encode_key(&KEY)), ..Content::default() };
         let shown = format!("{content:?}");
         assert!(!shown.contains("tok-secret") && !shown.contains(&store::encode_key(&KEY)), "{shown}");
-        assert_eq!(shown, r#"Content { device_token: "<kept>", screens_key: "<kept>" }"#);
+        assert_eq!(shown, r#"Content { device_token: "<kept>", screens_key: "<kept>", sign_outs: 0 }"#);
     }
 
     #[test]
@@ -899,5 +990,120 @@ mod tests {
         assert!(load.contains("smoke::NoKeys") && load.contains("MemoryStore::default()"));
         let screens = include_str!("../screens/mod.rs");
         assert!(!screens.contains("KeychainKeys"));
+    }
+
+    fn ending(key: &str, at: i64) -> Ending {
+        Ending { server: "https://ledger.example.test".into(), pins: vec!["sha256/AAAA".into()], key: key.into(), at }
+    }
+
+    fn all(token: &SecretToken) -> Vec<Ending> {
+        token.sign_outs(&mut |_| ()).unwrap()
+    }
+
+    #[test]
+    fn a_sign_out_forgets_the_token_and_keeps_it_for_its_server_in_one_write() {
+        let fake = old_items();
+        let (token, keys) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())));
+        *fake.writes.lock().unwrap() = 0;
+        token.sign_out(Some(ending("tok-1", 5))).unwrap();
+        assert_eq!(*fake.writes.lock().unwrap(), 1, "each write of an item may ask for the Mac password");
+        assert_eq!(fake.one(), Content { device_token: None, screens_key: Some(store::encode_key(&KEY)), sign_outs: vec![ending("tok-1", 5)] });
+        // The next run is signed out, and still knows what its server is to be told.
+        let (token, _) = mac(&fake);
+        assert_eq!((token.load(), all(&token)), (Ok(None), vec![ending("tok-1", 5)]));
+        // A new sign-in, and a key made for the screens, leave it there.
+        token.save("tok-2").unwrap();
+        assert_eq!(all(&token), [ending("tok-1", 5)]);
+        assert_eq!(keys.load_or_create(), Ok(KEY));
+        // Told: it goes, and nothing else does.
+        assert_eq!(token.sign_outs(&mut |waiting| waiting.clear()), Ok(Vec::new()));
+        assert_eq!(fake.one(), Content { device_token: Some("tok-2".into()), screens_key: Some(store::encode_key(&KEY)), ..Content::default() });
+        *fake.writes.lock().unwrap() = 0;
+        assert_eq!(all(&token), []);
+        assert_eq!(*fake.writes.lock().unwrap(), 0, "a look writes nothing");
+    }
+
+    #[test]
+    fn a_sign_out_the_keychain_refuses_changes_nothing() {
+        let fake = old_items();
+        let (token, _) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())));
+        fake.break_writes(ONE);
+        assert!(token.sign_out(Some(ending("tok-1", 5))).is_err());
+        assert_eq!((token.load(), all(&token)), (Ok(Some("tok-1".into())), vec![]));
+        assert_eq!(fake.one().device_token.as_deref(), Some("tok-1"));
+    }
+
+    #[test]
+    fn two_items_keep_it_in_one_of_its_own_and_the_sign_out_never_fails_for_it() {
+        let fake = old_items();
+        let (token, keys) = windows(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())));
+        token.sign_out(Some(ending("tok-1", 5))).unwrap();
+        assert!(!fake.has(TOKEN) && !fake.has(ONE) && fake.has(SIGN_OUTS));
+        assert_eq!(keys.load_or_create(), Ok(KEY));
+        let (token, _) = windows(&fake);
+        assert_eq!((token.load(), all(&token)), (Ok(None), vec![ending("tok-1", 5)]));
+        token.sign_outs(&mut |waiting| waiting.clear()).unwrap();
+        assert!(!fake.has(SIGN_OUTS), "nothing waits: no item is left");
+        // What can't be noted never keeps a person signed in.
+        token.save("tok-2").unwrap();
+        fake.break_writes(SIGN_OUTS);
+        token.sign_out(Some(ending("tok-2", 6))).unwrap();
+        assert_eq!((token.load(), all(&token)), (Ok(None), vec![]));
+        // A note nobody can read is as good as none.
+        fake.mend();
+        fake.set(SIGN_OUTS, "garbage").unwrap();
+        token.sign_out(Some(ending("tok-3", 7))).unwrap();
+        assert_eq!(all(&token), [ending("tok-3", 7)]);
+    }
+
+    #[test]
+    fn the_oldest_go_when_the_item_does_not_hold_them_all() {
+        let fake = Arc::new(Fake::default());
+        *fake.most.lock().unwrap() = Some(serde_json::to_string(&[ending("tok-3", 3), ending("tok-4", 4)]).unwrap().len());
+        let (token, _) = windows(&fake);
+        assert_eq!(token.load(), Ok(None));
+        for n in 1..5 {
+            token.sign_out(Some(ending(&format!("tok-{n}"), n))).unwrap();
+        }
+        assert_eq!(all(&token), [ending("tok-3", 3), ending("tok-4", 4)]);
+    }
+
+    #[test]
+    fn the_sign_outs_never_open_the_keychain_first() {
+        let fake = Fake::with(&[(ONE, r#"{"sign_outs":[{"server":"https://ledger.example.test","key":"tok-1","at":5}]}"#)]);
+        let (token, _) = mac(&fake);
+        assert_eq!(all(&token), []);
+        assert!(fake.reads.lock().unwrap().is_empty(), "that may ask the person for a password");
+        assert_eq!(token.load(), Ok(None));
+        assert_eq!(all(&token).iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["tok-1"]);
+        assert_eq!(fake.reads_of(ONE), 1);
+    }
+
+    #[test]
+    fn sign_outs_told_and_noted_at_once_all_count() {
+        // The list on Windows is read, changed and written: without its lock one of two at once would undo the other.
+        let fake = Arc::new(Fake::default());
+        let (token, _) = windows(&fake);
+        assert_eq!(token.load(), Ok(None));
+        token.sign_out(Some(ending("tok-1", 1))).unwrap();
+        *fake.slow_writes.lock().unwrap() = Some(std::time::Duration::from_millis(60));
+        let token = Arc::new(token);
+        let other = token.clone();
+        let told = std::thread::spawn(move || other.sign_outs(&mut |waiting| waiting.retain(|e| e.key != "tok-1")));
+        token.sign_out(Some(ending("tok-2", 2))).unwrap();
+        told.join().unwrap().unwrap();
+        assert_eq!(all(&token), [ending("tok-2", 2)]);
+    }
+
+    #[test]
+    fn windows_notes_a_sign_out_the_same_way() {
+        let source = include_str!("keychain.rs");
+        let windows = &source[source.find("impl TokenStore for KeyringStore {").unwrap()..];
+        let windows = &windows[..windows.find("\n}\n").unwrap()];
+        assert!(windows.contains("        secrets::keep_ending(&SystemItems, self.item(SIGN_OUTS), ending);\n        self.forget()\n"), "{windows}");
+        assert!(windows.contains("        secrets::change_endings(&SystemItems, self.item(SIGN_OUTS), change)\n"), "{windows}");
     }
 }

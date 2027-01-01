@@ -171,6 +171,9 @@ microphone.
    - **Android:** sealed with a Tink AEAD keyset wrapped by the Android Keystore, then stored in DataStore.
 4. Every authenticated request updates `last_seen_at`. A `401` means the device was revoked: the app stops
    syncing and uploading, keeps queued recordings locally, and asks the user to pair again.
+5. Signing out in an app clears the token there first, always and at once, also without internet. The app keeps the old
+   token, in the same place, only until the server knows (`POST /api/devices/sign-out`): it is sent in the background,
+   and again later until the server has answered. A recording that is going up at that moment goes to its end first.
 
 The admin console uses Filament's built-in TOTP multi-factor authentication. It is optional (recommended) and
 includes recovery codes. Passkeys are an alternative sign-in. A person can open the console as a super admin or as a

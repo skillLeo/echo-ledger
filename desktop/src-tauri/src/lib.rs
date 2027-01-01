@@ -65,6 +65,7 @@ pub mod secret_copy;
 pub mod sentence;
 pub mod settings;
 pub mod sidebar;
+pub mod sign_outs;
 pub mod share_sheet;
 pub mod sharing;
 pub mod shortcuts;
@@ -216,6 +217,10 @@ pub struct AppState {
     /// One sign-in at a time (`adopt_registration`), from reading the token before to its mark gone: the mark's entries
     /// follow the keychain's writes in the same order, and no update of the mark is lost.
     pub sign_in_lock: tokio::sync::Mutex<()>,
+    /// A sign-in ended here: its server is told now (`sign_outs`).
+    pub sign_outs_wake: tokio::sync::Notify,
+    /// Held while a round of the upload worker runs.
+    pub upload_round: tokio::sync::Mutex<()>,
     /// What is left of a sign-in a crash cut short (`owner::cut_short`): one the start could not finish is finished by
     /// the upload worker first (nothing is sent until then) or by the next sign-in before it begins; a token to forget is
     /// forgotten as the keychain is read (`load_token`).
@@ -342,6 +347,8 @@ impl AppState {
             prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
             sign_in_lock: tokio::sync::Mutex::new(()),
+            sign_outs_wake: tokio::sync::Notify::new(),
+            upload_round: tokio::sync::Mutex::new(()),
             cut_short: Mutex::new(cut_short),
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
@@ -871,6 +878,7 @@ pub fn run() {
             detect::spawn_auto_mode(handle.clone());
             readiness::spawn(handle.clone());
             actions::spawn_upload_worker(handle.clone());
+            sign_outs::spawn(handle.clone());
             actions::restore_pending(&handle);
             // Recordings cut short by a crash or a forced quit come back as "Recovered recording" (since v1.3) and
             // follow "After a call"; encoding takes a moment, so it runs beside the start-up.

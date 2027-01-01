@@ -328,6 +328,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         }
         TokenBefore::now(&state)
     };
+    let ends = crate::sign_outs::of(&state);
     // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
     // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
     // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
@@ -394,6 +395,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
     drop(one_at_a_time);
+    crate::sign_outs::replaced(&state, ends);
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
@@ -732,7 +734,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let one_at_a_time = state.sign_in_lock.lock().await;
     // A call that is read only ends as this account's (outside the queue's lock, which it takes).
     crate::read_only::app::end(&app);
-    state.token_store.forget().map_err(AppError::Keychain)?;
+    // The token goes; the keychain keeps it only as what the server is still to be told of (`sign_outs`).
+    state.token_store.sign_out(crate::sign_outs::of(&state)).map_err(AppError::Keychain)?;
     {
         // The sign-in ends as the account it was, under the queue lock with the token (as a sign-in does). The token
         // goes even when the stamping can't be done now: account.json still names this account until the next sign-in,
@@ -756,6 +759,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
         state.end_sign_in(outgoing);
         *state.token.lock().unwrap() = None;
     }
+    state.sign_outs_wake.notify_one();
     // Live Translate asks for its keys in this sign-in: it stops with the sign-out.
     stop_live_translate(&app);
     // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out

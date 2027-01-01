@@ -50,6 +50,9 @@ pub struct ApiClient {
 /// How long a person's picture may take to come (the live client has no total timeout of its own).
 const AVATAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long the server may take to answer that a sign-in is over: it is asked again later.
+const SIGN_OUT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Where a provider's refusals are counted (`POST /api/v1/stt/refusals`, same auth and ability as `stt/token`).
 pub const STT_REFUSALS: &str = "v1/stt/refusals";
 
@@ -760,6 +763,18 @@ impl ApiClient {
     pub async fn sign_out_everywhere(&self) -> AppResult<()> {
         let resp = self.authed(self.http.post(self.url("account/sign-out-everywhere")))?.send().await?;
         Self::ok_empty(resp).await
+    }
+
+    /// `POST /api/devices/sign-out`: this client's key stops working, and nothing else of the account does. True when the
+    /// server says that it is over (`204`, or its own `401`: it was before). Any other answer may be a firewall's, an older
+    /// server's or a server's that is down: false.
+    pub async fn sign_out_here(&self) -> AppResult<bool> {
+        let resp = self.authed(self.live.post(self.url("devices/sign-out")))?.timeout(SIGN_OUT_TIMEOUT).send().await?;
+        match resp.status().as_u16() {
+            204 => Ok(true),
+            401 => Ok(resp.json::<serde_json::Value>().await.is_ok_and(|body| body["code"] == "unauthenticated")),
+            _ => Ok(false),
+        }
     }
 
     /// `DELETE /api/account` (since v1.5) with the password or a two-factor code: the account goes after 7 days. Returns

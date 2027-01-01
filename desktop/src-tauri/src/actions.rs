@@ -3726,6 +3726,7 @@ pub fn spawn_upload_worker(app: AppHandle) {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(30), notified).await;
             // While the server holds the queue (maintenance, a refused version) nothing is asked until the hold is over.
             if state.is_paired() && !state.uploads_held() {
+                let _round = state.upload_round.lock().await;
                 run_upload_cycle(&app).await;
             }
         }
@@ -4858,7 +4859,7 @@ mod pill_tests {
         assert!(quit.contains("crate::read_only::app::end(app);"));
         let commands = include_str!("commands.rs");
         let out = body(commands, "pub async fn unpair(");
-        assert!(out.find("crate::read_only::app::end(&app);").unwrap() < out.find("state.token_store.forget()").unwrap(), "with the token it was opened with");
+        assert!(out.find("crate::read_only::app::end(&app);").unwrap() < out.find("state.token_store.sign_out(").unwrap(), "with the token it was opened with");
         let new = body(commands, "async fn adopt_registration(");
         assert!(new.find("crate::read_only::app::end(app);").unwrap() < new.find("*state.token.lock().unwrap() = Some(registered.token);").unwrap());
         assert!(include_str!("ui_flags.rs").contains("crate::read_only::app::follow_flag(app, flags.is_on(crate::read_only::app::FLAG));"));
