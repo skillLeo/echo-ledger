@@ -6,6 +6,7 @@ namespace App\Filament\Infolists;
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Support\ConsoleV2;
 use App\Models\CaptureSession;
 use App\Models\Screen;
 use App\Models\SessionMarker;
@@ -15,6 +16,7 @@ use App\Services\Screens\ScreenStore;
 use App\Services\TranscriptEditor;
 use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
+use App\Services\VoiceNames;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Stt\LanguageChoice;
 use App\Support\UnsureMarkers;
@@ -82,7 +84,8 @@ class TranscriptPlayerEntry extends Entry
      *     status: string|null, status_label: string|null, editable: bool, edited: bool, language: string, language_code: string|null, markers: list<array{at_ms: int, tag: string|null, note: string|null}>,
      *     pauses: list<array{at_ms: int, paused_ms: int}>, views: array<string, mixed>|null, views_locked: bool, duration_ms: int, audio_bytes: int|null,
      *     suggestions: list<array{id: int, line: int, from: string, to: string, reason: string}>, client: string|null,
-     *     screens: list<array{id: string, index: int, at_ms: int, thumb: string, image: string, description: string|null}>}
+     *     screens: list<array{id: string, index: int, at_ms: int, thumb: string, image: string, description: string|null}>,
+     *     who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>}}
      */
     public static function payload(?CaptureSession $record): array
     {
@@ -160,7 +163,21 @@ class TranscriptPlayerEntry extends Entry
             'client' => $record->client?->name,
             // Screen moments (v1.5): shown between the lines at their moments and in the Screens tab.
             'screens' => self::screens($record),
+            ...self::whoIsWho($record, $final),
         ];
+    }
+
+    /**
+     * "Who is who?" for somebody who may answer it, on the new page: the voices that lost their names with an earlier version of
+     * the text (VoiceNames). Nothing when there is nothing to ask.
+     *
+     * @return array{who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>}}
+     */
+    private static function whoIsWho(CaptureSession $record, ?Transcript $final): array
+    {
+        $question = ConsoleV2::library() && ! ConsoleAccess::readOnly() ? VoiceNames::question($record, $final) : null;
+
+        return $question === null ? [] : ['who' => $question];
     }
 
     /**
