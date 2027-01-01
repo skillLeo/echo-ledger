@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-dj (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-dk (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-dk (proposed 2027-01-01, accepted when merged; built on 2.0.0-dj; see "`PATCH /api/transcripts/{id}`" and the error table): an edit of a line never goes over newer words without a question. Each edit may carry `was`, the words that stood in that line in front of the person. When the line says something else by now, on another device or after Find and replace, the answer is the new `409 line_changed`; when an Improve or "Use this version" made another version the recording's transcript, it is the new `409 transcript_replaced`. Both have the line's `index` and the `transcript` of now, and nothing of the request is saved. An app that does not send `was` gets every answer as before. **Clients** (the web console, Mac, Windows and Android): send `was`, show the newer words and keep what the person typed.
 2.0.0-dj (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`POST /api/devices/sign-out`"): signing out in an app ends that sign-in on the server too. Until now the app only forgot its key, and the server kept it valid for up to 400 days. One new address, for the key that asks; no answer of another address changes, and an app that does not call it works as before. **Clients:** sign out on the device first and always, also without internet; keep the old key until the server has answered `204` or `401`, and try again later after every other answer.
 2.0.0-dh (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; `de` to `dg` belong to other branches; see "`GET /api/clients/{id}/workspace`"; docs/API_ASSIST.md 1.10.13): a line that comes from a Call Assistant report is what the model proposed, not what was agreed. It is not in the project's `memory`, the overview, Ask, the bundle ("Copy for AI") or the connector's `get_project_brief`; a report adds no such line. The account's export has the stored ones in a project's `memory.json`, with the kind `proposal`. No field, no code and no shape changes: a list can only be shorter. The apps need no change.
 2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
@@ -220,6 +221,8 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `current_device` | `DELETE devices/{id}` for the device making the request | Sign out in the device's own settings (`POST devices/sign-out`) |
 | 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript | Permanent for those recordings |
 | 409 | `duplicate_recording` | `POST /api/sessions` with `skip_duplicate`: the same file (by SHA-256) is already a live recording of this workspace; `session_id` names it (since v1.4) | Mark the import as skipped (already in the Library); do not retry |
+| 409 | `line_changed` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the line says something else by now. Nothing of the request was saved; `index` names the line, `transcript` is the transcript as it is now | Show the newer words in the line and keep what was typed beside it; when the person asks for it, send it again with the newer words as `was` |
+| 409 | `transcript_replaced` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the recording shows another version by now (an Improve, "Use this version"). Nothing was saved; `index` as above, `transcript` is that version, with its own `id` | Show that version and keep what was typed beside its line at the same moment of the recording (the last one that starts at or before the middle of the old line); send it to that `id` only when the person asks for it, never by the old line number, which can be another sentence there |
 | 409 | `views_unavailable` | `transcripts/{id}/views`: the transcript is not finished, or no Anthropic key is set (since v1.2); since 2.0.0-bf also the server's AI paused, the workspace's views budget for the month used up, or a transcript too long for views (the `message` says which) | Add the key, or wait for the transcript; otherwise show the `message` |
 | 409 | `audio_in_trash` | Since 2.0.0-al: `sessions/{id}/retranscribe`, Transcribe or a copy of a recording whose audio is in the Trash (`audio_deleted_at`) | Offer Restore audio (`POST /api/sessions/{id}/audio/restore`) |
 | 409 | `audio_gone` | Since 2.0.0-al: `sessions/{id}/audio/restore` after the Trash let go of the audio | Permanent: the audio is erased; the transcript stays |
@@ -3193,6 +3196,21 @@ the names remembered for that client; the session's own names win.
 whitespace runs collapse) → `200` transcript. `422 segment_not_found` for an index that does not exist,
 `422 segment_empty` for an empty text. Unchanged text saves nothing.
 
+- **Since 2.0.0-dk** an edit may carry `was`, the words that stood in that line in front of the person when they began to
+  change it: `{"edits": [{"index": 0, "text": "Corrected text", "was": "The words the person saw"}]}` (up to 100,000
+  characters, since an engine's line can be longer than an edit). When others stand there by now, nothing of the whole
+  request is saved:
+  - `409 transcript_replaced`: an Improve replaced this transcript, or an earlier version was chosen, so the recording shows
+    another one. This one is looked for first.
+  - `409 line_changed`: the line says something else (another device, Find and replace, Restore, a suggested fix). Spaces and
+    line breaks never count, nor do direction marks at the ends of a line, a Show as view, or what a second engine found out
+    about the words. A line that says `text` already is no clash.
+
+  Both answer `{"code", "message", "index": 0, "transcript": {…}}`: the first of the request's edits that clashes, and the
+  transcript the recording shows now, with the fields of a `200` (for `transcript_replaced` its `id` is not the one in the
+  address). To save the same words all the same, when the person asks for it, send them again with the newer words as `was`:
+  a change in between is found again. Without `was` (or with `null` or an empty one, unless the line is empty) everything is
+  as before. `409 transcript_not_ready`, `422 segment_not_found` and `422 segment_empty` come first.
 - **Since v1.4:** for a recording filed under a client the answer also carries top-level `"learn": [{"from": "la
   ravel", "to": "Laravel", "client_id": "01JB…", "client_name": "Acme"}]`: the words the edit changed (1–4 words, not
   just punctuation, at most 3, none the client already has a rule for, and since 2.0.0-cs none that changes a number, an

@@ -293,23 +293,28 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Saves one edited line from the transcript player (inline editing). Returns the player's new state, or the
-     * reason the edit was refused.
+     * Saves one edited line from the transcript player (inline editing). [$was]: the words that stood there in front of the
+     * person, in the version [$shown] on their screen. Returns the player's new state, or the reason the edit was refused; with
+     * `clash` nothing was saved, for other words or another version stand there by now, and they are the state that comes back.
      *
      * @return array<string, mixed>
      */
-    public function saveSegment(int $index, string $text): array
+    public function saveSegment(int $index, string $text, ?string $was = null, ?string $shown = null): array
     {
         $this->assertCanChange();
         $final = $this->editableTranscript();
         if ($final === null) {
             return ['error' => __('Only a finished transcript can be edited.')];
         }
+        $clash = fn (): array => TranscriptPlayerEntry::payload($this->session()->refresh()) + ['clash' => true];
+        if ($was !== null && $shown !== null && $shown !== $final->id) {
+            return $clash();
+        }
         $before = [$index => (string) (($final->segments ?? [])[$index]['text'] ?? '')];
         try {
-            app(TranscriptEditor::class)->edit($final, [$index => $text], $this->author());
+            app(TranscriptEditor::class)->edit($final, [$index => $text], $this->author(), was: $was === null ? [] : [$index => $was]);
         } catch (ApiError $e) {
-            return ['error' => $e->said()];
+            return in_array($e->apiCode(), ['line_changed', 'transcript_replaced'], true) ? $clash() : ['error' => $e->said()];
         }
         // For a client's recording, the words changed are offered as a rule for that client (as the apps do).
         $client = $this->session()->client;

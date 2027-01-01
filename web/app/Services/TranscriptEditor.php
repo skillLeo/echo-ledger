@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Http\Resources\TranscriptResource;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
@@ -16,6 +18,7 @@ use App\Support\NumberWords;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Transcript editing (docs/API.md "Editing transcripts", since v1.1): segment text edits, find and replace,
@@ -29,19 +32,67 @@ final class TranscriptEditor
 
     public const MAX_SEGMENT_CHARS = 5000;
 
+    /** The words a person saw in a line (`was`): an engine writes longer lines than an edit may be. */
+    public const MAX_SEEN_CHARS = 100_000;
+
     public const MAX_SPEAKER_CHARS = 60;
 
     /** What a line knows about its words: how sure the engine was of each, and what a second one heard or could not hear there. An edit takes all of it away. */
     private const MARKS = ['words' => true, 'uncertain' => true, 'check' => true, DoubleCheck::SECOND_READING => true, DoubleCheck::NOT_HEARD => true];
 
     /**
-     * Replaces the text of the given segments (index => text) and saves a revision.
+     * Replaces the text of the given segments (index => text) and saves a revision. [$was]: the words that stood there in front
+     * of the person; when other ones do by now, nothing is saved ([assertSeen]).
      *
      * @param  array<int, string>  $edits
+     * @param  array<int, string>  $was
      */
-    public function edit(Transcript $transcript, array $edits, ?string $author = null, string $source = TranscriptRevision::EDIT): Transcript
+    public function edit(Transcript $transcript, array $edits, ?string $author = null, string $source = TranscriptRevision::EDIT, array $was = []): Transcript
     {
-        return $this->change($transcript, $source, $author, fn (array $segments): array => self::withEdits($segments, $edits));
+        return $this->change($transcript, $source, $author, function (array $segments, Transcript $now) use ($edits, $was): array {
+            $edited = self::withEdits($segments, $edits);
+            self::assertSeen($now, $segments, $edited, array_intersect_key($was, $edits));
+
+            return $edited;
+        });
+    }
+
+    /**
+     * Refuses an edit made over other words than those that stand there now (docs/API.md "Editing transcripts"), with the
+     * transcript the recording shows now. Asked under the row's lock: whoever makes another version the recording's transcript
+     * locks the row of this one too. Empty words count as not sent, unless the line is empty; a line that says the new words
+     * already is no clash.
+     *
+     * @param  list<array<string, mixed>>  $lines  as they are now
+     * @param  list<array<string, mixed>>  $edited
+     * @param  array<int, string>  $was
+     */
+    private static function assertSeen(Transcript $now, array $lines, array $edited, array $was): void
+    {
+        $says = static fn (array $line): string => self::words((string) ($line['text'] ?? ''));
+        $seen = array_filter(array_map(self::words(...), $was), static fn (string $words, int $i): bool => $words !== '' || $says($lines[$i]) === '', ARRAY_FILTER_USE_BOTH);
+        if ($seen === []) {
+            return;
+        }
+        $shown = $now->kind === TranscriptKind::Final ? $now : self::shownBy($now->captureSession) ?? $now;
+        if (! $shown->is($now)) {
+            throw new ApiError(409, 'transcript_replaced', "This recording has a newer version of its text now. What you typed wasn't saved.",
+                ['index' => array_key_first($seen), 'transcript' => new TranscriptResource($shown)]);
+        }
+        foreach ($seen as $index => $words) {
+            if ($words !== $says($lines[$index]) && $says($edited[$index]) !== $says($lines[$index])) {
+                throw new ApiError(409, 'line_changed', "This line has a newer text now. What you typed wasn't saved.",
+                    ['index' => $index, 'transcript' => new TranscriptResource($now)]);
+            }
+        }
+    }
+
+    /** The transcript a recording shows now: its final one, or its captions while that one has no words yet. */
+    private static function shownBy(CaptureSession $session): ?Transcript
+    {
+        $final = $session->finalTranscript()->first();
+
+        return $final !== null && $final->segments ? $final : $session->liveTranscript()->first() ?? $final;
     }
 
     /**
@@ -351,7 +402,7 @@ final class TranscriptEditor
      * Saves what [$make] makes of the segments as they are now, read under the transcript's row lock, with a revision: two
      * edits at the same moment follow each other, and neither takes the other's words back.
      *
-     * @param  Closure(list<array<string, mixed>>): list<array<string, mixed>>  $make
+     * @param  Closure(list<array<string, mixed>>, Transcript): list<array<string, mixed>>  $make  gets the segments and their row
      */
     private function change(Transcript $transcript, string $source, ?string $author, Closure $make, bool $onlyFinished = true): Transcript
     {
@@ -361,11 +412,11 @@ final class TranscriptEditor
                 $this->assertEditable($now);
             }
             $lines = $now->segments ?? [];
-            $segments = $make($lines);
+            $segments = $make($lines, $now);
+            $transcript->setRawAttributes($now->getAttributes(), true); // also with nothing to save: the answer shows the words of now
             if ($segments === $lines) {
                 return false;
             }
-            $transcript->setRawAttributes($now->getAttributes(), true);
             self::keepOriginal($transcript, $lines, $segments);
             unset($lines);
             $text = self::plainText($segments);
@@ -444,6 +495,15 @@ final class TranscriptEditor
         $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
 
         return mb_substr($text, 0, self::MAX_SEGMENT_CHARS);
+    }
+
+    /**
+     * A text as it is compared with another one, however long: spaces never count, and neither does what the framework takes off
+     * both ends of all that an app sends (marks of direction, say).
+     */
+    private static function words(string $text): string
+    {
+        return Str::trim(preg_replace('/\s+/u', ' ', $text) ?? '');
     }
 
     /** A literal search pattern, optionally case-sensitive and whole-word (Unicode letters and digits). */
