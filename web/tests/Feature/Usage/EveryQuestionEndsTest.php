@@ -30,6 +30,7 @@ use App\Models\Client;
 use App\Models\ClientBrief;
 use App\Models\Device;
 use App\Models\UsageLedgerEntry;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistPrepFailed;
 use App\Services\Assist\AssistReportFailed;
 use App\Services\Assist\AssistTransport;
@@ -363,7 +364,7 @@ function unansweredLiveCall(Device $device): AssistSession
     return $session->fresh();
 }
 
-it('shows a person what a failed answer shows, and books only the one that may have been paid', function (Closure $sees, bool $isBooked) {
+it('shows a person what a failed answer shows, and books only the one that may have been paid', function (Closure $sees) {
     assistRelaySetUp();
     app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
     $booked = fn (): float => (float) UsageLedgerEntry::query()->withoutGlobalScopes()->sum('cost_usd') + (float) AssistUsage::query()->sum('cost_usd');
@@ -375,62 +376,61 @@ it('shows a person what a failed answer shows, and books only the one that may h
     $this->ai->forget();
     $hung = Deadline::within(1.0, fn (): array => $sees->call($this, assistPerson('business')));
 
-    expect($hung)->toBe($failed)->and($this->ai->asked())->toHaveCount(1)->and($booked() > 0.0)->toBe($isBooked);
+    expect($hung)->toBe($failed)->and($this->ai->asked())->toHaveCount(1)->and($booked())->toBeGreaterThan(0.0);
 })->with([
     'a title: the first words' => [function (Device $device): array {
         $call = unansweredCall($device);
         MakeAutoTitleJob::dispatchSync($call->id);
 
         return [$call->fresh()->title];
-    }, true],
+    }],
     'a screen without a description' => [function (Device $device): array {
         $screen = keepScreen(unansweredCall($device), screenPicture());
         DescribeScreenJob::dispatchSync($screen->id);
 
         return $screen->fresh()->only(['description', 'described_at']);
-    }, true],
+    }],
     'the views' => [function (Device $device): array {
         $words = unansweredCall($device)->finalTranscript()->first();
         MakeTranscriptViewsJob::dispatchSync($words->id);
 
         return Arr::only($words->fresh()->meta['views'], ['status', 'error']);
-    }, true],
+    }],
     'the notes of a call' => [function (Device $device): array {
         $call = unansweredCall($device, Fx::client($device->user, 'Mehran Foods'));
         MakeCallNotesJob::dispatchSync($call->id);
 
         return CallNote::query()->withoutGlobalScopes()->where('capture_session_id', $call->id)->sole()->only(['status', 'error']);
-    }, true],
+    }],
     'the brief of a project' => [function (Device $device): array {
         $project = Fx::client($device->user, 'Mehran Foods');
         app(ClientWorkspace::class)->addInstructions($project, 'A website with five pages', 'Scope', $device->user_id);
 
         return ClientBrief::query()->withoutGlobalScopes()->where('client_id', $project->id)->sole()->only(['status', 'error']);
-    }, true],
+    }],
     'a file of a project' => [function (Device $device): array {
         $pdf = UploadedFile::fake()->createWithContent('scope.pdf', "%PDF-1.4\nSCOPE\n%%EOF");
 
         return app(ClientWorkspace::class)->addFile(Fx::client($device->user, 'Mehran Foods'), $pdf, $device->user_id)->fresh()->only(['status', 'error']);
-    }, true],
+    }],
     'Ask' => [function (Device $device): array {
         $call = unansweredCall($device);
         $answer = $this->api(Fx::token($device))->postJson("/api/sessions/{$call->id}/ask", ['question' => 'When does the invoice come?']);
 
         return [$answer->status(), $answer->json('code'), $answer->json('message')];
-    }, true],
+    }],
     'the report of a live call' => [function (Device $device): array {
         $call = unansweredLiveCall($device);
         (new MakeAssistReportJob($call->id))->handle();
 
         return [$call->fresh()->report_status, Arr::only($call->fresh()->report['ai'], ['status', 'reason'])];
-    }, true],
+    }],
     'a question about a live call' => [function (Device $device): array {
         $call = unansweredLiveCall($device);
         $answer = $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$call->id}/ask", ['question' => 'When does the invoice come?']);
 
         return [$answer->status(), $answer->json('code'), $answer->json('message')];
-    }, true],
-    // Get ready sets nothing aside, and books no failed answer.
+    }],
     'Get ready' => [function (Device $device): array {
         Storage::fake('recordings');
         $api = $this->api(Fx::token($device));
@@ -439,8 +439,51 @@ it('shows a person what a failed answer shows, and books only the one that may h
         $api->postJson("/api/assist/preps/{$prep}/prepare", [])->assertStatus(202);
 
         return AssistPrep::query()->withoutGlobalScopes()->findOrFail($prep)->only(['prep_status', 'prep_error']);
-    }, false],
+    }],
 ]);
+
+it('has Get ready count a question without an answer at the most it can have cost, marked as estimated', function (Closure $asks, int $in, int $out) {
+    $this->ai = (new PretendAi)->start('hangs');
+    [, $error] = askedOfClaude($this, ClaudeAssistPrepAi::class, 1.0, $asks);
+
+    expect($error)->toBeInstanceOf(AssistPrepFailed::class)->and($error->usage)->toMatchArray(['model' => 'claude-haiku-5-5', 'estimated' => true])
+        // The instructions come on top of what is read.
+        ->and($error->usage['tokens']['input'])->toBeGreaterThan($in)->toBeLessThan($in + 3000)->and($error->usage['tokens'])->toMatchArray(['cached' => 0, 'written' => 0, 'output' => $out]);
+})->with([
+    // By its pages, not by the letters its file has on the way.
+    'a part of a PDF: ten pages' => [fn (ClaudeAssistPrepAi $ai) => $ai->pdfText('%PDF-1.4'.str_repeat('x', 900_000), 'cv.pdf'), 16_000, 16_000],
+    'a photo' => [fn (ClaudeAssistPrepAi $ai) => $ai->imageText(str_repeat('x', 900_000), 'image/png', 'cv.png'), 1_600, 16_000],
+    'a long text' => [fn (ClaudeAssistPrepAi $ai) => $ai->digest(str_repeat('abc', 20_000)), 20_000, 1_000],
+    'the preparation' => [fn (ClaudeAssistPrepAi $ai) => $ai->build(['meeting' => 'interview', 'job' => str_repeat('abc', 20_000)], 'claude-haiku-5-5'), 20_000, 6_000],
+]);
+
+it('has Get ready count nothing for a question that nobody heard', function () {
+    putenv('ANTHROPIC_BASE_URL=http://127.0.0.1:1');
+    try {
+        [, $error] = askedOfClaude($this, ClaudeAssistPrepAi::class, 1.0, fn (ClaudeAssistPrepAi $ai) => $ai->digest('Sales Executive'));
+    } finally {
+        putenv('ANTHROPIC_BASE_URL');
+    }
+
+    expect($error)->toBeInstanceOf(AssistPrepFailed::class)->and($error->usage)->toBeNull();
+});
+
+it('books what Get ready lost for the person, as a failed preparation that is no used one', function () {
+    assistRelaySetUp();
+    app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
+    $this->ai = (new PretendAi)->start('hangs');
+    $device = assistPerson('business');
+    $api = $this->api(Fx::token($device));
+    $prep = $api->postJson('/api/assist/preps', ['meeting_type' => 'interview'])->json('id');
+    $api->postJson("/api/assist/preps/{$prep}/items", ['section' => 'job', 'text' => 'Sales Executive at Mehran Foods.'])->assertCreated();
+    Deadline::within(1.0, fn () => $api->postJson("/api/assist/preps/{$prep}/prepare", [])->assertStatus(202));
+
+    $row = AssistUsage::query()->where('kind', 'prep_build')->sole();
+    expect($row->only(['user_id', 'assist_prep_id', 'outcome', 'estimated', 'output_tokens']))->toBe(['user_id' => $device->user_id, 'assist_prep_id' => $prep, 'outcome' => 'error', 'estimated' => true, 'output_tokens' => 6000])
+        ->and((float) $row->cost_usd)->toBeGreaterThan(0.0)
+        ->and((float) UsageLedgerEntry::query()->withoutGlobalScopes()->where('use_case', 'assist_prep')->sole()->cost_usd)->toBe((float) $row->cost_usd)
+        ->and(app(AssistPlans::class)->prepBuildsUsed($device->user_id, $device->workspace_id))->toBe(0.0);
+});
 
 it('leaves every job more time than its question may take', function (string $job, float $seconds, int $besides) {
     expect((new ReflectionClass($job))->getDefaultProperties()['timeout'])->toBeGreaterThan($seconds + $besides);

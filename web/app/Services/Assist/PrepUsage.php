@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 final class PrepUsage
 {
     /**
-     * @param  array{model: string, tokens: array{input: int, cached: int, written: int, output: int}}  $usage
+     * @param  array{model: string, tokens: array{input: int, cached: int, written: int, output: int}, estimated?: bool}  $usage
      * @param  array<string, int>|null  $latency  a build's wait on the prep queue (`queue_ms`, V23-31)
      */
     public static function record(int $workspaceId, int $userId, ?string $prepId, string $kind, string $tier, array $usage, string $outcome = 'done', ?array $latency = null): AssistUsage
@@ -39,6 +39,7 @@ final class PrepUsage
             'route' => 'prep',
             'latency' => $latency,
             'outcome' => $outcome,
+            'estimated' => $usage['estimated'] ?? false,
             'input_tokens' => $tokens['input'],
             'cached_tokens' => $tokens['cached'],
             'written_tokens' => $tokens['written'],

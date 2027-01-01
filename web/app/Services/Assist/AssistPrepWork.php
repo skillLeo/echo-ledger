@@ -715,7 +715,7 @@ final class AssistPrepWork
     }
 
     /** Input tokens a page (or a photo) may take when read: its picture and its text. */
-    private const READ_TOKENS_PER_PAGE = 1600;
+    public const READ_TOKENS_PER_PAGE = 1600;
 
     /** What one digest may cost at most, in US cents (Haiku: about 25,000 tokens read, 1,000 written). */
     private const DIGEST_CENTS = 3.0;
