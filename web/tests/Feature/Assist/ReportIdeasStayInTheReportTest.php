@@ -4,21 +4,31 @@ declare(strict_types=1);
 
 use App\Enums\SessionStatus;
 use App\Filament\Pages\LiveAssist\AssistReportPage;
+use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
 use App\Models\Device;
+use App\Models\Workspace;
+use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\AssistReport;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Connector\ConnectorLibrary;
 use App\Services\CredentialVault;
+use App\Services\Deletions\DeletedKinds;
+use App\Services\Deletions\DeletionLine;
 use App\Services\InterfaceFlags;
 use App\Services\Projects\ProjectOverview;
+use App\Services\Projects\ProjectTree;
+use App\Services\SessionLifecycle;
+use App\Services\Workspaces\WorkspaceEraser;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -216,6 +226,68 @@ describe('a line that comes from a report', function () {
         $api->patchJson("/api/clients/{$this->project->id}/memory/{$idea->id}", ['pinned' => true])->assertOk()->assertJsonPath('data.pinned', true);
         $api->deleteJson("/api/clients/{$this->project->id}/memory/{$idea->id}")->assertNoContent();
         expect($idea->fresh())->toBeNull();
+    });
+});
+
+describe('a call that is deleted', function () {
+    it('takes every line of its report along, a pinned one too', function (Closure $delete) {
+        $session = ideaCall($this->device, $this->project);
+        $other = ideaCall($this->device, $this->project);
+        foreach ([[$session, false], [$session, true], [$other, true]] as [$from, $pinned]) {
+            memoryWithAReportsLine($this->device, $this->project, $from, $pinned);
+        }
+        $delete->call($this, $session);
+
+        // The lines of another call and those of the person stay.
+        expect(AssistSession::query()->withoutGlobalScopes()->whereNull('deleted_at')->pluck('id')->all())->toBe([$other->id])
+            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->count())->toBe(0)
+            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $other->id)->count())->toBe(1)
+            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->whereNull('assist_session_id')->count())->toBe(3);
+    })->with([
+        'in an app' => [fn (AssistSession $session) => $this->api(Fx::token($this->device))->deleteJson("/api/assist/sessions/{$session->id}")->assertNoContent()],
+        'in the list of the console' => [function (AssistSession $session): void {
+            Filament::setCurrentPanel('app');
+            $this->actingAs($this->device->user->fresh(), 'web');
+            Livewire::test(AssistSessions::class)->callTableAction('delete', $session);
+        }],
+        'on its report\'s page' => [function (AssistSession $session): void {
+            Filament::setCurrentPanel('app');
+            $this->actingAs($this->device->user->fresh(), 'web');
+            Livewire::test(AssistReportPage::class, ['session' => $session->id])->callAction('delete');
+        }],
+        'with a recording that was never saved' => [function (AssistSession $session): void {
+            $recording = CaptureSession::query()->withoutGlobalScopes()->findOrFail($session->capture_session_id);
+            $recording->forceFill(['status' => SessionStatus::Recording])->save();
+            app(SessionLifecycle::class)->forget($recording);
+        }],
+        'again, in a backup that was put back' => [fn (AssistSession $session) => DeletedKinds::all()['assist_session']->went->run($session, new DeletionLine('assist_session', $session->id, null, now()->getTimestamp()))],
+    ]);
+
+    it('leaves no line of a report behind with its project, its workspace or its person', function (Closure $delete) {
+        memoryWithAReportsLine($this->device, $this->project, ideaCall($this->device, $this->project), pinned: true);
+        $delete->call($this);
+
+        expect(ClientMemoryItem::query()->withoutGlobalScopes()->count())->toBe(0);
+    })->with([
+        'its project' => [fn () => app(ProjectTree::class)->delete($this->project->fresh())],
+        'its workspace' => [fn () => app(WorkspaceEraser::class)->eraseRestored(Workspace::query()->findOrFail($this->device->workspace_id))],
+        'its person' => [fn () => app(AccountEraser::class)->erase($this->device->user->fresh())],
+    ]);
+
+    it('does not go with its recording, nor with a nightly clean-up: the report and its lines stay together, pinned or not', function () {
+        $session = ideaCall($this->device, $this->project);
+        memoryWithAReportsLine($this->device, $this->project, $session);
+        memoryWithAReportsLine($this->device, $this->project, $session, pinned: true);
+        $recording = CaptureSession::query()->withoutGlobalScopes()->findOrFail($session->capture_session_id);
+        $recording->delete();
+        $this->travel(400)->days();
+        foreach (['recordings:empty-trash', 'recordings:retention', 'sessions:sweep-open', 'assist:sweep', 'assist:prune-preps', 'model:prune'] as $command) {
+            expect(Artisan::call($command))->toBe(0);
+        }
+
+        expect(CaptureSession::query()->withoutGlobalScopes()->find($recording->id))->toBeNull()
+            ->and(AssistSession::query()->withoutGlobalScopes()->whereNull('deleted_at')->pluck('id')->all())->toBe([$session->id])
+            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->count())->toBe(2);
     });
 });
 

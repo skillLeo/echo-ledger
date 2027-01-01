@@ -210,9 +210,9 @@ describe('a live report', function () {
         reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'Later.', 'at' => now()->addMinute()->toAtomString()])->assertOk();
         expect($ai->inputs)->toHaveCount(2)->and($lines())->toBe(['My action: Ask about the start date', 'My action: Send the portfolio by Friday']);
 
-        // Deleting the session takes its lines (not the pinned one).
+        // Deleting the session takes its lines, the pinned one too.
         $api->deleteJson("/api/assist/sessions/{$id}")->assertNoContent();
-        expect($lines())->toBe(['My action: Ask about the start date']);
+        expect($lines())->toBe([]);
     });
 
     it('leaves the project memory as the person has it now when the report is made again without a new answer', function () {

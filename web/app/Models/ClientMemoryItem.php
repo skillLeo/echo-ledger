@@ -57,7 +57,8 @@ class ClientMemoryItem extends Model
     /**
      * What the memory of [$project] tells anyone: the apps and their live help, the AI, a connected app, its own page.
      * Without the lines that come from a report (`assist_session_id`): those are what the model proposed to do next, and
-     * nobody agreed to them. They stay stored until their person or their session is deleted.
+     * nobody agreed to them. They stay stored, pinned or not, until their session is deleted (AssistRecords::eraseSession),
+     * or their project, workspace or person.
      *
      * @param  Builder<static>  $query
      * @return Builder<static>
