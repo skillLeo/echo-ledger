@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Support;
 
 /**
+ * What an answer's reader has to know about what it was made from, in words.
+ *
  * What the AI was not given of the calls that its text is about, as the additional field `not_read` of a report or an
  * answer, and the sentence that says it. The field is there only when something was left out: a text that says nothing
  * of it was made from everything.
@@ -24,6 +26,12 @@ final class NotRead
     /** More stretches than this are told as a sum: nobody reads a list of twelve. */
     private const MOST_PARTS = 4;
 
+    /**
+     * For the field `may_be_incomplete`: a question for a list, a count or for everything about a recording that was read in
+     * parts. Every minute of it was read, but the lines that were named may not be all there are.
+     */
+    private const LIST = 'This may not be complete, because the recording is very long. To be sure, ask about one of them, or about a part of the call.';
+
     /** The sentences in Roman Urdu, for an answer that is written in it. */
     private const ROMAN_URDU = [
         'Minutes :from to :to were not read.' => 'Minute :from se :to tak nahi parhe gaye.',
@@ -34,6 +42,7 @@ final class NotRead
         'This answer is made from :read of :count recordings, about :minutes of :total minutes.' => 'Ye jawab :count mein se :read recordings se bana hai, :total mein se taqreeban :minutes minute.',
         'This answer is made from :read of :count recordings.' => 'Ye jawab :count mein se :read recordings se bana hai.',
         'There is more about this in the recording than one answer could look at.' => 'Recording mein is bare mein aur bhi bahut kuch hai, ek jawab itna nahi dekh saka.',
+        self::LIST => 'Ho sakta hai ye mukammal na ho, kyunke recording bahut lambi hai. Tasalli ke liye kisi ek ke bare mein poochein, ya call ke kisi hisse ke bare mein.',
         'Older recordings that were not searched: :count.' => 'Purani recordings jin mein nahi dhoonda gaya: :count.',
         'Oldest memory lines that were not read: :count.' => 'Memory ki sab se purani lines jo nahi parhi gayin: :count.',
     ];
@@ -129,9 +138,7 @@ final class NotRead
      */
     public static function sentence(array $left, ?string $language = null): string
     {
-        $say = static fn (string $text, array $values): string => $language === 'roman_urdu'
-            ? strtr(self::ROMAN_URDU[$text], array_combine(array_map(static fn (string $key): string => ':'.$key, array_keys($values)), array_map('strval', $values)))
-            : __($text, $values, $language);
+        $say = static fn (string $text, array $values): string => self::say($text, $values, $language);
         $minute = static fn (int $ms): int => intdiv($ms, 60_000);
         $minutes = max(1, (int) round((int) ($left['ms'] ?? 0) / 60_000));
         $total = max($minutes, (int) ceil((int) ($left['of_ms'] ?? 0) / 60_000));
@@ -164,9 +171,17 @@ final class NotRead
         return implode(' ', $out);
     }
 
+    /** @param  array<string, int|string>  $values */
+    private static function say(string $text, array $values, ?string $language): string
+    {
+        return $language === 'roman_urdu'
+            ? strtr(self::ROMAN_URDU[$text], array_combine(array_map(static fn (string $key): string => ':'.$key, array_keys($values)), array_map('strval', $values)))
+            : __($text, $values, $language);
+    }
+
     /**
-     * An answer with that sentence at the end of its text, for whoever shows nothing but the text (the apps that are
-     * out); as it is when nothing was left out.
+     * An answer with these sentences at the end of its text, for whoever shows nothing but the text (the apps that are out);
+     * as it is when there is nothing to say.
      *
      * @template T of array<string, mixed>
      *
@@ -175,8 +190,12 @@ final class NotRead
      */
     public static function said(array $answer, ?string $language = null): array
     {
-        if (is_array($answer['not_read'] ?? null)) {
-            $answer['answer'] .= "\n\n".self::sentence($answer['not_read'], $language);
+        $says = array_filter([
+            is_array($answer['not_read'] ?? null) ? self::sentence($answer['not_read'], $language) : '',
+            ($answer['may_be_incomplete'] ?? false) ? self::say(self::LIST, [], $language) : '',
+        ]);
+        if ($says !== []) {
+            $answer['answer'] .= "\n\n".implode(' ', $says);
         }
 
         return $answer;

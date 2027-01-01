@@ -1142,14 +1142,14 @@ final class ClientWorkspace
      * Since 2.0.0-di all of it is read: when the best pieces are not already all there is, the quick model reads every line.
      * Only when that fails is it answered from those pieces, and the answer says which minutes were not read.
      *
-     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
+     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>, may_be_incomplete?: true}
      */
     public function askRecording(CaptureSession $session, string $question, string $language): array
     {
         return Deadline::within(self::ASK_SECONDS, fn (): array => $this->answerForRecording($session, $question, $language));
     }
 
-    /** @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>} */
+    /** @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>, may_be_incomplete?: true} */
     private function answerForRecording(CaptureSession $session, string $question, string $language): array
     {
         $this->assertCanWriteNotes($session->workspace_id);
@@ -1183,7 +1183,7 @@ final class ClientWorkspace
                 }
                 $isUnderWay = true;
             } else {
-                [$lines, $read, $isMore] = Deadline::within(self::READING_SECONDS, fn (): array => $this->linesThatMatter($payer, $recording, $question));
+                [$lines, $read, $isMore, $isList] = Deadline::within(self::READING_SECONDS, fn (): array => $this->linesThatMatter($payer, $recording, $question));
                 $isUnderWay = true;
                 if (in_array(true, $read, true)) {
                     // The places with the same words go along: a line that the quick reading missed is no "not said".
@@ -1195,7 +1195,13 @@ final class ClientWorkspace
                         $missing = NotRead::withMore($missing, $recording->times());
                     }
 
-                    return $answer($found, ClientAi::ASK_RECORDING, $missing, $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== [], $sameWords !== []) : null);
+                    $asked = $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== [], $sameWords !== []) : ClaudeClientAi::askedOfParts($question, NotRead::sentence($missing, 'en'));
+                    if (! $isList) {
+                        return $answer($found, ClientAi::ASK_RECORDING, $missing, $asked);
+                    }
+
+                    // The quick reading names the lines that matter, seldom every one of many: no list from it is surely complete.
+                    return [...$answer($found, ClientAi::ASK_RECORDING, $missing, ClaudeClientAi::askedForList($asked)), 'may_be_incomplete' => true];
                 }
             }
         }
@@ -1208,13 +1214,13 @@ final class ClientWorkspace
      * with something found and no line of it, counts as not read, and so do the parts for which no time or no money is left.
      *
      * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
-     * @return array{0: list<int>, 1: list<bool>, 2: bool} the lines that matter, the most important of each part first; whether each line was read; and whether a part may have more of them than it could name
+     * @return array{0: list<int>, 1: list<bool>, 2: bool, 3: bool} the lines that matter, the most important of each part first; whether each line was read; whether a part may have more of them than it could name; and whether the question asks for a list
      */
     private function linesThatMatter(array $payer, WholeRecording $recording, string $question): array
     {
         $read = array_fill(0, count($recording->times()), false);
         $found = [];
-        $isMore = false;
+        $isMore = $isList = false;
         foreach ($recording->parts() as $n => [$from, $to]) {
             if ($n >= self::MOST_PARTS || ! Deadline::allows(self::PART_SECONDS)) {
                 break;
@@ -1234,6 +1240,7 @@ final class ClientWorkspace
             } catch (Throwable) {
                 continue;
             }
+            $isList = $isList || $result['is_list'];
             // Numbers of lines of this part, and nothing else of what the model wrote.
             $lines = array_values(array_unique(array_filter(array_map(static fn (mixed $number): int => is_int($number) ? $number - 1 : -1, $result['lines']),
                 static fn (int $line): bool => $line >= $from && $line <= $to)));
@@ -1250,7 +1257,7 @@ final class ClientWorkspace
             array_push($lines, ...array_values(array_filter(array_column($found, $rank), is_int(...))));
         }
 
-        return [$lines, $read, $isMore];
+        return [$lines, $read, $isMore, $isList];
     }
 
     /**
