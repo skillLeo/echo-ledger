@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "./MainApp";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, sampleEntitlements, makeNavigate, makePendingItem, makeRecording, makeSettings, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, sampleEntitlements, makeNavigate, makePendingItem, makeRecording, makeSettings, makeStatus, makeUploadItem } from "../../test/fixtures";
 import { OPEN_SECTION_EVENT, closeUpgradeSheet, resetEntitlementsForTests, useUpgradeSheet } from "../../lib/entitlements";
 import type { AppStatus } from "../../lib/ipc";
 import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
@@ -11,6 +11,8 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
 import { oldNameNow, runHas } from "../../test/caFlags";
 import { FLAGS_WAIT_MS } from "../../v2/flags";
+import { forgetTook, tookNow } from "../../lib/took";
+import { noteUploads, useLanding } from "../../lib/uploadsNow";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -122,6 +124,23 @@ describe("MainApp start-up and pairing gate", () => {
     await renderPaired();
     await emitEvent("app:status", makeStatus({ paired: false }));
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
+  });
+
+  it("forgets the files on their way when it is signed out: whoever signs in next reads no name of the account before (DS-11)", async () => {
+    await renderPaired();
+    const { result } = renderHook(() => useLanding().map((u) => u.title));
+    // Without internet the list can't say that it has it, so it waits.
+    fail("library_refresh", "You're offline. Check your internet connection and try again.");
+    act(() => noteUploads([makeUploadItem("u1", { imported: true, title: "Interview", state: "verifying", progress: 100, sessionId: "s1" })]));
+    act(() => noteUploads([]));
+    await act(flushAsync);
+    expect(result.current).toEqual(["Interview"]);
+    window.localStorage.setItem("echoledger-took", JSON.stringify({ at: Date.now(), took: [{ sound: 10, words: 90, views: 60 }] }));
+    forgetTook({ restart: true });
+    await act(() => emitEvent("app:status", makeStatus({ paired: false })));
+    await screen.findByRole("heading", { name: "Sign in to EchoLedger" });
+    expect(result.current).toEqual([]);
+    expect(tookNow(), "nor what its recordings took").toEqual([]);
   });
 
   // A6.DU1: the 401 "signed out on the server" error arrives together with the status that shows the sign-in form.

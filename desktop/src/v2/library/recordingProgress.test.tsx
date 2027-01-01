@@ -5,9 +5,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, TranscriptDetail, TranscriptViewsState } from "../../lib/ipc";
-import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeItem, makeTranscript } from "../../test/fixtures";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { makeItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
+import { forgetTook } from "../../lib/took";
 import { LibraryV2 } from "./LibraryV2";
+import { resetReadyIn } from "./readyIn";
 import { NOTIFY_ASKED } from "./recordingExtras";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,10 +26,11 @@ const call = (extra: Partial<LibraryItem> = {}, transcript: Partial<NonNullable<
 });
 const ACME = { id: "p1", name: "Acme" } as LibraryItem["client"];
 
-async function open(item: LibraryItem, transcript: TranscriptDetail | null = makeTranscript({ id: "tr-bilal" })) {
+const SOUND = "https://ledger.example.com/a.m4a";
+async function open(item: LibraryItem, transcript: TranscriptDetail | null = makeTranscript({ id: "tr-bilal" }), playback_url: string | null = SOUND) {
   respond("library_list", [item]);
   respond("library_refresh", [item]);
-  respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: { Client: "Bilal" } });
+  respond("session_detail", { playback_url, speaker_names: { Client: "Bilal" } });
   // null: the test answers transcript_detail itself.
   if (transcript) respond("transcript_detail", transcript);
   render(<LibraryV2 />);
@@ -40,6 +43,8 @@ const lines = () => [...screen.getByRole("list", { name: "Transcript" }).querySe
 
 beforeEach(() => {
   resetTauriMock();
+  forgetTook();
+  resetReadyIn();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   Object.assign(HTMLMediaElement.prototype, { play: vi.fn(() => Promise.resolve()), pause: vi.fn() });
@@ -50,9 +55,136 @@ describe("the recording page's progress", () => {
     await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 3, eta_seconds: 40 } }),
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
     const steps = within(screen.getByRole("list", { name: "Progress" }));
-    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Uploaded (done)", "Transcribing", "Improve"]);
-    expect(steps.getByText("Transcribing").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Uploaded (done)", "Transcribing… part 2 of 3", "Improve"]);
+    expect(steps.getByText(/^Transcribing…/).closest("li")).toHaveAttribute("aria-current", "step");
     expect(steps.getByText("Uploaded").closest("li")).toHaveClass("el-rec-step--done");
+  });
+
+  it("DS-11: each step has the list's sign: a tick, the ring of the running one as far as its parts are done, an empty circle", async () => {
+    await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 4, eta_seconds: 40 } }),
+      makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
+    const [uploaded, transcribing, improve] = within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem");
+    expect(uploaded.querySelector(".el-icon")).not.toBeNull();
+    expect(within(transcribing).getByRole("progressbar", { name: "Transcribing" })).toHaveAttribute("aria-valuenow", "25");
+    expect(improve.querySelector(".el-ring")).toHaveAttribute("aria-hidden", "true");
+    // Said by the steps alone: no chip beside the facts says it again.
+    expect(within(document.querySelector(".el-page__meta") as HTMLElement).queryByText("Transcribing…")).toBeNull();
+  });
+
+  it("DS-11: while it goes up from this computer the page says how far, and doesn't offer a Transcribe the server refuses", async () => {
+    respond("upload_list", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "uploading", progress: 42, sessionId: "bilal" })]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    const step = within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[0];
+    expect(step).toHaveTextContent("Uploading… 42%");
+    expect(step).toHaveAttribute("aria-current", "step");
+    expect(screen.queryByRole("heading", { name: "Uploading" }), "the step says it").toBeNull();
+    expect(screen.queryByRole("button", { name: "Transcribe" })).toBeNull();
+    expect(document.body).not.toHaveTextContent("Waiting to upload");
+    await act(() => emitEvent("uploads:changed", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "uploading", progress: 58, sessionId: "bilal" })]));
+    expect(step).toHaveTextContent("Uploading… 58%");
+    // A call goes up in up to three files: a percent of one of them is no percent of the call.
+    await act(() => emitEvent("uploads:changed", [makeUploadItem("u1", { title: "Bilal Usmani", state: "uploading", progress: 100, sessionId: "bilal" })]));
+    expect(step).toHaveTextContent(/^Uploading…$/);
+  });
+
+  it("DS-11: an imported film says that its transcript comes by itself; a recording from a phone that it waits for it", async () => {
+    respond("upload_list", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "queued", sessionId: "bilal" })]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    expect(pageText().match(/Waiting to upload/g)).toHaveLength(1);
+    expect(screen.getByText("The transcript appears here when it is ready. You can keep working meanwhile.")).toBeInTheDocument();
+    await act(() => emitEvent("uploads:changed", []));
+    expect(screen.getByText("Waiting for the recording to finish uploading from the device that made it.")).toBeInTheDocument();
+  });
+
+  const film = (over: Partial<LibraryItem> = {}) => call({ source_app: "voice_note", source_app_label: "Voice note", file_name: "WhatsApp Video 2027-01-01 at 09.14.22", duration_ms: null, ...over });
+  const NOTHING = { final_status: null, final_transcript_id: null, preview: null };
+  const pageText = () => document.querySelector("[data-v2=library]")!.textContent ?? "";
+
+  it("DS-11: a film's page while it goes up: it is a video, nothing that can't be played stands there, and what goes on is said once", async () => {
+    const going = (progress: number) => [makeUploadItem("u1", { imported: true, sourceApp: "voice_note", title: "Bilal Usmani", state: "uploading", progress, sessionId: "bilal" })];
+    respond("upload_list", going(42));
+    await open(film({ status: "uploading", transcript: null }), null, null);
+    expect(pageText()).not.toContain("Voice note");
+    expect(screen.getByText(/^Video · /)).toBeInTheDocument();
+    expect(pageText().match(/Uploading/g)).toHaveLength(1);
+    expect(within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[0]).toHaveTextContent(/^Uploading… 42%$/);
+    expect(screen.getByText("The transcript appears here when it is ready. You can keep working meanwhile.")).toBeInTheDocument();
+    for (const name of ["Play", "Transcribe"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(document.querySelector(".el-page__player")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(pageText()).not.toContain("Voice note");
+    fireEvent.click(screen.getByRole("tab", { name: "Transcript" }));
+    // The server has its sound: it can be played now, and the page asks for it.
+    const asked = callsOf("session_detail").length;
+    respond("session_detail", { playback_url: SOUND, speaker_names: {} });
+    const there = film({ status: "processing", transcript: { ...call().transcript!, ...NOTHING, final_status: "processing" } });
+    respond("library_list", [there]);
+    respond("library_refresh", [there]);
+    respond("upload_list", []);
+    await act(() => emitEvent("uploads:changed", []));
+    await act(() => emitEvent("library:updated", null));
+    await act(flushAsync);
+    expect(callsOf("session_detail").length).toBeGreaterThan(asked);
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("DS-11: transcribing is said once too, with its parts, and when it will be ready as at its row; the transcript's place says only that it comes", async () => {
+    window.localStorage.setItem("echoledger-took", JSON.stringify({ at: NOW.getTime(), took: [{ sound: 30, words: 270, views: 180 }] }));
+    forgetTook({ restart: true });
+    await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 4, eta_seconds: 40 } }),
+      makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
+    expect(within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[1]).toHaveTextContent(/^Transcribing… part 2 of 4$/);
+    // The server's 40 seconds, and 62 minutes of sound at six seconds each for its Roman Urdu.
+    expect(screen.getByTestId("ready-in")).toHaveTextContent(/^Ready in about 7 min$/);
+    expect(pageText()).not.toMatch(/left/);
+    expect(pageText().match(/Transcribing/g)).toHaveLength(1);
+    expect(screen.getByText("The transcript appears here when it is ready. You can keep working meanwhile.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play" }), "its sound is there").toBeInTheDocument();
+  });
+
+  it("DS-11: the player draws no wave before there are words to draw it from: no flat line, no dashes, though it has bookmarks and can play", async () => {
+    await open(call({ status: "processing" }, { final_status: "processing" }), makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Position" })).toBeInTheDocument();
+    expect(screen.queryByTestId("waveform")).toBeNull();
+    // Its words come, and the wave with them.
+    respond("transcript_detail", makeTranscript({ id: "tr-bilal" }));
+    await act(() => emitEvent("library:updated", null));
+    const ready = call();
+    respond("library_list", [ready]);
+    respond("library_refresh", [ready]);
+    await act(() => emitEvent("library:updated", null));
+    await act(flushAsync);
+    expect(screen.getByTestId("waveform").querySelectorAll(".el-wave__bar").length).toBeGreaterThan(0);
+  });
+
+  it("DS-11: an upload that stopped says on its page that it did and why, with one Try again; nothing there says that it goes up", async () => {
+    respond("upload_retry", undefined);
+    const stopped = makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "failed", progress: 60, sessionId: "bilal", lastError: "This file is too large for the server." });
+    respond("upload_list", [stopped]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    const place = screen.getByRole("heading", { name: "Couldn't upload" }).parentElement as HTMLElement;
+    expect(place).toHaveTextContent("This file is too large for the server. It is still on this computer.");
+    expect(document.querySelector("[data-v2=library]")).not.toHaveTextContent(/Uploading|Waiting to upload|appears here/);
+    expect(screen.queryByRole("list", { name: "Progress" }), "no step is running").toBeNull();
+    expect(screen.queryByRole("button", { name: "Notify me when ready" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    fireEvent.click(within(place).getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);
+    await act(() => emitEvent("uploads:changed", [{ ...stopped, state: "queued", lastError: null }]));
+    expect(screen.queryByRole("heading", { name: "Couldn't upload" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Progress" })).toHaveTextContent("Waiting to upload");
+  });
+
+  it("DS-11: one kept here for a full storage says that it waits for space, and how to get some", async () => {
+    respond("upload_list", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "storage_full", progress: 60, sessionId: "bilal", storageFullAt: NOW.toISOString(), storageFullDays: 7 })]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    const place = screen.getByRole("heading", { name: "Waiting for space" }).parentElement as HTMLElement;
+    expect(place).toHaveTextContent("When storage is full, new recordings stay on this computer until there's space, then upload.");
+    expect(within(place).getByRole("button", { name: "Free up space" })).toBeInTheDocument();
+    expect(document.querySelector("[data-v2=library]")).not.toHaveTextContent(/Uploading|Waiting to upload|appears here/);
+    expect(screen.queryByRole("list", { name: "Progress" })).toBeNull();
   });
 
   it("DT-REC-033: the steps have their own classes, never the Home checklist's", () => {

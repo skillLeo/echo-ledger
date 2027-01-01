@@ -9,8 +9,11 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { resetSyncClock, syncLibrary, syncSaid } from "../library/syncClock";
 import { paletteCommands } from "../../views/main/CommandPalette";
 import { closeFreeUp, useFreeUpRequest } from "../../lib/storage";
-import { makeStatus } from "../../test/fixtures";
-import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import type { LibraryItem, UploadItem } from "../../lib/ipc";
+import { useOpenPage } from "../../lib/uploadsNow";
+import { makeItem, makeStatus, makeUploadItem } from "../../test/fixtures";
+import { resetReadyIn, useReadyTimes } from "../library/readyIn";
+import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -47,6 +50,7 @@ const base: PanelLineInput = {
 beforeEach(() => {
   resetTauriMock();
   resetSyncClock();
+  resetReadyIn();
 });
 afterEach(() => {
   cleanup();
@@ -65,6 +69,18 @@ describe("the panel's status line (UX-05)", () => {
     expect(panelLine({ ...base, failed: 2, status: { kind: "setup", text: "Needs setup" } })).toEqual({ tone: "problem", text: "Calls won't record", action: "fix" });
     expect(panelLine({ ...base, failed: 2, status: { kind: "recording", text: "Recording · Zoom", time: "1:40" } }))
       .toEqual({ tone: "recording", text: "Recording · Zoom", time: "1:40" });
+  });
+
+  it("while something is transcribed it says that, never that all is synced; an upload comes first, and a problem before both (DS-11)", () => {
+    expect(panelLine({ ...base, atWork: 1 })).toEqual({ tone: "busy", text: "Transcribing 1 recording…" });
+    expect(panelLine({ ...base, atWork: 3, pending: 2 })).toEqual({ tone: "busy", text: "Uploading 2 recordings…" });
+    expect(panelLine({ ...base, atWork: 3, failed: 1 })).toMatchObject({ tone: "problem", short: "1 not uploaded" });
+    expect(panelLine({ ...base, atWork: 1, syncedAt: null }), "the list saved here may be a day old").toEqual({ tone: "quiet", text: "Not synced yet · Auto-record on" });
+    expect(panelLine({ ...base, atWork: 1, syncError: "offline" })).toMatchObject({ tone: "problem", text: "Couldn't sync" });
+    // All that goes on is on the open page, which says it: here stands what else there is to say, without a tick.
+    expect(panelLine({ ...base, apart: 1 })).toEqual({ tone: "quiet", text: "Auto-record on" });
+    expect(panelLine({ ...base, apart: 1, auto: false })).toEqual({ tone: "quiet", text: "Auto-record off" });
+    expect(panelLine({ ...base, apart: 1, auto: null })).toEqual({ tone: "busy", text: "Transcribing 1 recording…" });
   });
 
   it("before the first sync it says so, with no check mark", () => {
@@ -114,6 +130,103 @@ describe("the panel's status line (UX-05)", () => {
   const line = () => screen.getByTestId("panel-status");
   const said = () => screen.getByTestId("panel-status-said");
   const items = (menu: HTMLElement) => [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent);
+
+  it("says nothing of the file whose own page is open: that page says how far it is (DS-11)", async () => {
+    const file = (id: string, over: Partial<UploadItem>) => makeUploadItem(id, { imported: true, title: id, sessionId: `s-${id}`, ...over });
+    respond("upload_list", [file("a", { state: "uploading", progress: 33 })]);
+    const Page = () => { useOpenPage("s-a"); return null; };
+    const { rerender } = render(<><Page /><PanelStatus {...props({ pending: 1 })} /></>);
+    await act(flushAsync);
+    expect(line(), "nor that all is synced: it isn't").toHaveTextContent(/^Auto-record on$/);
+    expect(line().querySelector(".el-panel-status__mark")).toBeEmptyDOMElement();
+    await act(() => emitEvent("uploads:changed", [file("a", { state: "uploading", progress: 40 }), file("b", {})]));
+    rerender(<><Page /><PanelStatus {...props({ pending: 2 })} /></>);
+    expect(line(), "another one still counts").toHaveTextContent("Uploading 1 recording…");
+    rerender(<PanelStatus {...props({ pending: 2 })} />);
+    expect(line(), "the page is closed").toHaveTextContent("Uploading 2 recordings…");
+  });
+
+  const words = (over: Partial<LibraryItem["transcript"] & object> = {}) => ({ final_status: "processing", final_transcript_id: null, live_available: false, preview: null, ...over });
+  const recording = (id: string, over: Partial<LibraryItem> = {}) => makeItem(id, { title: id, started_at: new Date().toISOString(), processing_since: new Date().toISOString(), status: "processing", transcript: words(), ...over });
+  const READY = { status: "completed", transcript: words({ final_status: "completed", final_transcript_id: "t1", preview: "Hello." }) };
+
+  it("says on every page what is transcribed for this person, by the list a page shows or, with none, by asking itself (DS-11)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      respond("library_list", [recording("a"), recording("b", READY)]);
+      render(<PanelStatus {...props()} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_500)));
+      expect(line()).toHaveTextContent(/^Transcribing 1 recording…$/);
+      expect(line().querySelector(".el-ring__arc"), "nobody knows how far they all are").toHaveClass("el-ring__arc--none");
+      // The core brought a newer list: a page's, or the upload's own.
+      respond("library_list", [recording("a"), recording("c", { status: "completed", transcript: words({ final_status: "completed", final_transcript_id: "t2", preview: "Haan.", views: { status: "making", default: "roman", progress: {} } }) })]);
+      await act(() => emitEvent("library:updated", 1));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+      expect(line(), "its Roman Urdu is part of it").toHaveTextContent(/^Transcribing 2 recordings…$/);
+      // No list is open, so the line asks the server for the end of it.
+      respond("library_refresh", [recording("a", READY), recording("c", READY)]);
+      respond("library_list", [recording("a", READY), recording("c", READY)]);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
+      expect(line()).toHaveTextContent(/^Synced · Auto-record on$/);
+      const asked = callsOf("library_refresh").length;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      expect(callsOf("library_refresh"), "nothing is on its way, and nothing is asked").toHaveLength(asked);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("reads no list of its own while a page shows one, leaves out the open page's recording and one that has been stuck for a day (DS-11)", async () => {
+    const list = [recording("a"), recording("old", { processing_since: new Date(Date.now() - 25 * 3_600_000).toISOString() })];
+    const List = ({ items }: { items: LibraryItem[] }) => { useReadyTimes(items); return null; };
+    const Page = () => { useOpenPage("a"); return null; };
+    const { rerender } = render(<><List items={list} /><PanelStatus {...props()} /></>);
+    await act(flushAsync);
+    expect(line()).toHaveTextContent(/^Transcribing 1 recording…$/);
+    await act(() => emitEvent("library:updated", 1));
+    expect(callsOf("library_list")).toEqual([]);
+    rerender(<><List items={list} /><Page /><PanelStatus {...props()} /></>);
+    expect(line()).toHaveTextContent(/^Auto-record on$/);
+    const ready = [recording("a", READY), list[1]];
+    rerender(<><List items={ready} /><PanelStatus {...props()} /></>);
+    expect(line(), "that one is in Needs you").toHaveTextContent(/^Synced · Auto-record on$/);
+    // One that is deleted on its way is on it no more.
+    rerender(<><List items={list} /><PanelStatus {...props()} /></>);
+    expect(line()).toHaveTextContent(/^Transcribing/);
+    const none: LibraryItem[] = [];
+    rerender(<><List items={none} /><PanelStatus {...props()} /></>);
+    expect(line()).toHaveTextContent(/^Synced/);
+  });
+
+  it("uploading: the ring of the file that goes up now, as its row has it, following the core in any place; a Sync now keeps its own sign (DS-11)", async () => {
+    const file = (id: string, over: Partial<UploadItem>) => makeUploadItem(id, { imported: true, title: id, ...over });
+    respond("upload_list", [file("a", { state: "uploading", progress: 33 }), file("b", {})]);
+    const { rerender, unmount } = render(<PanelStatus {...props({ pending: 2 })} />);
+    await act(flushAsync);
+    const arc = () => line().querySelector(".el-ring__arc")!;
+    expect(line()).toHaveTextContent("Uploading 2 recordings…");
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "67");
+    expect(line().querySelector(".el-spinner"), "nothing turns round and round").toBeNull();
+    await act(() => emitEvent("uploads:changed", [file("a", { state: "uploading", progress: 80 }), file("b", {})]));
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "20");
+    // Before the next file's first part is there nobody knows: the circle alone.
+    await act(() => emitEvent("uploads:changed", [file("b", { state: "uploading" })]));
+    expect(arc()).toHaveClass("el-ring__arc--none");
+    // No answer from the server: it says that it is paused, and the ring stands where it stopped, without the accent.
+    await act(() => emitEvent("uploads:changed", [file("b", { progress: 40, attempts: 1, lastError: "The server is busy." })]));
+    expect(line()).toHaveTextContent(/^Paused$/);
+    await act(() => emitEvent("uploads:changed", [file("b", { progress: 40, attempts: 2, lastError: "You're offline. Check your internet connection and try again." })]));
+    expect(line(), "the reason, where the app knows it").toHaveTextContent(/^No internet$/);
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "60");
+    expect(line().querySelector(".el-ring")).toHaveClass("el-ring--still");
+    rerender(<PanelStatus {...props({ pending: 0 })} />);
+    expect(line().querySelector(".el-ring")).toBeNull();
+    await act(flushAsync);
+    expect(listenerCount("uploads:changed"), "it listens only while something goes up").toBe(0);
+    unmount();
+  });
 
   it("is one line; a press opens its details: what it says, Sync now and Auto-record, each doing its thing", () => {
     const p = props();

@@ -33,6 +33,8 @@ import { confirmAction } from "../../lib/confirm";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { fieldDir, wordsIn, type Lang } from "../../i18n";
 import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
+import { stoppedLine } from "../../lib/progress";
+import { dropUpload, noteUploads, sameButPercent, useLanding, watchUploads } from "../../lib/uploadsNow";
 
 /** The closed language chip's words (D-038): the language's short name, "Auto" when none is chosen. */
 function shortLanguage(value: LanguageChoice | undefined): string {
@@ -105,13 +107,22 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
       },
     );
   }, [answer]);
+  // The core sends its whole queue at every percent. In the new design a percent alone leaves the list as it is: what
+  // shows it reads it from lib/uploadsNow.ts, so the Library isn't drawn again for it. Classic's rows read it here.
+  const classic = lang === "en";
+  const takeUploads = useCallback((given: unknown) => {
+    const next = asList<UploadItem>(given);
+    noteUploads(next);
+    setUploads((now) => (!classic && sameButPercent(now, next) ? now : next));
+  }, [classic]);
   const reloadUploads = useCallback(() => {
-    api.uploadList().then((items) => setUploads(asList(items))).catch(() => undefined).finally(() => answer("uploads"));
-  }, [answer]);
+    api.uploadList().then(takeUploads).catch(() => undefined).finally(() => answer("uploads"));
+  }, [answer, takeUploads]);
 
   // Bumped by a new sign-in and by a refused Add: the claim row is asked about again.
   const [claimAsk, setClaimAsk] = useState(0);
   useEffect(() => {
+    const unwatch = watchUploads();
     reloadPending();
     reloadUploads();
     const subs = [
@@ -121,12 +132,15 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
         answer("pending");
       }),
       listenTo("uploads:changed", (items) => {
-        setUploads(asList(items));
+        takeUploads(items);
         answer("uploads");
       }),
     ];
-    return () => subs.forEach((p) => p.then((f) => f()).catch(() => undefined));
-  }, [reloadPending, reloadUploads]);
+    return () => {
+      unwatch();
+      subs.forEach((p) => p.then((f) => f()).catch(() => undefined));
+    };
+  }, [reloadPending, reloadUploads, takeUploads]);
 
   /**
    * Runs one command for an item; on success says `ok` (where `target` leads: nowhere when none is given), on failure
@@ -270,10 +284,21 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     }
   };
 
+  /** Every way out of the queue by the person's hand: what goes so is nowhere said to be uploaded, unless the core refuses. */
+  const takeOut = async (id: string) => {
+    const back = dropUpload(id);
+    try {
+      await api.uploadDiscard(id);
+    } catch (e) {
+      back();
+      throw e;
+    }
+  };
+
   const discardUpload = async (item: UploadItem) => {
     // An imported file is still on the computer where it came from, so only a recording made here is asked about.
     if (!item.imported && !(await confirmAction(discardUploadQuestion([item], lang)))) return;
-    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Discarded"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+    if (await perform(item.id, () => takeOut(item.id), t("Discarded"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
   /** Every recording that waits for one account, after one confirmation. */
@@ -283,7 +308,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     let done = 0;
     try {
       for (const item of items) {
-        if (await perform(item.id, () => api.uploadDiscard(item.id))) {
+        if (await perform(item.id, () => takeOut(item.id))) {
           setUploads((list) => list.filter((i) => i.id !== item.id));
           done++;
         }
@@ -297,11 +322,11 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   /** A recording kept here for full storage (STO-C): deleted from this computer after asking; nothing is on the server. */
   const deleteHeld = async (item: UploadItem) => {
     if (!(await confirmAction(heldDeleteQuestion(lang)))) return;
-    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Deleted"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+    if (await perform(item.id, () => takeOut(item.id), t("Deleted"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
   const cancelImport = async (item: UploadItem) => {
-    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Import cancelled"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+    if (await perform(item.id, () => takeOut(item.id), t("Import cancelled"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
   // The claim row (the claim step): what was recorded here before anyone's account on this server was known, offered
@@ -371,7 +396,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     let done = 0;
     try {
       for (const item of items) {
-        if (await perform(item.id, () => api.uploadDiscard(item.id))) {
+        if (await perform(item.id, () => takeOut(item.id))) {
           setUploads((list) => list.filter((i) => i.id !== item.id));
           done++;
         }
@@ -387,11 +412,14 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   const importing = importingUploads(uploads);
   const held = heldUploads(uploads);
   const storageFull = storageFullUploads(uploads);
+  const landing = useLanding();
   return {
     /** Both lists have answered once: what the queue shows is known. */
     loaded: answered.pending && answered.uploads,
     pending, own, uploads, failed, verifying, importing, held, storageFull, clients, busy, bulkBusy, learn, pendingLoads, reloadPending,
     keep, keepAudio, discard, keepAll, keepAudioAll, discardAll, rename, loadClients, assign, setLanguage, answerLearn, retry, discardUpload, discardHeld, deleteHeld, cancelImport,
+    /** Imported files the server has whole, which the list of recordings doesn't have yet (lib/uploadsNow.ts). */
+    landing,
     /** The claim row: the account they can be added to, whether Keep waiting hid it, and what it lists; null: no row. */
     claim, claimAdd, claimKeepWaiting, claimDelete,
   };
@@ -651,7 +679,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                     <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
                   </div>
                 </div>
-                {item.lastError && <div className="small error-text queue-error">{item.lastError}</div>}
+                {item.lastError && <div className="small error-text queue-error">{stoppedLine(item, "en").text}</div>}
                 <div className="queue-actions">
                   <button type="button" className="btn primary compact" disabled={isBusy} onClick={() => void retry(item)}>Try again</button>
                   <button type="button" className="btn compact" disabled={isBusy} onClick={() => void discardUpload(item)}>Discard</button>

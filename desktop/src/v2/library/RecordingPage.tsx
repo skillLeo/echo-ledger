@@ -26,18 +26,20 @@ import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
 import { bringLines, giveUpLine, hasNewerText, keepLine, lineOutdated, lineRefused, lineSaved, momentOf, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
 import { isAnswerLost } from "../../lib/connection";
-import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
+import { convertingText, defaultViewOf, improvingView, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { useHeld } from "../../lib/useHeld";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettings, openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
+import { isFilmOf } from "../../lib/films";
+import { useOpenPage } from "../../lib/uploadsNow";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/PlanBadge";
-import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, VocabularyOfferV2 } from "./recordingExtras";
+import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, UploadPlace, VocabularyOfferV2 } from "./recordingExtras";
 import { ImproveAnnouncer, ImproveBanner, ImproveDialog, VersionsDialog, type ImproveSpeakers } from "./improve";
 import { IMPROVE_POLL_MS, improveActive, improveLine, improveRefusal, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
 import { screenMarker } from "../../lib/screens";
@@ -49,7 +51,7 @@ import { currentPlatform, popupNative } from "../actions/popup";
 import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
 import { SourceAvatar } from "./SourceAvatar";
-import { rowState, STATE_WORDS } from "./model";
+import { rowState, STATE_WORDS, wayOf } from "./model";
 import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./recordingMenuParts";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
@@ -249,6 +251,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
+  // Until the server has its sound nothing of it can be played; once it has, the page asks for it.
+  const soundThere = rowState(item)?.key !== "waiting_to_upload";
+  useOpenPage(item.id);
   useEffect(() => {
     setLearn([]);
     setVocabTerms([]);
@@ -283,7 +288,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       live = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, transcriptId, attempt, detailAttempt]);
+  }, [item.id, transcriptId, attempt, detailAttempt, soundThere]);
   // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
   // processing → completed), so the lines show without a floating message.
   const finalStatus = item.transcript?.final_status ?? null;
@@ -377,6 +382,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views, viewsStatus]);
   const barView = viewsMaking ? improvingView(views?.progress ?? viewsInfo?.progress, showAs, viewsInfo?.default) : null;
+  const barPercent = barView ? viewPercent(views?.progress ?? viewsInfo?.progress, barView) : null;
   const failedView = viewsStatus === "failed" && tDetail?.kind === "final" ? (showAs !== "original" ? showAs : defaultViewOf(viewsInfo)) : null;
   const [retrying, setRetrying] = useState(false);
   const retryViews = async () => {
@@ -670,7 +676,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const durationS = Math.max(1, Math.round(playerLength(item.duration_ms, rawSegments, mediaSeconds) / 1000));
   const screensAfter = useMemo(() => screensByLine(rawSegments ?? [], screens ?? []), [rawSegments, screens]);
   // The waveform is drawn from the transcript (who speaks when), as classic's: decoding a long recording here would be slow.
-  const waveBars = useMemo(() => waveformBars(rawSegments ?? [], durationS * 1000, WAVE_BARS), [rawSegments, durationS]);
+  // Drawn from what was said, so there is none before its words are there: a flat line would only look like one.
+  const waveBars = useMemo(() => (rawSegments?.length ? waveformBars(rawSegments, durationS * 1000, WAVE_BARS) : []), [rawSegments, durationS]);
   const lines = useMemo(() => (rawSegments ?? []).map((s) => ({ ...s, speaker: speakerName(names, s.speaker) })), [rawSegments, names]);
   const openScreen = (screen: ScreenMoment) => setScreenOpen(Math.max(0, (screens ?? []).findIndex((s) => s.id === screen.id)));
   const deleteScreen = async (screen: ScreenMoment) => {
@@ -687,7 +694,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // The server's label is English: in another language a known app's label is the app's own (sourceAppLabel: a name as
   // it is, "Voice note" in the window's words); in English the server's, as always.
   // Source other is a Recording (REC-02), whatever the server calls it.
-  const source = item.source_app === "other" ? recordingSourceLabel(item.source_app)
+  // A film brought in from a file is a Video: the server has every import as a voice note.
+  const source = item.source_app === "voice_note" && isFilmOf(item) ? t("Video")
+    : item.source_app === "other" ? recordingSourceLabel(item.source_app)
     : item.source_app && lang !== "en" && item.source_app in SOURCE_APP_LABELS ? sourceAppLabel(item.source_app)
       : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app) : null);
   // A voice note the server titled "Voice note" (its automatic title) reads in the window's words, as its Library row.
@@ -1271,10 +1280,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               ? <Button size="sm" variant="quiet" icon={Icons.FolderIcon} onClick={() => onOpenProject(item.client!.id)} aria-label={t("Open project :name", { name: item.client.name })}>{item.client.name}</Button>
               : <span dir="auto">{item.client.name}</span>)}
             {item.title_auto && item.title?.trim() && <Badge>{t("Automatic title")}</Badge>}
-            {state === "ready" ? null
+            {/* On its way the steps under this line say what goes on: no chip says it again. */}
+            {state === "ready" || wayOf(item, rowState(item), null) ? null
               : state === "failed" ? <Badge tone="danger">{t("Transcription failed")}</Badge>
                 : state === "no_audio" ? <Badge>{t("Nothing was heard")}</Badge>
-                  : item.transcript?.final_status ? <Badge tone="accent">{t("Transcribing…")}</Badge> : <Badge>{rowState(item)?.text ?? STATE_WORDS.audio_only}</Badge>}
+                  : <Badge>{rowState(item)?.text ?? STATE_WORDS.audio_only}</Badge>}
             {(item.labels?.length ?? 0) > 0 && (
               <ul className="el-recording__labels" aria-label={t("Labels")}>
                 {item.labels!.map((l) => {
@@ -1284,7 +1294,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               </ul>
             )}
           </div>
-          <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} say={onMessage} />
+          <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} making={convertingText(barView, null)} percent={barPercent} progress={item.transcript?.final_progress ?? tDetail?.progress} say={onMessage} />
           {/* What the plan leaves out here, each with the plan that has it (classic's locked chips; none when all are in). */}
           <p className="el-recording__locked el-caption" data-testid="locked-chips">
             {item.transcript?.final_status && <LockedChip feature="premium_engines" label={t("Premium engines")} />}
@@ -1316,7 +1326,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       {improveBanner && <div className="el-recording__improve">{improveBanner}</div>}
       <ImproveAnnouncer line={line} stopped={improveStopped} acted={improveActed} cancelFailed={cancelProblem !== null} />
       {screens && screens.length > 0 && <ScreensStrip screens={screens} onOpen={setScreenOpen} />}
-      <Card className="el-page__player">
+      {(soundThere || (detail.state === "ready" && detail.value.url)) && <Card className="el-page__player">
         {audioTrash ? (
           <AudioTrashLine id={item.id} state={audioTrash} say={(text, error) => (error ? sayProblem(onMessage, text) : onMessage(text))}
             onGone={() => setAudioTrash("gone")}
@@ -1344,8 +1354,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             )}
             {detail.state === "ready" && !detail.value.url && detail.value.preparing && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackError && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackError}</Banner>}
-            <Waveform bars={waveBars} marks={bookmarks.map((b) => ({ id: b.id, atMs: b.at_ms, title: `${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}${b.note ? ` · ${b.note}` : ""}` }))}
-              durationMs={durationS * 1000} nowMs={position * 1000} onSeek={(ms) => seek(ms / 1000)} onMenu={waveMenu} />
+            {waveBars.length > 0 && <Waveform bars={waveBars} marks={bookmarks.map((b) => ({ id: b.id, atMs: b.at_ms, title: `${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}${b.note ? ` · ${b.note}` : ""}` }))}
+              durationMs={durationS * 1000} nowMs={position * 1000} onSeek={(ms) => seek(ms / 1000)} onMenu={waveMenu} />}
             <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
               onSkip={(s) => seek(position + s)}
               end={<Select label={t("Playback speed")} hideLabel value={speed} onChange={setSpeed} className="el-page__speed"
@@ -1369,7 +1379,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             )}
           </>
         )}
-      </Card>
+      </Card>}
       {canExport && (
         <div className="el-recording__actions" role="toolbar" aria-label={t("Share, copy and export")}>
           <Button icon={Icons.SendIcon} disabled={busy} onClick={sendToWhatsApp}>{t("Send to WhatsApp…")}</Button>
@@ -1406,7 +1416,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
                   {editing ? <span className="el-caption el-secondary">{t("Show as is off while you edit: you edit the words as heard.")}</span> : <Segmented label={t("Show as")} value={showAs} onChange={(v) => void chooseView(v)}
                     options={[...VIEW_ORDER.filter((v) => viewsInfo!.available.includes(v)).map((v) => ({ value: v as ShowAs, label: viewLabel(v), lang: viewLang(v) })),
                       { value: "original" as ShowAs, label: t("Original") }]} />}
-                  {barView && <ConvertingLine view={barView} percent={viewPercent(views?.progress ?? viewsInfo?.progress, barView)} />}
+                  {barView && <ConvertingLine view={barView} percent={barPercent} />}
                   {!barView && failedView && <ConvertingLine view={failedView} failed retrying={retrying} onRetry={() => void retryViews()} />}
                   {/* The converting line says it while the view is written or could not be (U19): no second caption then. */}
                   {showAs !== "original" && !barView && !failedView && (
@@ -1454,8 +1464,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           ) : transcript.state === "ready" && transcript.value?.status === "completed" && transcript.value.segments.length === 0 ? (
             <EmptyState icon={Icons.TranscriptIcon} title={t("The transcript is empty")} body={t("No speech was detected in this recording.")} />
           ) : state === "processing" && item.transcript?.final_status ? (
-            <EmptyState icon={Icons.TranscriptIcon} title={t("Transcribing")}
-              body={`${transcribingLine(item.transcript?.final_progress ?? tDetail?.progress)} ${t("The transcript appears here when it is ready. You can keep working meanwhile.")}`} />
+            // The steps say how far it is; here stands only that the words come.
+            <EmptyState icon={Icons.TranscriptIcon} body={t("The transcript appears here when it is ready. You can keep working meanwhile.")} />
+          ) : rowState(item)?.key === "waiting_to_upload" ? (
+            <UploadPlace item={item} say={onMessage} />
           ) : state === "no_audio" ? (
             <EmptyState icon={Icons.MicIcon} title={t("Nothing was heard")} body={t("The recording has no sound to transcribe. Check the microphone and system audio before the next call.")} />
           ) : (

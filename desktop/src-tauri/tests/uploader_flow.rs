@@ -2194,6 +2194,24 @@ async fn an_import_asks_the_server_to_skip_a_file_it_already_holds() {
     assert!(server.requests_to("POST", "/api/sessions")[0].json().get("skip_duplicate").is_none());
 }
 
+/// Its row says when it will be ready, which needs the length of its sound; the server is told what it always was.
+#[tokio::test]
+async fn an_import_tells_the_window_how_long_its_sound_is_and_the_server_nothing_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut item = imported_note(dir.path(), 500);
+    assert_eq!(UploadItem::from(&item).duration_ms, 0, "a file that doesn't say");
+    item.sound_ms = 252_000;
+    assert_eq!(UploadItem::from(&item).duration_ms, 252_000);
+    let (server, _) = Flow::new(1_000, vec![Slot::fresh("primary", 500)]).start();
+    upload(&api(&server), &item).await.unwrap();
+    let request = server.requests_to("POST", "/api/sessions")[0].json();
+    assert!(request["artifacts"][0]["duration_ms"].is_null(), "{request}");
+    // A queue saved before this was kept is read as ever.
+    let mut old = serde_json::to_value(&item).unwrap();
+    old.as_object_mut().unwrap().remove("sound_ms");
+    assert_eq!(serde_json::from_value::<PendingUpload>(old).unwrap().sound_ms, 0);
+}
+
 #[tokio::test]
 async fn a_duplicate_import_is_dropped_without_sending_anything_or_retrying() {
     let dir = tempfile::tempdir().unwrap();

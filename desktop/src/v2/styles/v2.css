@@ -1041,9 +1041,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-recording__viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); margin-block-end: var(--el-space-8); }
 /* "Converting to Roman Urdu… 60%" over the transcript and on a row while the default view is written (U19): a small
    ring that turns, still with reduced motion; "Couldn't convert" with Try again when it could not be written. */
-.el-converting { display: inline-flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
+.el-converting { display: inline-flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; font-variant-numeric: tabular-nums; }
 .el-converting--failed { color: var(--el-role-text-secondary); }
-.el-converting .el-progress { inline-size: calc(var(--el-space-64) * 2); flex: none; }
 .el-converting--danger { color: var(--el-role-danger-default); }
 .el-spinner {
   flex: none; inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-full);
@@ -3090,18 +3089,17 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 .el-recording__locked:empty { display: none; }
 
 /* The recording page's progress steps (Upload · Transcribe · Improve) and Notify me when ready. */
-.el-rec-steps-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-16); margin-block: var(--el-space-8); }
+.el-rec-steps-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-16); margin-block: var(--el-space-8); }
 .el-rec-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-16); margin: 0; padding: 0; list-style: none; }
+/* When it will be ready, and to be told then: a line of their own, in one place and as high through every step. */
+.el-rec-steps__next { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--el-space-24) + var(--el-space-4)); font-variant-numeric: tabular-nums; }
+.el-rec-steps__next > .el-button:first-child { margin-inline-start: calc(-1 * var(--el-space-8)); }
 .el-rec-step { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); }
-.el-rec-step__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
-.el-rec-step--done .el-rec-step__dot { background: var(--el-role-success-default); border-color: var(--el-role-success-default); }
-.el-rec-step--active { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
-.el-rec-step--active .el-rec-step__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
+.el-rec-step > .el-icon { inline-size: var(--el-space-16); }
+.el-rec-step--active, .el-rec-step--active > .el-caption { color: var(--el-role-text-primary); font-variant-numeric: tabular-nums; }
+.el-rec-step--active .el-ring__track { stroke: var(--el-role-border-strong); }
 .el-rec-step--failed { color: var(--el-role-danger-default); }
-.el-rec-step--failed .el-rec-step__dot { border-color: var(--el-role-danger-default); }
-@media (prefers-reduced-motion: no-preference) {
-  .el-rec-step--active .el-rec-step__dot { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
-}
+.el-rec-step--failed .el-ring__track { stroke: currentColor; }
 
 /* The Improve line (RTX-01): the page's full width, the player card's edges (a banner's own inset is for the app's banners). */
 .el-recording__improve > .el-banner { margin: 0; }
@@ -3657,19 +3655,115 @@ span.el-rec__label { pointer-events: none; }
 .el-menu--row { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: min(calc(var(--el-space-64) * 4), calc(100% - var(--el-space-16))); }
 /* Its keys smaller and closer, as a system menu's, so Windows' long ones (Ctrl+Shift+L) keep each word on one line. */
 .el-menu--row .el-menu__shortcut { font-size: var(--el-text-caption-size); padding-inline-start: var(--el-space-12); white-space: nowrap; }
-/* Line 2's state: grey words; Failed · Retry and No audio in the danger colour (the only red on a row). */
+/* Line 2's state: grey words; a failure in the danger colour (the only red on a row). */
 .el-rec-state { display: inline-flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; max-inline-size: 100%; }
 .el-rec-state > span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The recording's own words in the line's size: their language gives them only its letters. */
 .el-rec-state [lang], .el-hit__line [lang] { font-size: inherit; line-height: inherit; }
 .el-rec-state--danger { color: var(--el-role-danger-default); }
 .el-rec-state .el-icon { flex: none; }
+/* ---- On its way (DS-11) --------------------------------------------------------------------------------------------
+   From the file to the finished recording in one language: a row of the list, its mark without a colour, one line of
+   words, and one thin ring round the mark where the app knows how far it is. When the recording is ready the ring's
+   circle is filled: the mark has its colour, and its first words stand where the line stood. */
+.el-ring { flex: none; display: inline-flex; color: var(--el-role-accent-default); }
+.el-ring > svg { display: block; inline-size: 100%; block-size: 100%; transform: rotate(-90deg); }
+.el-ring__track, .el-ring__arc { stroke: var(--el-role-border-default); stroke-width: var(--el-border-strong); }
+.el-ring__arc { stroke: currentColor; transition: stroke-dashoffset var(--el-motion-slow) var(--el-motion-ease-out), opacity var(--el-motion-fast) var(--el-motion-ease-out); }
+.el-ring__arc--none { opacity: 0; }
+.el-ring--mark { position: absolute; inset: 0; pointer-events: none; }
+.el-ring--line { inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+.el-ring--still { color: var(--el-role-text-secondary); }
+.el-rec-avatar--way { background: none; color: var(--el-role-text-secondary); }
+/* Nothing to read yet: no dot and no bold name until it is ready (the row still says it isn't opened). */
+.el-rec.el-rec--way .el-rec__title { font-weight: var(--el-text-body-weight); }
+.el-rec--way .el-rec__unread { display: none; }
+.el-rec--way .el-rec__meta { font-variant-numeric: tabular-nums; }
+/* Ready, once and short: the first words come (and the name, where the recording has one of its own now), the name makes
+   room for its dot, the ring closes, and its circle fills with the mark's colour. */
+.el-rec--ready .el-ring { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .el-rec--ready .el-rec__meta, .el-rec--named .el-rec__title { animation: el-way-comes var(--el-motion-slow) var(--el-motion-ease-out); }
+  .el-rec--ready .el-rec__unread { animation: el-way-dot var(--el-motion-slow) var(--el-motion-ease-out); }
+  .el-rec--ready .el-ring { animation: el-way-goes var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-base) backwards; }
+  .el-rec--ready .el-rec-avatar { animation: el-way-fills var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-fast) backwards; }
+  .el-rec--ready .el-rec-avatar__badge--late { animation: el-way-comes var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-fast) backwards; }
+}
+@keyframes el-way-goes { from { opacity: 1; } }
+@keyframes el-way-fills { from { background: transparent; color: var(--el-role-text-secondary); } }
+@keyframes el-way-comes { from { opacity: 0; } }
+@keyframes el-way-dot { from { opacity: 0; transform: scale(0); margin-inline-end: calc(-1 * var(--el-space-16)); } }
+/* On the way from the queue to its place in the list a file's row goes over the rows between (Glide.tsx). */
+.el-way--over { z-index: var(--el-layer-sticky); background: var(--el-role-bg-canvas); }
+/* The queue's parts are sections of the list: its headings, its rows, no box. */
+.el-queue { gap: 0; padding-block-start: 0; }
+.el-queue > .el-card { margin-block: var(--el-space-12) var(--el-space-4); }
+.el-queue + .el-table-wrap { margin-block-start: var(--el-space-12); }
+.el-way-part__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-16);
+  min-block-size: calc(var(--el-space-24) + var(--el-space-4)); margin-block-start: var(--el-space-8); padding-inline: var(--el-space-16);
+  font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line);
+}
+.el-way-part__title > .el-list-section__count { margin-inline-start: var(--el-space-4); }
+.el-way-part__title { min-inline-size: 0; font-size: inherit; line-height: inherit; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); font-variant-numeric: tabular-nums; }
+.el-way-part__note { padding-inline: var(--el-space-16); margin-block-end: var(--el-space-4); }
+/* A file's row: the list's row and its mark (it stays under the pointer: there is nothing to tick). */
+.el-way:is(:hover, :focus-within) .el-rec__mark { display: inline-flex; }
+.el-way .el-rec__title { font-weight: var(--el-text-body-weight); }
+.el-way .el-rec__line--2 { gap: var(--el-space-16); }
+.el-way__line { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* A recording that failed: its Try again stands at the end of its second line, as a file's does, so how long it is follows
+   the words, and what comes with the pointer (the arrow of its menu, or the buttons) comes before it and moves nothing. */
+.el-rec--stopped .el-rec__line--2 { gap: var(--el-space-16); }
+.el-rec__beside { flex: none; margin-inline-start: calc(-1 * var(--el-space-8)); white-space: pre; font-variant-numeric: tabular-nums; }
+.el-rec--menu-v2.el-rec--stopped .el-rec__chevron { margin-inline: 0; }
+.el-rec--stopped .el-rec__actions { position: static; margin-block: calc(-1 * var(--el-space-8)); }
+/* One that stopped: the red and the sign of every failure in the list (.el-rec-state--danger). */
+.el-way__line--stopped { color: var(--el-role-danger-default); }
+.el-way__line--stopped > .el-icon { vertical-align: text-bottom; margin-inline-end: var(--el-space-4); }
+.el-way--reason { block-size: auto; min-block-size: var(--el-layout-row-comfortable); padding-block: var(--el-space-8); }
+.el-way--reason .el-way__line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* One of many that only wait: a line of its name. */
+.el-way--next { block-size: calc(var(--el-space-32) + var(--el-space-4)); }
+.el-way--next .el-rec__line--2 { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+:lang(ur) .el-way--next { block-size: var(--el-space-40); }
+:lang(ur) .el-way--reason { block-size: auto; min-block-size: calc(var(--el-space-64) + var(--el-space-8)); padding-block: var(--el-space-8) var(--el-space-12); }
+/* The claim row stands in line with the files' rows. */
+.el-way-part > .el-list > .el-row { padding-inline: var(--el-space-16); }
+/* At the name's end, where the other rows have their time: how long it still takes, and the way out of it, which comes with
+   the pointer or the keyboard. One stands where the other stood, so nothing moves under the pointer. */
+.el-way__end { display: grid; align-items: center; justify-items: end; }
+.el-way__end > * { grid-area: 1 / 1; }
+.el-way__acts { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-16); margin-inline-start: auto; }
+.el-way__act {
+  position: relative; flex: none; border: 0; padding: var(--el-space-4) 0; margin-block: calc(-1 * var(--el-space-4)); background: transparent; border-radius: var(--el-radius-sm);
+  color: var(--el-role-text-primary); font: inherit; cursor: pointer; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out);
+}
+/* Small words, a large place to press: 24 px of its own, as a row that opens lies under it, and more where nothing else is. */
+.el-way__act::after { content: ""; position: absolute; inset-block: calc(var(--el-space-12) * -1); inset-inline: calc(var(--el-space-8) * -1); }
+.el-way__act:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
+.el-way__act[aria-disabled="true"] { color: var(--el-role-text-disabled); cursor: default; text-decoration: none; }
+.el-way__act--main { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
+.el-way__act--quiet { opacity: 0; }
+.el-way:is(:hover, :focus-within) .el-way__act--quiet { opacity: 1; }
+.el-way:is(:hover, :focus-within) .el-way__when:not(:only-child) { visibility: hidden; }
+/* No pointer that can rest on a row (a touch screen): both stand there, side by side. */
+@media (hover: none) {
+  .el-way__end { display: inline-flex; gap: var(--el-space-16); }
+  .el-way__act--quiet { opacity: 1; color: var(--el-role-text-secondary); }
+  .el-way:is(:hover, :focus-within) .el-way__when:not(:only-child) { visibility: visible; }
+}
+
 /* In Urdu a recording's name, its second line and a label's name clip as a row's title does and take the same room for
    their ink (D-262), 16 px above: "تفصیلی" had lost its two dots. */
-:lang(ur) :is(.el-rec__title, .el-rec__meta, .el-rec__label-name, .el-rec-state > span[dir]) {
+:lang(ur) :is(.el-rec__title, .el-rec__meta, .el-way__line, .el-rec__label-name, .el-rec-state > span[dir]) {
   padding: var(--el-space-16) var(--el-space-8) var(--el-space-8);
   margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
+/* The sign of a failure stands at the middle of the line, as on a recording's row: the letters hang far below their line here. */
+:lang(ur) .el-way__line--stopped > .el-icon { vertical-align: middle; }
+/* A reason of two lines takes none under it: that would show the heads of a third. */
+:lang(ur) .el-way--reason .el-way__line { padding-block-end: 0; margin-block-end: 0; }
 /* Numbers in the list, its tabs and its title use the app's font with tabular figures, never the monospace one (UX-05,
    UX-06); they still read left to right in right-to-left text. */
 .el-lib-list .el-num, .el-lib-row2 .el-num, .el-lib-toolbar__count.el-num {

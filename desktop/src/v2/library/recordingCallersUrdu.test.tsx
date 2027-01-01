@@ -143,7 +143,7 @@ describe("classic windows in an Urdu window keep their English", () => {
       [makeUploadItem("u", { state: "uploading", progress: 42, sourceApp: "phone_call" })],
       [makeItem("b", { title: "Board", status: "processing", transcript: { final_status: "processing", final_transcript_id: null, live_available: false, preview: null, final_progress: { done: 1, total: 3, eta_seconds: 40 } } })],
     );
-    expect(rows.map((r) => [r.title, r.line])).toEqual([["Phone call", "Uploading… 42%"], ["Board", "Transcribing… part 2 of 3 · about 40 s left"]]);
+    expect(rows.map((r) => [r.title, r.line])).toEqual([["Phone call", "Uploading…"], ["Board", "Transcribing… part 2 of 3 · about 40 s left"]]);
     expect(LANGUAGES.map(([, label]) => label)).toEqual(expect.arrayContaining(["Auto (English / Urdu / Arabic)", "English only", "French"]));
     for (const text of [...rows.flat().map(String), ...LANGUAGES.map(([, label]) => label)]) expect(text).not.toMatch(URDU_OR_ISOLATE);
     // The new design's Activity asks for them in the window's language; an untitled recording is named in it too.

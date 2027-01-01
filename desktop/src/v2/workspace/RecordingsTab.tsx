@@ -5,13 +5,14 @@
 import { RecordingRow } from "../library/RecordingRow";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ClientFolder, type LibraryItem, type SearchResult, type ViewsSummary } from "../../lib/ipc";
+import { asNew } from "../../lib/importing";
 import { searchItems, sortItems, type SortKey } from "../../lib/library";
 import { projectRecordings } from "../../lib/projects";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
 import { snippetParts } from "../../lib/player";
 import { timestamp } from "../../lib/format";
 import { BackToTop, Button, Card, Checkbox, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, Select, SkeletonRow } from "../components";
-import { dayGroups, rowModel } from "../library/model";
+import { comingModel, dayGroups, rowModel, type RowModel } from "../library/model";
 import { useFreshIds } from "../library/liveLibrary";
 import { rowLabels, useLabelsByKey } from "../library/lists";
 import { lineDir, t, useLanguage } from "../../i18n";
@@ -28,7 +29,7 @@ const hitName = (title: string | null | undefined): string => title?.trim() || t
 /** A line of the app's own words around a name, read in its own words' direction (dir="auto" in English, as before). */
 const Said = ({ children }: { children: string }) => <span dir={lineDir(children)}>{children}</span>;
 
-export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay, inQueue, labelsV2 = false }: {
+export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay, above, again, labelsV2 = false }: {
   project: { id: string; name: string };
   projects: readonly ClientFolder[];
   items: LibraryItem[] | null;
@@ -42,10 +43,15 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   rules?: ReactNode;
   /** A row's views as the Library knows them ("Converting to Roman Urdu… 60%"). */
   summaryFor?: (item: LibraryItem) => ViewsSummary | null;
-  /** What is on its way into the project (the Library's queue, only this project's): above the list. */
-  onTheirWay?: ReactNode;
-  /** The recordings that stand up there ("Not uploaded"): their own rows are left out, so none stands twice. */
-  inQueue?: ReadonlySet<string>;
+  /**
+   * What is on its way into the project (the Library's queue, only this project's): above the list. It draws the files
+   * that are transcribed or improved as rows of this list (`row`).
+   */
+  onTheirWay?: (row: (item: LibraryItem) => ReactNode) => ReactNode;
+  /** The recordings that stand up there: their own rows are left out, so none stands twice. */
+  above?: ReadonlySet<string>;
+  /** A failed recording's Try again, as in the Library (tryAgain.tsx). */
+  again?: (item: LibraryItem) => ReactNode;
   /** labels_v2: the rows' labels as the Library's chips (icon and name), not dots. */
   labelsV2?: boolean;
 }) {
@@ -58,7 +64,7 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   const withFolders = nested && folders.length > 0;
   const all = useMemo(() => (items ? projectRecordings(items, projects.length ? projects : [project as ClientFolder], project.id, withFolders) : null), [items, projects, project, withFolders]);
   const shown = useMemo(() => (all ? sortItems(searchItems(all, query), sort) : null), [all, query, sort]);
-  const rows = inQueue?.size ? (shown ?? []).filter((i) => !inQueue.has(i.id)) : shown ?? [];
+  const rows = above?.size ? (shown ?? []).filter((i) => !above.has(i.id)) : shown ?? [];
 
   // What was said: the server's transcript search in this project.
   useEffect(() => {
@@ -79,19 +85,20 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
 
   // A row that just arrived (imported, moved here, filed by a rule) is tinted for a moment, in its place.
   const fresh = useFreshIds(all ? all.map((i) => i.id) : null, project.id);
+  const viewsOf = (item: LibraryItem) => (summaryFor ? summaryFor(item) : item.transcript?.views);
   // The Library's own row (RecordingRow): the same mark, title, live state, first words, time and length.
-  const row = (item: LibraryItem, timeOnly = false) => {
-    const base = rowModel(item, undefined, summaryFor ? summaryFor(item) : item.transcript?.views, timeOnly);
+  const draw = (item: LibraryItem, r: RowModel, arrived: boolean) => (
+    <RecordingRow key={item.id} item={item} r={r} compact={false} choosing={false} picked={false} fresh={arrived}
+      labels={rowLabels(item, labelsByKey, labelsV2)} labelChips={labelsV2}
+      recovered={null} again={again?.(item)} onContextMenu={() => undefined}
+      onPointerDown={(e) => { if (onMoveRecordings) beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title]) }), onMoveRecordings); }}
+      onClick={() => { if (!dragJustEnded()) onOpenRecording(item.id); }} />
+  );
+  const row = (item: LibraryItem) => {
+    const base = rowModel(asNew(item), undefined, viewsOf(item));
     // A recording of one of its folders says the folder first.
     const inFolder = item.client && item.client.id !== project.id ? item.client.name : null;
-    const r = inFolder ? { ...base, meta: `${inFolder} · ${base.meta}` } : base;
-    return (
-      <RecordingRow key={item.id} item={item} r={r} compact={false} choosing={false} picked={false} fresh={fresh.has(item.id)}
-        labels={rowLabels(item, labelsByKey, labelsV2)} labelChips={labelsV2}
-        recovered={null} onContextMenu={() => undefined}
-        onPointerDown={(e) => { if (onMoveRecordings) beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title]) }), onMoveRecordings); }}
-        onClick={() => { if (!dragJustEnded()) onOpenRecording(item.id); }} />
-    );
+    return draw(item, inFolder ? { ...base, meta: `${inFolder} · ${base.meta}` } : base, fresh.has(item.id));
   };
 
   return (
@@ -107,7 +114,7 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
           </List>
         </Card>
       )}
-      {onTheirWay}
+      {onTheirWay?.((item) => draw(item, comingModel(item, viewsOf(item)), false))}
       <div className="el-workspace-tools">
         <SearchField label={t("Search :name", { name: project.name })} clearLabel={t("Clear search")} value={query} onChange={setQuery} />
         <Select label={t("Sort recordings")} hideLabel value={sort} onChange={(v) => setSort(v as SortKey)} options={PROJECT_SORTS.map((s) => ({ value: s.value, label: s.label }))} className="el-workspace-sort" />

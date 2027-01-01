@@ -14,11 +14,13 @@ import { answerConfirmForTests } from "../../lib/confirm";
 import { makeItem, makePendingItem, makeScreen, makeSkippedItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { forgetPictures } from "../../lib/screens";
 import { formatWhen, whenParts } from "../../lib/format";
+import { forgetTook } from "../../lib/took";
 import { LibraryV2 } from "./LibraryV2";
+import { resetReadyIn } from "./readyIn";
 import { LabelDialog, MoveDialog, RenameDialog, TranscribeDialog, WhatsAppDialog } from "./organise";
 import { ImproveDialog } from "./improve";
 import { failureLine, languageChip, languageLabel, partsText, retryLine, transcribedIn } from "../../lib/languages";
-import { convertingText, etaText, transcribingLine, uploadLine } from "../../lib/progress";
+import { convertingText, etaText, stoppedLine, transcribingLine, uploadLine } from "../../lib/progress";
 import { bulkNotice, deletedNotice, discardAllQuestion, heldLine, skippedLine, skippedMeta, skipShorterThan, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
 import { playerHint } from "../../lib/player";
 import { sourceAppLabel } from "../../lib/format";
@@ -55,6 +57,8 @@ const toast = () => document.querySelector(".el-toast-region") as HTMLElement;
 
 beforeEach(async () => {
   resetTauriMock();
+  forgetTook();
+  resetReadyIn();
   resetLanguageForTests();
   window.localStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -196,15 +200,19 @@ describe("the recording page in Urdu", () => {
     expect(cell("دورانیہ").querySelector(".el-num")).toHaveTextContent("1:02:10");
   });
 
-  it("transcribing: the steps (done said too), Notify me when ready, the parts and the time left in the empty state", async () => {
+  it("transcribing: the steps (done said too) with the parts, when it will be ready, and Notify me when ready; the transcript's place says that it comes", async () => {
     respond("notify_when_ready", null);
+    window.localStorage.setItem("echoledger-took", JSON.stringify({ at: Date.now(), took: [{ sound: 30, words: 270, views: 180 }] }));
+    forgetTook({ restart: true });
     await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 3, eta_seconds: 40 } }),
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
     const steps = within(screen.getByRole("list", { name: "پیش رفت" }));
-    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["اپ لوڈ ہو گئی (مکمل)", "ٹرانسکرپٹ بن رہا ہے", "بہتر بنائیں"]);
-    expect(screen.getByText("ٹرانسکرپٹ بن رہا ہے…")).toBeInTheDocument();
-    const empty = screen.getByRole("heading", { name: "ٹرانسکرپٹ بن رہا ہے" }).parentElement as HTMLElement;
-    expect(empty).toHaveTextContent(`ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso("40 s")} باقی`);
+    const line = `ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)}`;
+    expect(screen.getByTestId("ready-in").textContent).toBe(`تقریباً ${iso(`${iso(7)} منٹ`)} میں تیار`);
+    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["اپ لوڈ ہو گئی (مکمل)", line, "بہتر بنائیں"]);
+    // The steps say it; no chip beside the facts and no headline says it again.
+    expect(document.querySelector("[data-v2=library]")!.textContent!.match(/ٹرانسکرپٹ بن رہا ہے/g)).toHaveLength(1);
+    expect(screen.getByText("ٹرانسکرپٹ تیار ہونے پر یہاں نظر آئے گا۔ اس دوران آپ کام جاری رکھ سکتے ہیں۔")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "تیار ہونے پر مجھے بتائیں" }));
     await act(flushAsync);
     expect(callsOf("notify_when_ready")).toEqual([{ sessionId: "bilal" }]);
@@ -432,10 +440,18 @@ describe("the words the page shows, from lib", () => {
     expect(languageChip("ur")).toBe("UR");
     expect(transcribedIn({ final_status: "completed", final_language: "en" })).toBe("انگریزی");
     expect(partsText({ done: 0, total: 4 })).toBe(`${iso(4)} میں سے حصہ ${iso(1)}`);
-    expect(transcribingLine({ done: 0, total: 1, eta_seconds: 200 })).toBe(`ٹرانسکرپٹ بن رہا ہے… تقریباً ${iso("3 min")} باقی`);
-    expect(etaText(12)).toBe(`تقریباً ${iso("10 s")} باقی`);
+    expect(transcribingLine({ done: 0, total: 1, eta_seconds: 200 })).toBe(`ٹرانسکرپٹ بن رہا ہے… تقریباً ${iso(`${iso(3)} منٹ`)} باقی`);
+    expect(etaText(12)).toBe(`تقریباً ${iso(`${iso(10)} سیکنڈ`)} باقی`);
     expect(convertingText("roman", 60)).toBe(`${iso("رومن اردو")} میں تبدیل ہو رہا ہے… ${iso(60)}%`);
     expect(uploadLine({ state: "uploading", progress: 42 })).toBe(`اپ لوڈ ہو رہی ہے… ${iso(42)}%`);
+    expect(stoppedLine({ lastError: "The server could not verify this upload.", imported: true }).text).toBe("اپ لوڈ بیچ میں رک گیا۔ آپ کی فائل اس کمپیوٹر پر محفوظ ہے۔");
+    expect(stoppedLine({ lastError: "سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔" }).text, "as the core says it in Urdu").toBe("اپ لوڈ بیچ میں رک گیا۔ آپ کی ریکارڈنگ اس کمپیوٹر پر محفوظ ہے۔");
+    expect(stoppedLine({ lastError: "This file is too large for the server." }).text).toBe("یہ فائل سرور کے لیے بہت بڑی ہے۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
+    expect(stoppedLine({ lastError: "The server did not accept this." }).text).toBe("سرور نے اسے قبول نہیں کیا۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
+    expect(stoppedLine({ lastError: "The start time is not a date." }).text, "the server's own English keeps its direction").toBe(`${iso("The start time is not a date.")} یہ اب بھی اس کمپیوٹر پر ہے۔`);
+    // The core says why in the window's language too, and the reason is known by it.
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔" })).toBe(`${iso("انٹرنیٹ نہیں ہے")}۔ دوبارہ کوشش خود بخود ہو گی۔`);
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔" })).toBe(`${iso("سرور جواب نہیں دے رہا")}۔ دوبارہ کوشش خود بخود ہو گی۔`);
     expect(failureLine("interrupted")).toBe("ٹرانسکرپشن رک گئی۔");
     const tomorrow = new Date(2026, 10, 18, 9, 5).toISOString();
     expect(retryLine({ retry_at: tomorrow }, NOW)).toBe(`ٹرانسکرپشن کا انتظار — آنے والے کل ${iso(whenParts(tomorrow, NOW)!.time)} پر دوبارہ کوشش ہو گی`);
