@@ -331,8 +331,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.views.use(null)
         graph.settings.dropToken { it.copy(signIns = it.signIns + 1) }
         graph.invalidateApi()
-        // No project or list of the last person stays, nor comes back from a read still on its way.
-        withContext(Dispatchers.Main.immediate) { newAccount() }
+        // No project or list of the last person stays, nor comes back from a read still on its way. Their Library went with
+        // the sign-out, if there was one: a sign-in can also come over another (the browser's, late).
+        withContext(Dispatchers.Main.immediate) {
+            newAccount()
+            graph.library.clear()
+        }
         val epoch = graph.accountEpoch.get()
         val dictated = com.echoledger.mobile.dictation.DictationHistory.of(getApplication())
         // Recordings made under another account wait for it instead of uploading into this one; while nobody can say whether
@@ -390,8 +394,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.invalidateApi()
         // When this is surely somebody else, no dictated text of the person before stays. Until that is known none is shown.
         withContext(Dispatchers.IO) { dictated.settle() }
-        // A sign-in this one took the place of ends on its server as well.
+        // A sign-in this one took the place of ends on its server as well, and the home screen shows nothing of it.
         SignOutWorker.start(getApplication())
+        WidgetStateStore.refresh(getApplication())
         // The server starts every account in English. Told beside the read below, never before it: this account's waiting
         // recordings go after that read, and must not wait longer for it.
         if (language != null) setAccountLanguage(language)

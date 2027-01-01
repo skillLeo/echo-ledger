@@ -19,6 +19,8 @@ import com.echoledger.mobile.testsupport.delaySettingsEmission
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.settle
+import com.echoledger.mobile.testsupport.signInLocally
+import com.echoledger.mobile.testsupport.signInUntilRead
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.time.Duration
@@ -713,6 +715,33 @@ class MainViewModelTest : AppTest() {
         assertTrue(saved.appLockEnabled)
         assertFalse(WidgetStateStore.load(app).paired)
         assertNull("no client may be built for an unpaired phone", runBlocking { app.graph.api() })
+    }
+
+    @Test
+    fun `somebody else who signs in over a sign-in finds no recording of the person before, nor does the home screen`() {
+        runBlocking {
+            // English signed in and out: no change of the language draws the home screen anew.
+            app.graph.settings.update { it.copy(appLanguage = "en") }
+            app.signInLocally(server, "owner@example.test")
+        }
+        serveLibrary(ServerFixtures.libraryItem("01JA"))
+        syncNow()
+        assertEquals(listOf("01JA"), vm.library.value.map { it.id })
+        assertEquals("Call with Acme", WidgetStateStore.load(app).lastTitle)
+
+        // A browser sign-in that comes back late, for example.
+        server.requests.clear()
+        serveLibrary(ServerFixtures.libraryItem("01JB"))
+        val answer = server.hold()
+        vm.signInUntilRead(server, answer, "other@example.test", "8|eld_next", typed = false)
+        assertTrue("not for a moment", vm.library.value.isEmpty())
+        assertFalse(java.io.File(app.noBackupFilesDir, "library.bin").exists())
+        assertNull(WidgetStateStore.load(app).lastTitle)
+
+        answer.open()
+        pumpUntil("their own library") { vm.library.value.isNotEmpty() }
+        assertEquals(listOf("01JB"), vm.library.value.map { it.id })
+        assertNull("read from its beginning", server.requestsTo("GET", "/api/library").first().url.queryParameter("since"))
     }
 
     @Test
