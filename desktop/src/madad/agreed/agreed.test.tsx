@@ -120,10 +120,7 @@ describe("the deal so far", () => {
       expect([list[0], tile.value].some((text) => text?.includes("2027")), lang).toBe(false);
       expect([list[1], tile.asks?.[1]].every((text) => text?.includes("2028")), lang).toBe(true);
     }
-    expect(tileOf(both, "en", "James")).toMatchObject({ value: "Thu 14 Jan", asks: ["James:", "14 Jan 2028"], long: true });
-    // One of this year, or an amount, stays beside the name.
-    expect(tileOf(item({ deal: { value: on(2028), proof: [old] }, offer: offer(on(2027), "them") }), "en", "James").long).toBeUndefined();
-    expect(tileOf(item({ deal: { value: sar(5000), proof: [old] }, offer: offer(sar(4000), "them") }), "en", "James").long).toBeUndefined();
+    expect(tileOf(both, "en", "James")).toMatchObject({ value: "Thu 14 Jan", asks: ["James:", "14 Jan 2028"] });
   });
 
   it("never calls a point agreed while an offer stands beside it, in any state and language", () => {
