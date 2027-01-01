@@ -19,7 +19,7 @@ const BULLETS: [char; 6] = ['-', '*', '•', '+', '–', '—'];
 /// A sentence or clause already ends here: no full stop is added when the next line joins.
 const ENDS: [char; 11] = ['.', '!', '?', '…', ':', ';', ',', '؟', '۔', '،', '؛'];
 /// A sentence ends here: the next one starts with a capital.
-const TERMINAL: [char; 6] = ['.', '!', '?', '…', '؟', '۔'];
+pub(crate) const TERMINAL: [char; 6] = ['.', '!', '?', '…', '؟', '۔'];
 
 /// Whether a suggestion's words must be one plain paragraph: the natural style and its rewrites, and Simple English and
 /// Humanize at every level. Go deeper (a code block may follow its spoken part) and Explain in Urdu (lines in two

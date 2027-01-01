@@ -183,7 +183,11 @@ impl Decoder for GeminiDecoder {
             }
             match candidate.finish_reason.as_deref() {
                 None | Some("FINISH_REASON_UNSPECIFIED") => {}
-                Some("STOP" | "MAX_TOKENS") => out.finished = true,
+                Some("STOP") => out.finished = true,
+                Some("MAX_TOKENS") => {
+                    out.items.push(Ok(StreamEvent::Cut));
+                    out.finished = true;
+                }
                 Some(_) => {
                     out.fail(ProviderError::Declined);
                     out.finished = true;

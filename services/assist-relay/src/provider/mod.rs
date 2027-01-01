@@ -16,10 +16,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
+use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
 use thiserror::Error;
 
+use crate::budget::{cost_micros, micros_to_usd};
 use crate::config::RelayConfig;
 use crate::context::Context;
 use crate::domain::ProviderKind;
@@ -169,6 +171,8 @@ pub enum StreamEvent {
     /// doesn't name it), which goes on from the words so far: a second attempt, billed at its own model's price even
     /// when the answer is cancelled before the final counts.
     Handoff(String),
+    /// The model stopped at its output limit, not because it was done: its words may break off in the middle.
+    Cut,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -195,15 +199,31 @@ pub enum ProviderError {
     /// The provider takes no request of our account for now (`rest`): not processed, so not billed.
     #[error("the model provider takes no request of our account for now")]
     Resting(Refusal),
+    /// The answer came to its end without one word ([`worded`]). Billed to us, never to the person.
+    #[error("the model ended without a word")]
+    Empty,
 }
 
 impl ProviderError {
-    /// What to say when the next model failed too, after this one: that the AI rests, when the next one is only not set
-    /// up (nobody can do anything about that during a call); else the next one's own reason.
+    /// What to say when the next model failed too, after this one: that the AI rests or had no word, when the next one is
+    /// only not set up (nobody can do anything about that during a call); else the next one's own reason.
     pub fn then(self, next: ProviderError) -> ProviderError {
         match (self, next) {
-            (ProviderError::Resting(_), ProviderError::NotConfigured(_)) => self,
+            (ProviderError::Resting(_) | ProviderError::Empty, ProviderError::NotConfigured(_)) => self,
             _ => next,
+        }
+    }
+
+    /// The person pays nothing for a request that failed so: the provider turned it away unprocessed, or it gave no word.
+    pub fn costs_nothing(self) -> bool {
+        match self {
+            ProviderError::NotConfigured(_)
+            | ProviderError::RateLimited
+            | ProviderError::Invalid
+            | ProviderError::ImageRejected
+            | ProviderError::Resting(_)
+            | ProviderError::Empty => true,
+            ProviderError::Unavailable | ProviderError::Timeout | ProviderError::Declined | ProviderError::Protocol => false,
         }
     }
 
@@ -211,7 +231,12 @@ impl ProviderError {
     pub fn code(self) -> &'static str {
         match self {
             ProviderError::NotConfigured(_) => "provider_not_configured",
-            ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol | ProviderError::Invalid | ProviderError::ImageRejected => "provider_unavailable",
+            ProviderError::Unavailable
+            | ProviderError::RateLimited
+            | ProviderError::Protocol
+            | ProviderError::Invalid
+            | ProviderError::ImageRejected
+            | ProviderError::Empty => "provider_unavailable",
             ProviderError::Timeout => "provider_timeout",
             ProviderError::Declined => "model_declined",
             ProviderError::Resting(_) => "turned_off",
@@ -220,6 +245,56 @@ impl ProviderError {
 }
 
 pub type TokenStream = BoxStream<'static, Result<StreamEvent, ProviderError>>;
+
+/// Whether `text` says anything: a letter or a digit of any script.
+pub fn has_word(text: &str) -> bool {
+    text.chars().any(char::is_alphanumeric)
+}
+
+/// `stream` of `model`, whose end without one word is the failure it is for the person who waits ([`ProviderError::Empty`]),
+/// so that whoever reads it goes on as after any other failure. Claude Haiku 5.5 thinks now and then although thinking is
+/// off, and `max_tokens` counts that too; gpt-oss always reasons a little. The person doesn't pay for it, so no usage record
+/// has it: what it cost us stands in the log.
+pub fn worded(config: &RelayConfig, model: &str, stream: TokenStream) -> TokenStream {
+    struct State {
+        stream: TokenStream,
+        worded: bool,
+        over: bool,
+        usage: Usage,
+    }
+    let spec = config.model(model).cloned();
+    let model = model.to_owned();
+    let state = State { stream, worded: false, over: false, usage: Usage::default() };
+    futures_util::stream::unfold(state, move |mut state| {
+        let (spec, model) = (spec.clone(), model.clone());
+        async move {
+            if state.over {
+                return None;
+            }
+            loop {
+                let item = match state.stream.next().await {
+                    Some(item) => item,
+                    None if state.worded => return None,
+                    None => {
+                        let cost = spec.as_ref().map_or(0, |spec| cost_micros(spec, &state.usage));
+                        tracing::info!(event = "empty_answer", model = %model, output_tokens = state.usage.output_tokens, cost_usd = micros_to_usd(cost));
+                        Err(ProviderError::Empty)
+                    }
+                };
+                match &item {
+                    Ok(StreamEvent::Text(text)) => state.worded |= has_word(text),
+                    Ok(StreamEvent::Usage(usage)) => state.usage = *usage,
+                    // The limit came before the first word: the end, next, says that there is none.
+                    Ok(StreamEvent::Cut) if !state.worded => continue,
+                    Ok(_) => {}
+                    Err(_) => state.over = true,
+                }
+                return Some((item, state));
+            }
+        }
+    })
+    .boxed()
+}
 
 pub trait Provider: Send + Sync + fmt::Debug {
     fn kind(&self) -> ProviderKind;
@@ -299,5 +374,42 @@ impl Providers {
 
     pub fn get(&self, kind: ProviderKind) -> Arc<dyn Provider> {
         self.by_kind.get(&kind).cloned().unwrap_or_else(|| Arc::new(Unconfigured::new(kind)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn read(items: Vec<Result<StreamEvent, ProviderError>>) -> Vec<Result<StreamEvent, ProviderError>> {
+        worded(&RelayConfig::built_in(), "claude-haiku-5-5", futures_util::stream::iter(items).boxed()).collect().await
+    }
+
+    #[tokio::test]
+    async fn an_end_without_a_word_is_a_failure_and_everything_else_goes_through_as_it_is() {
+        let text = |t: &str| Ok(StreamEvent::Text(t.into()));
+        let usage = || Ok(StreamEvent::Usage(Usage { output_tokens: 120, ..Usage::default() }));
+        for answer in [
+            vec![Ok(StreamEvent::Thinking), text("Yes"), text("."), usage()],
+            vec![text("٣٠ يوم"), Ok(StreamEvent::Cut), usage()],
+            vec![text("SKIP"), usage()],
+            vec![text("One"), Err(ProviderError::Unavailable)],
+            vec![Err(ProviderError::RateLimited)],
+        ] {
+            assert_eq!(read(answer.clone()).await, answer);
+        }
+        // Only thinking, nothing at all, and signs that are no word. That it stopped at the limit is then no news.
+        assert_eq!(read(vec![Ok(StreamEvent::Thinking), Ok(StreamEvent::Cut), usage()]).await, [Ok(StreamEvent::Thinking), usage(), Err(ProviderError::Empty)]);
+        assert_eq!(read(vec![]).await, [Err(ProviderError::Empty)]);
+        assert_eq!(read(vec![text(" \n…")]).await, [text(" \n…"), Err(ProviderError::Empty)]);
+    }
+
+    #[test]
+    fn a_model_without_a_word_is_told_as_one_that_is_not_there_for_now() {
+        let missing = ProviderError::NotConfigured(ProviderKind::Groq);
+        assert_eq!(ProviderError::Empty.code(), "provider_unavailable");
+        assert_eq!(ProviderError::Empty.then(missing), ProviderError::Empty, "nobody in a call can set up the second one");
+        assert_eq!(ProviderError::Empty.then(ProviderError::Timeout), ProviderError::Timeout);
+        assert_eq!(ProviderError::Unavailable.then(ProviderError::Empty), ProviderError::Empty);
     }
 }

@@ -596,7 +596,12 @@ impl Engine {
         let one = config.model(&outcome.model).map_or(0, |spec| cost_micros(spec, &outcome.usage));
         self.add_spend(one, &outcome.model);
         let report = usage_report(super::add_usage(usage, outcome.usage), cost.saturating_add(one), estimated || outcome.estimated);
-        match vision::finish(vision::parse(&outcome.text), active.intent, active.sources.as_deref(), active.screen_of, active.project.as_ref()) {
+        let mut parsed = vision::parse(&outcome.text);
+        if run.truncated {
+            // The card's line about it speaks of code, and `finish` would end a broken sentence with a full stop.
+            parsed.say.push_str(crate::marks::broken_off(&parsed.say));
+        }
+        match vision::finish(parsed, active.intent, active.sources.as_deref(), active.screen_of, active.project.as_ref()) {
             Some(mut body) => {
                 // An answer: a new picture is now one look, a Go deeper one Go deeper (if its first words didn't count them).
                 if !active.counted {

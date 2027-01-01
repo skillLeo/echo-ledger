@@ -49,9 +49,33 @@ pub fn split_code(text: &str) -> (String, Option<String>) {
     (spoken.join("\n").trim_end().to_owned(), code)
 }
 
+/// What the words of an answer that was cut at its output limit still get, so that it never looks finished: "…" (after the
+/// closing mark of a key word left open) when they break off in the middle of a sentence or of the code. Nothing when the
+/// last sentence is whole. A full stop after a digit may be the middle of a price, so it ends nothing here.
+pub fn broken_off(text: &str) -> &'static str {
+    if text.rfind(OPEN) > text.rfind(CLOSE) {
+        return "⟧…";
+    }
+    let words = text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, CLOSE | '"' | '\'' | '”' | '’' | '»' | ')' | ']'));
+    let whole = words.ends_with(crate::plain::TERMINAL) && !words.strip_suffix('.').is_some_and(|before| before.ends_with(|c: char| c.is_numeric()));
+    if whole && split_code(text).1.is_none() { "" } else { "…" }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_words_that_break_off_get_the_mark() {
+        for whole in ["One month.", "Is that right?", "He said \"yes.\"", "I use ⟦queues.⟧ ", "نوٹس ایک مہینہ ہے۔", "هل هذا مناسب؟", "And then…"] {
+            assert_eq!(broken_off(whole), "", "{whole}");
+        }
+        for cut in ["One month, and", "It costs 4,", "It costs 4.", "ایک مہینہ اور", "شهر واحد و", "I use the ⟦queue⟧", "First:"] {
+            assert_eq!(broken_off(cut), "…", "{cut}");
+        }
+        assert_eq!(broken_off("I check the ⟦payment g"), "⟧…", "the key word is closed first");
+        assert_eq!(broken_off("It runs nightly.\nCode:\nrun();"), "…", "nobody can see whether code is whole");
+    }
 
     #[test]
     fn marks_come_off_and_the_key_words_are_listed_once_in_order() {

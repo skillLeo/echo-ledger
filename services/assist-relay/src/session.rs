@@ -35,7 +35,7 @@ use crate::protocol::{
     ReadyLimits, ServerMessage, Skip, SuggestionEnd, SuggestionKind, SuggestionStart, ThinkingInfo, TokenChunk, TokenRefreshed,
     Fact, PracticeDone, PracticeEnglish, PracticeFeedback, PracticeQuestion, PreparedQuestion, TurnMessage, UsageReport,
 };
-use crate::provider::{CompletionRequest, ProviderError, Providers, Purpose, StreamEvent, Usage};
+use crate::provider::{CompletionRequest, ProviderError, Providers, Purpose, StreamEvent, Usage, has_word, worded};
 use crate::registry::{Ledger, Registry};
 use crate::plain::Plain;
 use crate::skip::{GateEnd, SkipGate, is_skip};
@@ -349,6 +349,8 @@ struct Active {
     draft_shown_at: Option<Instant>,
     /// A model refused on the way (handed over to a fallback, or the answer ended): its category, for the counts.
     refusal: Option<String>,
+    /// The model stopped at its output limit; from its end on: and its words break off in the middle.
+    cut: bool,
 }
 
 impl Active {
@@ -1945,6 +1947,7 @@ impl Engine {
             handoffs: Vec::new(),
             refusal: None,
             draft_shown_at: None,
+            cut: false,
         };
         self.active.insert(id, active);
     }
@@ -1990,7 +1993,7 @@ impl Engine {
             // never left hanging; for an attempt the session gave up, the item is ignored.
             let mut guard = AttemptGuard { feed: feed.clone(), id: Some(id.clone()), attempt };
             let started = Instant::now();
-            let mut stream = provider.stream(request);
+            let mut stream = worded(&config, &request.model.clone(), provider.stream(request));
             // Items read before the first word (the input counts), held until it is known who speaks first.
             let mut early: Vec<Item> = Vec::new();
             let mut waiting_for_text = true;
@@ -2013,7 +2016,7 @@ impl Engine {
                         // of it at once, so a race cut short (a new question, a cancel) still charges the hedge.
                         let started_at = Instant::now();
                         let _ = feed.send(Feed::Stream { id: id.clone(), attempt, at: started_at, item: Item::HedgeStarted { model: hedge_model.clone() } }).await;
-                        let mut second = hedge_provider.stream(hedge_request);
+                        let mut second = worded(&config, &hedge_model, hedge_provider.stream(hedge_request));
                         let left = first_token_timeout.saturating_sub(started.elapsed());
                         let race = async {
                             let mut primary_items = Vec::new();
@@ -2056,10 +2059,8 @@ impl Engine {
                                 }
                             }
                         };
-                        // A request the provider turned away unprocessed costs nothing.
-                        let unprocessed = |error: Option<ProviderError>| {
-                            matches!(error, Some(ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_)))
-                        };
+                        // A request the provider turned away unprocessed costs nothing, nor does one without a word.
+                        let free = |error: Option<ProviderError>| error.is_some_and(ProviderError::costs_nothing);
                         match tokio::time::timeout(left, race).await {
                             Err(_) => {
                                 // Neither spoke in time: the fallback was asked already, so the answer ends here.
@@ -2071,7 +2072,7 @@ impl Engine {
                                 early.push(Item::HedgeLost {
                                     model: hedge_model.clone(),
                                     spent: hedge_failed.is_some(),
-                                    charge: !unprocessed(hedge_failed),
+                                    charge: !free(hedge_failed),
                                 });
                                 drop(second);
                                 Some(item)
@@ -2090,7 +2091,7 @@ impl Engine {
                                         _ => None,
                                     })
                                     .or_else(|| (first_failed == Some(ProviderError::Declined)).then(|| crate::provider::anthropic::refusal_category(None)));
-                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !unprocessed(first_failed), refusal });
+                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, charge: !free(first_failed), refusal });
                                 early.extend(second_items);
                                 stream = second;
                                 Some(item)
@@ -2185,6 +2186,11 @@ impl Engine {
                         if let Some(active) = self.active.get_mut(&id) {
                             let at = active.text.len();
                             active.handoffs.push((model, at));
+                        }
+                    }
+                    Item::Event(StreamEvent::Cut) => {
+                        if let Some(active) = self.active.get_mut(&id) {
+                            active.cut = true;
                         }
                     }
                     Item::Error(error) => self.on_attempt_error(&id, error),
@@ -2429,7 +2435,8 @@ impl Engine {
         let small = active.context.tokens() <= self.config().budget.outage_timeout_max_tokens;
         let ours = match error {
             // Resting: our account gets no answers, and no other company answered either.
-            ProviderError::Unavailable | ProviderError::Protocol | ProviderError::Resting(_) => true,
+            // Without a word: for the person who waits that is no answer either.
+            ProviderError::Unavailable | ProviderError::Protocol | ProviderError::Resting(_) | ProviderError::Empty => true,
             ProviderError::Timeout => small,
             _ => false,
         };
@@ -2477,6 +2484,13 @@ impl Engine {
     }
 
     fn on_attempt_error(&mut self, id: &str, error: ProviderError) {
+        if error == ProviderError::Empty
+            && let Some(active) = self.active.get_mut(id)
+        {
+            // Nobody pays for an answer without a word (`provider::worded` logs what it cost us).
+            (active.usage, active.attempts, active.usage_complete) = (Some(Usage::default()), None, true);
+            active.handoffs.clear();
+        }
         let error = match self.active.get_mut(id) {
             Some(active) => *active.before.insert(active.before.map_or(error, |before| before.then(error))),
             None => error,
@@ -2508,15 +2522,16 @@ impl Engine {
         {
             // Nothing reached the card yet: the same suggestion on the fallback model. The abandoned attempt is charged
             // first (its estimate when the provider sent no counts), unless the provider turned the request away
-            // unprocessed (rate limited, or no key): that bills nothing.
+            // unprocessed (rate limited, or no key) or it had no word: that bills nothing.
             let config = self.config();
-            let spent = match error {
-                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_) => Vec::new(),
-                _ => active
+            let spent = if error.costs_nothing() {
+                Vec::new()
+            } else {
+                active
                     .estimate(&config)
                     .into_iter()
                     .map(|(model, usage, micros)| (if model.is_empty() { active.model.clone() } else { model }, usage, micros))
-                    .collect(),
+                    .collect()
             };
             let abandoned = (!spent.is_empty())
                 .then(|| spent.iter().fold((Usage::default(), 0u64), |(usage, cost), (_, one, micros)| (add_usage(usage, *one), cost.saturating_add(*micros))));
@@ -2544,6 +2559,7 @@ impl Engine {
                 active.held = false;
                 active.usage_complete = false;
                 active.handoffs.clear();
+                active.cut = false;
                 active.lane = lane;
                 if let Some((usage, cost)) = abandoned {
                     let (before, before_cost) = active.abandoned.unwrap_or_default();
@@ -2636,7 +2652,18 @@ impl Engine {
         // The provider's counts are final now.
         active.usage_complete = true;
         // The words the plain filter still held (the start of a last line).
-        let rest = active.plain.as_mut().map(Plain::finish).unwrap_or_default();
+        let mut rest = active.plain.as_mut().map(Plain::finish).unwrap_or_default();
+        let whole = format!("{}{rest}", active.text);
+        if !has_word(&whole) {
+            // Nothing the card could show: as a model that failed before its first word.
+            self.on_attempt_error(id, ProviderError::Empty);
+            return;
+        }
+        if active.cut {
+            let mark = crate::marks::broken_off(&whole);
+            active.cut = !mark.is_empty();
+            rest.push_str(mark);
+        }
         if !rest.is_empty() {
             active.text.push_str(&rest);
             let tailored = active.visibility == Visibility::Tailored;
@@ -2652,9 +2679,9 @@ impl Engine {
             return;
         };
         if active.visibility == Visibility::Tailored {
-            // Nothing was released yet: a SKIP or nothing leaves the prepared answer as it is; a short or held answer
-            // is fitted in now.
-            if is_skip(&active.text) || active.text.trim().is_empty() {
+            // Nothing was released yet: a SKIP or words that break off leave the prepared answer as it is; a short or held
+            // answer is fitted in now.
+            if is_skip(&active.text) || active.cut {
                 self.discard_upgrade(id);
                 return;
             }
@@ -2811,7 +2838,8 @@ impl Engine {
 
     /// A hidden answer finished (or failed): the automatic upgrade, or a fallback's answer while I spoke. It comes as
     /// `better_ready` for the card's suggestion, never swapping its text: the app shows it when I tap it. An upgrade is
-    /// dropped when it failed, was a SKIP or empty, its draft is gone, or I started speaking after the question.
+    /// dropped when it failed, was a SKIP, its draft is gone, or I started speaking after the question. Words that break off
+    /// are no better than the whole answer on the card: only when that one broke too are they offered.
     fn finish_upgrade(&mut self, id: &str, error: Option<ProviderError>) {
         let Some(upgrade) = self.active.remove(id) else {
             return;
@@ -2822,7 +2850,8 @@ impl Engine {
         let draft = upgrade.linked.clone().unwrap_or_default();
         let draft_on_card = upgrade.better || self.active.contains_key(&draft) || self.history.iter().any(|h| h.id == draft);
         let i_spoke = !upgrade.better && self.last_me_speech.is_some_and(|at| at > upgrade.t0);
-        if error.is_some() || is_skip(&upgrade.text) || upgrade.text.trim().is_empty() || i_spoke || !draft_on_card {
+        let whole_on_card = !upgrade.better || upgrade.draft_shown_at.is_some();
+        if error.is_some() || is_skip(&upgrade.text) || (upgrade.cut && whole_on_card) || i_spoke || !draft_on_card {
             let outcome = if error.is_some() { Outcome::Error } else { Outcome::Discarded };
             self.record(&upgrade, outcome, upgrade.latency(now), report, error.map(ProviderError::code));
             self.evaluate_mode(Why::Spend);
@@ -3986,7 +4015,7 @@ fn mode_tier(mode: Mode) -> DeeperTier {
 
 /// Whether the same request may work a little later.
 fn retryable(error: ProviderError) -> bool {
-    matches!(error, ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Timeout | ProviderError::Protocol)
+    matches!(error, ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Timeout | ProviderError::Protocol | ProviderError::Empty)
 }
 
 /// Practice while the AI company takes no request of our account (provider/rest.rs).
@@ -4002,7 +4031,7 @@ fn plain_error(error: ProviderError) -> String {
         ProviderError::Invalid => "The model couldn't take this request.".to_owned(),
         ProviderError::ImageRejected => "The model couldn't read the screen picture. Take a new one.".to_owned(),
         ProviderError::Resting(_) => "Suggestions are paused for now. Your recording and captions go on.".to_owned(),
-        ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol => {
+        ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol | ProviderError::Empty => {
             "The model is not available right now. Try again in a moment.".to_owned()
         }
     }

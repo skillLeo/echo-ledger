@@ -34,7 +34,7 @@ use crate::background::TaskOutcome;
 use crate::config::Limits;
 use crate::context::{CallContext, Context, Role, Segment, SegmentKind, TranscriptTurn};
 use crate::domain::{Plan, ProviderKind};
-use crate::provider::{CompletionRequest, ImageInput, ProviderError, Providers, Purpose, StreamEvent, Usage};
+use crate::provider::{CompletionRequest, ImageInput, ProviderError, Providers, Purpose, StreamEvent, Usage, worded};
 use crate::text::estimate_tokens;
 
 /// The screen-help rules the model reads first (cached).
@@ -1153,7 +1153,7 @@ pub fn spoken(text: &str) -> String {
         if sentence.is_empty() {
             return;
         }
-        if !sentence.ends_with(['.', '?', '!', ':', ',']) {
+        if !sentence.ends_with(['.', '?', '!', ':', ',', '…']) {
             sentence.push('.');
         }
         parts.push(sentence);
@@ -1620,8 +1620,8 @@ pub enum RunEvent<'a> {
 /// attempt's words as they come and each attempt that fails.
 ///
 /// An attempt that fails after its request was taken is counted as abandoned (estimated: the text and the picture as
-/// input). A request the provider turned away unprocessed (no key, rate limited, invalid) costs nothing; one whose
-/// picture was refused is not tried on the next model either, which would get the same picture.
+/// input). A request the provider turned away unprocessed (no key, rate limited, invalid) costs nothing, nor does one
+/// without a word. One whose picture was refused is not tried on the next model either, which would get the same picture.
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     providers: Arc<Providers>,
@@ -1652,9 +1652,10 @@ pub async fn run(
         };
         let started = tokio::time::Instant::now();
         let mut first_token = None;
-        let mut stream = providers.get(spec.provider).stream(request);
+        let mut stream = worded(&config, model, providers.get(spec.provider).stream(request));
         let mut text = String::new();
         let mut usage = None;
+        let mut truncated = false;
         let collected = tokio::time::timeout(timeout, async {
             let mut wait = spec.first_token_timeout() + screen.first_token_extra();
             loop {
@@ -1670,6 +1671,7 @@ pub async fn run(
                     }
                     Ok(Some(Ok(StreamEvent::Usage(counts)))) => usage = Some(counts),
                     Ok(Some(Ok(StreamEvent::Thinking))) => wait = timeout,
+                    Ok(Some(Ok(StreamEvent::Cut))) => truncated = true,
                     // Screen help never asks for the server-side fallback: one model per attempt, priced as such.
                     Ok(Some(Ok(StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => {}
                 }
@@ -1681,15 +1683,15 @@ pub async fn run(
         match collected {
             Ok(()) => {
                 let estimated = usage.is_none() || !abandoned.is_empty();
-                // The provider counted as many output tokens as it was allowed: the answer was cut there.
-                let truncated = usage.is_some_and(|u| u.output_tokens >= max_output_tokens);
+                // The provider said so, or counted as many output tokens as it was allowed: the answer was cut there.
+                let truncated = truncated || usage.is_some_and(|u| u.output_tokens >= max_output_tokens);
                 let usage = usage.unwrap_or_else(estimate);
                 let outcome = TaskOutcome { model: model.clone(), provider: spec.provider, text, usage, fallback_used: attempt > 0, estimated };
                 return VisionRun { result: Ok(outcome), abandoned, first_token, truncated };
             }
             Err(error) => {
                 on_event(RunEvent::Failed(attempt, model, error));
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_)) {
+                if !error.costs_nothing() {
                     // The input side the provider counted, with the words so far; an estimate when it counted nothing.
                     let spent = match usage {
                         Some(counted) => Usage { output_tokens: counted.output_tokens.max(estimate_tokens(&text)), ..counted },

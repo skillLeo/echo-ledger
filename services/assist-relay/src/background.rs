@@ -13,7 +13,7 @@ use futures_util::StreamExt;
 use crate::config::RelayConfig;
 use crate::context::{CallContext, Context, Role, Segment, SegmentKind};
 use crate::domain::{MeetingType, ProviderKind, UiLanguage};
-use crate::provider::{CompletionRequest, ProviderError, Providers, Purpose, StreamEvent, Usage};
+use crate::provider::{CompletionRequest, ProviderError, Providers, Purpose, StreamEvent, Usage, worded};
 use crate::text::estimate_tokens;
 
 /// The longest a background call may take, first token to last.
@@ -393,7 +393,7 @@ pub struct TaskOutcome {
 
 /// A background call's result, and what attempts that failed cost on the way (estimated: the context as input, the
 /// words they streamed as output). A request the provider turned away unprocessed (rate limited, no key) costs
-/// nothing.
+/// nothing, nor does one without a word.
 #[derive(Debug, Clone)]
 pub struct TaskRun {
     pub result: Result<TaskOutcome, ProviderError>,
@@ -401,7 +401,8 @@ pub struct TaskRun {
 }
 
 /// One call, whole: each model in turn until one answers (the first is the Fast model, then its fallback). The
-/// first token must come within the model's first-token timeout, the whole answer within 30 s.
+/// first token must come within the model's first-token timeout, the whole answer within 30 s. Words that break off at the
+/// output limit are no answer here: half a question is asked of nobody, and half a price is no fact.
 pub async fn run(
     providers: Arc<Providers>,
     config: Arc<RelayConfig>,
@@ -424,14 +425,16 @@ pub async fn run(
             question: question.clone(),
             image: None,
         };
-        let mut stream = providers.get(spec.provider).stream(request);
+        let mut stream = worded(&config, model, providers.get(spec.provider).stream(request));
         let mut text = String::new();
         let mut usage = None;
+        let mut cut = false;
         let collected = tokio::time::timeout(TASK_TIMEOUT, async {
             let mut wait = spec.first_token_timeout();
             loop {
                 match tokio::time::timeout(wait, stream.next()).await {
                     Err(_) => return Err(ProviderError::Timeout),
+                    Ok(None) if cut && !crate::marks::broken_off(&text).is_empty() => return Err(ProviderError::Protocol),
                     Ok(None) => return Ok(()),
                     Ok(Some(Err(error))) => return Err(error),
                     Ok(Some(Ok(StreamEvent::Text(piece)))) => {
@@ -440,6 +443,7 @@ pub async fn run(
                     }
                     Ok(Some(Ok(StreamEvent::Usage(counts)))) => usage = Some(counts),
                     Ok(Some(Ok(StreamEvent::Thinking))) => wait = TASK_TIMEOUT,
+                    Ok(Some(Ok(StreamEvent::Cut))) => cut = true,
                     // Background calls never ask for the server-side fallback: one model, priced as such.
                     Ok(Some(Ok(StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => {}
                 }
@@ -455,7 +459,7 @@ pub async fn run(
                 return TaskRun { result: Ok(outcome), abandoned };
             }
             Err(error) => {
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_)) {
+                if !error.costs_nothing() {
                     // The input side the provider counted at the start, with the words so far when it counted none of
                     // them; the context and the words as an estimate when it counted nothing.
                     let spent = match usage {
