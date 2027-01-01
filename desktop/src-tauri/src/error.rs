@@ -99,7 +99,8 @@ const CODE_TEXT: [(&str, &str); 46] = [
     ("cannot_cancel", "This is the recording's first transcript, so it can't be stopped."),
     ("busy", "The transcript is being improved. Try again when it is done."),
     ("improved_often", "You can improve a recording 3 times a day. Try again tomorrow."),
-    // A line that another device changed, or a recording improved, before the person's words came (`api::edit_refusal`).
+    // A line that another device changed, or a recording improved, before the person's words came (`api::edit_refusal`); for
+    // what else a person presses there the version has other sentences (`FIX_CLOSED_TEXT`, `NEWER_VERSION_TEXT`).
     ("line_changed", "This line has a newer text now. What you typed wasn't saved."),
     ("transcript_replaced", "This recording has a newer version of its text now. What you typed wasn't saved."),
     ("too_large", "This file is too large for the server."),
@@ -136,6 +137,11 @@ pub(crate) fn assist_code_text(code: &str, names: bool) -> Option<String> {
 pub const AUDIO_IN_TRASH_TEXT: &str = "Audio is in the Trash. The transcript stays.";
 /// `409 audio_gone` from Restore audio: the Trash let go of it.
 pub const AUDIO_GONE_TEXT: &str = "This audio was deleted for good. The transcript stays.";
+
+/// `409 transcript_replaced` from Accept or Dismiss: each version of a recording's text has its own suggested fixes.
+pub const FIX_CLOSED_TEXT: &str = "That suggestion is no longer open.";
+/// The same from Find and replace and Restore original: an Improve, or an earlier version that was chosen, came between.
+pub const NEWER_VERSION_TEXT: &str = "This recording has a newer version of its text now. Nothing was changed.";
 
 /// `503 provider_not_configured` from `stt/token` and `live-translate/token` (docs/API.md), in the app's words.
 pub const NO_SPEECH_ENGINE_TEXT: &str = "No speech engine is set up for this language yet.";
