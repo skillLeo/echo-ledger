@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Enums\WorkspaceRole;
-use App\Filament\Support\ConsoleDates;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Device;
@@ -133,10 +132,12 @@ describe('POST /api/sessions/{id}/ask', function () {
         askRecording($this->me, $this->device, 'Other call', ['We launch on December 1', 'Launch is late']);
         CallNote::query()->withoutGlobalScopes()->create(['workspace_id' => $call->workspace_id, 'client_id' => $project->id, 'capture_session_id' => $call->id, 'status' => 'ready',
             'sections' => ['decisions' => [['text' => 'Launch on November 15', 'verify' => false, 'lines' => [3], 'at_ms' => 125_000]]]]);
+        // A call of another year: its source says the year, for the person and for the AI.
+        $call->forceFill(['started_at' => '2026-10-24 09:00:00'])->save();
 
         $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'When do we launch?', 'language' => 'roman_urdu'])->assertOk()
             ->assertExactJson(['data' => ['answer' => 'Launch is on November 15.', 'citations' => [
-                ['type' => 'call', 'session_id' => $call->id, 'title' => 'Kick-off · '.ConsoleDates::day($call->started_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone()), 'en'),
+                ['type' => 'call', 'session_id' => $call->id, 'title' => 'Kick-off · Oct 24, 2026',
                     'at_ms' => 125_000, 'quote' => 'We launch on November 15'],
             ]]]);
 

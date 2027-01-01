@@ -13,15 +13,19 @@ export interface Tile {
   state: string;
   /** The same in its two parts, when the state is what somebody asks for now: a long name gives way, a number never. */
   asks?: readonly [who: string, value: string];
+  /** The day in the state, which stays in one piece. */
+  day?: string;
   icon: FrameIconName;
   tone?: "good" | "care";
 }
 
-/** A tile is small, so a day stands in it as people say it: without its year, and with the weekday only where that has a short name. */
+/** A tile is small, so a day stands in it as people say it: with the weekday only where that has a short name, and with its year, in
+ *  place of the weekday, only when that is not this one. */
 function shortly(value: CardValue, lang: WindowLang) {
   if (value.kind === "date" && value.value.year && typeof value.value.month === "number") {
     const { day, month, year } = value.value;
-    const short = dayText([year, month, day].map((part) => String(part).padStart(2, "0")).join("-"), lang, { short: true, weekday: lang === "en" });
+    const iso = [year, month, day].map((part) => String(part).padStart(2, "0")).join("-");
+    const short = dayText(iso, lang, { short: true, weekday: lang === "en" && !isOtherYear(iso), year: isOtherYear(iso) });
     if (short) return short;
   }
   return valueText(value, lang);
@@ -47,7 +51,7 @@ export function tileOf({ deal, offer }: Pick<AgreedItem, "deal" | "offer">, lang
     const [proof] = deal.proof;
     if (isPaper(deal.proof)) return { value, state: word("W.doc", lang), icon: "doc" };
     const day = proof && "at" in proof && proof.at ? dayText(proof.at.slice(0, 10), lang, { short: true, weekday: false, year: isOtherYear(proof.at) }) : undefined;
-    return { value, state: day ? word("strip.agreedOn", lang, { date: day }) : word("W.agreed", lang), icon: "check", tone: "good" };
+    return { value, state: day ? word("strip.agreedOn", lang, { date: day }) : word("W.agreed", lang), ...(day && { day }), icon: "check", tone: "good" };
   }
   if (!offer) return { state: word("W.later", lang), icon: "clock" };
   const value = shortly(offer.value, lang);
@@ -63,12 +67,13 @@ export function DealTiles({ items, lang, digits, name }: { items: readonly Agree
   return (
     <ul className="mds-tiles">
       {items.slice(0, TILES).map((item) => {
-        const { value, state, asks, icon, tone } = tileOf(item, lang, name);
+        const { value, state, asks, day, icon, tone } = tileOf(item, lang, name);
+        const [before, after] = day ? state.split(day) : [];
         return (
           <li key={item.id} className="mds-tile" data-tone={tone}>
             <span className="mds-tile-about">{item.topic.names[lang]}</span>
             <bdi className="mds-tile-value">{value ? inDigits(value, lang, digits) : "…"}</bdi>
-            <span className="mds-tile-state"><FrameIcon name={icon} />{asks ? <bdi dir={dir} className="mds-asks"><span>{asks[0]}</span>{" "}<span>{inDigits(asks[1], lang, digits)}</span></bdi> : <bdi dir={dir}>{icon === "doc" ? word("strip.document", lang) : inDigits(state, lang, digits)}</bdi>}</span>
+            <span className="mds-tile-state"><FrameIcon name={icon} />{asks ? <bdi dir={dir} className="mds-asks"><span>{asks[0]}</span>{" "}<span>{inDigits(asks[1], lang, digits)}</span></bdi> : <bdi dir={dir}>{icon === "doc" ? word("strip.document", lang) : day ? <>{before}<span className="mds-tile-day">{inDigits(day, lang, digits)}</span>{after}</> : inDigits(state, lang, digits)}</bdi>}</span>
           </li>
         );
       })}

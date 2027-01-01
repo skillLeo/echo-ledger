@@ -27,13 +27,12 @@ use App\Services\MailSettings;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
-use DateTimeZone;
+use App\Support\OwnersClock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
-use IntlDateFormatter;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -304,7 +303,6 @@ final class SignPageController extends Controller
     private function view(Request $request, string $projectId, Page $page, string $screen, array $with, ?CannotSign $no, int $status): Response
     {
         $language = $this->language($request);
-        $clock = new IntlDateFormatter($language.'@numbers=latn', IntlDateFormatter::NONE, IntlDateFormatter::NONE, new DateTimeZone($this->settings->timezoneFor($this->user($request))), IntlDateFormatter::GREGORIAN, $language === 'en' ? 'EEE d MMM, h:mm a' : 'EEE d MMM، h:mm a');
 
         return response()->view('madad.sign.page', [
             'flash' => null, 'tags' => [], 'standing' => null, 'change' => null, ...$with,
@@ -325,7 +323,7 @@ final class SignPageController extends Controller
             'drawn' => $request->isMethod('POST') && Handwriting::drawn(self::text($request, 'drawn')) !== null ? self::text($request, 'drawn') : '',
             'letters' => $request->isMethod('POST') ? mb_substr(mb_scrub(self::text($request, 'letters')), 0, Handwriting::MOST_LETTERS) : '',
             'no' => $no,
-            'when' => static fn (?int $at): string => $at === null ? '' : (string) $clock->format($at),
+            'when' => OwnersClock::moment($language, $this->settings->timezoneFor($this->user($request))),
             'project' => Client::query()->whereKey($projectId)->value('name'),
             'back' => ClientResource::getUrl('view', ['record' => $projectId], panel: 'app'),
             'here' => $request->getPathInfo().(is_string($request->query('lang')) ? '?lang='.$language : ''),

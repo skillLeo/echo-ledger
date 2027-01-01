@@ -31,8 +31,8 @@ describe("what a card says", () => {
       "1-deal-changed-on-trial": ["Careful: the deal changed", "If you say yes: 4,000 SAR covers Website and Mobile app."],
       "2-changed-in-call": ["This changed in the same call", "It was 50%, now it is 30%."],
       "3-extra-work": ["This was never agreed", "Mobile app is not in the deal. Its own price: 150 SAR per hour."],
-      "4-day-off": ["That day is a day off", "Monday 22 February is Founding Day in Saudi Arabia."],
-      "4-day-off-expected": ["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."],
+      "4-day-off": ["That day is a day off", "Monday 22 February 2027 is Founding Day in Saudi Arabia."],
+      "4-day-off-expected": ["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March 2027."],
       "5-promise": ["A promise is still open", "You promised “The new photos” by Sunday 20 December."],
       "6-your-rule": ["This is against your rule", "Your rule: not below 4,500 SAR."],
       "6-your-rule-and-the-agreed-price": ["This is against your rule", "Your rule: not below 4,500 SAR."],
@@ -75,7 +75,7 @@ describe("what a card says", () => {
 
   it("only expects a day that the moon decides", () => {
     const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as CheckCard;
-    expect([titleOf(eid, "en"), said(eid)]).toEqual(["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."]);
+    expect([titleOf(eid, "en"), said(eid)]).toEqual(["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March 2027."]);
     for (const lang of ["ar", "ur"] as const) expect(titleOf(eid, lang)).not.toBe(titleOf(card("4-day-off"), lang));
   });
 
@@ -108,6 +108,28 @@ describe("what a card says", () => {
       expect(titleKeyOf(newer)).toBeUndefined();
       expect(render(<CheckCardView card={newer} lang="en" />).container).toBeEmptyDOMElement();
     }
+  });
+});
+
+describe("a day of another year on a card", () => {
+  onDay(new Date(2027, 0, 4, 12));
+
+  it("a promise of last year says its year, and its new day too; one of this year does not", () => {
+    const promise = card("5-promise") as Extract<CheckCard, { check: 5 }>;
+    expect(said(promise)).toBe("You promised “The new photos” by Sunday 20 December 2026.");
+    expect(plain(noteOf(promise, "en"))).toContain("Monday 28 December 2026");
+    for (const lang of ["ar", "ur"] as const) expect([said(promise, lang), plain(noteOf(promise, lang))].every((text) => text?.includes("2026")), lang).toBe(true);
+    const now = { ...promise, vars: { ...promise.vars, due: "2027-01-10", new_due: "2027-01-17" } };
+    expect(said(now)).toBe("You promised “The new photos” by Sunday 10 January.");
+    expect(plain(noteOf(now, "en"))).toMatch(/Sunday 17 January(?! 20)/);
+  });
+
+  it("so does a day off, and the day that is better", () => {
+    expect(said(card("4-day-off"))).toBe("Monday 22 February is Founding Day in Saudi Arabia.");
+    vi.setSystemTime(new Date(2026, 11, 18));
+    const off = card("4-day-off") as Extract<CheckCard, { check: 4 }>;
+    expect(said(off)).toContain("22 February 2027");
+    expect(plain(noteOf({ ...off, vars: { ...off.vars, days: undefined, better: "2027-02-24" } }, "en"))).toContain("Wednesday 24 February 2027");
   });
 });
 

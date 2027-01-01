@@ -39,14 +39,15 @@ function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined
   return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false, year: isOtherYear(at) });
 }
 
-/** A value, and a whole date always with its weekday: "Thu 14 Jan" in the lists of the window, "Thursday 14 January 2027" for the client
- *  (handover.ts). A wrong day is seen at once by its weekday. */
+/** A value, and a whole date always with its weekday: "Thu 14 Jan" in the lists of the window, of another year "Fri 14 Jan 2028", and
+ *  "Thursday 14 January 2027" for the client (handover.ts). A wrong day is seen at once by its weekday. */
 export function pointValue(value: CardValue, lang: WindowLang, how: { short?: boolean; year?: boolean }): string | undefined {
   if (value.kind === "date" && typeof value.value === "object" && value.value !== null) {
     const { day, month, year } = value.value as { day?: unknown; month?: unknown; year?: unknown };
     if (typeof day === "number" && typeof month === "number" && typeof year === "number") {
       const two = (n: number) => String(n).padStart(2, "0");
-      const text = dayText(`${year}-${two(month)}-${two(day)}`, lang, how);
+      const iso = `${year}-${two(month)}-${two(day)}`;
+      const text = dayText(iso, lang, { ...how, year: how.year || isOtherYear(iso) });
       if (text) return text;
     }
   }

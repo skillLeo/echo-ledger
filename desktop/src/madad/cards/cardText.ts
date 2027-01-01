@@ -119,7 +119,7 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
     }
     case 4: {
       const { date, country: code, reason, holiday } = card.vars;
-      const [day, country] = [dayText(date, lang), countryText(code, lang)];
+      const [day, country] = [dayText(date, lang, { year: isOtherYear(date) }), countryText(code, lang)];
       if (reason === "weekend") return filled("card.weekend", lang, { day, country });
       if (isExpected(card)) return filled("card.holidayExpected", lang, { day, country, holiday: named(holiday, lang) });
       return filled("card.holidayNamed", lang, { day, country, holiday: named(holiday, lang) }) ?? filled("card.holiday", lang, { day, country });
@@ -154,7 +154,7 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
 export function noteOf(card: AnyCard, lang: WindowLang, { readings = [], spoken }: Around = {}): string | undefined {
   if (isHidden(card)) return undefined;
   if (card.check === 7) return readings.length === 2 && /^en\b/.test(spoken ?? "") && soundAlike(readings[0], readings[1]) ? word("card.soundAlike", lang) : undefined;
-  if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang) });
+  if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang, { year: isOtherYear(card.vars.better) }) });
   if (card.check === 6) {
     // Contract 1.8.0: the same number is also another one than before, and there is no second card for it.
     const was = card.vars.agreed ?? card.vars.before;
@@ -254,7 +254,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "rule":
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {
-      const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
+      const about = [proof.names?.[lang], dayText(proof.date, lang, { year: isOtherYear(proof.date) })].filter(Boolean).join(" · ");
       // The list of the weekend days has a name that says nothing to most people: what it is stands before it.
       const weekend = /^Unicode CLDR\b/.test(proof.source);
       const source = weekend ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);

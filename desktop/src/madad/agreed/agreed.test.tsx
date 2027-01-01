@@ -9,6 +9,7 @@ import type { CheckCard } from "../store/events";
 import type { Agreed, AgreedItem, CallEvent, CardValue, FinishedLine, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { AgreedPanel, BothYes, ClientAnswer, Deal, pointOf, ReadBack, toSend, whyNotAgreed, type CardToSend, type PageAnswer } from ".";
+import { tileOf } from "../strip/DealTiles";
 import { notAgreedText } from "./points";
 
 afterEach(cleanup);
@@ -66,6 +67,7 @@ describe("the deal so far", () => {
   });
 
   it("says a whole date shortly, with its weekday, and a part of one as it was said", () => {
+    vi.setSystemTime(new Date(2027, 0, 2, 12));
     const day = (value: object) => (lang: WindowLang) => plain(pointOf(item({ deal: { value: { kind: "date", value } as CardValue, proof: [heard("them", "Yes.")] } }), lang).parts[0].value);
     expect(LANGS.map(day({ day: 14, month: 1, year: 2027 }))).toEqual(["Thu 14 Jan", "الخميس 14 يناير", "جمعرات 14 جنوری"]);
     expect(day({ day: 14, month: 1 })("en")).toBe("14 January");
@@ -107,6 +109,18 @@ describe("the deal so far", () => {
     vi.setSystemTime(new Date(2027, 0, 2, 12));
     expect(LANGS.map((lang) => plain(pointOf(item({ deal: { value: sar(5000), proof: [old] } }), lang).parts[0].state))).toEqual(
       ["1 Dec 2026", "1 ديسمبر 2026", "1 دسمبر 2026"].map((day, n) => plain(word("agreed.on", LANGS[n], { day }))));
+  });
+
+  it("tells two deals on the same day of two years apart, in the list and in the small tiles", () => {
+    vi.setSystemTime(new Date(2027, 0, 2, 12));
+    const on = (year: number): CardValue => ({ kind: "date", value: { day: 14, month: 1, year } });
+    const both = item({ deal: { value: on(2027), proof: [old] }, offer: offer(on(2028), "them") });
+    for (const lang of LANGS) {
+      const [list, tile] = [pointOf(both, lang, "James").parts.map((part) => part.value), tileOf(both, lang, "James")];
+      expect([list[0], tile.value].some((text) => text?.includes("2027")), lang).toBe(false);
+      expect([list[1], tile.asks?.[1]].every((text) => text?.includes("2028")), lang).toBe(true);
+    }
+    expect(tileOf(both, "en", "James")).toMatchObject({ value: "Thu 14 Jan", asks: ["James:", "14 Jan 2028"] });
   });
 
   it("never calls a point agreed while an offer stands beside it, in any state and language", () => {
