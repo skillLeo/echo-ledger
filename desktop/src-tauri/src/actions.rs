@@ -3651,6 +3651,7 @@ pub fn import_voice_note(app: &AppHandle, source: &std::path::Path, client_id: O
         return Err(e.into());
     }
     let now = chrono::Utc::now().to_rfc3339();
+    let sound_ms = crate::net::uploader::sound_ms(&primary).unwrap_or(0);
     // Duration 0 marks an import: the uploader declares only what the file's header says (A6.DR5).
     let item = PendingUpload {
         client_ref,
@@ -3666,6 +3667,7 @@ pub fn import_voice_note(app: &AppHandle, source: &std::path::Path, client_id: O
         language,
         imported: true,
         sha256: Some(sha256),
+        sound_ms,
         ..PendingUpload::default()
     };
     // Checked again on the way in: the same file may have been queued while this copy ran.
