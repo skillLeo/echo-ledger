@@ -73,7 +73,7 @@ class SettingsFilesTest : AppTest() {
         vm.importSettingsFrom(Uri.fromFile(file))
 
         awaitMessage(SettingsTransfer.NOT_A_SETTINGS_FILE)
-        assertEquals(com.echoledger.mobile.data.AppSettings(), settings())
+        assertEquals(com.echoledger.mobile.data.AppSettings(settingsWhole = true), settings())
     }
 
     @Test

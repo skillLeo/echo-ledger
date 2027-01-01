@@ -23,7 +23,6 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.settle
-import com.echoledger.mobile.testsupport.somebodyIsHere
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.EchoToastState
@@ -55,7 +54,6 @@ class CallLinesTest : ScreenTest() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         // The card's progress line stands still, so only these tests move the clock.
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-        app.somebodyIsHere(server)
     }
 
     /**

@@ -18,7 +18,6 @@ import com.echoledger.mobile.testsupport.installWhatsAppStandIn
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
-import com.echoledger.mobile.testsupport.somebodyIsHere
 import com.echoledger.mobile.testsupport.storeRecording
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -49,7 +48,6 @@ class AfterCallNoticeTest : AppTest() {
         ShadowSettings.setCanDrawOverlays(true)
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         com.echoledger.mobile.notify.Notifications.createChannels(app)
-        app.somebodyIsHere(server)
         notifying(true)
     }
 

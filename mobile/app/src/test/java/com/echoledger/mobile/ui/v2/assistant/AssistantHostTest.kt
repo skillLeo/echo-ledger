@@ -94,15 +94,22 @@ class AssistantHostTest {
             upcoming += waits
             armedUntil = now + 600_000L
         }
+        var leavesIn = "preps"
         val leaves = object : GetReady by theirs {
-            override suspend fun preps(status: String?) = theirs.preps(status).also { AssistHub.personLeft() }
-            override suspend fun arm(id: String) = theirs.arm(id).also { AssistHub.personLeft() }
+            override suspend fun preps(status: String?) = theirs.preps(status).also { if (leavesIn == "preps") AssistHub.personLeft() }
+            override suspend fun arm(id: String) = theirs.arm(id).also { if (leavesIn == "arm") AssistHub.personLeft() }
         }
         val host = AssistantHost(ApplicationProvider.getApplicationContext(), scope, {}, leaves)
-        for (ask in listOf({ host.refresh() }, { host.start(over) }, { host.delete(over) })) {
-            ask()
-            assertEquals("${theirs.calls}", emptyList<AssistHub.Armed>(), AssistHub.armed.value)
-        }
+        fun waitsForNobody() = assertEquals("${theirs.calls}", emptyList<AssistHub.Armed>(), AssistHub.armed.value)
+        host.refresh()
+        waitsForNobody()
+        host.delete(over)
+        waitsForNobody()
+        // Armed again on the server, and only then they leave: whoever reads the page after that has no preps of their own.
+        leavesIn = "arm"
+        theirs.upcoming.clear()
+        host.start(over)
+        waitsForNobody()
         assertTrue("${theirs.calls}", theirs.calls.containsAll(listOf("arm p2", "delete p2")))
     }
 

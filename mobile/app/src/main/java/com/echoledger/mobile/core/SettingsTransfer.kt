@@ -145,6 +145,8 @@ object SettingsTransfer {
         "callChoiceStreakCount",
         "callChoiceAlwaysOffered",
         "settingsVersion",
+        // Whether this phone's own settings know of every sign-in it had.
+        "settingsWhole",
         "onboardingDone",
         "themeMode",
         "dynamicColour",

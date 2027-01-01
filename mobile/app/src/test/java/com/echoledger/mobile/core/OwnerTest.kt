@@ -29,6 +29,8 @@ class OwnerTest {
         assertFalse("her own, but nobody knows yet who is here", read(ana, serverOnly))
         for (reader in listOf(ana, omar, serverOnly)) assertFalse("nobody can tell whose it is", read(serverOnly, reader))
         for (owner in listOf(ana, serverOnly, null)) assertFalse("nobody is signed in", read(owner, null))
+        assertTrue("nobody ever was: whoever holds the phone", read(null, Owner.NOBODY_YET))
+        for (owner in listOf(ana, serverOnly)) assertFalse("but never what an account made", read(owner, Owner.NOBODY_YET))
         assertFalse("the same email on another server", read(ana, Owner.of("https://other.example.com", "ana@example.com")))
     }
 

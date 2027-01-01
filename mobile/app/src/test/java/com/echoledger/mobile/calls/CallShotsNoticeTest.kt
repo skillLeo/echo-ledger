@@ -11,7 +11,6 @@ import com.echoledger.mobile.notify.AfterCallNotice
 import com.echoledger.mobile.overlay.AfterCallBar
 import com.echoledger.mobile.overlay.DecisionPopup
 import com.echoledger.mobile.testsupport.AppTest
-import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
@@ -39,7 +38,6 @@ class CallShotsNoticeTest : AppTest() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         com.echoledger.mobile.notify.Notifications.createChannels(app)
         runBlocking {
-            app.pairLocally(server)
             app.graph.settings.update {
                 it.copy(callChoiceHintShown = true, uiFlags = it.uiFlags + (CallChoice.NOTIFY_FLAG to true))
             }

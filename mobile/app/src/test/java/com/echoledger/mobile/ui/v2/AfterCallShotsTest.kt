@@ -33,7 +33,6 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.installWhatsAppStandIn
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
-import com.echoledger.mobile.testsupport.somebodyIsHere
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.live.CallCardScreen
 import com.echoledger.mobile.ui.v2.live.CallChoiceCard
@@ -95,7 +94,6 @@ class AfterCallShotsTest : ScreenTest() {
         com.echoledger.mobile.notify.Notifications.createChannels(app)
         // The call's app on the phone, so the card, the bar and the notification show its own icon (DES-07).
         app.installWhatsAppStandIn()
-        app.somebodyIsHere(server)
     }
 
     @After

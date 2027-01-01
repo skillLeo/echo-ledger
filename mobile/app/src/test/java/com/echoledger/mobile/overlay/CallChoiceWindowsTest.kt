@@ -5,7 +5,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import com.echoledger.mobile.testsupport.AppTest
-import com.echoledger.mobile.testsupport.somebodyIsHere
 import com.echoledger.mobile.testsupport.storeRecording
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,10 +29,7 @@ class CallChoiceWindowsTest : AppTest() {
     private val wm by lazy { app.getSystemService(WindowManager::class.java) }
 
     @Before
-    fun allowOverlays() {
-        ShadowSettings.setCanDrawOverlays(true)
-        app.somebodyIsHere(server)
-    }
+    fun allowOverlays() = ShadowSettings.setCanDrawOverlays(true)
 
     @After
     fun close() {

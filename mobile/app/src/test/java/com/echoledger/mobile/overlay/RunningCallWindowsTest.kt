@@ -52,7 +52,11 @@ class RunningCallWindowsTest : AppTest() {
         closers.forEach { runCatching(it) }
         RecordingService.live.value = LiveRecording()
         animatorScale(1f)
+        // The last frame that the windows asked for: lost with this test, it would leave the next one's windows without any.
+        idle()
     }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
 
     /** At 0, as Remove animations sets it, the red dot of a recording stands still: its pulse never lets the looper go idle. */
     private fun animatorScale(scale: Float) {
@@ -67,7 +71,7 @@ class RunningCallWindowsTest : AppTest() {
     }
 
     private fun nodes(window: FloatingWindow): List<SemanticsNode> {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        idle()
         val windows = Shadow.extract<ShadowWindowManagerImpl>(app.getSystemService(WindowManager::class.java)).views
         val view = windows.single { (it.layoutParams as? WindowManager.LayoutParams)?.title == window.title } as ViewGroup
         val roots = generateSequence(listOf<Any>(view)) { level ->

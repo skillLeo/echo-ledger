@@ -9,8 +9,9 @@ import com.echoledger.mobile.data.isReadableBy
 import kotlinx.coroutines.runBlocking
 
 /**
- * Who is signed in on this phone, for what is drawn outside the app's pages (notices, the card after a call); null while nobody
- * is. A process that has not read the settings yet reads them here: the person's own call must not lose its name then.
+ * Who is signed in on this phone ([com.echoledger.mobile.data.AppSettings.reader]), for what is drawn outside the app's pages
+ * (notices, the card after a call); null while nobody is. A process that has not read the settings yet reads them here: the
+ * person's own call must not lose its name then.
  */
 internal fun readerHere(context: Context): Owner? {
     val graph = (context.applicationContext as? EchoLedgerApp)?.graph ?: return null

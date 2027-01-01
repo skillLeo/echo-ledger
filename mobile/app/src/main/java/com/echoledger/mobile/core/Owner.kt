@@ -28,6 +28,12 @@ data class Owner(val server: String, val email: String? = null) {
     fun label(): String = email ?: server.removePrefix("https://").removePrefix("http://")
 
     companion object {
+        /**
+         * Whoever holds a phone on which nobody has ever been signed in ([com.echoledger.mobile.data.AppSettings.reader]): what has
+         * no account there is theirs, for nobody else can have made it ([mayRead]). No account of anybody, and never stored.
+         */
+        val NOBODY_YET = Owner("")
+
         fun of(server: String, email: String?): Owner =
             Owner(server.trim().trimEnd('/'), email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() })
 
@@ -41,9 +47,9 @@ data class Owner(val server: String, val email: String? = null) {
         fun mayUpload(owner: Owner?, current: Owner?): Boolean = owner == null || (current != null && owner.mayUploadAs(current))
 
         /**
-         * Whether [reader], the person signed in on this phone (null: nobody is), may read the words of a recording that waits on
-         * it (its [owner], as in [mayUpload]): only of their own. Of one known by its server alone nobody can tell whose it is.
-         * The computer's rule (`may_read`).
+         * Whether [reader], the person signed in on this phone (null: nobody is; before the first sign-in [NOBODY_YET]), may read the
+         * words of a recording that waits on it (its [owner], as in [mayUpload]): only of their own. Of one known by its server alone
+         * nobody can tell whose it is. The computer's rule (`may_read`); it shows nothing but the sign-in page before the first one.
          */
         fun mayRead(owner: Owner?, reader: Owner?): Boolean = reader != null && sure(owner) && mayUpload(owner, reader)
 

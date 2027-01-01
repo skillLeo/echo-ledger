@@ -98,6 +98,11 @@ data class AppSettings(
     val privateCallsNotice: Boolean = false,
     /** Absent in settings stored before v1.1.1, which also reset the old default "hide content" (on) to off. */
     val settingsVersion: Int = 2,
+    /**
+     * These settings know of every sign-in this phone ever had: they were read whole, or there were none yet. False for the
+     * defaults that stand in until they are read, and for those in the place of stored ones that nobody could read ([reader]).
+     */
+    val settingsWhole: Boolean = false,
     /** What happens to a recording nobody decided on within 60 s: "keep", "discard" or "wait" (same as the desktop). */
     val decisionTimeout: String = "wait",
     /** True once the user picked an option in Settings; until then the phone waits (an older stored "keep" was only the default). */
@@ -292,9 +297,16 @@ data class AppSettings(
     val serverIsV1_1: Boolean get() = serverApiVersion != null
     val paired: Boolean get() = serverUrl != null && deviceId != null
 
-    /** The person signed in on this phone, by their server alone while their email is not known; null while nobody is. */
+    /**
+     * The person signed in on this phone, by their server alone while their email is not known; null while nobody is. Where nobody
+     * has ever been, as far as the phone surely knows, it is whoever holds it ([com.echoledger.mobile.core.Owner.NOBODY_YET]).
+     */
     val reader: com.echoledger.mobile.core.Owner?
-        get() = if (paired) account ?: serverUrl?.let { com.echoledger.mobile.core.Owner.of(it, null) } else null
+        get() = when {
+            paired -> account ?: serverUrl?.let { com.echoledger.mobile.core.Owner.of(it, null) }
+            settingsWhole && serverUrl == null && account == null && signIns == 0L -> com.echoledger.mobile.core.Owner.NOBODY_YET
+            else -> null
+        }
 
     /** The Opus bitrate per side actually used: one of [RECORDING_KBPS], 32 for anything else. */
     val opusBitsPerSide: Int get() = (recordingKbps.takeIf { it in RECORDING_KBPS } ?: 32) * 1000
@@ -579,10 +591,12 @@ class SettingsStore(
     }
 
     private fun Preferences.toSettings(): AppSettings {
-        val raw = this[Keys.SETTINGS]
-        val parsed = raw?.let { runCatching { ApiJson.decodeFromString(AppSettings.serializer(), it) }.getOrNull() } ?: return AppSettings()
+        val raw = this[Keys.SETTINGS] ?: return AppSettings(settingsWhole = true)
+        val parsed = runCatching { ApiJson.decodeFromString(AppSettings.serializer(), raw) }.getOrNull() ?: return AppSettings()
+        // 2.4.1: older settings have no such key and are whole: since the first version a sign-out leaves its server in them.
+        val whole = if (raw.contains("\"settingsWhole\"")) parsed else parsed.copy(settingsWhole = true)
         // Settings written before the wizard existed have no such key: a phone that is already paired skips it.
-        val migrated = if (!raw.contains("\"onboardingDone\"") && parsed.paired) parsed.copy(onboardingDone = true) else parsed
+        val migrated = if (!raw.contains("\"onboardingDone\"") && whole.paired) whole.copy(onboardingDone = true) else whole
         // Until v1.1.1 "Hide content in Recents and screenshots" was on by default; screenshots are always allowed now
         // unless the person turns the option on themselves.
         val versioned = if (!raw.contains(

@@ -8,7 +8,6 @@ import com.echoledger.mobile.data.SecretCipher
 import com.echoledger.mobile.data.SettingsStore
 import com.echoledger.mobile.recording.UnfinishedRecordings
 import com.echoledger.mobile.ui.MainViewModel
-import kotlinx.coroutines.runBlocking
 
 /**
  * Signs in as [email] with [token], in the order of the sign-in screens (`MainViewModel.finishSignIn`): counted as the key
@@ -67,12 +66,6 @@ fun EchoLedgerApp.whileItReads(before: () -> Unit, act: () -> Unit) {
     } finally {
         field.set(graph.settings, whole)
     }
-}
-
-/** Somebody is signed in, and what is drawn outside the app's pages (the card after a call, notices) knows it. */
-fun EchoLedgerApp.somebodyIsHere(server: FakeServer) {
-    runBlocking { pairLocally(server) }
-    pumpUntil("somebody to be signed in") { graph.liveSettings.value?.paired != false }
 }
 
 /** Signs out, as the account page does. The recordings on the phone stay. */

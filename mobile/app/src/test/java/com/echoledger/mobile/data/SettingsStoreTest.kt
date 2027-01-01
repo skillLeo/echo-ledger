@@ -42,7 +42,7 @@ class SettingsStoreTest : AppTest() {
     fun `a fresh install has the documented defaults and no token`() = runBlocking {
         val settings = store.current()
 
-        assertEquals(AppSettings(), settings)
+        assertEquals(AppSettings(settingsWhole = true), settings)
         assertFalse(settings.paired)
         assertNull(settings.serverUrl)
         assertNull(settings.deviceId)
@@ -53,6 +53,39 @@ class SettingsStoreTest : AppTest() {
         assertFalse("the app lock is opt-in", settings.appLockEnabled)
         assertEquals("voice_communication", settings.micSource)
         assertNull(store.token())
+    }
+
+    /** Who may read the recordings that wait here: before the first sign-in whoever holds the phone, after the last sign-out nobody. */
+    @Test
+    fun `only a phone that surely never had an account is read by whoever holds it`() = runBlocking {
+        assertNull("the defaults that stand in until the settings are read", AppSettings().reader)
+        assertEquals("a new phone", Owner.NOBODY_YET, store.current().reader)
+        store.update { it.copy(captionsEnabled = false) }
+        assertEquals("with settings of its own", Owner.NOBODY_YET, SettingsStore(app, AesGcmSecretCipher()).current().reader)
+
+        store.saveToken("1|eld_first") { it.copy(serverUrl = "https://a.example.com", deviceId = "d", signIns = 1) }
+        assertEquals("the account was not read yet", Owner("https://a.example.com"), store.current().reader)
+        store.clearPairing()
+        assertNull("signed out again", store.current().reader)
+    }
+
+    @Test
+    fun `what older versions stored tells whether there was an account, and what nobody can read tells nothing`() = runBlocking {
+        val signedOut = """{"serverUrl":"https://a.example.com","captionsEnabled":false}"""
+        val kept = mapOf(
+            """{"captionsEnabled":false,"onboardingDone":true}""" to Owner.NOBODY_YET,
+            signedOut to null,
+            """{"account":{"server":"https://a.example.com","email":"owner@example.test"}}""" to null,
+            """{"signIns":2}""" to null,
+            """{"captionsEnabled":"not a switch"}""" to null,
+            "no settings at all" to null
+        )
+        for ((raw, reader) in kept) {
+            plantRaw("settings_json", raw)
+            assertEquals(raw, reader, store.current().reader)
+            store.update { it.copy(quietHours = true) }
+            assertEquals("$raw, and after the next change", reader, store.current().reader)
+        }
     }
 
     @Test
@@ -132,7 +165,7 @@ class SettingsStoreTest : AppTest() {
     @Test
     fun `the settings flow emits the new value after each update`() = runBlocking {
         store.settings.test {
-            assertEquals(AppSettings(), awaitItem())
+            assertEquals(AppSettings(settingsWhole = true), awaitItem())
             store.update { it.copy(appLockEnabled = true) }
             assertTrue(awaitItem().appLockEnabled)
             store.update { it.copy(micSource = "mic") }
@@ -266,7 +299,7 @@ class SettingsStoreTest : AppTest() {
         store.clearPairing()
         store.clearPairing()
         // Only the sign-in count moves on, at every sign-out: a read begun before it changes nothing after it.
-        assertEquals(AppSettings(signIns = 2), store.current())
+        assertEquals(AppSettings(signIns = 2, settingsWhole = true), store.current())
     }
 
     @Test
