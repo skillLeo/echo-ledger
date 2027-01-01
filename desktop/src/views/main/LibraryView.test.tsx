@@ -1695,6 +1695,31 @@ describe("LibraryView uncertain words", () => {
     expect(audio().currentTime).toBe(2);
   });
 
+  it("keeps an uncertain word's line beside a suggested fix, in a search and where they stand over each other", async () => {
+    const marked = (marks: string) => [...detail().querySelector(".segment .seg-text")!.querySelectorAll(marks)].map((m) => m.textContent);
+    TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", segments: unsure(), suggestions: [{ id: 3, index: 0, from: "Hello", to: "Hallo", reason: "", status: "open" }],
+      views: { available: ["roman"], status: "ready" } } as Partial<TranscriptDetail>);
+    respond("transcript_views", { status: "ready", available: ["roman"], roman: ["Salam [?Farah] ji", "main kal aaun ga"], english: null, urdu: null, model: "m", made_at: null, error: null });
+    await renderLibrary();
+    await selectItem("Zoom with Acme", "Farah");
+    await waitFor(() => expect(audio()).not.toBeNull());
+    expect([marked(".suggest-mark"), marked(".word.uncertain")]).toEqual([["Hello"], ["Farah"]]);
+    fireEvent.click(within(detail()).getByTitle("Not sure of this word. Click to hear it."));
+    expect(audio().currentTime).toBe(0.45);
+    // A search beside the fix, and one that ends inside both.
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    const find = within(detail()).getByRole("textbox", { name: "Find in transcript" });
+    fireEvent.change(find, { target: { value: "lo far" } });
+    expect([marked(".suggest-mark"), marked(".word.uncertain"), marked("mark.find-hit")]).toEqual([["Hello"], ["Far", "ah"], ["lo", " Far"]]);
+    expect(detail().querySelector(".segment .seg-text")).toHaveTextContent("Hello Farah");
+    // A view's line is found as it is read, without the brackets of the mark.
+    fireEvent.click(within(detail()).getByRole("button", { name: "Roman Urdu" }));
+    await flushAsync();
+    fireEvent.change(find, { target: { value: "salam farah" } });
+    expect([marked(".word.uncertain"), marked("mark.find-hit")]).toEqual([["Farah"], ["Salam Farah"]]);
+    expect(detail().querySelector(".segment .seg-text")).toHaveTextContent("Salam Farah ji");
+  });
+
   it("shows what a second transcription heard under a line it disagreed on, never the engine's name (Double-check, D-132)", async () => {
     const lines = unsure();
     lines[1] = { ...lines[1], check: { provider: "groq", label: "Groq Whisper large-v3", text: "I will come on Monday" } };
