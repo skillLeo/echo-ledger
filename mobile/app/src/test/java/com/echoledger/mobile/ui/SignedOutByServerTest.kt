@@ -70,6 +70,9 @@ class SignedOutByServerTest : ScreenTest() {
         assertEquals(second, key())
     }
 
+    /** For a test that looks at no page: without any, each wait would look for one for ten seconds. */
+    private fun noPage() = show {}
+
     private fun key(): String? = runBlocking { app.graph.settings.token() }
 
     private fun signIns(): Long = runBlocking { app.graph.settings.current().signIns }
@@ -108,6 +111,7 @@ class SignedOutByServerTest : ScreenTest() {
 
     @Test
     fun aLateNoToTheSyncLeavesTheNextSignInAlone() {
+        noPage()
         val late = late("GET", "/api/library", refusal, FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
         val sync = vm.refresh()
         pumpUntil("the first sign-in's sync") { askedByTheFirst("GET", "/api/library") == 1 }
@@ -126,6 +130,7 @@ class SignedOutByServerTest : ScreenTest() {
 
     @Test
     fun aLateNoToTheSyncSaysNothingToWhoeverHasSignedOut() {
+        noPage()
         val late = late("GET", "/api/library", refusal, refusal)
         val sync = vm.refresh()
         pumpUntil("the sync") { askedByTheFirst("GET", "/api/library") == 1 }
@@ -165,6 +170,7 @@ class SignedOutByServerTest : ScreenTest() {
 
     @Test
     fun aLateYesToSignOutEverywhereLeavesTheNextSignInAlone() {
+        noPage()
         val path = "/api/account/sign-out-everywhere"
         val late = late("POST", path, FakeServer.empty(204), FakeServer.empty(204))
         fun everywhere() = CoroutineScope(Dispatchers.IO).async { vm.signOutEverywhere() }

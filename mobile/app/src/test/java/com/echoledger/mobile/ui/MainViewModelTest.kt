@@ -747,7 +747,7 @@ class MainViewModelTest : AppTest() {
     @Test
     fun `signing out without internet is over at once, and the server is told once it can be reached`() {
         pairLocally()
-        server.onAny(MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build())
+        server.onAny(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
 
         val job = vm.unpair()
         pumpUntil("unpair") { job.isCompleted }

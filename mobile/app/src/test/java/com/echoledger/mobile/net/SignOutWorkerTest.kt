@@ -151,14 +151,18 @@ class SignOutWorkerTest : AppTest() {
 
     @Test
     fun `without internet it is kept, and told later`() {
-        signedOut("1|eld_first")
-        server.on("POST", path, MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build())
-        assertEquals(later, run())
-        assertEquals(listOf("1|eld_first"), kept())
+        val away = FakeServer()
+        signedOut("1|eld_first", away)
+        away.close()
+        signedOut("2|eld_second")
+        server.on("POST", path, MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
+        assertEquals("nobody is there, or the line breaks", later, run())
+        assertEquals(listOf("1|eld_first", "2|eld_second"), kept())
+        assertEquals(listOf("Bearer 2|eld_second"), told())
 
         server.on("POST", path, FakeServer.empty(204))
-        assertEquals(done, run())
-        assertEquals(emptyList<String>(), kept())
+        assertEquals("one of them is still away", later, run())
+        assertEquals(listOf("1|eld_first"), kept())
     }
 
     // ---- whose key goes where ------------------------------------------------------------------------------------------
