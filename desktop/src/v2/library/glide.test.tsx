@@ -76,6 +76,29 @@ describe("the movement from the queue to the list", () => {
     expect(moved).toEqual([{ who: "queue a", from: "opacity 0" }]);
   });
 
+  it("the same on a project's page: its search and its list go along", () => {
+    const Project = ({ queue, list }: { queue: string[]; list: string[] }) => {
+      const root = useRef<HTMLDivElement>(null);
+      return (
+        <div ref={root}>
+          <ul>{queue.map((id) => <li key={id} data-way-id={id}>queue {id}</li>)}</ul>
+          <div className="el-workspace-tools">search</div>
+          <ul className="el-list">{list.map((id) => <li key={id}><button data-row-id={id}>list {id}</button></li>)}</ul>
+          <Glide root={root} on={queue.join(" ")} />
+        </div>
+      );
+    };
+    tops = { "queue a": 100, search: 156, "list x": 220 };
+    const { rerender } = render(<Project queue={["a"]} list={["x"]} />);
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const places: Record<string, number> = screen.queryByText("list a") ? { search: 100, "list a": 164, "list x": 220 } : tops;
+      const top = places[this.textContent ?? ""] ?? 0;
+      return { top, bottom: top + 56 } as unknown as DOMRect;
+    });
+    rerender(<Project queue={[]} list={["a", "x"]} />);
+    expect(moved).toEqual([{ who: "search", from: "translateY(56px)" }, { who: "list a", from: "translateY(-64px)" }]);
+  });
+
   it("nothing moves while the files stay the same, whatever else is drawn", () => {
     tops = before;
     const { rerender } = render(<Page queue={["a"]} list={["x"]} />);

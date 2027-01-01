@@ -6,8 +6,8 @@ import { Component, type RefObject } from "react";
 /** Long enough to see where a row goes, too short to wait for. */
 const GLIDE_MS = 240;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
-/** The list's rows and headings, and the queue's. */
-const PLACES = ".el-queue > .el-card, .el-way-part__head, .el-way-part__note, [data-way-id], .el-lib-list > li";
+/** The queue's rows and headings, and the list's: the Library's, and a project's with its search over it. */
+const PLACES = ".el-queue > .el-card, .el-way-part__head, .el-way-part__note, [data-way-id], .el-lib-list > li, .el-workspace-tools, .el-workspace-tools ~ .el-list > li";
 
 type Places = { of: Map<Element, number>; files: Map<string, number> };
 const idOf = (el: Element): string | null => el.getAttribute("data-way-id") ?? el.querySelector(":scope > [data-row-id]")?.getAttribute("data-row-id") ?? null;

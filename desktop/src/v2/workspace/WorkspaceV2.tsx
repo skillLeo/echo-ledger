@@ -39,7 +39,8 @@ import { AskV2 } from "../ask/AskV2";
 import { RulesV2 } from "./Rules";
 import { RecordingsTab } from "./RecordingsTab";
 import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
-import { QueueV2, queueFor, queueNotice, useNotUploaded } from "../library/QueueV2";
+import { Glide } from "../library/Glide";
+import { filesOf, QueueV2, queueFor, queueNotice, useNotUploaded } from "../library/QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { useRowViews } from "../../lib/rowViews";
 import { FilesTab, fileLine } from "./FilesTab";
@@ -226,6 +227,7 @@ export function WorkspaceV2({
   const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
   const projectQueue = useMemo(() => queueFor(queue, project.id), [queue, project.id]);
   const notUploaded = useNotUploaded(projectQueue, items, live.quietSync);
+  const page = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
     setWsFailed(null);
     try {
@@ -293,7 +295,7 @@ export function WorkspaceV2({
     // With projects_v2 the page is as wide as All projects, the list it opens from: its eight tabs (Submissions too) keep
     // to one row in English at the usual sizes, and going between the two doesn't change the width. Its breadcrumb is the
     // way back (Projects › its folders), so the back button stays only where there's no breadcrumb.
-    <div className={v2 ? "el-page" : "el-page el-page--narrow"} data-v2="workspace">
+    <div className={v2 ? "el-page" : "el-page el-page--narrow"} data-v2="workspace" ref={page}>
       {!(v2 && onProjects) && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{parent ? parent.name : placeText("name")}</Button>}
       <header className={`el-page__head el-page__head--top${v2 ? " el-pv2-project__head" : ""}`}>
         <PanelToggle />
@@ -377,6 +379,8 @@ export function WorkspaceV2({
         ))}
         {tab === "members" && <MembersTab projectId={project.id} projectName={project.name} within={ancestors(all, project.id)} onShare={onShare} onSend={onSend} />}
       </Tabs>
+      {/* A file that is through goes from the queue to its place in the list, as in the Library. */}
+      <Glide root={page} on={filesOf(projectQueue, notUploaded.listed).map((f) => f.item.id).join(" ")} />
       <ToastRegion>
         {message && <Toast key={message.id} message={message.text} actionLabel={message.action?.label} onAction={message.action?.run} error={message.error} onClose={() => setMessage(null)} />}
       </ToastRegion>

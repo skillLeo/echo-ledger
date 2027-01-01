@@ -64,7 +64,8 @@ export function WayRow({ item, line, left = null, acts, ring, compact = false, r
       </span>
       <span className="el-rec__main">
         <span className="el-rec__line">
-          <span className="el-rec__title" id={`${id}-title`} dir="auto">{title}</span>
+          {/* A file's name can be long, and it has no page yet that shows it whole: the pointer does. */}
+          <span className="el-rec__title" id={`${id}-title`} dir="auto" title={item.imported ? title : undefined}>{title}</span>
           {/* A recording made here says when, as its row will; a file's own day nobody knows before the server has read it. */}
           {!item.imported && <span className="el-rec__end"><bdi>{rowWhen(item.startedAt)}</bdi></span>}
         </span>
