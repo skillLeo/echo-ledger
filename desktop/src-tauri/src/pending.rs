@@ -23,7 +23,7 @@ use crate::settings::AfterCall;
 /// Every `pending_*` command answers this when the id is not (or no longer) waiting.
 pub const NOT_WAITING: &str = "This recording is no longer waiting.";
 /// Of a recording that another person made here: what the window says in place of its words, and the answer to a change of it.
-pub const SOMEONE_ELSES: &str = "This recording was made with another account. You can keep it or delete it.";
+pub const SOMEONE_ELSES: &str = "This recording may have been made with another account. You can keep it or delete it.";
 pub const TITLE_TOO_LONG: &str = "Use 200 characters or fewer.";
 /// "Ask me": with no answer this long after the call ended, the card saves the recording as audio only, not
 /// transcribed (contract 1.8.0-e; the call choice made it 8 s, it was 12 s).

@@ -184,7 +184,7 @@ describe("Waiting recordings", () => {
     // Asked for with its title open, as the card after the call does.
     await renderLibrary([makePendingItem("p1", { title: "Board call" }), theirs, makePendingItem("p3")], [], { id: "p2", rename: true, seq: 1 });
     await waitFor(() => expect(row("p2")).toHaveClass("highlight"));
-    expect(within(row("p2")).getByTestId("someone-elses")).toHaveTextContent("This recording was made with another account. You can keep it or delete it.");
+    expect(within(row("p2")).getByTestId("someone-elses")).toHaveTextContent("This recording may have been made with another account. You can keep it or delete it.");
     expect(row("p2")).not.toHaveTextContent("Recovered after a problem");
     for (const name of ["Rename", "Choose project"]) {
       expect(within(row("p2")).queryByRole("button", { name })).toBeNull();

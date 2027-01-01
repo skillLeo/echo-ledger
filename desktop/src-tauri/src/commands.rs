@@ -329,6 +329,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         TokenBefore::now(&state)
     };
     let ends = crate::sign_outs::of(&state);
+    let theirs = state.api();
     let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);
     // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
     // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
@@ -396,6 +397,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
+    // Live Assist of a call that runs is the sign-in before's, whoever signed in: it ends, and the recording goes on.
+    crate::assist::live::sign_in_ends(app, theirs);
     // No PIN of before opens this sign-in, whoever set it there: also who signs in over their own sign-in sets one again. The list
     // behind it is empty by then (nothing waits here; one that is read just now goes below).
     if !same_person && let Ok(mut library) = state.library.try_lock() {
@@ -766,6 +769,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let one_at_a_time = state.sign_in_lock.lock().await;
     // A call that is read only ends as this account's (outside the queue's lock, which it takes).
     crate::read_only::app::end(&app);
+    let theirs = state.api();
     // The token goes; the keychain keeps it only as what the server is still to be told of (`sign_outs`).
     state.token_store.sign_out(crate::sign_outs::of(&state)).map_err(AppError::Keychain)?;
     {
@@ -791,6 +795,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
         state.end_sign_in(outgoing);
         *state.token.lock().unwrap() = None;
     }
+    // Live Assist of a call that runs is theirs: it ends, and the recording goes on.
+    crate::assist::live::sign_in_ends(&app, theirs);
     state.sign_outs_wake.notify_one();
     // Nobody asks in this person's name any more: what was shown of theirs goes now, and nothing comes after it.
     crate::after_call_card::clear_everything_shown(&app);

@@ -1414,11 +1414,15 @@ pub async fn call_choice_now(app: &AppHandle, choice: CallChoice) -> AppResult<(
 /// Who the running recording is with, for the sign-in here: nobody of a call that somebody else began before it. Whatever shows
 /// or sends the caller asks here; the rules after a call ([`default_choice`]) are the recording's own, whoever is here.
 pub fn caller_here(state: &crate::AppState, client_ref: &str) -> Option<crate::net::models::CallerDto> {
-    let caller = state.recording_caller.of(client_ref)?;
+    state.recording_caller.of(client_ref).filter(|_| is_read_here(state, client_ref))
+}
+
+/// Whether the words of the recording of this run `client_ref` are for the sign-in here: it began in it, or is that account's.
+fn is_read_here(state: &crate::AppState, client_ref: &str) -> bool {
     let started = state.recording_sign_ins.of(client_ref);
     // Nearly always the sign-in it began in is still here, and nothing more is read (the pill asks every second).
-    let same = started.as_ref().is_none_or(|s| s.number == state.sign_in_number());
-    (same || crate::owner::may_read(recording_owner_locked(state, started.as_ref()).as_ref(), crate::notifications::signed_in(state).as_ref())).then_some(caller)
+    started.as_ref().is_none_or(|s| s.number == state.sign_in_number())
+        || crate::owner::may_read(recording_owner_locked(state, started.as_ref()).as_ref(), crate::notifications::signed_in(state).as_ref())
 }
 
 /// Which of the pill's two choices happens to the running recording `info` when none is made: the account's rules while
@@ -2094,6 +2098,10 @@ pub fn undo_hover(app: &AppHandle, over: bool) -> AppResult<()> {
 fn offer_rule_for(state: &crate::AppState, decision: &PendingDecision, choice: CallChoice, show: bool) -> Option<(String, crate::call_prefs::RuleOffer)> {
     let rules = crate::call_rules::kept(state)?;
     let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    // What becomes of somebody else's call is no habit of this person's.
+    if !crate::owner::may_read(decision.owner.as_ref(), crate::notifications::signed_in(state).as_ref()) {
+        return None;
+    }
     let sign_in = state.sign_in_id()?;
     let mut offers = crate::call_prefs::Offers::load(&state.data_dir, &sign_in);
     let offer = offers.count(&rules, decision.caller_name(), &decision.source_app, choice, show);
@@ -3700,10 +3708,11 @@ pub fn import_voice_note(app: &AppHandle, source: &std::path::Path, client_id: O
     stored
 }
 
-/// The recording whose captions the person has before them: the one that runs, else the one that was stopped last.
+/// The recording whose captions the person has before them: the one that runs, else the one that was stopped last; none of a
+/// call that somebody else began.
 fn whose_captions(state: &crate::AppState) -> Option<String> {
     let runs = state.capture.info().map(|info| info.client_ref);
-    runs.or_else(|| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).last_stopped().map(str::to_owned))
+    runs.or_else(|| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).last_stopped().map(str::to_owned)).filter(|of| is_read_here(state, of))
 }
 
 pub fn copy_last_minutes(app: &AppHandle, minutes: u64) -> AppResult<String> {
@@ -6289,7 +6298,17 @@ mod upload_round_tests {
         let bilal = CallerDto { name: Some("Bilal".into()), number: Some("+92 300 0000000".into()), source: None };
         super::bind_recording(&state, "rec-ayesha");
         state.recording_caller.set("rec-ayesha", bilal.clone());
-        let named = || super::caller_here(&state, "rec-ayesha");
+        {
+            let mut link = state.session_link.lock().unwrap();
+            link.start("rec-ayesha");
+            link.begin_stop();
+        }
+        // The shortcut that copies the last minutes follows the same rule.
+        let named = || {
+            let caller = super::caller_here(&state, "rec-ayesha");
+            assert_eq!(super::whose_captions(&state).is_some(), caller.is_some());
+            caller
+        };
         assert_eq!(named(), Some(bilal.clone()), "her own call");
         // She signs out while it runs, then Sara signs in, then Ayesha again.
         {
@@ -6315,6 +6334,28 @@ mod upload_round_tests {
         let own = code().split("\n#[cfg(test)]\nmod ").next().unwrap();
         assert_eq!(own.matches("recording_caller.of(").count(), 2, "here and in the rules after a call");
         assert!(body(own, "pub fn default_choice(").contains("recording_caller.of("));
+    }
+
+    #[test]
+    fn what_becomes_of_somebody_else_s_call_is_no_habit_of_the_person_here() {
+        use crate::after_call::CallChoice;
+        use crate::owner::Owner;
+        use crate::pending::PendingDecision;
+        let server = "https://ledger.example.test";
+        let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
+        let data = tempfile::tempdir().unwrap();
+        let state = signed_in(data.path(), &sara, Some("SARA-TOKEN"));
+        crate::call_rules::save(data.path(), &state.sign_in_id().unwrap(), &crate::net::models::CallRules::default()).unwrap();
+        let (folder, now) = (data.path().join("call"), chrono::Utc::now());
+        let mut call = PendingDecision::recovered(folder.clone(), folder.join("recording.flac"), folder.join("mic.wav"), folder.join("system.wav"), 3_000, now, now, now);
+        call.source_app = "whatsapp".into();
+        let mut offered = |owner: Option<&Owner>| {
+            call.owner = owner.cloned();
+            super::offer_rule_for(&state, &call, CallChoice::Transcribe, true).is_some()
+        };
+        assert!(!offered(Some(&ayesha)) && !offered(Some(&ayesha)) && !offered(Some(&ayesha)));
+        assert!(!offered(None), "her first");
+        assert!(!offered(Some(&ayesha)) && offered(Some(&sara)), "her second");
     }
 
     #[test]

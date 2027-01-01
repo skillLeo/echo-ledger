@@ -160,7 +160,7 @@ export function settingsPages(available: (entry: SettingEntry) => boolean): { id
  */
 export function signOutBody(pending: number, appLock = false): string | null {
   return [
-    pending > 0 && tc(":count recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again.|:count recordings haven't uploaded yet. They'll stay on this computer, but nobody else can see them until you sign in again.", pending),
+    pending > 0 && tc(":count recording hasn't uploaded yet. It'll stay on this computer, but nobody else can open it until you sign in again.|:count recordings haven't uploaded yet. They'll stay on this computer, but nobody else can open them until you sign in again.", pending),
     appLock && t("App lock turns off when you sign out. You can set a PIN again after you sign in."),
   ].filter(Boolean).join(" ") || null;
 }
