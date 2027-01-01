@@ -678,7 +678,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const durationS = Math.max(1, Math.round(playerLength(item.duration_ms, rawSegments, mediaSeconds) / 1000));
   const screensAfter = useMemo(() => screensByLine(rawSegments ?? [], screens ?? []), [rawSegments, screens]);
   // The waveform is drawn from the transcript (who speaks when), as classic's: decoding a long recording here would be slow.
-  const waveBars = useMemo(() => waveformBars(rawSegments ?? [], durationS * 1000, WAVE_BARS), [rawSegments, durationS]);
+  // Drawn from what was said, so there is none before its words are there: a flat line would only look like one.
+  const waveBars = useMemo(() => (rawSegments?.length ? waveformBars(rawSegments, durationS * 1000, WAVE_BARS) : []), [rawSegments, durationS]);
   const lines = useMemo(() => (rawSegments ?? []).map((s) => ({ ...s, speaker: speakerName(names, s.speaker) })), [rawSegments, names]);
   const openScreen = (screen: ScreenMoment) => setScreenOpen(Math.max(0, (screens ?? []).findIndex((s) => s.id === screen.id)));
   const deleteScreen = async (screen: ScreenMoment) => {
@@ -1355,8 +1356,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             )}
             {detail.state === "ready" && !detail.value.url && detail.value.preparing && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackError && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackError}</Banner>}
-            <Waveform bars={waveBars} marks={bookmarks.map((b) => ({ id: b.id, atMs: b.at_ms, title: `${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}${b.note ? ` · ${b.note}` : ""}` }))}
-              durationMs={durationS * 1000} nowMs={position * 1000} onSeek={(ms) => seek(ms / 1000)} onMenu={waveMenu} />
+            {waveBars.length > 0 && <Waveform bars={waveBars} marks={bookmarks.map((b) => ({ id: b.id, atMs: b.at_ms, title: `${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}${b.note ? ` · ${b.note}` : ""}` }))}
+              durationMs={durationS * 1000} nowMs={position * 1000} onSeek={(ms) => seek(ms / 1000)} onMenu={waveMenu} />}
             <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
               onSkip={(s) => seek(position + s)}
               end={<Select label={t("Playback speed")} hideLabel value={speed} onChange={setSpeed} className="el-page__speed"

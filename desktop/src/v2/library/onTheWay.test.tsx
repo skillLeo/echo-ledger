@@ -858,6 +858,18 @@ describe("the recording's own row, until it is ready", () => {
     expect(end(), "ready, its time is back").toHaveTextContent("12:00 PM");
   });
 
+  it("one that takes much longer than usual says so where it said when it would be ready", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], now: NOW });
+    const slow = at({ status: "processing", updated_at: NOW.toISOString(), processing_since: NOW.toISOString(), transcript: words({ final_progress: { done: 0, total: 1, eta_seconds: 20 } }) });
+    await show([], [slow, OLD]);
+    for (let s = 0; s < 200; s += 20) {
+      await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
+      await library([slow, OLD]);
+    }
+    expect(rowOf("Interview").querySelector(".el-rec__line:first-child > .el-rec__end")).toHaveTextContent(/^Taking longer than usual$/);
+    expect(rowOf("Interview").querySelector(".el-rec__meta")).toHaveTextContent(/^Transcribing…$/);
+  });
+
   it("the table says it after its words, in its Status", async () => {
     window.localStorage.setItem("echoledger-v2-library-layout", "table");
     took([{ sound: 10, words: 90, views: 60 }]);

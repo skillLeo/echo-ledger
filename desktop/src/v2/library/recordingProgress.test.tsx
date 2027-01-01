@@ -142,6 +142,22 @@ describe("the recording page's progress", () => {
     expect(screen.getByRole("button", { name: "Play" }), "its sound is there").toBeInTheDocument();
   });
 
+  it("DS-11: the player draws no wave before there are words to draw it from: no flat line, no dashes, though it has bookmarks and can play", async () => {
+    await open(call({ status: "processing" }, { final_status: "processing" }), makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Position" })).toBeInTheDocument();
+    expect(screen.queryByTestId("waveform")).toBeNull();
+    // Its words come, and the wave with them.
+    respond("transcript_detail", makeTranscript({ id: "tr-bilal" }));
+    await act(() => emitEvent("library:updated", null));
+    const ready = call();
+    respond("library_list", [ready]);
+    respond("library_refresh", [ready]);
+    await act(() => emitEvent("library:updated", null));
+    await act(flushAsync);
+    expect(screen.getByTestId("waveform").querySelectorAll(".el-wave__bar").length).toBeGreaterThan(0);
+  });
+
   it("DS-11: an upload that stopped says on its page that it did and why, with one Try again; nothing there says that it goes up", async () => {
     respond("upload_retry", undefined);
     const stopped = makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "failed", progress: 60, sessionId: "bilal", lastError: "This file is too large for the server." });

@@ -10,7 +10,7 @@ import { resetImporting } from "../../lib/importing";
 import { nextPace, noteUploads, resetUploadsNow, secondsLeft, type Pace } from "../../lib/uploadsNow";
 import { forgetTook, type Took } from "../../lib/took";
 import { resetSyncClock, syncLibrary } from "./syncClock";
-import { nextSaid, noteRecordings, resetReadyIn, secondsToReady, soonWords, useReadyIn, type Known, type Said } from "./readyIn";
+import { isLong, nextSaid, noteRecordings, resetReadyIn, secondsToReady, soonWords, useReadyIn, type Known, type Said } from "./readyIn";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -232,8 +232,53 @@ describe("the whole way of a film", () => {
     expect(result.current, "the list still has the server's old word of it").toBe("Ready in about 4 min");
     resetReadyIn();
     await list([call(170, { language: "en" })]);
-    act(() => void noteRecordings([call(170, { language: "en" })]));
     later(5_000);
+    expect(result.current).toBe("Ready in about 3 min");
+    resetReadyIn();
+    await list([call(170, { language: "fr" })]);
+    later(5_000);
+    expect(result.current, "only Urdu opens in another writing").toBe("Ready in about 3 min");
+  });
+
+  it("says that it takes longer than usual once it has had half as long again and a minute, in the same place; and its view has a time of its own", async () => {
+    window.localStorage.setItem("echoledger-imported-sound", '["s1 600000"]');
+    resetImporting();
+    const { result } = renderHook(() => useReadyIn("s1"));
+    await list([row()]);
+    const said = [result.current];
+    for (let s = 5; s <= 420; s += 5) {
+      later(5_000);
+      // The list still comes, with nothing new in it.
+      if (s % 30 === 0) await act(async () => void (await syncLibrary()));
+      if (said.at(-1) !== result.current) said.push(result.current);
+    }
+    expect(said, "ninety seconds are usual: a minute over that nobody knows, and soon after it is long").toEqual(["Ready in about 3 min", "Ready in about 2 min", "Ready in about 1 min", null, "Taking longer than usual"]);
+    await list([making(0)]);
+    expect(result.current).toBe("Ready in about 1 min");
+  });
+
+  it("isn't long for a while over its time, as half of all are; of a second's work a minute more is", () => {
+    const at = (ran: number, sound = 10) => isLong({ step: "words", upload: 0, sound, eta: null, done: 0, since: ran, ran }, TOOK);
+    expect([at(90), at(150), at(195), at(196)]).toEqual([false, false, false, true]);
+    expect([at(60, 0.1), at(62, 0.1)]).toEqual([false, true]);
+    expect(at(10_000, 1000), "nobody knows what is usual of one so much longer").toBe(false);
+  });
+
+  it("of a call the server's own time is its usual one; where nobody knows what is usual, nothing is long", async () => {
+    took([]);
+    const { result } = renderHook(() => [useReadyIn("call"), useReadyIn("note")]);
+    const of = (id: string, eta: number | null) => row({ id, duration_ms: 1_200_000, updated_at: iso(NOW), transcript: { ...row().transcript!, final_progress: { done: 0, total: 1, eta_seconds: eta } } });
+    const both = [of("call", 100), of("note", null)];
+    for (let s = 0; s < 330; s += 30) { await list(both); later(30_000); }
+    expect(result.current).toEqual(["Taking longer than usual", null]);
+  });
+
+  it("the time it went up is none of its transcription's: before that has begun nothing of it has passed", async () => {
+    window.localStorage.setItem("echoledger-imported-sound", '["s1 600000"]');
+    resetImporting();
+    // The server says since when its upload goes on, as it has no run of its words yet.
+    await list([row({ processing_since: iso(NOW - 900_000), transcript: null })]);
+    const { result } = renderHook(() => useReadyIn("s1"));
     expect(result.current).toBe("Ready in about 3 min");
   });
 

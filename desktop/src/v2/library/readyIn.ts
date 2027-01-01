@@ -2,7 +2,7 @@
 // upload to the end. It is what is left of the upload at the speed measured here, and then what transcribing and improving
 // take: by the server's own word, and by what the person's newest recordings really needed for a minute of sound
 // (lib/took.ts). While one of the numbers isn't known nothing stands there. It is rounded up, and what stands there changes
-// once a minute at most, and never for a moment only.
+// once a minute at most, and never for a moment only. One that takes much longer than that says so instead.
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { api, listenTo, type LibraryItem, type ViewsSummary } from "../../lib/ipc";
 import { isSent, soundOf, useImporting } from "../../lib/importing";
@@ -30,6 +30,9 @@ export type Known = {
   since: number;
   /** Its language needs no view. */
   plain?: boolean;
+  /** How long the step has run at the server, and how long it was to take by the server's first word. */
+  ran?: number;
+  usual?: number | null;
 };
 
 /** Over its time by more than this, nobody knows when it will be ready. */
@@ -46,6 +49,14 @@ export function secondsToReady(k: Known, took: readonly Took[]): number | null {
   const words = overdue(k.step === "words" && k.eta !== null ? k.eta : each.words * k.sound * (1 - k.done) - k.since);
   if (words === null || (k.step === "upload" && k.upload === null)) return null;
   return (k.step === "upload" ? k.upload! : 0) + words + views;
+}
+
+/** Whether it takes much longer than usual at the server (pure): half as long again, and a minute. Never where nobody knows what is usual. */
+export function isLong(k: Known, took: readonly Took[]): boolean {
+  if (k.ran === undefined) return false;
+  const each = k.sound === null ? null : perMinute(took, k.sound);
+  const usual = k.usual ?? (each && (k.step === "views" ? each.views : each.words) * k.sound!);
+  return !!usual && k.ran > 1.5 * usual + OVER_S;
 }
 
 /** The minutes that stand there, since when, and where the numbers have leaned to since. */
@@ -88,6 +99,9 @@ type Step = {
   /** Since when it has been so far, by this computer's clock; and how long the step had run by then, by the server's. */
   since: number;
   ran: number;
+  /** When the step was first seen; and the seconds it was to take, by the server's first word. */
+  began: number;
+  usual: number | null;
   /** The server's own seconds left, and when they came: a list keeps its old word until there is another. */
   eta: { left: number; at: number; of: string } | null;
   sound: number | null;
@@ -102,8 +116,8 @@ let arrived: ReadonlySet<string> = new Set();
 const sent = new Map<string, number | null>();
 const said = new Map<string, Said>();
 
-/** In these its words are its view. */
-const PLAIN: readonly (string | null | undefined)[] = ["en", "ar"];
+/** Only an Urdu recording opens in another writing than it was heard in, and one whose language nobody chose may be one. */
+const isPlain = (language: string | null | undefined) => !!language && language !== "ur";
 const share = (p: { done: number; total: number } | null | undefined, from = 1) => (p && p.total >= from ? Math.min(1, Math.max(0, p.done / p.total)) : 0);
 
 /** The recordings as the list has them now, all of them; true while one of them is transcribed or improved. */
@@ -131,13 +145,16 @@ export function noteRecordings(items: readonly LibraryItem[], viewsOf: (item: Li
     const view = defaultViewOf(views);
     const done = step === "words" ? share(parts, 2) : share(view && views?.progress?.[view]);
     const left = step === "words" ? parts?.eta_seconds ?? null : null;
+    // Before its words are begun the server says since when it goes up.
+    const ran = was ? was.ran : step === "words" && item.transcript?.final_status ? Math.max(0, (Date.parse(item.updated_at) - Date.parse(item.processing_since ?? "")) / 1000) || 0 : 0;
     steps.set(item.id, {
-      step, done,
+      step, done, ran,
       since: was?.done === done ? was.since : now,
-      ran: was ? was.ran : step === "words" ? Math.max(0, (Date.parse(item.updated_at) - Date.parse(item.processing_since ?? "")) / 1000) || 0 : 0,
+      began: was ? was.began : now,
+      usual: was?.usual ?? (left === null ? null : ran + left),
       eta: left === null ? null : was?.eta?.left === left && was.eta.of === item.updated_at ? was.eta : { left, at: now, of: item.updated_at },
       sound: (item.duration_ms || soundOf(item.id) || 0) / MINUTE || null,
-      plain: PLAIN.includes(item.language),
+      plain: isPlain(item.language),
       stuck: needsReason(item, now) === "stuck",
     });
   }
@@ -167,7 +184,10 @@ function known(key: string, now: number): Known | null {
     const { at: synced, error } = syncedNow();
     if (error || (synced !== null && now - synced > NEWS_MS)) return null;
     const so = (now - at.since) / 1000;
-    return { step: at.step, upload: 0, sound: at.sound, eta: at.eta && at.eta.left - (now - at.eta.at) / 1000, done: at.done, since: at.done === 0 ? at.ran + so : so, plain: at.plain };
+    return {
+      step: at.step, upload: 0, sound: at.sound, eta: at.eta && at.eta.left - (now - at.eta.at) / 1000, done: at.done, since: at.done === 0 ? at.ran + so : so, plain: at.plain,
+      ran: at.ran + (now - at.began) / 1000, usual: at.usual,
+    };
   }
   const since = sent.get(key);
   if (!upload || since === undefined) return null;
@@ -176,7 +196,8 @@ function known(key: string, now: number): Known | null {
   return ago > SENT_MS ? null : { step: "upload", upload: 0, sound: (soundOf(key) ?? 0) / MINUTE || null, eta: null, done: 0, since: ago / 1000 };
 }
 
-const lines = new Map<string, number>();
+/** The minutes that stand there, or that it takes longer than usual. */
+const lines = new Map<string, number | "long">();
 const watched = new Map<string, number>();
 const listeners = new Set<() => void>();
 let timer = 0;
@@ -188,13 +209,16 @@ function refresh(now: number = Date.now()): void {
   let changed = false;
   for (const key of watched.keys()) {
     const k = known(key, now);
-    const seconds = k && secondsToReady(k, tookNow());
+    const long = !!k && isLong(k, tookNow());
+    const seconds = k && !long ? secondsToReady(k, tookNow()) : null;
     if (seconds !== null) said.set(key, nextSaid(said.get(key) ?? null, seconds, now));
-    const minutes = seconds === null ? undefined : said.get(key)!.minutes;
-    if (lines.get(key) === minutes) continue;
+    // What it says next is another matter: its view has a time of its own.
+    if (long) said.delete(key);
+    const line = long ? "long" : seconds === null ? undefined : said.get(key)!.minutes;
+    if (lines.get(key) === line) continue;
     changed = true;
-    if (minutes === undefined) lines.delete(key);
-    else lines.set(key, minutes);
+    if (line === undefined) lines.delete(key);
+    else lines.set(key, line);
   }
   if (changed) listeners.forEach((l) => l());
 }
@@ -220,14 +244,14 @@ function watch(key: string, listener: () => void): () => void {
 }
 
 /**
- * When it will be ready, in words: of a recording by its id on the server, of a file that has none yet by its id in the
- * queue; null while nobody knows.
+ * When it will be ready, in words, or that it takes longer than usual: of a recording by its id on the server, of a file
+ * that has none yet by its id in the queue; null while nobody knows.
  */
 export function useReadyIn(key: string | null | undefined): string | null {
   const subscribe = useCallback((listener: () => void) => (key ? watch(key, listener) : () => undefined), [key]);
   const read = () => (key ? lines.get(key) ?? null : null);
-  const minutes = useSyncExternalStore(subscribe, read, read);
-  return minutes === null ? null : soonWords(minutes);
+  const line = useSyncExternalStore(subscribe, read, read);
+  return line === null ? null : line === "long" ? t("Taking longer than usual") : soonWords(line);
 }
 
 /** What is transcribed or improved for this person: how many, and how many of the open page, which says it itself (0 or 1). */
