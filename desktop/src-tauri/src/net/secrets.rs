@@ -1084,18 +1084,22 @@ mod tests {
 
     #[test]
     fn sign_outs_told_and_noted_at_once_all_count() {
-        // The list on Windows is read, changed and written: without its lock one of two at once would undo the other.
+        // The list on Windows is read, changed and written: a sign-out noted in between would be written over.
         let fake = Arc::new(Fake::default());
-        let (token, _) = windows(&fake);
-        assert_eq!(token.load(), Ok(None));
-        token.sign_out(Some(ending("tok-1", 1))).unwrap();
-        *fake.slow_writes.lock().unwrap() = Some(std::time::Duration::from_millis(60));
-        let token = Arc::new(token);
-        let other = token.clone();
-        let told = std::thread::spawn(move || other.sign_outs(&mut |waiting| waiting.retain(|e| e.key != "tok-1")));
-        token.sign_out(Some(ending("tok-2", 2))).unwrap();
+        keep_ending(fake.as_ref(), SIGN_OUTS, Some(ending("tok-1", 1)));
+        let (has_read, read) = std::sync::mpsc::channel();
+        let other = fake.clone();
+        let told = std::thread::spawn(move || {
+            change_endings(other.as_ref(), SIGN_OUTS, &mut |waiting| {
+                has_read.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                waiting.retain(|e| e.key != "tok-1");
+            })
+        });
+        read.recv().unwrap();
+        keep_ending(fake.as_ref(), SIGN_OUTS, Some(ending("tok-2", 2)));
         told.join().unwrap().unwrap();
-        assert_eq!(all(&token), [ending("tok-2", 2)]);
+        assert_eq!(change_endings(fake.as_ref(), SIGN_OUTS, &mut |_| ()), Ok(vec![ending("tok-2", 2)]));
     }
 
     #[test]
