@@ -2763,7 +2763,7 @@ fn switch_app_lock(state: &AppState, on: bool) -> AppResult<()> {
         return Err(AppError::msg(PROVE_FIRST));
     }
     let Some(lock) = state.app_lock().map_err(AppError::Keychain)? else { return Ok(()) };
-    state.token_store.set_app_lock(Some(crate::lock::AppLock { on, ..lock })).map_err(AppError::Keychain)
+    state.set_app_lock(Some(crate::lock::AppLock { on, ..lock })).map_err(AppError::Keychain)
 }
 
 /// Sets or changes the PIN (only while unlocked; with the lock on only after `lock_prove`).
@@ -2784,7 +2784,7 @@ fn set_pin(state: &AppState, pin: &str) -> AppResult<()> {
     if on && !state.lock.take_proof(std::time::Instant::now()) {
         return Err(AppError::msg(PROVE_FIRST));
     }
-    state.token_store.set_app_lock(Some(crate::lock::AppLock { pin_hash: crate::lock::hash_pin(pin), on })).map_err(AppError::Keychain)?;
+    state.set_app_lock(Some(crate::lock::AppLock { pin_hash: crate::lock::hash_pin(pin), on })).map_err(AppError::Keychain)?;
     // One of a version before 2.4.1, which the key store could not take in until now.
     let _ = std::fs::remove_file(paths::app_lock(&state.data_dir));
     Ok(())
@@ -2794,16 +2794,24 @@ fn set_pin(state: &AppState, pin: &str) -> AppResult<()> {
 /// sign-in; a recording that runs goes on, and what waits for its upload waits for its account (`unpair`).
 #[tauri::command]
 pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
-    unpair(app.clone()).await?;
     let state = app.state::<AppState>();
+    // Without a sign-in (the key store could not be read, say) there is none to end, and nothing that could stop it.
+    if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+        unpair(app.clone()).await?;
+    }
     forget_app_lock(&state)?;
     let _ = app.emit("settings:changed", state.settings());
     emit_lock(&app);
     Ok(status(&app))
 }
 
+/// Called once nobody is signed in any more: a key store that refuses now keeps nobody from the sign-in page (the lock is
+/// there again at the next start, and this way out with it).
 fn forget_app_lock(state: &AppState) -> AppResult<()> {
-    state.token_store.set_app_lock(None).map_err(AppError::Keychain)?;
+    if let Err(e) = state.set_app_lock(None) {
+        eprintln!("[echoledger] the app lock stays in the key store: {e}");
+        state.lock.know(None);
+    }
     let _ = std::fs::remove_file(paths::app_lock(&state.data_dir));
     state.update_settings(|s| s.app_lock = false)?;
     state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();

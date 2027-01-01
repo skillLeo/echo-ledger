@@ -1296,13 +1296,39 @@ fn a_key_store_that_can_not_be_read_leaves_the_lock_as_it_was() {
         state.update_settings(|s| s.app_lock = on).unwrap();
         state.token_store = Box::new(Closed);
         let state = next_start(state);
-        assert_eq!((state.lock.is_locked(), state.settings().app_lock), (on, on), "on {on}, file {file}");
+        // Nobody is signed in then: only a PIN that can be checked locks, never one that would keep its person out for good.
+        assert_eq!((state.lock.is_locked(), state.settings().app_lock), (on && file, on), "on {on}, file {file}");
         // The PIN of before still counts while it is only in its file, and the file stays for the next start.
         assert_eq!((check_pin(&state, "1357").is_ok(), paths::app_lock(dir.path()).exists()), (file, file), "on {on}, file {file}");
         // Nothing of the lock changes that the key store did not take.
         state.lock.prove(std::time::Instant::now());
-        assert!(set_pin(&state, "2468").is_err());
+        assert!(set_pin(&state, "2468").is_err() && check_pin(&state, "2468").is_err());
+        // And the way out for who forgot it stands open.
+        forget_app_lock(&state).unwrap();
+        assert!(!state.lock.is_locked());
     }
+    // Only the lock can't be read, the sign-in was: it stays shut.
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
+    state.update_settings(|s| s.app_lock = true).unwrap();
+    state.token_store = Box::new(Closed);
+    *state.token.lock().unwrap() = Some("7|eld_A".into());
+    state.settle_app_lock();
+    assert!(state.lock.is_locked());
+}
+
+#[test]
+fn what_is_changed_outside_while_it_runs_opens_nothing() {
+    use crate::lock::LockFile;
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = with_a_lock(dir.path());
+    state.lock.set_locked(true);
+    // The items in the system's list are deleted, and a file with a PIN of somebody else's choice lies there.
+    state.token_store = Box::new(crate::net::keychain::MemoryStore::default());
+    LockFile { pin_hash: Some(crate::lock::hash_pin("0000")) }.save(&paths::app_lock(dir.path())).unwrap();
+    assert!(check_pin(&state, "0000").is_err());
+    assert!(lock_status_of(&state).has_pin);
+    check_pin(&state, "2468").unwrap();
 }
 
 #[test]
@@ -1362,7 +1388,8 @@ fn a_forgotten_pin_costs_the_sign_in_never_a_recording() {
     let code = include_str!("../commands.rs");
     let body = &code[code.find("pub async fn lock_forgotten(").unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
-    assert!(body.find("unpair(app.clone()).await?;").unwrap() < body.find("forget_app_lock(&state)?;").unwrap(), "{body}");
+    let signed_in = body.find("if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {\n        unpair(app.clone()).await?;\n    }\n").expect("only without a sign-in nothing is signed out");
+    assert!(signed_in < body.find("forget_app_lock(&state)?;").unwrap(), "{body}");
     // The settings ask the key store before they say "off", whoever changes them.
     let update = &code[code.find("pub fn update_settings(app: AppHandle, patch: SettingsPatch)").unwrap()..];
     let update = &update[..update.find("\n}\n").unwrap()];

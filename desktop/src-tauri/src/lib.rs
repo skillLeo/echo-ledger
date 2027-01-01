@@ -280,7 +280,8 @@ impl AppState {
         // without a Developer ID), and nothing that asks for the state may find it missing meanwhile.
         let token = None;
         let library = LibraryCache::load(&paths::library(&data_dir));
-        let settings_locked = settings.app_lock && lock::LockFile::load(&paths::app_lock(&data_dir)).pin_hash.is_some();
+        // Until the key store says it (`settle_app_lock`).
+        let settings_locked = settings.app_lock;
         // Another copy of EchoLedger (an update, another signature) asks for its permissions afresh: macOS may not have
         // carried them over although its privacy call still says yes.
         let stored = permissions::Memory::load(&permissions::Memory::path(&data_dir));
@@ -390,43 +391,63 @@ impl AppState {
     }
 
     /// Locked or not, once the key store was read for the first time (`load_token`): as it says there. A file that somebody
-    /// deleted or changed opens nothing. The PIN of a version before 2.4.1 is taken in now.
+    /// deleted or changed opens nothing. The PIN of a version before 2.4.1, in its file, is taken in now and only now.
     pub fn settle_app_lock(&self) {
-        let (kept, lock) = (self.token_store.app_lock(), self.app_lock());
         let file = paths::app_lock(&self.data_dir);
-        if let (Ok(kept), Ok(Some(lock)), true) = (&kept, &lock, file.exists()) {
-            let taken_in = if kept.is_some() { Ok(()) } else { self.token_store.set_app_lock(Some(lock.clone())) };
-            match taken_in {
-                Ok(()) => drop(std::fs::remove_file(&file)),
-                Err(e) => eprintln!("[echoledger] the app lock's PIN stays in its file: {e}"),
+        let of_before = lock::LockFile::load(&file).pin_hash.filter(|hash| !hash.is_empty()).map(|pin_hash| lock::AppLock { pin_hash, on: self.settings().app_lock });
+        let lock = match (self.token_store.app_lock(), of_before) {
+            (Ok(None), Some(lock)) => match self.token_store.set_app_lock(Some(lock.clone())) {
+                Ok(()) => Ok(Some(lock)),
+                Err(e) => {
+                    eprintln!("[echoledger] the app lock's PIN stays in its file: {e}");
+                    self.lock.know(Some(lock.clone()));
+                    return self.lock.set_locked(lock.on);
+                }
+            },
+            // It still counts while the key store can't be read, and waits there for the next start.
+            (Err(_), Some(lock)) => {
+                self.lock.know(Some(lock.clone()));
+                return self.lock.set_locked(lock.on);
+            }
+            (kept, _) => kept,
+        };
+        match lock {
+            Ok(lock) => {
+                let _ = std::fs::remove_file(&file);
+                let on = lock.as_ref().is_some_and(|lock| lock.on);
+                self.lock.know(lock);
+                if self.settings().app_lock != on
+                    && let Err(e) = self.update_settings(|s| s.app_lock = on)
+                {
+                    eprintln!("[echoledger] the settings do not say whether the app lock is on: {e}");
+                }
+                self.lock.set_locked(on);
+            }
+            // Nobody knows. With a sign-in here it is locked when the settings say so; without one there is nothing to lock
+            // away, and a person whose PIN can't be checked must reach the sign-in page.
+            Err(e) => {
+                eprintln!("[echoledger] the app lock could not be read: {e}");
+                let signed_in = self.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+                self.lock.set_locked(signed_in && self.settings().app_lock);
             }
         }
-        let on = lock.map_or_else(
-            // Nobody knows: as the settings say. With the lock on, the computer's own check or a new sign-in opens it.
-            |e| {
-                eprintln!("[echoledger] the app lock could not be read: {e}");
-                self.settings().app_lock
-            },
-            |lock| lock.is_some_and(|lock| lock.on),
-        );
-        if self.settings().app_lock != on
-            && let Err(e) = self.update_settings(|s| s.app_lock = on)
-        {
-            eprintln!("[echoledger] the settings do not say whether the app lock is on: {e}");
-        }
-        self.lock.set_locked(on);
     }
 
-    /// The app lock, none without a PIN: the key store's, or the one of a version before 2.4.1 that is not there yet.
+    /// The app lock of this run, none without a PIN. One that could not be read at the start is asked for again.
     pub fn app_lock(&self) -> Result<Option<lock::AppLock>, String> {
-        let kept = self.token_store.app_lock();
-        if let Ok(Some(_)) = kept {
-            return kept;
+        if let Some(known) = self.lock.known() {
+            return Ok(known);
         }
-        match lock::LockFile::load(&paths::app_lock(&self.data_dir)).pin_hash.filter(|hash| !hash.is_empty()) {
-            Some(pin_hash) => Ok(Some(lock::AppLock { pin_hash, on: self.settings().app_lock })),
-            None => kept,
-        }
+        let lock = self.token_store.app_lock()?;
+        self.lock.know(lock.clone());
+        Ok(lock)
+    }
+
+    /// In the key store first: what it does not take is not changed.
+    pub fn set_app_lock(&self, lock: Option<lock::AppLock>) -> Result<(), String> {
+        self.token_store.set_app_lock(lock.clone())?;
+        self.lock.know(lock);
+        Ok(())
     }
 
     pub fn settings(&self) -> Settings {
