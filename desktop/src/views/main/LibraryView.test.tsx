@@ -1516,6 +1516,49 @@ describe("transcript tools in the library (B6-B12)", () => {
       expect(box(NOT_SAVED)).toBeNull();
     });
 
+    it("another recording opens by itself while a line is open: its words stay the first recording's", async () => {
+      const { notify, rerender } = await renderLibrary();
+      await selectItem("Zoom with Acme", TRANSCRIPTS["tr-a"].segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      const line = field(0);
+      act(() => line.focus());
+      fireEvent.change(line, { target: { value: "Hello, this is Farah." } });
+      fail("transcript_edit", "You're offline. Check your internet connection and try again.");
+      // A notice, say: nobody pressed into the page, so the line still has the keyboard.
+      rerender(<LibraryView notify={notify} openRequest={{ id: "d", ms: 0, seq: 5 }} />);
+      await flushAsync();
+      await flushAsync();
+      expect(callsOf("transcript_edit").map((c) => [c.id, c.text])).toEqual([["tr-a", "Hello, this is Farah."]]);
+      expect(row(0)).toHaveTextContent("Remember to call back.");
+      expect(detail().querySelector(".seg-waiting-words")).toBeNull();
+      await selectItem("Zoom with Acme", TRANSCRIPTS["tr-a"].segments[0].text);
+      expect(row(0).nextElementSibling).toHaveTextContent("Hello, this is Farah.");
+    });
+
+    it("typed back before the answer comes: the old words are sent after the first ones; an emptied line gets them back unsent", async () => {
+      await renderLibrary();
+      const t = TRANSCRIPTS["tr-a"];
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      let now = t;
+      const answers: (() => void)[] = [];
+      respondWith("transcript_edit", ({ index, text }) => new Promise((yes) => answers.push(() => {
+        now = withLine(now, index as number, text as string);
+        yes(now);
+      })));
+      await type(0, "Hello, this is Farah.");
+      await type(0, t.segments[0].text);
+      expect(callsOf("transcript_edit").map((c) => [c.text, c.was])).toEqual([["Hello, this is Farah.", t.segments[0].text], [t.segments[0].text, "Hello, this is Farah."]]);
+      expect(field(0), "the last words typed, while both are on their way").toHaveValue(t.segments[0].text);
+      for (const answer of answers) await act(async () => answer());
+      await flushAsync();
+      expect(field(0)).toHaveValue(t.segments[0].text);
+      await type(0, "  ");
+      expect(callsOf("transcript_edit")).toHaveLength(2);
+      expect(field(0)).toHaveValue(t.segments[0].text);
+      expect(detail().querySelector(".seg-waiting-words")).toBeNull();
+    });
+
     it("another sign-in before the answer comes: nothing of the words is kept, said or read again", async () => {
       const { notify } = await renderLibrary();
       const t = TRANSCRIPTS["tr-a"];

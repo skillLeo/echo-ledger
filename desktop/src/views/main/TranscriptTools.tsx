@@ -177,16 +177,16 @@ export function LineField({ text, sending, label, onTyping, onSave }: {
   onSave: (words: string, base: string) => void;
 }) {
   const [typed, setTyped] = useState<{ words: string; base: string } | null>(null);
-  const latest = useRef({ typed, text, onTyping, onSave });
-  latest.current = { typed, text, onTyping, onSave };
+  const latest = useRef({ typed, stands: sending ?? text, onTyping, onSave });
+  latest.current = { typed, stands: sending ?? text, onTyping, onSave };
   const send = () => {
     const now = latest.current;
     if (!now.typed) return;
     const { words, base } = now.typed;
     now.typed = null;
     setTyped(null);
-    // Typed back, or what stands there by now: nothing to save.
-    if (![base, now.text].some((t) => t.trim() === words.trim())) now.onSave(words.trim(), base);
+    // Emptied, typed back, or what stands there by now (or is on its way there): nothing to save.
+    if (words.trim() && ![base, now.stands].some((t) => t.trim() === words.trim())) now.onSave(words.trim(), base);
   };
   useEffect(() => () => { latest.current.onTyping(false); send(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (

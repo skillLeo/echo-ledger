@@ -531,6 +531,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const [rechecks, setRechecks] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
   const recheck = rechecks.id === transcribingFinalId ? rechecks.n : 0;
   const shownRead = useRef<string | null>(null);
+  /** The recording whose transcript stands on the page: for a moment still the last one, when another is opened. */
+  const transcriptOf = useRef<LibraryItem | null>(null);
   // The transcript this page reads (the live captions while the final one is made): while it is on its way the page
   // says so, never what an empty answer would mean (D-052).
   const readingTranscript = !transcript && !transcriptError && !!((isTranscribing(finalStatus) && liveId) || finalId || liveId);
@@ -560,7 +562,11 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     const id = (isTranscribing(finalStatus) && liveId) || finalId || liveId;
     shownRead.current = id ? readKey(id, sessionChanged, recheck) : null;
     if (id) {
-      api.transcript(id).then((t) => latest() && setTranscript(t)).catch(() => {
+      api.transcript(id).then((t) => {
+        if (!latest()) return;
+        transcriptOf.current = current ?? null;
+        setTranscript(t);
+      }).catch(() => {
         if (!latest()) return;
         setTranscript(null);
         setTranscriptError(true);
@@ -1036,17 +1042,17 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // version) wait under it, also when the recording was left meanwhile. Nothing of them goes out by itself.
   const waitingLines = useUnsavedLines(transcriptId);
   useLayoutEffect(() => {
-    if (!transcript || !current || transcript.kind !== "final") return;
-    bringLines(current.id, transcript);
+    if (!transcript || !transcriptOf.current || transcript.kind !== "final") return;
+    bringLines(transcriptOf.current.id, transcript);
     settleLines(transcript.id, transcript.segments.map((s) => s.text));
   }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Words typed over `base` go to the server. `waited`: they waited under the line, and go over what stands there now ("Try again"). */
   const saveLine = async (index: number, text: string, base: string, waited?: UnsavedLine) => {
-    if (!transcript || !current) return;
+    const session = transcriptOf.current;
+    if (!transcript || !session) return;
     const before = waited ? transcript.segments[index].text : base;
     const id = transcript.id;
-    const session = current;
     const line = sendingLine(id, index, { text, base, recording: session.id, moment: waited?.moment ?? momentOf(transcript.segments[index]) }, waited);
     try {
       const { learn: offers, ...edited } = await api.editTranscript(id, index, text, before);
@@ -1788,7 +1794,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                                 <SpeakerAvatar name={name} />
                                 <span className="seg-time">{timestamp(s.start_ms)}</span>
                                 <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`} dir="auto">{name}</span>
-                                <LineField text={s.text} sending={waitingLines[i]?.find((l) => l.saving && l.why === null)?.text} label={`Line at ${timestamp(s.start_ms)}`}
+                                <LineField text={s.text} sending={waitingLines[i]?.filter((l) => l.saving && l.why === null).pop()?.text} label={`Line at ${timestamp(s.start_ms)}`}
                                   onTyping={(on) => setTyping(on ? i : null)} onSave={(words, base) => void saveLine(i, words, base)} />
                               </div>
                             );
