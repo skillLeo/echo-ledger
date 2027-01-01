@@ -24,10 +24,10 @@ use Illuminate\Database\Eloquent\Builder;
  * finds what was said in another. What goes to Claude is always what was said, never a translation.
  *
  * A passage is: kind (call | file), id (session or file), label, title, blocks (the lines or paragraphs Claude can
- * cite), where (per block: the moment in ms of a call line, or the page of a file paragraph) and until (when its last call
- * line ends, in ms).
+ * cite), where (per block: the moment in ms of a call line, or the page of a file paragraph) and lines (per block: which
+ * line of its transcript it is, from 0; none for a file).
  *
- * @phpstan-type Passage array{kind: string, id: string, label: string, title: string, blocks: list<string>, where: list<int>, until: int, score: float, order: int}
+ * @phpstan-type Passage array{kind: string, id: string, label: string, title: string, blocks: list<string>, where: list<int>, lines: list<int>, score: float, order: int}
  */
 final class PassageSearch
 {
@@ -52,7 +52,10 @@ final class PassageSearch
     private const STOP = ['the', 'and', 'for', 'was', 'what', 'when', 'did', 'does', 'are', 'with', 'that', 'this', 'from', 'have', 'has',
         'how', 'which', 'who', 'about', 'they', 'there', 'their', 'kya', 'hai', 'tha', 'thi', 'ki', 'ka', 'ke', 'ko', 'aur', 'mein', 'se'];
 
-    /** @var array<string, array{0: int, 1: int}> each recording that was searched: where its words begin and end, in ms */
+    /**
+     * @var array<string, string> each recording that was searched: when its lines begin and end, in ms, two numbers a line,
+     *                            packed, as a person can have a hundred long ones
+     */
     private array $searched = [];
 
     /** @var array<int, int|string> the recordings of a project that top() looked at */
@@ -81,14 +84,19 @@ final class PassageSearch
      */
     public function notRead(array $passages): ?array
     {
-        $read = [];
+        $given = [];
         foreach ($passages as $passage) {
             if ($passage['kind'] === 'call') {
-                $read[$passage['id']][] = [$passage['where'][0], $passage['until']];
+                $given[$passage['id']] = ($given[$passage['id']] ?? []) + array_fill_keys($passage['lines'], true);
             }
         }
 
-        return NotRead::ofPassages($this->searched, $read);
+        return NotRead::ofRecordings((function () use ($given): iterable {
+            foreach ($this->searched as $id => $packed) {
+                $times = array_chunk(array_values((array) unpack('V*', $packed)), 2);
+                yield [$times, array_map(static fn (int $line): bool => isset($given[$id][$line]), array_keys($times))];
+            }
+        })());
     }
 
     /** @return list<Passage> the best [$count] passages, most recent first among equals */
@@ -198,8 +206,7 @@ final class PassageSearch
             if ($segments === []) {
                 continue;
             }
-            $ends = array_map(fn (array $s): int => (int) ($s['end_ms'] ?? $s['start_ms'] ?? 0), $segments);
-            $this->searched[$session->id] = [(int) ($segments[0]['start_ms'] ?? 0), max($ends)];
+            $this->searched[$session->id] = implode('', array_map(fn (array $s): string => pack('V2', $s['start_ms'] ?? 0, $s['end_ms'] ?? $s['start_ms'] ?? 0), $segments));
             $translations = self::translations($transcript);
             $label = self::label($session, $zone);
             for ($start = 0, $window = 0; $start < count($segments); $start += self::STEP, $window++) {
@@ -212,7 +219,7 @@ final class PassageSearch
                     'title' => $label.' · '.ClientWorkspace::clock((int) ($slice[0]['start_ms'] ?? 0)),
                     'blocks' => $blocks,
                     'where' => array_map(fn (array $s): int => (int) ($s['start_ms'] ?? 0), $slice),
-                    'until' => max(array_slice($ends, $start, self::WINDOW)),
+                    'lines' => range($start, $start + count($slice) - 1),
                     // As well as the best of its languages matches: each is a text of its own.
                     'score' => max(array_map(fn (array $lines): float => self::score($words, implode("\n", $lines)),
                         [$blocks, ...array_map(fn (array $lines): array => array_slice($lines, $start, self::WINDOW), $translations)])),
@@ -299,7 +306,7 @@ final class PassageSearch
                     'title' => $file->name.' · page '.$where[$keys[0]],
                     'blocks' => $paragraphs,
                     'where' => array_map(fn (int $k): int => $where[$k], $keys),
-                    'until' => 0,
+                    'lines' => [],
                     'score' => self::score($words, implode("\n", $paragraphs)),
                     'order' => 500_000 + $rank * 1000 + $n,
                 ];

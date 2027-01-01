@@ -106,7 +106,7 @@ final class TranscriptNormalizer
         foreach ($words as $word) {
             if ($current !== []) {
                 $last = $current[count($current) - 1];
-                $tooLong = ($last->endMs - $current[0]->startMs) >= $softMaxMs && preg_match('/[.!?…]$/u', $last->text) === 1;
+                $tooLong = ($last->endMs - $current[0]->startMs) >= $softMaxMs && preg_match('/[.!?…۔؟]$/u', $last->text) === 1;
                 if ($word->startMs - $last->endMs >= $gapMs || $tooLong) {
                     $segments[] = self::makeSegment($current, $channel, $speaker);
                     $current = [];

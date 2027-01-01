@@ -39,13 +39,56 @@ final class NotRead
     ];
 
     /**
-     * The stretches of one call between the lines that were read; null when all of them were.
+     * What was not read of one call; null when every line was.
      *
      * @param  list<array{0: int, 1: int}>  $lines  each line's start and end in ms, in the order they were said
      * @param  list<bool>  $read  whether each line was read
      * @return Left|null
      */
     public static function ofLines(array $lines, array $read): ?array
+    {
+        return self::ofRecordings([[$lines, $read]]);
+    }
+
+    /**
+     * The same for several recordings, each as in ofLines(). The lines are counted, not the time that the read ones cover: a
+     * long line of one side hides none of the other.
+     *
+     * @param  iterable<array{0: list<array{0: int, 1: int}>, 1: list<bool>}>  $recordings
+     * @return Left|null
+     */
+    public static function ofRecordings(iterable $recordings): ?array
+    {
+        $all = $left = $count = $readCount = 0;
+        $parts = [];
+        $isLeft = false;
+        foreach ($recordings as [$lines, $read]) {
+            if ($lines === []) {
+                continue;
+            }
+            $parts = self::stretches($lines, $read);
+            $isLeft = $isLeft || $parts !== [];
+            $count++;
+            $readCount += in_array(true, $read, true) ? 1 : 0;
+            $all += max(array_column($lines, 1)) - min(array_column($lines, 0));
+            $left += array_sum(array_map(static fn (array $part): int => $part['to_ms'] - $part['from_ms'], $parts));
+        }
+        if (! $isLeft) {
+            return null;
+        }
+
+        return $count === 1 ? ['ms' => $left, 'of_ms' => $all, 'parts' => $parts]
+            : ['ms' => $left, 'of_ms' => $all, 'parts' => [], 'recordings' => $count, 'recordings_read' => $readCount];
+    }
+
+    /**
+     * The stretches of a call in which lines were not read. Two that lie over each other are one.
+     *
+     * @param  list<array{0: int, 1: int}>  $lines
+     * @param  list<bool>  $read
+     * @return list<Part>
+     */
+    private static function stretches(array $lines, array $read): array
     {
         $parts = [];
         $isOpen = false;
@@ -55,8 +98,8 @@ final class NotRead
 
                 continue;
             }
-            if ($isOpen) {
-                $last = count($parts) - 1;
+            $last = count($parts) - 1;
+            if ($last >= 0 && ($isOpen || $from <= $parts[$last]['to_ms'])) {
                 $parts[$last]['to_ms'] = max($parts[$last]['to_ms'], $to);
             } else {
                 $parts[] = ['from_ms' => $from, 'to_ms' => max($from, $to)];
@@ -64,11 +107,7 @@ final class NotRead
             $isOpen = true;
         }
 
-        return $parts === [] ? null : [
-            'ms' => array_sum(array_map(static fn (array $part): int => $part['to_ms'] - $part['from_ms'], $parts)),
-            'of_ms' => max(array_column($lines, 1)) - min(array_column($lines, 0)),
-            'parts' => $parts,
-        ];
+        return $parts;
     }
 
     /**
@@ -81,35 +120,6 @@ final class NotRead
     public static function withMore(?array $left, array $lines): array
     {
         return [...($left ?? ['ms' => 0, 'of_ms' => max(array_column($lines, 1)) - min(array_column($lines, 0)), 'parts' => []]), 'more' => true];
-    }
-
-    /**
-     * The same for recordings of which only passages were read, by the times of the passages; null when they were all of it.
-     *
-     * @param  array<string, array{0: int, 1: int}>  $calls  each recording that was searched: where it begins and ends, in ms
-     * @param  array<string, list<array{0: int, 1: int}>>  $passages  the passages read of a recording: where each begins and ends
-     * @return Left|null
-     */
-    public static function ofPassages(array $calls, array $passages): ?array
-    {
-        $parts = [];
-        $all = $left = 0;
-        foreach ($calls as $id => [$begins, $ends]) {
-            $all += $ends - $begins;
-            $at = $begins;
-            $read = $passages[$id] ?? [];
-            sort($read);
-            foreach ([...$read, [$ends, $ends]] as [$from, $to]) {
-                if ($from > $at) {
-                    $left += $from - $at;
-                    $parts[] = ['from_ms' => $at, 'to_ms' => $from];
-                }
-                $at = max($at, $to);
-            }
-        }
-
-        return $left === 0 ? null : ['ms' => $left, 'of_ms' => $all] + (count($calls) === 1 ? ['parts' => $parts]
-            : ['parts' => [], 'recordings' => count($calls), 'recordings_read' => count(array_intersect_key($passages, $calls))]);
     }
 
     /**
@@ -135,8 +145,8 @@ final class NotRead
         } elseif ($parts !== []) {
             $list = array_map(static fn (array $part): string => $part[0] === $part[1] ? (string) $part[0] : $say(':from to :to', ['from' => $part[0], 'to' => $part[1]]), $parts);
             $out[] = $say('Minutes :list were not read.', ['list' => implode(($language ?? app()->getLocale()) === 'ur' ? '، ' : ', ', $list)]);
-        } elseif ((int) ($left['ms'] ?? 0) > 0) {
-            $read = ['read' => (int) ($left['recordings_read'] ?? 0), 'count' => (int) ($left['recordings'] ?? 0)];
+        } elseif (isset($left['recordings'])) {
+            $read = ['read' => (int) ($left['recordings_read'] ?? 0), 'count' => (int) $left['recordings']];
             $isRead = (int) round(((int) $left['of_ms'] - (int) $left['ms']) / 60_000);
             $out[] = $isRead < 1 ? $say('This answer is made from :read of :count recordings.', $read)
                 : $say('This answer is made from :read of :count recordings, about :minutes of :total minutes.', [...$read, 'minutes' => $isRead, 'total' => max($isRead, $total)]);

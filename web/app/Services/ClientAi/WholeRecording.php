@@ -145,7 +145,7 @@ final class WholeRecording
         return [
             'kind' => 'call', 'id' => $this->id, 'label' => $this->label, 'title' => $this->label.' · '.ClientWorkspace::clock($this->time($lines[0])),
             'blocks' => array_map(fn (int $i): string => PassageSearch::line($this->segments[$i]), $lines),
-            'where' => array_map($this->time(...), $lines), 'until' => max(array_map($this->end(...), $lines)), 'score' => 0.0, 'order' => 0,
+            'where' => array_map($this->time(...), $lines), 'lines' => $lines, 'score' => 0.0, 'order' => 0,
         ];
     }
 

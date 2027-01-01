@@ -406,6 +406,16 @@ it('reads all lines while they fit, else the two ends in equal shares, by every 
         ->and(FittingLines::read([], [100, 10]))->toBe([]);
 });
 
+it('names the lines that were not read, also under a long line that was', function () {
+    // The line of 0 to 90 seconds was read, and so was the last one; the two between them were not.
+    expect(NotRead::ofLines([[0, 90_000], [10_000, 14_000], [20_000, 24_000], [95_000, 99_000]], [true, false, false, true]))
+        ->toBe(['ms' => 14_000, 'of_ms' => 99_000, 'parts' => [['from_ms' => 10_000, 'to_ms' => 24_000]]])
+        // Stretches that lie over each other count once.
+        ->and(NotRead::ofLines([[0, 90_000], [10_000, 14_000], [20_000, 24_000]], [false, true, false]))->toBe(['ms' => 90_000, 'of_ms' => 90_000, 'parts' => [['from_ms' => 0, 'to_ms' => 90_000]]])
+        // Lines without a time are lines all the same.
+        ->and(NotRead::ofLines([[0, 0], [0, 0]], [true, false]))->toBe(['ms' => 0, 'of_ms' => 0, 'parts' => [['from_ms' => 0, 'to_ms' => 0]]]);
+});
+
 it('says in words what was left out', function (array $left, string $en, string $roman, string $ur) {
     expect(NotRead::sentence($left, 'en'))->toBe($en)->and(NotRead::sentence($left, 'roman_urdu'))->toBe($roman)->and(longCallPlain(NotRead::sentence($left, 'ur')))->toBe($ur)
         ->and(NotRead::said(['answer' => 'Yes.', 'citations' => [], 'not_read' => $left], 'en')['answer'])->toBe("Yes.\n\n{$en}");

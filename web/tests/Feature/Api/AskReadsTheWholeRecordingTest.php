@@ -177,10 +177,10 @@ describe('a recording of one hour', function () {
         $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Did we agree on dollars?', 'language' => $language])->assertOk()->json('data');
 
         // Only the piece around the answer has a word of the question: the lines 373 to 380 of 750.
-        [$from, $to, $end] = [372 * 4800, 379 * 4800 + 4600, 749 * 4800 + 4600];
+        [$last, $next, $end] = [371 * 4800 + 4600, 380 * 4800, 749 * 4800 + 4600];
         expect(array_column($ai->asked, 'scope'))->toBe([ClientAi::ASK_WHOLE, ClientAi::ASK_RECORDING])
             ->and($ai->asked[1]['question'])->toContain('You were given parts only. Minutes 0 to 29, 30 to 59 were not read.')
-            ->and($data['not_read'])->toBe(['ms' => $from + $end - $to, 'of_ms' => $end, 'parts' => [['from_ms' => 0, 'to_ms' => $from], ['from_ms' => $to, 'to_ms' => $end]]])
+            ->and($data['not_read'])->toBe(['ms' => $last + $end - $next, 'of_ms' => $end, 'parts' => [['from_ms' => 0, 'to_ms' => $last], ['from_ms' => $next, 'to_ms' => $end]]])
             ->and($data['answer'])->toBe("They agreed on 4,700 dollars.\n\n{$says}");
     })->with([
         'no answer' => fn (): Throwable => new RuntimeException('down'),

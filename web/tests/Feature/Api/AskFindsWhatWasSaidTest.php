@@ -163,6 +163,44 @@ describe('what the AI was not given', function () {
         }
     });
 
+    it('counts the lines that were given, not the time they cover: a long line of one side hides none of the other', function (string $uri) {
+        // I go on talking over the last lines, and one of them is the "no": the piece with the price ends with my long line.
+        $lines = array_map(fn (int $i): string => "word {$i}", range(0, 13));
+        [$lines[2], $lines[11]] = ['The price is 500 dollars then', 'No, that is too much, we said 300'];
+        $call = saidCall($this, 'en', 0, [], $lines);
+        $transcript = Transcript::query()->where('capture_session_id', $call->id)->sole();
+        $segments = $transcript->segments;
+        $segments[7]['end_ms'] = 80_000;
+        $transcript->forceFill(['segments' => $segments])->save();
+        $uri = str_replace(['{project}', '{call}'], [$this->project->id, $call->id], $uri);
+
+        $data = $this->api($this->token)->postJson($uri, ['question' => 'What is the price in dollars?'])->assertOk()->json('data');
+
+        $given = saidGiven($this->ai);
+        if (str_contains($uri, '/sessions/')) {
+            // Not all lines were among the pieces, so all of it is read.
+            expect($given)->toHaveCount(14)->and(implode("\n", $given))->toContain('we said 300')->and($data)->not->toHaveKey('not_read');
+        } else {
+            expect($given)->toHaveCount(8)->and($data['not_read']['parts'])->toBe([['from_ms' => 8 * 4800, 'to_ms' => 13 * 4800 + 4600]])
+                ->and($data['answer'])->toEndWith('Minutes 0 to 1 were not read.');
+        }
+    })->with(['one recording' => '/api/sessions/{call}/ask', 'a project' => '/api/clients/{project}/ask', 'all recordings' => '/api/ask']);
+
+    it('counts them so in several recordings too', function () {
+        saidCall($this, 'en', 0, [], ['We launch in spring', 'Good', 'Yes', 'Bye']);
+        $long = saidCall($this, 'en', 60);
+        $transcript = Transcript::query()->where('capture_session_id', $long->id)->sole();
+        $segments = $transcript->segments;
+        $segments[5]['text'] = 'We launch it slowly';
+        $segments[5]['end_ms'] = 3_600_000; // the microphone was never quiet
+        $transcript->forceFill(['segments' => $segments])->save();
+
+        $data = $this->api($this->token)->postJson("/api/clients/{$this->project->id}/ask", ['question' => 'When do we launch?'])->assertOk()->json('data');
+        // Lines 0 to 7 of the long one were given: the 742 after them were not.
+        expect($data['not_read'])->toMatchArray(['ms' => 749 * 4800 + 4600 - 8 * 4800, 'recordings' => 2, 'recordings_read' => 2])
+            ->and($data['answer'])->toEndWith('This answer is made from 2 of 2 recordings, about 1 of 61 minutes.');
+    });
+
     it('says for a project how much of its recordings the answer is made from, what was not searched, and which memory is missing', function () {
         saidCall($this, 'en', 60, [], null, ['started_at' => now()->subDays(2)]);
         saidCall($this, 'en', 0, [], ['We launch in spring', 'Good', 'Yes', 'Bye'], ['started_at' => now()->subDay()]);
