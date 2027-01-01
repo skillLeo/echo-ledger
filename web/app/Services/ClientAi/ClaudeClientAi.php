@@ -7,15 +7,12 @@ namespace App\Services\ClientAi;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
 use App\Services\NumberChecks;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiResting;
-use App\Services\Usage\Deadline;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
-use GuzzleHttp\Client as Http;
-use Http\Discovery\Psr18ClientDiscovery;
 use Illuminate\Support\Facades\Log;
 use JsonException;
 use RuntimeException;
@@ -29,6 +26,9 @@ class ClaudeClientAi implements ClientAi, LineFinder
     public const MODEL = 'claude-sonnet-5-5';
 
     public const CHEAP_MODEL = 'claude-haiku-5-5';
+
+    /** How long a request may take; an Ask has less (Deadline), and each job has more. */
+    private const SECONDS = 300.0;
 
     /** What a note, a brief or a file says when the provider refused the request or could not be reached. */
     public const UNAVAILABLE = 'The AI could not do this right now. Try again in a few minutes.';
@@ -490,7 +490,7 @@ class ClaudeClientAi implements ClientAi, LineFinder
             $input = PaidCall::tokensOf($system, json_encode($messages, JSON_UNESCAPED_UNICODE) ?: '');
             $message = PaidCall::send(
                 // Sent once (PaidCall): a timed-out request may already be billed.
-                fn () => $this->client($key)->beta->messages->create(...$arguments, requestOptions: self::limits()),
+                fn () => $this->client($key)->beta->messages->create(...$arguments, requestOptions: ['maxRetries' => 0]),
                 'client_'.$purpose, 'claude', $model, self::price($model, $input), $input, $arguments['maxTokens'],
             );
         } catch (AiResting $e) {
@@ -507,26 +507,6 @@ class ClaudeClientAi implements ClientAi, LineFinder
         }
 
         return $message;
-    }
-
-    /**
-     * How long a request may take: what is left for the answer it is for (Deadline). The package only carries its `timeout`
-     * along, so the limit is the transport's.
-     *
-     * @return array<string, mixed>
-     */
-    private static function limits(): array
-    {
-        $left = Deadline::left();
-        if ($left === null) {
-            return ['timeout' => 300.0, 'maxRetries' => 0];
-        }
-        $left = max(1.0, $left);
-        // The transport the package finds by itself, with the limit; any other one that was put in its place stays.
-        $transport = Psr18ClientDiscovery::find();
-
-        return ['timeout' => $left, 'maxRetries' => 0,
-            'transporter' => $transport instanceof Http ? new Http(['timeout' => $left, 'connect_timeout' => min(10.0, $left)]) : $transport];
     }
 
     private static function text(object $message): string
@@ -549,6 +529,6 @@ class ClaudeClientAi implements ClientAi, LineFinder
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within(self::SECONDS, $key);
     }
 }

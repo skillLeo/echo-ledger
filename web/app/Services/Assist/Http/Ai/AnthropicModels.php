@@ -13,7 +13,7 @@ use App\Services\Assist\AssistRoutes;
 use App\Services\Assist\Http\Pricing;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use Psr\Http\Client\ClientInterface;
@@ -274,7 +274,7 @@ class AnthropicModels
 
     protected function client(string $key, ClientInterface $transport): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener()]]);
+        return AiClient::over($transport, $key);
     }
 
     /**

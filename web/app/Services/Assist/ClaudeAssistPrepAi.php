@@ -7,7 +7,7 @@ namespace App\Services\Assist;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use Illuminate\Support\Facades\Log;
@@ -115,7 +115,7 @@ class ClaudeAssistPrepAi implements AssistPrepAi
                 system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: $messages,
                 outputConfig: $output,
-                requestOptions: ['timeout' => (float) self::REQUEST_SECONDS, 'maxRetries' => 0],
+                requestOptions: ['maxRetries' => 0],
             ));
         } catch (AiResting) {
             throw new AssistPrepFailed(AiRest::REASON);
@@ -170,6 +170,6 @@ class ClaudeAssistPrepAi implements AssistPrepAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within(self::REQUEST_SECONDS, $key);
     }
 }

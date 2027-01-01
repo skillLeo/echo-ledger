@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Usage;
+
+use Anthropic\Client;
+use Anthropic\Core\Exceptions\APITimeoutException;
+use Anthropic\Middleware;
+use App\Services\Madad\CompanyRoom;
+use Closure;
+use GuzzleHttp\Client as Http;
+use GuzzleHttp\Exception\NetworkTimeoutException;
+use GuzzleHttp\Exception\ResponseTimeoutException;
+use Http\Discovery\Psr18ClientDiscovery;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+
+/**
+ * Makes every client of the AI company's package, so that whatever is asked with it ends, answer or not. The package takes a
+ * `timeout` and only carries it along: the limit has to be the transport's. Without one a question that hung never ended, and
+ * held its worker. The package sends nothing again by itself (PaidCall says what is), and CompanyRoom hears every answer.
+ */
+final class AiClient
+{
+    /** For the connection alone. The jobs' own limits leave time for two that never come, and then a whole question (PaidCall). */
+    private const CONNECT_SECONDS = 10.0;
+
+    /**
+     * For a question whose answer comes in one piece, within [$seconds]; inside a Deadline within what is left of it, and at
+     * least one second.
+     */
+    public static function within(float $seconds, string $key): Client
+    {
+        $left = Deadline::left();
+        $seconds = $left === null ? $seconds : min($seconds, max(1.0, $left));
+        // The transport the package finds by itself, with the limit; any other one that was put in its place stays.
+        $transport = Psr18ClientDiscovery::find();
+
+        return self::over($transport instanceof Http ? new Http(['timeout' => $seconds, 'connect_timeout' => min(self::CONNECT_SECONDS, $seconds)]) : $transport, $key);
+    }
+
+    /** For an answer that is read while it is written: [$transport] ends it (TimedTransport). */
+    public static function over(ClientInterface $transport, string $key): Client
+    {
+        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener(), self::late()]]);
+    }
+
+    /** An answer that did not come in time. The package has a name for it and never says it: to it that is a lost connection. */
+    private static function late(): Middleware
+    {
+        return new class implements Middleware
+        {
+            public function handle(RequestInterface $request, Closure $callNext): ResponseInterface
+            {
+                try {
+                    return $callNext($request);
+                } catch (NetworkTimeoutException|ResponseTimeoutException $e) {
+                    throw new APITimeoutException($request, previous: $e);
+                }
+            }
+        };
+    }
+}

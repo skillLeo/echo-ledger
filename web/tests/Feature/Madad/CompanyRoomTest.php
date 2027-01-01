@@ -143,10 +143,8 @@ it('hears every client of Claude there is, also one that is new', function (): v
         array_push($made, ...$found[0]);
     }
 
-    expect(count($made))->toBeGreaterThanOrEqual(8);
-    foreach ($made as $line) {
-        expect($line)->toContain('CompanyRoom::listener()');
-    }
+    // One place makes them all (AiClient). EveryQuestionEndsTest sees one that is made anywhere else, however it is written.
+    expect($made)->toHaveCount(1)->and($made[0])->toContain('CompanyRoom::listener()');
 });
 
 it('does not wait after any other answer', function (int $status): void {
