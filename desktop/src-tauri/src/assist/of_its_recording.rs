@@ -283,7 +283,7 @@ fn a_start_that_is_undone_never_deletes_the_recording_of_somebody_who_signed_out
     // Asked first, whoever undoes a start and why: every way goes through it.
     let live = include_str!("live.rs").split("\n#[cfg(test)]\nmod ").next().unwrap();
     in_order(body(live, "async fn undo("), &["match undo_now(&state, attempt, why) {", "Undo::Discard => {", "crate::actions::cancel_recording(app, started).await"]);
-    assert_eq!(live.matches("cancel_recording(").count(), 1, "nothing else of Live Assist discards a recording");
+    assert_eq!(live.matches("cancel_recording(").count(), 1, "nothing else in a session discards a recording");
 }
 
 #[test]
