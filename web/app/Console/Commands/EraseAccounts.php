@@ -7,12 +7,14 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\AccountEraser;
+use App\Services\Entitlements\PaymentProofs;
 use Illuminate\Console\Command;
 use Throwable;
 
 /**
  * Erases the accounts whose 7-day deletion grace has ended (since v1.5, docs/API.md "Your account"). Hourly; an
- * account that fails is tried again on the next run.
+ * account that fails is tried again on the next run. Then staff hear of open payments in the accounts still in their
+ * grace, if they could not when the deletion was asked for.
  */
 final class EraseAccounts extends Command
 {
@@ -20,7 +22,7 @@ final class EraseAccounts extends Command
 
     protected $description = 'Erase accounts whose deletion date has passed, with everything only they own';
 
-    public function handle(AccountEraser $eraser): int
+    public function handle(AccountEraser $eraser, PaymentProofs $proofs): int
     {
         $erased = 0;
         $failed = 0;
@@ -48,6 +50,9 @@ final class EraseAccounts extends Command
             }
         }
         $this->info("Erased {$erased} account(s).");
+        User::query()->where('deletes_at', '>', now())->lazyById(100)->each(function (User $user) use ($proofs): void {
+            $proofs->tellOfDeletion($user);
+        });
 
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
