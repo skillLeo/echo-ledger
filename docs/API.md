@@ -4,6 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-di (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-TBD (proposed 2027-01-01, accepted when merged; built on 2.0.0-di; see "`PATCH /api/clients/{id}/memory/{item}`"): a memory line whose words a person changed stays when the notes of its call are written again, as a pinned one always did, and the point that such a line stands for is not added a second time. No field, no code and no shape changes. The apps need no change.
 2.0.0-di (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`not_read`: what an answer was made without"; docs/API_ASSIST.md 1.10.14): an answer says what the AI was not given. Every Ask may have the additional field `not_read`, only when something was left out, and the same in words at the end of `answer`, so an app that does not know the field shows it too. Ask about a project gives the newest 200 lines of the memory, pinned ones first, and the search reads a call's stored translations too, for a project and for one recording. No field, no code and no request changes: an answer made from everything is as it was. The apps need no change.
 2.0.0-dh (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; `de` to `dg` belong to other branches; see "`GET /api/clients/{id}/workspace`"; docs/API_ASSIST.md 1.10.13): a line that comes from a Call Assistant report is what the model proposed, not what was agreed. It is not in the project's `memory`, the overview, Ask, the bundle ("Copy for AI") or the connector's `get_project_brief`; a report adds no such line. The account's export has the stored ones in a project's `memory.json`, with the kind `proposal`. No field, no code and no shape changes: a list can only be shorter. The apps need no change.
 2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
@@ -3704,8 +3705,9 @@ queue. `202 {"data": <brief with "status": "working">}`; `403 ai_budget_reached`
 `201 {"data": <memory line>}` with `source.type` `user`.
 
 ### `PATCH /api/clients/{id}/memory/{item}` — `sessions:write` (since v1.4)
-`{"text": "…", "pinned": true}` (each optional). Pinned lines stay when a call's notes are written again.
-`200 {"data": <memory line>}`; `404 memory_not_found`.
+`{"text": "…", "pinned": true}` (each optional). A line that a person pinned, or since 2.0.0-TBD gave other words, stays when
+its call's notes are written again, and what it stands for is not added a second time; every other line of the call is made
+new and has another `id`. `200 {"data": <memory line>}`; `404 memory_not_found`, also for a line that was made new meanwhile.
 
 ### `DELETE /api/clients/{id}/memory/{item}` — `sessions:write` (since v1.4)
 `204`; `404 memory_not_found`.

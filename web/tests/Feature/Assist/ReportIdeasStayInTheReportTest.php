@@ -108,7 +108,7 @@ describe('a new report', function () {
     it('leaves every line that is in the memory as it is, also when it is made again', function () {
         fakeAssistReportAi();
         $session = ideaCall($this->device, $this->project);
-        memoryWithAReportsLine($this->device, $this->project, $session);
+        tap(memoryWithAReportsLine($this->device, $this->project, $session), fn (ClientMemoryItem $line) => $line->reword('My action: Ask when they start'))->save();
         $lines = fn (): array => ClientMemoryItem::query()->withoutGlobalScopes()->orderBy('id')->get()->toArray();
         $before = $lines();
 
@@ -243,11 +243,12 @@ describe('a line that comes from a report', function () {
 });
 
 describe('a call that is deleted', function () {
-    it('takes every line of its report along, a pinned one too', function (Closure $delete) {
+    it('takes every line of its report along, one that a person pinned or changed too', function (Closure $delete) {
         $session = ideaCall($this->device, $this->project);
         $other = ideaCall($this->device, $this->project);
         foreach ([[$session, false], [$session, true], [$other, true]] as [$from, $pinned]) {
-            memoryWithAReportsLine($this->device, $this->project, $from, $pinned);
+            // No screen shows such a line: one that stayed would be of a call that is gone, and nobody could take it away.
+            tap(memoryWithAReportsLine($this->device, $this->project, $from, $pinned), fn (ClientMemoryItem $line) => $line->reword('My action: Ask when they start'))->save();
         }
         $delete->call($this, $session);
 
@@ -357,7 +358,8 @@ it('knows every place that uses a project\'s memory', function () {
         'app/Services/Accounts/AccountEraser.php' => ['whereIn' => 'deletes with the account'],
         'app/Services/Accounts/AccountExporter.php' => ['ofProjectMaker' => 'the person\'s own copy: a report\'s line says that it is a proposal'],
         'app/Services/Assist/AssistRecords.php' => ['where' => 'deletes with the session'],
-        'app/Services/ClientAi/ClientWorkspace.php' => ['where' => 'deletes: the lines of call notes that are made again'],
+        // The lines of call notes that are made again, never a report's: reads them, deletes what nobody touched, writes the new ones.
+        'app/Services/ClientAi/ClientWorkspace.php' => ['heldOf' => 'reads', 'whereKey' => 'deletes', 'fillAndInsert' => 'writes'],
         'app/Services/Deletions/DeletedKinds.php' => ['class' => 'deletes again, in a backup that was put back'],
     ]), 'A new place that reads the memory uses handedOn(). If it needs the lines of reports too, name it here with the reason.')
         ->and($tables)->toBe(['app/Models/ClientMemoryItem.php']);

@@ -53,6 +53,7 @@ use App\Support\NotRead;
 use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -75,6 +76,9 @@ final class ClientWorkspace
 
     /** Behind a line of the notes, the memory and the brief that somebody has to check. */
     private const VERIFY = '(verify)';
+
+    /** So far apart two notes of a call may be and still name the same moment. */
+    private const SAME_MOMENT_MS = 5_000;
 
     public const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -397,10 +401,13 @@ final class ClientWorkspace
             : Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->find($session->client_id);
     }
 
-    /** Writes (or rewrites) the notes of one recording, then updates the client's memory and, without files, its brief. */
-    public function makeNotes(CaptureSession $session, ?string $language = null): CallNote
+    /**
+     * Writes (or rewrites) the notes of one recording, then updates the client's memory and, without files, its brief.
+     * Who has just read its project (projectOf) gives it as [$client].
+     */
+    public function makeNotes(CaptureSession $session, ?string $language = null, ?Client $client = null): CallNote
     {
-        $client = Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->findOrFail($session->client_id);
+        $client ??= Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->findOrFail($session->client_id);
         $note = CallNote::query()->withoutGlobalScopes()->firstOrNew(['capture_session_id' => $session->id]);
         $note->fill(['workspace_id' => $session->workspace_id, 'client_id' => $client->id, 'language' => $language ?? $note->language ?? 'en']);
         $transcript = $session->finalTranscript()->first();
@@ -528,18 +535,19 @@ final class ClientWorkspace
         }
     }
 
-    /** The memory lines of one call: its decisions, changes and open points, dated and citing their moment. */
+    /**
+     * The memory lines of one call: its decisions, changes and open points, dated and citing their moment. Notes written
+     * again replace what they added before; a line a person pinned or changed stays, and its point is not added again.
+     */
     private function remember(CallNote $note, CaptureSession $session): void
     {
-        // Running the notes again replaces what they added before; lines a person pinned stay.
-        ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $note->client_id)
-            ->where('source_type', 'call')->where('source_id', $session->id)->where('pinned', false)->delete();
         $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
         $kinds = ['decisions' => 'decision', 'changes' => 'change', 'to_confirm' => 'question'];
+        $lines = [];
         foreach ($kinds as $section => $kind) {
             foreach ($note->sections[$section] ?? [] as $item) {
                 $prefix = $kind === 'change' ? ['add' => 'Added: ', 'remove' => 'Removed: ', 'modify' => 'Changed: '][$item['kind'] ?? 'modify'] : '';
-                ClientMemoryItem::query()->withoutGlobalScopes()->create([
+                $lines[] = [
                     'workspace_id' => $note->workspace_id,
                     'client_id' => $note->client_id,
                     'kind' => $kind,
@@ -548,9 +556,69 @@ final class ClientWorkspace
                     'source_type' => 'call',
                     'source_id' => $session->id,
                     'at_ms' => $item['at_ms'] ?? null,
-                ]);
+                ];
             }
         }
+        DB::transaction(function () use ($note, $lines): void {
+            // Only shared: the new lines point at the workspace, and so does a recording that starts, which must not wait.
+            Workspace::query()->whereKey($note->workspace_id)->sharedLock()->value('id');
+            $before = ClientMemoryItem::heldOf($note);
+            if ($before === null) {
+                return; // deleted with its project while the notes were written
+            }
+            [$kept, $old] = $before->partition(fn (ClientMemoryItem $line): bool => $line->isKept());
+            if ($old->isNotEmpty()) {
+                ClientMemoryItem::query()->withoutGlobalScopes()->whereKey($old->modelKeys())->delete();
+            }
+            ClientMemoryItem::query()->withoutGlobalScopes()->fillAndInsert($kept->isEmpty() ? $lines : self::notKept($lines, $kept, $old));
+        }, attempts: 3);
+    }
+
+    /**
+     * [$lines], the memory lines of a call's new notes, without those whose point a line of [$kept] stands for: one of the
+     * same call that a person pinned or changed. The same point has the words that line has or had, or else its kind and
+     * its moment, which the notes name a little differently each time. A sentence of the call may have two points: so by
+     * its moment a kept line stands for one new line only, the one most like it, and never for one that is more like a line
+     * of [$old]. Those nobody touched; they are made new.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @param  Collection<int, ClientMemoryItem>  $kept
+     * @param  Collection<int, ClientMemoryItem>  $old
+     * @return list<array<string, mixed>>
+     */
+    private static function notKept(array $lines, Collection $kept, Collection $old): array
+    {
+        $alike = fn (string $text): Collection => $kept->filter(fn (ClientMemoryItem $line): bool => $line->hasWords($text));
+        $met = $pairs = $found = [];
+        foreach ($lines as $n => $new) {
+            $same = $alike($new['text']);
+            if ($same->isNotEmpty()) {
+                $met += array_fill_keys($same->where('kind', $new['kind'])->modelKeys(), true);
+                unset($lines[$n]);
+            }
+        }
+        // Up to 2.4.0 a pinned line was added again beside itself: such a double is no point of its own.
+        $old = $old->reject(fn (ClientMemoryItem $line): bool => $alike($line->text)->isNotEmpty());
+        foreach ([...$kept, ...$old] as $line) {
+            foreach ($lines as $n => $new) {
+                $apart = isset($line->at_ms, $new['at_ms']) ? abs($line->at_ms - $new['at_ms']) : PHP_INT_MAX;
+                if ($line->kind === $new['kind'] && ($apart <= self::SAME_MOMENT_MS || $line->hasWords($new['text']))) {
+                    $pairs[] = [-self::nearest($new['text'], [self::wordsOf($line->text)]), $apart, $line->isKept() ? 1 : 0, $line->id, $n];
+                }
+            }
+        }
+        sort($pairs);
+        foreach ($pairs as [, , $isKept, $id, $n]) {
+            if (isset($met[$id]) || isset($found[$n])) {
+                continue;
+            }
+            $met[$id] = $found[$n] = true;
+            if ($isKept === 1) {
+                unset($lines[$n]);
+            }
+        }
+
+        return array_values($lines);
     }
 
     // ---- Suggested fixes (P5) ---------------------------------------------------------------------------------------

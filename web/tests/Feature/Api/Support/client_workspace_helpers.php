@@ -23,11 +23,14 @@ function fakeClientAi(): object
         /** @var list<array{0: string, 1: mixed}> */
         public array $calls = [];
 
+        /** @var array<string, list<array<string, mixed>>>|null other notes than the fixed ones */
+        public ?array $sections = null;
+
         public function callNotes(string $clientName, array $brief, array $lines, string $language): array
         {
             $this->calls[] = ['notes', $lines];
 
-            return ['sections' => [
+            return ['sections' => $this->sections ?? [
                 'asked_for' => [['text' => 'A login page', 'lines' => [1], 'verify' => false]],
                 'changes' => [['text' => 'Dark mode', 'lines' => [2], 'verify' => false, 'kind' => 'add']],
                 'new_items' => [],

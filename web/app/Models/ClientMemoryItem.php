@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToWorkspace;
+use App\Services\Views\SaidNumbers;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * One line of a client's memory (v1.4): a decision, an open question, a change or a scope line, dated and citing the
@@ -24,6 +28,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $source_id
  * @property int|null $at_ms
  * @property string|null $assist_session_id the Live Assist session whose report it comes from: a proposal, handed on nowhere (scopeHandedOn)
+ * @property Carbon|null $edited_at when a person last changed its words (reword)
+ * @property string|null $first_words_hash the fingerprint of the words it had before that
  * @property Carbon $created_at
  */
 class ClientMemoryItem extends Model
@@ -37,7 +43,7 @@ class ClientMemoryItem extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['happened_on' => 'date', 'pinned' => 'boolean', 'at_ms' => 'integer'];
+        return ['happened_on' => 'date', 'pinned' => 'boolean', 'at_ms' => 'integer', 'edited_at' => 'datetime'];
     }
 
     /**
@@ -66,6 +72,55 @@ class ClientMemoryItem extends Model
     public function scopeHandedOn(Builder $query, Client $project): Builder
     {
         return $this->scopeOfProjectMaker($query, $project)->whereNull('assist_session_id');
+    }
+
+    /**
+     * What the notes [$note] of a call have put into the memory, never a line of a report, locked until the transaction ends.
+     * The same question locks the row of the notes before them: a second run of these notes waits for the first, also while
+     * there is no line yet, and nobody else has to (docs/runbooks/DATABASE_LOCKS.md). Null when the notes are gone.
+     *
+     * @return Collection<int, self>|null
+     */
+    public static function heldOf(CallNote $note): ?Collection
+    {
+        $rows = $note->newQueryWithoutScopes()->whereKey($note->id)
+            ->leftJoin('client_memory_items as line', fn (JoinClause $join) => $join->on('line.source_id', '=', 'call_notes.capture_session_id')
+                ->where('line.client_id', $note->client_id)->where('line.source_type', 'call')->whereNull('line.assist_session_id'))
+            ->orderBy('line.id')->lockForUpdate()->toBase()->get(['line.*']);
+
+        return $rows->isEmpty() ? null : self::hydrate($rows->whereNotNull('id')->values()->all());
+    }
+
+    /** A person gives it other words; not saved yet. Of the words it had, only a fingerprint is kept (hasWords). */
+    public function reword(string $text): void
+    {
+        if ($text === $this->text) {
+            return;
+        }
+        $this->first_words_hash ??= self::fingerprint($this->text);
+        $this->text = $text;
+        $this->edited_at = now();
+    }
+
+    /** Whether a person pinned it or changed its words: it stays when the notes of its call are written again. */
+    public function isKept(): bool
+    {
+        return $this->pinned || $this->edited_at !== null;
+    }
+
+    /** Whether it has the words [$text], or had them before a person changed it. */
+    public function hasWords(string $text): bool
+    {
+        return in_array(self::fingerprint($text), [self::fingerprint($this->text), $this->first_words_hash], true);
+    }
+
+    /**
+     * An HMAC with the server's key of a line's words, whatever their spaces and capitals and whether they have to be
+     * checked. Never a plain hash: a short sentence would be guessed at once.
+     */
+    private static function fingerprint(string $text): string
+    {
+        return hash_hmac('sha256', Str::lower(Str::squish(str_replace(SaidNumbers::VERIFY, '', $text))), 'client-memory|'.config('app.key'));
     }
 
     /** @return array<string, mixed> */
