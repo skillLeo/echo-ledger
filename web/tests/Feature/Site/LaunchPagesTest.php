@@ -144,7 +144,7 @@ it('names what the website phone app reads to label a call in the Privacy Policy
     expect($html)->toContain('Calls on the Android app from our website')->toContain('call log')
         ->toContain('their number, and how long the call lasted')->toContain('your contacts')->toContain('notification')
         ->toContain('own call app made')->toContain('The Google Play version asks for none of these permissions.')
-        ->toContain('Device checks:')->toContain('Last changed December 28, 2026');
+        ->toContain('Device checks:')->toContain('Last changed January 3, 2027');
 });
 
 it('reads Home, Downloads and Security in Urdu, right to left, with a way back to English', function (string $url, array $words) {
