@@ -187,6 +187,15 @@ describe("a file that stopped", () => {
     expect(rowOf("Interview")).toHaveTextContent("Waiting to upload");
   });
 
+  it("beside a call that stopped: two lists, each with an id of its own, and Show all opens its own", async () => {
+    const files = Array.from({ length: 5 }, (_, i) => file(`u${i}`, `File ${i}`, i === 0 ? { state: "uploading", progress: 33 } : {}));
+    await show([...files, makeUploadItem("c1", { title: "Board call", state: "failed", lastError: "This file is too large for the server." })]);
+    const ids = [...document.querySelectorAll("ul[id]")].map((list) => list.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const list = document.getElementById(screen.getByRole("button", { name: "Show all" }).getAttribute("aria-controls")!);
+    expect(list).toBe(screen.getByRole("list", { name: "Importing" }));
+  });
+
   it("is not being imported when nothing else is: the heading says so, once", async () => {
     await show([file("u1", "Interview", { state: "failed", lastError: WHY }), makeUploadItem("c1", { title: "Board call", state: "failed", lastError: WHY })]);
     expect(files()).toBeNull();

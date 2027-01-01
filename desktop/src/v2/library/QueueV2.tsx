@@ -437,7 +437,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
         </Section>
       ))}
       {!needs && (stopped || failed.length > 0) && (
-        <Section title={t("Not uploaded")} count={failed.length + (stopped ? files.length : 0)} id={filesId} end={stopped && unfold}>
+        <Section title={t("Not uploaded")} count={failed.length + (stopped ? files.length : 0)} id={stopped ? filesId : undefined} end={stopped && unfold}>
           {stopped && fileRows}
           {failed.map((item) => (
             <WayRow key={item.id} item={item} compact={compact} reason line={upload(item, item.lastError ?? t("Not uploaded"))} acts={<>
