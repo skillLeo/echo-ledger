@@ -446,7 +446,13 @@ class SettingsStore(
         return saved.toSettings().also { publishRead(it) } to token
     }
 
-    suspend fun clearPairing() {
+    /**
+     * Signs the phone out: the token goes, its device, and what was the account's. With [signIn], the count of sign-ins as a
+     * question went to the server ([AppSettings.signIns]), only while that sign-in is the one here: a 401 that comes after a
+     * sign-out or another sign-in is not about what is here now. Whether the phone was signed out.
+     */
+    suspend fun clearPairing(signIn: Long? = null): Boolean {
+        if (signIn != null && current().signIns != signIn) return false
         // A device report sent for this account is never attached to another account's support message.
         com.echoledger.mobile.help.DeviceReports(context).clear()
         // Nor the account's pictures, nor a two-step key or recovery codes still on the clipboard.
@@ -457,12 +463,14 @@ class SettingsStore(
         var cleared: AppSettings? = null
         var write = 0L
         context.dataStore.edit {
+            val before = it.toSettings()
+            // Asked again with the write: another sign-in may have been saved just now.
+            if (signIn != null && before.signIns != signIn) return@edit
             it.remove(Keys.TOKEN)
             // Signed out: the account's language, colour, private-calls switch and bottom bar go with it (the next account
             // brings its own; every window starts Private until then), and a switch or bar choice not sent yet is never
             // sent for another account. The sign-in count moves on too: a read begun before the sign-out changes nothing
             // after it.
-            val before = it.toSettings()
             val next = before.copy(
                 signIns = before.signIns + 1,
                 deviceId = null,
@@ -483,6 +491,7 @@ class SettingsStore(
         }
         // Windows outside the app see the phone signed out at once (it is a write like any other).
         cleared?.let { publish(write, it) }
+        return cleared != null
     }
 
     private fun Preferences.toSettings(): AppSettings {

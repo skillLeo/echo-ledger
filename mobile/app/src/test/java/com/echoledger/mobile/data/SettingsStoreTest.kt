@@ -3,11 +3,16 @@ package com.echoledger.mobile.data
 import android.util.Base64
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.cash.turbine.test
+import com.echoledger.mobile.account.SignOuts
 import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.testsupport.AesGcmSecretCipher
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.rawSettingsValue
 import com.echoledger.mobile.testsupport.settingsDataStoreEdit
+import com.echoledger.mobile.testsupport.waitFor
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -255,6 +260,49 @@ class SettingsStoreTest : AppTest() {
         store.clearPairing()
         // Only the sign-in count moves on, at every sign-out: a read begun before it changes nothing after it.
         assertEquals(AppSettings(signIns = 2), store.current())
+    }
+
+    @Test
+    fun `an answer about a sign-in that is over signs nobody out`() = runBlocking {
+        store.saveToken("1|eld_first") { it.copy(serverUrl = "https://a.example.com", deviceId = "d", signIns = 1) }
+        store.saveToken("2|eld_second") { it.copy(signIns = 2, avatarColor = 3) }
+        val here = store.current()
+        val signOuts = SignOuts.signOuts.value
+
+        assertFalse(store.clearPairing(signIn = 1))
+
+        assertEquals("nothing changed", here, store.current())
+        assertEquals("no page forgets what it shows", signOuts, SignOuts.signOuts.value)
+        assertEquals("2|eld_second", store.token())
+        assertTrue("its own does", store.clearPairing(signIn = 2))
+        assertNull(store.token())
+        assertEquals(3L, store.current().signIns)
+        assertFalse("and once is enough", store.clearPairing(signIn = 2))
+    }
+
+    @Test
+    fun `a sign-in that is being saved at that very moment stays`() = runBlocking {
+        store.saveToken("1|eld_first") { it.copy(serverUrl = "https://a.example.com", deviceId = "d", signIns = 1) }
+        val writing = CountDownLatch(1)
+        val write = CountDownLatch(1)
+        val next = async(Dispatchers.IO) {
+            store.saveToken("2|eld_second") {
+                writing.countDown()
+                write.await(20, TimeUnit.SECONDS)
+                it.copy(signIns = it.signIns + 1)
+            }
+        }
+        assertTrue(writing.await(20, TimeUnit.SECONDS))
+        val before = SignOuts.signOuts.value
+        val over = async(Dispatchers.IO) { store.clearPairing(signIn = 1) }
+        // It has looked, and the first sign-in was still the one here: its write waits for the one under way.
+        waitFor("the sign-out to begin") { SignOuts.signOuts.value > before }
+        write.countDown()
+        next.await()
+
+        assertFalse(over.await())
+        assertEquals("2|eld_second", store.token())
+        assertTrue(store.current().paired)
     }
 
     // ---- corrupt and foreign data --------------------------------------------------------------------------------------

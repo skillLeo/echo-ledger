@@ -768,11 +768,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Signs out every device and console session of the account, this phone too (back to the sign-in screen). */
     suspend fun signOutEverywhere(): Boolean {
+        val signIn = graph.settings.current().signIns
         workspaceCall("Signing out failed.") { it.signOutEverywhere() } ?: return false
-        graph.settings.clearPairing()
-        forgetAccount()
+        signOutIfStill(signIn)
         return true
     }
+
+    /**
+     * The server has ended the sign-in [signIn] (the phone's count of them, taken before it was asked): signed out here too,
+     * while it is still the one here. False once the person has signed out or somebody has signed in since: nothing changes.
+     */
+    private suspend fun signOutIfStill(signIn: Long): Boolean {
+        if (!graph.settings.clearPairing(signIn)) return false
+        forgetAccount()
+        graph.invalidateApi()
+        WidgetStateStore.refresh(getApplication())
+        return true
+    }
+
+    /** What a page that asks the server with the sign-in [signIn] does when the answer is that it is over (401). */
+    fun signedOutByServer(signIn: Long): () -> Unit = { viewModelScope.launch { signOutIfStill(signIn) } }
 
     /** Asks for the account's deletion (7 days to change one's mind); the day it will be deleted, or null. */
     suspend fun deleteAccount(password: String?, otp: String?): String? =
@@ -858,6 +873,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() = viewModelScope.launch {
+        // Whose sync this is: a 401 to it says nothing about a sign-in that comes meanwhile.
+        val signIn = graph.settings.current().signIns
         firstDaySync.step(true, firstDayKey(), ok = true, hasSynced = false)
         _syncing.value = true
         try {
@@ -941,11 +958,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _offline.value = false
         } catch (e: NotPairedException) {
             // Revoked on the server: back to the pairing screen. Recordings waiting to upload stay on the phone.
-            graph.settings.clearPairing()
-            forgetAccount()
-            graph.invalidateApi()
-            WidgetStateStore.refresh(getApplication())
-            _message.value = "This phone was signed out on the server. Sign in again."
+            if (signOutIfStill(signIn)) _message.value = "This phone was signed out on the server. Sign in again."
         } catch (e: Exception) {
             _offline.value = true
             _message.value = "Offline: showing the last synced library"
