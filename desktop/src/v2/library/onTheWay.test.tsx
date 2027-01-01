@@ -80,9 +80,9 @@ describe("a file on its way is a row of the list", () => {
     await show([
       file("u1", "Interview", { state: "uploading", progress: 33 }), file("u2", "Site visit"), file("u3", "Price list", { state: "verifying", progress: 100 }),
     ]);
-    expect(rowOf("Interview")).toHaveTextContent(/^InterviewUploading… 33%Cancel$/);
+    expect(rowOf("Interview")).toHaveTextContent(/^InterviewCancelUploading… 33%$/);
     expect(ring("Interview")).toHaveAttribute("aria-valuenow", "33");
-    expect(rowOf("Site visit")).toHaveTextContent(/^Site visitWaiting to uploadCancel$/);
+    expect(rowOf("Site visit")).toHaveTextContent(/^Site visitCancelWaiting to upload$/);
     expect(rowOf("Site visit").querySelector(".el-ring"), "nothing has begun: no ring, and no bar that stands at nothing").toBeNull();
     expect(rowOf("Price list")).toHaveTextContent(/^Price listChecking upload…$/);
     expect(ring("Price list")).toHaveAttribute("aria-valuenow", "100");
@@ -90,7 +90,7 @@ describe("a file on its way is a row of the list", () => {
 
   it("knows no percent before the first part is there: an empty ring, no number, nothing for a screen reader", async () => {
     await show([file("u1", "Interview", { state: "uploading", progress: null })]);
-    expect(rowOf("Interview")).toHaveTextContent(/^InterviewUploading…Cancel$/);
+    expect(rowOf("Interview")).toHaveTextContent(/^InterviewCancelUploading…$/);
     expect(rowOf("Interview").querySelector(".el-ring")).toHaveAttribute("aria-hidden", "true");
     expect(ring("Interview")).toBeNull();
   });
@@ -138,6 +138,20 @@ describe("a file on its way is a row of the list", () => {
   it("says no time and no length of a file: nobody has read it yet", async () => {
     await show([file("u1", "Interview", { state: "failed", lastError: "This file is too large for the server." })]);
     expect(rowOf("Interview").textContent).not.toMatch(/0:00|AM|PM|Today/);
+  });
+
+  it("the time left stands where the other rows have their time, once it is measured; Cancel has the same place", async () => {
+    const going = file("u1", "Site visit", { state: "uploading", progress: 10 });
+    await show([going, file("u2", "Price list")]);
+    const place = () => rowOf("Site visit").querySelector(".el-rec__line:first-child > .el-rec__end") as HTMLElement;
+    expect(within(place()).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(place(), "nothing is known yet, and nothing is said").toHaveTextContent(/^Cancel$/);
+    for (const [progress, seconds] of [[20, 20], [30, 40]]) {
+      vi.setSystemTime(NOW.getTime() + seconds * 1000);
+      await queue([{ ...going, progress }, file("u2", "Price list")]);
+    }
+    expect(place()).toHaveTextContent(/^about 2 min leftCancel$/);
+    expect(rowOf("Price list"), "one that only waits").not.toHaveTextContent("left");
   });
 
   it("Cancel is a button of each row, off while it runs, and the file goes without a question", async () => {

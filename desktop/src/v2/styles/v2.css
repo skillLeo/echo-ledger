@@ -3709,17 +3709,16 @@ span.el-rec__label { pointer-events: none; }
 .el-way--reason .el-way__line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* One of many that only wait: a line of its name. */
 .el-way--next { block-size: calc(var(--el-space-32) + var(--el-space-4)); }
-.el-way--next .el-way__line { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); clip-path: inset(50%); }
-.el-way--next .el-rec__main { flex-direction: row; align-items: center; gap: var(--el-space-16); }
-.el-way--next .el-rec__line:not(.el-rec__line--2) { flex: 1; }
+.el-way--next .el-rec__line--2 { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 :lang(ur) .el-way--next { block-size: var(--el-space-40); }
 :lang(ur) .el-way--reason { block-size: auto; min-block-size: calc(var(--el-space-64) + var(--el-space-8)); padding-block: var(--el-space-8) var(--el-space-12); }
 /* The claim row stands in line with the files' rows. */
 .el-way-part > .el-list > .el-row { padding-inline: var(--el-space-16); }
-/* At its end how long it still takes, or what can be done: one stands where the other stood, so nothing moves under the pointer. */
-.el-way__end { flex: none; display: grid; align-items: center; justify-items: end; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+/* At the name's end, where the other rows have their time: how long it still takes, and the way out of it, which comes with
+   the pointer or the keyboard. One stands where the other stood, so nothing moves under the pointer. */
+.el-way__end { display: grid; align-items: center; justify-items: end; }
 .el-way__end > * { grid-area: 1 / 1; }
-.el-way__acts { display: inline-flex; align-items: center; gap: var(--el-space-16); }
+.el-way__acts { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-16); margin-inline-start: auto; }
 .el-way__act {
   position: relative; flex: none; border: 0; padding: 0; background: transparent; border-radius: var(--el-radius-sm);
   color: var(--el-role-text-primary); font: inherit; cursor: pointer; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out);
@@ -3731,12 +3730,12 @@ span.el-rec__label { pointer-events: none; }
 .el-way__act--main { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
 .el-way__act--quiet { opacity: 0; }
 .el-way:is(:hover, :focus-within) .el-way__act--quiet { opacity: 1; }
-.el-way:is(:hover, :focus-within) .el-way__left:not(:only-child) { visibility: hidden; }
+.el-way:is(:hover, :focus-within) .el-way__when:not(:only-child) { visibility: hidden; }
 /* No pointer that can rest on a row (a touch screen): both stand there, side by side. */
 @media (hover: none) {
   .el-way__end { display: inline-flex; gap: var(--el-space-16); }
   .el-way__act--quiet { opacity: 1; color: var(--el-role-text-secondary); }
-  .el-way:is(:hover, :focus-within) .el-way__left:not(:only-child) { visibility: visible; }
+  .el-way:is(:hover, :focus-within) .el-way__when:not(:only-child) { visibility: visible; }
 }
 
 /* In Urdu a recording's name, its second line and a label's name clip as a row's title does and take the same room for

@@ -290,7 +290,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   /** Opens a recording's own page, once the server's list has one. */
   const opens = (item: UploadItem) => (onOpen && item.sessionId && known?.queued.has(item.sessionId) ? () => onOpen(item.sessionId!) : undefined);
   const cancel = (item: UploadItem, keys: boolean) => {
-    const row = root.current?.querySelector(`[data-testid="upload-${item.id}"]`)?.closest("li");
+    const row = root.current?.querySelector(`[data-way-id="${CSS.escape(item.sessionId ?? item.id)}"]`);
     if (row && keys) leaves.current = { row, near: [row.nextElementSibling, row.previousElementSibling] };
     void q.cancelImport(item);
   };
@@ -410,7 +410,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
             // The heading says where they are; longer than the days the server said (else the plan's now), the row asks for space.
             const days = item.storageFullDays ?? storageDays;
             return (
-              <WayRow key={item.id} item={item} compact={compact} reason acts={<WayAct quiet disabled={busy === item.id} onClick={() => void q.deleteHeld(item)}>{t("Delete")}</WayAct>}
+              <WayRow key={item.id} item={item} compact={compact} reason quiet={<WayAct quiet disabled={busy === item.id} onClick={() => void q.deleteHeld(item)}>{t("Delete")}</WayAct>}
                 line={<span data-testid="held-line">{upload(item, heldTooLong(item.storageFullAt, days) ? heldRowLine(item.storageFullAt, days) : t("Waiting for space"))}</span>} />
             );
           })}

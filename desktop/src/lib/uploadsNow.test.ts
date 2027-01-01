@@ -41,8 +41,10 @@ describe("the time left", () => {
     expect(after([10, 0], [40, 60])).toBeNull();
   });
 
-  it("is not said under a minute, nor once all of it is there", () => {
-    expect(after([70, 0], [80, 20], [90, 40])).toBeNull();
+  it("is not said for its last seconds, nor once all of it is there", () => {
+    expect(after([50, 0], [60, 20], [70, 40])).toBe(60);
+    expect(after([70, 0], [80, 20], [90, 40])).toBe(20);
+    expect(after([75, 0], [85, 10], [95, 20]), "five seconds").toBeNull();
     expect(after([60, 0], [80, 60], [100, 120])).toBeNull();
   });
 

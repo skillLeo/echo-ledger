@@ -24,8 +24,8 @@ export type Pace = { percent: number; at: number | null; steps: readonly Step[] 
 const MEASURED_PERCENT = 10;
 /** …over this long, in two steps or more: one fast part says nothing about the rest. */
 const MEASURED_MS = 10_000;
-/** Under a minute the percent says enough, so no time is said. */
-const SAID_FROM_SECONDS = 60;
+/** In its last seconds it is gone before the time is read, so none is said. */
+const SAID_FROM_SECONDS = 10;
 /** A step this many times slower or faster than the usual one isn't at the same speed: a sleep, a pause or another network lies between. */
 const APART = 3;
 /** Nothing new for this many steps' time: the speed is not that speed any more, and the time goes. */
@@ -42,7 +42,7 @@ const median = (numbers: readonly number[]): number => {
 const speed = (step: Step) => step.ms / step.gain;
 const measured = (steps: readonly Step[]) => steps.length >= 2 && sum(steps.map((s) => s.gain)) >= MEASURED_PERCENT && sum(steps.map((s) => s.ms)) >= MEASURED_MS;
 
-/** Seconds left at the speed of its newest steps (pure); null while too little is measured, and when less than a minute is left. */
+/** Seconds left at the speed of its newest steps (pure); null while too little is measured, and for its last seconds. */
 export function secondsLeft(pace: Pace): number | null {
   if (!measured(pace.steps) || pace.percent >= 100) return null;
   const left = ((100 - pace.percent) * median(pace.steps.map(speed))) / 1000;

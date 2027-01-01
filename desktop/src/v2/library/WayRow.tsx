@@ -1,7 +1,8 @@
 // A file that is still on this computer, as a row of the Library: the list's own mark, name and line, so nothing changes
 // its place when the server has it and the recording's row takes over. Its mark is its kind (a film, a sound) with no
 // colour yet; while it goes up the ring goes round it; once the recording is ready the circle is filled (RecordingRow).
-// One line says how it stands. Cancel comes with the pointer or the keyboard; what needs the person stays in sight.
+// One line says how it stands, and at the row's end, where the others have their time, how long it still takes. Cancel
+// comes there with the pointer or the keyboard; what needs the person stays in sight.
 import { useId, type ReactNode } from "react";
 import type { UploadItem } from "../../lib/ipc";
 import { kindOfUpload } from "../../lib/films";
@@ -36,15 +37,18 @@ export function WayAct({ children, onClick, disabled, main = false, quiet = fals
 }
 
 /**
- * The row: `line` under the name (the reason it stopped may take two lines), `left` at its end until the pointer comes,
- * then `acts`. `ring`: how far it is, round its mark (left out: nothing goes on). `onOpen`: the recording's own page, once
- * there is one.
+ * The row: `line` under the name (the reason it stopped may take two lines), with `acts` at its end: what helps, always in
+ * sight. At the name's end, where the other rows have their time, stands how long it still takes (`left`, once that is
+ * known), or when a recording made here was made; `quiet`, the way out of it, comes to the same place with the pointer or
+ * the keyboard. `ring`: how far it is, round its mark (left out: nothing goes on). `onOpen`: the recording's own page,
+ * once there is one.
  */
-export function WayRow({ item, line, left = null, acts, ring, compact = false, reason = false, next = false, onOpen }: {
+export function WayRow({ item, line, left = null, acts, quiet, ring, compact = false, reason = false, next = false, onOpen }: {
   item: UploadItem;
   line: ReactNode;
-  left?: ReactNode;
+  left?: string | null;
   acts?: ReactNode;
+  quiet?: ReactNode;
   ring?: { value: number | null; still?: boolean };
   compact?: boolean;
   reason?: boolean;
@@ -54,6 +58,8 @@ export function WayRow({ item, line, left = null, acts, ring, compact = false, r
 }) {
   const id = useId();
   const title = uploadTitle(item);
+  // A recording made here says when, as its row will; a file's own day nobody knows before the server has read it.
+  const end = left ?? (item.imported ? null : rowWhen(item.startedAt));
   const cls = ["el-rec", "el-way", compact && "el-rec--compact", reason && "el-way--reason", next && "el-way--next"].filter(Boolean).join(" ");
   return (
     <li className={cls} data-way-id={item.sessionId ?? item.id}>
@@ -66,15 +72,16 @@ export function WayRow({ item, line, left = null, acts, ring, compact = false, r
         <span className="el-rec__line">
           {/* A file's name can be long, and it has no page yet that shows it whole: the pointer does. */}
           <span className="el-rec__title" id={`${id}-title`} dir="auto" title={item.imported ? title : undefined}>{title}</span>
-          {/* A recording made here says when, as its row will; a file's own day nobody knows before the server has read it. */}
-          {!item.imported && <span className="el-rec__end"><bdi>{rowWhen(item.startedAt)}</bdi></span>}
+          {(end || quiet) && (
+            <span className="el-rec__end el-way__end">
+              {end && <span className="el-way__when"><bdi>{end}</bdi></span>}
+              {quiet && <span className="el-way__acts" role="group" aria-label={title}>{quiet}</span>}
+            </span>
+          )}
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
           <span className="el-way__line" id={`${id}-line`} dir={piecesDir(line)}>{line}</span>
-          <span className="el-way__end">
-            {left && <span className="el-way__left"><bdi>{left}</bdi></span>}
-            {acts && <span className="el-way__acts" role="group" aria-label={title} data-testid={`upload-${item.id}`}>{acts}</span>}
-          </span>
+          {acts && <span className="el-way__acts" role="group" aria-label={title}>{acts}</span>}
         </span>
       </span>
     </li>
@@ -110,9 +117,7 @@ export function FileRow({ item, land = false, among = true, many = false, compac
       line={paused ? <span title={why ?? undefined}>{line}</span> : line}
       left={land ? null : etaText(now?.left)}
       ring={land || item.state === "uploading" || item.state === "verifying" ? { value: item.state === "verifying" ? 100 : percent } : paused && percent ? { value: percent, still: true } : undefined}
-      acts={land || item.state === "verifying" ? undefined : <>
-        <WayAct quiet disabled={busy} onClick={onCancel}>{t("Cancel")}</WayAct>
-        {failed && <WayAct main disabled={busy} onClick={onRetry}>{t("Try again")}</WayAct>}
-      </>} />
+      quiet={land || item.state === "verifying" ? undefined : <WayAct quiet disabled={busy} onClick={onCancel}>{t("Cancel")}</WayAct>}
+      acts={failed && <WayAct main disabled={busy} onClick={onRetry}>{t("Try again")}</WayAct>} />
   );
 }
