@@ -23,6 +23,7 @@ import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.savedSettings
 import com.echoledger.mobile.testsupport.simulateBiometrics
 import com.echoledger.mobile.testsupport.simulateScreenLock
 import com.echoledger.mobile.ui.LocalUnlockPrompter
@@ -53,7 +54,7 @@ import org.robolectric.Shadows.shadowOf
  * same steps with their controls ("kind: name") collected after every step (ParityKit). App lock's walk is the whole
  * life of the lock: no screen lock (Open security settings, where the phone's PIN is set), coming back with one, turning
  * the lock on with the unlock refused and then given, Lock after, the PIN removed and set again in the phone's settings,
- * turning the lock off (no unlock asked), and Reset to defaults asked and confirmed; there each control must be on
+ * turning the lock off the same way, and Reset to defaults asked and confirmed; there each control must be on
  * screen after exactly the same steps on both pages, shown and gone alike. Since 2.0.5 neither page has Hide content:
  * that is Privacy & data's Block screenshots of EchoLedger, walked there.
  */
@@ -148,7 +149,7 @@ class PrivacyPagesParityTest : ScreenTest() {
                 answer = false
                 toggle(*LOCK)
                 assertEquals(1, prompts)
-                assertFalse(s().appLockEnabled)
+                assertFalse(vm.savedSettings().appLockEnabled)
             }
 
             LockStep.TurnedOn -> {
@@ -180,8 +181,9 @@ class PrivacyPagesParityTest : ScreenTest() {
                 press("Reset to defaults")
                 press("Reset")
                 assertEquals("and so does putting it back to off", 4, prompts)
-                assertTrue(s().appLockEnabled)
-                assertEquals("nothing else was reset", 60_000L, s().lockAfterMs)
+                val saved = vm.savedSettings()
+                assertTrue("refused: it stays on", saved.appLockEnabled)
+                assertEquals("nothing else was reset", 60_000L, saved.lockAfterMs)
             }
 
             LockStep.TurnedOff -> {

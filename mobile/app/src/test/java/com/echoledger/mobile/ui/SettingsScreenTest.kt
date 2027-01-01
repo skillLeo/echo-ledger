@@ -41,6 +41,7 @@ import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.savedSettings
 import com.echoledger.mobile.testsupport.simulateBiometrics
 import com.echoledger.mobile.testsupport.simulateScreenLock
 import kotlinx.coroutines.runBlocking
@@ -184,7 +185,7 @@ class SettingsScreenTest : AppTest() {
         appLockSwitch().performClick()
         compose.waitForIdle()
         assertEquals(2, prompter.prompts)
-        assertTrue("refused: it stays on", settings().appLockEnabled)
+        assertTrue("refused: it stays on", vm.savedSettings().appLockEnabled)
         appLockSwitch().assertIsOn()
 
         prompter.result = true
@@ -202,7 +203,7 @@ class SettingsScreenTest : AppTest() {
         appLockSwitch().performClick()
         compose.waitForIdle()
 
-        assertTrue("nothing is saved before the user authenticates", settings().appLockEnabled)
+        assertTrue("nothing is saved before the user authenticates", vm.savedSettings().appLockEnabled)
         appLockSwitch().assertIsOn()
     }
 
@@ -231,7 +232,7 @@ class SettingsScreenTest : AppTest() {
         compose.onNodeWithText("Reset").performClick()
         compose.waitForIdle()
         assertEquals(1, prompter.prompts)
-        assertTrue("refused: nothing is reset", settings().appLockEnabled)
+        assertTrue("refused: nothing is reset", vm.savedSettings().appLockEnabled)
         assertNull("and nothing says so", vm.message.value)
 
         prompter.result = true
@@ -272,7 +273,7 @@ class SettingsScreenTest : AppTest() {
         compose.waitForIdle()
 
         assertEquals(1, prompter.prompts)
-        assertFalse(settings().appLockEnabled)
+        assertFalse(vm.savedSettings().appLockEnabled)
         appLockSwitch().assertIsOff()
         assertNull(vm.message.value)
     }
@@ -284,7 +285,7 @@ class SettingsScreenTest : AppTest() {
         appLockSwitch().performClick()
         compose.waitForIdle()
 
-        assertFalse("nothing is saved before the user authenticates", settings().appLockEnabled)
+        assertFalse("nothing is saved before the user authenticates", vm.savedSettings().appLockEnabled)
         appLockSwitch().assertIsOff()
     }
 
@@ -296,7 +297,7 @@ class SettingsScreenTest : AppTest() {
         compose.waitForIdle()
         val started = shadowOf(activity).nextStartedActivityForResult
         assertNotNull("the confirm-credential screen is opened", started)
-        assertFalse(settings().appLockEnabled)
+        assertFalse(vm.savedSettings().appLockEnabled)
 
         shadowOf(activity).receiveResult(started.intent, Activity.RESULT_OK, null)
 
